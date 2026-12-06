@@ -222,6 +222,37 @@ class GitHubUpdateManager(private val context: Context) {
         }
     }
 
+    data class ApkArchiveVersion(
+        val versionName: String,
+        val versionCode: Long
+    )
+
+    fun inspectDownloadedApk(apkFile: File): ApkArchiveVersion? {
+        return try {
+            val pm = appContext.packageManager
+            val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageArchiveInfo(
+                    apkFile.absolutePath,
+                    PackageManager.PackageInfoFlags.of(0)
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getPackageArchiveInfo(apkFile.absolutePath, 0)
+            } ?: return null
+
+            val vName = pkgInfo.versionName?.substringBefore("-")?.trim().orEmpty()
+            val vCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                pkgInfo.longVersionCode
+            } else {
+                @Suppress("DEPRECATION")
+                pkgInfo.versionCode.toLong()
+            }
+            ApkArchiveVersion(versionName = vName, versionCode = vCode)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun launchApkInstaller(apkFile: File): Boolean {
         return try {
             val contentUri = FileProvider.getUriForFile(

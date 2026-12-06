@@ -25,6 +25,7 @@ import com.venomai.free.data.model.VenomUiState
 import com.venomai.free.data.storage.MemoryStore
 import com.venomai.free.data.storage.SecurePreferences
 import com.venomai.free.data.tools.DeviceToolsExecutor
+import com.venomai.free.BuildConfig
 import com.venomai.free.data.update.GitHubUpdateManager
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,7 +41,6 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private val appContext = application.applicationContext
     private val storage = SecurePreferences(appContext)
     private val memoryStore = MemoryStore(appContext)
-    private val aiBrain = AIBrain(memoryStore)
     val updateManager = GitHubUpdateManager(appContext)
 
     private val toolsExecutor = DeviceToolsExecutor(
@@ -49,6 +49,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         isMemoryPaused = { _uiState.value.settings.memoryPaused },
         onMemoriesChanged = { reloadMemories() }
     )
+    private val aiBrain = AIBrain(memoryStore, toolsExecutor)
 
     private val _uiState = MutableStateFlow(VenomUiState())
     val uiState: StateFlow<VenomUiState> = _uiState.asStateFlow()
@@ -59,6 +60,10 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private var retryAttempts = 0
     private var userRequestedStop = false
     private var retryJob: kotlinx.coroutines.Job? = null
+    private var toolExecutionJob: kotlinx.coroutines.Job? = null
+    private var brainAnalysisJob: kotlinx.coroutines.Job? = null
+    private var lastSentText: String = ""
+    private var lastSentAtMs: Long = 0L
 
     private val liveClient: GeminiLiveClient = GeminiLiveClient(object : GeminiLiveClient.Listener {
         override fun onSetupComplete(handshakeLatencyMs: Long) {
@@ -118,40 +123,38 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         override fun onToolCalls(calls: List<LiveFunctionCall>) {
-            viewModelScope.launch {
+            toolExecutionJob?.cancel()
+            toolExecutionJob = viewModelScope.launch {
                 _uiState.update {
                     it.copy(
                         connectionState = LiveConnectionState.THINKING,
                         statusMessage = "Thinking"
                     )
                 }
-                // Run background device tools (brightness, volume, torch, etc.) before foreground app-launching tools
-                val launchTools = setOf("open_app", "play_youtube", "send_whatsapp_message", "call_contact")
-                val orderedCalls = calls.sortedBy { if (it.name in launchTools) 1 else 0 }
 
-                val batchResponses = mutableListOf<Triple<String, String, String>>()
-                orderedCalls.forEach { call ->
-                    val chipId = UUID.randomUUID().toString()
-                    appendToolChip(chipId, call.name, "running...", ToolChipStatus.RUNNING)
-                    addLog("TOOL", "Executing ${call.name}")
+                val results = aiBrain.toolOrchestrator.executeBatch(
+                    calls = calls,
+                    onToolStarted = { call ->
+                        val chipId = UUID.randomUUID().toString()
+                        appendToolChip(chipId, call.name, "running...", ToolChipStatus.RUNNING)
+                        addLog("TOOL", "Executing ${call.name}")
+                        chipId
+                    },
+                    onToolFinished = { chipId, call, res ->
+                        updateToolChip(
+                            chipId = chipId,
+                            text = res.chatNotice,
+                            status = if (res.isError) ToolChipStatus.ERROR else ToolChipStatus.SUCCESS
+                        )
+                        addLog("TOOL", "${call.name} -> ${res.chatNotice}", isError = res.isError)
+                    }
+                )
 
-                    val execResult = toolsExecutor.execute(call.name, call.args)
-                    val wireResult = aiBrain.processToolResult(call.name, execResult)
-                    batchResponses.add(Triple(call.id, call.name, wireResult))
-                    pushConversationContext("Tool(${call.name}): $wireResult")
-
-                    updateToolChip(
-                        chipId = chipId,
-                        text = execResult.chatNotice,
-                        status = if (execResult.isError) ToolChipStatus.ERROR else ToolChipStatus.SUCCESS
-                    )
-                    addLog(
-                        "TOOL",
-                        "${call.name} -> ${execResult.chatNotice}",
-                        isError = execResult.isError
-                    )
+                results.forEach { run ->
+                    pushConversationContext("Tool(${run.call.name}): ${run.wireResponse}")
                 }
-                liveClient.sendToolResponses(batchResponses)
+                val wireBatch = results.map { Triple(it.call.id, it.call.name, it.wireResponse) }
+                liveClient.sendToolResponses(wireBatch)
             }
         }
 
@@ -315,8 +318,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun addLog(tag: String, rawMessage: String, isError: Boolean = false) {
         // Never allow API keys to appear in logs
-        val key = _uiState.value.settings.apiKey.trim()
-        val sanitized = if (key.length >= 6) rawMessage.replace(key, "[REDACTED]") else rawMessage
+        val sanitized = aiBrain.sanitizeLog(rawMessage, _uiState.value.settings.apiKey)
         val entry = AppLogEntry(System.currentTimeMillis(), tag, sanitized, isError)
         _uiState.update { state ->
             state.copy(logs = (state.logs + entry).takeLast(120))
@@ -436,12 +438,16 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         userRequestedStop = false
         retryAttempts = 0
         retryJob?.cancel()
+        toolExecutionJob?.cancel()
+        aiBrain.toolOrchestrator.resetSessionGuards()
         liveClient.connect(settings, currentMemories, conversationContext.toList())
     }
 
     fun stopLiveSession() {
         userRequestedStop = true
         retryJob?.cancel()
+        toolExecutionJob?.cancel()
+        brainAnalysisJob?.cancel()
         liveClient.disconnect()
         stopAudioAndService()
         commitPendingUserTurnIfNeeded()
@@ -459,6 +465,12 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     fun sendLiveText(text: String) {
         val cleaned = text.trim()
         if (cleaned.isEmpty()) return
+        val now = System.currentTimeMillis()
+        if (cleaned.equals(lastSentText, ignoreCase = true) && (now - lastSentAtMs) < 1200L) {
+            return
+        }
+        lastSentText = cleaned
+        lastSentAtMs = now
         val state = _uiState.value
         if (!state.settings.hasApiKey) {
             _uiState.update { it.copy(showApiKeyMissingDialog = true) }
@@ -516,7 +528,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         val text = pendingModelTranscript.toString().trim()
         if (text.isNotEmpty()) {
             pendingModelTranscript.clear()
-            appendTranscriptMessage(TranscriptRole.VENOM, aiBrain.formatAssistantTranscript(text))
+            aiBrain.formatAndValidateAssistantText(text)?.let { appendTranscriptMessage(TranscriptRole.VENOM, it) }
             _uiState.update { it.copy(liveOutputPreview = "") }
         }
     }
@@ -684,6 +696,27 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         if (!apkFile.exists()) {
             startForcedUpdateDownload()
             return
+        }
+        val apkInfo = updateManager.inspectDownloadedApk(apkFile)
+        val currentVersion = updateManager.currentCleanVersion()
+        val currentCode = BuildConfig.VERSION_CODE.toLong()
+        if (apkInfo != null) {
+            val isApkNewer = GitHubUpdateManager.isNewerVersion(apkInfo.versionName, currentVersion) ||
+                apkInfo.versionCode > currentCode
+            if (!isApkNewer) {
+                apkFile.delete()
+                addLog(
+                    "UPDATE",
+                    "Blocked update loop: release ${current.release.tagName} has APK v${apkInfo.versionName} (code ${apkInfo.versionCode}), already on v$currentVersion (code $currentCode)."
+                )
+                _uiState.update {
+                    it.copy(
+                        updateState = UpdateUiState.UpToDate(currentVersion),
+                        snackbarMessage = "Already on v$currentVersion — skipped mismatched release APK."
+                    )
+                }
+                return
+            }
         }
         if (!updateManager.canInstallPackages()) {
             _uiState.update { it.copy(showInstallPermissionDialog = true) }

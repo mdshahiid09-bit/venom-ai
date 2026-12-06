@@ -1,7 +1,8 @@
 package com.venomai.free.data.live
 
 import android.util.Base64
-import com.venomai.free.brain.AIBrain
+import com.venomai.free.brain.PromptMode
+import com.venomai.free.brain.SystemPromptEngine
 import com.venomai.free.data.model.MemoryEntry
 import com.venomai.free.data.model.VenomPresets
 import com.venomai.free.data.model.VenomSettings
@@ -49,6 +50,7 @@ class GeminiLiveClient(
     }
 
     private val json = Json { ignoreUnknownKeys = true }
+    private val promptEngine = SystemPromptEngine()
 
     private val okHttpClient = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
@@ -409,32 +411,12 @@ class GeminiLiveClient(
         val modelPath = if (settings.modelId.startsWith("models/")) settings.modelId else "models/${settings.modelId}"
         val startSensitivity = if (settings.highSpeechSensitivity) "START_SENSITIVITY_HIGH" else "START_SENSITIVITY_LOW"
 
-        val assistantName = settings.assistantName.trim().ifEmpty { "Venom Ai" }
-        val basePrompt = settings.systemInstruction.trim().ifEmpty { VenomSettings.DEFAULT_SYSTEM_INSTRUCTION }
-        val personality = VenomPresets.personalityById(settings.voicePersonality)
-        val memoryBlock = if (memories.isNotEmpty()) {
-            val lines = memories.joinToString("\n") { "- [${it.category}] ${it.text}" }
-            "\n\nUser ke baare me jo tumhe yaad hai (Saved User Memories):\n$lines"
-        } else {
-            ""
-        }
-        val contextBlock = if (recentContext.isNotEmpty()) {
-            val lines = recentContext.takeLast(20).joinToString("\n")
-            "\n\nRecent Conversation Context (use for follow-up questions; do not save to memory unless user explicitly asks):\n$lines"
-        } else {
-            ""
-        }
-        val fullSystemPrompt = buildString {
-            append("Your name is ").append(assistantName).append(". ")
-            append(basePrompt).append("\n\n")
-            append("Voice Personality (").append(personality.label).append("): ")
-            append(personality.instruction).append("\n")
-            append(CONVERSATION_AND_STYLE_RULES).append("\n\n")
-            append(AIBrain.BRAIN_INTENT_DIRECTIVES).append("\n\n")
-            append(TOOL_DIRECTIVES)
-            append(memoryBlock)
-            append(contextBlock)
-        }
+        val fullSystemPrompt = promptEngine.assemble(
+            settings = settings,
+            memories = memories,
+            recentContext = recentContext,
+            mode = PromptMode.LIVE_VOICE
+        )
 
         val payload = buildJsonObject {
             put("setup", buildJsonObject {

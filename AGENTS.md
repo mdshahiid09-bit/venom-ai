@@ -122,3 +122,9 @@ gh release download v<new_versionName> -p "VenomAi-release.apk" -D "/storage/emu
 5. **Backup Before Major Upgrades:** Keep a dated ZIP backup of the working project in `/storage/emulated/0/Venom Ai/backups/` before starting new major milestones.
 
 6. **Always Sync Permission Manager:** Whenever any new tool or feature requires a runtime or special Android permission, add it to `PermissionsSectionScreen.kt` (including `Grant All Runtime` if applicable) in the same update.
+
+
+## Permanent Update-Loop Prevention Rules (v1.0.26+)
+1. **ZIP Extraction Directory:** Every Venom Ai ZIP has top-level `venom-ai/`. Always extract into parent folder `/storage/emulated/0/Venom Ai` (`unzip -o ... -d "/storage/emulated/0/Venom Ai"`), NEVER `-d .` inside `venom-ai/`.
+2. **CI Version-Tag Guard:** `.github/workflows/build-release.yml` automatically fails any tagged release if `app/build.gradle.kts` `versionName` does not match the Git tag or if a nested `venom-ai/app` directory exists.
+3. **In-App APK Inspection Guard:** `GitHubUpdateManager.inspectDownloadedApk()` + `VenomViewModel.installDownloadedUpdate()` verify the downloaded APK's actual `versionName` and `versionCode` before launching Android's installer, preventing infinite forced-update loops.

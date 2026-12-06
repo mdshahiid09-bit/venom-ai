@@ -7,7 +7,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
-val githubOwner = (project.findProperty("VENOM_GITHUB_OWNER") as String?) ?: "flexblesoftware"
+val githubOwner = (project.findProperty("VENOM_GITHUB_OWNER") as String?) ?: "mdshahiid09-bit"
 val githubRepo = (project.findProperty("VENOM_GITHUB_REPO") as String?) ?: "venom-ai"
 
 android {
@@ -18,8 +18,8 @@ android {
         applicationId = "com.venomai.free"
         minSdk = 26
         targetSdk = 35
-        versionCode = 25
-        versionName = "1.0.24"
+        versionCode = 27
+        versionName = "1.0.26"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
