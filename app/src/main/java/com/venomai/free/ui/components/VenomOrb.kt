@@ -40,60 +40,61 @@ fun VenomOrb(
     outputAmplitude: Float,
     onTap: () -> Unit,
     modifier: Modifier = Modifier,
-    orbSize: Dp = 250.dp
+    orbSize: Dp = 220.dp
 ) {
     val activeAmp = when (connectionState) {
-        LiveConnectionState.SPEAKING -> outputAmplitude.coerceAtLeast(0.18f)
-        LiveConnectionState.LISTENING -> inputAmplitude.coerceAtLeast(0.08f)
-        LiveConnectionState.CONNECTING -> 0.25f
+        LiveConnectionState.SPEAKING -> outputAmplitude.coerceAtLeast(0.14f)
+        LiveConnectionState.LISTENING -> inputAmplitude.coerceAtLeast(0.05f)
+        LiveConnectionState.THINKING, LiveConnectionState.CONNECTING -> 0.20f
         else -> 0f
     }
 
     val smoothAmp by animateFloatAsState(
         targetValue = activeAmp,
-        animationSpec = spring(dampingRatio = 0.55f, stiffness = 240f),
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 190f),
         label = "orbAmplitude"
     )
 
+    // Distinct colors for Listening, Thinking, Speaking, Error, Idle
     val primaryColor by animateColorAsState(
         targetValue = when (connectionState) {
-            LiveConnectionState.LISTENING -> VenomColors.EmeraldAccent
-            LiveConnectionState.SPEAKING -> VenomColors.VioletAccent
-            LiveConnectionState.CONNECTING -> VenomColors.AmberAccent
+            LiveConnectionState.LISTENING -> VenomColors.CyanAccent
+            LiveConnectionState.THINKING, LiveConnectionState.CONNECTING -> VenomColors.VioletAccent
+            LiveConnectionState.SPEAKING -> Color(0xFF7CF7FF)
             LiveConnectionState.ERROR -> VenomColors.CrimsonAccent
-            LiveConnectionState.IDLE -> VenomColors.CyanAccent
+            LiveConnectionState.IDLE -> VenomColors.CyanAccent.copy(alpha = 0.72f)
         },
-        animationSpec = tween(550),
-        label = "orbPrimaryColor"
+        animationSpec = tween(480),
+        label = "orbPrimary"
     )
 
     val secondaryColor by animateColorAsState(
         targetValue = when (connectionState) {
-            LiveConnectionState.LISTENING -> VenomColors.CyanAccent
-            LiveConnectionState.SPEAKING -> Color(0xFFEC4899)
-            LiveConnectionState.CONNECTING -> VenomColors.CyanAccent
+            LiveConnectionState.LISTENING -> VenomColors.EmeraldAccent
+            LiveConnectionState.THINKING, LiveConnectionState.CONNECTING -> VenomColors.CyanAccent
+            LiveConnectionState.SPEAKING -> VenomColors.VioletAccent
             LiveConnectionState.ERROR -> Color(0xFFFF8A65)
-            LiveConnectionState.IDLE -> VenomColors.VioletAccent
+            LiveConnectionState.IDLE -> VenomColors.VioletAccent.copy(alpha = 0.65f)
         },
-        animationSpec = tween(550),
-        label = "orbSecondaryColor"
+        animationSpec = tween(480),
+        label = "orbSecondary"
     )
 
-    val infinite = rememberInfiniteTransition(label = "orbMotion")
+    val infinite = rememberInfiniteTransition(label = "hudOrb")
     val rotation by infinite.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 7000, easing = LinearEasing),
+            animation = tween(durationMillis = 8200, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
-        label = "orbRotation"
+        label = "orbRot"
     )
     val breath by infinite.animateFloat(
-        initialValue = 0.94f,
-        targetValue = 1.06f,
+        initialValue = 0.95f,
+        targetValue = 1.04f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2600, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 2800, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "orbBreath"
@@ -113,109 +114,103 @@ fun VenomOrb(
     ) {
         Canvas(modifier = Modifier.size(orbSize)) {
             val center = Offset(size.width / 2f, size.height / 2f)
-            val maxRadius = size.minDimension / 2f
-            val pulseScale = breath + (smoothAmp * 0.22f)
+            val maxR = size.minDimension / 2f
+            val scale = breath + (smoothAmp * 0.19f)
 
-            // 1. Outer ambient aura
+            // 1. Soft HUD radial glow
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        primaryColor.copy(alpha = 0.34f + smoothAmp * 0.24f),
-                        secondaryColor.copy(alpha = 0.14f),
+                        primaryColor.copy(alpha = 0.30f + smoothAmp * 0.22f),
+                        secondaryColor.copy(alpha = 0.12f),
                         Color.Transparent
                     ),
                     center = center,
-                    radius = maxRadius * pulseScale
+                    radius = maxR * scale
                 ),
-                radius = maxRadius * pulseScale,
+                radius = maxR * scale,
                 center = center
             )
 
-            // 2. Reactive harmonic pulse ring
-            val outerRingRadius = maxRadius * (0.76f + smoothAmp * 0.12f)
-            drawCircle(
-                color = primaryColor.copy(alpha = 0.26f + smoothAmp * 0.35f),
-                radius = outerRingRadius,
-                center = center,
-                style = Stroke(width = 2.2f)
-            )
-
-            // 3. Rotating dual-arc orbital rings (Jarvis HUD aesthetic)
-            val arcRadius1 = maxRadius * 0.68f
+            // 2. Outer thin HUD ring #1
+            val r1 = maxR * (0.86f + smoothAmp * 0.06f)
             drawArc(
                 brush = Brush.sweepGradient(
-                    colors = listOf(Color.Transparent, primaryColor, Color.Transparent),
+                    listOf(Color.Transparent, primaryColor.copy(alpha = 0.85f), Color.Transparent),
                     center = center
                 ),
                 startAngle = rotation,
-                sweepAngle = 140f,
+                sweepAngle = 150f,
                 useCenter = false,
-                topLeft = Offset(center.x - arcRadius1, center.y - arcRadius1),
-                size = Size(arcRadius1 * 2f, arcRadius1 * 2f),
-                style = Stroke(width = 4.5f, cap = StrokeCap.Round)
+                topLeft = Offset(center.x - r1, center.y - r1),
+                size = Size(r1 * 2f, r1 * 2f),
+                style = Stroke(width = 2.4f, cap = StrokeCap.Round)
             )
 
-            val arcRadius2 = maxRadius * 0.60f
+            // 3. Mid thin HUD ring #2 (counter-rotating)
+            val r2 = maxR * (0.75f + smoothAmp * 0.05f)
             drawArc(
                 brush = Brush.sweepGradient(
-                    colors = listOf(Color.Transparent, secondaryColor, Color.Transparent),
+                    listOf(Color.Transparent, secondaryColor.copy(alpha = 0.9f), Color.Transparent),
                     center = center
                 ),
-                startAngle = -rotation * 1.4f + 90f,
-                sweepAngle = 165f,
+                startAngle = -rotation * 1.35f + 60f,
+                sweepAngle = 175f,
                 useCenter = false,
-                topLeft = Offset(center.x - arcRadius2, center.y - arcRadius2),
-                size = Size(arcRadius2 * 2f, arcRadius2 * 2f),
-                style = Stroke(width = 3.5f, cap = StrokeCap.Round)
+                topLeft = Offset(center.x - r2, center.y - r2),
+                size = Size(r2 * 2f, r2 * 2f),
+                style = Stroke(width = 2.0f, cap = StrokeCap.Round)
             )
 
-            // 4. Frosted glass sphere core
-            val coreRadius = maxRadius * (0.48f + smoothAmp * 0.08f)
-            val coreShift = Offset(
-                x = center.x - coreRadius * 0.24f,
-                y = center.y - coreRadius * 0.26f
+            // 4. Inner thin HUD ring #3
+            val r3 = maxR * (0.64f + smoothAmp * 0.04f)
+            drawCircle(
+                color = primaryColor.copy(alpha = 0.24f + smoothAmp * 0.25f),
+                radius = r3,
+                center = center,
+                style = Stroke(width = 1.4f)
             )
+
+            // 5. Glowing energy core sphere
+            val coreR = maxR * (0.46f + smoothAmp * 0.08f)
+            val highlightCenter = Offset(center.x - coreR * 0.24f, center.y - coreR * 0.24f)
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = 0.85f),
-                        primaryColor.copy(alpha = 0.92f),
-                        secondaryColor.copy(alpha = 0.78f),
-                        Color(0xCC060A18)
+                        Color.White.copy(alpha = 0.92f),
+                        primaryColor.copy(alpha = 0.90f),
+                        secondaryColor.copy(alpha = 0.72f),
+                        Color(0xDD05080F)
                     ),
-                    center = coreShift,
-                    radius = coreRadius * 1.35f
+                    center = highlightCenter,
+                    radius = coreR * 1.35f
                 ),
-                radius = coreRadius,
+                radius = coreR,
                 center = center
             )
 
-            // 5. Specular glass rim highlight
+            // 6. Crisp specular rim
             drawCircle(
                 brush = Brush.linearGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = 0.65f),
-                        Color.Transparent,
-                        primaryColor.copy(alpha = 0.45f)
-                    )
+                    listOf(Color.White.copy(alpha = 0.6f), Color.Transparent, primaryColor.copy(alpha = 0.5f))
                 ),
-                radius = coreRadius,
+                radius = coreR,
                 center = center,
-                style = Stroke(width = 2.5f)
+                style = Stroke(width = 1.8f)
             )
 
-            // 6. Orbiting energy nodes
+            // 7. Orbiting telemetry dots
             for (i in 0 until 3) {
-                val angleRad = Math.toRadians((rotation * 1.2 + i * 120.0))
-                val nodeDist = maxRadius * (0.68f + (i % 2) * 0.06f)
-                val nodePos = Offset(
-                    x = center.x + (cos(angleRad) * nodeDist).toFloat(),
-                    y = center.y + (sin(angleRad) * nodeDist).toFloat()
+                val angle = Math.toRadians((rotation * 1.15 + i * 120.0))
+                val dist = if (i % 2 == 0) r1 else r2
+                val pos = Offset(
+                    x = center.x + (cos(angle) * dist).toFloat(),
+                    y = center.y + (sin(angle) * dist).toFloat()
                 )
                 drawCircle(
                     color = if (i % 2 == 0) primaryColor else secondaryColor,
-                    radius = 4.5f + smoothAmp * 3.5f,
-                    center = nodePos
+                    radius = 3.2f + smoothAmp * 2.5f,
+                    center = pos
                 )
             }
         }

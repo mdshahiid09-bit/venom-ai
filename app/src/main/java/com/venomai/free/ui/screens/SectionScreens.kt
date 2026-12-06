@@ -294,7 +294,12 @@ fun ApiKeySectionScreen(
                     color = VenomColors.TextPrimary
                 )
                 Text(
-                    text = if (uiState.settings.hasApiKey) "ACTIVE & ENCRYPTED" else "NOT CONFIGURED",
+                    text = if (uiState.settings.hasApiKey) {
+                        val last4 = uiState.settings.apiKey.takeLast(4)
+                        "ACTIVE (••••$last4)"
+                    } else {
+                        "NOT CONFIGURED"
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = if (uiState.settings.hasApiKey) VenomColors.EmeraldAccent else VenomColors.AmberAccent,
                     fontWeight = FontWeight.Bold
@@ -863,6 +868,146 @@ fun UpdatesSectionScreen(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("Erase All Local Data", color = VenomColors.CrimsonAccent, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+
+// 7. Dedicated Memories (Yaadein) Screen
+@Composable
+fun MemoriesSectionScreen(
+    uiState: VenomUiState,
+    onBack: () -> Unit,
+    onDeleteMemory: (String) -> Unit
+) {
+    SectionScaffold(
+        title = "Memories",
+        subtitle = "${uiState.memories.size} / 50 saved facts injected on every live session",
+        onBack = onBack
+    ) {
+        if (uiState.memories.isEmpty()) {
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "No Memories Saved Yet",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = VenomColors.TextPrimary
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Tell your assistant to remember something (e.g. 'Remember my name is Hunter') and it will be saved here automatically.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = VenomColors.TextSecondary
+                )
+            }
+        } else {
+            uiState.memories.reversed().forEach { entry ->
+                val dateLabel = remember(entry.timestampMs) {
+                    java.text.SimpleDateFormat("d MMM yyyy, h:mm a", java.util.Locale.ENGLISH)
+                        .format(java.util.Date(entry.timestampMs))
+                }
+                GlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    borderAccent = VenomColors.CyanAccent.copy(alpha = 0.45f)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = entry.text,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = VenomColors.TextPrimary
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = dateLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = VenomColors.TextMuted
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        GlassIconButton(
+                            iconRes = R.drawable.ic_trash,
+                            contentDescription = "Delete memory",
+                            onClick = { onDeleteMemory(entry.id) },
+                            tint = VenomColors.CrimsonAccent,
+                            size = 40.dp,
+                            accentBorder = VenomColors.CrimsonAccent.copy(alpha = 0.5f)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+// 8. Dedicated App Logs Screen (Sanitized — API keys never printed)
+@Composable
+fun LogsSectionScreen(
+    uiState: VenomUiState,
+    onBack: () -> Unit,
+    onClearLogs: () -> Unit
+) {
+    SectionScaffold(
+        title = "System Logs",
+        subtitle = "Live connection & tool diagnostics (API keys redacted)",
+        onBack = onBack
+    ) {
+        if (uiState.logs.isNotEmpty()) {
+            OutlinedButton(
+                onClick = onClearLogs,
+                modifier = Modifier.fillMaxWidth(),
+                border = BorderStroke(1.dp, VenomColors.GlassBorderSubtle),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_trash),
+                    contentDescription = null,
+                    tint = VenomColors.TextSecondary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Clear Logs", color = VenomColors.TextPrimary)
+            }
+        }
+
+        if (uiState.logs.isEmpty()) {
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "No Logs Recorded",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = VenomColors.TextSecondary
+                )
+            }
+        } else {
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                uiState.logs.reversed().forEach { log ->
+                    val time = remember(log.timestampMs) {
+                        java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ENGLISH)
+                            .format(java.util.Date(log.timestampMs))
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "[$time ${log.tag}]",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (log.isError) VenomColors.CrimsonAccent else VenomColors.CyanAccent
+                        )
+                        Text(
+                            text = log.message,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (log.isError) VenomColors.CrimsonAccent else VenomColors.TextPrimary,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
             }
         }
     }

@@ -7,25 +7,34 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 object VenomColors {
-    val DeepSpace = Color(0xFF05070E)
-    val MidnightSurface = Color(0xFF0B1020)
-    val GlassFill = Color(0x1CFFFFFF)
-    val GlassFillStrong = Color(0x28FFFFFF)
-    val GlassBorder = Color(0x387BE8FF)
-    val GlassBorderSubtle = Color(0x24FFFFFF)
+    val DeepSpace = Color(0xFF05080F)
+    val MidnightSurface = Color(0xFF0C1222)
+    val GlassFill = Color(0x18FFFFFF)
+    val GlassFillStrong = Color(0x24FFFFFF)
+    val GlassBorder = Color(0x4035E0FF)
+    val GlassBorderSubtle = Color(0x22FFFFFF)
 
-    val CyanAccent = Color(0xFF00E5FF)
-    val VioletAccent = Color(0xFF8B5CF6)
+    val CyanAccent = Color(0xFF35E0FF)
+    val VioletAccent = Color(0xFF5B8CFF)
     val EmeraldAccent = Color(0xFF10B981)
     val AmberAccent = Color(0xFFF59E0B)
     val CrimsonAccent = Color(0xFFF43F5E)
 
     val TextPrimary = Color(0xFFF3F7FF)
-    val TextSecondary = Color(0xFF9FB0CC)
-    val TextMuted = Color(0xFF6B7C99)
+    val TextSecondary = Color(0xFF94A3B8)
+    val TextMuted = Color(0xFF64748B)
+}
+
+object VenomDimens {
+    val ScreenHorizontalPadding = 18.dp
+    val CardCornerRadius = 20.dp
+    val PillCornerRadius = 24.dp
+    val SmallButtonSize = 46.dp
+    val CenterActionButtonSize = 68.dp
 }
 
 private val VenomDarkColorScheme = darkColorScheme(
@@ -38,7 +47,7 @@ private val VenomDarkColorScheme = darkColorScheme(
     onBackground = VenomColors.TextPrimary,
     surface = VenomColors.MidnightSurface,
     onSurface = VenomColors.TextPrimary,
-    surfaceVariant = Color(0xFF131B30),
+    surfaceVariant = Color(0xFF111A2E),
     onSurfaceVariant = VenomColors.TextSecondary,
     error = VenomColors.CrimsonAccent,
     onError = Color(0xFFFFFFFF)
@@ -47,49 +56,49 @@ private val VenomDarkColorScheme = darkColorScheme(
 private val VenomTypography = Typography(
     displaySmall = TextStyle(
         fontWeight = FontWeight.Bold,
-        fontSize = 32.sp,
-        lineHeight = 38.sp,
-        letterSpacing = (-0.5).sp
+        fontSize = 30.sp,
+        lineHeight = 36.sp,
+        letterSpacing = 1.sp
     ),
     headlineMedium = TextStyle(
         fontWeight = FontWeight.Bold,
-        fontSize = 24.sp,
-        lineHeight = 30.sp
+        fontSize = 22.sp,
+        lineHeight = 28.sp
     ),
     headlineSmall = TextStyle(
         fontWeight = FontWeight.SemiBold,
-        fontSize = 20.sp,
-        lineHeight = 26.sp
+        fontSize = 19.sp,
+        lineHeight = 25.sp
     ),
     titleLarge = TextStyle(
         fontWeight = FontWeight.SemiBold,
-        fontSize = 18.sp,
-        lineHeight = 24.sp
+        fontSize = 17.sp,
+        lineHeight = 22.sp
     ),
     titleMedium = TextStyle(
         fontWeight = FontWeight.SemiBold,
-        fontSize = 15.sp,
+        fontSize = 14.5.sp,
         lineHeight = 20.sp
     ),
     bodyLarge = TextStyle(
         fontWeight = FontWeight.Normal,
-        fontSize = 15.sp,
-        lineHeight = 22.sp
+        fontSize = 14.5.sp,
+        lineHeight = 21.sp
     ),
     bodyMedium = TextStyle(
         fontWeight = FontWeight.Normal,
-        fontSize = 13.5.sp,
-        lineHeight = 20.sp
+        fontSize = 13.sp,
+        lineHeight = 19.sp
     ),
     labelLarge = TextStyle(
         fontWeight = FontWeight.SemiBold,
-        fontSize = 13.sp,
+        fontSize = 12.5.sp,
         letterSpacing = 0.4.sp
     ),
     labelSmall = TextStyle(
         fontWeight = FontWeight.Medium,
-        fontSize = 11.sp,
-        letterSpacing = 0.6.sp
+        fontSize = 10.5.sp,
+        letterSpacing = 0.8.sp
     )
 )
 

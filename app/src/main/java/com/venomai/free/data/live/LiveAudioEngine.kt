@@ -46,6 +46,7 @@ class LiveAudioEngine(
 
     private val playbackQueue = LinkedBlockingQueue<ByteArray>()
     private val isRunning = AtomicBoolean(false)
+    private val isMutedFlag = AtomicBoolean(false)
     private val lastPlaybackActiveMs = AtomicLong(0L)
 
     @SuppressLint("MissingPermission")
@@ -199,7 +200,9 @@ class LiveAudioEngine(
                     val isEchoGateActive =
                         (System.currentTimeMillis() - lastPlaybackActiveMs.get()) <= ECHO_GATE_TAIL_MS
 
-                    if (isEchoGateActive && rms < BARGE_IN_RMS_THRESHOLD) {
+                    if (isMutedFlag.get()) {
+                        onInputAmplitude(0f)
+                    } else if (isEchoGateActive && rms < BARGE_IN_RMS_THRESHOLD) {
                         // Suppress residual speaker bleed while allowing loud nearby user barge-in
                         onInputAmplitude(0f)
                         onPcmCaptured(ByteArray(read))
@@ -246,6 +249,11 @@ class LiveAudioEngine(
             bytes[i + 1] = ((boosted shr 8) and 0xFF).toByte()
             i += 2
         }
+    }
+
+    fun setMuted(muted: Boolean) {
+        isMutedFlag.set(muted)
+        if (muted) onInputAmplitude(0f)
     }
 
     fun enqueueOutputPcm(pcm24kBytes: ByteArray) {

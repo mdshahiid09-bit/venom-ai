@@ -3,10 +3,12 @@ package com.venomai.free
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -41,6 +43,8 @@ import com.venomai.free.ui.screens.ApiKeySectionScreen
 import com.venomai.free.ui.screens.ChatScreen
 import com.venomai.free.ui.screens.ForcedUpdateScreen
 import com.venomai.free.ui.screens.HomeScreen
+import com.venomai.free.ui.screens.LogsSectionScreen
+import com.venomai.free.ui.screens.MemoriesSectionScreen
 import com.venomai.free.ui.screens.MenuHubScreen
 import com.venomai.free.ui.screens.ModelsSectionScreen
 import com.venomai.free.ui.screens.PermissionsSectionScreen
@@ -61,7 +65,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
+        )
 
         setContent {
             VenomAiTheme {
@@ -148,7 +155,6 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
         }
     }
 
-    // Full-Screen Forced Update Override
     val forcedUpdate = uiState.updateState as? UpdateUiState.UpdateRequired
     if (forcedUpdate != null && uiState.currentScreen != AppScreen.Splash) {
         ForcedUpdateScreen(
@@ -185,7 +191,8 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                 AppScreen.SettingsHub -> SettingsScreen(
                     uiState = uiState,
                     onBack = { viewModel.navigateBack() },
-                    onNavigateSection = { viewModel.navigateTo(it) }
+                    onNavigateSection = { viewModel.navigateTo(it) },
+                    onUpdateSettings = { msg, fn -> viewModel.updateSettings(msg, fn) }
                 )
 
                 AppScreen.MenuHub -> MenuHubScreen(
@@ -230,6 +237,18 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onFeedback = { viewModel.showSnackbar(it) }
                 )
 
+                AppScreen.MemoriesSection -> MemoriesSectionScreen(
+                    uiState = uiState,
+                    onBack = { viewModel.navigateBack() },
+                    onDeleteMemory = { viewModel.deleteMemory(it) }
+                )
+
+                AppScreen.LogsSection -> LogsSectionScreen(
+                    uiState = uiState,
+                    onBack = { viewModel.navigateBack() },
+                    onClearLogs = { viewModel.clearLogs() }
+                )
+
                 AppScreen.UpdatesSection -> UpdatesSectionScreen(
                     uiState = uiState,
                     onBack = { viewModel.navigateBack() },
@@ -257,18 +276,18 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                                     onRequestClearChat = { viewModel.requestClearChat() },
                                     onStartMic = { requestMicAndToggle() },
                                     onDismissError = { viewModel.dismissErrorBanner() },
-                                    onCopiedFeedback = {
-                                        viewModel.showSnackbar("Transcript copied to clipboard.")
-                                    }
+                                    onCopiedFeedback = { viewModel.showSnackbar("Transcript copied to clipboard.") }
                                 )
                             }
                         }
 
                         VenomBottomBar(
-                            activeTab = uiState.activeTab,
                             connectionState = uiState.connectionState,
-                            onSelectTab = { viewModel.selectTab(it) },
-                            onMicClick = { requestMicAndToggle() },
+                            isMuted = uiState.isMuted,
+                            hasChatMessages = uiState.transcripts.isNotEmpty(),
+                            onToggleMute = { viewModel.toggleMute() },
+                            onStartStopClick = { requestMicAndToggle() },
+                            onClearChatClick = { viewModel.requestClearChat() },
                             modifier = Modifier.align(Alignment.BottomCenter)
                         )
                     }
@@ -289,7 +308,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
         GlassConfirmationDialog(
             iconRes = R.drawable.ic_key,
             title = "Gemini API Key Needed",
-            message = "Venom Ai connects directly to Gemini Live using your personal Google AI Studio API key. Open the API Key Vault to paste your key or generate a free one.",
+            message = "Open the API Key Vault to paste your personal key or generate a free one in Google AI Studio.",
             confirmText = "Open API Key Vault",
             accentColor = VenomColors.CyanAccent,
             onConfirm = {
@@ -303,8 +322,8 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
     if (uiState.showClearChatDialog) {
         GlassConfirmationDialog(
             iconRes = R.drawable.ic_trash,
-            title = "Clear Live Transcript?",
-            message = "This permanently removes all saved conversation transcripts from this device.",
+            title = "Clear Chat?",
+            message = "This permanently removes all saved conversation bubbles and tool chips from this device.",
             confirmText = "Clear All",
             accentColor = VenomColors.CrimsonAccent,
             onConfirm = { viewModel.confirmClearChat() },
@@ -316,7 +335,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
         GlassConfirmationDialog(
             iconRes = R.drawable.ic_warning,
             title = "Reset Venom Ai?",
-            message = "This will erase your saved Gemini API key, voice preferences, and all local transcripts.",
+            message = "This erases your saved Gemini API key, memories, preferences, and local transcripts.",
             confirmText = "Reset Data",
             accentColor = VenomColors.CrimsonAccent,
             onConfirm = { viewModel.confirmResetSettings() },

@@ -6,13 +6,21 @@ enum class LiveConnectionState {
     IDLE,
     CONNECTING,
     LISTENING,
+    THINKING,
     SPEAKING,
     ERROR
 }
 
 enum class TranscriptRole {
     USER,
-    VENOM
+    VENOM,
+    TOOL
+}
+
+enum class ToolChipStatus {
+    RUNNING,
+    SUCCESS,
+    ERROR
 }
 
 @Serializable
@@ -21,10 +29,27 @@ data class TranscriptMessage(
     val role: TranscriptRole,
     val text: String,
     val timestampMs: Long,
-    val isFinal: Boolean = true
+    val isFinal: Boolean = true,
+    val toolName: String? = null,
+    val toolStatus: ToolChipStatus? = null
+)
+
+@Serializable
+data class MemoryEntry(
+    val id: String,
+    val text: String,
+    val timestampMs: Long
+)
+
+data class AppLogEntry(
+    val timestampMs: Long,
+    val tag: String,
+    val message: String,
+    val isError: Boolean = false
 )
 
 data class VenomSettings(
+    val assistantName: String = "Jarvis",
     val apiKey: String = "",
     val modelId: String = "gemini-3.8-live",
     val voiceName: String = "Fenrir",
@@ -41,7 +66,7 @@ data class VenomSettings(
 
     companion object {
         const val DEFAULT_SYSTEM_INSTRUCTION =
-            "You are Venom Ai, an ultra-responsive, intelligent personal voice assistant inspired by JARVIS. " +
+            "You are an ultra-responsive, intelligent personal voice assistant inspired by JARVIS. " +
             "Respond immediately, clearly, and concisely in natural spoken conversation."
     }
 }
@@ -147,17 +172,17 @@ object VenomPresets {
         PersonaPreset(
             name = "Ultra-Concise",
             summary = "Short 1-2 sentence direct spoken replies",
-            prompt = "You are Venom Ai. Answer every question directly in 1 to 2 crisp spoken sentences with zero filler."
+            prompt = "Answer every question directly in 1 to 2 crisp spoken sentences with zero filler."
         ),
         PersonaPreset(
             name = "Technical Architect",
             summary = "Engineering-grade explanations and debugging",
-            prompt = "You are Venom Ai, a senior systems and software architect. Give accurate, structured, practical technical answers."
+            prompt = "You are a senior systems and software architect. Give accurate, structured, practical technical answers."
         ),
         PersonaPreset(
             name = "Friendly Companion",
             summary = "Warm, natural, relaxed everyday voice partner",
-            prompt = "You are Venom Ai, a warm and engaging personal voice companion. Speak naturally and conversationally."
+            prompt = "You are a warm and engaging personal voice companion. Speak naturally and conversationally."
         )
     )
 
@@ -220,7 +245,6 @@ sealed interface AppScreen {
     data object Main : AppScreen
     data object SettingsHub : AppScreen
     data object MenuHub : AppScreen
-    // Dedicated full-functional section screens
     data object ApiKeySection : AppScreen
     data object ModelsSection : AppScreen
     data object VoiceAudioSection : AppScreen
@@ -228,6 +252,8 @@ sealed interface AppScreen {
     data object TelemetrySection : AppScreen
     data object UpdatesSection : AppScreen
     data object PermissionsSection : AppScreen
+    data object MemoriesSection : AppScreen
+    data object LogsSection : AppScreen
 }
 
 data class VenomUiState(
@@ -236,11 +262,14 @@ data class VenomUiState(
     val activeTab: MainTab = MainTab.HOME,
     val settings: VenomSettings = VenomSettings(),
     val connectionState: LiveConnectionState = LiveConnectionState.IDLE,
-    val statusMessage: String = "Tap the mic to awaken Venom Ai",
+    val isMuted: Boolean = false,
+    val statusMessage: String = "Offline",
     val errorBanner: String? = null,
     val inputAmplitude: Float = 0f,
     val outputAmplitude: Float = 0f,
     val transcripts: List<TranscriptMessage> = emptyList(),
+    val memories: List<MemoryEntry> = emptyList(),
+    val logs: List<AppLogEntry> = emptyList(),
     val liveInputPreview: String = "",
     val liveOutputPreview: String = "",
     val telemetry: LiveTelemetry = LiveTelemetry(),

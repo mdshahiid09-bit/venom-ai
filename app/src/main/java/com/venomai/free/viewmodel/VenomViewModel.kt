@@ -4,20 +4,23 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.venomai.free.data.live.GeminiLiveClient
-import com.venomai.free.data.live.LiveFunctionCall
-import com.venomai.free.data.tools.DeviceToolsExecutor
 import com.venomai.free.data.live.LiveAudioEngine
+import com.venomai.free.data.live.LiveFunctionCall
 import com.venomai.free.data.live.LiveSessionService
+import com.venomai.free.data.model.AppLogEntry
 import com.venomai.free.data.model.AppScreen
 import com.venomai.free.data.model.LiveConnectionState
 import com.venomai.free.data.model.LiveTelemetry
 import com.venomai.free.data.model.MainTab
+import com.venomai.free.data.model.ToolChipStatus
 import com.venomai.free.data.model.TranscriptMessage
 import com.venomai.free.data.model.TranscriptRole
 import com.venomai.free.data.model.UpdateUiState
 import com.venomai.free.data.model.VenomSettings
 import com.venomai.free.data.model.VenomUiState
+import com.venomai.free.data.storage.MemoryStore
 import com.venomai.free.data.storage.SecurePreferences
+import com.venomai.free.data.tools.DeviceToolsExecutor
 import com.venomai.free.data.update.GitHubUpdateManager
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,8 +35,14 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
     private val appContext = application.applicationContext
     private val storage = SecurePreferences(appContext)
+    private val memoryStore = MemoryStore(appContext)
     val updateManager = GitHubUpdateManager(appContext)
-    private val toolsExecutor = DeviceToolsExecutor(appContext)
+
+    private val toolsExecutor = DeviceToolsExecutor(
+        context = appContext,
+        memoryStore = memoryStore,
+        onMemoriesChanged = { reloadMemories() }
+    )
 
     private val _uiState = MutableStateFlow(VenomUiState())
     val uiState: StateFlow<VenomUiState> = _uiState.asStateFlow()
@@ -44,15 +53,17 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private val liveClient: GeminiLiveClient = GeminiLiveClient(object : GeminiLiveClient.Listener {
         override fun onSetupComplete(handshakeLatencyMs: Long) {
             val currentSettings = _uiState.value.settings
+            audioEngine.setMuted(_uiState.value.isMuted)
             audioEngine.start(
                 loudspeakerEnabled = currentSettings.loudspeakerEnabled,
                 micGainBoostEnabled = currentSettings.micGainBoostEnabled
             )
             LiveSessionService.start(appContext)
+            addLog("LIVE", "Connected to ${currentSettings.modelId} in ${handshakeLatencyMs}ms")
             _uiState.update { state ->
                 state.copy(
                     connectionState = LiveConnectionState.LISTENING,
-                    statusMessage = "Listening on ${state.settings.modelId}",
+                    statusMessage = "Listening",
                     errorBanner = null,
                     telemetry = state.telemetry.copy(
                         handshakeLatencyMs = handshakeLatencyMs,
@@ -68,7 +79,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { state ->
                 state.copy(
                     connectionState = LiveConnectionState.SPEAKING,
-                    statusMessage = "Venom Ai is speaking",
+                    statusMessage = "Speaking",
                     telemetry = state.telemetry.copy(
                         packetsReceived = state.telemetry.packetsReceived + 1
                     )
@@ -95,14 +106,32 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-
         override fun onToolCalls(calls: List<LiveFunctionCall>) {
             viewModelScope.launch {
+                _uiState.update {
+                    it.copy(
+                        connectionState = LiveConnectionState.THINKING,
+                        statusMessage = "Thinking"
+                    )
+                }
                 calls.forEach { call ->
+                    val chipId = UUID.randomUUID().toString()
+                    appendToolChip(chipId, call.name, "running...", ToolChipStatus.RUNNING)
+                    addLog("TOOL", "Executing ${call.name}")
+
                     val execResult = toolsExecutor.execute(call.name, call.args)
                     liveClient.sendToolResponse(call.id, call.name, execResult.responseText)
-                    appendTranscriptMessage(TranscriptRole.VENOM, "[Tool: ${call.name}] ${execResult.chatNotice}")
-                    _uiState.update { it.copy(statusMessage = execResult.chatNotice) }
+
+                    updateToolChip(
+                        chipId = chipId,
+                        text = execResult.chatNotice,
+                        status = if (execResult.isError) ToolChipStatus.ERROR else ToolChipStatus.SUCCESS
+                    )
+                    addLog(
+                        "TOOL",
+                        "${call.name} -> ${execResult.chatNotice}",
+                        isError = execResult.isError
+                    )
                 }
             }
         }
@@ -113,7 +142,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update {
                 it.copy(
                     connectionState = LiveConnectionState.LISTENING,
-                    statusMessage = "Listening..."
+                    statusMessage = "Listening"
                 )
             }
         }
@@ -123,11 +152,12 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             commitPendingModelTurnIfNeeded()
             _uiState.update { state ->
                 if (state.connectionState == LiveConnectionState.SPEAKING ||
+                    state.connectionState == LiveConnectionState.THINKING ||
                     state.connectionState == LiveConnectionState.LISTENING
                 ) {
                     state.copy(
                         connectionState = LiveConnectionState.LISTENING,
-                        statusMessage = "Listening..."
+                        statusMessage = if (state.isMuted) "Muted" else "Listening"
                     )
                 } else {
                     state
@@ -139,10 +169,11 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             stopAudioAndService()
             commitPendingUserTurnIfNeeded()
             commitPendingModelTurnIfNeeded()
+            addLog("LIVE", "Disconnected ($code): $reason", isError = code != 1000)
             _uiState.update {
                 it.copy(
                     connectionState = LiveConnectionState.IDLE,
-                    statusMessage = reason,
+                    statusMessage = "Offline",
                     errorBanner = if (code != 1000) reason else null
                 )
             }
@@ -152,10 +183,11 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             stopAudioAndService()
             commitPendingUserTurnIfNeeded()
             commitPendingModelTurnIfNeeded()
+            addLog("ERROR", message, isError = true)
             _uiState.update {
                 it.copy(
                     connectionState = LiveConnectionState.ERROR,
-                    statusMessage = "Connection interrupted",
+                    statusMessage = "Offline",
                     errorBanner = message
                 )
             }
@@ -168,20 +200,12 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             val sent = liveClient.sendAudioChunk(chunk)
             if (sent) {
                 _uiState.update { state ->
-                    state.copy(
-                        telemetry = state.telemetry.copy(
-                            packetsSent = state.telemetry.packetsSent + 1
-                        )
-                    )
+                    state.copy(telemetry = state.telemetry.copy(packetsSent = state.telemetry.packetsSent + 1))
                 }
             }
         },
-        onInputAmplitude = { amp ->
-            _uiState.update { it.copy(inputAmplitude = amp) }
-        },
-        onOutputAmplitude = { amp ->
-            _uiState.update { it.copy(outputAmplitude = amp) }
-        },
+        onInputAmplitude = { amp -> _uiState.update { it.copy(inputAmplitude = amp) } },
+        onOutputAmplitude = { amp -> _uiState.update { it.copy(outputAmplitude = amp) } },
         onAudioEffectsStatus = { aec, ns, agc, speaker ->
             _uiState.update { state ->
                 state.copy(
@@ -196,11 +220,12 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         },
         onAudioError = { msg ->
             stopLiveSession()
+            addLog("AUDIO", msg, isError = true)
             _uiState.update {
                 it.copy(
                     connectionState = LiveConnectionState.ERROR,
                     errorBanner = msg,
-                    statusMessage = "Microphone unavailable"
+                    statusMessage = "Offline"
                 )
             }
         }
@@ -209,21 +234,20 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     init {
         val loadedSettings = storage.loadSettings()
         val loadedTranscripts = storage.loadTranscripts()
+        val loadedMemories = memoryStore.all()
         _uiState.update {
             it.copy(
                 settings = loadedSettings,
                 transcripts = loadedTranscripts,
-                statusMessage = if (loadedSettings.hasApiKey) {
-                    "Ready • Tap the mic to connect"
-                } else {
-                    "Configure your Gemini API key in Settings"
-                }
+                memories = loadedMemories,
+                statusMessage = "Offline"
             )
         }
+        addLog("INIT", "Venom Ai initialized (${loadedMemories.size} memories loaded)")
 
         viewModelScope.launch {
             launch { checkForUpdates(silent = true) }
-            delay(1600L)
+            delay(1400L)
             _uiState.update { state ->
                 if (state.currentScreen == AppScreen.Splash) {
                     state.copy(currentScreen = AppScreen.Main)
@@ -234,16 +258,51 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun addLog(tag: String, rawMessage: String, isError: Boolean = false) {
+        // Never allow API keys to appear in logs
+        val key = _uiState.value.settings.apiKey.trim()
+        val sanitized = if (key.length >= 6) rawMessage.replace(key, "[REDACTED]") else rawMessage
+        val entry = AppLogEntry(System.currentTimeMillis(), tag, sanitized, isError)
+        _uiState.update { state ->
+            state.copy(logs = (state.logs + entry).takeLast(120))
+        }
+    }
+
+    fun clearLogs() {
+        _uiState.update { it.copy(logs = emptyList(), snackbarMessage = "Logs cleared.") }
+    }
+
+    fun reloadMemories() {
+        _uiState.update { it.copy(memories = memoryStore.all()) }
+    }
+
+    fun deleteMemory(id: String) {
+        memoryStore.removeById(id)
+        reloadMemories()
+        addLog("MEMORY", "Deleted a saved memory")
+        _uiState.update { it.copy(snackbarMessage = "Memory removed.") }
+    }
+
+    fun toggleMute() {
+        val next = !_uiState.value.isMuted
+        audioEngine.setMuted(next)
+        _uiState.update { state ->
+            val nextStatus = when {
+                state.connectionState == LiveConnectionState.LISTENING && next -> "Muted"
+                state.connectionState == LiveConnectionState.LISTENING && !next -> "Listening"
+                else -> state.statusMessage
+            }
+            state.copy(isMuted = next, statusMessage = nextStatus)
+        }
+    }
+
     fun navigateTo(screen: AppScreen) {
         _uiState.update { state ->
             val parent = when (screen) {
                 AppScreen.SettingsHub, AppScreen.MenuHub, AppScreen.Main -> AppScreen.Main
                 else -> state.currentScreen
             }
-            state.copy(
-                previousScreen = parent,
-                currentScreen = screen
-            )
+            state.copy(previousScreen = parent, currentScreen = screen)
         }
     }
 
@@ -257,7 +316,9 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 AppScreen.PersonaSection,
                 AppScreen.TelemetrySection,
                 AppScreen.UpdatesSection,
-                AppScreen.PermissionsSection -> state.previousScreen
+                AppScreen.PermissionsSection,
+                AppScreen.MemoriesSection,
+                AppScreen.LogsSection -> state.previousScreen
                 else -> AppScreen.Main
             }
             state.copy(currentScreen = target, previousScreen = AppScreen.Main)
@@ -265,45 +326,36 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectTab(tab: MainTab) {
-        _uiState.update {
-            it.copy(
-                currentScreen = AppScreen.Main,
-                previousScreen = AppScreen.Main,
-                activeTab = tab
-            )
-        }
+        _uiState.update { it.copy(currentScreen = AppScreen.Main, previousScreen = AppScreen.Main, activeTab = tab) }
     }
 
     fun toggleLiveSession() {
         val state = _uiState.value
         val isActive = state.connectionState == LiveConnectionState.CONNECTING ||
             state.connectionState == LiveConnectionState.LISTENING ||
+            state.connectionState == LiveConnectionState.THINKING ||
             state.connectionState == LiveConnectionState.SPEAKING
-
         if (isActive) stopLiveSession() else startLiveSession()
     }
 
     fun startLiveSession() {
         val settings = _uiState.value.settings
         if (!settings.hasApiKey) {
-            _uiState.update {
-                it.copy(
-                    showApiKeyMissingDialog = true,
-                    statusMessage = "Gemini API key required"
-                )
-            }
+            _uiState.update { it.copy(showApiKeyMissingDialog = true, statusMessage = "Offline") }
             return
         }
-
+        val currentMemories = memoryStore.all()
+        addLog("LIVE", "Connecting to ${settings.modelId} (${currentMemories.size} memories)")
         _uiState.update {
             it.copy(
                 connectionState = LiveConnectionState.CONNECTING,
-                statusMessage = "Connecting to ${settings.modelId}...",
+                statusMessage = "Connecting",
                 errorBanner = null,
+                memories = currentMemories,
                 telemetry = LiveTelemetry(loudspeakerActive = settings.loudspeakerEnabled)
             )
         }
-        liveClient.connect(settings)
+        liveClient.connect(settings, currentMemories)
     }
 
     fun stopLiveSession() {
@@ -311,14 +363,10 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         stopAudioAndService()
         commitPendingUserTurnIfNeeded()
         commitPendingModelTurnIfNeeded()
-        _uiState.update { state ->
-            state.copy(
+        _uiState.update {
+            it.copy(
                 connectionState = LiveConnectionState.IDLE,
-                statusMessage = if (state.settings.hasApiKey) {
-                    "Standby • Tap the mic to start"
-                } else {
-                    "Configure your Gemini API key in Settings"
-                },
+                statusMessage = "Offline",
                 inputAmplitude = 0f,
                 outputAmplitude = 0f
             )
@@ -328,22 +376,15 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     fun sendLiveText(text: String) {
         val cleaned = text.trim()
         if (cleaned.isEmpty()) return
-
         val state = _uiState.value
         if (!state.settings.hasApiKey) {
             _uiState.update { it.copy(showApiKeyMissingDialog = true) }
             return
         }
-
-        if (state.connectionState != LiveConnectionState.LISTENING &&
-            state.connectionState != LiveConnectionState.SPEAKING
-        ) {
-            _uiState.update {
-                it.copy(snackbarMessage = "Start the live session with the mic button first.")
-            }
+        if (state.connectionState == LiveConnectionState.IDLE || state.connectionState == LiveConnectionState.ERROR) {
+            _uiState.update { it.copy(snackbarMessage = "Start the live session first.") }
             return
         }
-
         if (liveClient.sendTextMessage(cleaned)) {
             appendTranscriptMessage(TranscriptRole.USER, cleaned)
         } else {
@@ -384,24 +425,43 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun appendToolChip(id: String, toolName: String, text: String, status: ToolChipStatus) {
+        val chip = TranscriptMessage(
+            id = id,
+            role = TranscriptRole.TOOL,
+            text = text,
+            timestampMs = System.currentTimeMillis(),
+            isFinal = true,
+            toolName = toolName,
+            toolStatus = status
+        )
+        _uiState.update { state ->
+            val updated = state.transcripts + chip
+            storage.saveTranscripts(updated)
+            state.copy(transcripts = updated)
+        }
+    }
+
+    private fun updateToolChip(chipId: String, text: String, status: ToolChipStatus) {
+        _uiState.update { state ->
+            val updated = state.transcripts.map { msg ->
+                if (msg.id == chipId) msg.copy(text = text, toolStatus = status) else msg
+            }
+            storage.saveTranscripts(updated)
+            state.copy(transcripts = updated)
+        }
+    }
+
     fun saveApiKey(rawKey: String) {
         val cleaned = rawKey.trim()
         val updated = _uiState.value.settings.copy(apiKey = cleaned)
         storage.saveApiKey(cleaned)
+        addLog("VAULT", if (cleaned.isNotEmpty()) "Gemini API key updated (masked)" else "Gemini API key cleared")
         _uiState.update {
             it.copy(
                 settings = updated,
                 errorBanner = null,
-                statusMessage = if (cleaned.isNotEmpty()) {
-                    "API key saved • Ready to connect"
-                } else {
-                    "Configure your Gemini API key in Settings"
-                },
-                snackbarMessage = if (cleaned.isNotEmpty()) {
-                    "Gemini API key saved securely."
-                } else {
-                    "Gemini API key cleared."
-                }
+                snackbarMessage = if (cleaned.isNotEmpty()) "Gemini API key saved securely." else "Gemini API key cleared."
             )
         }
     }
@@ -412,23 +472,17 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         val updated = transform(_uiState.value.settings)
         storage.saveSettings(updated)
-        _uiState.update {
-            it.copy(
-                settings = updated,
-                snackbarMessage = feedback
-            )
-        }
+        _uiState.update { it.copy(settings = updated, snackbarMessage = feedback) }
     }
 
     fun checkForUpdates(silent: Boolean = false) {
         viewModelScope.launch {
-            if (!silent) {
-                _uiState.update { it.copy(updateState = UpdateUiState.Checking) }
-            }
+            if (!silent) _uiState.update { it.copy(updateState = UpdateUiState.Checking) }
             val result = updateManager.checkLatestRelease()
             result.onSuccess { release ->
                 if (release != null) {
                     stopLiveSession()
+                    addLog("UPDATE", "New release found: ${release.tagName}")
                     _uiState.update {
                         it.copy(
                             updateState = UpdateUiState.UpdateRequired(
@@ -448,11 +502,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             }.onFailure { err ->
                 if (!silent) {
                     _uiState.update {
-                        it.copy(
-                            updateState = UpdateUiState.CheckError(
-                                err.localizedMessage ?: "Unable to reach GitHub Releases."
-                            )
-                        )
+                        it.copy(updateState = UpdateUiState.CheckError(err.localizedMessage ?: "Unable to reach GitHub Releases."))
                     }
                 }
             }
@@ -462,19 +512,10 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     fun startForcedUpdateDownload() {
         val current = _uiState.value.updateState as? UpdateUiState.UpdateRequired ?: return
         if (current.isDownloading) return
-
         viewModelScope.launch {
             _uiState.update {
-                it.copy(
-                    updateState = current.copy(
-                        isDownloading = true,
-                        progressPercent = 0,
-                        downloadedBytes = 0L,
-                        errorMessage = null
-                    )
-                )
+                it.copy(updateState = current.copy(isDownloading = true, progressPercent = 0, downloadedBytes = 0L, errorMessage = null))
             }
-
             val downloadResult = updateManager.downloadApk(current.release) { pct, downloaded, total, speed ->
                 _uiState.update { state ->
                     val upd = state.updateState as? UpdateUiState.UpdateRequired ?: return@update state
@@ -489,7 +530,6 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             }
-
             downloadResult.onSuccess { apkFile ->
                 _uiState.update { state ->
                     val upd = state.updateState as? UpdateUiState.UpdateRequired ?: return@update state
@@ -506,12 +546,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             }.onFailure { err ->
                 _uiState.update { state ->
                     val upd = state.updateState as? UpdateUiState.UpdateRequired ?: return@update state
-                    state.copy(
-                        updateState = upd.copy(
-                            isDownloading = false,
-                            errorMessage = err.localizedMessage ?: "Download failed. Please retry."
-                        )
-                    )
+                    state.copy(updateState = upd.copy(isDownloading = false, errorMessage = err.localizedMessage ?: "Download failed."))
                 }
             }
         }
@@ -525,20 +560,14 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             startForcedUpdateDownload()
             return
         }
-
         if (!updateManager.canInstallPackages()) {
             _uiState.update { it.copy(showInstallPermissionDialog = true) }
             return
         }
-
         if (!updateManager.launchApkInstaller(apkFile)) {
             _uiState.update { state ->
                 val upd = state.updateState as? UpdateUiState.UpdateRequired ?: return@update state
-                state.copy(
-                    updateState = upd.copy(
-                        errorMessage = "Could not open Android package installer. Tap Install Update to retry."
-                    )
-                )
+                state.copy(updateState = upd.copy(errorMessage = "Could not open Android package installer."))
             }
         }
     }
@@ -556,7 +585,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 liveInputPreview = "",
                 liveOutputPreview = "",
                 showClearChatDialog = false,
-                snackbarMessage = "Conversation transcript cleared."
+                snackbarMessage = "Chat cleared."
             )
         }
     }
@@ -566,15 +595,17 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     fun confirmResetSettings() {
         stopLiveSession()
         storage.clearAll()
+        memoryStore.clearAll()
         _uiState.update {
             it.copy(
                 settings = VenomSettings(),
                 transcripts = emptyList(),
+                memories = emptyList(),
                 liveInputPreview = "",
                 liveOutputPreview = "",
                 showResetSettingsDialog = false,
-                statusMessage = "Configure your Gemini API key in Settings",
-                snackbarMessage = "All local settings and transcripts cleared."
+                statusMessage = "Offline",
+                snackbarMessage = "All local settings, memories, and transcripts cleared."
             )
         }
     }
@@ -583,9 +614,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     fun dismissErrorBanner() = _uiState.update { it.copy(errorBanner = null) }
     fun showSnackbar(message: String) = _uiState.update { it.copy(snackbarMessage = message) }
     fun consumeSnackbar() = _uiState.update { it.copy(snackbarMessage = null) }
-    fun notifyPermissionDenied(message: String) {
-        _uiState.update { it.copy(errorBanner = message) }
-    }
+    fun notifyPermissionDenied(message: String) = _uiState.update { it.copy(errorBanner = message) }
 
     private fun stopAudioAndService() {
         audioEngine.stop()

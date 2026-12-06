@@ -14,6 +14,8 @@ import android.os.Build
 import android.provider.ContactsContract
 import android.provider.Settings
 import androidx.core.content.ContextCompat
+import com.venomai.free.data.storage.MemoryStore
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
@@ -29,7 +31,8 @@ import kotlin.math.roundToInt
 
 data class ToolExecutionResult(
     val responseText: String,
-    val chatNotice: String
+    val chatNotice: String,
+    val isError: Boolean = false
 )
 
 private data class ResolvedContact(
@@ -46,21 +49,158 @@ private data class PhoneCandidate(
     val isMobile: Boolean
 )
 
-class DeviceToolsExecutor(private val context: Context) {
+class DeviceToolsExecutor(
+    private val context: Context,
+    private val memoryStore: MemoryStore,
+    private val onMemoriesChanged: () -> Unit
+) {
 
     private val appContext = context.applicationContext
 
-    fun execute(name: String, args: JsonObject): ToolExecutionResult {
+    suspend fun execute(name: String, args: JsonObject): ToolExecutionResult {
         return when (name) {
             "set_torch" -> executeSetTorch(args)
             "get_time" -> executeGetTime()
             "get_battery" -> executeGetBattery()
             "open_app" -> executeOpenApp(args)
             "set_volume" -> executeSetVolume(args)
+            "play_youtube" -> executePlayYouTube(args)
             "send_whatsapp_message" -> executeSendWhatsApp(args)
+            "remember" -> executeRemember(args)
+            "forget" -> executeForget(args)
+            "list_memories" -> executeListMemories()
             else -> ToolExecutionResult(
                 responseText = "Unknown tool: $name",
-                chatNotice = "Tool unavailable: $name"
+                chatNotice = "Unknown tool",
+                isError = true
+            )
+        }
+    }
+
+    private suspend fun executePlayYouTube(args: JsonObject): ToolExecutionResult {
+        val query = args["query"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        if (query.isEmpty()) {
+            return ToolExecutionResult(
+                responseText = "play_youtube failed: empty search query",
+                chatNotice = "Empty query",
+                isError = true
+            )
+        }
+
+        val accessibilityEnabled = VenomAccessibilityService.isServiceEnabled(appContext)
+        val deferred = if (accessibilityEnabled) {
+            VenomAccessibilityService.armYouTubeAutoPlay(15_000L)
+        } else {
+            null
+        }
+
+        val launched = launchYouTubeSearch(query)
+        if (!launched) {
+            return ToolExecutionResult(
+                responseText = "play_youtube failed: could not open YouTube",
+                chatNotice = "YouTube unavailable",
+                isError = true
+            )
+        }
+
+        if (!accessibilityEnabled || deferred == null) {
+            return ToolExecutionResult(
+                responseText = "search opened, please pick the song manually",
+                chatNotice = "search opened: $query"
+            )
+        }
+
+        val clickedTitle = withTimeoutOrNull(15_500L) { deferred.await() }
+        return if (!clickedTitle.isNullOrBlank()) {
+            ToolExecutionResult(
+                responseText = "playing: $clickedTitle",
+                chatNotice = "playing: $clickedTitle"
+            )
+        } else {
+            ToolExecutionResult(
+                responseText = "search opened, please pick the song manually",
+                chatNotice = "search opened, pick manually"
+            )
+        }
+    }
+
+    private fun launchYouTubeSearch(query: String): Boolean {
+        return try {
+            val ytIntent = Intent(Intent.ACTION_SEARCH).apply {
+                setPackage("com.google.android.youtube")
+                putExtra("query", query)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            appContext.startActivity(ytIntent)
+            true
+        } catch (_: Exception) {
+            try {
+                val encoded = URLEncoder.encode(query, "UTF-8")
+                val webIntent = Intent(
+                    Intent.ACTION_VIEW,
+                    Uri.parse("https://www.youtube.com/results?search_query=$encoded")
+                ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                appContext.startActivity(webIntent)
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+    }
+
+    private fun executeRemember(args: JsonObject): ToolExecutionResult {
+        val fact = args["fact"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        if (fact.isEmpty()) {
+            return ToolExecutionResult(
+                responseText = "remember failed: empty fact",
+                chatNotice = "Nothing to remember",
+                isError = true
+            )
+        }
+        memoryStore.add(fact)
+        onMemoriesChanged()
+        return ToolExecutionResult(
+            responseText = "remembered: $fact",
+            chatNotice = "saved: $fact"
+        )
+    }
+
+    private fun executeForget(args: JsonObject): ToolExecutionResult {
+        val about = args["about"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        if (about.isEmpty()) {
+            return ToolExecutionResult(
+                responseText = "forget failed: empty topic",
+                chatNotice = "Empty topic",
+                isError = true
+            )
+        }
+        val removed = memoryStore.remove(about)
+        onMemoriesChanged()
+        return if (removed.isNotEmpty()) {
+            ToolExecutionResult(
+                responseText = "forgot ${removed.size} memory entry(s) about '$about'",
+                chatNotice = "forgot ${removed.size} item(s)"
+            )
+        } else {
+            ToolExecutionResult(
+                responseText = "no saved memory matched '$about'",
+                chatNotice = "no match for $about"
+            )
+        }
+    }
+
+    private fun executeListMemories(): ToolExecutionResult {
+        val all = memoryStore.all()
+        return if (all.isEmpty()) {
+            ToolExecutionResult(
+                responseText = "no memories saved yet",
+                chatNotice = "0 memories"
+            )
+        } else {
+            val summary = all.joinToString("; ") { it.text }
+            ToolExecutionResult(
+                responseText = "saved memories (${all.size}): $summary",
+                chatNotice = "${all.size} memories loaded"
             )
         }
     }
@@ -81,32 +221,28 @@ class DeviceToolsExecutor(private val context: Context) {
 
             if (rearFlashCameraId == null) {
                 ToolExecutionResult(
-                    responseText = "torch failed: no flashlight hardware found on this device",
-                    chatNotice = "Torch unavailable on this device."
+                    responseText = "torch failed: no flashlight hardware found",
+                    chatNotice = "no flash hardware",
+                    isError = true
                 )
             } else {
                 cameraManager.setTorchMode(rearFlashCameraId, turnOn)
                 val status = if (turnOn) "torch on" else "torch off"
-                ToolExecutionResult(
-                    responseText = status,
-                    chatNotice = if (turnOn) "Flashlight turned ON." else "Flashlight turned OFF."
-                )
+                ToolExecutionResult(responseText = status, chatNotice = status)
             }
         } catch (e: Exception) {
             val reason = e.localizedMessage ?: "camera flash busy"
             ToolExecutionResult(
                 responseText = "torch failed: $reason",
-                chatNotice = "Torch error: $reason"
+                chatNotice = reason,
+                isError = true
             )
         }
     }
 
     private fun executeGetTime(): ToolExecutionResult {
         val formatted = SimpleDateFormat("EEEE, d MMMM yyyy, h:mm a", Locale.ENGLISH).format(Date())
-        return ToolExecutionResult(
-            responseText = formatted,
-            chatNotice = "Time checked: $formatted"
-        )
+        return ToolExecutionResult(responseText = formatted, chatNotice = formatted)
     }
 
     private fun executeGetBattery(): ToolExecutionResult {
@@ -114,21 +250,37 @@ class DeviceToolsExecutor(private val context: Context) {
         val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
         val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
         val status = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+        val plugged = intent?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
 
-        val pct = if (level >= 0 && scale > 0) ((level * 100f) / scale).roundToInt() else -1
-        val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+        if (level < 0 || scale <= 0) {
+            return ToolExecutionResult(
+                responseText = "Unable to read battery status",
+                chatNotice = "battery unavailable",
+                isError = true
+            )
+        }
+
+        val pct = (level * 100) / scale
+        val isFull = status == BatteryManager.BATTERY_STATUS_FULL || (pct >= 100 && plugged != 0)
+        val isCharging = plugged != 0 ||
+            status == BatteryManager.BATTERY_STATUS_CHARGING ||
             status == BatteryManager.BATTERY_STATUS_FULL
 
-        val result = if (pct >= 0) {
-            val chargeText = if (isCharging) "charging" else "not charging"
-            "Battery $pct%, $chargeText"
-        } else {
-            "Unable to read battery level"
+        val sourceLabel = when (plugged) {
+            BatteryManager.BATTERY_PLUGGED_AC -> "AC"
+            BatteryManager.BATTERY_PLUGGED_USB -> "USB"
+            BatteryManager.BATTERY_PLUGGED_WIRELESS -> "wireless"
+            else -> ""
         }
-        return ToolExecutionResult(
-            responseText = result,
-            chatNotice = result
-        )
+
+        val result = when {
+            isFull && sourceLabel.isNotEmpty() -> "Battery $pct%, fully charged ($sourceLabel charger connected)"
+            isFull -> "Battery $pct%, fully charged"
+            isCharging && sourceLabel.isNotEmpty() -> "Battery $pct%, charging via $sourceLabel"
+            isCharging -> "Battery $pct%, charging"
+            else -> "Battery $pct%, not charging"
+        }
+        return ToolExecutionResult(responseText = result, chatNotice = result)
     }
 
     private fun executeOpenApp(args: JsonObject): ToolExecutionResult {
@@ -136,22 +288,18 @@ class DeviceToolsExecutor(private val context: Context) {
         if (query.isEmpty()) {
             return ToolExecutionResult(
                 responseText = "app not found: empty app name",
-                chatNotice = "App name was empty."
+                chatNotice = "empty app name",
+                isError = true
             )
         }
 
         val pm = appContext.packageManager
         val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val apps = pm.queryIntentActivities(launcherIntent, 0)
-            .map { info ->
-                val label = info.loadLabel(pm).toString().trim()
-                val pkg = info.activityInfo.packageName
-                Pair(label, pkg)
-            }
+            .map { info -> Pair(info.loadLabel(pm).toString().trim(), info.activityInfo.packageName) }
             .distinctBy { it.second }
 
         val normalizedQuery = query.lowercase(Locale.ENGLISH)
-
         val scored = apps.map { (label, pkg) ->
             val normLabel = label.lowercase(Locale.ENGLISH)
             val score = when {
@@ -162,8 +310,7 @@ class DeviceToolsExecutor(private val context: Context) {
                 else -> {
                     val dist = levenshtein(normalizedQuery, normLabel)
                     val maxLen = maxOf(normalizedQuery.length, normLabel.length).coerceAtLeast(1)
-                    val similarity = 1.0 - (dist.toDouble() / maxLen.toDouble())
-                    (similarity * 600).toInt()
+                    ((1.0 - (dist.toDouble() / maxLen.toDouble())) * 600).toInt()
                 }
             }
             Triple(label, pkg, score)
@@ -177,7 +324,7 @@ class DeviceToolsExecutor(private val context: Context) {
                 appContext.startActivity(launchIntent)
                 return ToolExecutionResult(
                     responseText = "opened ${best.first}",
-                    chatNotice = "Opened ${best.first}."
+                    chatNotice = "opened ${best.first}"
                 )
             }
         }
@@ -188,10 +335,7 @@ class DeviceToolsExecutor(private val context: Context) {
         } else {
             "app not found: $query"
         }
-        return ToolExecutionResult(
-            responseText = notFound,
-            chatNotice = notFound
-        )
+        return ToolExecutionResult(responseText = notFound, chatNotice = notFound, isError = true)
     }
 
     private fun executeSetVolume(args: JsonObject): ToolExecutionResult {
@@ -201,27 +345,22 @@ class DeviceToolsExecutor(private val context: Context) {
             ?: rawElem?.contentOrNull?.trim()?.removeSuffix("%")?.toDoubleOrNull()?.roundToInt()
             ?: return ToolExecutionResult(
                 responseText = "volume failed: invalid percent value",
-                chatNotice = "Volume error: invalid percentage."
+                chatNotice = "invalid percent",
+                isError = true
             )
         val clamped = parsedPercent.coerceIn(0, 100)
 
         return try {
             val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-
-            // Set BOTH STREAM_VOICE_CALL (active in MODE_IN_COMMUNICATION) and STREAM_MUSIC
             val callPct = setStreamToPercent(audioManager, AudioManager.STREAM_VOICE_CALL, clamped, showUi = true)
             val musicPct = setStreamToPercent(audioManager, AudioManager.STREAM_MUSIC, clamped, showUi = false)
-
             ToolExecutionResult(
                 responseText = "volume set to $musicPct% (voice call: $callPct%, media: $musicPct%)",
-                chatNotice = "Volume set to $musicPct%."
+                chatNotice = "$musicPct%"
             )
         } catch (e: Exception) {
             val reason = e.localizedMessage ?: "volume adjustment failed"
-            ToolExecutionResult(
-                responseText = "volume failed: $reason",
-                chatNotice = "Volume error: $reason"
-            )
+            ToolExecutionResult(responseText = "volume failed: $reason", chatNotice = reason, isError = true)
         }
     }
 
@@ -259,18 +398,19 @@ class DeviceToolsExecutor(private val context: Context) {
         if (recipient.isEmpty() || message.isEmpty()) {
             return ToolExecutionResult(
                 responseText = "WhatsApp failed: both recipient and message are required",
-                chatNotice = "WhatsApp requires recipient and message."
+                chatNotice = "missing fields",
+                isError = true
             )
         }
 
         val waPackage = detectWhatsAppPackage()
             ?: return ToolExecutionResult(
                 responseText = "WhatsApp failed: WhatsApp is not installed on this phone",
-                chatNotice = "WhatsApp is not installed."
+                chatNotice = "WhatsApp not installed",
+                isError = true
             )
 
-        val accessibilityEnabled = VenomAccessibilityService.isServiceEnabled(appContext)
-        if (!accessibilityEnabled) {
+        if (!VenomAccessibilityService.isServiceEnabled(appContext)) {
             try {
                 val settingsIntent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -278,28 +418,27 @@ class DeviceToolsExecutor(private val context: Context) {
                 appContext.startActivity(settingsIntent)
             } catch (_: Exception) {}
             return ToolExecutionResult(
-                responseText = "WhatsApp auto-send requires Venom Ai Accessibility Service. Opened Accessibility settings so the user can enable Venom Ai WhatsApp Automation.",
-                chatNotice = "Enable Venom Ai Accessibility Service for WhatsApp auto-send."
+                responseText = "WhatsApp auto-send requires Venom Ai Accessibility Service. Opened Accessibility settings.",
+                chatNotice = "enable Accessibility",
+                isError = true
             )
         }
 
-        // Case 1: User directly spoke/provided a phone number (>= 10 digits)
         val directDigits = recipient.filter { it.isDigit() }
         if (directDigits.length >= 10) {
             val normalizedPhone = normalizeToWhatsAppNumber(directDigits)
-            val last4 = normalizedPhone.takeLast(4)
-            return launchWhatsAppAndArm(waPackage, recipient, normalizedPhone, last4, message)
+            return launchWhatsAppAndArm(waPackage, recipient, normalizedPhone, normalizedPhone.takeLast(4), message)
         }
 
-        // Case 2: Resolve contact name with deduplication & WhatsApp-account priority
         if (ContextCompat.checkSelfPermission(
                 appContext,
                 Manifest.permission.READ_CONTACTS
             ) != PackageManager.PERMISSION_GRANTED
         ) {
             return ToolExecutionResult(
-                responseText = "Contacts permission is not granted. Ask the user to grant Contacts in Permission Manager or provide the 10-digit phone number.",
-                chatNotice = "Grant Contacts permission in Permission Manager."
+                responseText = "Contacts permission is not granted. Enable Contacts in Permission Manager or provide the 10-digit number.",
+                chatNotice = "Contacts permission needed",
+                isError = true
             )
         }
 
@@ -307,17 +446,14 @@ class DeviceToolsExecutor(private val context: Context) {
         if (matches.isEmpty()) {
             return ToolExecutionResult(
                 responseText = "WhatsApp failed: no contact found matching '$recipient'.",
-                chatNotice = "No contact found for $recipient."
+                chatNotice = "no contact: $recipient",
+                isError = true
             )
         }
 
-        // Exact full-name match (case-insensitive) takes immediate priority
-        val exactMatches = matches.filter {
-            it.displayName.trim().equals(recipient.trim(), ignoreCase = true)
-        }
+        val exactMatches = matches.filter { it.displayName.trim().equals(recipient.trim(), ignoreCase = true) }
         val selected = when {
-            exactMatches.size == 1 -> exactMatches.first()
-            exactMatches.size > 1 -> exactMatches.first()
+            exactMatches.isNotEmpty() -> exactMatches.first()
             matches.size == 1 -> matches.first()
             else -> null
         }
@@ -326,12 +462,12 @@ class DeviceToolsExecutor(private val context: Context) {
             val namesList = matches.take(6).joinToString(", ") { it.displayName }
             return ToolExecutionResult(
                 responseText = "multiple contacts found for '$recipient': $namesList. Ask the user which full name to message, then call send_whatsapp_message again with that exact full name.",
-                chatNotice = "Multiple contacts: $namesList"
+                chatNotice = "multiple: $namesList",
+                isError = true
             )
         }
 
-        val last4 = selected.last10.takeLast(4)
-        return launchWhatsAppAndArm(waPackage, selected.displayName, selected.phoneDigits, last4, message)
+        return launchWhatsAppAndArm(waPackage, selected.displayName, selected.phoneDigits, selected.last10.takeLast(4), message)
     }
 
     private fun launchWhatsAppAndArm(
@@ -352,14 +488,11 @@ class DeviceToolsExecutor(private val context: Context) {
             appContext.startActivity(intent)
             ToolExecutionResult(
                 responseText = "WhatsApp message sent to $displayName (number ending in $last4)",
-                chatNotice = "WhatsApp to $displayName (••••$last4)."
+                chatNotice = "$displayName (••••$last4)"
             )
         } catch (e: Exception) {
             val reason = e.localizedMessage ?: "could not open WhatsApp"
-            ToolExecutionResult(
-                responseText = "WhatsApp failed: $reason",
-                chatNotice = "WhatsApp error: $reason"
-            )
+            ToolExecutionResult(responseText = "WhatsApp failed: $reason", chatNotice = reason, isError = true)
         }
     }
 
@@ -373,7 +506,6 @@ class DeviceToolsExecutor(private val context: Context) {
         )
         val selection = "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} LIKE ?"
         val selectionArgs = arrayOf("%${query.trim()}%")
-
         val byContactId = LinkedHashMap<Long, Pair<String, MutableList<PhoneCandidate>>>()
 
         appContext.contentResolver.query(
@@ -405,19 +537,10 @@ class DeviceToolsExecutor(private val context: Context) {
                     accountType.equals("com.whatsapp.w4b", ignoreCase = true)
 
                 val entry = byContactId.getOrPut(contactId) { Pair(displayName, mutableListOf()) }
-                entry.second.add(
-                    PhoneCandidate(
-                        digits = fullNumber,
-                        last10 = last10,
-                        isWhatsApp = isWhatsApp,
-                        isMobile = isMobile
-                    )
-                )
+                entry.second.add(PhoneCandidate(fullNumber, last10, isWhatsApp, isMobile))
             }
         }
 
-        // Collapse each contactId to its best number (com.whatsapp -> TYPE_MOBILE -> first)
-        // and deduplicate across contacts that share the exact same last 10 digits
         val dedupedByLast10 = LinkedHashMap<String, ResolvedContact>()
         for ((contactId, pair) in byContactId) {
             val (name, candidates) = pair
@@ -429,15 +552,9 @@ class DeviceToolsExecutor(private val context: Context) {
                 .firstOrNull() ?: continue
 
             if (!dedupedByLast10.containsKey(best.last10)) {
-                dedupedByLast10[best.last10] = ResolvedContact(
-                    contactId = contactId,
-                    displayName = name,
-                    phoneDigits = best.digits,
-                    last10 = best.last10
-                )
+                dedupedByLast10[best.last10] = ResolvedContact(contactId, name, best.digits, best.last10)
             }
         }
-
         return dedupedByLast10.values.toList()
     }
 
@@ -448,14 +565,8 @@ class DeviceToolsExecutor(private val context: Context) {
 
     private fun detectWhatsAppPackage(): String? {
         val pm = appContext.packageManager
-        val candidates = listOf("com.whatsapp", "com.whatsapp.w4b")
-        return candidates.firstOrNull { pkg ->
-            try {
-                pm.getPackageInfo(pkg, 0)
-                true
-            } catch (_: Exception) {
-                false
-            }
+        return listOf("com.whatsapp", "com.whatsapp.w4b").firstOrNull { pkg ->
+            try { pm.getPackageInfo(pkg, 0); true } catch (_: Exception) { false }
         }
     }
 

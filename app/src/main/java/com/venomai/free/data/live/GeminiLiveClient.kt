@@ -1,6 +1,7 @@
 package com.venomai.free.data.live
 
 import android.util.Base64
+import com.venomai.free.data.model.MemoryEntry
 import com.venomai.free.data.model.VenomPresets
 import com.venomai.free.data.model.VenomSettings
 import kotlinx.serialization.json.Json
@@ -60,7 +61,7 @@ class GeminiLiveClient(
     private val isExplicitClose = AtomicBoolean(false)
     private var connectStartMs: Long = 0L
 
-    fun connect(settings: VenomSettings) {
+    fun connect(settings: VenomSettings, memories: List<MemoryEntry>) {
         disconnect()
         val apiKey = settings.apiKey.trim()
         if (apiKey.isEmpty()) {
@@ -75,13 +76,11 @@ class GeminiLiveClient(
         val wsUrl =
             "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=$apiKey"
 
-        val request = Request.Builder()
-            .url(wsUrl)
-            .build()
+        val request = Request.Builder().url(wsUrl).build()
 
         webSocket = okHttpClient.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                webSocket.send(buildSetupPayload(settings))
+                webSocket.send(buildSetupPayload(settings, memories))
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -125,98 +124,89 @@ class GeminiLiveClient(
         return buildJsonArray {
             add(buildJsonObject {
                 put("functionDeclarations", buildJsonArray {
-                    // Tool 1: set_torch
                     add(buildJsonObject {
                         put("name", "set_torch")
-                        put(
-                            "description",
-                            "Turn the phone rear camera torch / flashlight / light on or off whenever the user asks to switch on or off the torch, light, or flashlight."
-                        )
+                        put("description", "Turn the phone rear camera torch / flashlight / light on or off whenever the user asks.")
                         put("parameters", buildJsonObject {
                             put("type", "OBJECT")
                             put("properties", buildJsonObject {
                                 put("on", buildJsonObject {
                                     put("type", "BOOLEAN")
-                                    put("description", "true to turn the torch on, false to turn it off")
+                                    put("description", "true to turn torch on, false to turn it off")
                                 })
                             })
                             put("required", buildJsonArray { add(JsonPrimitive("on")) })
                         })
                     })
 
-                    // Tool 2a: get_time
                     add(buildJsonObject {
                         put("name", "get_time")
-                        put(
-                            "description",
-                            "Get the exact current time, day of week, and date from the user's phone. Always call this when asked for current time, day, or date."
-                        )
+                        put("description", "Get the exact current time, day of week, and date from the user's phone. Always call this when asked for time or date.")
                     })
 
-                    // Tool 2b: get_battery
                     add(buildJsonObject {
                         put("name", "get_battery")
-                        put(
-                            "description",
-                            "Get the phone's exact current battery percentage and whether it is charging. Always call this when asked about battery level or charging status."
-                        )
+                        put("description", "Get the phone's exact battery percentage, charging state, and charger type (AC/USB/wireless). Always call this when asked about battery.")
                     })
 
-                    // Tool 3: open_app
                     add(buildJsonObject {
                         put("name", "open_app")
-                        put(
-                            "description",
-                            "Open any installed app on the user's phone by its name (e.g. WhatsApp, Camera, Chrome, YouTube)."
-                        )
+                        put("description", "Open any installed app on the user's phone by name (WhatsApp, Camera, Chrome, etc.).")
                         put("parameters", buildJsonObject {
                             put("type", "OBJECT")
                             put("properties", buildJsonObject {
                                 put("name", buildJsonObject {
                                     put("type", "STRING")
-                                    put("description", "Name of the app to open as spoken by the user")
+                                    put("description", "Name of the app to open")
                                 })
                             })
                             put("required", buildJsonArray { add(JsonPrimitive("name")) })
                         })
                     })
 
-                    // Tool 4: set_volume
                     add(buildJsonObject {
                         put("name", "set_volume")
-                        put(
-                            "description",
-                            "Set the phone's media volume (STREAM_MUSIC) to a specific percentage from 0 to 100 whenever the user asks to increase, decrease, mute, or set volume."
-                        )
+                        put("description", "Set the phone's volume from 0 to 100 percent whenever the user asks to increase, decrease, mute, or set volume.")
                         put("parameters", buildJsonObject {
                             put("type", "OBJECT")
                             put("properties", buildJsonObject {
                                 put("percent", buildJsonObject {
                                     put("type", "NUMBER")
-                                    put("description", "Target media volume percentage from 0 to 100")
+                                    put("description", "Target volume percentage from 0 to 100")
                                 })
                             })
                             put("required", buildJsonArray { add(JsonPrimitive("percent")) })
                         })
                     })
 
-                    // Bonus Tool 5: send_whatsapp_message
+                    add(buildJsonObject {
+                        put("name", "play_youtube")
+                        put("description", "Search YouTube for a song or video and automatically play the first real non-ad video.")
+                        put("parameters", buildJsonObject {
+                            put("type", "OBJECT")
+                            put("properties", buildJsonObject {
+                                put("query", buildJsonObject {
+                                    put("type", "STRING")
+                                    put("description", "Song or video name to play on YouTube")
+                                })
+                            })
+                            put("required", buildJsonArray { add(JsonPrimitive("query")) })
+                        })
+                    })
+
                     add(buildJsonObject {
                         put("name", "send_whatsapp_message")
-                        put(
-                            "description",
-                            "Send a WhatsApp message automatically via Android Accessibility when the user asks to send a WhatsApp message to a contact or phone number."
-                        )
+                        put("description", "Send a WhatsApp message automatically via Android Accessibility to a contact or phone number.")
                         put("parameters", buildJsonObject {
                             put("type", "OBJECT")
                             put("properties", buildJsonObject {
                                 put("recipient", buildJsonObject {
                                     put("type", "STRING")
-                                    put("description", "Contact name or phone number (with country code if available)")
+                                    put("description", "Contact name or phone number")
                                 })
                                 put("message", buildJsonObject {
                                     put("type", "STRING")
-                                    put("description", "Exact message text to send on WhatsApp")
+                                    put("description", "Exact message text to send")
                                 })
                             })
                             put("required", buildJsonArray {
@@ -225,37 +215,66 @@ class GeminiLiveClient(
                             })
                         })
                     })
+
+                    add(buildJsonObject {
+                        put("name", "remember")
+                        put("description", "Save a lasting personal fact about the user (name, preference, work, etc.) into long-term memory.")
+                        put("parameters", buildJsonObject {
+                            put("type", "OBJECT")
+                            put("properties", buildJsonObject {
+                                put("fact", buildJsonObject {
+                                    put("type", "STRING")
+                                    put("description", "One clear sentence describing the fact to remember")
+                                })
+                            })
+                            put("required", buildJsonArray { add(JsonPrimitive("fact")) })
+                        })
+                    })
+
+                    add(buildJsonObject {
+                        put("name", "forget")
+                        put("description", "Remove saved memories matching a topic or fact when the user asks to forget something.")
+                        put("parameters", buildJsonObject {
+                            put("type", "OBJECT")
+                            put("properties", buildJsonObject {
+                                put("about", buildJsonObject {
+                                    put("type", "STRING")
+                                    put("description", "Topic or keyword to forget")
+                                })
+                            })
+                            put("required", buildJsonArray { add(JsonPrimitive("about")) })
+                        })
+                    })
+
+                    add(buildJsonObject {
+                        put("name", "list_memories")
+                        put("description", "List all saved facts remembered about the user.")
+                    })
                 })
             })
         }
     }
 
-    private fun buildSetupPayload(settings: VenomSettings): String {
+    private fun buildSetupPayload(settings: VenomSettings, memories: List<MemoryEntry>): String {
         val modelMeta = VenomPresets.modelById(settings.modelId)
-        val modelPath = if (settings.modelId.startsWith("models/")) {
-            settings.modelId
-        } else {
-            "models/${settings.modelId}"
-        }
+        val modelPath = if (settings.modelId.startsWith("models/")) settings.modelId else "models/${settings.modelId}"
+        val startSensitivity = if (settings.highSpeechSensitivity) "START_SENSITIVITY_HIGH" else "START_SENSITIVITY_LOW"
 
-        val startSensitivity = if (settings.highSpeechSensitivity) {
-            "START_SENSITIVITY_HIGH"
+        val assistantName = settings.assistantName.trim().ifEmpty { "Jarvis" }
+        val basePrompt = settings.systemInstruction.trim().ifEmpty { VenomSettings.DEFAULT_SYSTEM_INSTRUCTION }
+        val memoryBlock = if (memories.isNotEmpty()) {
+            val lines = memories.joinToString("\n") { "- ${it.text}" }
+            "\n\nUser ke baare me jo tumhe yaad hai (Saved User Memories):\n$lines"
         } else {
-            "START_SENSITIVITY_LOW"
+            ""
         }
-
-        val basePrompt = settings.systemInstruction.trim().ifEmpty {
-            VenomSettings.DEFAULT_SYSTEM_INSTRUCTION
-        }
-        val fullSystemPrompt = "$basePrompt\n\n$TOOL_DIRECTIVES"
+        val fullSystemPrompt = "Your name is $assistantName. $basePrompt\n\n$TOOL_DIRECTIVES$memoryBlock"
 
         val payload = buildJsonObject {
             put("setup", buildJsonObject {
                 put("model", modelPath)
                 put("generationConfig", buildJsonObject {
-                    put("responseModalities", buildJsonArray {
-                        add(JsonPrimitive("AUDIO"))
-                    })
+                    put("responseModalities", buildJsonArray { add(JsonPrimitive("AUDIO")) })
                     put("speechConfig", buildJsonObject {
                         put("voiceConfig", buildJsonObject {
                             put("prebuiltVoiceConfig", buildJsonObject {
@@ -274,9 +293,7 @@ class GeminiLiveClient(
                 })
                 put("systemInstruction", buildJsonObject {
                     put("parts", buildJsonArray {
-                        add(buildJsonObject {
-                            put("text", fullSystemPrompt)
-                        })
+                        add(buildJsonObject { put("text", fullSystemPrompt) })
                     })
                 })
                 put("tools", buildTools())
@@ -308,9 +325,7 @@ class GeminiLiveClient(
                     add(buildJsonObject {
                         put("id", id)
                         put("name", name)
-                        put("response", buildJsonObject {
-                            put("result", resultText)
-                        })
+                        put("response", buildJsonObject { put("result", resultText) })
                     })
                 })
             })
@@ -321,7 +336,6 @@ class GeminiLiveClient(
     fun sendAudioChunk(pcm16kBytes: ByteArray): Boolean {
         val ws = webSocket ?: return false
         if (!isSetupCompleted.get()) return false
-
         val b64 = Base64.encodeToString(pcm16kBytes, Base64.NO_WRAP)
         val payload = buildJsonObject {
             put("realtimeInput", buildJsonObject {
@@ -337,11 +351,8 @@ class GeminiLiveClient(
     fun sendTextMessage(text: String): Boolean {
         val ws = webSocket ?: return false
         if (!isSetupCompleted.get()) return false
-
         val payload = buildJsonObject {
-            put("realtimeInput", buildJsonObject {
-                put("text", text)
-            })
+            put("realtimeInput", buildJsonObject { put("text", text) })
         }
         return ws.send(payload.toString())
     }
@@ -358,7 +369,6 @@ class GeminiLiveClient(
                 return
             }
 
-            // Handle Live Function Calling toolCall messages
             root["toolCall"]?.jsonObject?.get("functionCalls")?.jsonArray?.let { fnCalls ->
                 val parsed = fnCalls.mapNotNull { elem ->
                     val obj = elem.jsonObject
@@ -367,9 +377,7 @@ class GeminiLiveClient(
                     val args = obj["args"]?.jsonObject ?: buildJsonObject {}
                     LiveFunctionCall(id = id, name = name, args = args)
                 }
-                if (parsed.isNotEmpty()) {
-                    listener.onToolCalls(parsed)
-                }
+                if (parsed.isNotEmpty()) listener.onToolCalls(parsed)
             }
 
             val serverContent = root["serverContent"]?.jsonObject ?: return
@@ -405,16 +413,16 @@ class GeminiLiveClient(
                 listener.onTurnComplete()
             }
         } catch (_: Exception) {
-            // Ignore malformed keepalive frames
+            // Ignore keepalive frames
         }
     }
 
     private fun mapCloseReason(code: Int, reason: String): String {
         return when {
             reason.contains("API key", ignoreCase = true) || code == 1008 ->
-                "Session rejected by Gemini API. Check your API key or try another Live model ($reason)."
+                "Session rejected by Gemini API. Check your API key or Live model."
             reason.isNotBlank() -> reason
-            code == 1000 -> "Live session ended."
+            code == 1000 -> "Offline"
             else -> "Connection closed (code $code)."
         }
     }
@@ -422,22 +430,19 @@ class GeminiLiveClient(
     fun disconnect() {
         isExplicitClose.set(true)
         isSetupCompleted.set(false)
-        try {
-            webSocket?.close(1000, "Client closed")
-        } catch (_: Exception) {
-            // Ignore
-        }
+        try { webSocket?.close(1000, "Client closed") } catch (_: Exception) {}
         webSocket = null
     }
 
     companion object {
         private const val TOOL_DIRECTIVES =
-            "Device Tool Rules (mandatory): " +
-            "1) To turn flashlight/torch/light on or off, always call set_torch. " +
-            "2) Never guess current time, date, or battery level — always call get_time or get_battery. " +
-            "3) To open any app on the phone, always call open_app. " +
-            "4) To raise, lower, mute, or set media volume, always call set_volume. " +
-            "5) To send a WhatsApp message, always call send_whatsapp_message. " +
-            "Report the real tool result truthfully and concisely."
+            "Mandatory Device & Memory Tool Rules: " +
+            "1) For torch/flashlight/light on or off, call set_torch. " +
+            "2) Never guess current time, date, or battery — always call get_time or get_battery. " +
+            "3) To open any app, call open_app. " +
+            "4) To change volume, call set_volume. " +
+            "5) To play a song or video on YouTube, call play_youtube; ONLY say the song is playing if the tool result starts with 'playing:'. " +
+            "6) To send a WhatsApp message, call send_whatsapp_message. " +
+            "7) When the user asks you to remember something or shares a personal fact (name, preferences, work), call remember; when answering memory questions, use the saved memories list and never guess."
     }
 }

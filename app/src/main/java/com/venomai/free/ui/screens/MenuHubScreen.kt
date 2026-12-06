@@ -29,6 +29,15 @@ fun MenuHubScreen(
         )
 
         SectionNavCard(
+            iconRes = R.drawable.ic_spark,
+            accent = VenomColors.CyanAccent,
+            title = "Memories",
+            subtitle = "View or delete ${uiState.memories.size} saved user facts remembered across sessions.",
+            badge = "${uiState.memories.size} SAVED",
+            onClick = { onNavigateSection(AppScreen.MemoriesSection) }
+        )
+
+        SectionNavCard(
             iconRes = R.drawable.ic_bolt,
             accent = VenomColors.CyanAccent,
             title = "Live Audio Telemetry",
