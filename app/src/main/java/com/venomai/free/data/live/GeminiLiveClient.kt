@@ -247,9 +247,7 @@ class GeminiLiveClient(
         val basePrompt = settings.systemInstruction.trim().ifEmpty {
             VenomSettings.DEFAULT_SYSTEM_INSTRUCTION
         }
-        val fullSystemPrompt = "$basePrompt
-
-$TOOL_DIRECTIVES"
+        val fullSystemPrompt = "$basePrompt\n\n$TOOL_DIRECTIVES"
 
         val payload = buildJsonObject {
             put("setup", buildJsonObject {

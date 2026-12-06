@@ -251,7 +251,7 @@ class DeviceToolsExecutor(private val context: Context) {
             VenomAccessibilityService.armAutoSend(15_000L)
             appContext.startActivity(intent)
             ToolExecutionResult(
-                responseText = "WhatsApp message queued and sending to $recipient: "$message"",
+                responseText = "WhatsApp message queued and sending to $recipient: $message",
                 chatNotice = "Sending WhatsApp to $recipient."
             )
         } catch (e: Exception) {
