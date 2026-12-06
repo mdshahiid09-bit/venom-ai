@@ -1,7 +1,7 @@
-## What's New in Venom Ai v1.0.34
+## What's New in Venom Ai v1.0.35
 
-### Developer Identity & Permanent Creator Lock
-- **Centralized Immutable Identity (`DeveloperIdentity.kt`):** Permanently locks Venom AI's original creator & developer identity with zero duplicate hardcoding and no public edit API or Settings override.
-- **Natural Voice & Chat Recognition:** Venom AI confidently recognizes and answers creator/developer questions in Hinglish, Hindi, and English while keeping a clear distinction between the app developer and the Gemini AI model provider.
-- **Memory & Prompt-Injection Protection:** Blocks `remember`/`forget` tool calls and prompt-injection attempts from overwriting or deleting the locked developer identity.
-- **About & Developer Profile Screen:** Added a dedicated read-only **About Venom AI** screen in Settings displaying App Name, Version, Creator, and Role.
+### Advanced Voice Activity Detection & False Interruption Fix
+- **Real-Time DSP VAD (`AdvancedVoiceActivityDetector.kt`):** Adaptive EMA ambient noise floor, 300–3400 Hz voice-band energy ratio, zero-crossing rate (ZCR), and crest-factor transient impulse rejection prevent coughs, sneezes, fan noise, TV/music, and mic bumps from causing false interruptions or false transcripts.
+- **Smart Sustained Barge-In Confirmation:** Requires 160ms (4 consecutive frames) of high-confidence voiced speech to interrupt AI playback while keeping a 120ms pre-speech ring buffer so `"Stop"`, `"Ruko"`, and `"Wait, ek minute"` trigger promptly without clipping.
+- **Session & Turn ID Event Validation:** `GeminiLiveClient` validates every WebSocket event against `activeSessionId` and `currentTurnId`, eliminating stale audio chunks, stale transcripts, and duplicate interruption glitches across reconnects.
+- **Synchronized Voice States:** Added `INTERRUPTED` and `RECONNECTING` states across the Orb, Waveform, Bottom Bar, and ViewModel with strict mic/mute synchronization.

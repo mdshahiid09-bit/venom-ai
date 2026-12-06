@@ -64,6 +64,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private var brainAnalysisJob: kotlinx.coroutines.Job? = null
     private var lastSentText: String = ""
     private var lastSentAtMs: Long = 0L
+    private var lastInterruptHandledMs: Long = 0L
 
     private val liveClient: GeminiLiveClient = GeminiLiveClient(object : GeminiLiveClient.Listener {
         override fun onSetupComplete(handshakeLatencyMs: Long) {
@@ -161,13 +162,21 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         override fun onInterrupted() {
+            val now = System.currentTimeMillis()
+            if (now - lastInterruptHandledMs < 280L) {
+                audioEngine.clearBargeInGate()
+                return
+            }
+            lastInterruptHandledMs = now
             audioEngine.clearBargeInGate()
             audioEngine.flushPlayback()
             commitPendingModelTurnIfNeeded()
+            val muted = _uiState.value.isMuted
+            audioEngine.setMuted(muted)
             _uiState.update {
                 it.copy(
                     connectionState = LiveConnectionState.LISTENING,
-                    statusMessage = "Listening"
+                    statusMessage = if (muted) "Muted" else "Listening"
                 )
             }
         }
@@ -179,6 +188,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { state ->
                 if (state.connectionState == LiveConnectionState.SPEAKING ||
                     state.connectionState == LiveConnectionState.THINKING ||
+                    state.connectionState == LiveConnectionState.INTERRUPTED ||
                     state.connectionState == LiveConnectionState.LISTENING
                 ) {
                     state.copy(
@@ -272,13 +282,14 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             }
         },
         onUserBargeIn = {
+            lastInterruptHandledMs = System.currentTimeMillis()
             commitPendingModelTurnIfNeeded()
-            addLog("AUDIO", "User barge-in detected — flushed AI speech")
+            addLog("AUDIO", "Confirmed speech barge-in — flushed AI playback")
             _uiState.update { state ->
                 if (state.connectionState == LiveConnectionState.SPEAKING) {
                     state.copy(
-                        connectionState = LiveConnectionState.LISTENING,
-                        statusMessage = "Listening"
+                        connectionState = LiveConnectionState.INTERRUPTED,
+                        statusMessage = "Interrupted — Listening"
                     )
                 } else {
                     state
@@ -384,7 +395,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             state.copy(isMuted = next, statusMessage = nextStatus)
         }
         val active = _uiState.value.connectionState
-        if (active == LiveConnectionState.LISTENING || active == LiveConnectionState.SPEAKING || active == LiveConnectionState.THINKING) {
+        if (active == LiveConnectionState.LISTENING || active == LiveConnectionState.SPEAKING || active == LiveConnectionState.THINKING || active == LiveConnectionState.INTERRUPTED) {
             LiveSessionService.updateState(
                 appContext,
                 isMuted = next,
@@ -431,7 +442,9 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleLiveSession() {
         val state = _uiState.value
         val isActive = state.connectionState == LiveConnectionState.CONNECTING ||
+            state.connectionState == LiveConnectionState.RECONNECTING ||
             state.connectionState == LiveConnectionState.LISTENING ||
+            state.connectionState == LiveConnectionState.INTERRUPTED ||
             state.connectionState == LiveConnectionState.THINKING ||
             state.connectionState == LiveConnectionState.SPEAKING
         if (isActive) stopLiveSession() else startLiveSession()

@@ -26,6 +26,7 @@ import okhttp3.WebSocketListener
 import okio.ByteString
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 data class LiveFunctionCall(
     val id: String,
@@ -62,7 +63,12 @@ class GeminiLiveClient(
     private var webSocket: WebSocket? = null
     private val isSetupCompleted = AtomicBoolean(false)
     private val isExplicitClose = AtomicBoolean(false)
+    private val activeSessionId = AtomicLong(0L)
+    private val currentTurnId = AtomicLong(0L)
     private var connectStartMs: Long = 0L
+
+    fun currentSessionId(): Long = activeSessionId.get()
+    fun currentTurnId(): Long = currentTurnId.get()
 
     fun connect(settings: VenomSettings, memories: List<MemoryEntry>, recentContext: List<String> = emptyList()) {
         disconnect()
@@ -72,6 +78,8 @@ class GeminiLiveClient(
             return
         }
 
+        val sessionId = activeSessionId.incrementAndGet()
+        currentTurnId.set(0L)
         isExplicitClose.set(false)
         isSetupCompleted.set(false)
         connectStartMs = System.currentTimeMillis()
@@ -83,15 +91,21 @@ class GeminiLiveClient(
 
         webSocket = okHttpClient.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
+                if (sessionId != activeSessionId.get()) {
+                    webSocket.close(1000, "Stale session")
+                    return
+                }
                 webSocket.send(buildSetupPayload(settings, memories, recentContext))
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
-                handleServerJson(text)
+                if (sessionId != activeSessionId.get()) return
+                handleServerJson(text, sessionId)
             }
 
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
-                handleServerJson(bytes.utf8())
+                if (sessionId != activeSessionId.get()) return
+                handleServerJson(bytes.utf8(), sessionId)
             }
 
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
@@ -99,6 +113,7 @@ class GeminiLiveClient(
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                if (sessionId != activeSessionId.get()) return
                 isSetupCompleted.set(false)
                 if (!isExplicitClose.get()) {
                     listener.onDisconnected(code, mapCloseReason(code, reason))
@@ -106,6 +121,7 @@ class GeminiLiveClient(
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                if (sessionId != activeSessionId.get()) return
                 isSetupCompleted.set(false)
                 if (!isExplicitClose.get()) {
                     val httpCode = response?.code
@@ -529,7 +545,8 @@ class GeminiLiveClient(
         return ws.send(payload.toString())
     }
 
-    private fun handleServerJson(raw: String) {
+    private fun handleServerJson(raw: String, sessionId: Long) {
+        if (sessionId != activeSessionId.get()) return
         try {
             val root = json.parseToJsonElement(raw).jsonObject
 
@@ -555,6 +572,7 @@ class GeminiLiveClient(
             val serverContent = root["serverContent"]?.jsonObject ?: return
 
             if (serverContent["interrupted"]?.jsonPrimitive?.booleanOrNull == true) {
+                currentTurnId.incrementAndGet()
                 listener.onInterrupted()
             }
 
@@ -582,6 +600,7 @@ class GeminiLiveClient(
             }
 
             if (serverContent["turnComplete"]?.jsonPrimitive?.booleanOrNull == true) {
+                currentTurnId.incrementAndGet()
                 listener.onTurnComplete()
             }
         } catch (_: Exception) {
@@ -600,6 +619,7 @@ class GeminiLiveClient(
     }
 
     fun disconnect() {
+        activeSessionId.incrementAndGet()
         isExplicitClose.set(true)
         isSetupCompleted.set(false)
         try { webSocket?.close(1000, "Client closed") } catch (_: Exception) {}

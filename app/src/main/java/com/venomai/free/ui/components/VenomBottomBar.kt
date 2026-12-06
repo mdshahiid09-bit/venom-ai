@@ -52,7 +52,9 @@ fun VenomBottomBar(
     modifier: Modifier = Modifier
 ) {
     val isLive = connectionState == LiveConnectionState.CONNECTING ||
+        connectionState == LiveConnectionState.RECONNECTING ||
         connectionState == LiveConnectionState.LISTENING ||
+        connectionState == LiveConnectionState.INTERRUPTED ||
         connectionState == LiveConnectionState.THINKING ||
         connectionState == LiveConnectionState.SPEAKING
 

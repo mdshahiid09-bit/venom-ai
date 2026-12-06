@@ -8,6 +8,8 @@ enum class LiveConnectionState {
     LISTENING,
     THINKING,
     SPEAKING,
+    INTERRUPTED,
+    RECONNECTING,
     ERROR
 }
 

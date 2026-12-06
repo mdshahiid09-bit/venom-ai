@@ -44,8 +44,8 @@ fun VenomOrb(
 ) {
     val voiceAmp = when (connectionState) {
         LiveConnectionState.SPEAKING -> outputAmplitude.coerceAtLeast(0.12f)
-        LiveConnectionState.LISTENING -> inputAmplitude.coerceAtLeast(0.05f)
-        LiveConnectionState.THINKING, LiveConnectionState.CONNECTING -> 0.16f
+        LiveConnectionState.LISTENING, LiveConnectionState.INTERRUPTED -> inputAmplitude.coerceAtLeast(0.05f)
+        LiveConnectionState.THINKING, LiveConnectionState.CONNECTING, LiveConnectionState.RECONNECTING -> 0.16f
         else -> 0f
     }
 
@@ -58,8 +58,8 @@ fun VenomOrb(
     // Three distinct pastel 3D clay palettes for Listening, Thinking, Speaking (default #5AD7F5 -> #5B7CFA)
     val topColor by animateColorAsState(
         targetValue = when (connectionState) {
-            LiveConnectionState.LISTENING -> Color(0xFF6CE5F5)
-            LiveConnectionState.THINKING, LiveConnectionState.CONNECTING -> Color(0xFFD2C4FF)
+            LiveConnectionState.LISTENING, LiveConnectionState.INTERRUPTED -> Color(0xFF6CE5F5)
+            LiveConnectionState.THINKING, LiveConnectionState.CONNECTING, LiveConnectionState.RECONNECTING -> Color(0xFFD2C4FF)
             LiveConnectionState.SPEAKING -> Color(0xFFFFB8D9)
             LiveConnectionState.ERROR -> Color(0xFFFFA8B8)
             LiveConnectionState.IDLE -> Color(0xFF5AD7F5)
@@ -70,8 +70,8 @@ fun VenomOrb(
 
     val bottomColor by animateColorAsState(
         targetValue = when (connectionState) {
-            LiveConnectionState.LISTENING -> Color(0xFF5B7CFA)
-            LiveConnectionState.THINKING, LiveConnectionState.CONNECTING -> Color(0xFF7E8DF8)
+            LiveConnectionState.LISTENING, LiveConnectionState.INTERRUPTED -> Color(0xFF5B7CFA)
+            LiveConnectionState.THINKING, LiveConnectionState.CONNECTING, LiveConnectionState.RECONNECTING -> Color(0xFF7E8DF8)
             LiveConnectionState.SPEAKING -> Color(0xFF9C7CF8)
             LiveConnectionState.ERROR -> Color(0xFFF05A78)
             LiveConnectionState.IDLE -> Color(0xFF5B7CFA)

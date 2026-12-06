@@ -74,12 +74,14 @@ fun HomeScreen(
     val assistantTitle = uiState.settings.assistantName.trim().ifEmpty { "Venom Ai" }.uppercase()
 
     val isLive = uiState.connectionState == LiveConnectionState.CONNECTING ||
+        uiState.connectionState == LiveConnectionState.RECONNECTING ||
         uiState.connectionState == LiveConnectionState.LISTENING ||
+        uiState.connectionState == LiveConnectionState.INTERRUPTED ||
         uiState.connectionState == LiveConnectionState.THINKING ||
         uiState.connectionState == LiveConnectionState.SPEAKING
 
-    val isReconnecting = uiState.connectionState == LiveConnectionState.CONNECTING &&
-        uiState.statusMessage.contains("Reconnect", ignoreCase = true)
+    val isReconnecting = uiState.connectionState == LiveConnectionState.RECONNECTING || (uiState.connectionState == LiveConnectionState.CONNECTING &&
+        uiState.statusMessage.contains("Reconnect", ignoreCase = true))
 
     // Live Call-Style Session Duration Ticker (MM:SS)
     var elapsedSeconds by remember { mutableLongStateOf(0L) }
@@ -103,9 +105,9 @@ fun HomeScreen(
 
     val statusDotColor = when {
         uiState.isMuted && isLive -> Color(0xFFD97706)
-        uiState.connectionState == LiveConnectionState.LISTENING -> Color(0xFF10B981)
+        uiState.connectionState == LiveConnectionState.LISTENING || uiState.connectionState == LiveConnectionState.INTERRUPTED -> Color(0xFF10B981)
         uiState.connectionState == LiveConnectionState.THINKING ||
-            uiState.connectionState == LiveConnectionState.CONNECTING -> ClayColors.AccentBlue
+            uiState.connectionState == LiveConnectionState.CONNECTING || uiState.connectionState == LiveConnectionState.RECONNECTING -> ClayColors.AccentBlue
         uiState.connectionState == LiveConnectionState.SPEAKING -> Color(0xFFEC4899)
         uiState.connectionState == LiveConnectionState.ERROR -> Color(0xFFE11D48)
         else -> ClayColors.TextMuted
@@ -289,6 +291,8 @@ fun HomeScreen(
                 LiveConnectionState.LISTENING -> if (uiState.isMuted) "Microphone Muted" else "Listening..."
                 LiveConnectionState.THINKING -> "Thinking & running tools..."
                 LiveConnectionState.SPEAKING -> "$assistantTitle is speaking"
+                LiveConnectionState.INTERRUPTED -> "Listening..."
+                LiveConnectionState.RECONNECTING -> "Reconnecting live voice..."
                 LiveConnectionState.ERROR -> "Connection interrupted"
             },
             style = MaterialTheme.typography.bodyLarge,
@@ -424,9 +428,9 @@ private fun ClayVoiceWaveform(
 
     val rawLevel = when {
         connectionState == LiveConnectionState.SPEAKING -> outputAmplitude.coerceAtLeast(0.22f)
-        connectionState == LiveConnectionState.LISTENING && !isMuted -> inputAmplitude.coerceAtLeast(0.10f)
+        (connectionState == LiveConnectionState.LISTENING || connectionState == LiveConnectionState.INTERRUPTED) && !isMuted -> inputAmplitude.coerceAtLeast(0.10f)
         connectionState == LiveConnectionState.THINKING ||
-            connectionState == LiveConnectionState.CONNECTING -> 0.28f
+            connectionState == LiveConnectionState.CONNECTING || connectionState == LiveConnectionState.RECONNECTING -> 0.28f
         else -> 0.04f
     }
 
@@ -440,8 +444,8 @@ private fun ClayVoiceWaveform(
         isMuted && connectionState == LiveConnectionState.LISTENING -> Color(0xFFD97706)
         connectionState == LiveConnectionState.SPEAKING -> Color(0xFF9C7CF8)
         connectionState == LiveConnectionState.THINKING ||
-            connectionState == LiveConnectionState.CONNECTING -> ClayColors.AccentBlue
-        connectionState == LiveConnectionState.LISTENING -> Color(0xFF0EA5E9)
+            connectionState == LiveConnectionState.CONNECTING || connectionState == LiveConnectionState.RECONNECTING -> ClayColors.AccentBlue
+        connectionState == LiveConnectionState.LISTENING || connectionState == LiveConnectionState.INTERRUPTED -> Color(0xFF0EA5E9)
         else -> Color(0xFF94A3B8)
     }
 

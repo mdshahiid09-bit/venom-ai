@@ -363,7 +363,9 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
 
     if (showExitConfirmDialog) {
         val isLiveActive = uiState.connectionState == LiveConnectionState.CONNECTING ||
+            uiState.connectionState == LiveConnectionState.RECONNECTING ||
             uiState.connectionState == LiveConnectionState.LISTENING ||
+            uiState.connectionState == LiveConnectionState.INTERRUPTED ||
             uiState.connectionState == LiveConnectionState.THINKING ||
             uiState.connectionState == LiveConnectionState.SPEAKING
 

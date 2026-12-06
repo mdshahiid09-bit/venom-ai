@@ -128,6 +128,8 @@ fun ConnectionStatusPill(
     val (label, dotColor) = when {
         !hasApiKey -> "KEY REQUIRED" to VenomColors.AmberAccent
         connectionState == LiveConnectionState.CONNECTING -> "CONNECTING" to VenomColors.VioletAccent
+        connectionState == LiveConnectionState.RECONNECTING -> "RECONNECTING" to VenomColors.AmberAccent
+        connectionState == LiveConnectionState.INTERRUPTED -> "INTERRUPTED" to VenomColors.CyanAccent
         connectionState == LiveConnectionState.LISTENING -> "LIVE LISTENING" to VenomColors.EmeraldAccent
         connectionState == LiveConnectionState.THINKING -> "THINKING" to VenomColors.VioletAccent
         connectionState == LiveConnectionState.SPEAKING -> "SPEAKING" to Color(0xFFEC4899)

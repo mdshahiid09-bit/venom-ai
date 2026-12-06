@@ -32,7 +32,8 @@ class LiveAudioEngine(
     private val onOutputAmplitude: (Float) -> Unit,
     private val onAudioEffectsStatus: (aecActive: Boolean, nsActive: Boolean, agcActive: Boolean, loudspeakerActive: Boolean) -> Unit,
     private val onUserBargeIn: () -> Unit = {},
-    private val onAudioError: (String) -> Unit
+    private val onAudioError: (String) -> Unit,
+    private val vadConfig: VadConfig = VadConfig()
 ) {
     private val audioManager = context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -45,6 +46,7 @@ class LiveAudioEngine(
     private var noiseSuppressor: NoiseSuppressor? = null
     private var automaticGainControl: AutomaticGainControl? = null
 
+    private val vad = AdvancedVoiceActivityDetector(vadConfig)
     private val playbackQueue = LinkedBlockingQueue<ByteArray>()
     private val isRunning = AtomicBoolean(false)
     private val isMutedFlag = AtomicBoolean(false)
@@ -63,6 +65,7 @@ class LiveAudioEngine(
         if (!isRunning.compareAndSet(false, true)) return
         bargeInEnabledFlag.set(bargeInEnabled)
         bargeInHoldUntilMs.set(0L)
+        vad.reset()
 
         try {
             configureCommunicationRouting(loudspeakerEnabled)
@@ -96,23 +99,38 @@ class LiveAudioEngine(
             var agcEnabled = false
             val sessionId = record.audioSessionId
 
-            if (AcousticEchoCanceler.isAvailable()) {
-                echoCanceler = AcousticEchoCanceler.create(sessionId)?.apply {
-                    setEnabled(true)
-                    aecEnabled = this.enabled
+            // Safely attach each hardware audio effect only if supported by the device
+            try {
+                if (AcousticEchoCanceler.isAvailable()) {
+                    echoCanceler = AcousticEchoCanceler.create(sessionId)?.apply {
+                        setEnabled(true)
+                        aecEnabled = this.enabled
+                    }
                 }
+            } catch (_: Exception) {
+                aecEnabled = false
             }
-            if (NoiseSuppressor.isAvailable()) {
-                noiseSuppressor = NoiseSuppressor.create(sessionId)?.apply {
-                    setEnabled(true)
-                    nsEnabled = this.enabled
+
+            try {
+                if (NoiseSuppressor.isAvailable()) {
+                    noiseSuppressor = NoiseSuppressor.create(sessionId)?.apply {
+                        setEnabled(true)
+                        nsEnabled = this.enabled
+                    }
                 }
+            } catch (_: Exception) {
+                nsEnabled = false
             }
-            if (micGainBoostEnabled && AutomaticGainControl.isAvailable()) {
-                automaticGainControl = AutomaticGainControl.create(sessionId)?.apply {
-                    setEnabled(true)
-                    agcEnabled = this.enabled
+
+            try {
+                if (micGainBoostEnabled && AutomaticGainControl.isAvailable()) {
+                    automaticGainControl = AutomaticGainControl.create(sessionId)?.apply {
+                        setEnabled(true)
+                        agcEnabled = this.enabled
+                    }
                 }
+            } catch (_: Exception) {
+                agcEnabled = false
             }
 
             aecActiveFlag.set(aecEnabled)
@@ -197,8 +215,11 @@ class LiveAudioEngine(
         captureJob = scope.launch {
             Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
             val chunkBuffer = ByteArray(CAPTURE_CHUNK_BYTES)
-            var consecutiveLoudFrames = 0
-            var previousFrame: ByteArray? = null
+            val bargePreBuffer = ArrayDeque<ByteArray>(4)
+            val idlePreBuffer = ArrayDeque<ByteArray>(4)
+            var bargeInConfirmFrames = 0
+            var listeningOnsetFrames = 0
+            var listeningHangover = 0
 
             while (isActive && isRunning.get()) {
                 val read = record.read(chunkBuffer, 0, chunkBuffer.size)
@@ -219,64 +240,128 @@ class LiveAudioEngine(
                     val isInEchoTail = !isInBargeInHold && !isActivelyPlaying &&
                         elapsedSincePlayback <= ECHO_GATE_TAIL_MS
 
-                    // Boost mic gently when not actively playing; during barge-in hold stream full voice
+                    // Boost mic gently when not actively playing; avoid amplifying speaker bleed
                     if (micGainBoostEnabled && !isActivelyPlaying) {
-                        applySoftMicGain(data, read, gain = 1.28f)
+                        applySoftMicGain(data, read, gain = 1.24f)
                     }
 
-                    val rms = calculateNormalizedRms(data, read)
-                    val bargeThreshold = if (aecActiveFlag.get()) BARGE_IN_RMS_AEC else BARGE_IN_RMS_NO_AEC
-                    val echoTailThreshold = if (aecActiveFlag.get()) ECHO_TAIL_RMS_AEC else ECHO_TAIL_RMS_NO_AEC
-
                     if (isMutedFlag.get()) {
-                        consecutiveLoudFrames = 0
-                        previousFrame = null
+                        bargeInConfirmFrames = 0
+                        listeningOnsetFrames = 0
+                        listeningHangover = 0
+                        bargePreBuffer.clear()
+                        idlePreBuffer.clear()
                         onInputAmplitude(0f)
-                    } else if (isInBargeInHold) {
-                        // User just barged in: stream 100% of voice cleanly to Gemini so it hears 'Stop'/'Ruko'
-                        consecutiveLoudFrames = 0
-                        previousFrame = null
-                        onInputAmplitude(rms)
-                        onPcmCaptured(data)
-                    } else if (isActivelyPlaying) {
-                        if (bargeInEnabledFlag.get() && rms >= bargeThreshold) {
-                            consecutiveLoudFrames++
-                        } else {
-                            consecutiveLoudFrames = 0
-                        }
-                        if (bargeInEnabledFlag.get() && consecutiveLoudFrames >= BARGE_IN_REQUIRED_FRAMES) {
-                            // Instant local barge-in (<80ms): flush speaker, hold drop-gate for residual packets,
-                            // and send pre-frame + current frame so Gemini never misses the start of 'Stop'/'Ruko'
-                            bargeInHoldUntilMs.set(now + BARGE_IN_DROP_HOLD_MS)
-                            flushPlayback()
-                            onUserBargeIn()
-                            consecutiveLoudFrames = 0
-                            onInputAmplitude(rms)
-                            previousFrame?.let { onPcmCaptured(it) }
-                            previousFrame = null
+                        continue
+                    }
+
+                    val analysis = vad.analyzeFrame(
+                        pcm16Le = data,
+                        length = read,
+                        isPlaybackActive = isActivelyPlaying || isInEchoTail,
+                        aecActive = aecActiveFlag.get()
+                    )
+
+                    when {
+                        isInBargeInHold -> {
+                            // User confirmed barge-in: stream full voice cleanly so Gemini hears 'Stop'/'Ruko'/command
+                            bargeInConfirmFrames = 0
+                            bargePreBuffer.clear()
+                            listeningHangover = vadConfig.listeningHangoverFrames
+                            onInputAmplitude(analysis.rms)
                             onPcmCaptured(data)
-                        } else {
-                            // Keep latest frame as 40ms pre-buffer for barge-in, send silence to prevent echo loop
-                            previousFrame = if (rms >= bargeThreshold * 0.75f) data else null
-                            onInputAmplitude(0f)
-                            onPcmCaptured(ByteArray(read))
                         }
-                    } else if (isInEchoTail) {
-                        if (rms >= echoTailThreshold) {
-                            lastPlaybackActiveMs.set(0L)
-                            previousFrame = null
-                            onInputAmplitude(rms)
-                            onPcmCaptured(data)
-                        } else {
-                            previousFrame = null
-                            onInputAmplitude(0f)
-                            onPcmCaptured(ByteArray(read))
+
+                        isActivelyPlaying -> {
+                            listeningOnsetFrames = 0
+                            listeningHangover = 0
+                            idlePreBuffer.clear()
+
+                            if (bargeInEnabledFlag.get() && analysis.isSpeechCandidate) {
+                                bargeInConfirmFrames++
+                                if (bargePreBuffer.size >= MAX_PRE_BUFFER_FRAMES) {
+                                    bargePreBuffer.removeFirst()
+                                }
+                                bargePreBuffer.addLast(data)
+
+                                if (bargeInConfirmFrames >= vadConfig.bargeInMinConsecutiveFrames) {
+                                    // Confirmed sustained human speech (>=160ms, non-transient, voice-band verified):
+                                    // Flush speaker immediately, engage residual drop-gate, and replay pre-buffered frames
+                                    bargeInHoldUntilMs.set(now + BARGE_IN_DROP_HOLD_MS)
+                                    flushPlayback()
+                                    onUserBargeIn()
+                                    bargeInConfirmFrames = 0
+                                    listeningHangover = vadConfig.listeningHangoverFrames
+                                    onInputAmplitude(analysis.rms)
+                                    while (bargePreBuffer.isNotEmpty()) {
+                                        onPcmCaptured(bargePreBuffer.removeFirst())
+                                    }
+                                } else {
+                                    // Still confirming — do NOT interrupt playback on short cough/sneeze/noise
+                                    onInputAmplitude(0f)
+                                    onPcmCaptured(ByteArray(read))
+                                }
+                            } else {
+                                bargeInConfirmFrames = 0
+                                bargePreBuffer.clear()
+                                onInputAmplitude(0f)
+                                onPcmCaptured(ByteArray(read))
+                            }
                         }
-                    } else {
-                        consecutiveLoudFrames = 0
-                        previousFrame = null
-                        onInputAmplitude(rms)
-                        onPcmCaptured(data)
+
+                        isInEchoTail -> {
+                            bargeInConfirmFrames = 0
+                            bargePreBuffer.clear()
+                            if (analysis.isSpeechCandidate) {
+                                lastPlaybackActiveMs.set(0L)
+                                listeningHangover = vadConfig.listeningHangoverFrames
+                                onInputAmplitude(analysis.rms)
+                                onPcmCaptured(data)
+                            } else {
+                                onInputAmplitude(0f)
+                                onPcmCaptured(ByteArray(read))
+                            }
+                        }
+
+                        else -> {
+                            // Idle listening with adaptive noise floor + onset/offset speech gating
+                            bargeInConfirmFrames = 0
+                            bargePreBuffer.clear()
+
+                            if (analysis.isSpeechCandidate) {
+                                listeningOnsetFrames++
+                                if (listeningHangover > 0 || listeningOnsetFrames >= vadConfig.listeningMinConsecutiveFrames) {
+                                    if (listeningHangover == 0) {
+                                        while (idlePreBuffer.isNotEmpty()) {
+                                            onPcmCaptured(idlePreBuffer.removeFirst())
+                                        }
+                                    }
+                                    listeningHangover = vadConfig.listeningHangoverFrames
+                                    onInputAmplitude(analysis.rms)
+                                    onPcmCaptured(data)
+                                } else {
+                                    if (idlePreBuffer.size >= MAX_PRE_BUFFER_FRAMES) {
+                                        idlePreBuffer.removeFirst()
+                                    }
+                                    idlePreBuffer.addLast(data)
+                                    onInputAmplitude(analysis.rms * 0.35f)
+                                    onPcmCaptured(ByteArray(read))
+                                }
+                            } else if (listeningHangover > 0) {
+                                listeningHangover--
+                                listeningOnsetFrames = 0
+                                onInputAmplitude(analysis.rms * 0.5f)
+                                onPcmCaptured(data)
+                            } else {
+                                listeningOnsetFrames = 0
+                                if (idlePreBuffer.size >= 2) {
+                                    idlePreBuffer.removeFirst()
+                                }
+                                idlePreBuffer.addLast(data)
+                                onInputAmplitude(0f)
+                                onPcmCaptured(ByteArray(read))
+                            }
+                        }
                     }
                 }
             }
@@ -331,6 +416,8 @@ class LiveAudioEngine(
         if (muted) onInputAmplitude(0f)
     }
 
+    fun isMuted(): Boolean = isMutedFlag.get()
+
     fun clearBargeInGate() {
         bargeInHoldUntilMs.set(0L)
     }
@@ -379,6 +466,7 @@ class LiveAudioEngine(
         playbackQueue.clear()
         lastPlaybackActiveMs.set(0L)
         bargeInHoldUntilMs.set(0L)
+        vad.reset()
         onInputAmplitude(0f)
         onOutputAmplitude(0f)
         cleanupHardware()
@@ -434,11 +522,7 @@ class LiveAudioEngine(
         private const val ECHO_GATE_TAIL_MS = 550L
         // Drop residual server audio packets for up to 1.6s after local barge-in until server confirms interrupted/turnComplete
         private const val BARGE_IN_DROP_HOLD_MS = 1600L
-        // Adaptive thresholds: conversational speech ('Stop'/'Ruko') triggers easily with hardware AEC while blocking echo
-        private const val BARGE_IN_RMS_AEC = 0.14f
-        private const val BARGE_IN_RMS_NO_AEC = 0.24f
-        private const val BARGE_IN_REQUIRED_FRAMES = 2
-        private const val ECHO_TAIL_RMS_AEC = 0.14f
-        private const val ECHO_TAIL_RMS_NO_AEC = 0.20f
+        // Keep up to 3 frames (120ms) pre-speech buffer so initial syllables are never clipped
+        private const val MAX_PRE_BUFFER_FRAMES = 3
     }
 }
