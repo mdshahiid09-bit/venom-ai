@@ -1,7 +1,6 @@
 package com.venomai.free.ui.components
 
 import androidx.annotation.DrawableRes
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -10,7 +9,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -26,7 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -37,7 +34,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -46,7 +42,6 @@ import androidx.compose.ui.unit.sp
 import com.venomai.free.R
 import com.venomai.free.data.model.LiveConnectionState
 import com.venomai.free.data.model.MainTab
-import com.venomai.free.ui.theme.VenomColors
 
 @Composable
 fun VenomBottomBar(
@@ -61,7 +56,7 @@ fun VenomBottomBar(
         connectionState == LiveConnectionState.THINKING ||
         connectionState == LiveConnectionState.SPEAKING
 
-    val infinite = rememberInfiniteTransition(label = "micPulse")
+    val infinite = rememberInfiniteTransition(label = "clayMicGlow")
     val pulseScale by infinite.animateFloat(
         initialValue = 1.0f,
         targetValue = 1.24f,
@@ -69,50 +64,31 @@ fun VenomBottomBar(
             animation = tween(1050),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "micPulseScale"
-    )
-
-    val liveGlow by animateColorAsState(
-        targetValue = when (connectionState) {
-            LiveConnectionState.LISTENING -> VenomColors.CyanAccent
-            LiveConnectionState.THINKING, LiveConnectionState.CONNECTING -> VenomColors.VioletAccent
-            LiveConnectionState.SPEAKING -> VenomColors.EmeraldAccent
-            else -> VenomColors.CyanAccent
-        },
-        animationSpec = tween(350),
-        label = "liveGlow"
+        label = "clayPulse"
     )
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.BottomCenter
     ) {
-        // 5-Slot Frosted Glass Dock (Home | Chat | [Mic Space] | Memories | Modules)
+        // Puffy 3D Clay 5-Slot Dock
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(66.dp)
-                .clip(RoundedCornerShape(26.dp))
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color(0x28FFFFFF), Color(0xDC080E1C))
-                    )
-                )
-                .border(
-                    width = 1.dp,
-                    brush = Brush.linearGradient(
-                        listOf(VenomColors.GlassBorder, VenomColors.GlassBorderSubtle)
-                    ),
-                    shape = RoundedCornerShape(26.dp)
+                .height(68.dp)
+                .claySurface(
+                    color = ClayColors.SurfaceWhite,
+                    cornerRadius = 32.dp,
+                    depth = 9.dp
                 )
                 .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            NavTabItem(
+            ClayNavTab(
                 iconRes = R.drawable.ic_home,
                 label = "Home",
                 selected = activeTab == MainTab.HOME,
@@ -120,7 +96,7 @@ fun VenomBottomBar(
                 modifier = Modifier.weight(1f)
             )
 
-            NavTabItem(
+            ClayNavTab(
                 iconRes = R.drawable.ic_chat,
                 label = "Chat",
                 selected = activeTab == MainTab.CHAT,
@@ -128,9 +104,9 @@ fun VenomBottomBar(
                 modifier = Modifier.weight(1f)
             )
 
-            Spacer(modifier = Modifier.width(68.dp))
+            Spacer(modifier = Modifier.width(72.dp))
 
-            NavTabItem(
+            ClayNavTab(
                 iconRes = R.drawable.ic_spark,
                 label = "Memory",
                 selected = activeTab == MainTab.MEMORIES,
@@ -138,7 +114,7 @@ fun VenomBottomBar(
                 modifier = Modifier.weight(1f)
             )
 
-            NavTabItem(
+            ClayNavTab(
                 iconRes = R.drawable.ic_layers,
                 label = "Modules",
                 selected = activeTab == MainTab.MODULES,
@@ -147,45 +123,38 @@ fun VenomBottomBar(
             )
         }
 
-        // Item 3 (Center): Elevated Glowing Live Mic Start/Stop Button
+        // Center Large Puffy Clay Start/Stop Button (sinks inward on press, soft cyan glow when active)
         Box(
-            modifier = Modifier.padding(bottom = 10.dp),
+            modifier = Modifier.padding(bottom = 12.dp),
             contentAlignment = Alignment.Center
         ) {
             if (isLive) {
                 Box(
                     modifier = Modifier
-                        .size(72.dp)
+                        .size(76.dp)
                         .scale(pulseScale)
                         .clip(CircleShape)
-                        .background(liveGlow.copy(alpha = 0.25f))
+                        .background(ClayColors.AccentCyan.copy(alpha = 0.34f))
                 )
             }
+
             val pressInteraction = remember { MutableInteractionSource() }
             val pressed by pressInteraction.collectIsPressedAsState()
-            val btnScale by animateFloatAsState(
-                targetValue = if (pressed) 0.90f else 1f,
-                animationSpec = spring(stiffness = 500f),
-                label = "micScale"
+            val scale by animateFloatAsState(
+                targetValue = if (pressed) 0.92f else 1f,
+                animationSpec = spring(stiffness = 480f),
+                label = "clayCenterScale"
             )
+
             Box(
                 modifier = Modifier
-                    .size(64.dp)
-                    .scale(btnScale)
-                    .clip(CircleShape)
-                    .background(
-                        Brush.linearGradient(
-                            if (isLive) {
-                                listOf(VenomColors.CrimsonAccent, Color(0xFF991B1B))
-                            } else {
-                                listOf(VenomColors.CyanAccent, VenomColors.VioletAccent)
-                            }
-                        )
-                    )
-                    .border(
-                        width = 1.8.dp,
-                        color = Color.White.copy(alpha = 0.6f),
-                        shape = CircleShape
+                    .size(66.dp)
+                    .scale(scale)
+                    .claySurface(
+                        color = if (isLive) Color(0xFFFF8BA7) else ClayColors.AccentCyan,
+                        cornerRadius = 34.dp,
+                        depth = 10.dp,
+                        isPressed = pressed
                     )
                     .clickable(
                         interactionSource = pressInteraction,
@@ -199,7 +168,7 @@ fun VenomBottomBar(
                         id = if (isLive) R.drawable.ic_mic_off else R.drawable.ic_mic
                     ),
                     contentDescription = if (isLive) "Stop live voice" else "Start live voice",
-                    tint = if (isLive) Color.White else Color(0xFF041318),
+                    tint = if (isLive) Color.White else ClayColors.TextDark,
                     modifier = Modifier.size(27.dp)
                 )
             }
@@ -208,32 +177,44 @@ fun VenomBottomBar(
 }
 
 @Composable
-private fun NavTabItem(
+private fun ClayNavTab(
     @DrawableRes iconRes: Int,
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val tint = if (selected) VenomColors.CyanAccent else VenomColors.TextSecondary
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.90f else 1f,
         animationSpec = spring(stiffness = 500f),
-        label = "tabScale"
+        label = "clayTabScale"
     )
+    val tint = if (selected) ClayColors.AccentBlue else ClayColors.TextMuted
 
     Column(
         modifier = modifier
             .scale(scale)
-            .clip(RoundedCornerShape(16.dp))
+            .padding(horizontal = 3.dp, vertical = 6.dp)
+            .let { mod ->
+                if (selected || pressed) {
+                    mod.claySurface(
+                        color = ClayColors.UserBubbleSky,
+                        cornerRadius = 28.dp,
+                        depth = 5.dp,
+                        isPressed = pressed
+                    )
+                } else {
+                    mod
+                }
+            }
             .clickable(
                 interactionSource = interaction,
                 indication = null,
                 onClick = onClick
             )
-            .padding(vertical = 8.dp),
+            .padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -241,9 +222,9 @@ private fun NavTabItem(
             painter = painterResource(id = iconRes),
             contentDescription = label,
             tint = tint,
-            modifier = Modifier.size(21.dp)
+            modifier = Modifier.size(20.dp)
         )
-        Spacer(modifier = Modifier.height(3.dp))
+        Spacer(modifier = Modifier.height(2.dp))
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,

@@ -1,8 +1,9 @@
 package com.venomai.free.ui.components
 
+import android.graphics.BlurMaskFilter
+import android.graphics.Paint
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -24,14 +25,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.venomai.free.data.model.LiveConnectionState
-import com.venomai.free.ui.theme.VenomColors
-import kotlin.math.cos
-import kotlin.math.sin
 
 @Composable
 fun VenomOrb(
@@ -40,177 +40,173 @@ fun VenomOrb(
     outputAmplitude: Float,
     onTap: () -> Unit,
     modifier: Modifier = Modifier,
-    orbSize: Dp = 220.dp
+    orbSize: Dp = 230.dp
 ) {
-    val activeAmp = when (connectionState) {
-        LiveConnectionState.SPEAKING -> outputAmplitude.coerceAtLeast(0.14f)
+    val voiceAmp = when (connectionState) {
+        LiveConnectionState.SPEAKING -> outputAmplitude.coerceAtLeast(0.12f)
         LiveConnectionState.LISTENING -> inputAmplitude.coerceAtLeast(0.05f)
-        LiveConnectionState.THINKING, LiveConnectionState.CONNECTING -> 0.20f
+        LiveConnectionState.THINKING, LiveConnectionState.CONNECTING -> 0.16f
         else -> 0f
     }
 
     val smoothAmp by animateFloatAsState(
-        targetValue = activeAmp,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 190f),
-        label = "orbAmplitude"
+        targetValue = voiceAmp,
+        animationSpec = spring(dampingRatio = 0.52f, stiffness = 210f),
+        label = "clayAmp"
     )
 
-    // Distinct colors for Listening, Thinking, Speaking, Error, Idle
-    val primaryColor by animateColorAsState(
+    // Three distinct pastel 3D clay palettes for Listening, Thinking, Speaking (default #5AD7F5 -> #5B7CFA)
+    val topColor by animateColorAsState(
         targetValue = when (connectionState) {
-            LiveConnectionState.LISTENING -> VenomColors.CyanAccent
-            LiveConnectionState.THINKING, LiveConnectionState.CONNECTING -> VenomColors.VioletAccent
-            LiveConnectionState.SPEAKING -> Color(0xFF7CF7FF)
-            LiveConnectionState.ERROR -> VenomColors.CrimsonAccent
-            LiveConnectionState.IDLE -> VenomColors.CyanAccent.copy(alpha = 0.72f)
+            LiveConnectionState.LISTENING -> Color(0xFF6CE5F5)
+            LiveConnectionState.THINKING, LiveConnectionState.CONNECTING -> Color(0xFFD2C4FF)
+            LiveConnectionState.SPEAKING -> Color(0xFFFFB8D9)
+            LiveConnectionState.ERROR -> Color(0xFFFFA8B8)
+            LiveConnectionState.IDLE -> Color(0xFF5AD7F5)
         },
-        animationSpec = tween(480),
-        label = "orbPrimary"
+        animationSpec = tween(550),
+        label = "clayTop"
     )
 
-    val secondaryColor by animateColorAsState(
+    val bottomColor by animateColorAsState(
         targetValue = when (connectionState) {
-            LiveConnectionState.LISTENING -> VenomColors.EmeraldAccent
-            LiveConnectionState.THINKING, LiveConnectionState.CONNECTING -> VenomColors.CyanAccent
-            LiveConnectionState.SPEAKING -> VenomColors.VioletAccent
-            LiveConnectionState.ERROR -> Color(0xFFFF8A65)
-            LiveConnectionState.IDLE -> VenomColors.VioletAccent.copy(alpha = 0.65f)
+            LiveConnectionState.LISTENING -> Color(0xFF5B7CFA)
+            LiveConnectionState.THINKING, LiveConnectionState.CONNECTING -> Color(0xFF7E8DF8)
+            LiveConnectionState.SPEAKING -> Color(0xFF9C7CF8)
+            LiveConnectionState.ERROR -> Color(0xFFF05A78)
+            LiveConnectionState.IDLE -> Color(0xFF5B7CFA)
         },
-        animationSpec = tween(480),
-        label = "orbSecondary"
+        animationSpec = tween(550),
+        label = "clayBottom"
     )
 
-    val infinite = rememberInfiniteTransition(label = "hudOrb")
-    val rotation by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 8200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "orbRot"
-    )
+    val infinite = rememberInfiniteTransition(label = "clayBreath")
     val breath by infinite.animateFloat(
-        initialValue = 0.95f,
-        targetValue = 1.04f,
+        initialValue = 0f,
+        targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2800, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 2600, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "orbBreath"
+        label = "breathVal"
     )
 
-    val interactionSource = remember { MutableInteractionSource() }
+    val interaction = remember { MutableInteractionSource() }
 
     Box(
         modifier = modifier
             .size(orbSize)
             .clickable(
-                interactionSource = interactionSource,
+                interactionSource = interaction,
                 indication = null,
                 onClick = onTap
             ),
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.size(orbSize)) {
-            val center = Offset(size.width / 2f, size.height / 2f)
-            val maxR = size.minDimension / 2f
-            val scale = breath + (smoothAmp * 0.19f)
+            val w = size.width
+            val h = size.height
+            val floatOffsetY = (0.5f - breath) * 10f - (smoothAmp * 8f)
+            val ballCenter = Offset(w / 2f, h * 0.44f + floatOffsetY)
+            val baseRadius = (size.minDimension * 0.38f)
 
-            // 1. Soft HUD radial glow
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        primaryColor.copy(alpha = 0.30f + smoothAmp * 0.22f),
-                        secondaryColor.copy(alpha = 0.12f),
-                        Color.Transparent
-                    ),
-                    center = center,
-                    radius = maxR * scale
-                ),
-                radius = maxR * scale,
-                center = center
-            )
+            // Organic clay squash & stretch driven by voice level + gentle breathing
+            val scaleX = 1f + (smoothAmp * 0.14f) + (breath * 0.025f)
+            val scaleY = 1f - (smoothAmp * 0.06f) + ((1f - breath) * 0.025f) + (smoothAmp * 0.11f)
 
-            // 2. Outer thin HUD ring #1
-            val r1 = maxR * (0.86f + smoothAmp * 0.06f)
-            drawArc(
-                brush = Brush.sweepGradient(
-                    listOf(Color.Transparent, primaryColor.copy(alpha = 0.85f), Color.Transparent),
-                    center = center
-                ),
-                startAngle = rotation,
-                sweepAngle = 150f,
-                useCenter = false,
-                topLeft = Offset(center.x - r1, center.y - r1),
-                size = Size(r1 * 2f, r1 * 2f),
-                style = Stroke(width = 2.4f, cap = StrokeCap.Round)
-            )
+            // 1. Soft ground shadow underneath the clay ball (scales with orb)
+            val shadowWidth = baseRadius * (1.55f + smoothAmp * 0.25f - breath * 0.08f)
+            val shadowHeight = baseRadius * 0.34f
+            val shadowY = h * 0.88f
 
-            // 3. Mid thin HUD ring #2 (counter-rotating)
-            val r2 = maxR * (0.75f + smoothAmp * 0.05f)
-            drawArc(
-                brush = Brush.sweepGradient(
-                    listOf(Color.Transparent, secondaryColor.copy(alpha = 0.9f), Color.Transparent),
-                    center = center
-                ),
-                startAngle = -rotation * 1.35f + 60f,
-                sweepAngle = 175f,
-                useCenter = false,
-                topLeft = Offset(center.x - r2, center.y - r2),
-                size = Size(r2 * 2f, r2 * 2f),
-                style = Stroke(width = 2.0f, cap = StrokeCap.Round)
-            )
+            drawIntoCanvas { canvas ->
+                val shadowPaint = Paint().apply {
+                    isAntiAlias = true
+                    color = bottomColor.copy(alpha = 0.26f).toArgb()
+                    maskFilter = BlurMaskFilter(26f, BlurMaskFilter.Blur.NORMAL)
+                }
+                canvas.nativeCanvas.drawOval(
+                    w / 2f - shadowWidth / 2f,
+                    shadowY - shadowHeight / 2f,
+                    w / 2f + shadowWidth / 2f,
+                    shadowY + shadowHeight / 2f,
+                    shadowPaint
+                )
+            }
 
-            // 4. Inner thin HUD ring #3
-            val r3 = maxR * (0.64f + smoothAmp * 0.04f)
-            drawCircle(
-                color = primaryColor.copy(alpha = 0.24f + smoothAmp * 0.25f),
-                radius = r3,
-                center = center,
-                style = Stroke(width = 1.4f)
-            )
+            // 2. 3D Clay Sphere with Squash & Stretch
+            scale(scaleX = scaleX, scaleY = scaleY, pivot = ballCenter) {
+                // Soft outer ambient clay glow
+                drawIntoCanvas { canvas ->
+                    val glowPaint = Paint().apply {
+                        isAntiAlias = true
+                        color = bottomColor.copy(alpha = 0.30f).toArgb()
+                        maskFilter = BlurMaskFilter(36f, BlurMaskFilter.Blur.NORMAL)
+                    }
+                    canvas.nativeCanvas.drawCircle(
+                        ballCenter.x + 10f,
+                        ballCenter.y + 16f,
+                        baseRadius * 0.98f,
+                        glowPaint
+                    )
+                }
 
-            // 5. Glowing energy core sphere
-            val coreR = maxR * (0.46f + smoothAmp * 0.08f)
-            val highlightCenter = Offset(center.x - coreR * 0.24f, center.y - coreR * 0.24f)
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = 0.92f),
-                        primaryColor.copy(alpha = 0.90f),
-                        secondaryColor.copy(alpha = 0.72f),
-                        Color(0xDD05080F)
-                    ),
-                    center = highlightCenter,
-                    radius = coreR * 1.35f
-                ),
-                radius = coreR,
-                center = center
-            )
-
-            // 6. Crisp specular rim
-            drawCircle(
-                brush = Brush.linearGradient(
-                    listOf(Color.White.copy(alpha = 0.6f), Color.Transparent, primaryColor.copy(alpha = 0.5f))
-                ),
-                radius = coreR,
-                center = center,
-                style = Stroke(width = 1.8f)
-            )
-
-            // 7. Orbiting telemetry dots
-            for (i in 0 until 3) {
-                val angle = Math.toRadians((rotation * 1.15 + i * 120.0))
-                val dist = if (i % 2 == 0) r1 else r2
-                val pos = Offset(
-                    x = center.x + (cos(angle) * dist).toFloat(),
-                    y = center.y + (sin(angle) * dist).toFloat()
+                // Main 3D radial gradient sphere (#5AD7F5 -> #5B7CFA)
+                val lightOrigin = Offset(
+                    ballCenter.x - baseRadius * 0.32f,
+                    ballCenter.y - baseRadius * 0.34f
                 )
                 drawCircle(
-                    color = if (i % 2 == 0) primaryColor else secondaryColor,
-                    radius = 3.2f + smoothAmp * 2.5f,
-                    center = pos
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.82f),
+                            topColor,
+                            bottomColor,
+                            bottomColor.copy(alpha = 0.96f)
+                        ),
+                        center = lightOrigin,
+                        radius = baseRadius * 1.48f
+                    ),
+                    radius = baseRadius,
+                    center = ballCenter
+                )
+
+                // Soft bottom-right inner rim bounce light for 3D clay fullness
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            Color.Transparent,
+                            Color.White.copy(alpha = 0.26f)
+                        ),
+                        center = Offset(ballCenter.x - baseRadius * 0.15f, ballCenter.y - baseRadius * 0.15f),
+                        radius = baseRadius * 1.05f
+                    ),
+                    radius = baseRadius,
+                    center = ballCenter
+                )
+
+                // Top-left glossy soft white clay highlight patch
+                val spotW = baseRadius * 0.44f
+                val spotH = baseRadius * 0.26f
+                drawOval(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.88f),
+                            Color.White.copy(alpha = 0.25f),
+                            Color.Transparent
+                        ),
+                        center = Offset(
+                            ballCenter.x - baseRadius * 0.34f,
+                            ballCenter.y - baseRadius * 0.38f
+                        ),
+                        radius = spotW * 0.7f
+                    ),
+                    topLeft = Offset(
+                        ballCenter.x - baseRadius * 0.56f,
+                        ballCenter.y - baseRadius * 0.52f
+                    ),
+                    size = Size(spotW, spotH)
                 )
             }
         }

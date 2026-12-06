@@ -40,7 +40,9 @@ import com.venomai.free.data.model.AppScreen
 import com.venomai.free.data.model.LiveConnectionState
 import com.venomai.free.data.model.MainTab
 import com.venomai.free.data.model.UpdateUiState
+import androidx.core.view.WindowCompat
 import com.venomai.free.ui.components.AmbientGlassBackground
+import com.venomai.free.ui.components.ClayPastelBackground
 import com.venomai.free.ui.components.GlassConfirmationDialog
 import com.venomai.free.ui.components.VenomBottomBar
 import com.venomai.free.ui.screens.ApiKeySectionScreen
@@ -106,6 +108,16 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
         contract = ActivityResultContracts.RequestPermission()
     ) { _ ->
         viewModel.startForcedUpdateDownload()
+    }
+
+    val isClayScreen = uiState.currentScreen == AppScreen.Main &&
+        (uiState.activeTab == MainTab.HOME || uiState.activeTab == MainTab.CHAT)
+
+    LaunchedEffect(isClayScreen) {
+        val window = (context as? Activity)?.window ?: return@LaunchedEffect
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.isAppearanceLightStatusBars = isClayScreen
+        controller.isAppearanceLightNavigationBars = isClayScreen
     }
 
     LaunchedEffect(uiState.snackbarMessage) {
@@ -196,7 +208,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
         }
     }
 
-    AmbientGlassBackground {
+    val rootContent: @Composable () -> Unit = {
         Crossfade(targetState = uiState.currentScreen, label = "screenTransition") { screen ->
             when (screen) {
                 AppScreen.Splash -> SplashScreen()
@@ -322,13 +334,21 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
             }
         }
 
-        SnackbarHost(
-            hostState = snackbarHostState,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = 96.dp, start = 16.dp, end = 16.dp)
-        )
+        Box(modifier = Modifier.fillMaxSize()) {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 96.dp, start = 16.dp, end = 16.dp)
+            )
+        }
+    }
+
+    if (isClayScreen) {
+        ClayPastelBackground { rootContent() }
+    } else {
+        AmbientGlassBackground { rootContent() }
     }
 
     if (showExitConfirmDialog) {
