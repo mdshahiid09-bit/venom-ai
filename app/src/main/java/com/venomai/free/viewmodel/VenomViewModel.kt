@@ -413,6 +413,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 AppScreen.PersonaSection,
                 AppScreen.TelemetrySection,
                 AppScreen.UpdatesSection,
+                AppScreen.AboutSection,
                 AppScreen.PermissionsSection,
                 AppScreen.MemoriesSection,
                 AppScreen.LogsSection,
