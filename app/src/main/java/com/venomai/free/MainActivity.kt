@@ -1,6 +1,7 @@
 package com.venomai.free
 
 import android.Manifest
+import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -25,7 +26,9 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -34,6 +37,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.venomai.free.data.model.AppScreen
+import com.venomai.free.data.model.LiveConnectionState
 import com.venomai.free.data.model.MainTab
 import com.venomai.free.data.model.UpdateUiState
 import com.venomai.free.ui.components.AmbientGlassBackground
@@ -83,6 +87,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
+    var showExitConfirmDialog by remember { mutableStateOf(false) }
 
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -157,6 +162,9 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
 
     val forcedUpdate = uiState.updateState as? UpdateUiState.UpdateRequired
     if (forcedUpdate != null && uiState.currentScreen != AppScreen.Splash) {
+        // Block back exit during mandatory forced update
+        BackHandler(enabled = true) { }
+
         ForcedUpdateScreen(
             state = forcedUpdate,
             onStartDownload = { startUpdateWithNotificationPermission() },
@@ -179,8 +187,13 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
         return
     }
 
-    BackHandler(enabled = uiState.currentScreen != AppScreen.Main && uiState.currentScreen != AppScreen.Splash) {
-        viewModel.navigateBack()
+    // Unified BackHandler: Sub-screen -> previous screen | Non-Home tab -> Home | Home -> Exit confirmation dialog
+    BackHandler(enabled = uiState.currentScreen != AppScreen.Splash) {
+        when {
+            uiState.currentScreen != AppScreen.Main -> viewModel.navigateBack()
+            uiState.activeTab != MainTab.HOME -> viewModel.selectTab(MainTab.HOME)
+            else -> showExitConfirmDialog = true
+        }
     }
 
     AmbientGlassBackground {
@@ -315,6 +328,32 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .padding(bottom = 96.dp, start = 16.dp, end = 16.dp)
+        )
+    }
+
+    if (showExitConfirmDialog) {
+        val isLiveActive = uiState.connectionState == LiveConnectionState.CONNECTING ||
+            uiState.connectionState == LiveConnectionState.LISTENING ||
+            uiState.connectionState == LiveConnectionState.THINKING ||
+            uiState.connectionState == LiveConnectionState.SPEAKING
+
+        GlassConfirmationDialog(
+            iconRes = R.drawable.ic_warning,
+            title = "Exit Venom Ai?",
+            message = if (isLiveActive) {
+                "A live voice session is currently active. Exiting will disconnect the microphone and close Venom Ai."
+            } else {
+                "Are you sure you want to exit Venom Ai?"
+            },
+            confirmText = "Exit App",
+            dismissText = "Stay",
+            accentColor = VenomColors.CrimsonAccent,
+            onConfirm = {
+                showExitConfirmDialog = false
+                viewModel.stopLiveSession()
+                (context as? Activity)?.finishAffinity()
+            },
+            onDismiss = { showExitConfirmDialog = false }
         )
     }
 
