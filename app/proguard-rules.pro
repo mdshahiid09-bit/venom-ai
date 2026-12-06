@@ -21,3 +21,9 @@
 -dontwarn javax.annotation.**
 -dontwarn org.conscrypt.**
 -keepnames class okhttp3.internal.publicsuffix.PublicSuffixDatabase
+
+# Google Tink / EncryptedSharedPreferences R8 rules
+-dontwarn com.google.errorprone.annotations.**
+-dontwarn com.google.crypto.tink.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.openjsse.**
