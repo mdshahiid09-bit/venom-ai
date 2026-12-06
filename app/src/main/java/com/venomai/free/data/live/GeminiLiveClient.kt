@@ -421,12 +421,17 @@ class GeminiLiveClient(
         val payload = buildJsonObject {
             put("setup", buildJsonObject {
                 put("model", modelPath)
+                val safeVoiceName = VenomPresets.voices
+                    .firstOrNull { it.id.equals(settings.voiceName.trim(), ignoreCase = true) }
+                    ?.id ?: "Fenrir"
                 put("generationConfig", buildJsonObject {
                     put("responseModalities", buildJsonArray { add(JsonPrimitive("AUDIO")) })
+                    // Steady temperature prevents Gemini Live native-audio voice/accent drift across turns
+                    put("temperature", 0.45)
                     put("speechConfig", buildJsonObject {
                         put("voiceConfig", buildJsonObject {
                             put("prebuiltVoiceConfig", buildJsonObject {
-                                put("voiceName", settings.voiceName)
+                                put("voiceName", safeVoiceName)
                             })
                         })
                         if (modelMeta.supportsLanguageCode && settings.languageCode.isNotBlank()) {

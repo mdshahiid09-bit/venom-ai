@@ -336,13 +336,16 @@ class LiveAudioEngine(
     }
 
     fun enqueueOutputPcm(pcm24kBytes: ByteArray): Boolean {
-        if (!isRunning.get() || pcm24kBytes.isEmpty()) return false
+        if (!isRunning.get() || pcm24kBytes.size < 2) return false
         if (System.currentTimeMillis() < bargeInHoldUntilMs.get()) {
             // Drop stale in-flight packets from the interrupted AI turn
             return false
         }
+        // Guarantee 16-bit PCM even-byte frame alignment so AudioTrack never shifts sample boundaries
+        val alignedLen = pcm24kBytes.size and 1.inv()
+        val alignedBytes = if (alignedLen == pcm24kBytes.size) pcm24kBytes else pcm24kBytes.copyOf(alignedLen)
         lastPlaybackActiveMs.set(System.currentTimeMillis())
-        playbackQueue.offer(pcm24kBytes)
+        playbackQueue.offer(alignedBytes)
         return true
     }
 

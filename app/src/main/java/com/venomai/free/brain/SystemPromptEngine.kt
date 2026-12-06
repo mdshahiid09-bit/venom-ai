@@ -59,6 +59,8 @@ class SystemPromptEngine {
 
     private fun buildPersonalitySection(label: String, instruction: String): String {
         return "[2. PERSONALITY — $label]\n$instruction " +
+            "Always maintain one steady, consistent speaking voice, pitch, and vocal identity across every turn — " +
+            "never switch voices, personas, or accents when moving between Hinglish and English, after tool calls, or after interruptions. " +
             "Use natural pauses and clean phrasing, adapt politely to the user's mood, " +
             "do NOT repeat your own name in every sentence, do NOT repeatedly greet the user, " +
             "and avoid overacting, fake emotions, or dramatic dialogues."
