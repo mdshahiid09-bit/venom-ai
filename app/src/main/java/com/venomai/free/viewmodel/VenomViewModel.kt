@@ -3,6 +3,8 @@ package com.venomai.free.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.venomai.free.brain.AIBrain
+import com.venomai.free.brain.AIRequest
 import com.venomai.free.data.live.GeminiLiveClient
 import com.venomai.free.data.live.LiveAudioEngine
 import com.venomai.free.data.live.LiveFunctionCall
@@ -38,6 +40,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private val appContext = application.applicationContext
     private val storage = SecurePreferences(appContext)
     private val memoryStore = MemoryStore(appContext)
+    private val aiBrain = AIBrain(memoryStore)
     val updateManager = GitHubUpdateManager(appContext)
 
     private val toolsExecutor = DeviceToolsExecutor(
@@ -128,7 +131,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     addLog("TOOL", "Executing ${call.name}")
 
                     val execResult = toolsExecutor.execute(call.name, call.args)
-                    val wireResult = if (execResult.isError) "FAILED: ${execResult.responseText}" else execResult.responseText
+                    val wireResult = aiBrain.processToolResult(call.name, execResult)
                     liveClient.sendToolResponse(call.id, call.name, wireResult)
                     pushConversationContext("Tool(${call.name}): $wireResult")
 
@@ -224,7 +227,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     it.copy(
                         connectionState = LiveConnectionState.ERROR,
                         statusMessage = "Offline",
-                        errorBanner = message
+                        errorBanner = aiBrain.handleFailure(message, _uiState.value.settings.apiKey)
                     )
                 }
             }
@@ -459,6 +462,20 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(snackbarMessage = "Start the live session first.") }
             return
         }
+        viewModelScope.launch {
+            val res = aiBrain.processInput(
+                AIRequest(
+                    rawInput = cleaned,
+                    isVoiceTurn = false,
+                    recentContext = conversationContext.toList(),
+                    settings = _uiState.value.settings
+                )
+            )
+            addLog(
+                "BRAIN",
+                "Intent=${res.intent.type.name} (${String.format(java.util.Locale.US, "%.2f", res.intent.confidence)}) -> ${res.intent.strategy.name}"
+            )
+        }
         if (liveClient.sendTextMessage(cleaned)) {
             appendTranscriptMessage(TranscriptRole.USER, cleaned)
         } else {
@@ -471,6 +488,20 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         if (text.isNotEmpty()) {
             pendingUserTranscript.clear()
             appendTranscriptMessage(TranscriptRole.USER, text)
+            viewModelScope.launch {
+                val res = aiBrain.processInput(
+                    AIRequest(
+                        rawInput = text,
+                        isVoiceTurn = true,
+                        recentContext = conversationContext.toList(),
+                        settings = _uiState.value.settings
+                    )
+                )
+                addLog(
+                    "BRAIN",
+                    "Intent=${res.intent.type.name} (${String.format(java.util.Locale.US, "%.2f", res.intent.confidence)}) -> ${res.intent.strategy.name}"
+                )
+            }
             _uiState.update { it.copy(liveInputPreview = "") }
         }
     }
@@ -479,7 +510,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         val text = pendingModelTranscript.toString().trim()
         if (text.isNotEmpty()) {
             pendingModelTranscript.clear()
-            appendTranscriptMessage(TranscriptRole.VENOM, text)
+            appendTranscriptMessage(TranscriptRole.VENOM, aiBrain.formatAssistantTranscript(text))
             _uiState.update { it.copy(liveOutputPreview = "") }
         }
     }
@@ -703,7 +734,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     fun dismissErrorBanner() = _uiState.update { it.copy(errorBanner = null) }
     fun showSnackbar(message: String) = _uiState.update { it.copy(snackbarMessage = message) }
     fun consumeSnackbar() = _uiState.update { it.copy(snackbarMessage = null) }
-    fun notifyPermissionDenied(message: String) = _uiState.update { it.copy(errorBanner = message) }
+    fun notifyPermissionDenied(message: String) = _uiState.update { it.copy(errorBanner = aiBrain.handleFailure(message, _uiState.value.settings.apiKey)) }
 
     private fun stopAudioAndService() {
         audioEngine.stop()

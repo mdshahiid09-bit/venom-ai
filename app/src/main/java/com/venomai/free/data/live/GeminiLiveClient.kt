@@ -1,6 +1,7 @@
 package com.venomai.free.data.live
 
 import android.util.Base64
+import com.venomai.free.brain.AIBrain
 import com.venomai.free.data.model.MemoryEntry
 import com.venomai.free.data.model.VenomPresets
 import com.venomai.free.data.model.VenomSettings
@@ -429,6 +430,7 @@ class GeminiLiveClient(
             append("Voice Personality (").append(personality.label).append("): ")
             append(personality.instruction).append("\n")
             append(CONVERSATION_AND_STYLE_RULES).append("\n\n")
+            append(AIBrain.BRAIN_INTENT_DIRECTIVES).append("\n\n")
             append(TOOL_DIRECTIVES)
             append(memoryBlock)
             append(contextBlock)
