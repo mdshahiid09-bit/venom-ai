@@ -37,12 +37,18 @@ import com.venomai.free.data.model.UpdateUiState
 import com.venomai.free.ui.components.AmbientGlassBackground
 import com.venomai.free.ui.components.GlassConfirmationDialog
 import com.venomai.free.ui.components.VenomBottomBar
+import com.venomai.free.ui.screens.ApiKeySectionScreen
 import com.venomai.free.ui.screens.ChatScreen
 import com.venomai.free.ui.screens.ForcedUpdateScreen
 import com.venomai.free.ui.screens.HomeScreen
 import com.venomai.free.ui.screens.MenuHubScreen
+import com.venomai.free.ui.screens.ModelsSectionScreen
+import com.venomai.free.ui.screens.PersonaSectionScreen
 import com.venomai.free.ui.screens.SettingsScreen
 import com.venomai.free.ui.screens.SplashScreen
+import com.venomai.free.ui.screens.TelemetrySectionScreen
+import com.venomai.free.ui.screens.UpdatesSectionScreen
+import com.venomai.free.ui.screens.VoiceAudioSectionScreen
 import com.venomai.free.ui.theme.VenomAiTheme
 import com.venomai.free.ui.theme.VenomColors
 import com.venomai.free.viewmodel.VenomViewModel
@@ -78,7 +84,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
             viewModel.toggleLiveSession()
         } else {
             viewModel.notifyPermissionDenied(
-                "Microphone permission is required for Gemini 3.8 Live voice sessions."
+                "Microphone permission is required for Gemini Live voice sessions."
             )
         }
     }
@@ -141,7 +147,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
         }
     }
 
-    // Full-Screen Forced Update Override (Non-dismissible when a newer GitHub Release exists)
+    // Full-Screen Forced Update Override
     val forcedUpdate = uiState.updateState as? UpdateUiState.UpdateRequired
     if (forcedUpdate != null && uiState.currentScreen != AppScreen.Splash) {
         ForcedUpdateScreen(
@@ -166,8 +172,8 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
         return
     }
 
-    BackHandler(enabled = uiState.currentScreen == AppScreen.Settings || uiState.currentScreen == AppScreen.MenuHub) {
-        viewModel.navigateTo(AppScreen.Main)
+    BackHandler(enabled = uiState.currentScreen != AppScreen.Main && uiState.currentScreen != AppScreen.Splash) {
+        viewModel.navigateBack()
     }
 
     AmbientGlassBackground {
@@ -175,23 +181,54 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
             when (screen) {
                 AppScreen.Splash -> SplashScreen()
 
-                AppScreen.Settings -> SettingsScreen(
+                AppScreen.SettingsHub -> SettingsScreen(
                     uiState = uiState,
-                    onBack = { viewModel.navigateTo(AppScreen.Main) },
-                    onSaveApiKey = { viewModel.saveApiKey(it) },
-                    onOpenAiStudio = { openGoogleAiStudio() },
-                    onUpdateSettings = { viewModel.updateSettings(it) },
-                    onCheckUpdates = { viewModel.checkForUpdates(silent = false) },
-                    onRequestReset = { viewModel.requestResetSettings() }
+                    onBack = { viewModel.navigateBack() },
+                    onNavigateSection = { viewModel.navigateTo(it) }
                 )
 
                 AppScreen.MenuHub -> MenuHubScreen(
                     uiState = uiState,
-                    onBack = { viewModel.navigateTo(AppScreen.Main) },
-                    onOpenSettings = { viewModel.navigateTo(AppScreen.Settings) },
-                    onOpenChat = { viewModel.selectTab(MainTab.CHAT) },
+                    onBack = { viewModel.navigateBack() },
+                    onNavigateSection = { viewModel.navigateTo(it) },
+                    onOpenChat = { viewModel.selectTab(MainTab.CHAT) }
+                )
+
+                AppScreen.ApiKeySection -> ApiKeySectionScreen(
+                    uiState = uiState,
+                    onBack = { viewModel.navigateBack() },
+                    onSaveApiKey = { viewModel.saveApiKey(it) },
+                    onOpenAiStudio = { openGoogleAiStudio() }
+                )
+
+                AppScreen.ModelsSection -> ModelsSectionScreen(
+                    uiState = uiState,
+                    onBack = { viewModel.navigateBack() },
+                    onUpdateSettings = { msg, fn -> viewModel.updateSettings(msg, fn) }
+                )
+
+                AppScreen.VoiceAudioSection -> VoiceAudioSectionScreen(
+                    uiState = uiState,
+                    onBack = { viewModel.navigateBack() },
+                    onUpdateSettings = { msg, fn -> viewModel.updateSettings(msg, fn) }
+                )
+
+                AppScreen.PersonaSection -> PersonaSectionScreen(
+                    uiState = uiState,
+                    onBack = { viewModel.navigateBack() },
+                    onUpdateSettings = { msg, fn -> viewModel.updateSettings(msg, fn) }
+                )
+
+                AppScreen.TelemetrySection -> TelemetrySectionScreen(
+                    uiState = uiState,
+                    onBack = { viewModel.navigateBack() }
+                )
+
+                AppScreen.UpdatesSection -> UpdatesSectionScreen(
+                    uiState = uiState,
+                    onBack = { viewModel.navigateBack() },
                     onCheckUpdates = { viewModel.checkForUpdates(silent = false) },
-                    onUpdateSettings = { viewModel.updateSettings(it) }
+                    onRequestReset = { viewModel.requestResetSettings() }
                 )
 
                 AppScreen.Main -> {
@@ -201,7 +238,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                                 MainTab.HOME -> HomeScreen(
                                     uiState = uiState,
                                     onOpenMenu = { viewModel.navigateTo(AppScreen.MenuHub) },
-                                    onOpenSettings = { viewModel.navigateTo(AppScreen.Settings) },
+                                    onOpenSettings = { viewModel.navigateTo(AppScreen.SettingsHub) },
                                     onOrbTap = { requestMicAndToggle() },
                                     onDismissError = { viewModel.dismissErrorBanner() }
                                 )
@@ -209,7 +246,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                                 MainTab.CHAT -> ChatScreen(
                                     uiState = uiState,
                                     onOpenMenu = { viewModel.navigateTo(AppScreen.MenuHub) },
-                                    onOpenSettings = { viewModel.navigateTo(AppScreen.Settings) },
+                                    onOpenSettings = { viewModel.navigateTo(AppScreen.SettingsHub) },
                                     onSendText = { viewModel.sendLiveText(it) },
                                     onRequestClearChat = { viewModel.requestClearChat() },
                                     onStartMic = { requestMicAndToggle() },
@@ -242,17 +279,16 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
         )
     }
 
-    // Popups & Confirmation Dialogs
     if (uiState.showApiKeyMissingDialog) {
         GlassConfirmationDialog(
             iconRes = R.drawable.ic_key,
             title = "Gemini API Key Needed",
-            message = "Venom Ai connects directly to Gemini 3.8 Live using your personal Google AI Studio API key. Open Settings to paste your key or generate a free one.",
-            confirmText = "Open Settings",
+            message = "Venom Ai connects directly to Gemini Live using your personal Google AI Studio API key. Open the API Key Vault to paste your key or generate a free one.",
+            confirmText = "Open API Key Vault",
             accentColor = VenomColors.CyanAccent,
             onConfirm = {
                 viewModel.dismissApiKeyDialog()
-                viewModel.navigateTo(AppScreen.Settings)
+                viewModel.navigateTo(AppScreen.ApiKeySection)
             },
             onDismiss = { viewModel.dismissApiKeyDialog() }
         )

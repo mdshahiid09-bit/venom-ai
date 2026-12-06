@@ -30,7 +30,11 @@ data class VenomSettings(
     val voiceName: String = "Fenrir",
     val languageCode: String = "en-US",
     val systemInstruction: String = DEFAULT_SYSTEM_INSTRUCTION,
-    val bargeInEnabled: Boolean = true
+    val bargeInEnabled: Boolean = true,
+    val loudspeakerEnabled: Boolean = true,
+    val vadSilenceMs: Int = 220,
+    val highSpeechSensitivity: Boolean = true,
+    val micGainBoostEnabled: Boolean = true
 ) {
     val hasApiKey: Boolean
         get() = apiKey.isNotBlank()
@@ -38,7 +42,7 @@ data class VenomSettings(
     companion object {
         const val DEFAULT_SYSTEM_INSTRUCTION =
             "You are Venom Ai, an ultra-responsive, intelligent personal voice assistant inspired by JARVIS. " +
-            "Respond clearly, concisely, and naturally in spoken conversation. Be helpful, accurate, and composed."
+            "Respond immediately, clearly, and concisely in natural spoken conversation."
     }
 }
 
@@ -51,7 +55,9 @@ data class VoiceOption(
 data class ModelOption(
     val id: String,
     val label: String,
-    val subtitle: String
+    val subtitle: String,
+    val supportsLanguageCode: Boolean = true,
+    val supportsThinkingLevel: Boolean = false
 )
 
 data class LocaleOption(
@@ -59,22 +65,54 @@ data class LocaleOption(
     val label: String
 )
 
+data class VadPreset(
+    val silenceMs: Int,
+    val label: String,
+    val description: String
+)
+
+data class PersonaPreset(
+    val name: String,
+    val summary: String,
+    val prompt: String
+)
+
 object VenomPresets {
     val models = listOf(
         ModelOption(
             id = "gemini-3.8-live",
             label = "Gemini 3.8 Live",
-            subtitle = "Default low-latency native audio model"
-        ),
-        ModelOption(
-            id = "gemini-3.8-live-extended-thinking",
-            label = "Gemini 3.8 Live Thinking",
-            subtitle = "Extended background reasoning for complex tasks"
+            subtitle = "Default low-latency native audio live model",
+            supportsLanguageCode = true,
+            supportsThinkingLevel = false
         ),
         ModelOption(
             id = "gemini-4-live",
-            label = "Gemini 4 Live",
-            subtitle = "Next-generation multimodal live audio"
+            label = "Gemini 4 Live (3x Faster)",
+            subtitle = "Ultra-fast Time to First Audio with minimal latency",
+            supportsLanguageCode = true,
+            supportsThinkingLevel = true
+        ),
+        ModelOption(
+            id = "gemini-3.8-live-extended-thinking",
+            label = "Gemini 3.8 Live Extended Thinking",
+            subtitle = "Deep background reasoning for complex tasks",
+            supportsLanguageCode = true,
+            supportsThinkingLevel = false
+        ),
+        ModelOption(
+            id = "gemini-3.1-flash-live-preview",
+            label = "Gemini 3.1 Flash Live Preview",
+            subtitle = "Lightweight ultra-responsive flash voice model",
+            supportsLanguageCode = false,
+            supportsThinkingLevel = false
+        ),
+        ModelOption(
+            id = "gemini-2.5-flash-native-audio-preview-12-2025",
+            label = "Gemini 2.5 Flash Native Audio",
+            subtitle = "Stable native audio live compatibility model",
+            supportsLanguageCode = false,
+            supportsThinkingLevel = false
         )
     )
 
@@ -93,17 +131,53 @@ object VenomPresets {
         LocaleOption("en-GB", "English (United Kingdom)"),
         LocaleOption("en-AU", "English (Australia)")
     )
+
+    val vadPresets = listOf(
+        VadPreset(220, "Ultra-Fast (220 ms)", "Instant reply right after you finish speaking"),
+        VadPreset(400, "Balanced (400 ms)", "Smooth conversational pacing with brief pauses"),
+        VadPreset(650, "Relaxed (650 ms)", "Allows longer thinking pauses mid-sentence")
+    )
+
+    val personaPresets = listOf(
+        PersonaPreset(
+            name = "JARVIS Tactical",
+            summary = "Sharp, composed, ultra-responsive AI aide",
+            prompt = VenomSettings.DEFAULT_SYSTEM_INSTRUCTION
+        ),
+        PersonaPreset(
+            name = "Ultra-Concise",
+            summary = "Short 1-2 sentence direct spoken replies",
+            prompt = "You are Venom Ai. Answer every question directly in 1 to 2 crisp spoken sentences with zero filler."
+        ),
+        PersonaPreset(
+            name = "Technical Architect",
+            summary = "Engineering-grade explanations and debugging",
+            prompt = "You are Venom Ai, a senior systems and software architect. Give accurate, structured, practical technical answers."
+        ),
+        PersonaPreset(
+            name = "Friendly Companion",
+            summary = "Warm, natural, relaxed everyday voice partner",
+            prompt = "You are Venom Ai, a warm and engaging personal voice companion. Speak naturally and conversationally."
+        )
+    )
+
+    fun modelById(id: String): ModelOption {
+        return models.firstOrNull { it.id == id } ?: models.first()
+    }
 }
 
 data class LiveTelemetry(
     val handshakeLatencyMs: Long = 0L,
     val inputSampleRateHz: Int = 16000,
     val outputSampleRateHz: Int = 24000,
+    val captureChunkMs: Int = 40,
     val packetsSent: Long = 0L,
     val packetsReceived: Long = 0L,
     val sessionStartedAtMs: Long? = null,
     val aecActive: Boolean = false,
-    val nsActive: Boolean = false
+    val nsActive: Boolean = false,
+    val agcActive: Boolean = false,
+    val loudspeakerActive: Boolean = true
 )
 
 data class GitHubReleaseInfo(
@@ -144,12 +218,20 @@ enum class MainTab {
 sealed interface AppScreen {
     data object Splash : AppScreen
     data object Main : AppScreen
-    data object Settings : AppScreen
+    data object SettingsHub : AppScreen
     data object MenuHub : AppScreen
+    // Dedicated full-functional section screens
+    data object ApiKeySection : AppScreen
+    data object ModelsSection : AppScreen
+    data object VoiceAudioSection : AppScreen
+    data object PersonaSection : AppScreen
+    data object TelemetrySection : AppScreen
+    data object UpdatesSection : AppScreen
 }
 
 data class VenomUiState(
     val currentScreen: AppScreen = AppScreen.Splash,
+    val previousScreen: AppScreen = AppScreen.Main,
     val activeTab: MainTab = MainTab.HOME,
     val settings: VenomSettings = VenomSettings(),
     val connectionState: LiveConnectionState = LiveConnectionState.IDLE,

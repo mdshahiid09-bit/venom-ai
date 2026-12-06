@@ -37,7 +37,6 @@ class SecurePreferences(context: Context) {
                 EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
             )
         } catch (_: Exception) {
-            // Safe fallback on OEM devices with broken Keystore implementations
             context.getSharedPreferences(SECURE_PREFS_FALLBACK, Context.MODE_PRIVATE)
         }
     }
@@ -53,6 +52,10 @@ class SecurePreferences(context: Context) {
             VenomSettings.DEFAULT_SYSTEM_INSTRUCTION
         ) ?: VenomSettings.DEFAULT_SYSTEM_INSTRUCTION
         val bargeIn = configPrefs.getBoolean(KEY_BARGE_IN, true)
+        val loudspeaker = configPrefs.getBoolean(KEY_LOUDSPEAKER, true)
+        val vadSilenceMs = configPrefs.getInt(KEY_VAD_SILENCE_MS, 220)
+        val highSensitivity = configPrefs.getBoolean(KEY_HIGH_SENSITIVITY, true)
+        val micGainBoost = configPrefs.getBoolean(KEY_MIC_GAIN_BOOST, true)
 
         return VenomSettings(
             apiKey = apiKey.trim(),
@@ -60,7 +63,11 @@ class SecurePreferences(context: Context) {
             voiceName = voiceName,
             languageCode = languageCode,
             systemInstruction = systemInstruction,
-            bargeInEnabled = bargeIn
+            bargeInEnabled = bargeIn,
+            loudspeakerEnabled = loudspeaker,
+            vadSilenceMs = vadSilenceMs,
+            highSpeechSensitivity = highSensitivity,
+            micGainBoostEnabled = micGainBoost
         )
     }
 
@@ -76,6 +83,10 @@ class SecurePreferences(context: Context) {
             .putString(KEY_LANGUAGE_CODE, settings.languageCode)
             .putString(KEY_SYSTEM_INSTRUCTION, settings.systemInstruction)
             .putBoolean(KEY_BARGE_IN, settings.bargeInEnabled)
+            .putBoolean(KEY_LOUDSPEAKER, settings.loudspeakerEnabled)
+            .putInt(KEY_VAD_SILENCE_MS, settings.vadSilenceMs)
+            .putBoolean(KEY_HIGH_SENSITIVITY, settings.highSpeechSensitivity)
+            .putBoolean(KEY_MIC_GAIN_BOOST, settings.micGainBoostEnabled)
             .apply()
     }
 
@@ -106,7 +117,7 @@ class SecurePreferences(context: Context) {
             }
             transcriptFile.writeText(json.encodeToString(trimmed), Charsets.UTF_8)
         } catch (_: Exception) {
-            // Non-fatal persistence failure
+            // Non-fatal
         }
     }
 
@@ -129,6 +140,10 @@ class SecurePreferences(context: Context) {
         private const val KEY_LANGUAGE_CODE = "gemini_live_locale"
         private const val KEY_SYSTEM_INSTRUCTION = "gemini_system_instruction"
         private const val KEY_BARGE_IN = "gemini_barge_in"
+        private const val KEY_LOUDSPEAKER = "venom_loudspeaker_enabled"
+        private const val KEY_VAD_SILENCE_MS = "venom_vad_silence_ms"
+        private const val KEY_HIGH_SENSITIVITY = "venom_high_speech_sensitivity"
+        private const val KEY_MIC_GAIN_BOOST = "venom_mic_gain_boost"
 
         private const val MAX_STORED_MESSAGES = 250
     }

@@ -1,6 +1,7 @@
 package com.venomai.free.data.live
 
 import android.util.Base64
+import com.venomai.free.data.model.VenomPresets
 import com.venomai.free.data.model.VenomSettings
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -41,10 +42,10 @@ class GeminiLiveClient(
     private val json = Json { ignoreUnknownKeys = true }
 
     private val okHttpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
+        .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
-        .writeTimeout(15, TimeUnit.SECONDS)
-        .pingInterval(20, TimeUnit.SECONDS)
+        .writeTimeout(10, TimeUnit.SECONDS)
+        .pingInterval(15, TimeUnit.SECONDS)
         .build()
 
     private var webSocket: WebSocket? = null
@@ -73,8 +74,7 @@ class GeminiLiveClient(
 
         webSocket = okHttpClient.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                val setupPayload = buildSetupPayload(settings)
-                webSocket.send(setupPayload)
+                webSocket.send(buildSetupPayload(settings))
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -92,8 +92,7 @@ class GeminiLiveClient(
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                 isSetupCompleted.set(false)
                 if (!isExplicitClose.get()) {
-                    val friendly = mapCloseReason(code, reason)
-                    listener.onDisconnected(code, friendly)
+                    listener.onDisconnected(code, mapCloseReason(code, reason))
                 }
             }
 
@@ -103,9 +102,9 @@ class GeminiLiveClient(
                     val httpCode = response?.code
                     val msg = when {
                         httpCode == 401 || httpCode == 403 ->
-                            "Authentication failed ($httpCode). Please verify your Gemini API key in Settings."
+                            "Authentication failed ($httpCode). Verify your Gemini API key."
                         httpCode == 429 ->
-                            "Rate limit or quota exceeded (429). Please wait a moment and try again."
+                            "Rate limit or quota exceeded (429). Wait a moment and retry."
                         else ->
                             t.localizedMessage ?: "Unable to connect to Gemini Live API."
                     }
@@ -116,10 +115,17 @@ class GeminiLiveClient(
     }
 
     private fun buildSetupPayload(settings: VenomSettings): String {
+        val modelMeta = VenomPresets.modelById(settings.modelId)
         val modelPath = if (settings.modelId.startsWith("models/")) {
             settings.modelId
         } else {
             "models/${settings.modelId}"
+        }
+
+        val startSensitivity = if (settings.highSpeechSensitivity) {
+            "START_SENSITIVITY_HIGH"
+        } else {
+            "START_SENSITIVITY_LOW"
         }
 
         val payload = buildJsonObject {
@@ -135,10 +141,15 @@ class GeminiLiveClient(
                                 put("voiceName", settings.voiceName)
                             })
                         })
-                        if (settings.languageCode.isNotBlank()) {
+                        if (modelMeta.supportsLanguageCode && settings.languageCode.isNotBlank()) {
                             put("languageCode", settings.languageCode)
                         }
                     })
+                    if (modelMeta.supportsThinkingLevel) {
+                        put("thinkingConfig", buildJsonObject {
+                            put("thinkingLevel", "MINIMAL")
+                        })
+                    }
                 })
                 put("systemInstruction", buildJsonObject {
                     put("parts", buildJsonArray {
@@ -151,11 +162,19 @@ class GeminiLiveClient(
                 })
                 put("inputAudioTranscription", buildJsonObject {})
                 put("outputAudioTranscription", buildJsonObject {})
-                if (!settings.bargeInEnabled) {
-                    put("realtimeInputConfig", buildJsonObject {
-                        put("activityHandling", "NO_INTERRUPTION")
+                put("realtimeInputConfig", buildJsonObject {
+                    put("automaticActivityDetection", buildJsonObject {
+                        put("disabled", false)
+                        put("startOfSpeechSensitivity", startSensitivity)
+                        put("endOfSpeechSensitivity", "END_SENSITIVITY_HIGH")
+                        put("prefixPaddingMs", 40)
+                        put("silenceDurationMs", settings.vadSilenceMs.coerceIn(150, 1200))
                     })
-                }
+                    put(
+                        "activityHandling",
+                        if (settings.bargeInEnabled) "START_OF_ACTIVITY_INTERRUPTS" else "NO_INTERRUPTION"
+                    )
+                })
             })
         }
         return payload.toString()
@@ -203,21 +222,16 @@ class GeminiLiveClient(
 
             val serverContent = root["serverContent"]?.jsonObject ?: return
 
-            val interrupted = serverContent["interrupted"]?.jsonPrimitive?.booleanOrNull == true
-            if (interrupted) {
+            if (serverContent["interrupted"]?.jsonPrimitive?.booleanOrNull == true) {
                 listener.onInterrupted()
             }
 
             serverContent["inputTranscription"]?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull?.let { txt ->
-                if (txt.isNotEmpty()) {
-                    listener.onInputTranscription(txt)
-                }
+                if (txt.isNotEmpty()) listener.onInputTranscription(txt)
             }
 
             serverContent["outputTranscription"]?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull?.let { txt ->
-                if (txt.isNotEmpty()) {
-                    listener.onOutputTranscription(txt)
-                }
+                if (txt.isNotEmpty()) listener.onOutputTranscription(txt)
             }
 
             val modelTurn = serverContent["modelTurn"]?.jsonObject
@@ -227,30 +241,26 @@ class GeminiLiveClient(
                 partObj["inlineData"]?.jsonObject?.let { inlineData ->
                     val dataB64 = inlineData["data"]?.jsonPrimitive?.contentOrNull
                     if (!dataB64.isNullOrEmpty()) {
-                        val decoded = Base64.decode(dataB64, Base64.DEFAULT)
-                        listener.onAudioChunkReceived(decoded)
+                        listener.onAudioChunkReceived(Base64.decode(dataB64, Base64.DEFAULT))
                     }
                 }
                 partObj["text"]?.jsonPrimitive?.contentOrNull?.let { txt ->
-                    if (txt.isNotBlank()) {
-                        listener.onModelTextPart(txt)
-                    }
+                    if (txt.isNotBlank()) listener.onModelTextPart(txt)
                 }
             }
 
-            val turnComplete = serverContent["turnComplete"]?.jsonPrimitive?.booleanOrNull == true
-            if (turnComplete) {
+            if (serverContent["turnComplete"]?.jsonPrimitive?.booleanOrNull == true) {
                 listener.onTurnComplete()
             }
         } catch (_: Exception) {
-            // Ignore malformed keepalive frames safely
+            // Ignore keepalive frames
         }
     }
 
     private fun mapCloseReason(code: Int, reason: String): String {
         return when {
             reason.contains("API key", ignoreCase = true) || code == 1008 ->
-                "Session rejected by Gemini API. Check your API key or model availability ($reason)."
+                "Session rejected by Gemini API. Check your API key or try another Live model ($reason)."
             reason.isNotBlank() -> reason
             code == 1000 -> "Live session ended."
             else -> "Connection closed (code $code)."

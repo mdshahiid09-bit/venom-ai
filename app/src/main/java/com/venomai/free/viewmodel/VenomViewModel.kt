@@ -40,7 +40,11 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
     private val liveClient: GeminiLiveClient = GeminiLiveClient(object : GeminiLiveClient.Listener {
         override fun onSetupComplete(handshakeLatencyMs: Long) {
-            audioEngine.start()
+            val currentSettings = _uiState.value.settings
+            audioEngine.start(
+                loudspeakerEnabled = currentSettings.loudspeakerEnabled,
+                micGainBoostEnabled = currentSettings.micGainBoostEnabled
+            )
             LiveSessionService.start(appContext)
             _uiState.update { state ->
                 state.copy(
@@ -49,7 +53,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     errorBanner = null,
                     telemetry = state.telemetry.copy(
                         handshakeLatencyMs = handshakeLatencyMs,
-                        sessionStartedAtMs = System.currentTimeMillis()
+                        sessionStartedAtMs = System.currentTimeMillis(),
+                        loudspeakerActive = currentSettings.loudspeakerEnabled
                     )
                 )
             }
@@ -71,15 +76,13 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         override fun onInputTranscription(text: String) {
             commitPendingModelTurnIfNeeded()
             pendingUserTranscript.append(text)
-            val currentText = pendingUserTranscript.toString().trim()
-            _uiState.update { it.copy(liveInputPreview = currentText) }
+            _uiState.update { it.copy(liveInputPreview = pendingUserTranscript.toString().trim()) }
         }
 
         override fun onOutputTranscription(text: String) {
             commitPendingUserTurnIfNeeded()
             pendingModelTranscript.append(text)
-            val currentText = pendingModelTranscript.toString().trim()
-            _uiState.update { it.copy(liveOutputPreview = currentText) }
+            _uiState.update { it.copy(liveOutputPreview = pendingModelTranscript.toString().trim()) }
         }
 
         override fun onModelTextPart(text: String) {
@@ -145,6 +148,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     })
 
     private val audioEngine: LiveAudioEngine = LiveAudioEngine(
+        context = appContext,
         onPcmCaptured = { chunk ->
             val sent = liveClient.sendAudioChunk(chunk)
             if (sent) {
@@ -163,12 +167,14 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         onOutputAmplitude = { amp ->
             _uiState.update { it.copy(outputAmplitude = amp) }
         },
-        onAudioEffectsStatus = { aec, ns ->
+        onAudioEffectsStatus = { aec, ns, agc, speaker ->
             _uiState.update { state ->
                 state.copy(
                     telemetry = state.telemetry.copy(
                         aecActive = aec,
-                        nsActive = ns
+                        nsActive = ns,
+                        agcActive = agc,
+                        loudspeakerActive = speaker
                     )
                 )
             }
@@ -200,10 +206,9 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
 
-        // Splash sequence + automatic background GitHub release check
         viewModelScope.launch {
             launch { checkForUpdates(silent = true) }
-            delay(1800L)
+            delay(1600L)
             _uiState.update { state ->
                 if (state.currentScreen == AppScreen.Splash) {
                     state.copy(currentScreen = AppScreen.Main)
@@ -215,11 +220,42 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun navigateTo(screen: AppScreen) {
-        _uiState.update { it.copy(currentScreen = screen) }
+        _uiState.update { state ->
+            val parent = when (screen) {
+                AppScreen.SettingsHub, AppScreen.MenuHub, AppScreen.Main -> AppScreen.Main
+                else -> state.currentScreen
+            }
+            state.copy(
+                previousScreen = parent,
+                currentScreen = screen
+            )
+        }
+    }
+
+    fun navigateBack() {
+        _uiState.update { state ->
+            val target = when (state.currentScreen) {
+                AppScreen.SettingsHub, AppScreen.MenuHub -> AppScreen.Main
+                AppScreen.ApiKeySection,
+                AppScreen.ModelsSection,
+                AppScreen.VoiceAudioSection,
+                AppScreen.PersonaSection,
+                AppScreen.TelemetrySection,
+                AppScreen.UpdatesSection -> state.previousScreen
+                else -> AppScreen.Main
+            }
+            state.copy(currentScreen = target, previousScreen = AppScreen.Main)
+        }
     }
 
     fun selectTab(tab: MainTab) {
-        _uiState.update { it.copy(currentScreen = AppScreen.Main, activeTab = tab) }
+        _uiState.update {
+            it.copy(
+                currentScreen = AppScreen.Main,
+                previousScreen = AppScreen.Main,
+                activeTab = tab
+            )
+        }
     }
 
     fun toggleLiveSession() {
@@ -228,11 +264,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             state.connectionState == LiveConnectionState.LISTENING ||
             state.connectionState == LiveConnectionState.SPEAKING
 
-        if (isActive) {
-            stopLiveSession()
-        } else {
-            startLiveSession()
-        }
+        if (isActive) stopLiveSession() else startLiveSession()
     }
 
     fun startLiveSession() {
@@ -252,7 +284,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 connectionState = LiveConnectionState.CONNECTING,
                 statusMessage = "Connecting to ${settings.modelId}...",
                 errorBanner = null,
-                telemetry = LiveTelemetry()
+                telemetry = LiveTelemetry(loudspeakerActive = settings.loudspeakerEnabled)
             )
         }
         liveClient.connect(settings)
@@ -291,15 +323,12 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             state.connectionState != LiveConnectionState.SPEAKING
         ) {
             _uiState.update {
-                it.copy(
-                    snackbarMessage = "Start the live session with the mic button first to stream text & voice."
-                )
+                it.copy(snackbarMessage = "Start the live session with the mic button first.")
             }
             return
         }
 
-        val sent = liveClient.sendTextMessage(cleaned)
-        if (sent) {
+        if (liveClient.sendTextMessage(cleaned)) {
             appendTranscriptMessage(TranscriptRole.USER, cleaned)
         } else {
             _uiState.update { it.copy(errorBanner = "Failed to send message over live socket.") }
@@ -361,13 +390,16 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun updateSettings(transform: (VenomSettings) -> VenomSettings) {
+    fun updateSettings(
+        feedback: String = "Configuration updated.",
+        transform: (VenomSettings) -> VenomSettings
+    ) {
         val updated = transform(_uiState.value.settings)
         storage.saveSettings(updated)
         _uiState.update {
             it.copy(
                 settings = updated,
-                snackbarMessage = "Configuration updated."
+                snackbarMessage = feedback
             )
         }
     }
@@ -483,8 +515,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        val launched = updateManager.launchApkInstaller(apkFile)
-        if (!launched) {
+        if (!updateManager.launchApkInstaller(apkFile)) {
             _uiState.update { state ->
                 val upd = state.updateState as? UpdateUiState.UpdateRequired ?: return@update state
                 state.copy(

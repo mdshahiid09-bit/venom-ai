@@ -1,0 +1,869 @@
+package com.venomai.free.ui.screens
+
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import com.venomai.free.BuildConfig
+import com.venomai.free.R
+import com.venomai.free.data.model.UpdateUiState
+import com.venomai.free.data.model.VenomPresets
+import com.venomai.free.data.model.VenomSettings
+import com.venomai.free.data.model.VenomUiState
+import com.venomai.free.ui.components.GlassCard
+import com.venomai.free.ui.components.GlassIconButton
+import com.venomai.free.ui.theme.VenomColors
+
+@Composable
+fun SectionScaffold(
+    title: String,
+    subtitle: String,
+    onBack: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            GlassIconButton(
+                iconRes = R.drawable.ic_arrow_back,
+                contentDescription = "Back",
+                onClick = onBack
+            )
+            Spacer(modifier = Modifier.width(14.dp))
+            Column {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = VenomColors.TextPrimary
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = VenomColors.TextSecondary
+                )
+            }
+        }
+        content()
+        Spacer(modifier = Modifier.height(16.dp))
+    }
+}
+
+@Composable
+fun SectionNavCard(
+    @DrawableRes iconRes: Int,
+    accent: Color,
+    title: String,
+    subtitle: String,
+    badge: String,
+    onClick: () -> Unit
+) {
+    GlassCard(
+        modifier = Modifier.fillMaxWidth(),
+        borderAccent = accent.copy(alpha = 0.52f),
+        onClick = onClick
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(accent.copy(alpha = 0.16f))
+                    .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(14.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(id = iconRes),
+                    contentDescription = title,
+                    tint = accent,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = VenomColors.TextPrimary
+                    )
+                    Text(
+                        text = badge,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = accent,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = VenomColors.TextSecondary
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Icon(
+                painter = painterResource(id = R.drawable.ic_chevron_right),
+                contentDescription = null,
+                tint = VenomColors.TextSecondary,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun OptionTile(
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    accent: Color = VenomColors.CyanAccent,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(15.dp))
+            .background(if (selected) accent.copy(alpha = 0.16f) else Color(0x10FFFFFF))
+            .border(
+                1.dp,
+                if (selected) accent else VenomColors.GlassBorderSubtle,
+                RoundedCornerShape(15.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = VenomColors.TextPrimary
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = VenomColors.TextSecondary
+            )
+        }
+        if (selected) {
+            Spacer(modifier = Modifier.width(10.dp))
+            Box(
+                modifier = Modifier
+                    .size(24.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(accent),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_check),
+                    contentDescription = "Selected",
+                    tint = Color(0xFF041318),
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = VenomColors.TextPrimary
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = VenomColors.TextSecondary
+            )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color(0xFF041318),
+                checkedTrackColor = VenomColors.CyanAccent
+            )
+        )
+    }
+}
+
+// 1. Dedicated API Key & Security Vault Screen
+@Composable
+fun ApiKeySectionScreen(
+    uiState: VenomUiState,
+    onBack: () -> Unit,
+    onSaveApiKey: (String) -> Unit,
+    onOpenAiStudio: () -> Unit
+) {
+    var apiKeyDraft by remember(uiState.settings.apiKey) { mutableStateOf(uiState.settings.apiKey) }
+    var showKey by remember { mutableStateOf(false) }
+
+    SectionScaffold(
+        title = "Gemini API Key Vault",
+        subtitle = "Hardware-encrypted on-device credentials",
+        onBack = onBack
+    ) {
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            borderAccent = if (uiState.settings.hasApiKey) VenomColors.EmeraldAccent else VenomColors.AmberAccent
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Key Status",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = VenomColors.TextPrimary
+                )
+                Text(
+                    text = if (uiState.settings.hasApiKey) "ACTIVE & ENCRYPTED" else "NOT CONFIGURED",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (uiState.settings.hasApiKey) VenomColors.EmeraldAccent else VenomColors.AmberAccent,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = "Venom Ai connects directly from your phone to Google's Gemini Live WebSocket API. Your key never leaves your device except to authenticate with Google.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = VenomColors.TextSecondary
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+            OutlinedTextField(
+                value = apiKeyDraft,
+                onValueChange = { apiKeyDraft = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("Gemini API Key (AIza...)") },
+                visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+                trailingIcon = {
+                    Icon(
+                        painter = painterResource(id = if (showKey) R.drawable.ic_eye_off else R.drawable.ic_eye),
+                        contentDescription = if (showKey) "Hide key" else "Show key",
+                        tint = VenomColors.TextSecondary,
+                        modifier = Modifier
+                            .size(20.dp)
+                            .clickable { showKey = !showKey }
+                    )
+                },
+                shape = RoundedCornerShape(16.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = VenomColors.CyanAccent,
+                    unfocusedBorderColor = VenomColors.GlassBorderSubtle,
+                    focusedTextColor = VenomColors.TextPrimary,
+                    unfocusedTextColor = VenomColors.TextPrimary
+                )
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+            Button(
+                onClick = { onSaveApiKey(apiKeyDraft) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = VenomColors.CyanAccent,
+                    contentColor = Color(0xFF041318)
+                ),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_check),
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Save Gemini API Key", fontWeight = FontWeight.Bold)
+            }
+        }
+
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            borderAccent = VenomColors.VioletAccent.copy(alpha = 0.65f)
+        ) {
+            Text(
+                text = "Need a Free Gemini API Key?",
+                style = MaterialTheme.typography.titleLarge,
+                color = VenomColors.TextPrimary
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "Open Google AI Studio, create a free API key in seconds, then paste and save it above.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = VenomColors.TextSecondary
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            OutlinedButton(
+                onClick = onOpenAiStudio,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+                border = BorderStroke(1.dp, VenomColors.VioletAccent),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_external_link),
+                    contentDescription = null,
+                    tint = VenomColors.VioletAccent,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Get Free Gemini API Key",
+                    color = VenomColors.TextPrimary,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
+}
+
+// 2. Dedicated Live Models & Ultra-Fast Speed Engine Screen
+@Composable
+fun ModelsSectionScreen(
+    uiState: VenomUiState,
+    onBack: () -> Unit,
+    onUpdateSettings: (String, (VenomSettings) -> VenomSettings) -> Unit
+) {
+    SectionScaffold(
+        title = "Live Models & Speed",
+        subtitle = "All Gemini Live models & ultra-fast VAD",
+        onBack = onBack
+    ) {
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = "Select Gemini Live Model",
+                style = MaterialTheme.typography.titleLarge,
+                color = VenomColors.TextPrimary
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Every model below uses its verified WebSocket setup schema automatically.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = VenomColors.TextSecondary
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            VenomPresets.models.forEach { model ->
+                OptionTile(
+                    title = model.label,
+                    subtitle = "${model.id} • ${model.subtitle}",
+                    selected = uiState.settings.modelId == model.id,
+                    onClick = {
+                        onUpdateSettings("Switched model to ${model.label}") {
+                            it.copy(modelId = model.id)
+                        }
+                    }
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+        }
+
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            borderAccent = VenomColors.EmeraldAccent.copy(alpha = 0.55f)
+        ) {
+            Text(
+                text = "Ultra-Fast Response Speed (VAD)",
+                style = MaterialTheme.typography.titleLarge,
+                color = VenomColors.TextPrimary
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Controls how quickly Gemini detects you finished speaking and starts answering.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = VenomColors.TextSecondary
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            VenomPresets.vadPresets.forEach { preset ->
+                OptionTile(
+                    title = preset.label,
+                    subtitle = preset.description,
+                    selected = uiState.settings.vadSilenceMs == preset.silenceMs,
+                    accent = VenomColors.EmeraldAccent,
+                    onClick = {
+                        onUpdateSettings("Response speed set to ${preset.label}") {
+                            it.copy(vadSilenceMs = preset.silenceMs)
+                        }
+                    }
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+            ToggleRow(
+                title = "Instant Speech Pickup (High Sensitivity)",
+                subtitle = "Detects the start of your voice immediately, even on short words.",
+                checked = uiState.settings.highSpeechSensitivity,
+                onCheckedChange = { enabled ->
+                    onUpdateSettings("Speech pickup sensitivity updated.") {
+                        it.copy(highSpeechSensitivity = enabled)
+                    }
+                }
+            )
+        }
+    }
+}
+
+// 3. Dedicated Voice, Accent & Loudspeaker Audio Screen
+@Composable
+fun VoiceAudioSectionScreen(
+    uiState: VenomUiState,
+    onBack: () -> Unit,
+    onUpdateSettings: (String, (VenomSettings) -> VenomSettings) -> Unit
+) {
+    SectionScaffold(
+        title = "Voice & Loudspeaker",
+        subtitle = "Loudspeaker output, voice & accent studio",
+        onBack = onBack
+    ) {
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            borderAccent = VenomColors.CyanAccent.copy(alpha = 0.65f)
+        ) {
+            Text(
+                text = "Audio Output & Microphone Engine",
+                style = MaterialTheme.typography.titleLarge,
+                color = VenomColors.TextPrimary
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            ToggleRow(
+                title = "Loudspeaker Mode (Full Volume)",
+                subtitle = "Plays Gemini voice loud & clear on the main speaker (or Bluetooth/headset) instead of the phone-call earpiece.",
+                checked = uiState.settings.loudspeakerEnabled,
+                onCheckedChange = { enabled ->
+                    onUpdateSettings(
+                        if (enabled) "Loudspeaker mode enabled." else "Earpiece mode enabled."
+                    ) { it.copy(loudspeakerEnabled = enabled) }
+                }
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+            ToggleRow(
+                title = "Mic Voice Boost & Hardware AGC",
+                subtitle = "Boosts voice clarity so Gemini hears you instantly without needing to speak loudly.",
+                checked = uiState.settings.micGainBoostEnabled,
+                onCheckedChange = { enabled ->
+                    onUpdateSettings("Mic gain boost updated.") {
+                        it.copy(micGainBoostEnabled = enabled)
+                    }
+                }
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+            ToggleRow(
+                title = "Instant Voice Barge-In",
+                subtitle = "Interrupt Venom Ai mid-sentence the instant you start speaking.",
+                checked = uiState.settings.bargeInEnabled,
+                onCheckedChange = { enabled ->
+                    onUpdateSettings("Barge-in updated.") {
+                        it.copy(bargeInEnabled = enabled)
+                    }
+                }
+            )
+        }
+
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = "Voice Profile",
+                style = MaterialTheme.typography.titleLarge,
+                color = VenomColors.TextPrimary
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            VenomPresets.voices.forEach { voice ->
+                OptionTile(
+                    title = voice.label,
+                    subtitle = voice.profile,
+                    selected = uiState.settings.voiceName == voice.id,
+                    accent = VenomColors.VioletAccent,
+                    onClick = {
+                        onUpdateSettings("Voice set to ${voice.label}") {
+                            it.copy(voiceName = voice.id)
+                        }
+                    }
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+        }
+
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = "Regional Accent & Locale",
+                style = MaterialTheme.typography.titleLarge,
+                color = VenomColors.TextPrimary
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Applied on Gemini 3.8 Live and Gemini 4 Live models.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = VenomColors.TextSecondary
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            VenomPresets.locales.forEach { locale ->
+                OptionTile(
+                    title = locale.label,
+                    subtitle = locale.code,
+                    selected = uiState.settings.languageCode == locale.code,
+                    onClick = {
+                        onUpdateSettings("Locale set to ${locale.label}") {
+                            it.copy(languageCode = locale.code)
+                        }
+                    }
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+        }
+    }
+}
+
+// 4. Dedicated Persona & System Instructions Screen
+@Composable
+fun PersonaSectionScreen(
+    uiState: VenomUiState,
+    onBack: () -> Unit,
+    onUpdateSettings: (String, (VenomSettings) -> VenomSettings) -> Unit
+) {
+    var draft by remember(uiState.settings.systemInstruction) {
+        mutableStateOf(uiState.settings.systemInstruction)
+    }
+
+    SectionScaffold(
+        title = "Persona Studio",
+        subtitle = "Behavior presets & system prompt",
+        onBack = onBack
+    ) {
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = "Quick Behavior Presets",
+                style = MaterialTheme.typography.titleLarge,
+                color = VenomColors.TextPrimary
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            VenomPresets.personaPresets.forEach { preset ->
+                OptionTile(
+                    title = preset.name,
+                    subtitle = preset.summary,
+                    selected = uiState.settings.systemInstruction.trim() == preset.prompt.trim(),
+                    accent = VenomColors.VioletAccent,
+                    onClick = {
+                        draft = preset.prompt
+                        onUpdateSettings("Applied ${preset.name} persona.") {
+                            it.copy(systemInstruction = preset.prompt)
+                        }
+                    }
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+        }
+
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = "Custom System Instruction",
+                style = MaterialTheme.typography.titleLarge,
+                color = VenomColors.TextPrimary
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            OutlinedTextField(
+                value = draft,
+                onValueChange = { draft = it },
+                modifier = Modifier.fillMaxWidth(),
+                minLines = 4,
+                maxLines = 8,
+                shape = RoundedCornerShape(16.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = VenomColors.CyanAccent,
+                    unfocusedBorderColor = VenomColors.GlassBorderSubtle,
+                    focusedTextColor = VenomColors.TextPrimary,
+                    unfocusedTextColor = VenomColors.TextPrimary
+                )
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            Button(
+                onClick = {
+                    onUpdateSettings("Custom persona saved.") {
+                        it.copy(systemInstruction = draft.trim().ifEmpty { VenomSettings.DEFAULT_SYSTEM_INSTRUCTION })
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = VenomColors.CyanAccent,
+                    contentColor = Color(0xFF041318)
+                ),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Text("Save Persona", fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+// 5. Dedicated Live Audio Telemetry & Diagnostics Screen
+@Composable
+fun TelemetrySectionScreen(
+    uiState: VenomUiState,
+    onBack: () -> Unit
+) {
+    SectionScaffold(
+        title = "Live Audio Telemetry",
+        subtitle = "Real-time WebSocket, PCM & hardware status",
+        onBack = onBack
+    ) {
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = "Live Signal Levels",
+                style = MaterialTheme.typography.titleLarge,
+                color = VenomColors.TextPrimary
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            SignalMeterRow("Microphone Input", uiState.inputAmplitude, VenomColors.EmeraldAccent)
+            Spacer(modifier = Modifier.height(10.dp))
+            SignalMeterRow("Speaker Output", uiState.outputAmplitude, VenomColors.VioletAccent)
+        }
+
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            TelemetryStatRow("Active Model", uiState.settings.modelId)
+            TelemetryStatRow("Audio Output Route", if (uiState.settings.loudspeakerEnabled) "Loudspeaker (Media)" else "Earpiece (Call)")
+            TelemetryStatRow("VAD Silence Window", "${uiState.settings.vadSilenceMs} ms")
+            TelemetryStatRow(
+                "Handshake Latency",
+                if (uiState.telemetry.handshakeLatencyMs > 0) "${uiState.telemetry.handshakeLatencyMs} ms" else "Standby"
+            )
+            TelemetryStatRow("Capture Chunk", "${uiState.telemetry.captureChunkMs} ms (16kHz PCM)")
+            TelemetryStatRow("Playback Stream", "${uiState.telemetry.outputSampleRateHz} Hz (24kHz PCM)")
+            TelemetryStatRow("Packets Sent", uiState.telemetry.packetsSent.toString())
+            TelemetryStatRow("Packets Received", uiState.telemetry.packetsReceived.toString())
+            TelemetryStatRow("Hardware Echo Canceler", if (uiState.telemetry.aecActive) "Active" else "Standby")
+            TelemetryStatRow("Hardware Noise Suppressor", if (uiState.telemetry.nsActive) "Active" else "Standby")
+            TelemetryStatRow("Hardware Auto Gain (AGC)", if (uiState.telemetry.agcActive) "Active" else "Standby")
+        }
+    }
+}
+
+@Composable
+private fun SignalMeterRow(label: String, level: Float, color: Color) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(text = label, style = MaterialTheme.typography.bodyMedium, color = VenomColors.TextSecondary)
+            Text(text = "${(level * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, color = color)
+        }
+        Spacer(modifier = Modifier.height(5.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .clip(CircleShape)
+                .background(Color(0x22FFFFFF))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(level.coerceIn(0.02f, 1f))
+                    .height(8.dp)
+                    .clip(CircleShape)
+                    .background(Brush.horizontalGradient(listOf(color, VenomColors.CyanAccent)))
+            )
+        }
+    }
+}
+
+@Composable
+private fun TelemetryStatRow(label: String, value: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 7.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(text = label, style = MaterialTheme.typography.bodyMedium, color = VenomColors.TextSecondary)
+        Text(text = value, style = MaterialTheme.typography.titleMedium, color = VenomColors.TextPrimary)
+    }
+}
+
+// 6. Dedicated Software Updates & Storage Screen
+@Composable
+fun UpdatesSectionScreen(
+    uiState: VenomUiState,
+    onBack: () -> Unit,
+    onCheckUpdates: () -> Unit,
+    onRequestReset: () -> Unit
+) {
+    SectionScaffold(
+        title = "Updates & Storage",
+        subtitle = "GitHub Releases OTA & local data vault",
+        onBack = onBack
+    ) {
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            borderAccent = VenomColors.EmeraldAccent.copy(alpha = 0.55f)
+        ) {
+            Text(
+                text = "Venom Ai v${BuildConfig.VERSION_NAME}",
+                style = MaterialTheme.typography.headlineSmall,
+                color = VenomColors.TextPrimary
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Build Code ${BuildConfig.VERSION_CODE} • Public GitHub Release Channel",
+                style = MaterialTheme.typography.bodyMedium,
+                color = VenomColors.TextSecondary
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "github.com/${BuildConfig.GITHUB_OWNER}/${BuildConfig.GITHUB_REPO}",
+                style = MaterialTheme.typography.labelSmall,
+                color = VenomColors.CyanAccent
+            )
+
+            if (uiState.updateState is UpdateUiState.CheckError) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = uiState.updateState.message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = VenomColors.CrimsonAccent
+                )
+            } else if (uiState.updateState is UpdateUiState.UpToDate) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = "You are running the latest published release.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = VenomColors.EmeraldAccent
+                )
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+            Button(
+                onClick = onCheckUpdates,
+                enabled = uiState.updateState !is UpdateUiState.Checking,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = VenomColors.EmeraldAccent,
+                    contentColor = Color(0xFF041A12)
+                ),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_refresh),
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = if (uiState.updateState is UpdateUiState.Checking) "Checking GitHub..." else "Check for Updates Now",
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            borderAccent = VenomColors.CrimsonAccent.copy(alpha = 0.5f)
+        ) {
+            Text(
+                text = "Local Data & Reset",
+                style = MaterialTheme.typography.titleLarge,
+                color = VenomColors.TextPrimary
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "Saved transcript entries: ${uiState.transcripts.size}. Resetting erases your encrypted API key, voice preferences, and local transcripts.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = VenomColors.TextSecondary
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            OutlinedButton(
+                onClick = onRequestReset,
+                modifier = Modifier.fillMaxWidth(),
+                border = BorderStroke(1.dp, VenomColors.CrimsonAccent),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_trash),
+                    contentDescription = null,
+                    tint = VenomColors.CrimsonAccent,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Erase All Local Data", color = VenomColors.CrimsonAccent, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
