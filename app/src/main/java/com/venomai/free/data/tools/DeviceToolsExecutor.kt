@@ -598,7 +598,7 @@ class DeviceToolsExecutor(
             val intent = Intent(action, Uri.parse("tel:${Uri.encode(dialNumber)}")).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            appContext.startActivity(intent)
+            if (!VenomAccessibilityService.launchActivityFromBackground(intent)) { appContext.startActivity(intent) }
 
             if (hasCallPerm) {
                 ToolExecutionResult(
@@ -674,7 +674,7 @@ class DeviceToolsExecutor(
                 putExtra("query", query)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            appContext.startActivity(ytIntent)
+            if (!VenomAccessibilityService.launchActivityFromBackground(ytIntent)) { appContext.startActivity(ytIntent) }
             true
         } catch (_: Exception) {
             try {
@@ -963,7 +963,10 @@ class DeviceToolsExecutor(
 
         if (normalizedQuery == "settings" || normalizedQuery == "phone settings") {
             withContext(Dispatchers.Main) {
-                appContext.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                val settingsIntent = Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (!VenomAccessibilityService.launchActivityFromBackground(settingsIntent)) {
+                    appContext.startActivity(settingsIntent)
+                }
             }
             return ToolExecutionResult(responseText = "opened Settings", chatNotice = "opened Settings")
         }
@@ -992,7 +995,10 @@ class DeviceToolsExecutor(
                     launchIntent.addFlags(
                         Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
                     )
-                    appContext.startActivity(launchIntent)
+                    // Use active AccessibilityService context first to bypass Android 10-15 Background Activity Launch restrictions
+                    if (!VenomAccessibilityService.launchActivityFromBackground(launchIntent)) {
+                        appContext.startActivity(launchIntent)
+                    }
                     true
                 } else {
                     false
@@ -1149,7 +1155,7 @@ class DeviceToolsExecutor(
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             VenomAccessibilityService.armAutoSend(15_000L)
-            appContext.startActivity(intent)
+            if (!VenomAccessibilityService.launchActivityFromBackground(intent)) { appContext.startActivity(intent) }
             ToolExecutionResult(
                 responseText = "WhatsApp message sent to $displayName (number ending in $last4)",
                 chatNotice = "$displayName (••••$last4)"

@@ -185,6 +185,7 @@ class LiveAudioEngine(
         captureJob = scope.launch {
             Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
             val chunkBuffer = ByteArray(CAPTURE_CHUNK_BYTES)
+            var consecutiveLoudFrames = 0
             while (isActive && isRunning.get()) {
                 val read = record.read(chunkBuffer, 0, chunkBuffer.size)
                 if (read > 0) {
@@ -193,20 +194,37 @@ class LiveAudioEngine(
                     } else {
                         chunkBuffer.copyOfRange(0, read)
                     }
-                    if (micGainBoostEnabled) {
-                        applySoftMicGain(data, read, gain = 1.35f)
-                    }
-                    val rms = calculateNormalizedRms(data, read)
-                    val isEchoGateActive =
+
+                    val isEchoGateActive = playbackQueue.isNotEmpty() ||
                         (System.currentTimeMillis() - lastPlaybackActiveMs.get()) <= ECHO_GATE_TAIL_MS
 
+                    // Never boost mic gain while loudspeaker is playing to avoid amplifying self-echo
+                    if (micGainBoostEnabled && !isEchoGateActive) {
+                        applySoftMicGain(data, read, gain = 1.30f)
+                    }
+
+                    val rms = calculateNormalizedRms(data, read)
+
                     if (isMutedFlag.get()) {
+                        consecutiveLoudFrames = 0
                         onInputAmplitude(0f)
-                    } else if (isEchoGateActive && rms < BARGE_IN_RMS_THRESHOLD) {
-                        // Suppress residual speaker bleed while allowing loud nearby user barge-in
-                        onInputAmplitude(0f)
-                        onPcmCaptured(ByteArray(read))
+                    } else if (isEchoGateActive) {
+                        if (rms >= BARGE_IN_RMS_THRESHOLD) {
+                            consecutiveLoudFrames++
+                        } else {
+                            consecutiveLoudFrames = 0
+                        }
+                        if (consecutiveLoudFrames >= BARGE_IN_REQUIRED_FRAMES) {
+                            // Confirmed intentional close-mic human barge-in
+                            onInputAmplitude(rms)
+                            onPcmCaptured(data)
+                        } else {
+                            // Suppress speaker echo completely
+                            onInputAmplitude(0f)
+                            onPcmCaptured(ByteArray(read))
+                        }
                     } else {
+                        consecutiveLoudFrames = 0
                         onInputAmplitude(rms)
                         onPcmCaptured(data)
                     }
@@ -341,8 +359,9 @@ class LiveAudioEngine(
         // 40ms of 16kHz 16-bit mono PCM = 1280 bytes
         private const val CAPTURE_CHUNK_BYTES = 1280
         // Software echo gate stays active while Jarvis speaks + 300ms tail
-        private const val ECHO_GATE_TAIL_MS = 300L
+        private const val ECHO_GATE_TAIL_MS = 750L
         // Normalized RMS threshold: blocks speaker bleed, lets nearby user barge in
-        private const val BARGE_IN_RMS_THRESHOLD = 0.24f
+        private const val BARGE_IN_RMS_THRESHOLD = 0.46f
+        private const val BARGE_IN_REQUIRED_FRAMES = 3
     }
 }

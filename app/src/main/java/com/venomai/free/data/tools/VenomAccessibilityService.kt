@@ -3,6 +3,7 @@ package com.venomai.free.data.tools
 import android.accessibilityservice.AccessibilityService
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -217,6 +218,19 @@ class VenomAccessibilityService : AccessibilityService() {
             pendingYoutubeExpiresAtMs.set(0L)
             youtubeResultDeferred?.complete(title)
             youtubeResultDeferred = null
+        }
+
+        fun launchActivityFromBackground(intent: Intent): Boolean {
+            val svc = instance ?: return false
+            return try {
+                intent.addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+                )
+                svc.startActivity(intent)
+                true
+            } catch (_: Exception) {
+                false
+            }
         }
 
         fun isServiceEnabled(context: Context): Boolean {
