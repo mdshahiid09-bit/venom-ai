@@ -31,6 +31,7 @@ class LiveAudioEngine(
     private val onInputAmplitude: (Float) -> Unit,
     private val onOutputAmplitude: (Float) -> Unit,
     private val onAudioEffectsStatus: (aecActive: Boolean, nsActive: Boolean, agcActive: Boolean, loudspeakerActive: Boolean) -> Unit,
+    private val onUserBargeIn: () -> Unit = {},
     private val onAudioError: (String) -> Unit
 ) {
     private val audioManager = context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -47,11 +48,21 @@ class LiveAudioEngine(
     private val playbackQueue = LinkedBlockingQueue<ByteArray>()
     private val isRunning = AtomicBoolean(false)
     private val isMutedFlag = AtomicBoolean(false)
+    private val aecActiveFlag = AtomicBoolean(false)
+    private val bargeInEnabledFlag = AtomicBoolean(true)
     private val lastPlaybackActiveMs = AtomicLong(0L)
+    private val bargeInHoldUntilMs = AtomicLong(0L)
+    private val playbackGeneration = AtomicLong(0L)
 
     @SuppressLint("MissingPermission")
-    fun start(loudspeakerEnabled: Boolean, micGainBoostEnabled: Boolean) {
+    fun start(
+        loudspeakerEnabled: Boolean,
+        micGainBoostEnabled: Boolean,
+        bargeInEnabled: Boolean = true
+    ) {
         if (!isRunning.compareAndSet(false, true)) return
+        bargeInEnabledFlag.set(bargeInEnabled)
+        bargeInHoldUntilMs.set(0L)
 
         try {
             configureCommunicationRouting(loudspeakerEnabled)
@@ -104,6 +115,7 @@ class LiveAudioEngine(
                 }
             }
 
+            aecActiveFlag.set(aecEnabled)
             onAudioEffectsStatus(aecEnabled, nsEnabled, agcEnabled, loudspeakerEnabled)
 
             val minPlayBuf = AudioTrack.getMinBufferSize(
@@ -186,6 +198,8 @@ class LiveAudioEngine(
             Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
             val chunkBuffer = ByteArray(CAPTURE_CHUNK_BYTES)
             var consecutiveLoudFrames = 0
+            var previousFrame: ByteArray? = null
+
             while (isActive && isRunning.get()) {
                 val read = record.read(chunkBuffer, 0, chunkBuffer.size)
                 if (read > 0) {
@@ -196,50 +210,71 @@ class LiveAudioEngine(
                     }
 
                     val now = System.currentTimeMillis()
+                    val isInBargeInHold = now < bargeInHoldUntilMs.get()
                     val elapsedSincePlayback = now - lastPlaybackActiveMs.get()
-                    val isActivelyPlaying = playbackQueue.isNotEmpty() ||
-                        elapsedSincePlayback <= ACTIVE_PLAYBACK_WINDOW_MS
-                    val isInEchoTail = !isActivelyPlaying &&
+                    val isActivelyPlaying = !isInBargeInHold && (
+                        playbackQueue.isNotEmpty() ||
+                            elapsedSincePlayback <= ACTIVE_PLAYBACK_WINDOW_MS
+                        )
+                    val isInEchoTail = !isInBargeInHold && !isActivelyPlaying &&
                         elapsedSincePlayback <= ECHO_GATE_TAIL_MS
 
-                    // Boost mic gently when idle; avoid boosting speaker bleed during active playback
+                    // Boost mic gently when not actively playing; during barge-in hold stream full voice
                     if (micGainBoostEnabled && !isActivelyPlaying) {
                         applySoftMicGain(data, read, gain = 1.28f)
                     }
 
                     val rms = calculateNormalizedRms(data, read)
+                    val bargeThreshold = if (aecActiveFlag.get()) BARGE_IN_RMS_AEC else BARGE_IN_RMS_NO_AEC
+                    val echoTailThreshold = if (aecActiveFlag.get()) ECHO_TAIL_RMS_AEC else ECHO_TAIL_RMS_NO_AEC
 
                     if (isMutedFlag.get()) {
                         consecutiveLoudFrames = 0
+                        previousFrame = null
                         onInputAmplitude(0f)
+                    } else if (isInBargeInHold) {
+                        // User just barged in: stream 100% of voice cleanly to Gemini so it hears 'Stop'/'Ruko'
+                        consecutiveLoudFrames = 0
+                        previousFrame = null
+                        onInputAmplitude(rms)
+                        onPcmCaptured(data)
                     } else if (isActivelyPlaying) {
-                        if (rms >= BARGE_IN_RMS_THRESHOLD) {
+                        if (bargeInEnabledFlag.get() && rms >= bargeThreshold) {
                             consecutiveLoudFrames++
                         } else {
                             consecutiveLoudFrames = 0
                         }
-                        if (consecutiveLoudFrames >= BARGE_IN_REQUIRED_FRAMES) {
-                            // Instant local barge-in: stop speaker immediately (<80ms) and stream user voice!
+                        if (bargeInEnabledFlag.get() && consecutiveLoudFrames >= BARGE_IN_REQUIRED_FRAMES) {
+                            // Instant local barge-in (<80ms): flush speaker, hold drop-gate for residual packets,
+                            // and send pre-frame + current frame so Gemini never misses the start of 'Stop'/'Ruko'
+                            bargeInHoldUntilMs.set(now + BARGE_IN_DROP_HOLD_MS)
                             flushPlayback()
+                            onUserBargeIn()
                             consecutiveLoudFrames = 0
                             onInputAmplitude(rms)
+                            previousFrame?.let { onPcmCaptured(it) }
+                            previousFrame = null
                             onPcmCaptured(data)
                         } else {
-                            // Suppress speaker echo completely
+                            // Keep latest frame as 40ms pre-buffer for barge-in, send silence to prevent echo loop
+                            previousFrame = if (rms >= bargeThreshold * 0.75f) data else null
                             onInputAmplitude(0f)
                             onPcmCaptured(ByteArray(read))
                         }
                     } else if (isInEchoTail) {
-                        if (rms >= ECHO_TAIL_RMS_THRESHOLD) {
+                        if (rms >= echoTailThreshold) {
                             lastPlaybackActiveMs.set(0L)
+                            previousFrame = null
                             onInputAmplitude(rms)
                             onPcmCaptured(data)
                         } else {
+                            previousFrame = null
                             onInputAmplitude(0f)
                             onPcmCaptured(ByteArray(read))
                         }
                     } else {
                         consecutiveLoudFrames = 0
+                        previousFrame = null
                         onInputAmplitude(rms)
                         onPcmCaptured(data)
                     }
@@ -255,10 +290,17 @@ class LiveAudioEngine(
                 try {
                     val chunk = playbackQueue.take()
                     if (!isRunning.get()) break
+                    val gen = playbackGeneration.get()
+                    if (System.currentTimeMillis() < bargeInHoldUntilMs.get()) {
+                        continue
+                    }
                     lastPlaybackActiveMs.set(System.currentTimeMillis())
                     onOutputAmplitude(calculateNormalizedRms(chunk, chunk.size))
                     track.write(chunk, 0, chunk.size, AudioTrack.WRITE_BLOCKING)
-                    lastPlaybackActiveMs.set(System.currentTimeMillis())
+                    // Only refresh lastPlaybackActiveMs if flushPlayback() did not run during track.write()
+                    if (playbackGeneration.get() == gen && System.currentTimeMillis() >= bargeInHoldUntilMs.get()) {
+                        lastPlaybackActiveMs.set(System.currentTimeMillis())
+                    }
                     if (playbackQueue.isEmpty()) {
                         onOutputAmplitude(0f)
                     }
@@ -289,14 +331,23 @@ class LiveAudioEngine(
         if (muted) onInputAmplitude(0f)
     }
 
-    fun enqueueOutputPcm(pcm24kBytes: ByteArray) {
-        if (isRunning.get() && pcm24kBytes.isNotEmpty()) {
-            lastPlaybackActiveMs.set(System.currentTimeMillis())
-            playbackQueue.offer(pcm24kBytes)
+    fun clearBargeInGate() {
+        bargeInHoldUntilMs.set(0L)
+    }
+
+    fun enqueueOutputPcm(pcm24kBytes: ByteArray): Boolean {
+        if (!isRunning.get() || pcm24kBytes.isEmpty()) return false
+        if (System.currentTimeMillis() < bargeInHoldUntilMs.get()) {
+            // Drop stale in-flight packets from the interrupted AI turn
+            return false
         }
+        lastPlaybackActiveMs.set(System.currentTimeMillis())
+        playbackQueue.offer(pcm24kBytes)
+        return true
     }
 
     fun flushPlayback() {
+        playbackGeneration.incrementAndGet()
         playbackQueue.clear()
         lastPlaybackActiveMs.set(0L)
         onOutputAmplitude(0f)
@@ -321,8 +372,10 @@ class LiveAudioEngine(
         }
         captureJob?.cancel()
         playbackJob?.cancel()
+        playbackGeneration.incrementAndGet()
         playbackQueue.clear()
         lastPlaybackActiveMs.set(0L)
+        bargeInHoldUntilMs.set(0L)
         onInputAmplitude(0f)
         onOutputAmplitude(0f)
         cleanupHardware()
@@ -376,9 +429,13 @@ class LiveAudioEngine(
         // Active playback window & post-speech echo tail
         private const val ACTIVE_PLAYBACK_WINDOW_MS = 180L
         private const val ECHO_GATE_TAIL_MS = 550L
-        // Calibrated for instant human barge-in ('Stop') while blocking AEC-suppressed speaker echo
-        private const val BARGE_IN_RMS_THRESHOLD = 0.28f
+        // Drop residual server audio packets for up to 1.6s after local barge-in until server confirms interrupted/turnComplete
+        private const val BARGE_IN_DROP_HOLD_MS = 1600L
+        // Adaptive thresholds: conversational speech ('Stop'/'Ruko') triggers easily with hardware AEC while blocking echo
+        private const val BARGE_IN_RMS_AEC = 0.14f
+        private const val BARGE_IN_RMS_NO_AEC = 0.24f
         private const val BARGE_IN_REQUIRED_FRAMES = 2
-        private const val ECHO_TAIL_RMS_THRESHOLD = 0.18f
+        private const val ECHO_TAIL_RMS_AEC = 0.14f
+        private const val ECHO_TAIL_RMS_NO_AEC = 0.20f
     }
 }

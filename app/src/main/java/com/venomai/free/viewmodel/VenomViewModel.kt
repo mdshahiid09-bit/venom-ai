@@ -71,7 +71,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             audioEngine.setMuted(_uiState.value.isMuted)
             audioEngine.start(
                 loudspeakerEnabled = currentSettings.loudspeakerEnabled,
-                micGainBoostEnabled = currentSettings.micGainBoostEnabled
+                micGainBoostEnabled = currentSettings.micGainBoostEnabled,
+                bargeInEnabled = currentSettings.bargeInEnabled
             )
             LiveSessionService.start(appContext, isMuted = _uiState.value.isMuted, status = if (_uiState.value.isMuted) "Microphone muted" else "Listening on ${currentSettings.modelId}")
             retryAttempts = 0
@@ -91,7 +92,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         override fun onAudioChunkReceived(pcmBytes: ByteArray) {
-            audioEngine.enqueueOutputPcm(pcmBytes)
+            val accepted = audioEngine.enqueueOutputPcm(pcmBytes)
+            if (!accepted) return
             _uiState.update { state ->
                 state.copy(
                     connectionState = LiveConnectionState.SPEAKING,
@@ -159,6 +161,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         override fun onInterrupted() {
+            audioEngine.clearBargeInGate()
             audioEngine.flushPlayback()
             commitPendingModelTurnIfNeeded()
             _uiState.update {
@@ -170,6 +173,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         override fun onTurnComplete() {
+            audioEngine.clearBargeInGate()
             commitPendingUserTurnIfNeeded()
             commitPendingModelTurnIfNeeded()
             _uiState.update { state ->
@@ -265,6 +269,20 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                         loudspeakerActive = speaker
                     )
                 )
+            }
+        },
+        onUserBargeIn = {
+            commitPendingModelTurnIfNeeded()
+            addLog("AUDIO", "User barge-in detected — flushed AI speech")
+            _uiState.update { state ->
+                if (state.connectionState == LiveConnectionState.SPEAKING) {
+                    state.copy(
+                        connectionState = LiveConnectionState.LISTENING,
+                        statusMessage = "Listening"
+                    )
+                } else {
+                    state
+                }
             }
         },
         onAudioError = { msg ->
