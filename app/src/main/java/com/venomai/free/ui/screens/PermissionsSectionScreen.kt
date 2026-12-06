@@ -1,0 +1,368 @@
+package com.venomai.free.ui.screens
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.venomai.free.R
+import com.venomai.free.data.tools.VenomAccessibilityService
+import com.venomai.free.ui.components.GlassCard
+import com.venomai.free.ui.theme.VenomColors
+
+private data class PermissionItemStatus(
+    val title: String,
+    val description: String,
+    @DrawableRes val iconRes: Int,
+    val isGranted: Boolean,
+    val actionLabel: String,
+    val onAction: () -> Unit
+)
+
+@Composable
+fun PermissionsSectionScreen(
+    onBack: () -> Unit,
+    onFeedback: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var refreshTick by remember { mutableIntStateOf(0) }
+
+    // Auto-refresh every permission badge whenever user returns from Android Settings
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                refreshTick++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val singlePermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        refreshTick++
+        onFeedback(if (granted) "Permission granted." else "Permission denied. You can enable it in App Settings.")
+    }
+
+    val multiPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { _ ->
+        refreshTick++
+        onFeedback("Permission status updated.")
+    }
+
+    val micGranted = remember(refreshTick) {
+        ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
+    val notificationsGranted = remember(refreshTick) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+    }
+
+    val contactsGranted = remember(refreshTick) {
+        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
+    val installPackagesGranted = remember(refreshTick) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            context.packageManager.canRequestPackageInstalls()
+        } else {
+            true
+        }
+    }
+
+    val accessibilityGranted = remember(refreshTick) {
+        VenomAccessibilityService.isServiceEnabled(context)
+    }
+
+    fun openAppDetails(ctx: Context) {
+        val intent = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:${ctx.packageName}")
+        ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+        try { ctx.startActivity(intent) } catch (_: Exception) {}
+    }
+
+    fun openInstallUnknownApps(ctx: Context) {
+        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${ctx.packageName}")
+            ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+        } else {
+            Intent(Settings.ACTION_SECURITY_SETTINGS).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+        }
+        try { ctx.startActivity(intent) } catch (_: Exception) {}
+    }
+
+    fun openAccessibilitySettings(ctx: Context) {
+        val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try { ctx.startActivity(intent) } catch (_: Exception) {}
+    }
+
+    val items = listOf(
+        PermissionItemStatus(
+            title = "Microphone Access",
+            description = "Required for real-time Gemini Live voice conversations and reactive orb audio.",
+            iconRes = R.drawable.ic_mic,
+            isGranted = micGranted,
+            actionLabel = if (micGranted) "Manage" else "Grant Mic",
+            onAction = {
+                if (micGranted) openAppDetails(context)
+                else singlePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        ),
+        PermissionItemStatus(
+            title = "Notifications",
+            description = "Shows active live session indicator and real-time OTA update download progress.",
+            iconRes = R.drawable.ic_info,
+            isGranted = notificationsGranted,
+            actionLabel = if (notificationsGranted) "Manage" else "Allow",
+            onAction = {
+                if (!notificationsGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    singlePermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    openAppDetails(context)
+                }
+            }
+        ),
+        PermissionItemStatus(
+            title = "Contacts Access",
+            description = "Lets Venom Ai look up phone numbers when you send WhatsApp messages by contact name.",
+            iconRes = R.drawable.ic_chat,
+            isGranted = contactsGranted,
+            actionLabel = if (contactsGranted) "Manage" else "Grant",
+            onAction = {
+                if (contactsGranted) openAppDetails(context)
+                else singlePermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+            }
+        ),
+        PermissionItemStatus(
+            title = "Install Unknown Apps",
+            description = "Required for Venom Ai's in-app forced update system to install new GitHub APK releases.",
+            iconRes = R.drawable.ic_install,
+            isGranted = installPackagesGranted,
+            actionLabel = if (installPackagesGranted) "Enabled" else "Enable",
+            onAction = { openInstallUnknownApps(context) }
+        ),
+        PermissionItemStatus(
+            title = "WhatsApp Automation (Accessibility)",
+            description = "Allows Venom Ai to tap Send in WhatsApp automatically when you command it.",
+            iconRes = R.drawable.ic_bolt,
+            isGranted = accessibilityGranted,
+            actionLabel = if (accessibilityGranted) "Enabled" else "Enable",
+            onAction = { openAccessibilitySettings(context) }
+        )
+    )
+
+    val grantedCount = items.count { it.isGranted }
+    val progress = grantedCount.toFloat() / items.size.toFloat()
+
+    SectionScaffold(
+        title = "Permission Manager",
+        subtitle = "Full control over device & automation permissions",
+        onBack = onBack
+    ) {
+        // Summary Readiness Card
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            borderAccent = if (grantedCount == items.size) VenomColors.EmeraldAccent else VenomColors.CyanAccent
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "System Readiness",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = VenomColors.TextPrimary
+                )
+                Text(
+                    text = "$grantedCount / ${items.size} READY",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (grantedCount == items.size) VenomColors.EmeraldAccent else VenomColors.CyanAccent,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(9.dp)
+                    .clip(CircleShape)
+                    .background(Color(0x26FFFFFF))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(progress.coerceAtLeast(0.05f))
+                        .height(9.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(VenomColors.CyanAccent, VenomColors.EmeraldAccent)
+                            )
+                        )
+                )
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Button(
+                    onClick = {
+                        val runtimePerms = mutableListOf(
+                            Manifest.permission.RECORD_AUDIO,
+                            Manifest.permission.READ_CONTACTS
+                        )
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            runtimePerms.add(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                        multiPermissionLauncher.launch(runtimePerms.toTypedArray())
+                    },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = VenomColors.CyanAccent,
+                        contentColor = Color(0xFF041318)
+                    ),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text("Grant All Runtime", fontWeight = FontWeight.SemiBold)
+                }
+
+                OutlinedButton(
+                    onClick = { openAppDetails(context) },
+                    border = BorderStroke(1.dp, VenomColors.GlassBorder),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text("App Info", color = VenomColors.TextPrimary)
+                }
+            }
+        }
+
+        // Individual Permission Cards
+        items.forEach { item ->
+            val accent = if (item.isGranted) VenomColors.EmeraldAccent else VenomColors.AmberAccent
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                borderAccent = accent.copy(alpha = 0.55f)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(accent.copy(alpha = 0.16f))
+                            .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(14.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(id = item.iconRes),
+                            contentDescription = item.title,
+                            tint = accent,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = item.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = VenomColors.TextPrimary
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = if (item.isGranted) "GRANTED" else "ACTION REQUIRED",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = accent,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    OutlinedButton(
+                        onClick = item.onAction,
+                        border = BorderStroke(1.dp, accent.copy(alpha = 0.75f)),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text(
+                            text = item.actionLabel,
+                            color = VenomColors.TextPrimary,
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = item.description,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = VenomColors.TextSecondary
+                )
+            }
+        }
+    }
+}

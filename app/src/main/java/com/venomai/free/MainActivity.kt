@@ -43,6 +43,7 @@ import com.venomai.free.ui.screens.ForcedUpdateScreen
 import com.venomai.free.ui.screens.HomeScreen
 import com.venomai.free.ui.screens.MenuHubScreen
 import com.venomai.free.ui.screens.ModelsSectionScreen
+import com.venomai.free.ui.screens.PermissionsSectionScreen
 import com.venomai.free.ui.screens.PersonaSectionScreen
 import com.venomai.free.ui.screens.SettingsScreen
 import com.venomai.free.ui.screens.SplashScreen
@@ -222,6 +223,11 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                 AppScreen.TelemetrySection -> TelemetrySectionScreen(
                     uiState = uiState,
                     onBack = { viewModel.navigateBack() }
+                )
+
+                AppScreen.PermissionsSection -> PermissionsSectionScreen(
+                    onBack = { viewModel.navigateBack() },
+                    onFeedback = { viewModel.showSnackbar(it) }
                 )
 
                 AppScreen.UpdatesSection -> UpdatesSectionScreen(

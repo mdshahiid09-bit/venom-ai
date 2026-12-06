@@ -16,6 +16,7 @@ import androidx.core.content.ContextCompat
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import java.net.URLEncoder
@@ -180,19 +181,48 @@ class DeviceToolsExecutor(private val context: Context) {
     }
 
     private fun executeSetVolume(args: JsonObject): ToolExecutionResult {
-        val rawPercent = args["percent"]?.jsonPrimitive?.intOrNull
-            ?: args["percent"]?.jsonPrimitive?.contentOrNull?.toIntOrNull()
-            ?: 50
-        val clamped = rawPercent.coerceIn(0, 100)
+        val rawElem = args["percent"]?.jsonPrimitive
+        val parsedPercent = rawElem?.doubleOrNull?.roundToInt()
+            ?: rawElem?.intOrNull
+            ?: rawElem?.contentOrNull?.trim()?.removeSuffix("%")?.toDoubleOrNull()?.roundToInt()
+            ?: return ToolExecutionResult(
+                responseText = "volume failed: invalid percent value",
+                chatNotice = "Volume error: invalid percentage."
+            )
+        val clamped = parsedPercent.coerceIn(0, 100)
 
         return try {
             val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
             val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-            val targetStep = ((clamped / 100.0) * maxVol).roundToInt().coerceIn(0, maxVol)
-            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, targetStep, AudioManager.FLAG_SHOW_UI)
-            val actualPercent = ((targetStep * 100.0) / maxVol).roundToInt()
+            val minVol = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                audioManager.getStreamMinVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(0)
+            } else {
+                0
+            }
+            val targetStep = (minVol + ((clamped / 100.0) * (maxVol - minVol)).roundToInt())
+                .coerceIn(minVol, maxVol)
+
+            try {
+                audioManager.setStreamVolume(
+                    AudioManager.STREAM_MUSIC,
+                    targetStep,
+                    AudioManager.FLAG_SHOW_UI
+                )
+            } catch (_: SecurityException) {
+                // Fallback if Do Not Disturb restricts muting to 0
+                val safeStep = targetStep.coerceAtLeast(1)
+                audioManager.setStreamVolume(
+                    AudioManager.STREAM_MUSIC,
+                    safeStep,
+                    AudioManager.FLAG_SHOW_UI
+                )
+            }
+
+            // Read back the actual verified volume from AudioManager
+            val currentStep = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+            val actualPercent = ((currentStep * 100.0) / maxVol).roundToInt().coerceIn(0, 100)
             ToolExecutionResult(
-                responseText = "media volume set to $actualPercent%",
+                responseText = "media volume is now $actualPercent% (step $currentStep of $maxVol)",
                 chatNotice = "Media volume set to $actualPercent%."
             )
         } catch (e: Exception) {
@@ -251,7 +281,7 @@ class DeviceToolsExecutor(private val context: Context) {
             VenomAccessibilityService.armAutoSend(15_000L)
             appContext.startActivity(intent)
             ToolExecutionResult(
-                responseText = "WhatsApp message queued and sending to $recipient: $message",
+                responseText = "WhatsApp message queued and sending to $recipient: '$message'",
                 chatNotice = "Sending WhatsApp to $recipient."
             )
         } catch (e: Exception) {

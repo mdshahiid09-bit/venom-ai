@@ -256,7 +256,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 AppScreen.VoiceAudioSection,
                 AppScreen.PersonaSection,
                 AppScreen.TelemetrySection,
-                AppScreen.UpdatesSection -> state.previousScreen
+                AppScreen.UpdatesSection,
+                AppScreen.PermissionsSection -> state.previousScreen
                 else -> AppScreen.Main
             }
             state.copy(currentScreen = target, previousScreen = AppScreen.Main)

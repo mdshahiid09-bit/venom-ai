@@ -64,6 +64,15 @@ fun SettingsScreen(
         )
 
         SectionNavCard(
+            iconRes = R.drawable.ic_shield,
+            accent = VenomColors.EmeraldAccent,
+            title = "Permission Manager",
+            subtitle = "Grant and inspect Mic, Notifications, Contacts, APK Installer & Accessibility.",
+            badge = "PERMS",
+            onClick = { onNavigateSection(AppScreen.PermissionsSection) }
+        )
+
+        SectionNavCard(
             iconRes = R.drawable.ic_update,
             accent = VenomColors.AmberAccent,
             title = "Software Updates & Storage",

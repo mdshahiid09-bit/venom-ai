@@ -20,6 +20,15 @@ fun MenuHubScreen(
         onBack = onBack
     ) {
         SectionNavCard(
+            iconRes = R.drawable.ic_shield,
+            accent = VenomColors.EmeraldAccent,
+            title = "Permission Manager",
+            subtitle = "Manage Microphone, Notifications, Contacts, Install APKs & WhatsApp Accessibility.",
+            badge = "CONTROL",
+            onClick = { onNavigateSection(AppScreen.PermissionsSection) }
+        )
+
+        SectionNavCard(
             iconRes = R.drawable.ic_bolt,
             accent = VenomColors.CyanAccent,
             title = "Live Audio Telemetry",

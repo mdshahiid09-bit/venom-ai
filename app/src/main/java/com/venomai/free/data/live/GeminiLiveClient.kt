@@ -192,7 +192,7 @@ class GeminiLiveClient(
                             put("type", "OBJECT")
                             put("properties", buildJsonObject {
                                 put("percent", buildJsonObject {
-                                    put("type", "INTEGER")
+                                    put("type", "NUMBER")
                                     put("description", "Target media volume percentage from 0 to 100")
                                 })
                             })
