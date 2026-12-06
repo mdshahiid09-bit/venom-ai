@@ -60,6 +60,7 @@ import com.venomai.free.ui.screens.SplashScreen
 import com.venomai.free.ui.screens.TelemetrySectionScreen
 import com.venomai.free.ui.screens.UpdatesSectionScreen
 import com.venomai.free.ui.screens.VoiceAudioSectionScreen
+import com.venomai.free.ui.screens.VoicePersonalitySectionScreen
 import com.venomai.free.ui.theme.VenomAiTheme
 import com.venomai.free.ui.theme.VenomColors
 import com.venomai.free.viewmodel.VenomViewModel
@@ -265,6 +266,12 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onDeleteMemory = { viewModel.deleteMemory(it) },
                     onEditMemory = { id, txt, cat -> viewModel.editMemory(id, txt, cat) },
                     onToggleMemoryPaused = { viewModel.toggleMemoryPaused(it) }
+                )
+
+                AppScreen.VoicePersonalitySection -> VoicePersonalitySectionScreen(
+                    uiState = uiState,
+                    onBack = { viewModel.navigateBack() },
+                    onUpdateSettings = { msg, fn -> viewModel.updateSettings(msg, fn) }
                 )
 
                 AppScreen.LogsSection -> LogsSectionScreen(

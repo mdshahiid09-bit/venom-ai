@@ -50,6 +50,10 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
     private val pendingUserTranscript = StringBuilder()
     private val pendingModelTranscript = StringBuilder()
+    private val conversationContext = ArrayDeque<String>(MAX_CONTEXT_MESSAGES)
+    private var retryAttempts = 0
+    private var userRequestedStop = false
+    private var retryJob: kotlinx.coroutines.Job? = null
 
     private val liveClient: GeminiLiveClient = GeminiLiveClient(object : GeminiLiveClient.Listener {
         override fun onSetupComplete(handshakeLatencyMs: Long) {
@@ -60,6 +64,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 micGainBoostEnabled = currentSettings.micGainBoostEnabled
             )
             LiveSessionService.start(appContext)
+            retryAttempts = 0
             addLog("LIVE", "Connected to ${currentSettings.modelId} in ${handshakeLatencyMs}ms")
             _uiState.update { state ->
                 state.copy(
@@ -121,7 +126,9 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     addLog("TOOL", "Executing ${call.name}")
 
                     val execResult = toolsExecutor.execute(call.name, call.args)
-                    liveClient.sendToolResponse(call.id, call.name, execResult.responseText)
+                    val wireResult = if (execResult.isError) "FAILED: ${execResult.responseText}" else execResult.responseText
+                    liveClient.sendToolResponse(call.id, call.name, wireResult)
+                    pushConversationContext("Tool(${call.name}): $wireResult")
 
                     updateToolChip(
                         chipId = chipId,
@@ -185,12 +192,39 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             commitPendingUserTurnIfNeeded()
             commitPendingModelTurnIfNeeded()
             addLog("ERROR", message, isError = true)
-            _uiState.update {
-                it.copy(
-                    connectionState = LiveConnectionState.ERROR,
-                    statusMessage = "Offline",
-                    errorBanner = message
-                )
+
+            val isAuthError = message.contains("401") ||
+                message.contains("403") ||
+                message.contains("API key", ignoreCase = true)
+
+            if (!userRequestedStop && !isAuthError && retryAttempts < MAX_AUTO_RETRIES) {
+                retryAttempts++
+                val attempt = retryAttempts
+                val delayMs = attempt * 1500L
+                addLog("LIVE", "Transient error — auto-retrying ($attempt/$MAX_AUTO_RETRIES)...")
+                _uiState.update {
+                    it.copy(
+                        connectionState = LiveConnectionState.CONNECTING,
+                        statusMessage = "Reconnecting ($attempt/$MAX_AUTO_RETRIES)...",
+                        errorBanner = null
+                    )
+                }
+                retryJob?.cancel()
+                retryJob = viewModelScope.launch {
+                    delay(delayMs)
+                    if (!userRequestedStop) {
+                        val s = _uiState.value.settings
+                        liveClient.connect(s, memoryStore.all(), conversationContext.toList())
+                    }
+                }
+            } else {
+                _uiState.update {
+                    it.copy(
+                        connectionState = LiveConnectionState.ERROR,
+                        statusMessage = "Offline",
+                        errorBanner = message
+                    )
+                }
             }
         }
     })
@@ -333,7 +367,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 AppScreen.UpdatesSection,
                 AppScreen.PermissionsSection,
                 AppScreen.MemoriesSection,
-                AppScreen.LogsSection -> state.previousScreen
+                AppScreen.LogsSection,
+                AppScreen.VoicePersonalitySection -> state.previousScreen
                 else -> AppScreen.Main
             }
             state.copy(currentScreen = target, previousScreen = AppScreen.Main)
@@ -370,10 +405,15 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 telemetry = LiveTelemetry(loudspeakerActive = settings.loudspeakerEnabled)
             )
         }
-        liveClient.connect(settings, currentMemories)
+        userRequestedStop = false
+        retryAttempts = 0
+        retryJob?.cancel()
+        liveClient.connect(settings, currentMemories, conversationContext.toList())
     }
 
     fun stopLiveSession() {
+        userRequestedStop = true
+        retryJob?.cancel()
         liveClient.disconnect()
         stopAudioAndService()
         commitPendingUserTurnIfNeeded()
@@ -425,7 +465,21 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun pushConversationContext(line: String) {
+        val cleaned = line.trim().take(280)
+        if (cleaned.isEmpty()) return
+        if (conversationContext.size >= MAX_CONTEXT_MESSAGES) {
+            conversationContext.removeFirst()
+        }
+        conversationContext.addLast(cleaned)
+    }
+
     private fun appendTranscriptMessage(role: TranscriptRole, text: String) {
+        if (role == TranscriptRole.USER) {
+            pushConversationContext("User: $text")
+        } else if (role == TranscriptRole.VENOM) {
+            pushConversationContext("Assistant: $text")
+        }
         val msg = TranscriptMessage(
             id = UUID.randomUUID().toString(),
             role = role,
@@ -591,6 +645,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     fun requestClearChat() = _uiState.update { it.copy(showClearChatDialog = true) }
     fun dismissClearChatDialog() = _uiState.update { it.copy(showClearChatDialog = false) }
     fun confirmClearChat() {
+        conversationContext.clear()
         storage.clearTranscripts()
         pendingUserTranscript.clear()
         pendingModelTranscript.clear()
@@ -634,6 +689,11 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private fun stopAudioAndService() {
         audioEngine.stop()
         LiveSessionService.stop(appContext)
+    }
+
+    companion object {
+        private const val MAX_CONTEXT_MESSAGES = 20
+        private const val MAX_AUTO_RETRIES = 2
     }
 
     override fun onCleared() {

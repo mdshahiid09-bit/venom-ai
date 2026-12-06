@@ -1197,3 +1197,48 @@ fun LogsSectionScreen(
         }
     }
 }
+
+
+// 9. Dedicated Voice Personality Section Screen
+@Composable
+fun VoicePersonalitySectionScreen(
+    uiState: VenomUiState,
+    onBack: () -> Unit,
+    onUpdateSettings: (String, (VenomSettings) -> VenomSettings) -> Unit
+) {
+    SectionScaffold(
+        title = "Voice Personality",
+        subtitle = "Choose how naturally your assistant speaks and responds",
+        onBack = onBack
+    ) {
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = "Select Speaking Style",
+                style = MaterialTheme.typography.titleLarge,
+                color = VenomColors.TextPrimary
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Automatically adapts to English or Hinglish, keeps natural pauses, and avoids repetitive greetings or overacting.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = VenomColors.TextSecondary
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+            VenomPresets.voicePersonalities.forEach { personality ->
+                val selected = uiState.settings.voicePersonality.equals(personality.id, ignoreCase = true)
+                OptionTile(
+                    title = personality.label,
+                    subtitle = personality.summary,
+                    selected = selected,
+                    accent = VenomColors.VioletAccent,
+                    onClick = {
+                        onUpdateSettings("Personality set to ${personality.label}.") {
+                            it.copy(voicePersonality = personality.id)
+                        }
+                    }
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+        }
+    }
+}

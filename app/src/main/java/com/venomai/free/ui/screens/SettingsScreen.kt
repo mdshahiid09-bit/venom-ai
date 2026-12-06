@@ -156,6 +156,16 @@ fun SettingsScreen(
             onClick = { onNavigateSection(AppScreen.VoiceAudioSection) }
         )
 
+        // Voice Personality Section
+        SectionNavCard(
+            iconRes = R.drawable.ic_waveform,
+            accent = VenomColors.VioletAccent,
+            title = "Voice Personality",
+            subtitle = "Choose Professional, Friendly, Funny, Calm, or Confident speaking style.",
+            badge = uiState.settings.voicePersonality.uppercase(),
+            onClick = { onNavigateSection(AppScreen.VoicePersonalitySection) }
+        )
+
         // 4. Memories (Yaadein)
         SectionNavCard(
             iconRes = R.drawable.ic_spark,

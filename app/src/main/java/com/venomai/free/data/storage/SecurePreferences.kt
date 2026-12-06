@@ -58,6 +58,7 @@ class SecurePreferences(context: Context) {
         val highSensitivity = configPrefs.getBoolean(KEY_HIGH_SENSITIVITY, true)
         val micGainBoost = configPrefs.getBoolean(KEY_MIC_GAIN_BOOST, true)
         val memoryPaused = configPrefs.getBoolean(KEY_MEMORY_PAUSED, false)
+        val voicePersonality = configPrefs.getString(KEY_VOICE_PERSONALITY, "Professional Jarvis") ?: "Professional Jarvis"
 
         return VenomSettings(
             assistantName = assistantName.trim().ifEmpty { "Venom Ai" },
@@ -71,7 +72,8 @@ class SecurePreferences(context: Context) {
             vadSilenceMs = vadSilenceMs,
             highSpeechSensitivity = highSensitivity,
             micGainBoostEnabled = micGainBoost,
-            memoryPaused = memoryPaused
+            memoryPaused = memoryPaused,
+            voicePersonality = voicePersonality
         )
     }
 
@@ -93,6 +95,7 @@ class SecurePreferences(context: Context) {
             .putBoolean(KEY_HIGH_SENSITIVITY, settings.highSpeechSensitivity)
             .putBoolean(KEY_MIC_GAIN_BOOST, settings.micGainBoostEnabled)
             .putBoolean(KEY_MEMORY_PAUSED, settings.memoryPaused)
+            .putString(KEY_VOICE_PERSONALITY, settings.voicePersonality)
             .apply()
     }
 
@@ -152,6 +155,7 @@ class SecurePreferences(context: Context) {
         private const val KEY_HIGH_SENSITIVITY = "venom_high_speech_sensitivity"
         private const val KEY_MIC_GAIN_BOOST = "venom_mic_gain_boost"
         private const val KEY_MEMORY_PAUSED = "venom_memory_paused"
+        private const val KEY_VOICE_PERSONALITY = "venom_voice_personality"
 
         private const val MAX_STORED_MESSAGES = 250
     }

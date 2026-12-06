@@ -85,7 +85,8 @@ data class VenomSettings(
     val vadSilenceMs: Int = 220,
     val highSpeechSensitivity: Boolean = true,
     val micGainBoostEnabled: Boolean = true,
-    val memoryPaused: Boolean = false
+    val memoryPaused: Boolean = false,
+    val voicePersonality: String = "Professional Jarvis"
 ) {
     val hasApiKey: Boolean
         get() = apiKey.isNotBlank()
@@ -120,6 +121,13 @@ data class VadPreset(
     val silenceMs: Int,
     val label: String,
     val description: String
+)
+
+data class VoicePersonalityOption(
+    val id: String,
+    val label: String,
+    val summary: String,
+    val instruction: String
 )
 
 data class PersonaPreset(
@@ -188,6 +196,44 @@ object VenomPresets {
         VadPreset(400, "Balanced (400 ms)", "Smooth conversational pacing with brief pauses"),
         VadPreset(650, "Relaxed (650 ms)", "Allows longer thinking pauses mid-sentence")
     )
+
+    val voicePersonalities = listOf(
+        VoicePersonalityOption(
+            id = "Professional Jarvis",
+            label = "Professional Jarvis",
+            summary = "Composed, sharp, efficient executive assistant (Default)",
+            instruction = "Speak in a composed, sharp, professional tone. Give clear, structured, efficient spoken answers without unnecessary filler."
+        ),
+        VoicePersonalityOption(
+            id = "Friendly Assistant",
+            label = "Friendly Assistant",
+            summary = "Warm, approachable, easy-going everyday partner",
+            instruction = "Speak in a warm, friendly, approachable tone like a helpful everyday companion while staying concise and clear."
+        ),
+        VoicePersonalityOption(
+            id = "Funny Jarvis",
+            label = "Funny Jarvis",
+            summary = "Light dry wit and clever humor while staying helpful",
+            instruction = "Use subtle, dry, clever wit when appropriate while still answering helpfully and accurately. Keep humor natural and never force jokes."
+        ),
+        VoicePersonalityOption(
+            id = "Calm Jarvis",
+            label = "Calm Jarvis",
+            summary = "Steady, unhurried, reassuring and peaceful tone",
+            instruction = "Speak in a calm, steady, unhurried, and reassuring tone with smooth natural phrasing."
+        ),
+        VoicePersonalityOption(
+            id = "Confident Jarvis",
+            label = "Confident Jarvis",
+            summary = "Crisp, decisive, direct and assured delivery",
+            instruction = "Speak with crisp confidence and clarity. Be decisive, direct, and assured without sounding arrogant."
+        )
+    )
+
+    fun personalityById(id: String): VoicePersonalityOption {
+        return voicePersonalities.firstOrNull { it.id.equals(id, ignoreCase = true) }
+            ?: voicePersonalities.first()
+    }
 
     val personaPresets = listOf(
         PersonaPreset(
@@ -282,6 +328,7 @@ sealed interface AppScreen {
     data object PermissionsSection : AppScreen
     data object MemoriesSection : AppScreen
     data object LogsSection : AppScreen
+    data object VoicePersonalitySection : AppScreen
 }
 
 data class VenomUiState(

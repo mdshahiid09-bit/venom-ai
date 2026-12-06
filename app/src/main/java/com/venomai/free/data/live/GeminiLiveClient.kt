@@ -61,7 +61,7 @@ class GeminiLiveClient(
     private val isExplicitClose = AtomicBoolean(false)
     private var connectStartMs: Long = 0L
 
-    fun connect(settings: VenomSettings, memories: List<MemoryEntry>) {
+    fun connect(settings: VenomSettings, memories: List<MemoryEntry>, recentContext: List<String> = emptyList()) {
         disconnect()
         val apiKey = settings.apiKey.trim()
         if (apiKey.isEmpty()) {
@@ -80,7 +80,7 @@ class GeminiLiveClient(
 
         webSocket = okHttpClient.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                webSocket.send(buildSetupPayload(settings, memories))
+                webSocket.send(buildSetupPayload(settings, memories, recentContext))
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -403,20 +403,36 @@ class GeminiLiveClient(
         }
     }
 
-    private fun buildSetupPayload(settings: VenomSettings, memories: List<MemoryEntry>): String {
+    private fun buildSetupPayload(settings: VenomSettings, memories: List<MemoryEntry>, recentContext: List<String>): String {
         val modelMeta = VenomPresets.modelById(settings.modelId)
         val modelPath = if (settings.modelId.startsWith("models/")) settings.modelId else "models/${settings.modelId}"
         val startSensitivity = if (settings.highSpeechSensitivity) "START_SENSITIVITY_HIGH" else "START_SENSITIVITY_LOW"
 
         val assistantName = settings.assistantName.trim().ifEmpty { "Venom Ai" }
         val basePrompt = settings.systemInstruction.trim().ifEmpty { VenomSettings.DEFAULT_SYSTEM_INSTRUCTION }
+        val personality = VenomPresets.personalityById(settings.voicePersonality)
         val memoryBlock = if (memories.isNotEmpty()) {
             val lines = memories.joinToString("\n") { "- [${it.category}] ${it.text}" }
             "\n\nUser ke baare me jo tumhe yaad hai (Saved User Memories):\n$lines"
         } else {
             ""
         }
-        val fullSystemPrompt = "Your name is $assistantName. $basePrompt\n\n$TOOL_DIRECTIVES$memoryBlock"
+        val contextBlock = if (recentContext.isNotEmpty()) {
+            val lines = recentContext.takeLast(20).joinToString("\n")
+            "\n\nRecent Conversation Context (use for follow-up questions; do not save to memory unless user explicitly asks):\n$lines"
+        } else {
+            ""
+        }
+        val fullSystemPrompt = buildString {
+            append("Your name is ").append(assistantName).append(". ")
+            append(basePrompt).append("\n\n")
+            append("Voice Personality (").append(personality.label).append("): ")
+            append(personality.instruction).append("\n")
+            append(CONVERSATION_AND_STYLE_RULES).append("\n\n")
+            append(TOOL_DIRECTIVES)
+            append(memoryBlock)
+            append(contextBlock)
+        }
 
         val payload = buildJsonObject {
             put("setup", buildJsonObject {
