@@ -599,6 +599,7 @@ class GeminiLiveClient(
     }
 
     companion object {
+        private const val CONVERSATION_AND_STYLE_RULES = "Conversation and Natural Voice Rules: 1) Reply in Hinglish if user speaks Hinglish/Hindi, or English if user speaks English. 2) Use recent conversation and tool results for follow-ups; never auto-save old chat to memory. 3) Respond naturally after tools; if a tool fails, never give a fake success response. 4) Use natural pauses, adapt politely to user mood, do not repeat your own name or greetings, and avoid overacting or dramatic dialogues."
         private const val TOOL_DIRECTIVES =
             "Mandatory Device & Memory Tool Rules: " +
             "1) Torch/flashlight: call set_torch. " +
