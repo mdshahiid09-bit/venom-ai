@@ -23,6 +23,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Guard Against Nested Repo & Version Mismatch
         run: |
@@ -109,13 +111,35 @@ jobs:
           if [ -n "${{ github.event.inputs.release_tag }}" ]; then
             TAG_NAME="${{ github.event.inputs.release_tag }}"
           fi
-          gh release create "$TAG_NAME" \
-            release-apks/VenomAi-release.apk \
-            release-apks/VenomAi-debug.apk \
-            --title "Venom Ai $TAG_NAME" \
-            --generate-notes \
-            --latest || \
-          gh release upload "$TAG_NAME" \
-            release-apks/VenomAi-release.apk \
-            release-apks/VenomAi-debug.apk \
-            --clobber
+          PREV_TAG=$(git tag --sort=-v:refname | grep -vx "$TAG_NAME" | head -n 1 || true)
+          NOTES_FILE="release_notes_body.md"
+          if [ -s "RELEASE_NOTES.md" ]; then
+            cp RELEASE_NOTES.md "$NOTES_FILE"
+          else
+            echo "## What's Changed" > "$NOTES_FILE"
+            echo "" >> "$NOTES_FILE"
+            if [ -n "$PREV_TAG" ]; then
+              git log "${PREV_TAG}..HEAD" --no-merges --pretty=format:"- %s" >> "$NOTES_FILE" || true
+            else
+              git log -n 10 --no-merges --pretty=format:"- %s" >> "$NOTES_FILE" || true
+            fi
+            echo "" >> "$NOTES_FILE"
+          fi
+          if [ -n "$PREV_TAG" ] && ! grep -q "/compare/" "$NOTES_FILE"; then
+            echo "" >> "$NOTES_FILE"
+            echo "**Full Changelog**: https://github.com/${GITHUB_REPOSITORY}/compare/${PREV_TAG}...${TAG_NAME}" >> "$NOTES_FILE"
+          fi
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release edit "$TAG_NAME" --title "Venom Ai $TAG_NAME" --notes-file "$NOTES_FILE" --latest
+            gh release upload "$TAG_NAME" \
+              release-apks/VenomAi-release.apk \
+              release-apks/VenomAi-debug.apk \
+              --clobber
+          else
+            gh release create "$TAG_NAME" \
+              release-apks/VenomAi-release.apk \
+              release-apks/VenomAi-debug.apk \
+              --title "Venom Ai $TAG_NAME" \
+              --notes-file "$NOTES_FILE" \
+              --latest
+          fi
