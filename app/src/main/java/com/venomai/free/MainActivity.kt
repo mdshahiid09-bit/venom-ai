@@ -297,6 +297,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                                     onOpenSettings = { viewModel.navigateTo(AppScreen.SettingsHub) },
                                     onOrbTap = { requestMicAndToggle() },
                                     onToggleMute = { viewModel.toggleMute() },
+                                    onMinimizeApp = { (context as? Activity)?.moveTaskToBack(true) },
                                     onDismissError = { viewModel.dismissErrorBanner() }
                                 )
 

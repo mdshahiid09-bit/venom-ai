@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.venomai.free.data.live.GeminiLiveClient
 import com.venomai.free.data.live.LiveAudioEngine
 import com.venomai.free.data.live.LiveFunctionCall
+import com.venomai.free.data.live.LiveNotificationAction
+import com.venomai.free.data.live.LiveSessionControlBus
 import com.venomai.free.data.live.LiveSessionService
 import com.venomai.free.data.model.AppLogEntry
 import com.venomai.free.data.model.AppScreen
@@ -63,7 +65,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 loudspeakerEnabled = currentSettings.loudspeakerEnabled,
                 micGainBoostEnabled = currentSettings.micGainBoostEnabled
             )
-            LiveSessionService.start(appContext)
+            LiveSessionService.start(appContext, isMuted = _uiState.value.isMuted, status = if (_uiState.value.isMuted) "Microphone muted" else "Listening on ${currentSettings.modelId}")
             retryAttempts = 0
             addLog("LIVE", "Connected to ${currentSettings.modelId} in ${handshakeLatencyMs}ms")
             _uiState.update { state ->
@@ -281,6 +283,15 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         addLog("INIT", "Venom Ai initialized (${loadedMemories.size} memories loaded)")
 
         viewModelScope.launch {
+            LiveSessionControlBus.actions.collect { action ->
+                when (action) {
+                    LiveNotificationAction.TOGGLE_MUTE -> toggleMute()
+                    LiveNotificationAction.STOP_SESSION -> stopLiveSession()
+                }
+            }
+        }
+
+        viewModelScope.launch {
             launch { checkForUpdates(silent = true) }
             delay(1400L)
             _uiState.update { state ->
@@ -342,6 +353,14 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 else -> state.statusMessage
             }
             state.copy(isMuted = next, statusMessage = nextStatus)
+        }
+        val active = _uiState.value.connectionState
+        if (active == LiveConnectionState.LISTENING || active == LiveConnectionState.SPEAKING || active == LiveConnectionState.THINKING) {
+            LiveSessionService.updateState(
+                appContext,
+                isMuted = next,
+                status = if (next) "Microphone muted — tap Resume Mic" else "Listening on ${_uiState.value.settings.modelId}"
+            )
         }
     }
 
