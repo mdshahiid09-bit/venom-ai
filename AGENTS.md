@@ -120,3 +120,5 @@ gh release download v<new_versionName> -p "VenomAi-release.apk" -D "/storage/emu
 3. **Never Expose API Keys or Keystore Secrets:** Never hardcode or log API keys, passwords, or `.jks` files in code, `gradle.properties`, git history, or logs.
 4. **Permanent Release Keystore Signing:** Never fall back to a random debug keystore for release builds.
 5. **Backup Before Major Upgrades:** Keep a dated ZIP backup of the working project in `/storage/emulated/0/Venom Ai/backups/` before starting new major milestones.
+
+6. **Always Sync Permission Manager:** Whenever any new tool or feature requires a runtime or special Android permission, add it to `PermissionsSectionScreen.kt` (including `Grant All Runtime` if applicable) in the same update.

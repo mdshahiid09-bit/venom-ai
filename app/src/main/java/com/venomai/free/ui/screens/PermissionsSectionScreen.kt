@@ -1,6 +1,7 @@
 package com.venomai.free.ui.screens
 
 import android.Manifest
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -73,7 +74,6 @@ fun PermissionsSectionScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     var refreshTick by remember { mutableIntStateOf(0) }
 
-    // Auto-refresh every permission badge whenever user returns from Android Settings
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -88,14 +88,14 @@ fun PermissionsSectionScreen(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         refreshTick++
-        onFeedback(if (granted) "Permission granted." else "Permission denied. You can enable it in App Settings.")
+        onFeedback(if (granted) "Permission granted." else "Permission denied. You can enable it in App Info.")
     }
 
     val multiPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { _ ->
         refreshTick++
-        onFeedback("Permission status updated.")
+        onFeedback("Runtime permissions updated.")
     }
 
     val micGranted = remember(refreshTick) {
@@ -117,6 +117,29 @@ fun PermissionsSectionScreen(
             PackageManager.PERMISSION_GRANTED
     }
 
+    val callPhoneGranted = remember(refreshTick) {
+        ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
+    val bluetoothGranted = remember(refreshTick) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) ==
+                PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+    }
+
+    val writeSettingsGranted = remember(refreshTick) {
+        Settings.System.canWrite(context)
+    }
+
+    val dndPolicyGranted = remember(refreshTick) {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        nm?.isNotificationPolicyAccessGranted == true
+    }
+
     val installPackagesGranted = remember(refreshTick) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             context.packageManager.canRequestPackageInstalls()
@@ -134,6 +157,21 @@ fun PermissionsSectionScreen(
             Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
             Uri.parse("package:${ctx.packageName}")
         ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+        try { ctx.startActivity(intent) } catch (_: Exception) {}
+    }
+
+    fun openWriteSettings(ctx: Context) {
+        val intent = Intent(
+            Settings.ACTION_MANAGE_WRITE_SETTINGS,
+            Uri.parse("package:${ctx.packageName}")
+        ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+        try { ctx.startActivity(intent) } catch (_: Exception) {}
+    }
+
+    fun openDndAccess(ctx: Context) {
+        val intent = Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
         try { ctx.startActivity(intent) } catch (_: Exception) {}
     }
 
@@ -159,10 +197,10 @@ fun PermissionsSectionScreen(
     val items = listOf(
         PermissionItemStatus(
             title = "Microphone Access",
-            description = "Required for real-time Gemini Live voice conversations and reactive orb audio.",
+            description = "Required for real-time Gemini Live voice conversations and reactive clay orb audio.",
             iconRes = R.drawable.ic_mic,
             isGranted = micGranted,
-            actionLabel = if (micGranted) "Manage" else "Grant Mic",
+            actionLabel = if (micGranted) "Manage" else "Grant",
             onAction = {
                 if (micGranted) openAppDetails(context)
                 else singlePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
@@ -184,7 +222,7 @@ fun PermissionsSectionScreen(
         ),
         PermissionItemStatus(
             title = "Contacts Access",
-            description = "Lets Venom Ai look up phone numbers when you send WhatsApp messages by contact name.",
+            description = "Lets Venom Ai search contacts, call by name, and send WhatsApp messages.",
             iconRes = R.drawable.ic_chat,
             isGranted = contactsGranted,
             actionLabel = if (contactsGranted) "Manage" else "Grant",
@@ -192,6 +230,47 @@ fun PermissionsSectionScreen(
                 if (contactsGranted) openAppDetails(context)
                 else singlePermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
             }
+        ),
+        PermissionItemStatus(
+            title = "Phone Calls",
+            description = "Allows direct calling via call_contact after your explicit voice confirmation.",
+            iconRes = R.drawable.ic_speaker,
+            isGranted = callPhoneGranted,
+            actionLabel = if (callPhoneGranted) "Manage" else "Grant",
+            onAction = {
+                if (callPhoneGranted) openAppDetails(context)
+                else singlePermissionLauncher.launch(Manifest.permission.CALL_PHONE)
+            }
+        ),
+        PermissionItemStatus(
+            title = "Nearby Devices (Bluetooth)",
+            description = "Required on Android 12+ to check connected Bluetooth devices and toggle Bluetooth.",
+            iconRes = R.drawable.ic_waveform,
+            isGranted = bluetoothGranted,
+            actionLabel = if (bluetoothGranted) "Manage" else "Grant",
+            onAction = {
+                if (!bluetoothGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    singlePermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                } else {
+                    openAppDetails(context)
+                }
+            }
+        ),
+        PermissionItemStatus(
+            title = "Modify System Settings",
+            description = "Allows Venom Ai to adjust screen brightness (set_brightness) without overlays.",
+            iconRes = R.drawable.ic_spark,
+            isGranted = writeSettingsGranted,
+            actionLabel = if (writeSettingsGranted) "Enabled" else "Enable",
+            onAction = { openWriteSettings(context) }
+        ),
+        PermissionItemStatus(
+            title = "Do Not Disturb Access",
+            description = "Required to turn Do Not Disturb / Silent mode ON or OFF (set_dnd).",
+            iconRes = R.drawable.ic_shield,
+            isGranted = dndPolicyGranted,
+            actionLabel = if (dndPolicyGranted) "Enabled" else "Enable",
+            onAction = { openDndAccess(context) }
         ),
         PermissionItemStatus(
             title = "Install Unknown Apps",
@@ -202,8 +281,8 @@ fun PermissionsSectionScreen(
             onAction = { openInstallUnknownApps(context) }
         ),
         PermissionItemStatus(
-            title = "WhatsApp Automation (Accessibility)",
-            description = "Allows Venom Ai to tap Send in WhatsApp automatically when you command it.",
+            title = "Automation Service (Accessibility)",
+            description = "Enables automatic WhatsApp Send and YouTube first-video auto-play when commanded.",
             iconRes = R.drawable.ic_bolt,
             isGranted = accessibilityGranted,
             actionLabel = if (accessibilityGranted) "Enabled" else "Enable",
@@ -216,10 +295,9 @@ fun PermissionsSectionScreen(
 
     SectionScaffold(
         title = "Permission Manager",
-        subtitle = "Full control over device & automation permissions",
+        subtitle = "Full control over all device & automation permissions",
         onBack = onBack
     ) {
-        // Summary Readiness Card
         GlassCard(
             modifier = Modifier.fillMaxWidth(),
             borderAccent = if (grantedCount == items.size) VenomColors.EmeraldAccent else VenomColors.CyanAccent
@@ -270,8 +348,12 @@ fun PermissionsSectionScreen(
                     onClick = {
                         val runtimePerms = mutableListOf(
                             Manifest.permission.RECORD_AUDIO,
-                            Manifest.permission.READ_CONTACTS
+                            Manifest.permission.READ_CONTACTS,
+                            Manifest.permission.CALL_PHONE
                         )
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            runtimePerms.add(Manifest.permission.BLUETOOTH_CONNECT)
+                        }
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                             runtimePerms.add(Manifest.permission.POST_NOTIFICATIONS)
                         }
@@ -297,7 +379,6 @@ fun PermissionsSectionScreen(
             }
         }
 
-        // Individual Permission Cards
         items.forEach { item ->
             val accent = if (item.isGranted) VenomColors.EmeraldAccent else VenomColors.AmberAccent
             GlassCard(
@@ -325,16 +406,11 @@ fun PermissionsSectionScreen(
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = item.title,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = VenomColors.TextPrimary
-                            )
-                        }
+                        Text(
+                            text = item.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = VenomColors.TextPrimary
+                        )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = if (item.isGranted) "GRANTED" else "ACTION REQUIRED",
