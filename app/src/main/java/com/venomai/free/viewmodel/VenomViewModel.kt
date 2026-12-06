@@ -125,14 +125,19 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                         statusMessage = "Thinking"
                     )
                 }
-                calls.forEach { call ->
+                // Run background device tools (brightness, volume, torch, etc.) before foreground app-launching tools
+                val launchTools = setOf("open_app", "play_youtube", "send_whatsapp_message", "call_contact")
+                val orderedCalls = calls.sortedBy { if (it.name in launchTools) 1 else 0 }
+
+                val batchResponses = mutableListOf<Triple<String, String, String>>()
+                orderedCalls.forEach { call ->
                     val chipId = UUID.randomUUID().toString()
                     appendToolChip(chipId, call.name, "running...", ToolChipStatus.RUNNING)
                     addLog("TOOL", "Executing ${call.name}")
 
                     val execResult = toolsExecutor.execute(call.name, call.args)
                     val wireResult = aiBrain.processToolResult(call.name, execResult)
-                    liveClient.sendToolResponse(call.id, call.name, wireResult)
+                    batchResponses.add(Triple(call.id, call.name, wireResult))
                     pushConversationContext("Tool(${call.name}): $wireResult")
 
                     updateToolChip(
@@ -146,6 +151,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                         isError = execResult.isError
                     )
                 }
+                liveClient.sendToolResponses(batchResponses)
             }
         }
 

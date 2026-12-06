@@ -483,6 +483,25 @@ class GeminiLiveClient(
         return payload.toString()
     }
 
+    fun sendToolResponses(responses: List<Triple<String, String, String>>): Boolean {
+        val ws = webSocket ?: return false
+        if (responses.isEmpty()) return false
+        val payload = buildJsonObject {
+            put("toolResponse", buildJsonObject {
+                put("functionResponses", buildJsonArray {
+                    responses.forEach { (id, name, resultText) ->
+                        add(buildJsonObject {
+                            put("id", id)
+                            put("name", name)
+                            put("response", buildJsonObject { put("result", resultText) })
+                        })
+                    }
+                })
+            })
+        }
+        return ws.send(payload.toString())
+    }
+
     fun sendToolResponse(id: String, name: String, resultText: String): Boolean {
         val ws = webSocket ?: return false
         val payload = buildJsonObject {

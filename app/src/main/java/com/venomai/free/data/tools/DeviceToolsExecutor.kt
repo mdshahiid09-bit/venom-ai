@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -23,6 +24,8 @@ import android.provider.ContactsContract
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import com.venomai.free.data.storage.MemoryStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
@@ -874,7 +877,7 @@ class DeviceToolsExecutor(
         return ToolExecutionResult(responseText = result, chatNotice = result)
     }
 
-    private fun executeOpenApp(args: JsonObject): ToolExecutionResult {
+    private suspend fun executeOpenApp(args: JsonObject): ToolExecutionResult {
         val query = args["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
         if (query.isEmpty()) {
             return ToolExecutionResult(
@@ -885,45 +888,119 @@ class DeviceToolsExecutor(
         }
 
         val pm = appContext.packageManager
+        val normalizedQuery = query.lowercase(Locale.ENGLISH)
+
+        // 1. Query all launcher activities (API 33+ compatible)
         val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val apps = pm.queryIntentActivities(launcherIntent, 0)
-            .map { info -> Pair(info.loadLabel(pm).toString().trim(), info.activityInfo.packageName) }
+        val resolveList = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.queryIntentActivities(launcherIntent, PackageManager.ResolveInfoFlags.of(0L))
+        } else {
+            @Suppress("DEPRECATION")
+            pm.queryIntentActivities(launcherIntent, 0)
+        }
+
+        val apps = resolveList
+            .map { info ->
+                Triple(
+                    info.loadLabel(pm).toString().trim(),
+                    info.activityInfo.packageName,
+                    info.activityInfo.name
+                )
+            }
             .distinctBy { it.second }
 
-        val normalizedQuery = query.lowercase(Locale.ENGLISH)
-        val scored = apps.map { (label, pkg) ->
+        val scored = apps.map { (label, pkg, actName) ->
             val normLabel = label.lowercase(Locale.ENGLISH)
+            val normPkg = pkg.lowercase(Locale.ENGLISH)
             val score = when {
                 normLabel == normalizedQuery -> 1000
-                normLabel.startsWith(normalizedQuery) -> 850 - (normLabel.length - normalizedQuery.length)
-                normLabel.contains(normalizedQuery) -> 700 - (normLabel.length - normalizedQuery.length)
-                normalizedQuery.contains(normLabel) && normLabel.length >= 3 -> 650
+                normLabel.startsWith(normalizedQuery) -> 880 - (normLabel.length - normalizedQuery.length)
+                normLabel.contains(normalizedQuery) -> 760 - (normLabel.length - normalizedQuery.length)
+                normalizedQuery.contains(normLabel) && normLabel.length >= 3 -> 700
+                normPkg.endsWith(".$normalizedQuery") || normPkg.contains(normalizedQuery) -> 680
                 else -> {
                     val dist = levenshtein(normalizedQuery, normLabel)
                     val maxLen = maxOf(normalizedQuery.length, normLabel.length).coerceAtLeast(1)
                     ((1.0 - (dist.toDouble() / maxLen.toDouble())) * 600).toInt()
                 }
             }
-            Triple(label, pkg, score)
-        }.sortedByDescending { it.third }
+            Pair(Triple(label, pkg, actName), score)
+        }.sortedByDescending { it.second }
 
         val best = scored.firstOrNull()
-        if (best != null && best.third >= 360) {
-            val launchIntent = pm.getLaunchIntentForPackage(best.second)
-            if (launchIntent != null) {
-                launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                appContext.startActivity(launchIntent)
-                return ToolExecutionResult(responseText = "opened ${best.first}", chatNotice = "opened ${best.first}")
+        if (best != null && best.second >= 360) {
+            val (label, pkg, actName) = best.first
+            val launched = launchAppOnMain(pm, pkg, actName)
+            if (launched) {
+                return ToolExecutionResult(
+                    responseText = "opened $label",
+                    chatNotice = "opened $label"
+                )
             }
         }
 
-        val suggestions = scored.take(3).joinToString(", ") { it.first }
+        // 2. Fallback for well-known Android apps if launcher query missed them
+        val knownPackages = mapOf(
+            "chrome" to "com.android.chrome",
+            "google chrome" to "com.android.chrome",
+            "youtube" to "com.google.android.youtube",
+            "whatsapp" to "com.whatsapp",
+            "gmail" to "com.google.android.gm",
+            "maps" to "com.google.android.apps.maps",
+            "google maps" to "com.google.android.apps.maps",
+            "play store" to "com.android.vending",
+            "photos" to "com.google.android.apps.photos",
+            "instagram" to "com.instagram.android",
+            "telegram" to "org.telegram.messenger"
+        )
+        val fallbackPkg = knownPackages[normalizedQuery]
+        if (fallbackPkg != null && launchAppOnMain(pm, fallbackPkg, null)) {
+            return ToolExecutionResult(
+                responseText = "opened $query",
+                chatNotice = "opened $query"
+            )
+        }
+
+        if (normalizedQuery == "settings" || normalizedQuery == "phone settings") {
+            withContext(Dispatchers.Main) {
+                appContext.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+            return ToolExecutionResult(responseText = "opened Settings", chatNotice = "opened Settings")
+        }
+
+        val suggestions = scored.take(3).joinToString(", ") { it.first.first }
         val notFound = if (suggestions.isNotBlank()) {
             "app not found: $query. Closest installed apps: $suggestions"
         } else {
             "app not found: $query"
         }
         return ToolExecutionResult(responseText = notFound, chatNotice = notFound, isError = true)
+    }
+
+    private suspend fun launchAppOnMain(pm: PackageManager, pkg: String, activityName: String?): Boolean {
+        return withContext(Dispatchers.Main) {
+            try {
+                val launchIntent = pm.getLaunchIntentForPackage(pkg) ?: if (activityName != null) {
+                    Intent(Intent.ACTION_MAIN).apply {
+                        addCategory(Intent.CATEGORY_LAUNCHER)
+                        component = ComponentName(pkg, activityName)
+                    }
+                } else {
+                    null
+                }
+                if (launchIntent != null) {
+                    launchIntent.addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+                    )
+                    appContext.startActivity(launchIntent)
+                    true
+                } else {
+                    false
+                }
+            } catch (_: Exception) {
+                false
+            }
+        }
     }
 
     private fun executeSetVolume(args: JsonObject): ToolExecutionResult {
