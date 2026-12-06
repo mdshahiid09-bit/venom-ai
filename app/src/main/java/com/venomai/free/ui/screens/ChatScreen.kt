@@ -75,7 +75,7 @@ fun ChatScreen(
     val listState = rememberLazyListState()
     var inputText by remember { mutableStateOf("") }
     val clipboard = LocalClipboardManager.current
-    val assistantTitle = uiState.settings.assistantName.trim().ifEmpty { "Jarvis" }.uppercase()
+    val assistantTitle = uiState.settings.assistantName.trim().ifEmpty { "Venom Ai" }.uppercase()
 
     val hasAnyContent = uiState.transcripts.isNotEmpty() ||
         uiState.liveInputPreview.isNotBlank() ||

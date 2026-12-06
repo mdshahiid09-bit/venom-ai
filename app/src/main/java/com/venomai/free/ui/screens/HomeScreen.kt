@@ -53,7 +53,7 @@ fun HomeScreen(
 ) {
     val screenWidthDp = LocalConfiguration.current.screenWidthDp
     val orbDp = (screenWidthDp * 0.64f).coerceIn(220f, 290f).dp
-    val assistantTitle = uiState.settings.assistantName.trim().ifEmpty { "Jarvis" }.uppercase()
+    val assistantTitle = uiState.settings.assistantName.trim().ifEmpty { "Venom Ai" }.uppercase()
 
     val isLive = uiState.connectionState == LiveConnectionState.CONNECTING ||
         uiState.connectionState == LiveConnectionState.LISTENING ||

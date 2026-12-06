@@ -42,7 +42,7 @@ class SecurePreferences(context: Context) {
     }
 
     fun loadSettings(): VenomSettings {
-        val assistantName = configPrefs.getString(KEY_ASSISTANT_NAME, "Jarvis") ?: "Jarvis"
+        val assistantName = configPrefs.getString(KEY_ASSISTANT_NAME, "Venom Ai") ?: "Venom Ai"
         val apiKey = encryptedPrefs.getString(KEY_API_KEY, "") ?: ""
         val modelId = configPrefs.getString(KEY_MODEL_ID, BuildConfig.DEFAULT_LIVE_MODEL)
             ?: BuildConfig.DEFAULT_LIVE_MODEL
@@ -59,7 +59,7 @@ class SecurePreferences(context: Context) {
         val micGainBoost = configPrefs.getBoolean(KEY_MIC_GAIN_BOOST, true)
 
         return VenomSettings(
-            assistantName = assistantName.trim().ifEmpty { "Jarvis" },
+            assistantName = assistantName.trim().ifEmpty { "Venom Ai" },
             apiKey = apiKey.trim(),
             modelId = modelId,
             voiceName = voiceName,
@@ -80,7 +80,7 @@ class SecurePreferences(context: Context) {
     fun saveSettings(settings: VenomSettings) {
         encryptedPrefs.edit().putString(KEY_API_KEY, settings.apiKey.trim()).apply()
         configPrefs.edit()
-            .putString(KEY_ASSISTANT_NAME, settings.assistantName.trim().ifEmpty { "Jarvis" })
+            .putString(KEY_ASSISTANT_NAME, settings.assistantName.trim().ifEmpty { "Venom Ai" })
             .putString(KEY_MODEL_ID, settings.modelId)
             .putString(KEY_VOICE_NAME, settings.voiceName)
             .putString(KEY_LANGUAGE_CODE, settings.languageCode)

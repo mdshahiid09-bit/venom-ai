@@ -100,7 +100,7 @@ fun SettingsScreen(
                     onValueChange = { nameDraft = it },
                     modifier = Modifier.weight(1f),
                     singleLine = true,
-                    placeholder = { Text("Jarvis") },
+                    placeholder = { Text("Venom Ai") },
                     shape = RoundedCornerShape(14.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = VenomColors.CyanAccent,
@@ -111,7 +111,7 @@ fun SettingsScreen(
                 )
                 Button(
                     onClick = {
-                        val cleaned = nameDraft.trim().ifEmpty { "Jarvis" }
+                        val cleaned = nameDraft.trim().ifEmpty { "Venom Ai" }
                         onUpdateSettings("Assistant renamed to $cleaned.") {
                             it.copy(assistantName = cleaned)
                         }

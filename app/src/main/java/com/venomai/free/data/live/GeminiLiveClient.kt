@@ -260,7 +260,7 @@ class GeminiLiveClient(
         val modelPath = if (settings.modelId.startsWith("models/")) settings.modelId else "models/${settings.modelId}"
         val startSensitivity = if (settings.highSpeechSensitivity) "START_SENSITIVITY_HIGH" else "START_SENSITIVITY_LOW"
 
-        val assistantName = settings.assistantName.trim().ifEmpty { "Jarvis" }
+        val assistantName = settings.assistantName.trim().ifEmpty { "Venom Ai" }
         val basePrompt = settings.systemInstruction.trim().ifEmpty { VenomSettings.DEFAULT_SYSTEM_INSTRUCTION }
         val memoryBlock = if (memories.isNotEmpty()) {
             val lines = memories.joinToString("\n") { "- ${it.text}" }
