@@ -326,6 +326,7 @@ sealed interface AppScreen {
     data object PersonaSection : AppScreen
     data object TelemetrySection : AppScreen
     data object UpdatesSection : AppScreen
+    data object AboutSection : AppScreen
     data object PermissionsSection : AppScreen
     data object MemoriesSection : AppScreen
     data object LogsSection : AppScreen

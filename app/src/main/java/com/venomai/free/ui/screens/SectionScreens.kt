@@ -50,6 +50,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.venomai.free.BuildConfig
+import com.venomai.free.config.DeveloperIdentity
 import com.venomai.free.R
 import com.venomai.free.data.model.MemoryCategories
 import com.venomai.free.data.model.MemoryEntry
@@ -791,7 +792,7 @@ fun UpdatesSectionScreen(
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Build Code ${BuildConfig.VERSION_CODE} • Public GitHub Release Channel",
+                text = "Build Code ${BuildConfig.VERSION_CODE} • Created & Developed by ${DeveloperIdentity.DEVELOPER_NAME}",
                 style = MaterialTheme.typography.bodyMedium,
                 color = VenomColors.TextSecondary
             )
@@ -1240,5 +1241,93 @@ fun VoicePersonalitySectionScreen(
                 Spacer(modifier = Modifier.height(10.dp))
             }
         }
+    }
+}
+// 11. Dedicated About & Permanent Developer Profile Screen (Read-Only)
+@Composable
+fun AboutSectionScreen(
+    onBack: () -> Unit
+) {
+    SectionScaffold(
+        title = "About ${DeveloperIdentity.APP_NAME}",
+        subtitle = "Application identity & creator profile",
+        onBack = onBack
+    ) {
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            borderAccent = VenomColors.CyanAccent.copy(alpha = 0.55f)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_venom_logo),
+                    contentDescription = DeveloperIdentity.APP_NAME,
+                    tint = Color.Unspecified,
+                    modifier = Modifier.size(56.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = DeveloperIdentity.APP_NAME,
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = VenomColors.TextPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "Version ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = VenomColors.TextSecondary
+                    )
+                }
+            }
+        }
+
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            borderAccent = VenomColors.EmeraldAccent.copy(alpha = 0.55f)
+        ) {
+            Text(
+                text = "DEVELOPER PROFILE",
+                style = MaterialTheme.typography.labelSmall,
+                color = VenomColors.EmeraldAccent,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            AboutInfoRow(label = "App", value = DeveloperIdentity.APP_NAME)
+            Spacer(modifier = Modifier.height(8.dp))
+            AboutInfoRow(label = "Created & Developed by", value = DeveloperIdentity.DEVELOPER_NAME)
+            Spacer(modifier = Modifier.height(8.dp))
+            AboutInfoRow(label = "Role", value = DeveloperIdentity.DEVELOPER_ROLE)
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = "${DeveloperIdentity.APP_NAME} is an advanced personal AI voice & device assistant designed and engineered by ${DeveloperIdentity.DEVELOPER_NAME}. Real-time voice intelligence is powered by Google's Gemini Live API.",
+                style = MaterialTheme.typography.bodySmall,
+                color = VenomColors.TextSecondary
+            )
+        }
+    }
+}
+
+@Composable
+private fun AboutInfoRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = VenomColors.TextSecondary
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleSmall,
+            color = VenomColors.TextPrimary,
+            fontWeight = FontWeight.Bold
+        )
     }
 }

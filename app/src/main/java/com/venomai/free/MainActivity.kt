@@ -58,6 +58,7 @@ import com.venomai.free.ui.screens.PersonaSectionScreen
 import com.venomai.free.ui.screens.SettingsScreen
 import com.venomai.free.ui.screens.SplashScreen
 import com.venomai.free.ui.screens.TelemetrySectionScreen
+import com.venomai.free.ui.screens.AboutSectionScreen
 import com.venomai.free.ui.screens.UpdatesSectionScreen
 import com.venomai.free.ui.screens.VoiceAudioSectionScreen
 import com.venomai.free.ui.screens.VoicePersonalitySectionScreen
@@ -285,6 +286,10 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onBack = { viewModel.navigateBack() },
                     onCheckUpdates = { viewModel.checkForUpdates(silent = false) },
                     onRequestReset = { viewModel.requestResetSettings() }
+                )
+
+                AppScreen.AboutSection -> AboutSectionScreen(
+                    onBack = { viewModel.navigateBack() }
                 )
 
                 AppScreen.Main -> {

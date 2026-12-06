@@ -34,6 +34,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.venomai.free.BuildConfig
+import com.venomai.free.config.DeveloperIdentity
 import com.venomai.free.R
 import com.venomai.free.data.model.AppScreen
 import com.venomai.free.data.model.VenomSettings
@@ -324,6 +325,16 @@ fun SettingsScreen(
             subtitle = "Check GitHub Releases for forced OTA updates or clear local data.",
             badge = "v${BuildConfig.VERSION_NAME}",
             onClick = { onNavigateSection(AppScreen.UpdatesSection) }
+        )
+
+        // 11. About & Developer Profile (Read-Only, Locked)
+        SectionNavCard(
+            iconRes = R.drawable.ic_venom_logo,
+            accent = VenomColors.EmeraldAccent,
+            title = "About ${DeveloperIdentity.APP_NAME}",
+            subtitle = "Created & Developed by ${DeveloperIdentity.DEVELOPER_NAME} (${DeveloperIdentity.DEVELOPER_DISPLAY_ROLE}).",
+            badge = "ABOUT",
+            onClick = { onNavigateSection(AppScreen.AboutSection) }
         )
     }
 }

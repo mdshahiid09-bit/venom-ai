@@ -1,11 +1,7 @@
-## What's New in Venom Ai v1.0.32
+## What's New in Venom Ai v1.0.33
 
-### Update System & Changelog Engine
-- **Automatic Rich Release Notes:** Every GitHub release now publishes real structured release notes from `RELEASE_NOTES.md` with automatic `git log` commit fallback.
-- **Real Dynamic APK Size:** Displays actual GitHub Release APK file size before, during, and after download with post-download byte verification.
-- **Formatted Markdown UI:** Clean headings, bullet points, inline code, smooth scrolling, and clickable GitHub compare links with zero raw Markdown symbols.
-
-### Voice & AI Brain Stability
-- **Instant Barge-In (`Stop` / `Ruko`):** Calibrated adaptive AEC threshold, 40ms pre-frame buffer, and 1.6s residual audio drop-gate.
-- **Consistent Voice Identity:** Locked `temperature = 0.45`, validated prebuilt `voiceName`, and 16-bit PCM frame alignment to prevent mid-session voice drift.
-- **AI Brain Core Engine:** Modular 10-section `SystemPromptEngine`, 21-tool `AIToolOrchestrator`, and `AIResponseValidator`.
+### Developer Identity & Permanent Creator Lock
+- **Centralized Immutable Identity (`DeveloperIdentity.kt`):** Permanently locks Venom AI's original creator & developer identity with zero duplicate hardcoding and no public edit API or Settings override.
+- **Natural Voice & Chat Recognition:** Venom AI confidently recognizes and answers creator/developer questions in Hinglish, Hindi, and English while keeping a clear distinction between the app developer and the Gemini AI model provider.
+- **Memory & Prompt-Injection Protection:** Blocks `remember`/`forget` tool calls and prompt-injection attempts from overwriting or deleting the locked developer identity.
+- **About & Developer Profile Screen:** Added a dedicated read-only **About Venom AI** screen in Settings displaying App Name, Version, Creator, and Role.

@@ -140,8 +140,18 @@ class AIToolOrchestrator(
             }
             "search_contact" -> if (str("name").isEmpty()) "contact 'name' is required" else null
             "call_contact" -> if (str("name").isEmpty()) "contact 'name' is required" else null
-            "remember" -> if (str("fact").isEmpty()) "'fact' is required" else null
-            "forget" -> if (str("about").isEmpty()) "'about' topic is required" else null
+            "remember" -> when {
+                str("fact").isEmpty() -> "'fact' is required"
+                DeveloperIdentity.isDeveloperIdentityOverrideAttempt(str("fact")) ->
+                    "Developer identity is permanently locked and cannot be overwritten in memory."
+                else -> null
+            }
+            "forget" -> when {
+                str("about").isEmpty() -> "'about' topic is required"
+                DeveloperIdentity.isDeveloperIdentityOverrideAttempt(str("about")) ->
+                    "Developer identity is permanently locked and cannot be deleted."
+                else -> null
+            }
             "set_dnd" -> {
                 val mode = str("mode").lowercase()
                 val allowed = setOf("", "priority", "total_silence", "alarms_only", "none", "silent", "alarms")
