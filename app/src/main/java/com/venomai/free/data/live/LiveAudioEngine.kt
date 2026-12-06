@@ -218,6 +218,7 @@ class LiveAudioEngine(
             val bargePreBuffer = ArrayDeque<ByteArray>(4)
             val idlePreBuffer = ArrayDeque<ByteArray>(4)
             var bargeInConfirmFrames = 0
+            var bargeInVoicedFrames = 0
             var listeningOnsetFrames = 0
             var listeningHangover = 0
 
@@ -247,6 +248,7 @@ class LiveAudioEngine(
 
                     if (isMutedFlag.get()) {
                         bargeInConfirmFrames = 0
+                        bargeInVoicedFrames = 0
                         listeningOnsetFrames = 0
                         listeningHangover = 0
                         bargePreBuffer.clear()
@@ -266,6 +268,7 @@ class LiveAudioEngine(
                         isInBargeInHold -> {
                             // User confirmed barge-in: stream full voice cleanly so Gemini hears 'Stop'/'Ruko'/command
                             bargeInConfirmFrames = 0
+                            bargeInVoicedFrames = 0
                             bargePreBuffer.clear()
                             listeningHangover = vadConfig.listeningHangoverFrames
                             onInputAmplitude(analysis.rms)
@@ -279,18 +282,24 @@ class LiveAudioEngine(
 
                             if (bargeInEnabledFlag.get() && analysis.isSpeechCandidate) {
                                 bargeInConfirmFrames++
+                                if (analysis.isVoicedSpeech) {
+                                    bargeInVoicedFrames++
+                                }
                                 if (bargePreBuffer.size >= MAX_PRE_BUFFER_FRAMES) {
                                     bargePreBuffer.removeFirst()
                                 }
                                 bargePreBuffer.addLast(data)
 
-                                if (bargeInConfirmFrames >= vadConfig.bargeInMinConsecutiveFrames) {
-                                    // Confirmed sustained human speech (>=160ms, non-transient, voice-band verified):
-                                    // Flush speaker immediately, engage residual drop-gate, and replay pre-buffered frames
+                                if (bargeInConfirmFrames >= vadConfig.bargeInMinConsecutiveFrames &&
+                                    bargeInVoicedFrames >= vadConfig.bargeInMinVoicedFrames
+                                ) {
+                                    // Confirmed sustained voiced human speech (>=200ms with vocal-cord pitch periodicity):
+                                    // Rejects aperiodic coughs & sneezes; flushes speaker and replays pre-buffered frames
                                     bargeInHoldUntilMs.set(now + BARGE_IN_DROP_HOLD_MS)
                                     flushPlayback()
                                     onUserBargeIn()
                                     bargeInConfirmFrames = 0
+                                    bargeInVoicedFrames = 0
                                     listeningHangover = vadConfig.listeningHangoverFrames
                                     onInputAmplitude(analysis.rms)
                                     while (bargePreBuffer.isNotEmpty()) {
@@ -311,6 +320,7 @@ class LiveAudioEngine(
 
                         isInEchoTail -> {
                             bargeInConfirmFrames = 0
+                            bargeInVoicedFrames = 0
                             bargePreBuffer.clear()
                             if (analysis.isSpeechCandidate) {
                                 lastPlaybackActiveMs.set(0L)
@@ -326,6 +336,7 @@ class LiveAudioEngine(
                         else -> {
                             // Idle listening with adaptive noise floor + onset/offset speech gating
                             bargeInConfirmFrames = 0
+                            bargeInVoicedFrames = 0
                             bargePreBuffer.clear()
 
                             if (analysis.isSpeechCandidate) {
@@ -523,6 +534,6 @@ class LiveAudioEngine(
         // Drop residual server audio packets for up to 1.6s after local barge-in until server confirms interrupted/turnComplete
         private const val BARGE_IN_DROP_HOLD_MS = 1600L
         // Keep up to 3 frames (120ms) pre-speech buffer so initial syllables are never clipped
-        private const val MAX_PRE_BUFFER_FRAMES = 3
+        private const val MAX_PRE_BUFFER_FRAMES = 4
     }
 }
