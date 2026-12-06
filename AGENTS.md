@@ -128,3 +128,26 @@ gh release download v<new_versionName> -p "VenomAi-release.apk" -D "/storage/emu
 1. **ZIP Extraction Directory:** Every Venom Ai ZIP has top-level `venom-ai/`. Always extract into parent folder `/storage/emulated/0/Venom Ai` (`unzip -o ... -d "/storage/emulated/0/Venom Ai"`), NEVER `-d .` inside `venom-ai/`.
 2. **CI Version-Tag Guard:** `.github/workflows/build-release.yml` automatically fails any tagged release if `app/build.gradle.kts` `versionName` does not match the Git tag or if a nested `venom-ai/app` directory exists.
 3. **In-App APK Inspection Guard:** `GitHubUpdateManager.inspectDownloadedApk()` + `VenomViewModel.installDownloadedUpdate()` verify the downloaded APK's actual `versionName` and `versionCode` before launching Android's installer, preventing infinite forced-update loops.
+## 7. Advanced AI Brain — Core Intelligence Engine (v1.0.22–v1.0.27)
+
+Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` powering intent routing, structured reasoning, modular prompt assembly, controlled tool orchestration, response validation, performance management, and security sanitization without duplicating the Gemini Live client.
+
+### Brain Components (10 Kotlin Files)
+| File | Responsibility |
+| :--- | :--- |
+| `AIBrain.kt` | Central coordinator exposing `processRequest()`, `buildSystemInstruction()`, `orchestrateTools()`, `validateResponse()`, and `sanitizeForLog()`. |
+| `AIRequest.kt` | Immutable request envelope (`userInput`, `mode`, `history`, `memories`, `settings`, `timestampMs`). |
+| `AIResponse.kt` | Structured response & reasoning metadata (`cleanedText`, `intent`, `confidence`, `reasoningPlan`, `isValid`, `fallbackReason`). |
+| `AIIntent.kt` | 11 intent types (`DEVICE_CONTROL`, `APP_LAUNCH`, `COMMUNICATION`, `MEDIA`, `MEMORY`, `INFORMATION`, `COMPLEX_REASONING`, `FOLLOW_UP`, `GREETING`, `CLARIFICATION`, `UNKNOWN`) + `0.55f` low-confidence guard. |
+| `AIContextProvider.kt` | Rolling 20-message conversation window, follow-up detection, and Smart Memory v2 relevance filtering (runtime-only, never hardcoded in system prompt). |
+| `AIReasoningEngine.kt` | Subtask decomposition for multi-step/complex queries, contradiction detection, response-depth selection, Hinglish (`hi-IN`) vs English auto-mirroring, and zero hidden chain-of-thought leakage. |
+| `AIResponseProcessor.kt` | Strips robotic fillers, repetitive greetings, and redundant phrasing while preserving clear, natural Hinglish/English output. |
+| `SystemPromptEngine.kt` | Runtime assembler for 10 modular sections (`Identity`, `Personality`, `Language`, `Intelligence`, `Context Handling`, `Memory Usage`, `Tool Calling`, `Response Formatting`, `Error Handling`, `Safety`), strictly separating `LIVE_VOICE` vs `TEXT_CHAT`, preserving all 21 tools, and sanitizing API keys. |
+| `AIToolOrchestrator.kt` | Validates arguments for all 21 tools, orders device controls before foreground app launches, enforces `MAX_TOOLS_PER_TURN = 4` and `MAX_CONSECUTIVE_SAME_TOOL = 2` anti-loop limits, respects existing permission/confirmation rules, and executes off the Main thread. |
+| `AIResponseValidator.kt` | Validates empty/malformed/incomplete/contradictory tool & model responses, enforces honest error reporting (never claims fake success), and redacts API keys, `?key=` query strings, and phone numbers from logs/banners. |
+
+### Performance, Security & Delivery Controls
+- **Performance:** 1.2s duplicate text request debounce in `VenomViewModel.kt`, cancellable `toolExecutionJob` & `brainAnalysisJob` coroutines, off-main-thread `Dispatchers.IO`/`Default` execution, and 2-attempt transient WebSocket auto-reconnect.
+- **Security & Privacy:** API keys stay strictly inside `EncryptedSharedPreferences` (`SecurePreferences.kt`), never hardcoded in source or injected into prompts/logs; AI text is never executed blindly as code/commands; memory privacy controls and `call_contact` confirmation rules remain intact.
+- **APK Backup Location:** `/storage/emulated/0/Venom Ai/backups/VenomAi-v<versionName>-release.apk` (maintained alongside `/storage/emulated/0/Venom Ai/VenomAi-release.apk`).
+- **Scope Boundary:** Advanced Context Engine capabilities are intentionally preserved for the next milestone.
