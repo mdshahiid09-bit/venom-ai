@@ -250,6 +250,127 @@ class GeminiLiveClient(
                         put("name", "list_memories")
                         put("description", "List all saved facts remembered about the user.")
                     })
+
+                    add(buildJsonObject {
+                        put("name", "set_wifi")
+                        put("description", "Turn Wi-Fi on or off, or open the Wi-Fi system panel on Android 10+ where direct toggling is restricted.")
+                        put("parameters", buildJsonObject {
+                            put("type", "OBJECT")
+                            put("properties", buildJsonObject {
+                                put("on", buildJsonObject {
+                                    put("type", "BOOLEAN")
+                                    put("description", "true to turn Wi-Fi on, false to turn Wi-Fi off")
+                                })
+                            })
+                            put("required", buildJsonArray { add(JsonPrimitive("on")) })
+                        })
+                    })
+
+                    add(buildJsonObject {
+                        put("name", "get_wifi_status")
+                        put("description", "Check whether Wi-Fi is ON or OFF and return the connected Wi-Fi network name if available.")
+                    })
+
+                    add(buildJsonObject {
+                        put("name", "set_bluetooth")
+                        put("description", "Turn Bluetooth on or off, or open the system Bluetooth prompt/settings when restricted by Android.")
+                        put("parameters", buildJsonObject {
+                            put("type", "OBJECT")
+                            put("properties", buildJsonObject {
+                                put("on", buildJsonObject {
+                                    put("type", "BOOLEAN")
+                                    put("description", "true to turn Bluetooth on, false to turn Bluetooth off")
+                                })
+                            })
+                            put("required", buildJsonArray { add(JsonPrimitive("on")) })
+                        })
+                    })
+
+                    add(buildJsonObject {
+                        put("name", "get_bluetooth_status")
+                        put("description", "Check whether Bluetooth is ON or OFF and return connected device names if available.")
+                    })
+
+                    add(buildJsonObject {
+                        put("name", "set_brightness")
+                        put("description", "Set the phone's screen brightness to a percentage from 0 to 100.")
+                        put("parameters", buildJsonObject {
+                            put("type", "OBJECT")
+                            put("properties", buildJsonObject {
+                                put("percent", buildJsonObject {
+                                    put("type", "NUMBER")
+                                    put("description", "Target screen brightness percentage from 0 to 100")
+                                })
+                            })
+                            put("required", buildJsonArray { add(JsonPrimitive("percent")) })
+                        })
+                    })
+
+                    add(buildJsonObject {
+                        put("name", "get_brightness")
+                        put("description", "Get the phone's current screen brightness percentage and auto/manual mode.")
+                    })
+
+                    add(buildJsonObject {
+                        put("name", "set_dnd")
+                        put("description", "Enable or disable Do Not Disturb (DND) or Silent mode on the phone.")
+                        put("parameters", buildJsonObject {
+                            put("type", "OBJECT")
+                            put("properties", buildJsonObject {
+                                put("enabled", buildJsonObject {
+                                    put("type", "BOOLEAN")
+                                    put("description", "true to turn DND on, false to turn DND off")
+                                })
+                                put("mode", buildJsonObject {
+                                    put("type", "STRING")
+                                    put("description", "DND mode: priority, total_silence, or alarms_only")
+                                })
+                            })
+                            put("required", buildJsonArray { add(JsonPrimitive("enabled")) })
+                        })
+                    })
+
+                    add(buildJsonObject {
+                        put("name", "get_dnd_status")
+                        put("description", "Check the actual current Do Not Disturb (DND) mode on the phone.")
+                    })
+
+                    add(buildJsonObject {
+                        put("name", "search_contact")
+                        put("description", "Search the user's phone contacts by name (case-insensitive, partial/fuzzy matching) and return matching full names with last 4 digits.")
+                        put("parameters", buildJsonObject {
+                            put("type", "OBJECT")
+                            put("properties", buildJsonObject {
+                                put("name", buildJsonObject {
+                                    put("type", "STRING")
+                                    put("description", "Contact name to search for")
+                                })
+                            })
+                            put("required", buildJsonArray { add(JsonPrimitive("name")) })
+                        })
+                    })
+
+                    add(buildJsonObject {
+                        put("name", "call_contact")
+                        put("description", "Place a phone call to a contact or phone number. Always require explicit user confirmation (confirm=true) before calling.")
+                        put("parameters", buildJsonObject {
+                            put("type", "OBJECT")
+                            put("properties", buildJsonObject {
+                                put("name", buildJsonObject {
+                                    put("type", "STRING")
+                                    put("description", "Contact full name or phone number to call")
+                                })
+                                put("confirm", buildJsonObject {
+                                    put("type", "BOOLEAN")
+                                    put("description", "true ONLY after the user explicitly confirmed calling this contact; false to look up and ask confirmation first")
+                                })
+                            })
+                            put("required", buildJsonArray {
+                                add(JsonPrimitive("name"))
+                                add(JsonPrimitive("confirm"))
+                            })
+                        })
+                    })
                 })
             })
         }
@@ -437,12 +558,18 @@ class GeminiLiveClient(
     companion object {
         private const val TOOL_DIRECTIVES =
             "Mandatory Device & Memory Tool Rules: " +
-            "1) For torch/flashlight/light on or off, call set_torch. " +
-            "2) Never guess current time, date, or battery — always call get_time or get_battery. " +
-            "3) To open any app, call open_app. " +
-            "4) To change volume, call set_volume. " +
-            "5) To play a song or video on YouTube, call play_youtube; ONLY say the song is playing if the tool result starts with 'playing:'. " +
-            "6) To send a WhatsApp message, call send_whatsapp_message. " +
-            "7) When the user asks you to remember something or shares a personal fact (name, preferences, work), call remember; when answering memory questions, use the saved memories list and never guess."
+            "1) Torch/flashlight: call set_torch. " +
+            "2) Time, date, or battery: never guess, call get_time or get_battery. " +
+            "3) Open any app: call open_app. " +
+            "4) Volume: call set_volume. " +
+            "5) YouTube song/video: call play_youtube; ONLY say it is playing if the tool result starts with 'playing:'. " +
+            "6) WhatsApp message: call send_whatsapp_message. " +
+            "7) Memory: call remember for lasting personal facts, forget to delete, list_memories to inspect; never guess remembered facts. " +
+            "8) Wi-Fi: call set_wifi or get_wifi_status; if Android restricts direct toggling, tell the user clearly to toggle it manually in the opened panel. " +
+            "9) Bluetooth: call set_bluetooth or get_bluetooth_status. " +
+            "10) Screen brightness: call set_brightness or get_brightness. " +
+            "11) Do Not Disturb / Silent mode: call set_dnd (modes: priority, total_silence, alarms_only) or get_dnd_status. " +
+            "12) Contact lookup: call search_contact; never share any contact's number with another person without explicit user confirmation. " +
+            "13) Phone calls: ALWAYS ask the user to confirm the exact contact before calling call_contact with confirm=true, and NEVER claim a call connected or completed."
     }
 }
