@@ -47,7 +47,18 @@ class SecurePreferences(context: Context) {
         val modelId = configPrefs.getString(KEY_MODEL_ID, BuildConfig.DEFAULT_LIVE_MODEL)
             ?: BuildConfig.DEFAULT_LIVE_MODEL
         val voiceName = configPrefs.getString(KEY_VOICE_NAME, "Fenrir") ?: "Fenrir"
-        val languageCode = configPrefs.getString(KEY_LANGUAGE_CODE, "en-US") ?: "en-US"
+        var languageCode = configPrefs.getString(KEY_LANGUAGE_CODE, "hi-IN") ?: "hi-IN"
+        if (!configPrefs.getBoolean(KEY_HINGLISH_MIGRATED, false)) {
+            if (languageCode == "en-US") {
+                languageCode = "hi-IN"
+                configPrefs.edit()
+                    .putString(KEY_LANGUAGE_CODE, "hi-IN")
+                    .putBoolean(KEY_HINGLISH_MIGRATED, true)
+                    .apply()
+            } else {
+                configPrefs.edit().putBoolean(KEY_HINGLISH_MIGRATED, true).apply()
+            }
+        }
         val systemInstruction = configPrefs.getString(
             KEY_SYSTEM_INSTRUCTION,
             VenomSettings.DEFAULT_SYSTEM_INSTRUCTION

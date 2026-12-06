@@ -78,7 +78,7 @@ data class VenomSettings(
     val apiKey: String = "",
     val modelId: String = "gemini-3.8-live",
     val voiceName: String = "Fenrir",
-    val languageCode: String = "en-US",
+    val languageCode: String = "hi-IN",
     val systemInstruction: String = DEFAULT_SYSTEM_INSTRUCTION,
     val bargeInEnabled: Boolean = true,
     val loudspeakerEnabled: Boolean = true,
@@ -185,8 +185,9 @@ object VenomPresets {
     )
 
     val locales = listOf(
-        LocaleOption("en-US", "English (United States)"),
+        LocaleOption("hi-IN", "Hinglish / Hindi + English (India)"),
         LocaleOption("en-IN", "English (India)"),
+        LocaleOption("en-US", "English (United States)"),
         LocaleOption("en-GB", "English (United Kingdom)"),
         LocaleOption("en-AU", "English (Australia)")
     )
