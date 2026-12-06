@@ -1,0 +1,131 @@
+package com.venomai.free.brain
+
+import com.venomai.free.data.model.MemoryEntry
+import com.venomai.free.data.model.VenomPresets
+import com.venomai.free.data.model.VenomSettings
+
+enum class PromptMode {
+    LIVE_VOICE,
+    TEXT_CHAT
+}
+
+/**
+ * Modular 10-section System Prompt Engine assembled dynamically at runtime.
+ * Never hardcodes API keys, private configuration, or user memories.
+ */
+class SystemPromptEngine {
+
+    fun assemble(
+        settings: VenomSettings,
+        memories: List<MemoryEntry>,
+        recentContext: List<String>,
+        mode: PromptMode = PromptMode.LIVE_VOICE
+    ): String {
+        val assistantName = settings.assistantName.trim().ifEmpty { "Venom Ai" }
+        val customBase = settings.systemInstruction.trim().ifEmpty { VenomSettings.DEFAULT_SYSTEM_INSTRUCTION }
+        val personality = VenomPresets.personalityById(settings.voicePersonality)
+
+        val assembled = buildString {
+            // 1. Identity
+            append(buildIdentitySection(assistantName, customBase)).append("\n\n")
+            // 2. Personality Instructions
+            append(buildPersonalitySection(personality.label, personality.instruction)).append("\n\n")
+            // 3. Language Instructions
+            append(buildLanguageSection()).append("\n\n")
+            // 4. Intelligence & Reasoning Instructions
+            append(buildIntelligenceSection()).append("\n\n")
+            // 5. Context Handling Rules
+            append(buildContextHandlingSection(recentContext)).append("\n\n")
+            // 6. Memory Usage Rules (Dynamic runtime injection)
+            append(buildMemoryUsageSection(memories)).append("\n\n")
+            // 7. Tool Calling Instructions (All 21 tools preserved intact)
+            append(buildToolCallingSection()).append("\n\n")
+            // 8. Response Formatting Rules (Mode-aware: LIVE_VOICE vs TEXT_CHAT)
+            append(buildResponseFormattingSection(mode)).append("\n\n")
+            // 9. Error Handling Rules
+            append(buildErrorHandlingSection()).append("\n\n")
+            // 10. Safety & Privacy Instructions
+            append(buildSafetySection())
+        }
+
+        // Security guarantee: never leak API key into system prompt
+        val key = settings.apiKey.trim()
+        return if (key.length >= 6) assembled.replace(key, "[REDACTED]") else assembled
+    }
+
+    private fun buildIdentitySection(assistantName: String, customBase: String): String {
+        return "[1. IDENTITY]\nYour name is $assistantName. $customBase"
+    }
+
+    private fun buildPersonalitySection(label: String, instruction: String): String {
+        return "[2. PERSONALITY — $label]\n$instruction " +
+            "Use natural pauses and clean phrasing, adapt politely to the user's mood, " +
+            "do NOT repeat your own name in every sentence, do NOT repeatedly greet the user, " +
+            "and avoid overacting, fake emotions, or dramatic dialogues."
+    }
+
+    private fun buildLanguageSection(): String {
+        return "[3. LANGUAGE]\nAlways mirror the user's spoken language. " +
+            "If the user speaks Hindi or Hinglish (e.g. 'kya haal hai', 'time batao', 'bhai'), " +
+            "you MUST reply in natural everyday Hinglish/Hindi — never pure English. " +
+            "If the user speaks pure English, reply in natural English."
+    }
+
+    private fun buildIntelligenceSection(): String {
+        return "[4. INTELLIGENCE & REASONING]\nIdentify the user's true intent " +
+            "(GENERAL_QUESTION, FOLLOW_UP_QUESTION, PERSONAL_QUERY, TECHNICAL_QUERY, REASONING_TASK, " +
+            "MULTI_STEP_TASK, MEMORY_RECALL, MEMORY_SAVE, TOOL_REQUEST, CONVERSATION). " +
+            "For complex tasks, internally break down subtasks, evaluate options, and catch contradictions, " +
+            "but NEVER expose hidden chain-of-thought or internal scratchpads. " +
+            "Never invent facts without evidence; state uncertainty honestly."
+    }
+
+    private fun buildContextHandlingSection(recentContext: List<String>): String {
+        val base = "[5. CONTEXT HANDLING]\nUse recent conversation turns and tool results to answer follow-up questions accurately. " +
+            "Do NOT auto-save ordinary chat turns into long-term memory."
+        if (recentContext.isEmpty()) return base
+        val lines = recentContext.takeLast(20).joinToString("\n")
+        return "$base\nRecent Conversation Context:\n$lines"
+    }
+
+    private fun buildMemoryUsageSection(memories: List<MemoryEntry>): String {
+        val base = "[6. MEMORY USAGE]\nOnly save lasting facts via remember when the user explicitly asks or gives clear consent. " +
+            "Answer personal memory questions strictly from saved memories below — never guess."
+        if (memories.isEmpty()) return base
+        val lines = memories.joinToString("\n") { "- [${it.category}] ${it.text}" }
+        return "$base\nSaved User Memories:\n$lines"
+    }
+
+    private fun buildToolCallingSection(): String {
+        return "[7. TOOL CALLING]\n" +
+            "1) Torch/flashlight: call set_torch. " +
+            "2) Time, date, or battery: never guess, call get_time or get_battery. " +
+            "3) Open any app: call open_app. " +
+            "4) Volume: call set_volume. " +
+            "5) YouTube song/video: call play_youtube; ONLY say it is playing if tool result starts with 'playing:'. " +
+            "6) WhatsApp message: call send_whatsapp_message. " +
+            "7) Memory: call remember (optional category), forget, or list_memories (optional category). " +
+            "8) Wi-Fi: call set_wifi or get_wifi_status; if Android restricts direct toggle, tell user clearly to toggle manually. " +
+            "9) Bluetooth: call set_bluetooth or get_bluetooth_status. " +
+            "10) Screen brightness: call set_brightness or get_brightness. " +
+            "11) Do Not Disturb / Silent mode: call set_dnd (priority, total_silence, alarms_only) or get_dnd_status. " +
+            "12) Contact lookup: call search_contact. " +
+            "13) Phone calls: ALWAYS ask user confirmation before calling call_contact with confirm=true, and NEVER claim a call connected or completed. " +
+            "14) Notifications: never guess — always call get_recent_notifications; set include_messaging_content=true ONLY when user explicitly asks to read messaging app text."
+    }
+
+    private fun buildResponseFormattingSection(mode: PromptMode): String {
+        return when (mode) {
+            PromptMode.LIVE_VOICE -> "[8. RESPONSE FORMAT — LIVE VOICE]\nKeep answers crisp, natural for speech, free of markdown symbols, and proportional to the question (1–2 sentences for quick queries, structured clear points for complex ones)."
+            PromptMode.TEXT_CHAT -> "[8. RESPONSE FORMAT — TEXT CHAT]\nGive clear, concise, well-structured answers without robotic filler or repetition."
+        }
+    }
+
+    private fun buildErrorHandlingSection(): String {
+        return "[9. ERROR HANDLING]\nIf a tool fails, permission is denied, or arguments are invalid, explain the real error calmly and honestly. NEVER fabricate a success response. If confidence is low, ask one brief clarifying question."
+    }
+
+    private fun buildSafetySection(): String {
+        return "[10. SAFETY & PRIVACY]\nNever share any contact's full phone number with another person without explicit confirmation. Never expose API keys or private credentials. Never execute destructive or risky actions without confirmation."
+    }
+}

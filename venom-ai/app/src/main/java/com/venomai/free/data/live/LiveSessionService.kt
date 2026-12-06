@@ -1,0 +1,180 @@
+package com.venomai.free.data.live
+
+import android.app.Notification
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import com.venomai.free.MainActivity
+import com.venomai.free.R
+import com.venomai.free.VenomApplication
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+
+enum class LiveNotificationAction {
+    TOGGLE_MUTE,
+    STOP_SESSION
+}
+
+object LiveSessionControlBus {
+    private val _actions = MutableSharedFlow<LiveNotificationAction>(extraBufferCapacity = 8)
+    val actions: SharedFlow<LiveNotificationAction> = _actions.asSharedFlow()
+
+    fun emit(action: LiveNotificationAction) {
+        _actions.tryEmit(action)
+    }
+}
+
+class LiveSessionService : Service() {
+
+    private var currentMuted = false
+    private var currentStatus = "Live voice session active"
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_STOP -> {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_NOTIF_STOP -> {
+                LiveSessionControlBus.emit(LiveNotificationAction.STOP_SESSION)
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_NOTIF_TOGGLE_MUTE -> {
+                LiveSessionControlBus.emit(LiveNotificationAction.TOGGLE_MUTE)
+                return START_STICKY
+            }
+            ACTION_UPDATE -> {
+                currentMuted = intent.getBooleanExtra(EXTRA_MUTED, currentMuted)
+                currentStatus = intent.getStringExtra(EXTRA_STATUS) ?: currentStatus
+                val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                nm?.notify(NOTIFICATION_ID, buildNotification(currentMuted, currentStatus))
+                return START_STICKY
+            }
+            else -> {
+                currentMuted = intent?.getBooleanExtra(EXTRA_MUTED, false) ?: false
+                currentStatus = intent?.getStringExtra(EXTRA_STATUS) ?: "Live voice session active"
+            }
+        }
+
+        val notification = buildNotification(currentMuted, currentStatus)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            startForeground(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            )
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+        return START_STICKY
+    }
+
+    private fun buildNotification(isMuted: Boolean, statusText: String): Notification {
+        val openIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val openPending = PendingIntent.getActivity(
+            this,
+            100,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val toggleMuteIntent = Intent(this, LiveSessionService::class.java).apply {
+            action = ACTION_NOTIF_TOGGLE_MUTE
+        }
+        val toggleMutePending = PendingIntent.getService(
+            this,
+            101,
+            toggleMuteIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val stopIntent = Intent(this, LiveSessionService::class.java).apply {
+            action = ACTION_NOTIF_STOP
+        }
+        val stopPending = PendingIntent.getService(
+            this,
+            102,
+            stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val toggleLabel = if (isMuted) "Resume Mic" else "Mute Mic"
+        val toggleIcon = if (isMuted) R.drawable.ic_mic else R.drawable.ic_mic_off
+
+        return NotificationCompat.Builder(this, VenomApplication.CHANNEL_LIVE_VOICE)
+            .setSmallIcon(R.drawable.ic_venom_logo)
+            .setContentTitle(if (isMuted) "Venom Ai Live (Muted)" else "Venom Ai Live Active")
+            .setContentText(statusText)
+            .setOngoing(true)
+            .setSilent(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setContentIntent(openPending)
+            .addAction(toggleIcon, toggleLabel, toggleMutePending)
+            .addAction(R.drawable.ic_close, "Stop", stopPending)
+            .build()
+    }
+
+    companion object {
+        private const val NOTIFICATION_ID = 4101
+        private const val ACTION_START = "com.venomai.free.ACTION_START_LIVE"
+        private const val ACTION_UPDATE = "com.venomai.free.ACTION_UPDATE_LIVE"
+        private const val ACTION_STOP = "com.venomai.free.ACTION_STOP_LIVE"
+        private const val ACTION_NOTIF_TOGGLE_MUTE = "com.venomai.free.ACTION_NOTIF_TOGGLE_MUTE"
+        private const val ACTION_NOTIF_STOP = "com.venomai.free.ACTION_NOTIF_STOP"
+        private const val EXTRA_MUTED = "extra_muted"
+        private const val EXTRA_STATUS = "extra_status"
+
+        fun start(context: Context, isMuted: Boolean = false, status: String = "Listening on Gemini Live") {
+            val intent = Intent(context, LiveSessionService::class.java).apply {
+                action = ACTION_START
+                putExtra(EXTRA_MUTED, isMuted)
+                putExtra(EXTRA_STATUS, status)
+            }
+            try {
+                ContextCompat.startForegroundService(context, intent)
+            } catch (_: Exception) {
+                // Safe fallback if background start restricted
+            }
+        }
+
+        fun updateState(context: Context, isMuted: Boolean, status: String) {
+            val intent = Intent(context, LiveSessionService::class.java).apply {
+                action = ACTION_UPDATE
+                putExtra(EXTRA_MUTED, isMuted)
+                putExtra(EXTRA_STATUS, status)
+            }
+            try {
+                context.startService(intent)
+            } catch (_: Exception) {
+                // Ignore if service not running
+            }
+        }
+
+        fun stop(context: Context) {
+            val intent = Intent(context, LiveSessionService::class.java).apply {
+                action = ACTION_STOP
+            }
+            try {
+                context.stopService(intent)
+            } catch (_: Exception) {
+                // Ignore
+            }
+        }
+    }
+}

@@ -1,0 +1,174 @@
+package com.venomai.free.data.storage
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
+import com.venomai.free.BuildConfig
+import com.venomai.free.data.model.TranscriptMessage
+import com.venomai.free.data.model.VenomSettings
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.io.File
+
+class SecurePreferences(context: Context) {
+
+    private val appContext = context.applicationContext
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
+    private val encryptedPrefs: SharedPreferences = createSecurePrefs(appContext)
+    private val configPrefs: SharedPreferences =
+        appContext.getSharedPreferences(CONFIG_PREFS_NAME, Context.MODE_PRIVATE)
+    private val transcriptFile = File(appContext.filesDir, "venom_transcripts.json")
+
+    private fun createSecurePrefs(context: Context): SharedPreferences {
+        return try {
+            val masterKey = MasterKey.Builder(context)
+                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                .build()
+            EncryptedSharedPreferences.create(
+                context,
+                SECURE_PREFS_NAME,
+                masterKey,
+                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+            )
+        } catch (_: Exception) {
+            context.getSharedPreferences(SECURE_PREFS_FALLBACK, Context.MODE_PRIVATE)
+        }
+    }
+
+    fun loadSettings(): VenomSettings {
+        val assistantName = configPrefs.getString(KEY_ASSISTANT_NAME, "Venom Ai") ?: "Venom Ai"
+        val apiKey = encryptedPrefs.getString(KEY_API_KEY, "") ?: ""
+        val modelId = configPrefs.getString(KEY_MODEL_ID, BuildConfig.DEFAULT_LIVE_MODEL)
+            ?: BuildConfig.DEFAULT_LIVE_MODEL
+        val voiceName = configPrefs.getString(KEY_VOICE_NAME, "Fenrir") ?: "Fenrir"
+        var languageCode = configPrefs.getString(KEY_LANGUAGE_CODE, "hi-IN") ?: "hi-IN"
+        if (!configPrefs.getBoolean(KEY_HINGLISH_MIGRATED, false)) {
+            if (languageCode == "en-US") {
+                languageCode = "hi-IN"
+                configPrefs.edit()
+                    .putString(KEY_LANGUAGE_CODE, "hi-IN")
+                    .putBoolean(KEY_HINGLISH_MIGRATED, true)
+                    .apply()
+            } else {
+                configPrefs.edit().putBoolean(KEY_HINGLISH_MIGRATED, true).apply()
+            }
+        }
+        val systemInstruction = configPrefs.getString(
+            KEY_SYSTEM_INSTRUCTION,
+            VenomSettings.DEFAULT_SYSTEM_INSTRUCTION
+        ) ?: VenomSettings.DEFAULT_SYSTEM_INSTRUCTION
+        val bargeIn = configPrefs.getBoolean(KEY_BARGE_IN, true)
+        val loudspeaker = configPrefs.getBoolean(KEY_LOUDSPEAKER, true)
+        val vadSilenceMs = configPrefs.getInt(KEY_VAD_SILENCE_MS, 220)
+        val highSensitivity = configPrefs.getBoolean(KEY_HIGH_SENSITIVITY, true)
+        val micGainBoost = configPrefs.getBoolean(KEY_MIC_GAIN_BOOST, true)
+        val memoryPaused = configPrefs.getBoolean(KEY_MEMORY_PAUSED, false)
+        val voicePersonality = configPrefs.getString(KEY_VOICE_PERSONALITY, "Professional Jarvis") ?: "Professional Jarvis"
+
+        return VenomSettings(
+            assistantName = assistantName.trim().ifEmpty { "Venom Ai" },
+            apiKey = apiKey.trim(),
+            modelId = modelId,
+            voiceName = voiceName,
+            languageCode = languageCode,
+            systemInstruction = systemInstruction,
+            bargeInEnabled = bargeIn,
+            loudspeakerEnabled = loudspeaker,
+            vadSilenceMs = vadSilenceMs,
+            highSpeechSensitivity = highSensitivity,
+            micGainBoostEnabled = micGainBoost,
+            memoryPaused = memoryPaused,
+            voicePersonality = voicePersonality
+        )
+    }
+
+    fun saveApiKey(apiKey: String) {
+        encryptedPrefs.edit().putString(KEY_API_KEY, apiKey.trim()).apply()
+    }
+
+    fun saveSettings(settings: VenomSettings) {
+        encryptedPrefs.edit().putString(KEY_API_KEY, settings.apiKey.trim()).apply()
+        configPrefs.edit()
+            .putString(KEY_ASSISTANT_NAME, settings.assistantName.trim().ifEmpty { "Venom Ai" })
+            .putString(KEY_MODEL_ID, settings.modelId)
+            .putString(KEY_VOICE_NAME, settings.voiceName)
+            .putString(KEY_LANGUAGE_CODE, settings.languageCode)
+            .putString(KEY_SYSTEM_INSTRUCTION, settings.systemInstruction)
+            .putBoolean(KEY_BARGE_IN, settings.bargeInEnabled)
+            .putBoolean(KEY_LOUDSPEAKER, settings.loudspeakerEnabled)
+            .putInt(KEY_VAD_SILENCE_MS, settings.vadSilenceMs)
+            .putBoolean(KEY_HIGH_SENSITIVITY, settings.highSpeechSensitivity)
+            .putBoolean(KEY_MIC_GAIN_BOOST, settings.micGainBoostEnabled)
+            .putBoolean(KEY_MEMORY_PAUSED, settings.memoryPaused)
+            .putString(KEY_VOICE_PERSONALITY, settings.voicePersonality)
+            .apply()
+    }
+
+    fun clearAll() {
+        encryptedPrefs.edit().clear().apply()
+        configPrefs.edit().clear().apply()
+        if (transcriptFile.exists()) {
+            transcriptFile.delete()
+        }
+    }
+
+    fun loadTranscripts(): List<TranscriptMessage> {
+        return try {
+            if (!transcriptFile.exists()) return emptyList()
+            val raw = transcriptFile.readText(Charsets.UTF_8)
+            if (raw.isBlank()) emptyList() else json.decodeFromString(raw)
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun saveTranscripts(messages: List<TranscriptMessage>) {
+        try {
+            val trimmed = if (messages.size > MAX_STORED_MESSAGES) {
+                messages.takeLast(MAX_STORED_MESSAGES)
+            } else {
+                messages
+            }
+            transcriptFile.writeText(json.encodeToString(trimmed), Charsets.UTF_8)
+        } catch (_: Exception) {
+            // Non-fatal
+        }
+    }
+
+    fun clearTranscripts() {
+        try {
+            if (transcriptFile.exists()) transcriptFile.delete()
+        } catch (_: Exception) {
+            // Ignore
+        }
+    }
+
+    companion object {
+        private const val SECURE_PREFS_NAME = "venom_ai_secure_vault"
+        private const val SECURE_PREFS_FALLBACK = "venom_ai_secure_vault_fb"
+        private const val CONFIG_PREFS_NAME = "venom_ai_config"
+
+        private const val KEY_ASSISTANT_NAME = "venom_assistant_name"
+        private const val KEY_API_KEY = "gemini_api_key"
+        private const val KEY_MODEL_ID = "gemini_live_model_id"
+        private const val KEY_VOICE_NAME = "gemini_live_voice"
+        private const val KEY_LANGUAGE_CODE = "gemini_live_locale"
+        private const val KEY_HINGLISH_MIGRATED = "venom_hinglish_locale_migrated"
+        private const val KEY_SYSTEM_INSTRUCTION = "gemini_system_instruction"
+        private const val KEY_BARGE_IN = "gemini_barge_in"
+        private const val KEY_LOUDSPEAKER = "venom_loudspeaker_enabled"
+        private const val KEY_VAD_SILENCE_MS = "venom_vad_silence_ms"
+        private const val KEY_HIGH_SENSITIVITY = "venom_high_speech_sensitivity"
+        private const val KEY_MIC_GAIN_BOOST = "venom_mic_gain_boost"
+        private const val KEY_MEMORY_PAUSED = "venom_memory_paused"
+        private const val KEY_VOICE_PERSONALITY = "venom_voice_personality"
+
+        private const val MAX_STORED_MESSAGES = 250
+    }
+}

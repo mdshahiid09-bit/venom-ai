@@ -1,0 +1,358 @@
+package com.venomai.free.data.model
+
+import kotlinx.serialization.Serializable
+
+enum class LiveConnectionState {
+    IDLE,
+    CONNECTING,
+    LISTENING,
+    THINKING,
+    SPEAKING,
+    ERROR
+}
+
+enum class TranscriptRole {
+    USER,
+    VENOM,
+    TOOL
+}
+
+enum class ToolChipStatus {
+    RUNNING,
+    SUCCESS,
+    ERROR
+}
+
+@Serializable
+data class TranscriptMessage(
+    val id: String,
+    val role: TranscriptRole,
+    val text: String,
+    val timestampMs: Long,
+    val isFinal: Boolean = true,
+    val toolName: String? = null,
+    val toolStatus: ToolChipStatus? = null
+)
+
+object MemoryCategories {
+    const val PERSONAL = "Personal"
+    const val PREFERENCES = "Preferences"
+    const val WORK = "Work"
+    const val IMPORTANT = "Important"
+    const val GENERAL = "General"
+
+    val all = listOf(PERSONAL, PREFERENCES, WORK, IMPORTANT, GENERAL)
+
+    fun normalize(raw: String?): String {
+        val cleaned = raw?.trim().orEmpty()
+        return all.firstOrNull { it.equals(cleaned, ignoreCase = true) } ?: GENERAL
+    }
+}
+
+@Serializable
+data class MemoryEntry(
+    val id: String,
+    val text: String,
+    val category: String = MemoryCategories.GENERAL,
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L,
+    val timestampMs: Long = 0L
+) {
+    val effectiveUpdatedAt: Long
+        get() = when {
+            updatedAt > 0L -> updatedAt
+            createdAt > 0L -> createdAt
+            else -> timestampMs
+        }
+}
+
+data class AppLogEntry(
+    val timestampMs: Long,
+    val tag: String,
+    val message: String,
+    val isError: Boolean = false
+)
+
+data class VenomSettings(
+    val assistantName: String = "Venom Ai",
+    val apiKey: String = "",
+    val modelId: String = "gemini-3.8-live",
+    val voiceName: String = "Fenrir",
+    val languageCode: String = "hi-IN",
+    val systemInstruction: String = DEFAULT_SYSTEM_INSTRUCTION,
+    val bargeInEnabled: Boolean = true,
+    val loudspeakerEnabled: Boolean = true,
+    val vadSilenceMs: Int = 220,
+    val highSpeechSensitivity: Boolean = true,
+    val micGainBoostEnabled: Boolean = true,
+    val memoryPaused: Boolean = false,
+    val voicePersonality: String = "Professional Jarvis"
+) {
+    val hasApiKey: Boolean
+        get() = apiKey.isNotBlank()
+
+    companion object {
+        const val DEFAULT_SYSTEM_INSTRUCTION =
+            "You are an ultra-responsive, intelligent personal voice assistant inspired by JARVIS. " +
+            "Respond immediately, clearly, and concisely in natural spoken conversation."
+    }
+}
+
+data class VoiceOption(
+    val id: String,
+    val label: String,
+    val profile: String
+)
+
+data class ModelOption(
+    val id: String,
+    val label: String,
+    val subtitle: String,
+    val supportsLanguageCode: Boolean = true,
+    val supportsThinkingLevel: Boolean = false
+)
+
+data class LocaleOption(
+    val code: String,
+    val label: String
+)
+
+data class VadPreset(
+    val silenceMs: Int,
+    val label: String,
+    val description: String
+)
+
+data class VoicePersonalityOption(
+    val id: String,
+    val label: String,
+    val summary: String,
+    val instruction: String
+)
+
+data class PersonaPreset(
+    val name: String,
+    val summary: String,
+    val prompt: String
+)
+
+object VenomPresets {
+    val models = listOf(
+        ModelOption(
+            id = "gemini-3.8-live",
+            label = "Gemini 3.8 Live",
+            subtitle = "Default low-latency native audio live model",
+            supportsLanguageCode = true,
+            supportsThinkingLevel = false
+        ),
+        ModelOption(
+            id = "gemini-4-live",
+            label = "Gemini 4 Live (3x Faster)",
+            subtitle = "Ultra-fast Time to First Audio with minimal latency",
+            supportsLanguageCode = true,
+            supportsThinkingLevel = true
+        ),
+        ModelOption(
+            id = "gemini-3.8-live-extended-thinking",
+            label = "Gemini 3.8 Live Extended Thinking",
+            subtitle = "Deep background reasoning for complex tasks",
+            supportsLanguageCode = true,
+            supportsThinkingLevel = false
+        ),
+        ModelOption(
+            id = "gemini-3.1-flash-live-preview",
+            label = "Gemini 3.1 Flash Live Preview",
+            subtitle = "Lightweight ultra-responsive flash voice model",
+            supportsLanguageCode = false,
+            supportsThinkingLevel = false
+        ),
+        ModelOption(
+            id = "gemini-2.5-flash-native-audio-preview-12-2025",
+            label = "Gemini 2.5 Flash Native Audio",
+            subtitle = "Stable native audio live compatibility model",
+            supportsLanguageCode = false,
+            supportsThinkingLevel = false
+        )
+    )
+
+    val voices = listOf(
+        VoiceOption("Fenrir", "Fenrir", "Deep, composed, tactical"),
+        VoiceOption("Kore", "Kore", "Clear, crisp, balanced"),
+        VoiceOption("Zephyr", "Zephyr", "Bright, smooth, natural"),
+        VoiceOption("Puck", "Puck", "Energetic, conversational"),
+        VoiceOption("Charon", "Charon", "Calm, authoritative"),
+        VoiceOption("Aoede", "Aoede", "Warm, expressive")
+    )
+
+    val locales = listOf(
+        LocaleOption("hi-IN", "Hinglish / Hindi + English (India)"),
+        LocaleOption("en-IN", "English (India)"),
+        LocaleOption("en-US", "English (United States)"),
+        LocaleOption("en-GB", "English (United Kingdom)"),
+        LocaleOption("en-AU", "English (Australia)")
+    )
+
+    val vadPresets = listOf(
+        VadPreset(220, "Ultra-Fast (220 ms)", "Instant reply right after you finish speaking"),
+        VadPreset(400, "Balanced (400 ms)", "Smooth conversational pacing with brief pauses"),
+        VadPreset(650, "Relaxed (650 ms)", "Allows longer thinking pauses mid-sentence")
+    )
+
+    val voicePersonalities = listOf(
+        VoicePersonalityOption(
+            id = "Professional Jarvis",
+            label = "Professional Jarvis",
+            summary = "Composed, sharp, efficient executive assistant (Default)",
+            instruction = "Speak in a composed, sharp, professional tone. Give clear, structured, efficient spoken answers without unnecessary filler."
+        ),
+        VoicePersonalityOption(
+            id = "Friendly Assistant",
+            label = "Friendly Assistant",
+            summary = "Warm, approachable, easy-going everyday partner",
+            instruction = "Speak in a warm, friendly, approachable tone like a helpful everyday companion while staying concise and clear."
+        ),
+        VoicePersonalityOption(
+            id = "Funny Jarvis",
+            label = "Funny Jarvis",
+            summary = "Light dry wit and clever humor while staying helpful",
+            instruction = "Use subtle, dry, clever wit when appropriate while still answering helpfully and accurately. Keep humor natural and never force jokes."
+        ),
+        VoicePersonalityOption(
+            id = "Calm Jarvis",
+            label = "Calm Jarvis",
+            summary = "Steady, unhurried, reassuring and peaceful tone",
+            instruction = "Speak in a calm, steady, unhurried, and reassuring tone with smooth natural phrasing."
+        ),
+        VoicePersonalityOption(
+            id = "Confident Jarvis",
+            label = "Confident Jarvis",
+            summary = "Crisp, decisive, direct and assured delivery",
+            instruction = "Speak with crisp confidence and clarity. Be decisive, direct, and assured without sounding arrogant."
+        )
+    )
+
+    fun personalityById(id: String): VoicePersonalityOption {
+        return voicePersonalities.firstOrNull { it.id.equals(id, ignoreCase = true) }
+            ?: voicePersonalities.first()
+    }
+
+    val personaPresets = listOf(
+        PersonaPreset(
+            name = "JARVIS Tactical",
+            summary = "Sharp, composed, ultra-responsive AI aide",
+            prompt = VenomSettings.DEFAULT_SYSTEM_INSTRUCTION
+        ),
+        PersonaPreset(
+            name = "Ultra-Concise",
+            summary = "Short 1-2 sentence direct spoken replies",
+            prompt = "Answer every question directly in 1 to 2 crisp spoken sentences with zero filler."
+        ),
+        PersonaPreset(
+            name = "Technical Architect",
+            summary = "Engineering-grade explanations and debugging",
+            prompt = "You are a senior systems and software architect. Give accurate, structured, practical technical answers."
+        ),
+        PersonaPreset(
+            name = "Friendly Companion",
+            summary = "Warm, natural, relaxed everyday voice partner",
+            prompt = "You are a warm and engaging personal voice companion. Speak naturally and conversationally."
+        )
+    )
+
+    fun modelById(id: String): ModelOption {
+        return models.firstOrNull { it.id == id } ?: models.first()
+    }
+}
+
+data class LiveTelemetry(
+    val handshakeLatencyMs: Long = 0L,
+    val inputSampleRateHz: Int = 16000,
+    val outputSampleRateHz: Int = 24000,
+    val captureChunkMs: Int = 40,
+    val packetsSent: Long = 0L,
+    val packetsReceived: Long = 0L,
+    val sessionStartedAtMs: Long? = null,
+    val aecActive: Boolean = false,
+    val nsActive: Boolean = false,
+    val agcActive: Boolean = false,
+    val loudspeakerActive: Boolean = true
+)
+
+data class GitHubReleaseInfo(
+    val tagName: String,
+    val versionName: String,
+    val releaseTitle: String,
+    val releaseNotes: String,
+    val apkDownloadUrl: String,
+    val apkFileName: String,
+    val apkSizeBytes: Long,
+    val htmlUrl: String,
+    val publishedAt: String
+)
+
+sealed interface UpdateUiState {
+    data object Idle : UpdateUiState
+    data object Checking : UpdateUiState
+    data class UpToDate(val currentVersion: String) : UpdateUiState
+    data class UpdateRequired(
+        val currentVersion: String,
+        val release: GitHubReleaseInfo,
+        val isDownloading: Boolean = false,
+        val progressPercent: Int = 0,
+        val downloadedBytes: Long = 0L,
+        val totalBytes: Long = release.apkSizeBytes,
+        val speedBytesPerSec: Long = 0L,
+        val downloadedApkPath: String? = null,
+        val errorMessage: String? = null
+    ) : UpdateUiState
+    data class CheckError(val message: String) : UpdateUiState
+}
+
+enum class MainTab {
+    HOME,
+    CHAT,
+    MEMORIES,
+    MODULES
+}
+
+sealed interface AppScreen {
+    data object Splash : AppScreen
+    data object Main : AppScreen
+    data object SettingsHub : AppScreen
+    data object MenuHub : AppScreen
+    data object ApiKeySection : AppScreen
+    data object ModelsSection : AppScreen
+    data object VoiceAudioSection : AppScreen
+    data object PersonaSection : AppScreen
+    data object TelemetrySection : AppScreen
+    data object UpdatesSection : AppScreen
+    data object PermissionsSection : AppScreen
+    data object MemoriesSection : AppScreen
+    data object LogsSection : AppScreen
+    data object VoicePersonalitySection : AppScreen
+}
+
+data class VenomUiState(
+    val currentScreen: AppScreen = AppScreen.Splash,
+    val previousScreen: AppScreen = AppScreen.Main,
+    val activeTab: MainTab = MainTab.HOME,
+    val settings: VenomSettings = VenomSettings(),
+    val connectionState: LiveConnectionState = LiveConnectionState.IDLE,
+    val isMuted: Boolean = false,
+    val statusMessage: String = "Offline",
+    val errorBanner: String? = null,
+    val inputAmplitude: Float = 0f,
+    val outputAmplitude: Float = 0f,
+    val transcripts: List<TranscriptMessage> = emptyList(),
+    val memories: List<MemoryEntry> = emptyList(),
+    val logs: List<AppLogEntry> = emptyList(),
+    val liveInputPreview: String = "",
+    val liveOutputPreview: String = "",
+    val telemetry: LiveTelemetry = LiveTelemetry(),
+    val updateState: UpdateUiState = UpdateUiState.Idle,
+    val showApiKeyMissingDialog: Boolean = false,
+    val showClearChatDialog: Boolean = false,
+    val showResetSettingsDialog: Boolean = false,
+    val showInstallPermissionDialog: Boolean = false,
+    val snackbarMessage: String? = null
+)

@@ -1,0 +1,1272 @@
+package com.venomai.free.data.tools
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.NotificationManager
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.Uri
+import android.net.wifi.WifiManager
+import android.os.BatteryManager
+import android.os.Build
+import android.provider.ContactsContract
+import android.provider.Settings
+import androidx.core.content.ContextCompat
+import com.venomai.free.data.storage.MemoryStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import java.net.URLEncoder
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+data class ToolExecutionResult(
+    val responseText: String,
+    val chatNotice: String,
+    val isError: Boolean = false
+)
+
+private data class ResolvedContact(
+    val contactId: Long,
+    val displayName: String,
+    val phoneDigits: String,
+    val last10: String
+)
+
+private data class PhoneCandidate(
+    val digits: String,
+    val last10: String,
+    val isWhatsApp: Boolean,
+    val isMobile: Boolean
+)
+
+class DeviceToolsExecutor(
+    private val context: Context,
+    private val memoryStore: MemoryStore,
+    private val isMemoryPaused: () -> Boolean,
+    private val onMemoriesChanged: () -> Unit
+) {
+
+    private val appContext = context.applicationContext
+
+    suspend fun execute(name: String, args: JsonObject): ToolExecutionResult {
+        return when (name) {
+            "set_torch" -> executeSetTorch(args)
+            "get_time" -> executeGetTime()
+            "get_battery" -> executeGetBattery()
+            "open_app" -> executeOpenApp(args)
+            "set_volume" -> executeSetVolume(args)
+            "play_youtube" -> executePlayYouTube(args)
+            "send_whatsapp_message" -> executeSendWhatsApp(args)
+            "remember" -> executeRemember(args)
+            "forget" -> executeForget(args)
+            "list_memories" -> executeListMemories(args)
+            // Part 3 Tools [2]-[7]
+            "set_wifi" -> executeSetWifi(args)
+            "get_wifi_status" -> executeGetWifiStatus()
+            "set_bluetooth" -> executeSetBluetooth(args)
+            "get_bluetooth_status" -> executeGetBluetoothStatus()
+            "set_brightness" -> executeSetBrightness(args)
+            "get_brightness" -> executeGetBrightness()
+            "set_dnd" -> executeSetDnd(args)
+            "get_dnd_status" -> executeGetDndStatus()
+            "search_contact" -> executeSearchContact(args)
+            "call_contact" -> executeCallContact(args)
+            "get_recent_notifications" -> executeGetRecentNotifications(args)
+            else -> ToolExecutionResult(
+                responseText = "Unknown tool: $name",
+                chatNotice = "Unknown tool",
+                isError = true
+            )
+        }
+    }
+
+    // =========================================================================
+    // [2] Tool 5: Wi-Fi ON/OFF & Status
+    // =========================================================================
+    @Suppress("DEPRECATION")
+    private fun executeSetWifi(args: JsonObject): ToolExecutionResult {
+        val turnOn = args["on"]?.jsonPrimitive?.booleanOrNull ?: true
+        val targetLabel = if (turnOn) "ON" else "OFF"
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val panelIntent = Intent(Settings.Panel.ACTION_WIFI).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                try {
+                    appContext.startActivity(panelIntent)
+                } catch (_: Exception) {
+                    appContext.startActivity(
+                        Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                }
+                ToolExecutionResult(
+                    responseText = "Android 10+ restricts apps from toggling Wi-Fi directly. Opened the Wi-Fi panel so the user can turn Wi-Fi $targetLabel manually.",
+                    chatNotice = "Wi-Fi panel opened (toggle $targetLabel)"
+                )
+            } else {
+                val wm = appContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+                val ok = wm.setWifiEnabled(turnOn)
+                if (ok) {
+                    ToolExecutionResult(
+                        responseText = "Wi-Fi turned $targetLabel",
+                        chatNotice = "Wi-Fi $targetLabel"
+                    )
+                } else {
+                    ToolExecutionResult(
+                        responseText = "Failed to toggle Wi-Fi automatically; user must toggle Wi-Fi $targetLabel manually.",
+                        chatNotice = "Wi-Fi toggle failed",
+                        isError = true
+                    )
+                }
+            }
+        } catch (e: Exception) {
+            val reason = e.localizedMessage ?: "Wi-Fi control error"
+            ToolExecutionResult(responseText = "Wi-Fi error: $reason", chatNotice = reason, isError = true)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun executeGetWifiStatus(): ToolExecutionResult {
+        return try {
+            val wm = appContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            val enabled = wm.isWifiEnabled
+            if (!enabled) {
+                return ToolExecutionResult(responseText = "Wi-Fi is OFF", chatNotice = "Wi-Fi OFF")
+            }
+
+            val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val activeNet = cm.activeNetwork
+            val caps = activeNet?.let { cm.getNetworkCapabilities(it) }
+            val connectedToWifi = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+
+            val rawSsid = try {
+                wm.connectionInfo?.ssid?.trim()?.removePrefix("\"")?.removeSuffix("\"")
+            } catch (_: Exception) {
+                null
+            }
+            val validSsid = rawSsid?.takeIf {
+                it.isNotBlank() && !it.equals("<unknown ssid>", ignoreCase = true)
+            }
+
+            val result = when {
+                connectedToWifi && validSsid != null -> "Wi-Fi is ON, connected to $validSsid"
+                connectedToWifi -> "Wi-Fi is ON and connected to a Wi-Fi network"
+                else -> "Wi-Fi is ON, not connected to any network"
+            }
+            ToolExecutionResult(responseText = result, chatNotice = result)
+        } catch (e: Exception) {
+            val reason = e.localizedMessage ?: "could not read Wi-Fi status"
+            ToolExecutionResult(responseText = "Wi-Fi status error: $reason", chatNotice = reason, isError = true)
+        }
+    }
+
+    // =========================================================================
+    // [3] Tool 6: Bluetooth ON/OFF & Status
+    // =========================================================================
+    @Suppress("DEPRECATION")
+    @SuppressLint("MissingPermission")
+    private fun executeSetBluetooth(args: JsonObject): ToolExecutionResult {
+        val turnOn = args["on"]?.jsonPrimitive?.booleanOrNull ?: true
+        val targetLabel = if (turnOn) "ON" else "OFF"
+        return try {
+            val bm = appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+            val adapter = bm?.adapter
+                ?: return ToolExecutionResult(
+                    responseText = "Bluetooth hardware is not available on this device.",
+                    chatNotice = "no Bluetooth hardware",
+                    isError = true
+                )
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !hasBluetoothConnectPermission()) {
+                openBluetoothSettings()
+                return ToolExecutionResult(
+                    responseText = "BLUETOOTH_CONNECT permission is not granted. Opened Bluetooth settings so the user can toggle Bluetooth $targetLabel manually.",
+                    chatNotice = "Bluetooth settings opened"
+                )
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                if (turnOn && !adapter.isEnabled) {
+                    try {
+                        appContext.startActivity(
+                            Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                        return ToolExecutionResult(
+                            responseText = "Android 13+ requires user confirmation to turn on Bluetooth. Opened the system Bluetooth enable prompt.",
+                            chatNotice = "Bluetooth prompt opened"
+                        )
+                    } catch (_: Exception) {
+                        // Fall through to Bluetooth settings
+                    }
+                }
+                openBluetoothSettings()
+                return ToolExecutionResult(
+                    responseText = "Android 13+ restricts direct Bluetooth toggling. Opened Bluetooth settings so the user can turn Bluetooth $targetLabel manually.",
+                    chatNotice = "Bluetooth settings opened"
+                )
+            }
+
+            val ok = if (turnOn) adapter.enable() else adapter.disable()
+            if (ok) {
+                ToolExecutionResult(
+                    responseText = "Bluetooth turned $targetLabel",
+                    chatNotice = "Bluetooth $targetLabel"
+                )
+            } else {
+                openBluetoothSettings()
+                ToolExecutionResult(
+                    responseText = "Direct Bluetooth toggle was blocked by Android. Opened Bluetooth settings to toggle $targetLabel manually.",
+                    chatNotice = "Bluetooth settings opened"
+                )
+            }
+        } catch (e: Exception) {
+            val reason = e.localizedMessage ?: "Bluetooth control failed"
+            ToolExecutionResult(responseText = "Bluetooth error: $reason", chatNotice = reason, isError = true)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun executeGetBluetoothStatus(): ToolExecutionResult {
+        return try {
+            val bm = appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+            val adapter = bm?.adapter
+                ?: return ToolExecutionResult(
+                    responseText = "Bluetooth hardware is not available on this device.",
+                    chatNotice = "no Bluetooth",
+                    isError = true
+                )
+
+            if (!adapter.isEnabled) {
+                return ToolExecutionResult(responseText = "Bluetooth is OFF", chatNotice = "Bluetooth OFF")
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !hasBluetoothConnectPermission()) {
+                return ToolExecutionResult(
+                    responseText = "Bluetooth is ON (grant Nearby Devices / Bluetooth permission to read connected device names).",
+                    chatNotice = "Bluetooth ON"
+                )
+            }
+
+            val gattConnected = try {
+                bm.getConnectedDevices(BluetoothProfile.GATT)
+                    .mapNotNull { it.name?.trim()?.takeIf(String::isNotEmpty) }
+                    .distinct()
+            } catch (_: Exception) {
+                emptyList()
+            }
+
+            val audioConnected = adapter.getProfileConnectionState(BluetoothProfile.A2DP) == BluetoothProfile.STATE_CONNECTED ||
+                adapter.getProfileConnectionState(BluetoothProfile.HEADSET) == BluetoothProfile.STATE_CONNECTED
+
+            val result = when {
+                gattConnected.isNotEmpty() -> "Bluetooth is ON, connected to ${gattConnected.joinToString(", ")}"
+                audioConnected -> "Bluetooth is ON, an audio device is connected"
+                else -> "Bluetooth is ON, no device currently connected"
+            }
+            ToolExecutionResult(responseText = result, chatNotice = result)
+        } catch (e: Exception) {
+            val reason = e.localizedMessage ?: "could not read Bluetooth status"
+            ToolExecutionResult(responseText = "Bluetooth status error: $reason", chatNotice = reason, isError = true)
+        }
+    }
+
+    private fun hasBluetoothConnectPermission(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            ContextCompat.checkSelfPermission(
+                appContext,
+                Manifest.permission.BLUETOOTH_CONNECT
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+    }
+
+    private fun openBluetoothSettings() {
+        try {
+            appContext.startActivity(
+                Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        } catch (_: Exception) {}
+    }
+
+    // =========================================================================
+    // [4] Tool 7: Screen Brightness Control (WRITE_SETTINGS, no SYSTEM_ALERT_WINDOW)
+    // =========================================================================
+    private fun executeSetBrightness(args: JsonObject): ToolExecutionResult {
+        val rawElem = args["percent"]?.jsonPrimitive
+        val parsed = rawElem?.doubleOrNull?.roundToInt()
+            ?: rawElem?.intOrNull
+            ?: rawElem?.contentOrNull?.trim()?.removeSuffix("%")?.toDoubleOrNull()?.roundToInt()
+            ?: return ToolExecutionResult(
+                responseText = "brightness failed: invalid percent value",
+                chatNotice = "invalid percent",
+                isError = true
+            )
+        val clamped = parsed.coerceIn(0, 100)
+
+        if (!Settings.System.canWrite(appContext)) {
+            try {
+                val intent = Intent(
+                    Settings.ACTION_MANAGE_WRITE_SETTINGS,
+                    Uri.parse("package:${appContext.packageName}")
+                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                appContext.startActivity(intent)
+            } catch (_: Exception) {}
+            return ToolExecutionResult(
+                responseText = "Modify System Settings (WRITE_SETTINGS) permission is required to adjust screen brightness. Opened settings — please allow Venom Ai and try again.",
+                chatNotice = "enable Modify System Settings",
+                isError = true
+            )
+        }
+
+        return try {
+            val resolver = appContext.contentResolver
+            Settings.System.putInt(
+                resolver,
+                Settings.System.SCREEN_BRIGHTNESS_MODE,
+                Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+            )
+            val brightnessValue = ((clamped / 100.0) * 255.0).roundToInt().coerceIn(0, 255)
+            Settings.System.putInt(resolver, Settings.System.SCREEN_BRIGHTNESS, brightnessValue)
+
+            val verified = Settings.System.getInt(resolver, Settings.System.SCREEN_BRIGHTNESS, brightnessValue)
+            val verifiedPct = ((verified * 100.0) / 255.0).roundToInt().coerceIn(0, 100)
+            ToolExecutionResult(
+                responseText = "Screen brightness set to $verifiedPct%",
+                chatNotice = "brightness $verifiedPct%"
+            )
+        } catch (e: Exception) {
+            val reason = e.localizedMessage ?: "brightness update failed"
+            ToolExecutionResult(responseText = "brightness error: $reason", chatNotice = reason, isError = true)
+        }
+    }
+
+    private fun executeGetBrightness(): ToolExecutionResult {
+        return try {
+            val resolver = appContext.contentResolver
+            val raw = Settings.System.getInt(resolver, Settings.System.SCREEN_BRIGHTNESS, -1)
+            val mode = Settings.System.getInt(
+                resolver,
+                Settings.System.SCREEN_BRIGHTNESS_MODE,
+                Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+            )
+            if (raw < 0) {
+                ToolExecutionResult(
+                    responseText = "Unable to read screen brightness",
+                    chatNotice = "brightness unavailable",
+                    isError = true
+                )
+            } else {
+                val pct = ((raw.coerceIn(0, 255) * 100.0) / 255.0).roundToInt()
+                val modeStr = if (mode == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC) "auto" else "manual"
+                ToolExecutionResult(
+                    responseText = "Screen brightness is $pct% ($modeStr)",
+                    chatNotice = "$pct% ($modeStr)"
+                )
+            }
+        } catch (e: Exception) {
+            val reason = e.localizedMessage ?: "brightness read failed"
+            ToolExecutionResult(responseText = "brightness error: $reason", chatNotice = reason, isError = true)
+        }
+    }
+
+    // =========================================================================
+    // [5] Tool 8: Do Not Disturb & Silent Mode
+    // =========================================================================
+    private fun executeSetDnd(args: JsonObject): ToolExecutionResult {
+        val enabled = args["enabled"]?.jsonPrimitive?.booleanOrNull ?: true
+        val mode = args["mode"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase(Locale.ENGLISH) ?: "priority"
+
+        return try {
+            val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (!nm.isNotificationPolicyAccessGranted) {
+                try {
+                    appContext.startActivity(
+                        Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                } catch (_: Exception) {}
+                return ToolExecutionResult(
+                    responseText = "Do Not Disturb access permission is not granted. Opened Notification Policy Access settings — enable Venom Ai and try again.",
+                    chatNotice = "enable DND Access",
+                    isError = true
+                )
+            }
+
+            val filter = if (!enabled) {
+                NotificationManager.INTERRUPTION_FILTER_ALL
+            } else {
+                when (mode) {
+                    "total_silence", "none", "silent" -> NotificationManager.INTERRUPTION_FILTER_NONE
+                    "alarms_only", "alarms" -> NotificationManager.INTERRUPTION_FILTER_ALARMS
+                    else -> NotificationManager.INTERRUPTION_FILTER_PRIORITY
+                }
+            }
+
+            nm.setInterruptionFilter(filter)
+            val verifiedLabel = describeDndFilter(nm.currentInterruptionFilter)
+            ToolExecutionResult(
+                responseText = "Do Not Disturb status is now: $verifiedLabel",
+                chatNotice = verifiedLabel
+            )
+        } catch (e: Exception) {
+            val reason = e.localizedMessage ?: "DND control failed"
+            ToolExecutionResult(responseText = "DND error: $reason", chatNotice = reason, isError = true)
+        }
+    }
+
+    private fun executeGetDndStatus(): ToolExecutionResult {
+        return try {
+            val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val label = describeDndFilter(nm.currentInterruptionFilter)
+            ToolExecutionResult(
+                responseText = "Do Not Disturb status: $label",
+                chatNotice = label
+            )
+        } catch (e: Exception) {
+            val reason = e.localizedMessage ?: "could not read DND status"
+            ToolExecutionResult(responseText = "DND status error: $reason", chatNotice = reason, isError = true)
+        }
+    }
+
+    private fun describeDndFilter(filter: Int): String {
+        return when (filter) {
+            NotificationManager.INTERRUPTION_FILTER_ALL -> "OFF (all notifications allowed)"
+            NotificationManager.INTERRUPTION_FILTER_PRIORITY -> "ON (priority only)"
+            NotificationManager.INTERRUPTION_FILTER_NONE -> "ON (total silence)"
+            NotificationManager.INTERRUPTION_FILTER_ALARMS -> "ON (alarms only)"
+            else -> "unknown"
+        }
+    }
+
+    // =========================================================================
+    // [6] Tool 9: Search Phone Contacts
+    // =========================================================================
+    private fun executeSearchContact(args: JsonObject): ToolExecutionResult {
+        val query = args["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        if (query.isEmpty()) {
+            return ToolExecutionResult(
+                responseText = "search_contact failed: contact name is empty",
+                chatNotice = "empty name",
+                isError = true
+            )
+        }
+
+        if (ContextCompat.checkSelfPermission(
+                appContext,
+                Manifest.permission.READ_CONTACTS
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return ToolExecutionResult(
+                responseText = "Contacts permission (READ_CONTACTS) is not granted. Ask the user to grant Contacts in Permission Manager.",
+                chatNotice = "Contacts permission needed",
+                isError = true
+            )
+        }
+
+        val matches = findDeduplicatedContacts(query, allowFuzzy = true)
+        if (matches.isEmpty()) {
+            return ToolExecutionResult(
+                responseText = "No contact found matching '$query'.",
+                chatNotice = "no contact: $query"
+            )
+        }
+
+        val exact = matches.filter { it.displayName.trim().equals(query, ignoreCase = true) }
+        if (exact.size == 1) {
+            val c = exact.first()
+            val last4 = c.last10.takeLast(4)
+            return ToolExecutionResult(
+                responseText = "Contact found: ${c.displayName} (number ending in $last4)",
+                chatNotice = "${c.displayName} (••••$last4)"
+            )
+        }
+
+        val listStr = matches.take(8).joinToString(", ") {
+            "${it.displayName} (ending in ${it.last10.takeLast(4)})"
+        }
+        return ToolExecutionResult(
+            responseText = "Found ${matches.size} matching contact(s): $listStr",
+            chatNotice = "${matches.size} match(es)"
+        )
+    }
+
+    // =========================================================================
+    // [7] Tool 10: Call Contact (Mandatory Confirmation + ACTION_CALL / ACTION_DIAL)
+    // =========================================================================
+    private fun executeCallContact(args: JsonObject): ToolExecutionResult {
+        val query = args["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val confirmed = args["confirm"]?.jsonPrimitive?.booleanOrNull ?: false
+
+        if (query.isEmpty()) {
+            return ToolExecutionResult(
+                responseText = "call_contact failed: contact name or number is empty",
+                chatNotice = "empty contact",
+                isError = true
+            )
+        }
+
+        val directDigits = query.filter { it.isDigit() }
+        val resolvedName: String
+        val dialNumber: String
+        val last4: String
+
+        if (directDigits.length >= 10) {
+            resolvedName = query
+            dialNumber = if (directDigits.length == 10) "+91$directDigits" else "+$directDigits"
+            last4 = directDigits.takeLast(4)
+        } else {
+            if (ContextCompat.checkSelfPermission(
+                    appContext,
+                    Manifest.permission.READ_CONTACTS
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+                return ToolExecutionResult(
+                    responseText = "Contacts permission (READ_CONTACTS) is not granted. Ask the user to grant Contacts in Permission Manager or speak the phone number.",
+                    chatNotice = "Contacts permission needed",
+                    isError = true
+                )
+            }
+
+            val matches = findDeduplicatedContacts(query, allowFuzzy = true)
+            if (matches.isEmpty()) {
+                return ToolExecutionResult(
+                    responseText = "No contact found matching '$query'.",
+                    chatNotice = "no contact: $query",
+                    isError = true
+                )
+            }
+
+            val exact = matches.filter { it.displayName.trim().equals(query, ignoreCase = true) }
+            val selected = when {
+                exact.isNotEmpty() -> exact.first()
+                matches.size == 1 -> matches.first()
+                else -> null
+            }
+
+            if (selected == null) {
+                val names = matches.take(6).joinToString(", ") {
+                    "${it.displayName} (ending in ${it.last10.takeLast(4)})"
+                }
+                return ToolExecutionResult(
+                    responseText = "Multiple contacts found for '$query': $names. Ask the user to confirm the exact full name before calling.",
+                    chatNotice = "multiple contacts"
+                )
+            }
+
+            resolvedName = selected.displayName
+            dialNumber = "+${selected.phoneDigits}"
+            last4 = selected.last10.takeLast(4)
+        }
+
+        // Mandatory confirmation gate before initiating any call
+        if (!confirmed) {
+            return ToolExecutionResult(
+                responseText = "Confirmation required before calling $resolvedName (number ending in $last4). Ask the user to confirm, then call call_contact again with confirm=true.",
+                chatNotice = "confirm call: $resolvedName (••••$last4)"
+            )
+        }
+
+        val hasCallPerm = ContextCompat.checkSelfPermission(
+            appContext,
+            Manifest.permission.CALL_PHONE
+        ) == PackageManager.PERMISSION_GRANTED
+
+        return try {
+            val action = if (hasCallPerm) Intent.ACTION_CALL else Intent.ACTION_DIAL
+            val intent = Intent(action, Uri.parse("tel:${Uri.encode(dialNumber)}")).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (!VenomAccessibilityService.launchActivityFromBackground(intent)) { appContext.startActivity(intent) }
+
+            if (hasCallPerm) {
+                ToolExecutionResult(
+                    responseText = "Placed call intent for $resolvedName (number ending in $last4). Do not claim the call has connected or completed.",
+                    chatNotice = "calling $resolvedName (••••$last4)"
+                )
+            } else {
+                ToolExecutionResult(
+                    responseText = "CALL_PHONE permission is not granted, so opened the phone dialer for $resolvedName (number ending in $last4). User can tap Call directly.",
+                    chatNotice = "dialer opened: $resolvedName"
+                )
+            }
+        } catch (e: Exception) {
+            val reason = e.localizedMessage ?: "could not start call"
+            ToolExecutionResult(responseText = "Call failed: $reason", chatNotice = reason, isError = true)
+        }
+    }
+
+    // =========================================================================
+    // Existing Part 2 Tools (Unchanged behavior)
+    // =========================================================================
+    private suspend fun executePlayYouTube(args: JsonObject): ToolExecutionResult {
+        val query = args["query"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        if (query.isEmpty()) {
+            return ToolExecutionResult(
+                responseText = "play_youtube failed: empty search query",
+                chatNotice = "Empty query",
+                isError = true
+            )
+        }
+
+        val accessibilityEnabled = VenomAccessibilityService.isServiceEnabled(appContext)
+        val deferred = if (accessibilityEnabled) {
+            VenomAccessibilityService.armYouTubeAutoPlay(15_000L)
+        } else {
+            null
+        }
+
+        val launched = launchYouTubeSearch(query)
+        if (!launched) {
+            return ToolExecutionResult(
+                responseText = "play_youtube failed: could not open YouTube",
+                chatNotice = "YouTube unavailable",
+                isError = true
+            )
+        }
+
+        if (!accessibilityEnabled || deferred == null) {
+            return ToolExecutionResult(
+                responseText = "search opened, please pick the song manually",
+                chatNotice = "search opened: $query"
+            )
+        }
+
+        val clickedTitle = withTimeoutOrNull(15_500L) { deferred.await() }
+        return if (!clickedTitle.isNullOrBlank()) {
+            ToolExecutionResult(
+                responseText = "playing: $clickedTitle",
+                chatNotice = "playing: $clickedTitle"
+            )
+        } else {
+            ToolExecutionResult(
+                responseText = "search opened, please pick the song manually",
+                chatNotice = "search opened, pick manually"
+            )
+        }
+    }
+
+    private fun launchYouTubeSearch(query: String): Boolean {
+        return try {
+            val ytIntent = Intent(Intent.ACTION_SEARCH).apply {
+                setPackage("com.google.android.youtube")
+                putExtra("query", query)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (!VenomAccessibilityService.launchActivityFromBackground(ytIntent)) { appContext.startActivity(ytIntent) }
+            true
+        } catch (_: Exception) {
+            try {
+                val encoded = URLEncoder.encode(query, "UTF-8")
+                val webIntent = Intent(
+                    Intent.ACTION_VIEW,
+                    Uri.parse("https://www.youtube.com/results?search_query=$encoded")
+                ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                appContext.startActivity(webIntent)
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+    }
+
+    private fun executeGetRecentNotifications(args: JsonObject): ToolExecutionResult {
+        val includeMessagingContent = args["include_messaging_content"]?.jsonPrimitive?.booleanOrNull ?: false
+
+        if (!VenomNotificationListenerService.isNotificationAccessEnabled(appContext)) {
+            try {
+                appContext.startActivity(
+                    Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            } catch (_: Exception) {}
+            return ToolExecutionResult(
+                responseText = "Notification Access is disabled. Opened Notification Access settings — enable Venom Ai Notification Reader to read recent notifications.",
+                chatNotice = "enable Notification Access",
+                isError = true
+            )
+        }
+
+        val items = VenomNotificationListenerService.getRecentNotifications()
+        if (items.isEmpty()) {
+            return ToolExecutionResult(
+                responseText = "No recent notifications are currently in memory.",
+                chatNotice = "0 notifications"
+            )
+        }
+
+        val summary = items.joinToString(" | ") { item ->
+            val bodyPart = when {
+                item.isSensitiveRedacted -> "[Sensitive content hidden]"
+                item.isMessagingApp && !includeMessagingContent -> "(message text hidden until user explicitly asks to read it)"
+                item.text.isNotBlank() -> item.text
+                else -> "(no body)"
+            }
+            val titlePart = if (item.title.isNotBlank()) " — ${item.title}" else ""
+            "${item.appName}$titlePart: $bodyPart"
+        }
+
+        return ToolExecutionResult(
+            responseText = "Recent notifications (${items.size}): $summary",
+            chatNotice = "${items.size} notification(s)"
+        )
+    }
+
+    private fun executeRemember(args: JsonObject): ToolExecutionResult {
+        if (isMemoryPaused()) {
+            return ToolExecutionResult(
+                responseText = "Memory is currently paused by the user. Resume Memory in Settings -> Memories to save new facts.",
+                chatNotice = "memory paused",
+                isError = true
+            )
+        }
+        val fact = args["fact"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val category = args["category"]?.jsonPrimitive?.contentOrNull?.trim()
+        if (fact.isEmpty()) {
+            return ToolExecutionResult(
+                responseText = "remember failed: empty fact",
+                chatNotice = "Nothing to remember",
+                isError = true
+            )
+        }
+        val outcome = memoryStore.add(fact, category)
+        onMemoriesChanged()
+        return if (outcome.wasDuplicateUpdated) {
+            ToolExecutionResult(
+                responseText = "updated existing memory [${outcome.entry.category}]: ${outcome.entry.text}",
+                chatNotice = "updated [${outcome.entry.category}]"
+            )
+        } else {
+            ToolExecutionResult(
+                responseText = "remembered [${outcome.entry.category}]: ${outcome.entry.text}",
+                chatNotice = "saved [${outcome.entry.category}]"
+            )
+        }
+    }
+
+    private fun executeForget(args: JsonObject): ToolExecutionResult {
+        val about = args["about"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        if (about.isEmpty()) {
+            return ToolExecutionResult(
+                responseText = "forget failed: empty topic",
+                chatNotice = "Empty topic",
+                isError = true
+            )
+        }
+        val removed = memoryStore.remove(about)
+        onMemoriesChanged()
+        return if (removed.isNotEmpty()) {
+            ToolExecutionResult(
+                responseText = "forgot ${removed.size} memory entry(s) matching '$about'",
+                chatNotice = "forgot ${removed.size} item(s)"
+            )
+        } else {
+            ToolExecutionResult(
+                responseText = "no saved memory matched '$about'",
+                chatNotice = "no match for $about"
+            )
+        }
+    }
+
+    private fun executeListMemories(args: JsonObject = JsonObject(emptyMap())): ToolExecutionResult {
+        val category = args["category"]?.jsonPrimitive?.contentOrNull?.trim()
+        val all = memoryStore.all(category)
+        return if (all.isEmpty()) {
+            val label = if (category.isNullOrBlank()) "no memories saved yet" else "no memories saved in category '$category'"
+            ToolExecutionResult(responseText = label, chatNotice = "0 memories")
+        } else {
+            val summary = all.joinToString("; ") { "[${it.category}] ${it.text}" }
+            ToolExecutionResult(
+                responseText = "saved memories (${all.size}): $summary",
+                chatNotice = "${all.size} memories"
+            )
+        }
+    }
+
+    private fun executeSetTorch(args: JsonObject): ToolExecutionResult {
+        val turnOn = args["on"]?.jsonPrimitive?.booleanOrNull ?: true
+        return try {
+            val cameraManager = appContext.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+            val rearFlashCameraId = cameraManager.cameraIdList.firstOrNull { id ->
+                val chars = cameraManager.getCameraCharacteristics(id)
+                val hasFlash = chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+                val isBack = chars.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK
+                hasFlash && isBack
+            } ?: cameraManager.cameraIdList.firstOrNull { id ->
+                cameraManager.getCameraCharacteristics(id)
+                    .get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            }
+
+            if (rearFlashCameraId == null) {
+                ToolExecutionResult(
+                    responseText = "torch failed: no flashlight hardware found",
+                    chatNotice = "no flash hardware",
+                    isError = true
+                )
+            } else {
+                cameraManager.setTorchMode(rearFlashCameraId, turnOn)
+                val status = if (turnOn) "torch on" else "torch off"
+                ToolExecutionResult(responseText = status, chatNotice = status)
+            }
+        } catch (e: Exception) {
+            val reason = e.localizedMessage ?: "camera flash busy"
+            ToolExecutionResult(responseText = "torch failed: $reason", chatNotice = reason, isError = true)
+        }
+    }
+
+    private fun executeGetTime(): ToolExecutionResult {
+        val formatted = SimpleDateFormat("EEEE, d MMMM yyyy, h:mm a", Locale.ENGLISH).format(Date())
+        return ToolExecutionResult(responseText = formatted, chatNotice = formatted)
+    }
+
+    private fun executeGetBattery(): ToolExecutionResult {
+        val intent = appContext.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+        val status = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+        val plugged = intent?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
+
+        if (level < 0 || scale <= 0) {
+            return ToolExecutionResult(
+                responseText = "Unable to read battery status",
+                chatNotice = "battery unavailable",
+                isError = true
+            )
+        }
+
+        val pct = (level * 100) / scale
+        val isFull = status == BatteryManager.BATTERY_STATUS_FULL || (pct >= 100 && plugged != 0)
+        val isCharging = plugged != 0 ||
+            status == BatteryManager.BATTERY_STATUS_CHARGING ||
+            status == BatteryManager.BATTERY_STATUS_FULL
+
+        val sourceLabel = when (plugged) {
+            BatteryManager.BATTERY_PLUGGED_AC -> "AC"
+            BatteryManager.BATTERY_PLUGGED_USB -> "USB"
+            BatteryManager.BATTERY_PLUGGED_WIRELESS -> "wireless"
+            else -> ""
+        }
+
+        val result = when {
+            isFull && sourceLabel.isNotEmpty() -> "Battery $pct%, fully charged ($sourceLabel charger connected)"
+            isFull -> "Battery $pct%, fully charged"
+            isCharging && sourceLabel.isNotEmpty() -> "Battery $pct%, charging via $sourceLabel"
+            isCharging -> "Battery $pct%, charging"
+            else -> "Battery $pct%, not charging"
+        }
+        return ToolExecutionResult(responseText = result, chatNotice = result)
+    }
+
+    private suspend fun executeOpenApp(args: JsonObject): ToolExecutionResult {
+        val query = args["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        if (query.isEmpty()) {
+            return ToolExecutionResult(
+                responseText = "app not found: empty app name",
+                chatNotice = "empty app name",
+                isError = true
+            )
+        }
+
+        val pm = appContext.packageManager
+        val normalizedQuery = query.lowercase(Locale.ENGLISH)
+
+        // 1. Query all launcher activities (API 33+ compatible)
+        val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val resolveList = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.queryIntentActivities(launcherIntent, PackageManager.ResolveInfoFlags.of(0L))
+        } else {
+            @Suppress("DEPRECATION")
+            pm.queryIntentActivities(launcherIntent, 0)
+        }
+
+        val apps = resolveList
+            .map { info ->
+                Triple(
+                    info.loadLabel(pm).toString().trim(),
+                    info.activityInfo.packageName,
+                    info.activityInfo.name
+                )
+            }
+            .distinctBy { it.second }
+
+        val scored = apps.map { (label, pkg, actName) ->
+            val normLabel = label.lowercase(Locale.ENGLISH)
+            val normPkg = pkg.lowercase(Locale.ENGLISH)
+            val score = when {
+                normLabel == normalizedQuery -> 1000
+                normLabel.startsWith(normalizedQuery) -> 880 - (normLabel.length - normalizedQuery.length)
+                normLabel.contains(normalizedQuery) -> 760 - (normLabel.length - normalizedQuery.length)
+                normalizedQuery.contains(normLabel) && normLabel.length >= 3 -> 700
+                normPkg.endsWith(".$normalizedQuery") || normPkg.contains(normalizedQuery) -> 680
+                else -> {
+                    val dist = levenshtein(normalizedQuery, normLabel)
+                    val maxLen = maxOf(normalizedQuery.length, normLabel.length).coerceAtLeast(1)
+                    ((1.0 - (dist.toDouble() / maxLen.toDouble())) * 600).toInt()
+                }
+            }
+            Pair(Triple(label, pkg, actName), score)
+        }.sortedByDescending { it.second }
+
+        val best = scored.firstOrNull()
+        if (best != null && best.second >= 360) {
+            val (label, pkg, actName) = best.first
+            val launched = launchAppOnMain(pm, pkg, actName)
+            if (launched) {
+                return ToolExecutionResult(
+                    responseText = "opened $label",
+                    chatNotice = "opened $label"
+                )
+            }
+        }
+
+        // 2. Fallback for well-known Android apps if launcher query missed them
+        val knownPackages = mapOf(
+            "chrome" to "com.android.chrome",
+            "google chrome" to "com.android.chrome",
+            "youtube" to "com.google.android.youtube",
+            "whatsapp" to "com.whatsapp",
+            "gmail" to "com.google.android.gm",
+            "maps" to "com.google.android.apps.maps",
+            "google maps" to "com.google.android.apps.maps",
+            "play store" to "com.android.vending",
+            "photos" to "com.google.android.apps.photos",
+            "instagram" to "com.instagram.android",
+            "telegram" to "org.telegram.messenger"
+        )
+        val fallbackPkg = knownPackages[normalizedQuery]
+        if (fallbackPkg != null && launchAppOnMain(pm, fallbackPkg, null)) {
+            return ToolExecutionResult(
+                responseText = "opened $query",
+                chatNotice = "opened $query"
+            )
+        }
+
+        if (normalizedQuery == "settings" || normalizedQuery == "phone settings") {
+            withContext(Dispatchers.Main) {
+                val settingsIntent = Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (!VenomAccessibilityService.launchActivityFromBackground(settingsIntent)) {
+                    appContext.startActivity(settingsIntent)
+                }
+            }
+            return ToolExecutionResult(responseText = "opened Settings", chatNotice = "opened Settings")
+        }
+
+        val suggestions = scored.take(3).joinToString(", ") { it.first.first }
+        val notFound = if (suggestions.isNotBlank()) {
+            "app not found: $query. Closest installed apps: $suggestions"
+        } else {
+            "app not found: $query"
+        }
+        return ToolExecutionResult(responseText = notFound, chatNotice = notFound, isError = true)
+    }
+
+    private suspend fun launchAppOnMain(pm: PackageManager, pkg: String, activityName: String?): Boolean {
+        return withContext(Dispatchers.Main) {
+            try {
+                val launchIntent = pm.getLaunchIntentForPackage(pkg) ?: if (activityName != null) {
+                    Intent(Intent.ACTION_MAIN).apply {
+                        addCategory(Intent.CATEGORY_LAUNCHER)
+                        component = ComponentName(pkg, activityName)
+                    }
+                } else {
+                    null
+                }
+                if (launchIntent != null) {
+                    launchIntent.addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+                    )
+                    // Use active AccessibilityService context first to bypass Android 10-15 Background Activity Launch restrictions
+                    if (!VenomAccessibilityService.launchActivityFromBackground(launchIntent)) {
+                        appContext.startActivity(launchIntent)
+                    }
+                    true
+                } else {
+                    false
+                }
+            } catch (_: Exception) {
+                false
+            }
+        }
+    }
+
+    private fun executeSetVolume(args: JsonObject): ToolExecutionResult {
+        val rawElem = args["percent"]?.jsonPrimitive
+        val parsedPercent = rawElem?.doubleOrNull?.roundToInt()
+            ?: rawElem?.intOrNull
+            ?: rawElem?.contentOrNull?.trim()?.removeSuffix("%")?.toDoubleOrNull()?.roundToInt()
+            ?: return ToolExecutionResult(
+                responseText = "volume failed: invalid percent value",
+                chatNotice = "invalid percent",
+                isError = true
+            )
+        val clamped = parsedPercent.coerceIn(0, 100)
+
+        return try {
+            val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val callPct = setStreamToPercent(audioManager, AudioManager.STREAM_VOICE_CALL, clamped, showUi = true)
+            val musicPct = setStreamToPercent(audioManager, AudioManager.STREAM_MUSIC, clamped, showUi = false)
+            ToolExecutionResult(
+                responseText = "volume set to $musicPct% (voice call: $callPct%, media: $musicPct%)",
+                chatNotice = "$musicPct%"
+            )
+        } catch (e: Exception) {
+            val reason = e.localizedMessage ?: "volume adjustment failed"
+            ToolExecutionResult(responseText = "volume failed: $reason", chatNotice = reason, isError = true)
+        }
+    }
+
+    private fun setStreamToPercent(
+        audioManager: AudioManager,
+        streamType: Int,
+        percent: Int,
+        showUi: Boolean
+    ): Int {
+        val maxVol = audioManager.getStreamMaxVolume(streamType).coerceAtLeast(1)
+        val minVol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            audioManager.getStreamMinVolume(streamType).coerceAtLeast(0)
+        } else {
+            0
+        }
+        val targetStep = (minVol + ((percent / 100.0) * (maxVol - minVol)).roundToInt())
+            .coerceIn(minVol, maxVol)
+        val flags = if (showUi) AudioManager.FLAG_SHOW_UI else 0
+
+        try {
+            audioManager.setStreamVolume(streamType, targetStep, flags)
+        } catch (_: SecurityException) {
+            val safeStep = targetStep.coerceAtLeast(1).coerceAtMost(maxVol)
+            audioManager.setStreamVolume(streamType, safeStep, flags)
+        }
+
+        val currentStep = audioManager.getStreamVolume(streamType)
+        return ((currentStep * 100.0) / maxVol).roundToInt().coerceIn(0, 100)
+    }
+
+    private fun executeSendWhatsApp(args: JsonObject): ToolExecutionResult {
+        val recipient = args["recipient"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val message = args["message"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+
+        if (recipient.isEmpty() || message.isEmpty()) {
+            return ToolExecutionResult(
+                responseText = "WhatsApp failed: both recipient and message are required",
+                chatNotice = "missing fields",
+                isError = true
+            )
+        }
+
+        val waPackage = detectWhatsAppPackage()
+            ?: return ToolExecutionResult(
+                responseText = "WhatsApp failed: WhatsApp is not installed on this phone",
+                chatNotice = "WhatsApp not installed",
+                isError = true
+            )
+
+        if (!VenomAccessibilityService.isServiceEnabled(appContext)) {
+            try {
+                appContext.startActivity(
+                    Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            } catch (_: Exception) {}
+            return ToolExecutionResult(
+                responseText = "WhatsApp auto-send requires Venom Ai Accessibility Service. Opened Accessibility settings.",
+                chatNotice = "enable Accessibility",
+                isError = true
+            )
+        }
+
+        val directDigits = recipient.filter { it.isDigit() }
+        if (directDigits.length >= 10) {
+            val normalizedPhone = normalizeToWhatsAppNumber(directDigits)
+            return launchWhatsAppAndArm(waPackage, recipient, normalizedPhone, normalizedPhone.takeLast(4), message)
+        }
+
+        if (ContextCompat.checkSelfPermission(
+                appContext,
+                Manifest.permission.READ_CONTACTS
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return ToolExecutionResult(
+                responseText = "Contacts permission is not granted. Enable Contacts in Permission Manager or provide the 10-digit number.",
+                chatNotice = "Contacts permission needed",
+                isError = true
+            )
+        }
+
+        val matches = findDeduplicatedContacts(recipient, allowFuzzy = false)
+        if (matches.isEmpty()) {
+            return ToolExecutionResult(
+                responseText = "WhatsApp failed: no contact found matching '$recipient'.",
+                chatNotice = "no contact: $recipient",
+                isError = true
+            )
+        }
+
+        val exactMatches = matches.filter { it.displayName.trim().equals(recipient.trim(), ignoreCase = true) }
+        val selected = when {
+            exactMatches.isNotEmpty() -> exactMatches.first()
+            matches.size == 1 -> matches.first()
+            else -> null
+        }
+
+        if (selected == null) {
+            val namesList = matches.take(6).joinToString(", ") { it.displayName }
+            return ToolExecutionResult(
+                responseText = "multiple contacts found for '$recipient': $namesList. Ask the user which full name to message, then call send_whatsapp_message again with that exact full name.",
+                chatNotice = "multiple: $namesList",
+                isError = true
+            )
+        }
+
+        return launchWhatsAppAndArm(waPackage, selected.displayName, selected.phoneDigits, selected.last10.takeLast(4), message)
+    }
+
+    private fun launchWhatsAppAndArm(
+        waPackage: String,
+        displayName: String,
+        phoneDigits: String,
+        last4: String,
+        message: String
+    ): ToolExecutionResult {
+        return try {
+            val encodedMsg = URLEncoder.encode(message, "UTF-8")
+            val uri = Uri.parse("https://api.whatsapp.com/send?phone=$phoneDigits&text=$encodedMsg")
+            val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+                setPackage(waPackage)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            VenomAccessibilityService.armAutoSend(15_000L)
+            if (!VenomAccessibilityService.launchActivityFromBackground(intent)) { appContext.startActivity(intent) }
+            ToolExecutionResult(
+                responseText = "WhatsApp message sent to $displayName (number ending in $last4)",
+                chatNotice = "$displayName (••••$last4)"
+            )
+        } catch (e: Exception) {
+            val reason = e.localizedMessage ?: "could not open WhatsApp"
+            ToolExecutionResult(responseText = "WhatsApp failed: $reason", chatNotice = reason, isError = true)
+        }
+    }
+
+    private fun findDeduplicatedContacts(query: String, allowFuzzy: Boolean): List<ResolvedContact> {
+        val projection = arrayOf(
+            ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
+            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+            ContactsContract.CommonDataKinds.Phone.NUMBER,
+            ContactsContract.CommonDataKinds.Phone.TYPE,
+            ContactsContract.RawContacts.ACCOUNT_TYPE
+        )
+
+        val cleanedQuery = query.trim().lowercase(Locale.ENGLISH)
+        val selection = if (allowFuzzy) null else "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} LIKE ?"
+        val selectionArgs = if (allowFuzzy) null else arrayOf("%${query.trim()}%")
+        val byContactId = LinkedHashMap<Long, Pair<String, MutableList<PhoneCandidate>>>()
+
+        appContext.contentResolver.query(
+            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+            projection,
+            selection,
+            selectionArgs,
+            null
+        )?.use { cursor ->
+            val idIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
+            val nameIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+            val numIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+            val typeIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.TYPE)
+            val acctIdx = cursor.getColumnIndex(ContactsContract.RawContacts.ACCOUNT_TYPE)
+
+            while (cursor.moveToNext()) {
+                val contactId = if (idIdx >= 0) cursor.getLong(idIdx) else continue
+                val displayName = (if (nameIdx >= 0) cursor.getString(nameIdx) else null)?.trim().orEmpty()
+                val rawNum = (if (numIdx >= 0) cursor.getString(numIdx) else null).orEmpty()
+                val digits = rawNum.filter { it.isDigit() }
+                if (displayName.isEmpty() || digits.length < 10) continue
+
+                if (allowFuzzy) {
+                    val norm = displayName.lowercase(Locale.ENGLISH)
+                    val isSubstring = norm.contains(cleanedQuery)
+                    val wordFuzzy = norm.split(" ").any { word ->
+                        word.isNotEmpty() && levenshtein(cleanedQuery, word) <= if (cleanedQuery.length <= 4) 1 else 2
+                    }
+                    val fullFuzzy = levenshtein(cleanedQuery, norm) <= 2
+                    if (!isSubstring && !wordFuzzy && !fullFuzzy) continue
+                }
+
+                val last10 = digits.takeLast(10)
+                val fullNumber = normalizeToWhatsAppNumber(digits)
+                val isMobile = (if (typeIdx >= 0) cursor.getInt(typeIdx) else -1) ==
+                    ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE
+                val accountType = (if (acctIdx >= 0) cursor.getString(acctIdx) else null).orEmpty()
+                val isWhatsApp = accountType.equals("com.whatsapp", ignoreCase = true) ||
+                    accountType.equals("com.whatsapp.w4b", ignoreCase = true)
+
+                val entry = byContactId.getOrPut(contactId) { Pair(displayName, mutableListOf()) }
+                entry.second.add(PhoneCandidate(fullNumber, last10, isWhatsApp, isMobile))
+            }
+        }
+
+        val dedupedByLast10 = LinkedHashMap<String, ResolvedContact>()
+        for ((contactId, pair) in byContactId) {
+            val (name, candidates) = pair
+            val best = candidates
+                .sortedWith(
+                    compareByDescending<PhoneCandidate> { it.isWhatsApp }
+                        .thenByDescending { it.isMobile }
+                )
+                .firstOrNull() ?: continue
+
+            if (!dedupedByLast10.containsKey(best.last10)) {
+                dedupedByLast10[best.last10] = ResolvedContact(contactId, name, best.digits, best.last10)
+            }
+        }
+        return dedupedByLast10.values.toList()
+    }
+
+    private fun normalizeToWhatsAppNumber(digits: String): String {
+        val clean = digits.trimStart('0')
+        return if (clean.length == 10) "91$clean" else clean
+    }
+
+    private fun detectWhatsAppPackage(): String? {
+        val pm = appContext.packageManager
+        return listOf("com.whatsapp", "com.whatsapp.w4b").firstOrNull { pkg ->
+            try { pm.getPackageInfo(pkg, 0); true } catch (_: Exception) { false }
+        }
+    }
+
+    private fun levenshtein(a: String, b: String): Int {
+        val m = a.length
+        val n = b.length
+        if (m == 0) return n
+        if (n == 0) return m
+        val prev = IntArray(n + 1) { it }
+        val curr = IntArray(n + 1)
+        for (i in 1..m) {
+            curr[0] = i
+            for (j in 1..n) {
+                val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                curr[j] = min(min(curr[j - 1] + 1, prev[j] + 1), prev[j - 1] + cost)
+            }
+            System.arraycopy(curr, 0, prev, 0, n + 1)
+        }
+        return prev[n]
+    }
+}

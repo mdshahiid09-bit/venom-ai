@@ -1,0 +1,423 @@
+package com.venomai.free
+
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.venomai.free.data.model.AppScreen
+import com.venomai.free.data.model.LiveConnectionState
+import com.venomai.free.data.model.MainTab
+import com.venomai.free.data.model.UpdateUiState
+import androidx.core.view.WindowCompat
+import com.venomai.free.ui.components.AmbientGlassBackground
+import com.venomai.free.ui.components.ClayPastelBackground
+import com.venomai.free.ui.components.GlassConfirmationDialog
+import com.venomai.free.ui.components.VenomBottomBar
+import com.venomai.free.ui.screens.ApiKeySectionScreen
+import com.venomai.free.ui.screens.ChatScreen
+import com.venomai.free.ui.screens.ForcedUpdateScreen
+import com.venomai.free.ui.screens.HomeScreen
+import com.venomai.free.ui.screens.LogsSectionScreen
+import com.venomai.free.ui.screens.MemoriesSectionScreen
+import com.venomai.free.ui.screens.MenuHubScreen
+import com.venomai.free.ui.screens.ModelsSectionScreen
+import com.venomai.free.ui.screens.PermissionsSectionScreen
+import com.venomai.free.ui.screens.PersonaSectionScreen
+import com.venomai.free.ui.screens.SettingsScreen
+import com.venomai.free.ui.screens.SplashScreen
+import com.venomai.free.ui.screens.TelemetrySectionScreen
+import com.venomai.free.ui.screens.UpdatesSectionScreen
+import com.venomai.free.ui.screens.VoiceAudioSectionScreen
+import com.venomai.free.ui.screens.VoicePersonalitySectionScreen
+import com.venomai.free.ui.theme.VenomAiTheme
+import com.venomai.free.ui.theme.VenomColors
+import com.venomai.free.viewmodel.VenomViewModel
+
+class MainActivity : ComponentActivity() {
+
+    private val viewModel: VenomViewModel by viewModels()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        )
+
+        setContent {
+            VenomAiTheme {
+                VenomRootApp(viewModel = viewModel)
+            }
+        }
+    }
+}
+
+@Composable
+private fun VenomRootApp(viewModel: VenomViewModel) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    var showExitConfirmDialog by remember { mutableStateOf(false) }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        val micGranted = results[Manifest.permission.RECORD_AUDIO] == true
+        if (micGranted) {
+            viewModel.toggleLiveSession()
+        } else {
+            viewModel.notifyPermissionDenied(
+                "Microphone permission is required for Gemini Live voice sessions."
+            )
+        }
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        viewModel.startForcedUpdateDownload()
+    }
+
+    LaunchedEffect(Unit) {
+        val window = (context as? Activity)?.window ?: return@LaunchedEffect
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.isAppearanceLightStatusBars = true
+        controller.isAppearanceLightNavigationBars = true
+    }
+
+    LaunchedEffect(uiState.snackbarMessage) {
+        val msg = uiState.snackbarMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(msg)
+        viewModel.consumeSnackbar()
+    }
+
+    fun requestMicAndToggle() {
+        val micGranted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+
+        if (micGranted) {
+            viewModel.toggleLiveSession()
+        } else {
+            val perms = mutableListOf(Manifest.permission.RECORD_AUDIO)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+                perms.add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            micPermissionLauncher.launch(perms.toTypedArray())
+        }
+    }
+
+    fun startUpdateWithNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            viewModel.startForcedUpdateDownload()
+        }
+    }
+
+    fun openGoogleAiStudio() {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey")).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            context.startActivity(intent)
+        } catch (_: Exception) {
+            viewModel.notifyPermissionDenied("No browser found to open Google AI Studio.")
+        }
+    }
+
+    val forcedUpdate = uiState.updateState as? UpdateUiState.UpdateRequired
+    if (forcedUpdate != null && uiState.currentScreen != AppScreen.Splash) {
+        // Block back exit during mandatory forced update
+        BackHandler(enabled = true) { }
+
+        ForcedUpdateScreen(
+            state = forcedUpdate,
+            onStartDownload = { startUpdateWithNotificationPermission() },
+            onInstallApk = { viewModel.installDownloadedUpdate() }
+        )
+
+        if (uiState.showInstallPermissionDialog) {
+            GlassConfirmationDialog(
+                iconRes = R.drawable.ic_install,
+                title = "Allow App Installs",
+                message = "Android requires permission for Venom Ai to install the downloaded update APK. Grant permission and return to install.",
+                confirmText = "Open Settings",
+                onConfirm = {
+                    viewModel.dismissInstallPermissionDialog()
+                    context.startActivity(viewModel.updateManager.createUnknownSourcesSettingsIntent())
+                },
+                onDismiss = { viewModel.dismissInstallPermissionDialog() }
+            )
+        }
+        return
+    }
+
+    // Unified BackHandler: Sub-screen -> previous screen | Non-Home tab -> Home | Home -> Exit confirmation dialog
+    BackHandler(enabled = uiState.currentScreen != AppScreen.Splash) {
+        when {
+            uiState.currentScreen != AppScreen.Main -> viewModel.navigateBack()
+            uiState.activeTab != MainTab.HOME -> viewModel.selectTab(MainTab.HOME)
+            else -> showExitConfirmDialog = true
+        }
+    }
+
+    val rootContent: @Composable () -> Unit = {
+        Crossfade(targetState = uiState.currentScreen, label = "screenTransition") { screen ->
+            when (screen) {
+                AppScreen.Splash -> SplashScreen()
+
+                AppScreen.SettingsHub -> SettingsScreen(
+                    uiState = uiState,
+                    onBack = { viewModel.navigateBack() },
+                    onNavigateSection = { viewModel.navigateTo(it) },
+                    onUpdateSettings = { msg, fn -> viewModel.updateSettings(msg, fn) }
+                )
+
+                AppScreen.MenuHub -> MenuHubScreen(
+                    uiState = uiState,
+                    onBack = { viewModel.navigateBack() },
+                    onNavigateSection = { viewModel.navigateTo(it) },
+                    onOpenChat = { viewModel.selectTab(MainTab.CHAT) }
+                )
+
+                AppScreen.ApiKeySection -> ApiKeySectionScreen(
+                    uiState = uiState,
+                    onBack = { viewModel.navigateBack() },
+                    onSaveApiKey = { viewModel.saveApiKey(it) },
+                    onOpenAiStudio = { openGoogleAiStudio() }
+                )
+
+                AppScreen.ModelsSection -> ModelsSectionScreen(
+                    uiState = uiState,
+                    onBack = { viewModel.navigateBack() },
+                    onUpdateSettings = { msg, fn -> viewModel.updateSettings(msg, fn) }
+                )
+
+                AppScreen.VoiceAudioSection -> VoiceAudioSectionScreen(
+                    uiState = uiState,
+                    onBack = { viewModel.navigateBack() },
+                    onUpdateSettings = { msg, fn -> viewModel.updateSettings(msg, fn) }
+                )
+
+                AppScreen.PersonaSection -> PersonaSectionScreen(
+                    uiState = uiState,
+                    onBack = { viewModel.navigateBack() },
+                    onUpdateSettings = { msg, fn -> viewModel.updateSettings(msg, fn) }
+                )
+
+                AppScreen.TelemetrySection -> TelemetrySectionScreen(
+                    uiState = uiState,
+                    onBack = { viewModel.navigateBack() }
+                )
+
+                AppScreen.PermissionsSection -> PermissionsSectionScreen(
+                    onBack = { viewModel.navigateBack() },
+                    onFeedback = { viewModel.showSnackbar(it) }
+                )
+
+                AppScreen.MemoriesSection -> MemoriesSectionScreen(
+                    uiState = uiState,
+                    onBack = { viewModel.navigateBack() },
+                    onDeleteMemory = { viewModel.deleteMemory(it) },
+                    onEditMemory = { id, txt, cat -> viewModel.editMemory(id, txt, cat) },
+                    onToggleMemoryPaused = { viewModel.toggleMemoryPaused(it) }
+                )
+
+                AppScreen.VoicePersonalitySection -> VoicePersonalitySectionScreen(
+                    uiState = uiState,
+                    onBack = { viewModel.navigateBack() },
+                    onUpdateSettings = { msg, fn -> viewModel.updateSettings(msg, fn) }
+                )
+
+                AppScreen.LogsSection -> LogsSectionScreen(
+                    uiState = uiState,
+                    onBack = { viewModel.navigateBack() },
+                    onClearLogs = { viewModel.clearLogs() }
+                )
+
+                AppScreen.UpdatesSection -> UpdatesSectionScreen(
+                    uiState = uiState,
+                    onBack = { viewModel.navigateBack() },
+                    onCheckUpdates = { viewModel.checkForUpdates(silent = false) },
+                    onRequestReset = { viewModel.requestResetSettings() }
+                )
+
+                AppScreen.Main -> {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        Crossfade(targetState = uiState.activeTab, label = "tabTransition") { tab ->
+                            when (tab) {
+                                MainTab.HOME -> HomeScreen(
+                                    uiState = uiState,
+                                    onOpenMenu = { viewModel.selectTab(MainTab.MODULES) },
+                                    onOpenSettings = { viewModel.navigateTo(AppScreen.SettingsHub) },
+                                    onOrbTap = { requestMicAndToggle() },
+                                    onToggleMute = { viewModel.toggleMute() },
+                                    onMinimizeApp = { (context as? Activity)?.moveTaskToBack(true) },
+                                    onDismissError = { viewModel.dismissErrorBanner() }
+                                )
+
+                                MainTab.CHAT -> ChatScreen(
+                                    uiState = uiState,
+                                    onOpenMenu = { viewModel.selectTab(MainTab.MODULES) },
+                                    onOpenSettings = { viewModel.navigateTo(AppScreen.SettingsHub) },
+                                    onSendText = { viewModel.sendLiveText(it) },
+                                    onRequestClearChat = { viewModel.requestClearChat() },
+                                    onStartMic = { requestMicAndToggle() },
+                                    onDismissError = { viewModel.dismissErrorBanner() },
+                                    onCopiedFeedback = { viewModel.showSnackbar("Transcript copied to clipboard.") }
+                                )
+
+                                MainTab.MEMORIES -> MemoriesSectionScreen(
+                                    uiState = uiState,
+                                    onBack = null,
+                                    onDeleteMemory = { viewModel.deleteMemory(it) },
+                                    onEditMemory = { id, txt, cat -> viewModel.editMemory(id, txt, cat) },
+                                    onToggleMemoryPaused = { viewModel.toggleMemoryPaused(it) },
+                                    extraBottomPadding = 112.dp
+                                )
+
+                                MainTab.MODULES -> MenuHubScreen(
+                                    uiState = uiState,
+                                    onBack = null,
+                                    onNavigateSection = { viewModel.navigateTo(it) },
+                                    onOpenChat = { viewModel.selectTab(MainTab.CHAT) },
+                                    extraBottomPadding = 112.dp
+                                )
+                            }
+                        }
+
+                        VenomBottomBar(
+                            activeTab = uiState.activeTab,
+                            connectionState = uiState.connectionState,
+                            onSelectTab = { viewModel.selectTab(it) },
+                            onMicClick = { requestMicAndToggle() },
+                            modifier = Modifier.align(Alignment.BottomCenter)
+                        )
+                    }
+                }
+            }
+        }
+
+        Box(modifier = Modifier.fillMaxSize()) {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 96.dp, start = 16.dp, end = 16.dp)
+            )
+        }
+    }
+
+    ClayPastelBackground { rootContent() }
+
+    if (showExitConfirmDialog) {
+        val isLiveActive = uiState.connectionState == LiveConnectionState.CONNECTING ||
+            uiState.connectionState == LiveConnectionState.LISTENING ||
+            uiState.connectionState == LiveConnectionState.THINKING ||
+            uiState.connectionState == LiveConnectionState.SPEAKING
+
+        GlassConfirmationDialog(
+            iconRes = R.drawable.ic_warning,
+            title = "Exit Venom Ai?",
+            message = if (isLiveActive) {
+                "A live voice session is currently active. Exiting will disconnect the microphone and close Venom Ai."
+            } else {
+                "Are you sure you want to exit Venom Ai?"
+            },
+            confirmText = "Exit App",
+            dismissText = "Stay",
+            accentColor = VenomColors.CrimsonAccent,
+            onConfirm = {
+                showExitConfirmDialog = false
+                viewModel.stopLiveSession()
+                (context as? Activity)?.finishAffinity()
+            },
+            onDismiss = { showExitConfirmDialog = false }
+        )
+    }
+
+    if (uiState.showApiKeyMissingDialog) {
+        GlassConfirmationDialog(
+            iconRes = R.drawable.ic_key,
+            title = "Gemini API Key Needed",
+            message = "Open the API Key Vault to paste your personal key or generate a free one in Google AI Studio.",
+            confirmText = "Open API Key Vault",
+            accentColor = VenomColors.CyanAccent,
+            onConfirm = {
+                viewModel.dismissApiKeyDialog()
+                viewModel.navigateTo(AppScreen.ApiKeySection)
+            },
+            onDismiss = { viewModel.dismissApiKeyDialog() }
+        )
+    }
+
+    if (uiState.showClearChatDialog) {
+        GlassConfirmationDialog(
+            iconRes = R.drawable.ic_trash,
+            title = "Clear Chat?",
+            message = "This permanently removes all saved conversation bubbles and tool chips from this device.",
+            confirmText = "Clear All",
+            accentColor = VenomColors.CrimsonAccent,
+            onConfirm = { viewModel.confirmClearChat() },
+            onDismiss = { viewModel.dismissClearChatDialog() }
+        )
+    }
+
+    if (uiState.showResetSettingsDialog) {
+        GlassConfirmationDialog(
+            iconRes = R.drawable.ic_warning,
+            title = "Reset Venom Ai?",
+            message = "This erases your saved Gemini API key, memories, preferences, and local transcripts.",
+            confirmText = "Reset Data",
+            accentColor = VenomColors.CrimsonAccent,
+            onConfirm = { viewModel.confirmResetSettings() },
+            onDismiss = { viewModel.dismissResetSettingsDialog() }
+        )
+    }
+}

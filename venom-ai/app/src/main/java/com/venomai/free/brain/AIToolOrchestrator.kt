@@ -1,0 +1,158 @@
+package com.venomai.free.brain
+
+import com.venomai.free.data.live.LiveFunctionCall
+import com.venomai.free.data.tools.DeviceToolsExecutor
+import com.venomai.free.data.tools.ToolExecutionResult
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonPrimitive
+
+data class OrchestratedToolRun(
+    val call: LiveFunctionCall,
+    val result: ToolExecutionResult,
+    val wireResponse: String
+)
+
+class AIToolOrchestrator(
+    private val executor: DeviceToolsExecutor,
+    private val validator: AIResponseValidator,
+    private val responseProcessor: AIResponseProcessor
+) {
+    private val launchTools = setOf("open_app", "play_youtube", "send_whatsapp_message", "call_contact")
+    private var lastToolSignature: String = ""
+    private var consecutiveSameSignatureCount: Int = 0
+
+    fun resetSessionGuards() {
+        lastToolSignature = ""
+        consecutiveSameSignatureCount = 0
+    }
+
+    /**
+     * Orders calls (device controls before foreground app launches), enforces max tools per turn
+     * and anti-loop limits, validates arguments, executes off Main thread, and validates results.
+     */
+    suspend fun executeBatch(
+        calls: List<LiveFunctionCall>,
+        onToolStarted: (LiveFunctionCall) -> String,
+        onToolFinished: (chipId: String, LiveFunctionCall, ToolExecutionResult) -> Unit
+    ): List<OrchestratedToolRun> {
+        val ordered = calls.sortedBy { if (it.name in launchTools) 1 else 0 }
+        val outputs = mutableListOf<OrchestratedToolRun>()
+        val seenInTurn = mutableSetOf<String>()
+
+        ordered.forEachIndexed { index, call ->
+            val chipId = onToolStarted(call)
+            val signature = "${call.name}:${call.args}"
+
+            // 1. Max tools per turn guard
+            if (index >= MAX_TOOLS_PER_TURN) {
+                val res = ToolExecutionResult(
+                    responseText = "Tool execution limit ($MAX_TOOLS_PER_TURN per turn) reached. Skipped ${call.name}.",
+                    chatNotice = "turn limit reached",
+                    isError = true
+                )
+                onToolFinished(chipId, call, res)
+                outputs.add(OrchestratedToolRun(call, res, responseProcessor.formatToolOutcomeForModel(call.name, res)))
+                return@forEachIndexed
+            }
+
+            // 2. Infinite loop / duplicate call prevention
+            val isDuplicateInTurn = !seenInTurn.add(signature)
+            if (signature == lastToolSignature) {
+                consecutiveSameSignatureCount++
+            } else {
+                lastToolSignature = signature
+                consecutiveSameSignatureCount = 1
+            }
+            if (isDuplicateInTurn || consecutiveSameSignatureCount > MAX_CONSECUTIVE_SAME_TOOL) {
+                val res = ToolExecutionResult(
+                    responseText = "Loop guard prevented repeating ${call.name} with identical arguments.",
+                    chatNotice = "duplicate call skipped",
+                    isError = true
+                )
+                onToolFinished(chipId, call, res)
+                outputs.add(OrchestratedToolRun(call, res, responseProcessor.formatToolOutcomeForModel(call.name, res)))
+                return@forEachIndexed
+            }
+
+            // 3. Pre-execution argument validation
+            val argError = validateToolArgs(call.name, call.args)
+            if (argError != null) {
+                val res = ToolExecutionResult(
+                    responseText = "Invalid arguments for ${call.name}: $argError",
+                    chatNotice = "invalid arguments",
+                    isError = true
+                )
+                onToolFinished(chipId, call, res)
+                outputs.add(OrchestratedToolRun(call, res, responseProcessor.formatToolOutcomeForModel(call.name, res)))
+                return@forEachIndexed
+            }
+
+            // 4. Execute tool off Main thread (UI-launching internals hop to Main only when starting intents)
+            val rawResult = withContext(Dispatchers.IO) {
+                try {
+                    executor.execute(call.name, call.args)
+                } catch (e: Exception) {
+                    ToolExecutionResult(
+                        responseText = "${call.name} failed: ${e.localizedMessage ?: "unexpected error"}",
+                        chatNotice = "execution failed",
+                        isError = true
+                    )
+                }
+            }
+
+            // 5. Post-execution validation (prevents contradictory/empty success claims)
+            val validated = validator.validateToolOutcome(call.name, rawResult)
+            onToolFinished(chipId, call, validated)
+            outputs.add(
+                OrchestratedToolRun(
+                    call = call,
+                    result = validated,
+                    wireResponse = responseProcessor.formatToolOutcomeForModel(call.name, validated)
+                )
+            )
+        }
+
+        return outputs
+    }
+
+    private fun validateToolArgs(name: String, args: JsonObject): String? {
+        fun str(key: String) = args[key]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        fun hasNumber(key: String): Boolean {
+            val p = args[key]?.jsonPrimitive ?: return false
+            return p.doubleOrNull != null || p.intOrNull != null ||
+                p.contentOrNull?.trim()?.removeSuffix("%")?.toDoubleOrNull() != null
+        }
+
+        return when (name) {
+            "open_app" -> if (str("name").isEmpty()) "app 'name' is required" else null
+            "play_youtube" -> if (str("query").isEmpty()) "search 'query' is required" else null
+            "set_volume" -> if (!hasNumber("percent")) "numeric 'percent' (0-100) is required" else null
+            "set_brightness" -> if (!hasNumber("percent")) "numeric 'percent' (0-100) is required" else null
+            "send_whatsapp_message" -> when {
+                str("recipient").isEmpty() -> "'recipient' is required"
+                str("message").isEmpty() -> "'message' is required"
+                else -> null
+            }
+            "search_contact" -> if (str("name").isEmpty()) "contact 'name' is required" else null
+            "call_contact" -> if (str("name").isEmpty()) "contact 'name' is required" else null
+            "remember" -> if (str("fact").isEmpty()) "'fact' is required" else null
+            "forget" -> if (str("about").isEmpty()) "'about' topic is required" else null
+            "set_dnd" -> {
+                val mode = str("mode").lowercase()
+                val allowed = setOf("", "priority", "total_silence", "alarms_only", "none", "silent", "alarms")
+                if (mode !in allowed) "invalid DND mode '$mode'" else null
+            }
+            else -> null
+        }
+    }
+
+    companion object {
+        const val MAX_TOOLS_PER_TURN = 4
+        const val MAX_CONSECUTIVE_SAME_TOOL = 2
+    }
+}

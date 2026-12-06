@@ -1,0 +1,248 @@
+package com.venomai.free.data.tools
+
+import android.accessibilityservice.AccessibilityService
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import kotlinx.coroutines.CompletableDeferred
+import java.util.concurrent.atomic.AtomicLong
+
+class VenomAccessibilityService : AccessibilityService() {
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val youtubePoller = object : Runnable {
+        override fun run() {
+            val expiresAt = pendingYoutubeExpiresAtMs.get()
+            if (expiresAt == 0L) return
+
+            if (System.currentTimeMillis() > expiresAt) {
+                finishYouTubeAttempt(null)
+                return
+            }
+
+            if (!tryClickFirstRealYouTubeVideo()) {
+                mainHandler.postDelayed(this, YOUTUBE_POLL_INTERVAL_MS)
+            }
+        }
+    }
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        instance = this
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        val now = System.currentTimeMillis()
+
+        // 1. WhatsApp auto-send
+        val waExpires = pendingWhatsAppExpiresAtMs.get()
+        if (waExpires != 0L) {
+            if (now > waExpires) {
+                pendingWhatsAppExpiresAtMs.set(0L)
+            } else {
+                val root = rootInActiveWindow
+                val pkg = root?.packageName?.toString().orEmpty()
+                if (root != null && (pkg == "com.whatsapp" || pkg == "com.whatsapp.w4b")) {
+                    val sendNode = findWhatsAppSendButton(root, pkg)
+                    if (sendNode != null && sendNode.isEnabled) {
+                        if (pendingWhatsAppExpiresAtMs.compareAndSet(waExpires, 0L)) {
+                            sendNode.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. YouTube auto-play (only when explicitly armed by play_youtube)
+        val ytExpires = pendingYoutubeExpiresAtMs.get()
+        if (ytExpires != 0L) {
+            if (now > ytExpires) {
+                finishYouTubeAttempt(null)
+            } else {
+                tryClickFirstRealYouTubeVideo()
+            }
+        }
+    }
+
+    private fun tryClickFirstRealYouTubeVideo(): Boolean {
+        val expiresAt = pendingYoutubeExpiresAtMs.get()
+        if (expiresAt == 0L || System.currentTimeMillis() > expiresAt) return false
+
+        val root = rootInActiveWindow ?: return false
+        val pkg = root.packageName?.toString().orEmpty()
+        if (pkg != "com.google.android.youtube") return false
+
+        val candidate = findFirstRealYouTubeVideoNode(root) ?: return false
+        val clickable = findClickableSelfOrAncestor(candidate) ?: return false
+        val title = extractCleanVideoTitle(candidate)
+
+        if (pendingYoutubeExpiresAtMs.compareAndSet(expiresAt, 0L)) {
+            mainHandler.removeCallbacks(youtubePoller)
+            clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            finishYouTubeAttempt(title)
+            return true
+        }
+        return false
+    }
+
+    private fun findFirstRealYouTubeVideoNode(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+        if (node == null) return null
+
+        val desc = node.contentDescription?.toString()?.trim().orEmpty()
+        val text = node.text?.toString()?.trim().orEmpty()
+        val combined = "$desc $text".trim()
+
+        if (combined.isNotEmpty() && isRealYouTubeVideoDescription(combined)) {
+            return node
+        }
+
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i)
+            val found = findFirstRealYouTubeVideoNode(child)
+            if (found != null) return found
+        }
+        return null
+    }
+
+    private fun isRealYouTubeVideoDescription(raw: String): Boolean {
+        val lower = raw.lowercase()
+        // Skip Ads, Sponsored, Promoted, and Shorts rows
+        if (lower.contains("sponsored") ||
+            lower.contains("promoted") ||
+            lower.contains("shorts") ||
+            Regex("\\bad\\b").containsMatchIn(lower) ||
+            lower.startsWith("ad ") ||
+            lower.contains("· ad") ||
+            lower.contains("advertisement")
+        ) {
+            return false
+        }
+
+        // Real YouTube video cards include views AND duration (minutes/seconds/hours)
+        val hasViews = lower.contains("view") || lower.contains("watching")
+        val hasDuration = lower.contains("minute") ||
+            lower.contains("second") ||
+            lower.contains("hour") ||
+            Regex("\\b\\d+:\\d{2}\\b").containsMatchIn(lower)
+
+        return hasViews && hasDuration
+    }
+
+    private fun extractCleanVideoTitle(node: AccessibilityNodeInfo): String {
+        val raw = node.contentDescription?.toString()?.trim()
+            ?: node.text?.toString()?.trim()
+            ?: "YouTube video"
+        // Usually format: "<Title> - <Duration> - Go to channel - <Channel> - <Views> - play video"
+        val firstPart = raw.substringBefore(" - ").trim()
+        return if (firstPart.length >= 3) firstPart.take(90) else raw.take(90)
+    }
+
+    private fun findClickableSelfOrAncestor(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+        var current = node
+        var depth = 0
+        while (current != null && depth < 6) {
+            if (current.isClickable && current.isEnabled) return current
+            current = current.parent
+            depth++
+        }
+        return null
+    }
+
+    private fun findWhatsAppSendButton(root: AccessibilityNodeInfo, pkg: String): AccessibilityNodeInfo? {
+        val byId = root.findAccessibilityNodeInfosByViewId("$pkg:id/send")
+        if (!byId.isNullOrEmpty()) {
+            return byId.firstOrNull { it.isClickable && it.isEnabled } ?: byId.first()
+        }
+        return findClickableByContentDescription(root, "Send")
+    }
+
+    private fun findClickableByContentDescription(
+        node: AccessibilityNodeInfo?,
+        targetDesc: String
+    ): AccessibilityNodeInfo? {
+        if (node == null) return null
+        val desc = node.contentDescription?.toString()
+        if (desc != null && desc.equals(targetDesc, ignoreCase = true) && node.isClickable) {
+            return node
+        }
+        for (i in 0 until node.childCount) {
+            val found = findClickableByContentDescription(node.getChild(i), targetDesc)
+            if (found != null) return found
+        }
+        return null
+    }
+
+    override fun onInterrupt() {
+        pendingWhatsAppExpiresAtMs.set(0L)
+        finishYouTubeAttempt(null)
+    }
+
+    override fun onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null)
+        finishYouTubeAttempt(null)
+        if (instance === this) instance = null
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val YOUTUBE_POLL_INTERVAL_MS = 500L
+        private val pendingWhatsAppExpiresAtMs = AtomicLong(0L)
+        private val pendingYoutubeExpiresAtMs = AtomicLong(0L)
+        @Volatile
+        private var youtubeResultDeferred: CompletableDeferred<String?>? = null
+        @Volatile
+        private var instance: VenomAccessibilityService? = null
+
+        fun armAutoSend(windowMs: Long = 15_000L) {
+            pendingWhatsAppExpiresAtMs.set(System.currentTimeMillis() + windowMs)
+        }
+
+        fun armYouTubeAutoPlay(windowMs: Long = 15_000L): CompletableDeferred<String?> {
+            finishYouTubeAttempt(null)
+            val deferred = CompletableDeferred<String?>()
+            youtubeResultDeferred = deferred
+            pendingYoutubeExpiresAtMs.set(System.currentTimeMillis() + windowMs)
+            instance?.let { svc ->
+                svc.mainHandler.removeCallbacks(svc.youtubePoller)
+                svc.mainHandler.postDelayed(svc.youtubePoller, YOUTUBE_POLL_INTERVAL_MS)
+            }
+            return deferred
+        }
+
+        private fun finishYouTubeAttempt(title: String?) {
+            pendingYoutubeExpiresAtMs.set(0L)
+            youtubeResultDeferred?.complete(title)
+            youtubeResultDeferred = null
+        }
+
+        fun launchActivityFromBackground(intent: Intent): Boolean {
+            val svc = instance ?: return false
+            return try {
+                intent.addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+                )
+                svc.startActivity(intent)
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        fun isServiceEnabled(context: Context): Boolean {
+            val expected = ComponentName(context, VenomAccessibilityService::class.java).flattenToString()
+            val enabledServices = Settings.Secure.getString(
+                context.contentResolver,
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+            ) ?: return false
+            return enabledServices.split(':').any {
+                it.equals(expected, ignoreCase = true) ||
+                    it.endsWith("/.data.tools.VenomAccessibilityService", ignoreCase = true)
+            }
+        }
+    }
+}

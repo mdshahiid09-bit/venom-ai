@@ -1,0 +1,106 @@
+package com.venomai.free.ui.screens
+
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.dp
+import com.venomai.free.BuildConfig
+import com.venomai.free.R
+import com.venomai.free.data.model.AppScreen
+import com.venomai.free.data.model.VenomUiState
+import com.venomai.free.ui.theme.VenomColors
+
+@Composable
+fun MenuHubScreen(
+    uiState: VenomUiState,
+    onBack: (() -> Unit)?,
+    onNavigateSection: (AppScreen) -> Unit,
+    onOpenChat: () -> Unit,
+    extraBottomPadding: androidx.compose.ui.unit.Dp = 16.dp
+) {
+    SectionScaffold(
+        title = "Command Modules",
+        subtitle = "Dedicated production sections & upgrade hub",
+        onBack = onBack,
+        extraBottomPadding = extraBottomPadding
+    ) {
+        SectionNavCard(
+            iconRes = R.drawable.ic_shield,
+            accent = VenomColors.EmeraldAccent,
+            title = "Permission Manager",
+            subtitle = "Manage Microphone, Notifications, Contacts, Install APKs & WhatsApp Accessibility.",
+            badge = "CONTROL",
+            onClick = { onNavigateSection(AppScreen.PermissionsSection) }
+        )
+
+        SectionNavCard(
+            iconRes = R.drawable.ic_spark,
+            accent = VenomColors.CyanAccent,
+            title = "Memories",
+            subtitle = "View or delete ${uiState.memories.size} saved user facts remembered across sessions.",
+            badge = "${uiState.memories.size} SAVED",
+            onClick = { onNavigateSection(AppScreen.MemoriesSection) }
+        )
+
+        SectionNavCard(
+            iconRes = R.drawable.ic_bolt,
+            accent = VenomColors.CyanAccent,
+            title = "Live Audio Telemetry",
+            subtitle = "Real-time mic/speaker dB meters, WebSocket latency & hardware audio effects.",
+            badge = if (uiState.telemetry.handshakeLatencyMs > 0) "${uiState.telemetry.handshakeLatencyMs}ms" else "READY",
+            onClick = { onNavigateSection(AppScreen.TelemetrySection) }
+        )
+
+        SectionNavCard(
+            iconRes = R.drawable.ic_spark,
+            accent = VenomColors.EmeraldAccent,
+            title = "Live Models & Speed Engine",
+            subtitle = "Gemini 3.8 Live, Gemini 4 Live (3x Faster), 3.1 Flash & 2.5 Native Audio.",
+            badge = "${uiState.settings.vadSilenceMs}ms",
+            onClick = { onNavigateSection(AppScreen.ModelsSection) }
+        )
+
+        SectionNavCard(
+            iconRes = R.drawable.ic_speaker,
+            accent = VenomColors.VioletAccent,
+            title = "Voice, Accent & Loudspeaker",
+            subtitle = "Full-volume Loudspeaker routing, mic gain boost, voices & regional accents.",
+            badge = uiState.settings.voiceName.uppercase(),
+            onClick = { onNavigateSection(AppScreen.VoiceAudioSection) }
+        )
+
+        SectionNavCard(
+            iconRes = R.drawable.ic_layers,
+            accent = VenomColors.CyanAccent,
+            title = "Persona Studio",
+            subtitle = "Switch between JARVIS Tactical, Ultra-Concise, Architect, or custom prompt.",
+            badge = "STUDIO",
+            onClick = { onNavigateSection(AppScreen.PersonaSection) }
+        )
+
+        SectionNavCard(
+            iconRes = R.drawable.ic_chat,
+            accent = VenomColors.EmeraldAccent,
+            title = "Live Transcript Archive",
+            subtitle = "Review, copy, or clear ${uiState.transcripts.size} saved live conversation entries.",
+            badge = "${uiState.transcripts.size} MSG",
+            onClick = onOpenChat
+        )
+
+        SectionNavCard(
+            iconRes = R.drawable.ic_key,
+            accent = if (uiState.settings.hasApiKey) VenomColors.EmeraldAccent else VenomColors.AmberAccent,
+            title = "Gemini API Key Vault",
+            subtitle = "Manage your encrypted key or get a free Gemini API key from Google AI Studio.",
+            badge = if (uiState.settings.hasApiKey) "ACTIVE" else "SETUP",
+            onClick = { onNavigateSection(AppScreen.ApiKeySection) }
+        )
+
+        SectionNavCard(
+            iconRes = R.drawable.ic_update,
+            accent = VenomColors.AmberAccent,
+            title = "Software Update Center",
+            subtitle = "Check GitHub Releases for Venom Ai upgrades beyond v${BuildConfig.VERSION_NAME}.",
+            badge = "v${BuildConfig.VERSION_NAME}",
+            onClick = { onNavigateSection(AppScreen.UpdatesSection) }
+        )
+    }
+}

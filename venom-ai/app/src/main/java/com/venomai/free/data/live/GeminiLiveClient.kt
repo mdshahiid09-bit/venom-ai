@@ -1,0 +1,630 @@
+package com.venomai.free.data.live
+
+import android.util.Base64
+import com.venomai.free.brain.PromptMode
+import com.venomai.free.brain.SystemPromptEngine
+import com.venomai.free.data.model.MemoryEntry
+import com.venomai.free.data.model.VenomPresets
+import com.venomai.free.data.model.VenomSettings
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import okio.ByteString
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+
+data class LiveFunctionCall(
+    val id: String,
+    val name: String,
+    val args: JsonObject
+)
+
+class GeminiLiveClient(
+    private val listener: Listener
+) {
+    interface Listener {
+        fun onSetupComplete(handshakeLatencyMs: Long)
+        fun onAudioChunkReceived(pcmBytes: ByteArray)
+        fun onInputTranscription(text: String)
+        fun onOutputTranscription(text: String)
+        fun onModelTextPart(text: String)
+        fun onToolCalls(calls: List<LiveFunctionCall>)
+        fun onInterrupted()
+        fun onTurnComplete()
+        fun onDisconnected(code: Int, reason: String)
+        fun onError(message: String)
+    }
+
+    private val json = Json { ignoreUnknownKeys = true }
+    private val promptEngine = SystemPromptEngine()
+
+    private val okHttpClient = OkHttpClient.Builder()
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(0, TimeUnit.MILLISECONDS)
+        .writeTimeout(10, TimeUnit.SECONDS)
+        .pingInterval(15, TimeUnit.SECONDS)
+        .build()
+
+    private var webSocket: WebSocket? = null
+    private val isSetupCompleted = AtomicBoolean(false)
+    private val isExplicitClose = AtomicBoolean(false)
+    private var connectStartMs: Long = 0L
+
+    fun connect(settings: VenomSettings, memories: List<MemoryEntry>, recentContext: List<String> = emptyList()) {
+        disconnect()
+        val apiKey = settings.apiKey.trim()
+        if (apiKey.isEmpty()) {
+            listener.onError("Gemini API key is missing. Add your key in Settings.")
+            return
+        }
+
+        isExplicitClose.set(false)
+        isSetupCompleted.set(false)
+        connectStartMs = System.currentTimeMillis()
+
+        val wsUrl =
+            "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=$apiKey"
+
+        val request = Request.Builder().url(wsUrl).build()
+
+        webSocket = okHttpClient.newWebSocket(request, object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                webSocket.send(buildSetupPayload(settings, memories, recentContext))
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                handleServerJson(text)
+            }
+
+            override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+                handleServerJson(bytes.utf8())
+            }
+
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                webSocket.close(1000, null)
+            }
+
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                isSetupCompleted.set(false)
+                if (!isExplicitClose.get()) {
+                    listener.onDisconnected(code, mapCloseReason(code, reason))
+                }
+            }
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                isSetupCompleted.set(false)
+                if (!isExplicitClose.get()) {
+                    val httpCode = response?.code
+                    val msg = when {
+                        httpCode == 401 || httpCode == 403 ->
+                            "Authentication failed ($httpCode). Verify your Gemini API key."
+                        httpCode == 429 ->
+                            "Rate limit or quota exceeded (429). Wait a moment and retry."
+                        else ->
+                            t.localizedMessage ?: "Unable to connect to Gemini Live API."
+                    }
+                    listener.onError(msg)
+                }
+            }
+        })
+    }
+
+    private fun buildTools(): JsonArray {
+        return buildJsonArray {
+            add(buildJsonObject {
+                put("functionDeclarations", buildJsonArray {
+                    add(buildJsonObject {
+                        put("name", "set_torch")
+                        put("description", "Turn the phone rear camera torch / flashlight / light on or off whenever the user asks.")
+                        put("parameters", buildJsonObject {
+                            put("type", "OBJECT")
+                            put("properties", buildJsonObject {
+                                put("on", buildJsonObject {
+                                    put("type", "BOOLEAN")
+                                    put("description", "true to turn torch on, false to turn it off")
+                                })
+                            })
+                            put("required", buildJsonArray { add(JsonPrimitive("on")) })
+                        })
+                    })
+
+                    add(buildJsonObject {
+                        put("name", "get_time")
+                        put("description", "Get the exact current time, day of week, and date from the user's phone. Always call this when asked for time or date.")
+                    })
+
+                    add(buildJsonObject {
+                        put("name", "get_battery")
+                        put("description", "Get the phone's exact battery percentage, charging state, and charger type (AC/USB/wireless). Always call this when asked about battery.")
+                    })
+
+                    add(buildJsonObject {
+                        put("name", "open_app")
+                        put("description", "Open any installed app on the user's phone by name (WhatsApp, Camera, Chrome, etc.).")
+                        put("parameters", buildJsonObject {
+                            put("type", "OBJECT")
+                            put("properties", buildJsonObject {
+                                put("name", buildJsonObject {
+                                    put("type", "STRING")
+                                    put("description", "Name of the app to open")
+                                })
+                            })
+                            put("required", buildJsonArray { add(JsonPrimitive("name")) })
+                        })
+                    })
+
+                    add(buildJsonObject {
+                        put("name", "set_volume")
+                        put("description", "Set the phone's volume from 0 to 100 percent whenever the user asks to increase, decrease, mute, or set volume.")
+                        put("parameters", buildJsonObject {
+                            put("type", "OBJECT")
+                            put("properties", buildJsonObject {
+                                put("percent", buildJsonObject {
+                                    put("type", "NUMBER")
+                                    put("description", "Target volume percentage from 0 to 100")
+                                })
+                            })
+                            put("required", buildJsonArray { add(JsonPrimitive("percent")) })
+                        })
+                    })
+
+                    add(buildJsonObject {
+                        put("name", "play_youtube")
+                        put("description", "Search YouTube for a song or video and automatically play the first real non-ad video.")
+                        put("parameters", buildJsonObject {
+                            put("type", "OBJECT")
+                            put("properties", buildJsonObject {
+                                put("query", buildJsonObject {
+                                    put("type", "STRING")
+                                    put("description", "Song or video name to play on YouTube")
+                                })
+                            })
+                            put("required", buildJsonArray { add(JsonPrimitive("query")) })
+                        })
+                    })
+
+                    add(buildJsonObject {
+                        put("name", "send_whatsapp_message")
+                        put("description", "Send a WhatsApp message automatically via Android Accessibility to a contact or phone number.")
+                        put("parameters", buildJsonObject {
+                            put("type", "OBJECT")
+                            put("properties", buildJsonObject {
+                                put("recipient", buildJsonObject {
+                                    put("type", "STRING")
+                                    put("description", "Contact name or phone number")
+                                })
+                                put("message", buildJsonObject {
+                                    put("type", "STRING")
+                                    put("description", "Exact message text to send")
+                                })
+                            })
+                            put("required", buildJsonArray {
+                                add(JsonPrimitive("recipient"))
+                                add(JsonPrimitive("message"))
+                            })
+                        })
+                    })
+
+                    add(buildJsonObject {
+                        put("name", "remember")
+                        put("description", "Save a lasting fact about the user into categorized long-term memory only with user consent or explicit request.")
+                        put("parameters", buildJsonObject {
+                            put("type", "OBJECT")
+                            put("properties", buildJsonObject {
+                                put("fact", buildJsonObject {
+                                    put("type", "STRING")
+                                    put("description", "One clear sentence describing the fact to remember")
+                                })
+                                put("category", buildJsonObject {
+                                    put("type", "STRING")
+                                    put("description", "Optional category: Personal, Preferences, Work, Important, or General")
+                                })
+                            })
+                            put("required", buildJsonArray { add(JsonPrimitive("fact")) })
+                        })
+                    })
+
+                    add(buildJsonObject {
+                        put("name", "forget")
+                        put("description", "Remove saved memories matching a topic or fact when the user asks to forget something.")
+                        put("parameters", buildJsonObject {
+                            put("type", "OBJECT")
+                            put("properties", buildJsonObject {
+                                put("about", buildJsonObject {
+                                    put("type", "STRING")
+                                    put("description", "Topic or keyword to forget")
+                                })
+                            })
+                            put("required", buildJsonArray { add(JsonPrimitive("about")) })
+                        })
+                    })
+
+                    add(buildJsonObject {
+                        put("name", "list_memories")
+                        put("description", "List saved facts remembered about the user, optionally filtered by category (Personal, Preferences, Work, Important, General).")
+                        put("parameters", buildJsonObject {
+                            put("type", "OBJECT")
+                            put("properties", buildJsonObject {
+                                put("category", buildJsonObject {
+                                    put("type", "STRING")
+                                    put("description", "Optional category filter: Personal, Preferences, Work, Important, or General")
+                                })
+                            })
+                        })
+                    })
+
+                    add(buildJsonObject {
+                        put("name", "set_wifi")
+                        put("description", "Turn Wi-Fi on or off, or open the Wi-Fi system panel on Android 10+ where direct toggling is restricted.")
+                        put("parameters", buildJsonObject {
+                            put("type", "OBJECT")
+                            put("properties", buildJsonObject {
+                                put("on", buildJsonObject {
+                                    put("type", "BOOLEAN")
+                                    put("description", "true to turn Wi-Fi on, false to turn Wi-Fi off")
+                                })
+                            })
+                            put("required", buildJsonArray { add(JsonPrimitive("on")) })
+                        })
+                    })
+
+                    add(buildJsonObject {
+                        put("name", "get_wifi_status")
+                        put("description", "Check whether Wi-Fi is ON or OFF and return the connected Wi-Fi network name if available.")
+                    })
+
+                    add(buildJsonObject {
+                        put("name", "set_bluetooth")
+                        put("description", "Turn Bluetooth on or off, or open the system Bluetooth prompt/settings when restricted by Android.")
+                        put("parameters", buildJsonObject {
+                            put("type", "OBJECT")
+                            put("properties", buildJsonObject {
+                                put("on", buildJsonObject {
+                                    put("type", "BOOLEAN")
+                                    put("description", "true to turn Bluetooth on, false to turn Bluetooth off")
+                                })
+                            })
+                            put("required", buildJsonArray { add(JsonPrimitive("on")) })
+                        })
+                    })
+
+                    add(buildJsonObject {
+                        put("name", "get_bluetooth_status")
+                        put("description", "Check whether Bluetooth is ON or OFF and return connected device names if available.")
+                    })
+
+                    add(buildJsonObject {
+                        put("name", "set_brightness")
+                        put("description", "Set the phone's screen brightness to a percentage from 0 to 100.")
+                        put("parameters", buildJsonObject {
+                            put("type", "OBJECT")
+                            put("properties", buildJsonObject {
+                                put("percent", buildJsonObject {
+                                    put("type", "NUMBER")
+                                    put("description", "Target screen brightness percentage from 0 to 100")
+                                })
+                            })
+                            put("required", buildJsonArray { add(JsonPrimitive("percent")) })
+                        })
+                    })
+
+                    add(buildJsonObject {
+                        put("name", "get_brightness")
+                        put("description", "Get the phone's current screen brightness percentage and auto/manual mode.")
+                    })
+
+                    add(buildJsonObject {
+                        put("name", "set_dnd")
+                        put("description", "Enable or disable Do Not Disturb (DND) or Silent mode on the phone.")
+                        put("parameters", buildJsonObject {
+                            put("type", "OBJECT")
+                            put("properties", buildJsonObject {
+                                put("enabled", buildJsonObject {
+                                    put("type", "BOOLEAN")
+                                    put("description", "true to turn DND on, false to turn DND off")
+                                })
+                                put("mode", buildJsonObject {
+                                    put("type", "STRING")
+                                    put("description", "DND mode: priority, total_silence, or alarms_only")
+                                })
+                            })
+                            put("required", buildJsonArray { add(JsonPrimitive("enabled")) })
+                        })
+                    })
+
+                    add(buildJsonObject {
+                        put("name", "get_dnd_status")
+                        put("description", "Check the actual current Do Not Disturb (DND) mode on the phone.")
+                    })
+
+                    add(buildJsonObject {
+                        put("name", "search_contact")
+                        put("description", "Search the user's phone contacts by name (case-insensitive, partial/fuzzy matching) and return matching full names with last 4 digits.")
+                        put("parameters", buildJsonObject {
+                            put("type", "OBJECT")
+                            put("properties", buildJsonObject {
+                                put("name", buildJsonObject {
+                                    put("type", "STRING")
+                                    put("description", "Contact name to search for")
+                                })
+                            })
+                            put("required", buildJsonArray { add(JsonPrimitive("name")) })
+                        })
+                    })
+
+                    add(buildJsonObject {
+                        put("name", "call_contact")
+                        put("description", "Place a phone call to a contact or phone number. Always require explicit user confirmation (confirm=true) before calling.")
+                        put("parameters", buildJsonObject {
+                            put("type", "OBJECT")
+                            put("properties", buildJsonObject {
+                                put("name", buildJsonObject {
+                                    put("type", "STRING")
+                                    put("description", "Contact full name or phone number to call")
+                                })
+                                put("confirm", buildJsonObject {
+                                    put("type", "BOOLEAN")
+                                    put("description", "true ONLY after the user explicitly confirmed calling this contact; false to look up and ask confirmation first")
+                                })
+                            })
+                            put("required", buildJsonArray {
+                                add(JsonPrimitive("name"))
+                                add(JsonPrimitive("confirm"))
+                            })
+                        })
+                    })
+
+                    add(buildJsonObject {
+                        put("name", "get_recent_notifications")
+                        put("description", "Read up to 10 recent phone notifications (app name, title, and safe text). Always call this when asked about notifications.")
+                        put("parameters", buildJsonObject {
+                            put("type", "OBJECT")
+                            put("properties", buildJsonObject {
+                                put("include_messaging_content", buildJsonObject {
+                                    put("type", "BOOLEAN")
+                                    put("description", "Set true ONLY when the user explicitly asks to read message text from WhatsApp or other messaging apps; otherwise false")
+                                })
+                            })
+                        })
+                    })
+                })
+            })
+        }
+    }
+
+    private fun buildSetupPayload(settings: VenomSettings, memories: List<MemoryEntry>, recentContext: List<String>): String {
+        val modelMeta = VenomPresets.modelById(settings.modelId)
+        val modelPath = if (settings.modelId.startsWith("models/")) settings.modelId else "models/${settings.modelId}"
+        val startSensitivity = if (settings.highSpeechSensitivity) "START_SENSITIVITY_HIGH" else "START_SENSITIVITY_LOW"
+
+        val fullSystemPrompt = promptEngine.assemble(
+            settings = settings,
+            memories = memories,
+            recentContext = recentContext,
+            mode = PromptMode.LIVE_VOICE
+        )
+
+        val payload = buildJsonObject {
+            put("setup", buildJsonObject {
+                put("model", modelPath)
+                put("generationConfig", buildJsonObject {
+                    put("responseModalities", buildJsonArray { add(JsonPrimitive("AUDIO")) })
+                    put("speechConfig", buildJsonObject {
+                        put("voiceConfig", buildJsonObject {
+                            put("prebuiltVoiceConfig", buildJsonObject {
+                                put("voiceName", settings.voiceName)
+                            })
+                        })
+                        if (modelMeta.supportsLanguageCode && settings.languageCode.isNotBlank()) {
+                            put("languageCode", settings.languageCode)
+                        }
+                    })
+                    if (modelMeta.supportsThinkingLevel) {
+                        put("thinkingConfig", buildJsonObject {
+                            put("thinkingLevel", "MINIMAL")
+                        })
+                    }
+                })
+                put("systemInstruction", buildJsonObject {
+                    put("parts", buildJsonArray {
+                        add(buildJsonObject { put("text", fullSystemPrompt) })
+                    })
+                })
+                put("tools", buildTools())
+                put("inputAudioTranscription", buildJsonObject {})
+                put("outputAudioTranscription", buildJsonObject {})
+                put("realtimeInputConfig", buildJsonObject {
+                    put("automaticActivityDetection", buildJsonObject {
+                        put("disabled", false)
+                        put("startOfSpeechSensitivity", startSensitivity)
+                        put("endOfSpeechSensitivity", "END_SENSITIVITY_HIGH")
+                        put("prefixPaddingMs", 40)
+                        put("silenceDurationMs", settings.vadSilenceMs.coerceIn(150, 1200))
+                    })
+                    put(
+                        "activityHandling",
+                        if (settings.bargeInEnabled) "START_OF_ACTIVITY_INTERRUPTS" else "NO_INTERRUPTION"
+                    )
+                })
+            })
+        }
+        return payload.toString()
+    }
+
+    fun sendToolResponses(responses: List<Triple<String, String, String>>): Boolean {
+        val ws = webSocket ?: return false
+        if (responses.isEmpty()) return false
+        val payload = buildJsonObject {
+            put("toolResponse", buildJsonObject {
+                put("functionResponses", buildJsonArray {
+                    responses.forEach { (id, name, resultText) ->
+                        add(buildJsonObject {
+                            put("id", id)
+                            put("name", name)
+                            put("response", buildJsonObject { put("result", resultText) })
+                        })
+                    }
+                })
+            })
+        }
+        return ws.send(payload.toString())
+    }
+
+    fun sendToolResponse(id: String, name: String, resultText: String): Boolean {
+        val ws = webSocket ?: return false
+        val payload = buildJsonObject {
+            put("toolResponse", buildJsonObject {
+                put("functionResponses", buildJsonArray {
+                    add(buildJsonObject {
+                        put("id", id)
+                        put("name", name)
+                        put("response", buildJsonObject { put("result", resultText) })
+                    })
+                })
+            })
+        }
+        return ws.send(payload.toString())
+    }
+
+    fun sendAudioChunk(pcm16kBytes: ByteArray): Boolean {
+        val ws = webSocket ?: return false
+        if (!isSetupCompleted.get()) return false
+        val b64 = Base64.encodeToString(pcm16kBytes, Base64.NO_WRAP)
+        val payload = buildJsonObject {
+            put("realtimeInput", buildJsonObject {
+                put("audio", buildJsonObject {
+                    put("data", b64)
+                    put("mimeType", "audio/pcm;rate=16000")
+                })
+            })
+        }
+        return ws.send(payload.toString())
+    }
+
+    fun sendTextMessage(text: String): Boolean {
+        val ws = webSocket ?: return false
+        if (!isSetupCompleted.get()) return false
+        val payload = buildJsonObject {
+            put("realtimeInput", buildJsonObject { put("text", text) })
+        }
+        return ws.send(payload.toString())
+    }
+
+    private fun handleServerJson(raw: String) {
+        try {
+            val root = json.parseToJsonElement(raw).jsonObject
+
+            if (root.containsKey("setupComplete")) {
+                if (isSetupCompleted.compareAndSet(false, true)) {
+                    val latency = (System.currentTimeMillis() - connectStartMs).coerceAtLeast(1L)
+                    listener.onSetupComplete(latency)
+                }
+                return
+            }
+
+            root["toolCall"]?.jsonObject?.get("functionCalls")?.jsonArray?.let { fnCalls ->
+                val parsed = fnCalls.mapNotNull { elem ->
+                    val obj = elem.jsonObject
+                    val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                    val name = obj["name"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                    val args = obj["args"]?.jsonObject ?: buildJsonObject {}
+                    LiveFunctionCall(id = id, name = name, args = args)
+                }
+                if (parsed.isNotEmpty()) listener.onToolCalls(parsed)
+            }
+
+            val serverContent = root["serverContent"]?.jsonObject ?: return
+
+            if (serverContent["interrupted"]?.jsonPrimitive?.booleanOrNull == true) {
+                listener.onInterrupted()
+            }
+
+            serverContent["inputTranscription"]?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull?.let { txt ->
+                if (txt.isNotEmpty()) listener.onInputTranscription(txt)
+            }
+
+            serverContent["outputTranscription"]?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull?.let { txt ->
+                if (txt.isNotEmpty()) listener.onOutputTranscription(txt)
+            }
+
+            val modelTurn = serverContent["modelTurn"]?.jsonObject
+            val parts: JsonArray? = modelTurn?.get("parts")?.jsonArray
+            parts?.forEach { element ->
+                val partObj: JsonObject = element.jsonObject
+                partObj["inlineData"]?.jsonObject?.let { inlineData ->
+                    val dataB64 = inlineData["data"]?.jsonPrimitive?.contentOrNull
+                    if (!dataB64.isNullOrEmpty()) {
+                        listener.onAudioChunkReceived(Base64.decode(dataB64, Base64.DEFAULT))
+                    }
+                }
+                partObj["text"]?.jsonPrimitive?.contentOrNull?.let { txt ->
+                    if (txt.isNotBlank()) listener.onModelTextPart(txt)
+                }
+            }
+
+            if (serverContent["turnComplete"]?.jsonPrimitive?.booleanOrNull == true) {
+                listener.onTurnComplete()
+            }
+        } catch (_: Exception) {
+            // Ignore keepalive frames
+        }
+    }
+
+    private fun mapCloseReason(code: Int, reason: String): String {
+        return when {
+            reason.contains("API key", ignoreCase = true) || code == 1008 ->
+                "Session rejected by Gemini API. Check your API key or Live model."
+            reason.isNotBlank() -> reason
+            code == 1000 -> "Offline"
+            else -> "Connection closed (code $code)."
+        }
+    }
+
+    fun disconnect() {
+        isExplicitClose.set(true)
+        isSetupCompleted.set(false)
+        try { webSocket?.close(1000, "Client closed") } catch (_: Exception) {}
+        webSocket = null
+    }
+
+    companion object {
+        private const val CONVERSATION_AND_STYLE_RULES =
+            "STRICT Conversation & Language Rules: " +
+            "1) MANDATORY LANGUAGE MIRRORING: Always reply in the EXACT language the user speaks. If the user speaks Hindi or Hinglish (such as 'kya haal hai', 'time batao', 'bhai', 'battery kitni hai'), you MUST speak back in natural everyday Hinglish/Hindi — NEVER reply in pure English when spoken to in Hinglish or Hindi. If the user speaks pure English, reply in English. " +
+            "2) Context awareness: understand follow-up questions using recent conversation and tool results; never auto-save old chat turns to long-term memory. " +
+            "3) Tool honesty: after a tool finishes, respond in clear natural language matching the user's language; if a tool fails, state the failure honestly and NEVER give a fake success response. " +
+            "4) Natural delivery: use natural pauses and clean spoken sentences, adapt politely to the user's mood, do NOT repeat your own name in every sentence, do NOT repeatedly greet the user, and avoid overacting or dramatic dialogues."
+
+        private const val TOOL_DIRECTIVES =
+            "Mandatory Device & Memory Tool Rules: " +
+            "1) Torch/flashlight: call set_torch. " +
+            "2) Time, date, or battery: never guess, call get_time or get_battery. " +
+            "3) Open any app: call open_app. " +
+            "4) Volume: call set_volume. " +
+            "5) YouTube song/video: call play_youtube; ONLY say it is playing if the tool result starts with 'playing:'. " +
+            "6) WhatsApp message: call send_whatsapp_message. " +
+            "7) Memory: call remember for lasting personal facts, forget to delete, list_memories to inspect; never guess remembered facts. " +
+            "8) Wi-Fi: call set_wifi or get_wifi_status; if Android restricts direct toggling, tell the user clearly to toggle it manually in the opened panel. " +
+            "9) Bluetooth: call set_bluetooth or get_bluetooth_status. " +
+            "10) Screen brightness: call set_brightness or get_brightness. " +
+            "11) Do Not Disturb / Silent mode: call set_dnd (modes: priority, total_silence, alarms_only) or get_dnd_status. " +
+            "12) Contact lookup: call search_contact; never share any contact's number with another person without explicit user confirmation. " +
+            "13) Phone calls: ALWAYS ask the user to confirm the exact contact before calling call_contact with confirm=true, and NEVER claim a call connected or completed. " +
+            "14) Notifications: never guess notifications — always call get_recent_notifications; only set include_messaging_content=true when the user explicitly asks to read WhatsApp/messaging notification text. " +
+            "15) Memory privacy: never store sensitive or personal details without the user's explicit permission or request."
+    }
+}

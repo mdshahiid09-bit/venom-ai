@@ -1,0 +1,124 @@
+# AGENTS.md — Venom Ai (`com.venomai.free`)
+
+> **Part 2 Baseline Audit Completed (v1.0.11 → v1.0.12 docs sync)**  
+> All Part 2 features, 10 Gemini Live tools, atomic JSON memory, hardware AEC echo-gated audio, full 3D Claymorphism UI, permanent keystore signing, and OTA forced updates have been audited and verified.
+
+---
+
+## 1. Project Overview
+
+**Venom Ai** (`com.venomai.free`) is a native Android **JARVIS-style real-time voice assistant** built with **Kotlin**, **Jetpack Compose**, **Material 3**, and a unified pastel **3D Claymorphism UI** (`#EEF1FB` → `#DCE3F6` background, `#2B3350` slate typography, `28dp+` puffy clay surfaces, tactile press-inward buttons, and SVG-only Android Vector Drawables).
+
+- **AI Engine:** Direct WebSocket connection to Google's **Gemini Live API** (`wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent`).
+- **Supported Live Models:** `gemini-3.8-live` (default), `gemini-4-live`, `gemini-3.8-live-extended-thinking`, `gemini-3.1-flash-live-preview`, and `gemini-2.5-flash-native-audio-preview-12-2025`.
+- **Audio Engine:** 16 kHz 16-bit mono PCM capture (40 ms / 1280-byte chunks) + 24 kHz low-latency `AudioTrack` (`USAGE_VOICE_COMMUNICATION`, `MODE_IN_COMMUNICATION`, built-in speaker routing, hardware AEC/NS/AGC, and 300 ms software barge-in echo gate).
+- **Long-Term Memory (Layer 1):** Atomic `memory.json` (max 50 entries) injected into `systemInstruction` on every live connection, plus `remember`, `forget`, and `list_memories` tools and a dedicated **Memories** management screen.
+- **In-App Forced Updates:** Checks public GitHub Releases (`mdshahiid09-bit/venom-ai`), renders a full-screen 3D Clay forced-update screen with animated progress + Android notification progress bar, and installs signed APKs via `FileProvider`.
+- **Build Environment:** Developed in Termux on Android; **all Gradle builds execute on GitHub Actions servers** (`ubuntu-latest`, JDK 17, Gradle 8.9), never on the phone.
+
+---
+
+## 2. Complete Part 2 Tool Registry (10/10 Verified Parity)
+
+All 10 tools are declared in `GeminiLiveClient.buildTools()` and executed in `DeviceToolsExecutor.execute()` (dispatched via `VenomViewModel.onToolCalls()` with live spinning/green/pink clay **Tool Chips** in `ChatScreen`).
+
+| # | Tool Name | Parameters | Implementation Point | Behavior & Output |
+| :- | :--- | :--- | :--- | :--- |
+| 1 | `set_torch` | `on: BOOLEAN` | `DeviceToolsExecutor.executeSetTorch()` | Rear camera `CameraManager.setTorchMode` (no camera permission needed). Returns `"torch on"` / `"torch off"` or error reason. |
+| 2 | `get_time` | *(none)* | `DeviceToolsExecutor.executeGetTime()` | Exact device weekday, date, and time (`EEEE, d MMMM yyyy, h:mm a`). |
+| 3 | `get_battery` | *(none)* | `DeviceToolsExecutor.executeGetBattery()` | Sticky `ACTION_BATTERY_CHANGED` intent; checks `EXTRA_PLUGGED` (AC/USB/wireless) + `EXTRA_STATUS` (`CHARGING`/`FULL`). |
+| 4 | `open_app` | `name: STRING` | `DeviceToolsExecutor.executeOpenApp()` | Queries launcher apps (`AndroidManifest.xml` `<queries>`), fuzzy Levenshtein match; launches app or lists top 3 closest matches. |
+| 5 | `set_volume` | `percent: NUMBER` | `DeviceToolsExecutor.executeSetVolume()` | Clamps `0..100`, sets **both** `STREAM_VOICE_CALL` and `STREAM_MUSIC` (with DND fallback), reads back actual verified volume. |
+| 6 | `play_youtube` | `query: STRING` | `DeviceToolsExecutor.executePlayYouTube()` + `VenomAccessibilityService` | Opens YouTube search; if Accessibility enabled, polls every 500 ms up to 15 s, skips Ads/Sponsored/Promoted/Shorts, clicks first real video, returns `"playing: <title>"` or manual prompt. |
+| 7 | `send_whatsapp_message` | `recipient: STRING`, `message: STRING` | `DeviceToolsExecutor.executeSendWhatsApp()` + `VenomAccessibilityService` | Deduplicates contacts by last 10 digits + `contactId`, prioritizes `com.whatsapp` → `TYPE_MOBILE`, exact full-name priority, arms 15 s Accessibility Send tap, reports name + last 4 digits only. |
+| 8 | `remember` | `fact: STRING` | `DeviceToolsExecutor.executeRemember()` + `MemoryStore.add()` | Atomically saves fact to `memory.json` (max 50 entries, drops oldest on 51st). |
+| 9 | `forget` | `about: STRING` | `DeviceToolsExecutor.executeForget()` + `MemoryStore.remove()` | Removes saved memories matching keyword/topic and persists atomically. |
+| 10 | `list_memories` | *(none)* | `DeviceToolsExecutor.executeListMemories()` + `MemoryStore.all()` | Returns all saved user memories. |
+
+---
+
+## 3. Core Component Responsibilities & File Map
+
+### Core Engine & State
+- `app/src/main/java/com/venomai/free/data/live/GeminiLiveClient.kt` *(LiveSession equivalent)* — OkHttp WebSocket client for Gemini Live (`BidiGenerateContent`), `buildTools()`, model-aware `setup` payload, `assistantName` + `memory.json` prompt injection, `realtimeInput` audio/text streaming, `toolCall` parsing, and `toolResponse` submission.
+- `app/src/main/java/com/venomai/free/MainActivity.kt` — Single-activity edge-to-edge Compose host, light status/navigation bar setup, runtime permission launchers (`RECORD_AUDIO`, `POST_NOTIFICATIONS`), unified `BackHandler` (sub-screen → previous screen, non-Home tab → Home, Home → Exit confirmation dialog, Forced Update → blocked), and root screen routing.
+- `app/src/main/java/com/venomai/free/data/live/LiveAudioEngine.kt` *(AudioIO equivalent)* — 16 kHz PCM `AudioRecord` (`VOICE_COMMUNICATION`, 40 ms chunks, hardware AEC/NS/AGC, soft mic gain, mic mute flag) + 24 kHz PCM `AudioTrack` (`USAGE_VOICE_COMMUNICATION`, `PERFORMANCE_MODE_LOW_LATENCY`), `MODE_IN_COMMUNICATION` loudspeaker routing (`setCommunicationDevice` API 31+ / `isSpeakerphoneOn` < 31), and 300 ms software barge-in echo gate (`BARGE_IN_RMS_THRESHOLD = 0.24f`).
+- `app/src/main/java/com/venomai/free/data/live/LiveSessionService.kt` — Android 14+ foreground microphone service (`foregroundServiceType="microphone"`) keeping active voice sessions alive.
+- `app/src/main/java/com/venomai/free/ui/components/VenomOrb.kt` *(OrbView equivalent)* — 3D puffy clay ball `Canvas` orb (`#5AD7F5` → `#5B7CFA` + Listening/Thinking/Speaking pastel states, top-left white highlight, dynamic ground shadow, and RMS squash-and-stretch animation).
+- `app/src/main/java/com/venomai/free/data/storage/SecurePreferences.kt` *(Prefs equivalent)* — `EncryptedSharedPreferences` (`AES256_SIV` / `AES256_GCM`) vault for the Gemini API key, private `SharedPreferences` for settings (`assistantName`, model, voice, locale, VAD, loudspeaker, barge-in), and local JSON persistence for transcripts (`venom_transcripts.json`).
+- `app/src/main/java/com/venomai/free/data/storage/MemoryStore.kt` *(Memory equivalent)* — Atomic `memory.json` storage (`memory.json.tmp` → `renameTo`) in `filesDir`, capped at 50 entries, supporting `add`, `remove`, `removeById`, `all`, and `clearAll`.
+- `app/src/main/java/com/venomai/free/data/tools/VenomAccessibilityService.kt` *(JarvisAccessibilityService equivalent)* — Scoped exclusively to `com.whatsapp`, `com.whatsapp.w4b`, and `com.google.android.youtube`; performs time-bounded (15 s) automated WhatsApp Send taps and 500 ms-polled YouTube ad-skipping first-video clicks ONLY when explicitly armed by Venom Ai.
+- `app/src/main/java/com/venomai/free/data/tools/DeviceToolsExecutor.kt` — Implements all 10 live device and memory tools.
+- `app/src/main/java/com/venomai/free/data/update/GitHubUpdateManager.kt` — Public GitHub Releases version check, streaming APK download with real byte/speed progress + system notification bar, and `FileProvider` APK installer.
+- `app/src/main/java/com/venomai/free/viewmodel/VenomViewModel.kt` — Central `AndroidViewModel` coordinating live session state, transcripts, live Tool Chips, memories, redacted in-app logs, mute toggle, and OTA updates.
+- `app/src/main/java/com/venomai/free/VenomApplication.kt` — Creates notification channels (`venom_live_voice_channel`, `venom_app_updates_channel`).
+
+### Unified 3D Claymorphism UI
+- `ui/theme/Theme.kt` — Pastel Claymorphism light color scheme (`#EEF1FB`, `#F8FAFF`, `#2B3350` slate text) and typography.
+- `ui/components/ClayComponents.kt` — Reusable `ClayDrawable`, `Modifier.claySurface(color, cornerRadius, depth, isPressed)`, `ClayColors`, and `ClayPastelBackground`.
+- `ui/components/GlassComponents.kt` — Clay-backed cards, circular press-inward icon buttons, status pills, banners, and confirmation dialogs.
+- `ui/components/VenomBottomBar.kt` — 5-item working Claymorphism dock: **Home**, **Chat**, **Center Glowing Mic (Start/Stop)**, **Memory**, and **Modules**.
+- `ui/screens/SplashScreen.kt`, `HomeScreen.kt`, `ChatScreen.kt`, `SettingsScreen.kt`, `MenuHubScreen.kt`, `SectionScreens.kt`, `PermissionsSectionScreen.kt`, `ForcedUpdateScreen.kt`.
+
+### CI/CD & Scripts
+- `.github/workflows/build-release.yml` — Strict permanent keystore verification, server-side Gradle build (`assembleDebug assembleRelease`), APK certificate check (`keytool -printcert`), artifact upload, and GitHub Release publication.
+- `scripts/setup_and_deploy.sh` & `scripts/publish_update.sh` — 100% CLI Termux deployment and version-bump release scripts.
+
+---
+
+## 4. Exact Build Command & APK Output Paths
+
+> Never run Gradle builds on the phone; run builds on GitHub Actions servers.
+
+### Server-Side Gradle Command (`.github/workflows/build-release.yml`)
+```bash
+gradle assembleDebug assembleRelease \
+  -PVENOM_GITHUB_OWNER="${{ github.repository_owner }}" \
+  -PVENOM_GITHUB_REPO="${{ github.event.repository.name }}" \
+  --stacktrace --no-daemon
+```
+
+### Termux Release & Copy Command
+```bash
+cd "/storage/emulated/0/Venom Ai/venom-ai"
+bash scripts/publish_update.sh <new_versionName> <new_versionCode> "<changelog>"
+sleep 5 && gh run watch
+gh release download v<new_versionName> -p "VenomAi-release.apk" -D "/storage/emulated/0/Venom Ai" --clobber
+```
+
+### APK Output & Copy Locations
+| Stage | Path |
+| :--- | :--- |
+| CI Raw Debug APK | `app/build/outputs/apk/debug/app-debug.apk` |
+| CI Raw Signed Release APK | `app/build/outputs/apk/release/app-release.apk` |
+| CI Prepared Release Assets | `release-apks/VenomAi-debug.apk` & `release-apks/VenomAi-release.apk` (attached to GitHub Release `v<versionName>`) |
+| Local Phone Copy Path | `/storage/emulated/0/Venom Ai/VenomAi-release.apk` |
+| In-App OTA Cache Path | `appContext.cacheDir/updates/venom-ai-<versionName>.apk` |
+
+---
+
+## 5. Security & Regression Audit Findings (Part 2 Baseline)
+
+### API Key & Secret Security Verification — PASS
+- **Encrypted Storage:** Gemini API key is stored in `EncryptedSharedPreferences` (`AES256_SIV` / `AES256_GCM`) inside `SecurePreferences.kt`.
+- **Zero Log Exposure:** Zero `android.util.Log` or `println` calls exist across all 25 Kotlin files. `VenomViewModel.addLog()` actively replaces any occurrence of `settings.apiKey` with `[REDACTED]`.
+- **UI Masking:** Settings displays only the last 4 characters (`••••XXXX`) with an eye toggle to reveal on demand.
+- **No Hardcoded Secrets:** Keystore and passwords stay strictly out of git (`.gitignore`) and inside GitHub Actions Secrets (`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`).
+
+### Identified Regression Watchpoints (For Future Parts — Not Modified Now)
+1. **Bluetooth Routing vs Loudspeaker:** `LiveAudioEngine.configureCommunicationRouting()` currently picks `TYPE_BUILTIN_SPEAKER` when `loudspeakerEnabled == true`; if a Bluetooth headset is connected, checking for `TYPE_BLUETOOTH_SCO` / `TYPE_BLE_HEADSET` first will prevent overriding headset audio.
+2. **Localized YouTube UI:** `VenomAccessibilityService.isRealYouTubeVideoDescription()` checks English words (`view`, `minute`, `second`, `hour`) plus `\d+:\d{2}`. Non-English YouTube locales (e.g., Hindi `"बार देखा गया"`) may miss the `view` keyword.
+3. **Mid-Session Memory Refresh:** Memories saved via `remember` persist immediately to `memory.json` and appear in the UI, and are injected into `systemInstruction` on the next WebSocket reconnect.
+4. **OkHttp Error Redaction on Banner:** While `addLog()` redacts the API key, `GeminiLiveClient.onFailure()` forwards `t.localizedMessage` to `errorBanner`; stripping any `?key=...` substring defensively in `onFailure()` is recommended in a future polish pass.
+
+---
+
+## 6. Mandatory Rules (Strictly Enforced)
+
+1. **Build After Every Change:** Push every change to GitHub Actions (`assembleDebug assembleRelease`) and verify a green build + signed APK before closing the task.
+2. **Bump `versionName` by +1 Patch Point & `versionCode` by +1:** Update `app/build.gradle.kts` on every release (e.g., `1.0.11` → `1.0.12`) and push the matching `v<versionName>` tag.
+3. **Never Expose API Keys or Keystore Secrets:** Never hardcode or log API keys, passwords, or `.jks` files in code, `gradle.properties`, git history, or logs.
+4. **Permanent Release Keystore Signing:** Never fall back to a random debug keystore for release builds.
+5. **Backup Before Major Upgrades:** Keep a dated ZIP backup of the working project in `/storage/emulated/0/Venom Ai/backups/` before starting new major milestones.
+
+6. **Always Sync Permission Manager:** Whenever any new tool or feature requires a runtime or special Android permission, add it to `PermissionsSectionScreen.kt` (including `Grant All Runtime` if applicable) in the same update.

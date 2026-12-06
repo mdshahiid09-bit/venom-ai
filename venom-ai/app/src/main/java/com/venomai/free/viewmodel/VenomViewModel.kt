@@ -1,0 +1,771 @@
+package com.venomai.free.viewmodel
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.venomai.free.brain.AIBrain
+import com.venomai.free.brain.AIRequest
+import com.venomai.free.data.live.GeminiLiveClient
+import com.venomai.free.data.live.LiveAudioEngine
+import com.venomai.free.data.live.LiveFunctionCall
+import com.venomai.free.data.live.LiveNotificationAction
+import com.venomai.free.data.live.LiveSessionControlBus
+import com.venomai.free.data.live.LiveSessionService
+import com.venomai.free.data.model.AppLogEntry
+import com.venomai.free.data.model.AppScreen
+import com.venomai.free.data.model.LiveConnectionState
+import com.venomai.free.data.model.LiveTelemetry
+import com.venomai.free.data.model.MainTab
+import com.venomai.free.data.model.ToolChipStatus
+import com.venomai.free.data.model.TranscriptMessage
+import com.venomai.free.data.model.TranscriptRole
+import com.venomai.free.data.model.UpdateUiState
+import com.venomai.free.data.model.VenomSettings
+import com.venomai.free.data.model.VenomUiState
+import com.venomai.free.data.storage.MemoryStore
+import com.venomai.free.data.storage.SecurePreferences
+import com.venomai.free.data.tools.DeviceToolsExecutor
+import com.venomai.free.data.update.GitHubUpdateManager
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.io.File
+import java.util.UUID
+
+class VenomViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val appContext = application.applicationContext
+    private val storage = SecurePreferences(appContext)
+    private val memoryStore = MemoryStore(appContext)
+    val updateManager = GitHubUpdateManager(appContext)
+
+    private val toolsExecutor = DeviceToolsExecutor(
+        context = appContext,
+        memoryStore = memoryStore,
+        isMemoryPaused = { _uiState.value.settings.memoryPaused },
+        onMemoriesChanged = { reloadMemories() }
+    )
+    private val aiBrain = AIBrain(memoryStore, toolsExecutor)
+
+    private val _uiState = MutableStateFlow(VenomUiState())
+    val uiState: StateFlow<VenomUiState> = _uiState.asStateFlow()
+
+    private val pendingUserTranscript = StringBuilder()
+    private val pendingModelTranscript = StringBuilder()
+    private val conversationContext = ArrayDeque<String>(MAX_CONTEXT_MESSAGES)
+    private var retryAttempts = 0
+    private var userRequestedStop = false
+    private var retryJob: kotlinx.coroutines.Job? = null
+    private var toolExecutionJob: kotlinx.coroutines.Job? = null
+    private var brainAnalysisJob: kotlinx.coroutines.Job? = null
+    private var lastSentText: String = ""
+    private var lastSentAtMs: Long = 0L
+
+    private val liveClient: GeminiLiveClient = GeminiLiveClient(object : GeminiLiveClient.Listener {
+        override fun onSetupComplete(handshakeLatencyMs: Long) {
+            val currentSettings = _uiState.value.settings
+            audioEngine.setMuted(_uiState.value.isMuted)
+            audioEngine.start(
+                loudspeakerEnabled = currentSettings.loudspeakerEnabled,
+                micGainBoostEnabled = currentSettings.micGainBoostEnabled
+            )
+            LiveSessionService.start(appContext, isMuted = _uiState.value.isMuted, status = if (_uiState.value.isMuted) "Microphone muted" else "Listening on ${currentSettings.modelId}")
+            retryAttempts = 0
+            addLog("LIVE", "Connected to ${currentSettings.modelId} in ${handshakeLatencyMs}ms")
+            _uiState.update { state ->
+                state.copy(
+                    connectionState = LiveConnectionState.LISTENING,
+                    statusMessage = "Listening",
+                    errorBanner = null,
+                    telemetry = state.telemetry.copy(
+                        handshakeLatencyMs = handshakeLatencyMs,
+                        sessionStartedAtMs = System.currentTimeMillis(),
+                        loudspeakerActive = currentSettings.loudspeakerEnabled
+                    )
+                )
+            }
+        }
+
+        override fun onAudioChunkReceived(pcmBytes: ByteArray) {
+            audioEngine.enqueueOutputPcm(pcmBytes)
+            _uiState.update { state ->
+                state.copy(
+                    connectionState = LiveConnectionState.SPEAKING,
+                    statusMessage = "Speaking",
+                    telemetry = state.telemetry.copy(
+                        packetsReceived = state.telemetry.packetsReceived + 1
+                    )
+                )
+            }
+        }
+
+        override fun onInputTranscription(text: String) {
+            commitPendingModelTurnIfNeeded()
+            pendingUserTranscript.append(text)
+            _uiState.update { it.copy(liveInputPreview = pendingUserTranscript.toString().trim()) }
+        }
+
+        override fun onOutputTranscription(text: String) {
+            commitPendingUserTurnIfNeeded()
+            pendingModelTranscript.append(text)
+            _uiState.update { it.copy(liveOutputPreview = pendingModelTranscript.toString().trim()) }
+        }
+
+        override fun onModelTextPart(text: String) {
+            if (pendingModelTranscript.isEmpty()) {
+                pendingModelTranscript.append(text)
+                _uiState.update { it.copy(liveOutputPreview = pendingModelTranscript.toString().trim()) }
+            }
+        }
+
+        override fun onToolCalls(calls: List<LiveFunctionCall>) {
+            toolExecutionJob?.cancel()
+            toolExecutionJob = viewModelScope.launch {
+                _uiState.update {
+                    it.copy(
+                        connectionState = LiveConnectionState.THINKING,
+                        statusMessage = "Thinking"
+                    )
+                }
+
+                val results = aiBrain.toolOrchestrator.executeBatch(
+                    calls = calls,
+                    onToolStarted = { call ->
+                        val chipId = UUID.randomUUID().toString()
+                        appendToolChip(chipId, call.name, "running...", ToolChipStatus.RUNNING)
+                        addLog("TOOL", "Executing ${call.name}")
+                        chipId
+                    },
+                    onToolFinished = { chipId, call, res ->
+                        updateToolChip(
+                            chipId = chipId,
+                            text = res.chatNotice,
+                            status = if (res.isError) ToolChipStatus.ERROR else ToolChipStatus.SUCCESS
+                        )
+                        addLog("TOOL", "${call.name} -> ${res.chatNotice}", isError = res.isError)
+                    }
+                )
+
+                results.forEach { run ->
+                    pushConversationContext("Tool(${run.call.name}): ${run.wireResponse}")
+                }
+                val wireBatch = results.map { Triple(it.call.id, it.call.name, it.wireResponse) }
+                liveClient.sendToolResponses(wireBatch)
+            }
+        }
+
+        override fun onInterrupted() {
+            audioEngine.flushPlayback()
+            commitPendingModelTurnIfNeeded()
+            _uiState.update {
+                it.copy(
+                    connectionState = LiveConnectionState.LISTENING,
+                    statusMessage = "Listening"
+                )
+            }
+        }
+
+        override fun onTurnComplete() {
+            commitPendingUserTurnIfNeeded()
+            commitPendingModelTurnIfNeeded()
+            _uiState.update { state ->
+                if (state.connectionState == LiveConnectionState.SPEAKING ||
+                    state.connectionState == LiveConnectionState.THINKING ||
+                    state.connectionState == LiveConnectionState.LISTENING
+                ) {
+                    state.copy(
+                        connectionState = LiveConnectionState.LISTENING,
+                        statusMessage = if (state.isMuted) "Muted" else "Listening"
+                    )
+                } else {
+                    state
+                }
+            }
+        }
+
+        override fun onDisconnected(code: Int, reason: String) {
+            stopAudioAndService()
+            commitPendingUserTurnIfNeeded()
+            commitPendingModelTurnIfNeeded()
+            addLog("LIVE", "Disconnected ($code): $reason", isError = code != 1000)
+            _uiState.update {
+                it.copy(
+                    connectionState = LiveConnectionState.IDLE,
+                    statusMessage = "Offline",
+                    errorBanner = if (code != 1000) reason else null
+                )
+            }
+        }
+
+        override fun onError(message: String) {
+            stopAudioAndService()
+            commitPendingUserTurnIfNeeded()
+            commitPendingModelTurnIfNeeded()
+            addLog("ERROR", message, isError = true)
+
+            val isAuthError = message.contains("401") ||
+                message.contains("403") ||
+                message.contains("API key", ignoreCase = true)
+
+            if (!userRequestedStop && !isAuthError && retryAttempts < MAX_AUTO_RETRIES) {
+                retryAttempts++
+                val attempt = retryAttempts
+                val delayMs = attempt * 1500L
+                addLog("LIVE", "Transient error — auto-retrying ($attempt/$MAX_AUTO_RETRIES)...")
+                _uiState.update {
+                    it.copy(
+                        connectionState = LiveConnectionState.CONNECTING,
+                        statusMessage = "Reconnecting ($attempt/$MAX_AUTO_RETRIES)...",
+                        errorBanner = null
+                    )
+                }
+                retryJob?.cancel()
+                retryJob = viewModelScope.launch {
+                    delay(delayMs)
+                    if (!userRequestedStop) {
+                        val s = _uiState.value.settings
+                        liveClient.connect(s, memoryStore.all(), conversationContext.toList())
+                    }
+                }
+            } else {
+                _uiState.update {
+                    it.copy(
+                        connectionState = LiveConnectionState.ERROR,
+                        statusMessage = "Offline",
+                        errorBanner = aiBrain.handleFailure(message, _uiState.value.settings.apiKey)
+                    )
+                }
+            }
+        }
+    })
+
+    private val audioEngine: LiveAudioEngine = LiveAudioEngine(
+        context = appContext,
+        onPcmCaptured = { chunk ->
+            val sent = liveClient.sendAudioChunk(chunk)
+            if (sent) {
+                _uiState.update { state ->
+                    state.copy(telemetry = state.telemetry.copy(packetsSent = state.telemetry.packetsSent + 1))
+                }
+            }
+        },
+        onInputAmplitude = { amp -> _uiState.update { it.copy(inputAmplitude = amp) } },
+        onOutputAmplitude = { amp -> _uiState.update { it.copy(outputAmplitude = amp) } },
+        onAudioEffectsStatus = { aec, ns, agc, speaker ->
+            _uiState.update { state ->
+                state.copy(
+                    telemetry = state.telemetry.copy(
+                        aecActive = aec,
+                        nsActive = ns,
+                        agcActive = agc,
+                        loudspeakerActive = speaker
+                    )
+                )
+            }
+        },
+        onAudioError = { msg ->
+            stopLiveSession()
+            addLog("AUDIO", msg, isError = true)
+            _uiState.update {
+                it.copy(
+                    connectionState = LiveConnectionState.ERROR,
+                    errorBanner = msg,
+                    statusMessage = "Offline"
+                )
+            }
+        }
+    )
+
+    init {
+        val loadedSettings = storage.loadSettings()
+        val loadedTranscripts = storage.loadTranscripts()
+        val loadedMemories = memoryStore.all()
+        _uiState.update {
+            it.copy(
+                settings = loadedSettings,
+                transcripts = loadedTranscripts,
+                memories = loadedMemories,
+                statusMessage = "Offline"
+            )
+        }
+        addLog("INIT", "Venom Ai initialized (${loadedMemories.size} memories loaded)")
+
+        viewModelScope.launch {
+            LiveSessionControlBus.actions.collect { action ->
+                when (action) {
+                    LiveNotificationAction.TOGGLE_MUTE -> toggleMute()
+                    LiveNotificationAction.STOP_SESSION -> stopLiveSession()
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            launch { checkForUpdates(silent = true) }
+            delay(1400L)
+            _uiState.update { state ->
+                if (state.currentScreen == AppScreen.Splash) {
+                    state.copy(currentScreen = AppScreen.Main)
+                } else {
+                    state
+                }
+            }
+        }
+    }
+
+    private fun addLog(tag: String, rawMessage: String, isError: Boolean = false) {
+        // Never allow API keys to appear in logs
+        val sanitized = aiBrain.sanitizeLog(rawMessage, _uiState.value.settings.apiKey)
+        val entry = AppLogEntry(System.currentTimeMillis(), tag, sanitized, isError)
+        _uiState.update { state ->
+            state.copy(logs = (state.logs + entry).takeLast(120))
+        }
+    }
+
+    fun clearLogs() {
+        _uiState.update { it.copy(logs = emptyList(), snackbarMessage = "Logs cleared.") }
+    }
+
+    fun reloadMemories() {
+        _uiState.update { it.copy(memories = memoryStore.all()) }
+    }
+
+    fun editMemory(id: String, newText: String, newCategory: String) {
+        if (memoryStore.update(id, newText, newCategory)) {
+            reloadMemories()
+            addLog("MEMORY", "Updated memory [$newCategory]")
+            _uiState.update { it.copy(snackbarMessage = "Memory updated.") }
+        }
+    }
+
+    fun toggleMemoryPaused(paused: Boolean) {
+        updateSettings(if (paused) "Memory paused." else "Memory resumed.") {
+            it.copy(memoryPaused = paused)
+        }
+    }
+
+    fun deleteMemory(id: String) {
+        memoryStore.removeById(id)
+        reloadMemories()
+        addLog("MEMORY", "Deleted a saved memory")
+        _uiState.update { it.copy(snackbarMessage = "Memory removed.") }
+    }
+
+    fun toggleMute() {
+        val next = !_uiState.value.isMuted
+        audioEngine.setMuted(next)
+        _uiState.update { state ->
+            val nextStatus = when {
+                state.connectionState == LiveConnectionState.LISTENING && next -> "Muted"
+                state.connectionState == LiveConnectionState.LISTENING && !next -> "Listening"
+                else -> state.statusMessage
+            }
+            state.copy(isMuted = next, statusMessage = nextStatus)
+        }
+        val active = _uiState.value.connectionState
+        if (active == LiveConnectionState.LISTENING || active == LiveConnectionState.SPEAKING || active == LiveConnectionState.THINKING) {
+            LiveSessionService.updateState(
+                appContext,
+                isMuted = next,
+                status = if (next) "Microphone muted — tap Resume Mic" else "Listening on ${_uiState.value.settings.modelId}"
+            )
+        }
+    }
+
+    fun navigateTo(screen: AppScreen) {
+        _uiState.update { state ->
+            val parent = when (screen) {
+                AppScreen.SettingsHub, AppScreen.MenuHub, AppScreen.Main -> AppScreen.Main
+                else -> state.currentScreen
+            }
+            state.copy(previousScreen = parent, currentScreen = screen)
+        }
+    }
+
+    fun navigateBack() {
+        _uiState.update { state ->
+            val target = when (state.currentScreen) {
+                AppScreen.SettingsHub, AppScreen.MenuHub -> AppScreen.Main
+                AppScreen.ApiKeySection,
+                AppScreen.ModelsSection,
+                AppScreen.VoiceAudioSection,
+                AppScreen.PersonaSection,
+                AppScreen.TelemetrySection,
+                AppScreen.UpdatesSection,
+                AppScreen.PermissionsSection,
+                AppScreen.MemoriesSection,
+                AppScreen.LogsSection,
+                AppScreen.VoicePersonalitySection -> state.previousScreen
+                else -> AppScreen.Main
+            }
+            state.copy(currentScreen = target, previousScreen = AppScreen.Main)
+        }
+    }
+
+    fun selectTab(tab: MainTab) {
+        _uiState.update { it.copy(currentScreen = AppScreen.Main, previousScreen = AppScreen.Main, activeTab = tab) }
+    }
+
+    fun toggleLiveSession() {
+        val state = _uiState.value
+        val isActive = state.connectionState == LiveConnectionState.CONNECTING ||
+            state.connectionState == LiveConnectionState.LISTENING ||
+            state.connectionState == LiveConnectionState.THINKING ||
+            state.connectionState == LiveConnectionState.SPEAKING
+        if (isActive) stopLiveSession() else startLiveSession()
+    }
+
+    fun startLiveSession() {
+        val settings = _uiState.value.settings
+        if (!settings.hasApiKey) {
+            _uiState.update { it.copy(showApiKeyMissingDialog = true, statusMessage = "Offline") }
+            return
+        }
+        val currentMemories = memoryStore.all()
+        addLog("LIVE", "Connecting to ${settings.modelId} (${currentMemories.size} memories)")
+        _uiState.update {
+            it.copy(
+                connectionState = LiveConnectionState.CONNECTING,
+                statusMessage = "Connecting",
+                errorBanner = null,
+                memories = currentMemories,
+                telemetry = LiveTelemetry(loudspeakerActive = settings.loudspeakerEnabled)
+            )
+        }
+        userRequestedStop = false
+        retryAttempts = 0
+        retryJob?.cancel()
+        toolExecutionJob?.cancel()
+        aiBrain.toolOrchestrator.resetSessionGuards()
+        liveClient.connect(settings, currentMemories, conversationContext.toList())
+    }
+
+    fun stopLiveSession() {
+        userRequestedStop = true
+        retryJob?.cancel()
+        toolExecutionJob?.cancel()
+        brainAnalysisJob?.cancel()
+        liveClient.disconnect()
+        stopAudioAndService()
+        commitPendingUserTurnIfNeeded()
+        commitPendingModelTurnIfNeeded()
+        _uiState.update {
+            it.copy(
+                connectionState = LiveConnectionState.IDLE,
+                statusMessage = "Offline",
+                inputAmplitude = 0f,
+                outputAmplitude = 0f
+            )
+        }
+    }
+
+    fun sendLiveText(text: String) {
+        val cleaned = text.trim()
+        if (cleaned.isEmpty()) return
+        val now = System.currentTimeMillis()
+        if (cleaned.equals(lastSentText, ignoreCase = true) && (now - lastSentAtMs) < 1200L) {
+            return
+        }
+        lastSentText = cleaned
+        lastSentAtMs = now
+        val state = _uiState.value
+        if (!state.settings.hasApiKey) {
+            _uiState.update { it.copy(showApiKeyMissingDialog = true) }
+            return
+        }
+        if (state.connectionState == LiveConnectionState.IDLE || state.connectionState == LiveConnectionState.ERROR) {
+            _uiState.update { it.copy(snackbarMessage = "Start the live session first.") }
+            return
+        }
+        viewModelScope.launch {
+            val res = aiBrain.processInput(
+                AIRequest(
+                    rawInput = cleaned,
+                    isVoiceTurn = false,
+                    recentContext = conversationContext.toList(),
+                    settings = _uiState.value.settings
+                )
+            )
+            addLog(
+                "BRAIN",
+                "Intent=${res.intent.type.name} (${String.format(java.util.Locale.US, "%.2f", res.intent.confidence)}) depth=${res.blueprint.depth.name} lang=${res.blueprint.preferredLanguage.name} subtasks=${res.reasoningAnalysis.subtasks.size}"
+            )
+        }
+        if (liveClient.sendTextMessage(cleaned)) {
+            appendTranscriptMessage(TranscriptRole.USER, cleaned)
+        } else {
+            _uiState.update { it.copy(errorBanner = "Failed to send message over live socket.") }
+        }
+    }
+
+    private fun commitPendingUserTurnIfNeeded() {
+        val text = pendingUserTranscript.toString().trim()
+        if (text.isNotEmpty()) {
+            pendingUserTranscript.clear()
+            appendTranscriptMessage(TranscriptRole.USER, text)
+            viewModelScope.launch {
+                val res = aiBrain.processInput(
+                    AIRequest(
+                        rawInput = text,
+                        isVoiceTurn = true,
+                        recentContext = conversationContext.toList(),
+                        settings = _uiState.value.settings
+                    )
+                )
+                addLog(
+                    "BRAIN",
+                    "Intent=${res.intent.type.name} (${String.format(java.util.Locale.US, "%.2f", res.intent.confidence)}) depth=${res.blueprint.depth.name} lang=${res.blueprint.preferredLanguage.name} subtasks=${res.reasoningAnalysis.subtasks.size}"
+                )
+            }
+            _uiState.update { it.copy(liveInputPreview = "") }
+        }
+    }
+
+    private fun commitPendingModelTurnIfNeeded() {
+        val text = pendingModelTranscript.toString().trim()
+        if (text.isNotEmpty()) {
+            pendingModelTranscript.clear()
+            aiBrain.formatAndValidateAssistantText(text)?.let { appendTranscriptMessage(TranscriptRole.VENOM, it) }
+            _uiState.update { it.copy(liveOutputPreview = "") }
+        }
+    }
+
+    private fun pushConversationContext(line: String) {
+        val cleaned = line.trim().take(280)
+        if (cleaned.isEmpty()) return
+        if (conversationContext.size >= MAX_CONTEXT_MESSAGES) {
+            conversationContext.removeFirst()
+        }
+        conversationContext.addLast(cleaned)
+    }
+
+    private fun appendTranscriptMessage(role: TranscriptRole, text: String) {
+        if (role == TranscriptRole.USER) {
+            pushConversationContext("User: $text")
+        } else if (role == TranscriptRole.VENOM) {
+            pushConversationContext("Assistant: $text")
+        }
+        val msg = TranscriptMessage(
+            id = UUID.randomUUID().toString(),
+            role = role,
+            text = text,
+            timestampMs = System.currentTimeMillis(),
+            isFinal = true
+        )
+        _uiState.update { state ->
+            val updated = state.transcripts + msg
+            storage.saveTranscripts(updated)
+            state.copy(transcripts = updated)
+        }
+    }
+
+    private fun appendToolChip(id: String, toolName: String, text: String, status: ToolChipStatus) {
+        val chip = TranscriptMessage(
+            id = id,
+            role = TranscriptRole.TOOL,
+            text = text,
+            timestampMs = System.currentTimeMillis(),
+            isFinal = true,
+            toolName = toolName,
+            toolStatus = status
+        )
+        _uiState.update { state ->
+            val updated = state.transcripts + chip
+            storage.saveTranscripts(updated)
+            state.copy(transcripts = updated)
+        }
+    }
+
+    private fun updateToolChip(chipId: String, text: String, status: ToolChipStatus) {
+        _uiState.update { state ->
+            val updated = state.transcripts.map { msg ->
+                if (msg.id == chipId) msg.copy(text = text, toolStatus = status) else msg
+            }
+            storage.saveTranscripts(updated)
+            state.copy(transcripts = updated)
+        }
+    }
+
+    fun saveApiKey(rawKey: String) {
+        val cleaned = rawKey.trim()
+        val updated = _uiState.value.settings.copy(apiKey = cleaned)
+        storage.saveApiKey(cleaned)
+        addLog("VAULT", if (cleaned.isNotEmpty()) "Gemini API key updated (masked)" else "Gemini API key cleared")
+        _uiState.update {
+            it.copy(
+                settings = updated,
+                errorBanner = null,
+                snackbarMessage = if (cleaned.isNotEmpty()) "Gemini API key saved securely." else "Gemini API key cleared."
+            )
+        }
+    }
+
+    fun updateSettings(
+        feedback: String = "Configuration updated.",
+        transform: (VenomSettings) -> VenomSettings
+    ) {
+        val updated = transform(_uiState.value.settings)
+        storage.saveSettings(updated)
+        _uiState.update { it.copy(settings = updated, snackbarMessage = feedback) }
+    }
+
+    fun checkForUpdates(silent: Boolean = false) {
+        viewModelScope.launch {
+            if (!silent) _uiState.update { it.copy(updateState = UpdateUiState.Checking) }
+            val result = updateManager.checkLatestRelease()
+            result.onSuccess { release ->
+                if (release != null) {
+                    stopLiveSession()
+                    addLog("UPDATE", "New release found: ${release.tagName}")
+                    _uiState.update {
+                        it.copy(
+                            updateState = UpdateUiState.UpdateRequired(
+                                currentVersion = updateManager.currentCleanVersion(),
+                                release = release
+                            )
+                        )
+                    }
+                } else if (!silent) {
+                    _uiState.update {
+                        it.copy(
+                            updateState = UpdateUiState.UpToDate(updateManager.currentCleanVersion()),
+                            snackbarMessage = "Venom Ai v${updateManager.currentCleanVersion()} is up to date."
+                        )
+                    }
+                }
+            }.onFailure { err ->
+                if (!silent) {
+                    _uiState.update {
+                        it.copy(updateState = UpdateUiState.CheckError(err.localizedMessage ?: "Unable to reach GitHub Releases."))
+                    }
+                }
+            }
+        }
+    }
+
+    fun startForcedUpdateDownload() {
+        val current = _uiState.value.updateState as? UpdateUiState.UpdateRequired ?: return
+        if (current.isDownloading) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(updateState = current.copy(isDownloading = true, progressPercent = 0, downloadedBytes = 0L, errorMessage = null))
+            }
+            val downloadResult = updateManager.downloadApk(current.release) { pct, downloaded, total, speed ->
+                _uiState.update { state ->
+                    val upd = state.updateState as? UpdateUiState.UpdateRequired ?: return@update state
+                    state.copy(
+                        updateState = upd.copy(
+                            isDownloading = pct < 100,
+                            progressPercent = pct,
+                            downloadedBytes = downloaded,
+                            totalBytes = total,
+                            speedBytesPerSec = speed
+                        )
+                    )
+                }
+            }
+            downloadResult.onSuccess { apkFile ->
+                _uiState.update { state ->
+                    val upd = state.updateState as? UpdateUiState.UpdateRequired ?: return@update state
+                    state.copy(
+                        updateState = upd.copy(
+                            isDownloading = false,
+                            progressPercent = 100,
+                            downloadedApkPath = apkFile.absolutePath,
+                            errorMessage = null
+                        )
+                    )
+                }
+                installDownloadedUpdate()
+            }.onFailure { err ->
+                _uiState.update { state ->
+                    val upd = state.updateState as? UpdateUiState.UpdateRequired ?: return@update state
+                    state.copy(updateState = upd.copy(isDownloading = false, errorMessage = err.localizedMessage ?: "Download failed."))
+                }
+            }
+        }
+    }
+
+    fun installDownloadedUpdate() {
+        val current = _uiState.value.updateState as? UpdateUiState.UpdateRequired ?: return
+        val path = current.downloadedApkPath ?: return
+        val apkFile = File(path)
+        if (!apkFile.exists()) {
+            startForcedUpdateDownload()
+            return
+        }
+        if (!updateManager.canInstallPackages()) {
+            _uiState.update { it.copy(showInstallPermissionDialog = true) }
+            return
+        }
+        if (!updateManager.launchApkInstaller(apkFile)) {
+            _uiState.update { state ->
+                val upd = state.updateState as? UpdateUiState.UpdateRequired ?: return@update state
+                state.copy(updateState = upd.copy(errorMessage = "Could not open Android package installer."))
+            }
+        }
+    }
+
+    fun dismissApiKeyDialog() = _uiState.update { it.copy(showApiKeyMissingDialog = false) }
+    fun requestClearChat() = _uiState.update { it.copy(showClearChatDialog = true) }
+    fun dismissClearChatDialog() = _uiState.update { it.copy(showClearChatDialog = false) }
+    fun confirmClearChat() {
+        conversationContext.clear()
+        storage.clearTranscripts()
+        pendingUserTranscript.clear()
+        pendingModelTranscript.clear()
+        _uiState.update {
+            it.copy(
+                transcripts = emptyList(),
+                liveInputPreview = "",
+                liveOutputPreview = "",
+                showClearChatDialog = false,
+                snackbarMessage = "Chat cleared."
+            )
+        }
+    }
+
+    fun requestResetSettings() = _uiState.update { it.copy(showResetSettingsDialog = true) }
+    fun dismissResetSettingsDialog() = _uiState.update { it.copy(showResetSettingsDialog = false) }
+    fun confirmResetSettings() {
+        stopLiveSession()
+        storage.clearAll()
+        memoryStore.clearAll()
+        _uiState.update {
+            it.copy(
+                settings = VenomSettings(),
+                transcripts = emptyList(),
+                memories = emptyList(),
+                liveInputPreview = "",
+                liveOutputPreview = "",
+                showResetSettingsDialog = false,
+                statusMessage = "Offline",
+                snackbarMessage = "All local settings, memories, and transcripts cleared."
+            )
+        }
+    }
+
+    fun dismissInstallPermissionDialog() = _uiState.update { it.copy(showInstallPermissionDialog = false) }
+    fun dismissErrorBanner() = _uiState.update { it.copy(errorBanner = null) }
+    fun showSnackbar(message: String) = _uiState.update { it.copy(snackbarMessage = message) }
+    fun consumeSnackbar() = _uiState.update { it.copy(snackbarMessage = null) }
+    fun notifyPermissionDenied(message: String) = _uiState.update { it.copy(errorBanner = aiBrain.handleFailure(message, _uiState.value.settings.apiKey)) }
+
+    private fun stopAudioAndService() {
+        audioEngine.stop()
+        LiveSessionService.stop(appContext)
+    }
+
+    companion object {
+        private const val MAX_CONTEXT_MESSAGES = 20
+        private const val MAX_AUTO_RETRIES = 2
+    }
+
+    override fun onCleared() {
+        liveClient.disconnect()
+        stopAudioAndService()
+        super.onCleared()
+    }
+}
