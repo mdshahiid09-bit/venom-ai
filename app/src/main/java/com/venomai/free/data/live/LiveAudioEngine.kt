@@ -195,12 +195,16 @@ class LiveAudioEngine(
                         chunkBuffer.copyOfRange(0, read)
                     }
 
-                    val isEchoGateActive = playbackQueue.isNotEmpty() ||
-                        (System.currentTimeMillis() - lastPlaybackActiveMs.get()) <= ECHO_GATE_TAIL_MS
+                    val now = System.currentTimeMillis()
+                    val elapsedSincePlayback = now - lastPlaybackActiveMs.get()
+                    val isActivelyPlaying = playbackQueue.isNotEmpty() ||
+                        elapsedSincePlayback <= ACTIVE_PLAYBACK_WINDOW_MS
+                    val isInEchoTail = !isActivelyPlaying &&
+                        elapsedSincePlayback <= ECHO_GATE_TAIL_MS
 
-                    // Never boost mic gain while loudspeaker is playing to avoid amplifying self-echo
-                    if (micGainBoostEnabled && !isEchoGateActive) {
-                        applySoftMicGain(data, read, gain = 1.30f)
+                    // Boost mic gently when idle; avoid boosting speaker bleed during active playback
+                    if (micGainBoostEnabled && !isActivelyPlaying) {
+                        applySoftMicGain(data, read, gain = 1.28f)
                     }
 
                     val rms = calculateNormalizedRms(data, read)
@@ -208,18 +212,29 @@ class LiveAudioEngine(
                     if (isMutedFlag.get()) {
                         consecutiveLoudFrames = 0
                         onInputAmplitude(0f)
-                    } else if (isEchoGateActive) {
+                    } else if (isActivelyPlaying) {
                         if (rms >= BARGE_IN_RMS_THRESHOLD) {
                             consecutiveLoudFrames++
                         } else {
                             consecutiveLoudFrames = 0
                         }
                         if (consecutiveLoudFrames >= BARGE_IN_REQUIRED_FRAMES) {
-                            // Confirmed intentional close-mic human barge-in
+                            // Instant local barge-in: stop speaker immediately (<80ms) and stream user voice!
+                            flushPlayback()
+                            consecutiveLoudFrames = 0
                             onInputAmplitude(rms)
                             onPcmCaptured(data)
                         } else {
                             // Suppress speaker echo completely
+                            onInputAmplitude(0f)
+                            onPcmCaptured(ByteArray(read))
+                        }
+                    } else if (isInEchoTail) {
+                        if (rms >= ECHO_TAIL_RMS_THRESHOLD) {
+                            lastPlaybackActiveMs.set(0L)
+                            onInputAmplitude(rms)
+                            onPcmCaptured(data)
+                        } else {
                             onInputAmplitude(0f)
                             onPcmCaptured(ByteArray(read))
                         }
@@ -358,10 +373,12 @@ class LiveAudioEngine(
         const val OUTPUT_SAMPLE_RATE = 24000
         // 40ms of 16kHz 16-bit mono PCM = 1280 bytes
         private const val CAPTURE_CHUNK_BYTES = 1280
-        // Software echo gate stays active while Jarvis speaks + 300ms tail
-        private const val ECHO_GATE_TAIL_MS = 750L
-        // Normalized RMS threshold: blocks speaker bleed, lets nearby user barge in
-        private const val BARGE_IN_RMS_THRESHOLD = 0.46f
-        private const val BARGE_IN_REQUIRED_FRAMES = 3
+        // Active playback window & post-speech echo tail
+        private const val ACTIVE_PLAYBACK_WINDOW_MS = 180L
+        private const val ECHO_GATE_TAIL_MS = 550L
+        // Calibrated for instant human barge-in ('Stop') while blocking AEC-suppressed speaker echo
+        private const val BARGE_IN_RMS_THRESHOLD = 0.28f
+        private const val BARGE_IN_REQUIRED_FRAMES = 2
+        private const val ECHO_TAIL_RMS_THRESHOLD = 0.18f
     }
 }
