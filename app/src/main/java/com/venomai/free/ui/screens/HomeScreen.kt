@@ -1,7 +1,6 @@
 package com.venomai.free.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -10,7 +9,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,33 +17,23 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.venomai.free.R
 import com.venomai.free.data.model.LiveConnectionState
-import com.venomai.free.data.model.ToolChipStatus
-import com.venomai.free.data.model.TranscriptMessage
-import com.venomai.free.data.model.TranscriptRole
 import com.venomai.free.data.model.VenomUiState
 import com.venomai.free.ui.components.ErrorGlassBanner
 import com.venomai.free.ui.components.GlassCard
@@ -59,14 +47,19 @@ fun HomeScreen(
     onOpenMenu: () -> Unit,
     onOpenSettings: () -> Unit,
     onOrbTap: () -> Unit,
+    onToggleMute: () -> Unit,
     onDismissError: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val screenWidthDp = LocalConfiguration.current.screenWidthDp
-    val orbDp = (screenWidthDp * 0.58f).coerceIn(185f, 255f).dp
-    val listState = rememberLazyListState()
-
+    val orbDp = (screenWidthDp * 0.64f).coerceIn(220f, 290f).dp
     val assistantTitle = uiState.settings.assistantName.trim().ifEmpty { "Jarvis" }.uppercase()
+
+    val isLive = uiState.connectionState == LiveConnectionState.CONNECTING ||
+        uiState.connectionState == LiveConnectionState.LISTENING ||
+        uiState.connectionState == LiveConnectionState.THINKING ||
+        uiState.connectionState == LiveConnectionState.SPEAKING
+
     val statusColor = when (uiState.connectionState) {
         LiveConnectionState.LISTENING -> VenomColors.CyanAccent
         LiveConnectionState.THINKING, LiveConnectionState.CONNECTING -> VenomColors.VioletAccent
@@ -75,24 +68,15 @@ fun HomeScreen(
         LiveConnectionState.IDLE -> VenomColors.TextSecondary
     }
 
-    LaunchedEffect(uiState.transcripts.size, uiState.liveInputPreview, uiState.liveOutputPreview) {
-        val total = uiState.transcripts.size +
-            (if (uiState.liveInputPreview.isNotBlank()) 1 else 0) +
-            (if (uiState.liveOutputPreview.isNotBlank()) 1 else 0)
-        if (total > 0) {
-            listState.animateScrollToItem(total - 1)
-        }
-    }
-
     Column(
         modifier = modifier
             .fillMaxSize()
             .statusBarsPadding()
             .padding(horizontal = VenomDimens.ScreenHorizontalPadding)
-            .padding(top = 10.dp, bottom = 106.dp),
+            .padding(top = 12.dp, bottom = 112.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Slim HUD Header: Left = Menu + wide-spaced JARVIS & status line | Right = Circular Settings Button
+        // Slim HUD Header
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -104,7 +88,7 @@ fun HomeScreen(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(42.dp)
                         .clip(CircleShape)
                         .background(VenomColors.GlassFill)
                         .border(1.dp, VenomColors.GlassBorderSubtle, CircleShape)
@@ -113,9 +97,9 @@ fun HomeScreen(
                 ) {
                     Icon(
                         painter = painterResource(id = R.drawable.ic_menu),
-                        contentDescription = "Modules Menu",
+                        contentDescription = "Command Modules",
                         tint = VenomColors.CyanAccent,
-                        modifier = Modifier.size(19.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                 }
 
@@ -171,7 +155,7 @@ fun HomeScreen(
         ) {
             uiState.errorBanner?.let { err ->
                 Column {
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
                     ErrorGlassBanner(
                         message = err,
                         onDismiss = onDismissError,
@@ -182,9 +166,9 @@ fun HomeScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.weight(1f))
 
-        // Center Large Reactive HUD Orb (~60% screen width)
+        // Pure Centered Reactive JARVIS ORB
         VenomOrb(
             connectionState = uiState.connectionState,
             inputAmplitude = uiState.inputAmplitude,
@@ -193,14 +177,67 @@ fun HomeScreen(
             orbSize = orbDp
         )
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(22.dp))
 
-        if (!uiState.settings.hasApiKey) {
+        Text(
+            text = when (uiState.connectionState) {
+                LiveConnectionState.IDLE -> "Tap the orb or mic to begin"
+                LiveConnectionState.CONNECTING -> "Establishing Gemini Live channel..."
+                LiveConnectionState.LISTENING -> if (uiState.isMuted) "Microphone Muted" else "Listening..."
+                LiveConnectionState.THINKING -> "Executing command..."
+                LiveConnectionState.SPEAKING -> "$assistantTitle is speaking"
+                LiveConnectionState.ERROR -> "Connection interrupted"
+            },
+            style = MaterialTheme.typography.bodyLarge,
+            color = VenomColors.TextSecondary,
+            textAlign = TextAlign.Center
+        )
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // Compact Mute Toggle Pill (visible when live)
+        AnimatedVisibility(visible = isLive) {
+            Row(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(
+                        if (uiState.isMuted) VenomColors.AmberAccent.copy(alpha = 0.2f)
+                        else VenomColors.GlassFill
+                    )
+                    .border(
+                        1.dp,
+                        if (uiState.isMuted) VenomColors.AmberAccent else VenomColors.GlassBorderSubtle,
+                        CircleShape
+                    )
+                    .clickable(onClick = onToggleMute)
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    painter = painterResource(
+                        id = if (uiState.isMuted) R.drawable.ic_mic_off else R.drawable.ic_mic
+                    ),
+                    contentDescription = "Mute toggle",
+                    tint = if (uiState.isMuted) VenomColors.AmberAccent else VenomColors.CyanAccent,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = if (uiState.isMuted) "UNMUTE MIC" else "MUTE MIC",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = VenomColors.TextPrimary,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+
+        if (!uiState.settings.hasApiKey && uiState.errorBanner == null) {
+            Spacer(modifier = Modifier.height(18.dp))
             GlassCard(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(18.dp),
                 borderAccent = VenomColors.AmberAccent.copy(alpha = 0.65f),
-                padding = 12.dp,
+                padding = 14.dp,
                 onClick = onOpenSettings
             ) {
                 Text(
@@ -208,188 +245,15 @@ fun HomeScreen(
                     style = MaterialTheme.typography.titleMedium,
                     color = VenomColors.AmberAccent
                 )
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = "Tap to open Settings and configure your free Google AI Studio key.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = VenomColors.TextSecondary
                 )
             }
-            Spacer(modifier = Modifier.height(8.dp))
         }
 
-        // Live Chat + Tool Chips directly below Orb
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(vertical = 6.dp)
-        ) {
-            items(uiState.transcripts, key = { it.id }) { msg ->
-                AnimatedVisibility(visible = true, enter = fadeIn(tween(260))) {
-                    HudChatItem(
-                        message = msg,
-                        assistantLabel = assistantTitle
-                    )
-                }
-            }
-
-            if (uiState.liveInputPreview.isNotBlank()) {
-                item(key = "live_in") {
-                    HudChatBubble(
-                        label = "YOU • LIVE",
-                        text = uiState.liveInputPreview,
-                        isUser = true
-                    )
-                }
-            }
-
-            if (uiState.liveOutputPreview.isNotBlank()) {
-                item(key = "live_out") {
-                    HudChatBubble(
-                        label = "$assistantTitle • LIVE",
-                        text = uiState.liveOutputPreview,
-                        isUser = false
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun HudChatItem(
-    message: TranscriptMessage,
-    assistantLabel: String
-) {
-    when (message.role) {
-        TranscriptRole.TOOL -> HudToolChip(
-            toolName = message.toolName ?: "tool",
-            result = message.text,
-            status = message.toolStatus ?: ToolChipStatus.SUCCESS
-        )
-        TranscriptRole.USER -> HudChatBubble(
-            label = "YOU",
-            text = message.text,
-            isUser = true
-        )
-        TranscriptRole.VENOM -> HudChatBubble(
-            label = assistantLabel,
-            text = message.text,
-            isUser = false
-        )
-    }
-}
-
-@Composable
-private fun HudChatBubble(
-    label: String,
-    text: String,
-    isUser: Boolean
-) {
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = if (isUser) Alignment.End else Alignment.Start
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = if (isUser) VenomColors.CyanAccent else VenomColors.VioletAccent,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth(0.84f)
-                .clip(
-                    RoundedCornerShape(
-                        topStart = 18.dp,
-                        topEnd = 18.dp,
-                        bottomStart = if (isUser) 18.dp else 6.dp,
-                        bottomEnd = if (isUser) 6.dp else 18.dp
-                    )
-                )
-                .background(if (isUser) Color(0x1235E0FF) else Color(0x1EFFFFFF))
-                .border(
-                    width = 1.dp,
-                    color = if (isUser) VenomColors.CyanAccent.copy(alpha = 0.72f) else VenomColors.GlassBorderSubtle,
-                    shape = RoundedCornerShape(
-                        topStart = 18.dp,
-                        topEnd = 18.dp,
-                        bottomStart = if (isUser) 18.dp else 6.dp,
-                        bottomEnd = if (isUser) 6.dp else 18.dp
-                    )
-                )
-                .padding(horizontal = 13.dp, vertical = 10.dp)
-        ) {
-            Text(
-                text = text,
-                style = MaterialTheme.typography.bodyLarge,
-                color = VenomColors.TextPrimary
-            )
-        }
-    }
-}
-
-@Composable
-private fun HudToolChip(
-    toolName: String,
-    result: String,
-    status: ToolChipStatus
-) {
-    val accent = when (status) {
-        ToolChipStatus.RUNNING -> VenomColors.CyanAccent
-        ToolChipStatus.SUCCESS -> VenomColors.EmeraldAccent
-        ToolChipStatus.ERROR -> VenomColors.CrimsonAccent
-    }
-
-    Box(
-        modifier = Modifier.fillMaxWidth(),
-        contentAlignment = Alignment.Center
-    ) {
-        Row(
-            modifier = Modifier
-                .clip(CircleShape)
-                .background(accent.copy(alpha = 0.14f))
-                .border(1.dp, accent.copy(alpha = 0.55f), CircleShape)
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp)
-        ) {
-            when (status) {
-                ToolChipStatus.RUNNING -> {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(13.dp),
-                        strokeWidth = 1.8.dp,
-                        color = VenomColors.CyanAccent
-                    )
-                }
-                ToolChipStatus.SUCCESS -> {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_check),
-                        contentDescription = "Success",
-                        tint = VenomColors.EmeraldAccent,
-                        modifier = Modifier.size(14.dp)
-                    )
-                }
-                ToolChipStatus.ERROR -> {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_error),
-                        contentDescription = "Failed",
-                        tint = VenomColors.CrimsonAccent,
-                        modifier = Modifier.size(14.dp)
-                    )
-                }
-            }
-
-            Text(
-                text = "$toolName: $result",
-                style = MaterialTheme.typography.labelLarge,
-                color = VenomColors.TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+        Spacer(modifier = Modifier.weight(1f))
     }
 }

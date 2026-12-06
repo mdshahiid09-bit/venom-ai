@@ -237,7 +237,9 @@ sealed interface UpdateUiState {
 
 enum class MainTab {
     HOME,
-    CHAT
+    CHAT,
+    MEMORIES,
+    MODULES
 }
 
 sealed interface AppScreen {

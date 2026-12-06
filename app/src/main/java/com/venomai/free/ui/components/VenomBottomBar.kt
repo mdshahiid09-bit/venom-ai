@@ -16,13 +16,20 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -33,21 +40,20 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.venomai.free.R
 import com.venomai.free.data.model.LiveConnectionState
+import com.venomai.free.data.model.MainTab
 import com.venomai.free.ui.theme.VenomColors
-import com.venomai.free.ui.theme.VenomDimens
 
 @Composable
 fun VenomBottomBar(
+    activeTab: MainTab,
     connectionState: LiveConnectionState,
-    isMuted: Boolean,
-    hasChatMessages: Boolean,
-    onToggleMute: () -> Unit,
-    onStartStopClick: () -> Unit,
-    onClearChatClick: () -> Unit,
+    onSelectTab: (MainTab) -> Unit,
+    onMicClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val isLive = connectionState == LiveConnectionState.CONNECTING ||
@@ -55,64 +61,117 @@ fun VenomBottomBar(
         connectionState == LiveConnectionState.THINKING ||
         connectionState == LiveConnectionState.SPEAKING
 
-    val infinite = rememberInfiniteTransition(label = "startGlow")
-    val glowScale by infinite.animateFloat(
+    val infinite = rememberInfiniteTransition(label = "micPulse")
+    val pulseScale by infinite.animateFloat(
         initialValue = 1.0f,
         targetValue = 1.24f,
         animationSpec = infiniteRepeatable(
-            animation = tween(1100),
+            animation = tween(1050),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "glowScale"
+        label = "micPulseScale"
     )
 
-    val centerColor by animateColorAsState(
-        targetValue = if (isLive) VenomColors.CrimsonAccent else VenomColors.CyanAccent,
-        animationSpec = tween(300),
-        label = "centerColor"
+    val liveGlow by animateColorAsState(
+        targetValue = when (connectionState) {
+            LiveConnectionState.LISTENING -> VenomColors.CyanAccent
+            LiveConnectionState.THINKING, LiveConnectionState.CONNECTING -> VenomColors.VioletAccent
+            LiveConnectionState.SPEAKING -> VenomColors.EmeraldAccent
+            else -> VenomColors.CyanAccent
+        },
+        animationSpec = tween(350),
+        label = "liveGlow"
     )
 
-    Row(
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 36.dp, vertical = 14.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        contentAlignment = Alignment.BottomCenter
     ) {
-        // Left: Circular Mute / Unmute Button
-        CircularHudButton(
-            iconRes = if (isMuted) R.drawable.ic_mic_off else R.drawable.ic_mic,
-            contentDescription = if (isMuted) "Unmute microphone" else "Mute microphone",
-            size = 52.dp,
-            tint = if (isMuted) VenomColors.AmberAccent else VenomColors.TextPrimary,
-            borderColor = if (isMuted) VenomColors.AmberAccent else VenomColors.GlassBorderSubtle,
-            fillColor = if (isMuted) VenomColors.AmberAccent.copy(alpha = 0.18f) else VenomColors.GlassFill,
-            onClick = onToggleMute
-        )
+        // 5-Slot Frosted Glass Dock (Home | Chat | [Mic Space] | Memories | Modules)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(66.dp)
+                .clip(RoundedCornerShape(26.dp))
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color(0x28FFFFFF), Color(0xDC080E1C))
+                    )
+                )
+                .border(
+                    width = 1.dp,
+                    brush = Brush.linearGradient(
+                        listOf(VenomColors.GlassBorder, VenomColors.GlassBorderSubtle)
+                    ),
+                    shape = RoundedCornerShape(26.dp)
+                )
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            NavTabItem(
+                iconRes = R.drawable.ic_home,
+                label = "Home",
+                selected = activeTab == MainTab.HOME,
+                onClick = { onSelectTab(MainTab.HOME) },
+                modifier = Modifier.weight(1f)
+            )
 
-        // Center: Large Glowing Start / Stop Button
-        Box(contentAlignment = Alignment.Center) {
+            NavTabItem(
+                iconRes = R.drawable.ic_chat,
+                label = "Chat",
+                selected = activeTab == MainTab.CHAT,
+                onClick = { onSelectTab(MainTab.CHAT) },
+                modifier = Modifier.weight(1f)
+            )
+
+            Spacer(modifier = Modifier.width(68.dp))
+
+            NavTabItem(
+                iconRes = R.drawable.ic_spark,
+                label = "Memory",
+                selected = activeTab == MainTab.MEMORIES,
+                onClick = { onSelectTab(MainTab.MEMORIES) },
+                modifier = Modifier.weight(1f)
+            )
+
+            NavTabItem(
+                iconRes = R.drawable.ic_layers,
+                label = "Modules",
+                selected = activeTab == MainTab.MODULES,
+                onClick = { onSelectTab(MainTab.MODULES) },
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        // Item 3 (Center): Elevated Glowing Live Mic Start/Stop Button
+        Box(
+            modifier = Modifier.padding(bottom = 10.dp),
+            contentAlignment = Alignment.Center
+        ) {
             if (isLive) {
                 Box(
                     modifier = Modifier
-                        .size(76.dp)
-                        .scale(glowScale)
+                        .size(72.dp)
+                        .scale(pulseScale)
                         .clip(CircleShape)
-                        .background(VenomColors.CyanAccent.copy(alpha = 0.24f))
+                        .background(liveGlow.copy(alpha = 0.25f))
                 )
             }
             val pressInteraction = remember { MutableInteractionSource() }
             val pressed by pressInteraction.collectIsPressedAsState()
-            val scale by animateFloatAsState(
+            val btnScale by animateFloatAsState(
                 targetValue = if (pressed) 0.90f else 1f,
                 animationSpec = spring(stiffness = 500f),
-                label = "startScale"
+                label = "micScale"
             )
             Box(
                 modifier = Modifier
-                    .size(VenomDimens.CenterActionButtonSize)
-                    .scale(scale)
+                    .size(64.dp)
+                    .scale(btnScale)
                     .clip(CircleShape)
                     .background(
                         Brush.linearGradient(
@@ -125,75 +184,72 @@ fun VenomBottomBar(
                     )
                     .border(
                         width = 1.8.dp,
-                        color = if (isLive) Color.White.copy(alpha = 0.65f) else centerColor.copy(alpha = 0.85f),
+                        color = Color.White.copy(alpha = 0.6f),
                         shape = CircleShape
                     )
                     .clickable(
                         interactionSource = pressInteraction,
                         indication = null,
-                        onClick = onStartStopClick
+                        onClick = onMicClick
                     ),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    painter = painterResource(id = if (isLive) R.drawable.ic_close else R.drawable.ic_bolt),
-                    contentDescription = if (isLive) "Stop session" else "Start session",
+                    painter = painterResource(
+                        id = if (isLive) R.drawable.ic_mic_off else R.drawable.ic_mic
+                    ),
+                    contentDescription = if (isLive) "Stop live voice" else "Start live voice",
                     tint = if (isLive) Color.White else Color(0xFF041318),
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.size(27.dp)
                 )
             }
         }
-
-        // Right: Circular Clear Chat Button
-        CircularHudButton(
-            iconRes = R.drawable.ic_trash,
-            contentDescription = "Clear chat",
-            size = 52.dp,
-            tint = if (hasChatMessages) VenomColors.TextPrimary else VenomColors.TextMuted,
-            borderColor = VenomColors.GlassBorderSubtle,
-            fillColor = VenomColors.GlassFill,
-            onClick = { if (hasChatMessages) onClearChatClick() }
-        )
     }
 }
 
 @Composable
-private fun CircularHudButton(
+private fun NavTabItem(
     @DrawableRes iconRes: Int,
-    contentDescription: String,
-    size: Dp,
-    tint: Color,
-    borderColor: Color,
-    fillColor: Color,
-    onClick: () -> Unit
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
+    val tint = if (selected) VenomColors.CyanAccent else VenomColors.TextSecondary
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.88f else 1f,
+        targetValue = if (pressed) 0.90f else 1f,
         animationSpec = spring(stiffness = 500f),
-        label = "btnScale"
+        label = "tabScale"
     )
 
-    Box(
-        modifier = Modifier
-            .size(size)
+    Column(
+        modifier = modifier
             .scale(scale)
-            .clip(CircleShape)
-            .background(fillColor)
-            .border(1.dp, borderColor, CircleShape)
+            .clip(RoundedCornerShape(16.dp))
             .clickable(
-                interactionSource = interactionSource,
+                interactionSource = interaction,
                 indication = null,
                 onClick = onClick
-            ),
-        contentAlignment = Alignment.Center
+            )
+            .padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
         Icon(
             painter = painterResource(id = iconRes),
-            contentDescription = contentDescription,
+            contentDescription = label,
             tint = tint,
-            modifier = Modifier.size(22.dp)
+            modifier = Modifier.size(21.dp)
+        )
+        Spacer(modifier = Modifier.height(3.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontSize = 10.sp,
+            color = tint,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
         )
     }
 }

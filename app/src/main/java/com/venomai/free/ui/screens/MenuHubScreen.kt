@@ -10,14 +10,16 @@ import com.venomai.free.ui.theme.VenomColors
 @Composable
 fun MenuHubScreen(
     uiState: VenomUiState,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)?,
     onNavigateSection: (AppScreen) -> Unit,
-    onOpenChat: () -> Unit
+    onOpenChat: () -> Unit,
+    extraBottomPadding: androidx.compose.ui.unit.Dp = 16.dp
 ) {
     SectionScaffold(
         title = "Command Modules",
         subtitle = "Dedicated production sections & upgrade hub",
-        onBack = onBack
+        onBack = onBack,
+        extraBottomPadding = extraBottomPadding
     ) {
         SectionNavCard(
             iconRes = R.drawable.ic_shield,

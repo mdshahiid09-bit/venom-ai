@@ -1,5 +1,8 @@
 package com.venomai.free.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,12 +19,12 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -42,14 +45,15 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.venomai.free.R
+import com.venomai.free.data.model.ToolChipStatus
 import com.venomai.free.data.model.TranscriptMessage
 import com.venomai.free.data.model.TranscriptRole
 import com.venomai.free.data.model.VenomUiState
 import com.venomai.free.ui.components.EmptyStateGlassCard
 import com.venomai.free.ui.components.ErrorGlassBanner
-import com.venomai.free.ui.components.GlassCard
 import com.venomai.free.ui.components.GlassIconButton
 import com.venomai.free.ui.theme.VenomColors
 import java.text.SimpleDateFormat
@@ -71,6 +75,7 @@ fun ChatScreen(
     val listState = rememberLazyListState()
     var inputText by remember { mutableStateOf("") }
     val clipboard = LocalClipboardManager.current
+    val assistantTitle = uiState.settings.assistantName.trim().ifEmpty { "Jarvis" }.uppercase()
 
     val hasAnyContent = uiState.transcripts.isNotEmpty() ||
         uiState.liveInputPreview.isNotBlank() ||
@@ -93,7 +98,6 @@ fun ChatScreen(
             .padding(horizontal = 18.dp)
             .padding(top = 12.dp, bottom = 104.dp)
     ) {
-        // Header
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -103,7 +107,8 @@ fun ChatScreen(
                 iconRes = R.drawable.ic_menu,
                 contentDescription = "Open Menu",
                 onClick = onOpenMenu,
-                tint = VenomColors.CyanAccent
+                tint = VenomColors.CyanAccent,
+                size = 42.dp
             )
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -141,10 +146,7 @@ fun ChatScreen(
 
         if (uiState.errorBanner != null) {
             Spacer(modifier = Modifier.height(10.dp))
-            ErrorGlassBanner(
-                message = uiState.errorBanner,
-                onDismiss = onDismissError
-            )
+            ErrorGlassBanner(message = uiState.errorBanner, onDismiss = onDismissError)
         }
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -159,7 +161,7 @@ fun ChatScreen(
                 EmptyStateGlassCard(
                     iconRes = R.drawable.ic_waveform,
                     title = "No Live Transcript Yet",
-                    subtitle = "Start a live Gemini 3.8 voice session with the mic button below. Your spoken dialogue and Venom Ai replies will appear here in real time.",
+                    subtitle = "Tap the center mic button to start talking. All real-time conversation bubbles and tool execution chips appear here.",
                     actionLabel = "Start Live Voice",
                     onAction = onStartMic
                 )
@@ -172,13 +174,24 @@ fun ChatScreen(
                 contentPadding = PaddingValues(vertical = 6.dp)
             ) {
                 items(uiState.transcripts, key = { it.id }) { msg ->
-                    TranscriptBubble(
-                        message = msg,
-                        onCopy = {
-                            clipboard.setText(AnnotatedString(msg.text))
-                            onCopiedFeedback()
+                    AnimatedVisibility(visible = true, enter = fadeIn(tween(240))) {
+                        if (msg.role == TranscriptRole.TOOL) {
+                            ChatToolChip(
+                                toolName = msg.toolName ?: "tool",
+                                result = msg.text,
+                                status = msg.toolStatus ?: ToolChipStatus.SUCCESS
+                            )
+                        } else {
+                            TranscriptBubble(
+                                message = msg,
+                                assistantLabel = assistantTitle,
+                                onCopy = {
+                                    clipboard.setText(AnnotatedString(msg.text))
+                                    onCopiedFeedback()
+                                }
+                            )
                         }
-                    )
+                    }
                 }
 
                 if (uiState.liveInputPreview.isNotBlank()) {
@@ -191,6 +204,7 @@ fun ChatScreen(
                                 timestampMs = System.currentTimeMillis(),
                                 isFinal = false
                             ),
+                            assistantLabel = assistantTitle,
                             onCopy = {}
                         )
                     }
@@ -206,6 +220,7 @@ fun ChatScreen(
                                 timestampMs = System.currentTimeMillis(),
                                 isFinal = false
                             ),
+                            assistantLabel = assistantTitle,
                             onCopy = {}
                         )
                     }
@@ -215,7 +230,6 @@ fun ChatScreen(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Live text prompt input bar
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -225,12 +239,7 @@ fun ChatScreen(
                 value = inputText,
                 onValueChange = { inputText = it },
                 modifier = Modifier.weight(1f),
-                placeholder = {
-                    Text(
-                        text = "Send live text to Venom Ai...",
-                        color = VenomColors.TextMuted
-                    )
-                },
+                placeholder = { Text("Send live text...", color = VenomColors.TextMuted) },
                 singleLine = true,
                 shape = RoundedCornerShape(20.dp),
                 colors = OutlinedTextFieldDefaults.colors(
@@ -238,20 +247,16 @@ fun ChatScreen(
                     unfocusedBorderColor = VenomColors.GlassBorderSubtle,
                     focusedTextColor = VenomColors.TextPrimary,
                     unfocusedTextColor = VenomColors.TextPrimary,
-                    focusedContainerColor = Color(0x22FFFFFF),
-                    unfocusedContainerColor = Color(0x18FFFFFF)
+                    focusedContainerColor = Color(0x20FFFFFF),
+                    unfocusedContainerColor = Color(0x14FFFFFF)
                 )
             )
 
             Box(
                 modifier = Modifier
-                    .size(50.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
-                    .background(
-                        Brush.linearGradient(
-                            listOf(VenomColors.CyanAccent, VenomColors.VioletAccent)
-                        )
-                    )
+                    .background(Brush.linearGradient(listOf(VenomColors.CyanAccent, VenomColors.VioletAccent)))
                     .border(1.dp, Color.White.copy(alpha = 0.4f), CircleShape)
                     .clickable {
                         val trimmed = inputText.trim()
@@ -265,8 +270,8 @@ fun ChatScreen(
                 Icon(
                     painter = painterResource(id = R.drawable.ic_send),
                     contentDescription = "Send text message",
-                    tint = Color.White,
-                    modifier = Modifier.size(21.dp)
+                    tint = Color(0xFF041318),
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }
@@ -276,6 +281,7 @@ fun ChatScreen(
 @Composable
 private fun TranscriptBubble(
     message: TranscriptMessage,
+    assistantLabel: String,
     onCopy: () -> Unit
 ) {
     val isUser = message.role == TranscriptRole.USER
@@ -288,55 +294,113 @@ private fun TranscriptBubble(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = if (isUser) Alignment.End else Alignment.Start
     ) {
-        GlassCard(
-            modifier = Modifier.fillMaxWidth(0.88f),
-            shape = RoundedCornerShape(
-                topStart = 20.dp,
-                topEnd = 20.dp,
-                bottomStart = if (isUser) 20.dp else 6.dp,
-                bottomEnd = if (isUser) 6.dp else 20.dp
-            ),
-            borderAccent = accent.copy(alpha = 0.55f),
-            fillColor = if (isUser) Color(0x2400E5FF) else Color(0x248B5CF6),
-            padding = 14.dp
+        Row(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = if (isUser) "YOU" else "VENOM AI",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = accent,
-                    fontWeight = FontWeight.Bold
+            Text(
+                text = if (isUser) "YOU" else assistantLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = accent,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = if (message.isFinal) timeLabel else "LIVE...",
+                style = MaterialTheme.typography.labelSmall,
+                color = VenomColors.TextMuted
+            )
+            if (message.isFinal) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_copy),
+                    contentDescription = "Copy text",
+                    tint = VenomColors.TextSecondary,
+                    modifier = Modifier
+                        .size(14.dp)
+                        .clickable(onClick = onCopy)
                 )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = if (message.isFinal) timeLabel else "LIVE...",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = VenomColors.TextMuted
-                    )
-                    if (message.isFinal) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_copy),
-                            contentDescription = "Copy text",
-                            tint = VenomColors.TextSecondary,
-                            modifier = Modifier
-                                .size(15.dp)
-                                .clickable(onClick = onCopy)
-                        )
-                    }
-                }
             }
-            Spacer(modifier = Modifier.height(6.dp))
+        }
+
+        val bubbleShape = RoundedCornerShape(
+            topStart = 18.dp,
+            topEnd = 18.dp,
+            bottomStart = if (isUser) 18.dp else 6.dp,
+            bottomEnd = if (isUser) 6.dp else 18.dp
+        )
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(0.86f)
+                .clip(bubbleShape)
+                .background(if (isUser) Color(0x1435E0FF) else Color(0x1FFFFFFF))
+                .border(
+                    width = 1.dp,
+                    color = if (isUser) VenomColors.CyanAccent.copy(alpha = 0.72f) else VenomColors.GlassBorderSubtle,
+                    shape = bubbleShape
+                )
+                .padding(horizontal = 14.dp, vertical = 11.dp)
+        ) {
             Text(
                 text = message.text,
                 style = MaterialTheme.typography.bodyLarge,
                 color = VenomColors.TextPrimary
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChatToolChip(
+    toolName: String,
+    result: String,
+    status: ToolChipStatus
+) {
+    val accent = when (status) {
+        ToolChipStatus.RUNNING -> VenomColors.CyanAccent
+        ToolChipStatus.SUCCESS -> VenomColors.EmeraldAccent
+        ToolChipStatus.ERROR -> VenomColors.CrimsonAccent
+    }
+
+    Box(
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(accent.copy(alpha = 0.14f))
+                .border(1.dp, accent.copy(alpha = 0.55f), CircleShape)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            when (status) {
+                ToolChipStatus.RUNNING -> CircularProgressIndicator(
+                    modifier = Modifier.size(13.dp),
+                    strokeWidth = 1.8.dp,
+                    color = VenomColors.CyanAccent
+                )
+                ToolChipStatus.SUCCESS -> Icon(
+                    painter = painterResource(id = R.drawable.ic_check),
+                    contentDescription = "Success",
+                    tint = VenomColors.EmeraldAccent,
+                    modifier = Modifier.size(14.dp)
+                )
+                ToolChipStatus.ERROR -> Icon(
+                    painter = painterResource(id = R.drawable.ic_error),
+                    contentDescription = "Failed",
+                    tint = VenomColors.CrimsonAccent,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+
+            Text(
+                text = "$toolName: $result",
+                style = MaterialTheme.typography.labelLarge,
+                color = VenomColors.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

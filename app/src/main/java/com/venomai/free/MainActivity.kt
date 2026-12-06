@@ -262,15 +262,16 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                             when (tab) {
                                 MainTab.HOME -> HomeScreen(
                                     uiState = uiState,
-                                    onOpenMenu = { viewModel.navigateTo(AppScreen.MenuHub) },
+                                    onOpenMenu = { viewModel.selectTab(MainTab.MODULES) },
                                     onOpenSettings = { viewModel.navigateTo(AppScreen.SettingsHub) },
                                     onOrbTap = { requestMicAndToggle() },
+                                    onToggleMute = { viewModel.toggleMute() },
                                     onDismissError = { viewModel.dismissErrorBanner() }
                                 )
 
                                 MainTab.CHAT -> ChatScreen(
                                     uiState = uiState,
-                                    onOpenMenu = { viewModel.navigateTo(AppScreen.MenuHub) },
+                                    onOpenMenu = { viewModel.selectTab(MainTab.MODULES) },
                                     onOpenSettings = { viewModel.navigateTo(AppScreen.SettingsHub) },
                                     onSendText = { viewModel.sendLiveText(it) },
                                     onRequestClearChat = { viewModel.requestClearChat() },
@@ -278,16 +279,29 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                                     onDismissError = { viewModel.dismissErrorBanner() },
                                     onCopiedFeedback = { viewModel.showSnackbar("Transcript copied to clipboard.") }
                                 )
+
+                                MainTab.MEMORIES -> MemoriesSectionScreen(
+                                    uiState = uiState,
+                                    onBack = null,
+                                    onDeleteMemory = { viewModel.deleteMemory(it) },
+                                    extraBottomPadding = 112.dp
+                                )
+
+                                MainTab.MODULES -> MenuHubScreen(
+                                    uiState = uiState,
+                                    onBack = null,
+                                    onNavigateSection = { viewModel.navigateTo(it) },
+                                    onOpenChat = { viewModel.selectTab(MainTab.CHAT) },
+                                    extraBottomPadding = 112.dp
+                                )
                             }
                         }
 
                         VenomBottomBar(
+                            activeTab = uiState.activeTab,
                             connectionState = uiState.connectionState,
-                            isMuted = uiState.isMuted,
-                            hasChatMessages = uiState.transcripts.isNotEmpty(),
-                            onToggleMute = { viewModel.toggleMute() },
-                            onStartStopClick = { requestMicAndToggle() },
-                            onClearChatClick = { viewModel.requestClearChat() },
+                            onSelectTab = { viewModel.selectTab(it) },
+                            onMicClick = { requestMicAndToggle() },
                             modifier = Modifier.align(Alignment.BottomCenter)
                         )
                     }

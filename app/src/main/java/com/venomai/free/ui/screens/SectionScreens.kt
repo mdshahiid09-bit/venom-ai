@@ -62,7 +62,8 @@ import com.venomai.free.ui.theme.VenomColors
 fun SectionScaffold(
     title: String,
     subtitle: String,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)? = null,
+    extraBottomPadding: androidx.compose.ui.unit.Dp = 16.dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
     Column(
@@ -78,12 +79,14 @@ fun SectionScaffold(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            GlassIconButton(
-                iconRes = R.drawable.ic_arrow_back,
-                contentDescription = "Back",
-                onClick = onBack
-            )
-            Spacer(modifier = Modifier.width(14.dp))
+            if (onBack != null) {
+                GlassIconButton(
+                    iconRes = R.drawable.ic_arrow_back,
+                    contentDescription = "Back",
+                    onClick = onBack
+                )
+                Spacer(modifier = Modifier.width(14.dp))
+            }
             Column {
                 Text(
                     text = title,
@@ -98,7 +101,7 @@ fun SectionScaffold(
             }
         }
         content()
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(extraBottomPadding))
     }
 }
 
@@ -878,13 +881,15 @@ fun UpdatesSectionScreen(
 @Composable
 fun MemoriesSectionScreen(
     uiState: VenomUiState,
-    onBack: () -> Unit,
-    onDeleteMemory: (String) -> Unit
+    onBack: (() -> Unit)?,
+    onDeleteMemory: (String) -> Unit,
+    extraBottomPadding: androidx.compose.ui.unit.Dp = 16.dp
 ) {
     SectionScaffold(
         title = "Memories",
         subtitle = "${uiState.memories.size} / 50 saved facts injected on every live session",
-        onBack = onBack
+        onBack = onBack,
+        extraBottomPadding = extraBottomPadding
     ) {
         if (uiState.memories.isEmpty()) {
             GlassCard(modifier = Modifier.fillMaxWidth()) {
