@@ -1,5 +1,6 @@
 package com.venomai.free.brain
 
+import com.venomai.free.data.model.MemoryEntry
 import com.venomai.free.data.model.VenomSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -45,6 +46,98 @@ class AIReasoningEngine {
             }
         }
         return local
+    }
+
+    /**
+     * Performs internal reasoning decomposition, contradiction detection, and evidence checks.
+     * Results stay strictly internal to the AI Brain (never exposed as hidden chain-of-thought).
+     */
+    fun analyzeReasoning(
+        request: AIRequest,
+        intent: AIIntent,
+        relevantMemories: List<MemoryEntry>
+    ): ReasoningAnalysis {
+        val text = request.rawInput.trim()
+        val lower = text.lowercase(Locale.ENGLISH)
+
+        // 1. Decompose complex / multi-step problems into manageable subtasks
+        val subtasks = when {
+            intent.type == IntentType.MULTI_STEP_TASK -> {
+                text.split(Regex("\\b(and|aur|then|phir|uske baad)\\b", RegexOption.IGNORE_CASE))
+                    .map { it.trim() }
+                    .filter { it.length >= 3 }
+                    .take(5)
+            }
+            intent.type == IntentType.REASONING_TASK || intent.type == IntentType.TECHNICAL_QUERY -> {
+                listOf(
+                    "Understand core problem and constraints",
+                    "Evaluate viable options and trade-offs",
+                    "Synthesize clearest supported conclusion and next steps"
+                )
+            }
+            else -> emptyList()
+        }
+
+        // 2. Detect contradictory instructions or logical clashes
+        val contradictions = mutableListOf<String>()
+        if ((lower.contains("turn on") || lower.contains("chalu")) &&
+            (lower.contains("turn off") || lower.contains("band")) &&
+            subtasks.size <= 1
+        ) {
+            contradictions.add("Conflicting ON and OFF directive in a single command")
+        }
+        if ((lower.contains("mute") || lower.contains("silent")) && lower.contains("100")) {
+            contradictions.add("Conflicting mute/silent and 100% volume request")
+        }
+
+        val needsEvidence = intent.type == IntentType.TOOL_REQUEST ||
+            intent.type == IntentType.MEMORY_RECALL ||
+            intent.type == IntentType.PERSONAL_QUERY ||
+            intent.type == IntentType.TECHNICAL_QUERY
+
+        return ReasoningAnalysis(
+            subtasks = subtasks,
+            contradictionsDetected = contradictions,
+            needsEvidenceCheck = needsEvidence
+        )
+    }
+
+    /**
+     * Infers desired response length and natural language (Hinglish default vs English).
+     */
+    fun buildResponseBlueprint(
+        request: AIRequest,
+        intent: AIIntent,
+        relevantMemories: List<MemoryEntry>
+    ): ResponseBlueprint {
+        val lower = request.rawInput.lowercase(Locale.ENGLISH)
+
+        val depth = when {
+            lower.contains("short") || lower.contains("brief") || lower.contains("quick") ||
+                lower.contains("ek line") || lower.contains("chhota") -> ResponseDepth.SHORT
+            lower.contains("detail") || lower.contains("explain") || lower.contains("step by step") ||
+                lower.contains("compare") || lower.contains("plan") || lower.contains("kaise") ||
+                intent.type == IntentType.REASONING_TASK || intent.type == IntentType.TECHNICAL_QUERY -> ResponseDepth.DETAILED
+            intent.type == IntentType.TOOL_REQUEST || intent.type == IntentType.CONVERSATION -> ResponseDepth.SHORT
+            else -> ResponseDepth.BALANCED
+        }
+
+        val hasDevanagari = request.rawInput.any { it in '\u0900'..'\u097F' }
+        val hinglishTokens = listOf("kya", "hai", "hain", "bhai", "karo", "batao", "mera", "meri", "tum", "aap", "kaise", "kyun", "nahi", "haan", "theek", "karna", "chahiye", "aur", "mein", "pe")
+        val words = lower.split(Regex("\\s+")).toSet()
+        val isHinglish = hasDevanagari || hinglishTokens.any { it in words }
+
+        val lang = if (isHinglish) PreferredLanguage.HINGLISH else PreferredLanguage.ENGLISH
+
+        return ResponseBlueprint(
+            depth = depth,
+            preferredLanguage = lang,
+            isFollowUp = intent.type == IntentType.FOLLOW_UP_QUESTION,
+            hasRelevantMemory = relevantMemories.isNotEmpty(),
+            requiresTool = intent.type == IntentType.TOOL_REQUEST ||
+                intent.type == IntentType.MEMORY_SAVE ||
+                intent.type == IntentType.MULTI_STEP_TASK
+        )
     }
 
     fun buildReasoningPlan(intent: AIIntent, rawInput: String): List<String> {

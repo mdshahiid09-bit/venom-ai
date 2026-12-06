@@ -479,7 +479,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             )
             addLog(
                 "BRAIN",
-                "Intent=${res.intent.type.name} (${String.format(java.util.Locale.US, "%.2f", res.intent.confidence)}) -> ${res.intent.strategy.name}"
+                "Intent=${res.intent.type.name} (${String.format(java.util.Locale.US, "%.2f", res.intent.confidence)}) depth=${res.blueprint.depth.name} lang=${res.blueprint.preferredLanguage.name} subtasks=${res.reasoningAnalysis.subtasks.size}"
             )
         }
         if (liveClient.sendTextMessage(cleaned)) {
@@ -505,7 +505,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 addLog(
                     "BRAIN",
-                    "Intent=${res.intent.type.name} (${String.format(java.util.Locale.US, "%.2f", res.intent.confidence)}) -> ${res.intent.strategy.name}"
+                    "Intent=${res.intent.type.name} (${String.format(java.util.Locale.US, "%.2f", res.intent.confidence)}) depth=${res.blueprint.depth.name} lang=${res.blueprint.preferredLanguage.name} subtasks=${res.reasoningAnalysis.subtasks.size}"
                 )
             }
             _uiState.update { it.copy(liveInputPreview = "") }

@@ -20,11 +20,25 @@ class AIResponseProcessor {
      * Cleans raw assistant transcript text for crisp chat display.
      */
     fun cleanDisplayText(raw: String): String {
-        return raw
+        var cleaned = raw
             .replace("**", "")
             .replace("### ", "")
             .replace("## ", "")
             .trim()
+
+        val roboticPrefixes = listOf(
+            "As an AI language model, ",
+            "As an AI, ",
+            "Certainly! ",
+            "Sure! Here is ",
+            "Of course! "
+        )
+        for (prefix in roboticPrefixes) {
+            if (cleaned.startsWith(prefix, ignoreCase = true) && cleaned.length > prefix.length + 12) {
+                cleaned = cleaned.substring(prefix.length).trimStart()
+            }
+        }
+        return cleaned
     }
 
     /**
