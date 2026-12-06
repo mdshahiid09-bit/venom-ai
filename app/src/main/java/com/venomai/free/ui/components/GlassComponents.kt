@@ -1,17 +1,11 @@
 package com.venomai.free.ui.components
 
 import androidx.annotation.DrawableRes
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -19,7 +13,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -35,11 +28,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.res.painterResource
@@ -51,98 +43,45 @@ import androidx.compose.ui.window.Dialog
 import com.venomai.free.R
 import com.venomai.free.data.model.LiveConnectionState
 import com.venomai.free.ui.theme.VenomColors
-import kotlin.math.cos
-import kotlin.math.sin
 
 @Composable
 fun AmbientGlassBackground(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val infinite = rememberInfiniteTransition(label = "aurora")
-    val drift by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 6.28318f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 18000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "auroraDrift"
-    )
-
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(VenomColors.DeepSpace)
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-
-            val cyanCenter = Offset(
-                x = w * (0.22f + 0.08f * cos(drift)),
-                y = h * (0.18f + 0.06f * sin(drift))
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(Color(0x3600E5FF), Color.Transparent),
-                    center = cyanCenter,
-                    radius = w * 0.72f
-                ),
-                radius = w * 0.72f,
-                center = cyanCenter
-            )
-
-            val violetCenter = Offset(
-                x = w * (0.82f + 0.07f * sin(drift)),
-                y = h * (0.76f + 0.05f * cos(drift))
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(Color(0x388B5CF6), Color.Transparent),
-                    center = violetCenter,
-                    radius = w * 0.78f
-                ),
-                radius = w * 0.78f,
-                center = violetCenter
-            )
-        }
-        content()
-    }
+    ClayPastelBackground(modifier = modifier, content = content)
 }
 
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(22.dp),
+    shape: Shape = RoundedCornerShape(28.dp),
     borderAccent: Color = VenomColors.GlassBorder,
-    fillColor: Color = VenomColors.GlassFill,
-    padding: Dp = 16.dp,
+    fillColor: Color = ClayColors.SurfaceWhite,
+    padding: Dp = 18.dp,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val borderBrush = Brush.linearGradient(
-        colors = listOf(
-            borderAccent,
-            VenomColors.GlassBorderSubtle,
-            Color(0x288B5CF6)
-        )
-    )
-    val baseModifier = modifier
-        .clip(shape)
-        .background(
-            brush = Brush.verticalGradient(
-                colors = listOf(
-                    fillColor,
-                    Color(0x120B1020)
-                )
-            )
-        )
-        .border(width = 1.dp, brush = borderBrush, shape = shape)
-        .let { if (onClick != null) it.clickable(onClick = onClick) else it }
+    val cardColor = if (fillColor.alpha < 0.85f) ClayColors.SurfaceWhite else fillColor
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
 
     Column(
-        modifier = baseModifier.padding(padding),
+        modifier = modifier
+            .claySurface(
+                color = cardColor,
+                cornerRadius = 28.dp,
+                depth = 8.dp,
+                isPressed = onClick != null && pressed
+            )
+            .let {
+                if (onClick != null) {
+                    it.clickable(interactionSource = interaction, indication = null, onClick = onClick)
+                } else {
+                    it
+                }
+            }
+            .padding(padding),
         content = content
     )
 }
@@ -153,33 +92,29 @@ fun GlassIconButton(
     contentDescription: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    tint: Color = VenomColors.TextPrimary,
+    tint: Color = ClayColors.TextDark,
     size: Dp = 46.dp,
     accentBorder: Color = VenomColors.GlassBorder
 ) {
-    val shape = RoundedCornerShape(15.dp)
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
     Box(
         modifier = modifier
             .size(size)
-            .clip(shape)
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(Color(0x28FFFFFF), Color(0x140B1020))
-                )
+            .claySurface(
+                color = ClayColors.SurfaceWhite,
+                cornerRadius = 28.dp,
+                depth = 7.dp,
+                isPressed = pressed
             )
-            .border(
-                width = 1.dp,
-                brush = Brush.linearGradient(listOf(accentBorder, Color(0x1AFFFFFF))),
-                shape = shape
-            )
-            .clickable(onClick = onClick),
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             painter = painterResource(id = iconRes),
             contentDescription = contentDescription,
             tint = tint,
-            modifier = Modifier.size(22.dp)
+            modifier = Modifier.size(20.dp)
         )
     }
 }
@@ -192,18 +127,17 @@ fun ConnectionStatusPill(
 ) {
     val (label, dotColor) = when {
         !hasApiKey -> "KEY REQUIRED" to VenomColors.AmberAccent
-        connectionState == LiveConnectionState.CONNECTING -> "CONNECTING" to VenomColors.AmberAccent
+        connectionState == LiveConnectionState.CONNECTING -> "CONNECTING" to VenomColors.VioletAccent
         connectionState == LiveConnectionState.LISTENING -> "LIVE LISTENING" to VenomColors.EmeraldAccent
-        connectionState == LiveConnectionState.SPEAKING -> "VENOM SPEAKING" to VenomColors.VioletAccent
+        connectionState == LiveConnectionState.THINKING -> "THINKING" to VenomColors.VioletAccent
+        connectionState == LiveConnectionState.SPEAKING -> "SPEAKING" to Color(0xFFEC4899)
         connectionState == LiveConnectionState.ERROR -> "OFFLINE" to VenomColors.CrimsonAccent
         else -> "STANDBY" to VenomColors.CyanAccent
     }
 
     Row(
         modifier = modifier
-            .clip(CircleShape)
-            .background(Color(0x22FFFFFF))
-            .border(1.dp, dotColor.copy(alpha = 0.45f), CircleShape)
+            .claySurface(color = ClayColors.SurfaceWhite, cornerRadius = 28.dp, depth = 6.dp)
             .padding(horizontal = 14.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -217,7 +151,7 @@ fun ConnectionStatusPill(
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = VenomColors.TextPrimary,
+            color = ClayColors.TextDark,
             fontWeight = FontWeight.SemiBold
         )
     }
@@ -231,12 +165,11 @@ fun ErrorGlassBanner(
     onAction: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    GlassCard(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        borderAccent = VenomColors.CrimsonAccent.copy(alpha = 0.7f),
-        fillColor = Color(0x29F43F5E),
-        padding = 12.dp
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .claySurface(color = ClayColors.ChipErrorPink, cornerRadius = 28.dp, depth = 7.dp)
+            .padding(14.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -252,13 +185,13 @@ fun ErrorGlassBanner(
             Text(
                 text = message,
                 style = MaterialTheme.typography.bodyMedium,
-                color = VenomColors.TextPrimary,
+                color = ClayColors.TextDark,
                 modifier = Modifier.weight(1f)
             )
             Icon(
                 painter = painterResource(id = R.drawable.ic_close),
                 contentDescription = "Dismiss error",
-                tint = VenomColors.TextSecondary,
+                tint = ClayColors.TextMuted,
                 modifier = Modifier
                     .size(20.dp)
                     .clickable(onClick = onDismiss)
@@ -269,9 +202,9 @@ fun ErrorGlassBanner(
             OutlinedButton(
                 onClick = onAction,
                 border = BorderStroke(1.dp, VenomColors.CrimsonAccent.copy(alpha = 0.7f)),
-                shape = RoundedCornerShape(12.dp)
+                shape = RoundedCornerShape(16.dp)
             ) {
-                Text(text = actionLabel, color = VenomColors.TextPrimary)
+                Text(text = actionLabel, color = ClayColors.TextDark)
             }
         }
     }
@@ -296,16 +229,14 @@ fun EmptyStateGlassCard(
         ) {
             Box(
                 modifier = Modifier
-                    .size(56.dp)
-                    .clip(CircleShape)
-                    .background(VenomColors.CyanAccent.copy(alpha = 0.14f))
-                    .border(1.dp, VenomColors.CyanAccent.copy(alpha = 0.45f), CircleShape),
+                    .size(58.dp)
+                    .claySurface(color = ClayColors.UserBubbleSky, cornerRadius = 29.dp, depth = 6.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     painter = painterResource(id = iconRes),
                     contentDescription = title,
-                    tint = VenomColors.CyanAccent,
+                    tint = ClayColors.AccentBlue,
                     modifier = Modifier.size(26.dp)
                 )
             }
@@ -313,14 +244,14 @@ fun EmptyStateGlassCard(
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleLarge,
-                color = VenomColors.TextPrimary,
+                color = ClayColors.TextDark,
                 textAlign = TextAlign.Center
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodyMedium,
-                color = VenomColors.TextSecondary,
+                color = ClayColors.TextMuted,
                 textAlign = TextAlign.Center
             )
             if (actionLabel != null && onAction != null) {
@@ -328,10 +259,10 @@ fun EmptyStateGlassCard(
                 Button(
                     onClick = onAction,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = VenomColors.CyanAccent,
-                        contentColor = Color(0xFF041318)
+                        containerColor = ClayColors.AccentBlue,
+                        contentColor = Color.White
                     ),
-                    shape = RoundedCornerShape(14.dp)
+                    shape = RoundedCornerShape(20.dp)
                 ) {
                     Text(text = actionLabel, fontWeight = FontWeight.SemiBold)
                 }
@@ -347,24 +278,22 @@ fun GlassConfirmationDialog(
     message: String,
     confirmText: String,
     dismissText: String = "Cancel",
-    accentColor: Color = VenomColors.CyanAccent,
+    accentColor: Color = ClayColors.AccentBlue,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
     Dialog(onDismissRequest = onDismiss) {
-        GlassCard(
-            shape = RoundedCornerShape(26.dp),
-            borderAccent = accentColor.copy(alpha = 0.65f),
-            fillColor = Color(0xE80D1426),
-            padding = 22.dp
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .claySurface(color = ClayColors.SurfaceWhite, cornerRadius = 30.dp, depth = 12.dp)
+                .padding(22.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
-                        .size(42.dp)
-                        .clip(CircleShape)
-                        .background(accentColor.copy(alpha = 0.16f))
-                        .border(1.dp, accentColor.copy(alpha = 0.5f), CircleShape),
+                        .size(44.dp)
+                        .claySurface(color = accentColor.copy(alpha = 0.16f), cornerRadius = 22.dp, depth = 5.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -378,14 +307,15 @@ fun GlassConfirmationDialog(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleLarge,
-                    color = VenomColors.TextPrimary
+                    color = ClayColors.TextDark,
+                    fontWeight = FontWeight.Bold
                 )
             }
             Spacer(modifier = Modifier.height(12.dp))
             Text(
                 text = message,
                 style = MaterialTheme.typography.bodyMedium,
-                color = VenomColors.TextSecondary
+                color = ClayColors.TextMuted
             )
             Spacer(modifier = Modifier.height(20.dp))
             Row(
@@ -396,18 +326,18 @@ fun GlassConfirmationDialog(
                     onClick = onDismiss,
                     modifier = Modifier.weight(1f),
                     border = BorderStroke(1.dp, VenomColors.GlassBorderSubtle),
-                    shape = RoundedCornerShape(14.dp)
+                    shape = RoundedCornerShape(20.dp)
                 ) {
-                    Text(text = dismissText, color = VenomColors.TextSecondary)
+                    Text(text = dismissText, color = ClayColors.TextMuted, fontWeight = FontWeight.SemiBold)
                 }
                 Button(
                     onClick = onConfirm,
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = accentColor,
-                        contentColor = if (accentColor == VenomColors.CrimsonAccent) Color.White else Color(0xFF041318)
+                        contentColor = Color.White
                     ),
-                    shape = RoundedCornerShape(14.dp)
+                    shape = RoundedCornerShape(20.dp)
                 ) {
                     Text(text = confirmText, fontWeight = FontWeight.SemiBold)
                 }

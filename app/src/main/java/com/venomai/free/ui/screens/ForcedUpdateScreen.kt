@@ -10,7 +10,9 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,15 +28,13 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,8 +52,9 @@ import androidx.compose.ui.unit.sp
 import com.venomai.free.R
 import com.venomai.free.data.model.UpdateUiState
 import com.venomai.free.data.update.GitHubUpdateManager
-import com.venomai.free.ui.components.AmbientGlassBackground
-import com.venomai.free.ui.components.GlassCard
+import com.venomai.free.ui.components.ClayColors
+import com.venomai.free.ui.components.ClayPastelBackground
+import com.venomai.free.ui.components.claySurface
 import com.venomai.free.ui.theme.VenomColors
 
 @Composable
@@ -81,7 +82,7 @@ fun ForcedUpdateScreen(
 
     val isReadyToInstall = state.downloadedApkPath != null && !state.isDownloading
 
-    AmbientGlassBackground {
+    ClayPastelBackground {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -92,66 +93,63 @@ fun ForcedUpdateScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Top Mandatory Update Badge
+            // Top Clay Badge
             Row(
                 modifier = Modifier
-                    .clip(CircleShape)
-                    .background(VenomColors.CyanAccent.copy(alpha = 0.16f))
-                    .border(1.dp, VenomColors.CyanAccent.copy(alpha = 0.6f), CircleShape)
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .claySurface(color = ClayColors.UserBubbleSky, cornerRadius = 28.dp, depth = 6.dp)
+                    .padding(horizontal = 16.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(
                     painter = painterResource(id = R.drawable.ic_update),
                     contentDescription = null,
-                    tint = VenomColors.CyanAccent,
+                    tint = ClayColors.AccentBlue,
                     modifier = Modifier.size(16.dp)
                 )
                 Text(
                     text = "REQUIRED SYSTEM UPDATE",
                     style = MaterialTheme.typography.labelSmall,
-                    color = VenomColors.CyanAccent,
+                    color = ClayColors.TextDark,
                     fontWeight = FontWeight.Bold
                 )
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(22.dp))
 
-            // Animated Orbital Progress Gauge
+            // Puffy 3D Clay Progress Gauge
             Box(
-                modifier = Modifier.size(210.dp),
+                modifier = Modifier
+                    .size(214.dp)
+                    .claySurface(color = ClayColors.SurfaceWhite, cornerRadius = 107.dp, depth = 12.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Canvas(modifier = Modifier.size(210.dp)) {
+                Canvas(modifier = Modifier.size(190.dp)) {
                     val center = Offset(size.width / 2f, size.height / 2f)
-                    val radius = size.minDimension / 2f - 14f
+                    val radius = size.minDimension / 2f - 12f
 
-                    // Track
                     drawCircle(
-                        color = Color(0x28FFFFFF),
+                        color = Color(0x286B7CA8),
                         radius = radius,
                         center = center,
                         style = Stroke(width = 12f)
                     )
 
-                    // Orbiting shimmer arc while downloading
                     if (state.isDownloading) {
                         drawArc(
                             brush = Brush.sweepGradient(
-                                listOf(Color.Transparent, VenomColors.VioletAccent, Color.Transparent),
+                                listOf(Color.Transparent, ClayColors.AccentBlue, Color.Transparent),
                                 center = center
                             ),
                             startAngle = orbitAngle,
-                            sweepAngle = 120f,
+                            sweepAngle = 110f,
                             useCenter = false,
-                            topLeft = Offset(center.x - radius - 10f, center.y - radius - 10f),
-                            size = Size((radius + 10f) * 2f, (radius + 10f) * 2f),
+                            topLeft = Offset(center.x - radius - 8f, center.y - radius - 8f),
+                            size = Size((radius + 8f) * 2f, (radius + 8f) * 2f),
                             style = Stroke(width = 4f, cap = StrokeCap.Round)
                         )
                     }
 
-                    // Active progress arc
                     val sweep = if (state.isDownloading || isReadyToInstall) {
                         360f * animatedProgress
                     } else {
@@ -159,7 +157,7 @@ fun ForcedUpdateScreen(
                     }
                     drawArc(
                         brush = Brush.linearGradient(
-                            listOf(VenomColors.CyanAccent, VenomColors.VioletAccent, VenomColors.EmeraldAccent)
+                            listOf(ClayColors.AccentCyan, ClayColors.AccentBlue, VenomColors.EmeraldAccent)
                         ),
                         startAngle = -90f,
                         sweepAngle = sweep,
@@ -175,37 +173,39 @@ fun ForcedUpdateScreen(
                         Text(
                             text = "${state.progressPercent}%",
                             style = MaterialTheme.typography.displaySmall,
-                            color = VenomColors.TextPrimary,
+                            color = ClayColors.TextDark,
                             fontSize = 36.sp
                         )
                         Text(
                             text = if (isReadyToInstall) "READY TO INSTALL" else "DOWNLOADING",
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (isReadyToInstall) VenomColors.EmeraldAccent else VenomColors.CyanAccent
+                            color = if (isReadyToInstall) VenomColors.EmeraldAccent else ClayColors.AccentBlue,
+                            fontWeight = FontWeight.Bold
                         )
                     } else {
                         Icon(
                             painter = painterResource(id = R.drawable.ic_venom_logo),
                             contentDescription = "Venom Ai",
                             tint = Color.Unspecified,
-                            modifier = Modifier.size(66.dp)
+                            modifier = Modifier.size(64.dp)
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = state.release.tagName,
                             style = MaterialTheme.typography.titleMedium,
-                            color = VenomColors.CyanAccent
+                            color = ClayColors.AccentBlue,
+                            fontWeight = FontWeight.Bold
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
             Text(
                 text = state.release.releaseTitle,
                 style = MaterialTheme.typography.headlineMedium,
-                color = VenomColors.TextPrimary,
+                color = ClayColors.TextDark,
                 textAlign = TextAlign.Center
             )
 
@@ -214,34 +214,40 @@ fun ForcedUpdateScreen(
             Text(
                 text = "Current v${state.currentVersion}  →  Latest v${state.release.versionName}",
                 style = MaterialTheme.typography.titleMedium,
-                color = VenomColors.CyanAccent
+                color = ClayColors.AccentBlue,
+                fontWeight = FontWeight.SemiBold
             )
 
             Spacer(modifier = Modifier.height(18.dp))
 
-            // Release Notes & Live Transfer Metrics Card
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
+            // Clay Release Notes & Progress Card
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .claySurface(color = ClayColors.SurfaceWhite, cornerRadius = 28.dp, depth = 9.dp)
+                    .padding(18.dp)
+            ) {
                 Text(
                     text = "What's New",
                     style = MaterialTheme.typography.titleMedium,
-                    color = VenomColors.TextPrimary
+                    color = ClayColors.TextDark,
+                    fontWeight = FontWeight.Bold
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = state.release.releaseNotes,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = VenomColors.TextSecondary
+                    color = ClayColors.TextMuted
                 )
 
                 if (state.isDownloading || isReadyToInstall) {
                     Spacer(modifier = Modifier.height(16.dp))
-                    // Linear glowing progress bar
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(10.dp)
                             .clip(CircleShape)
-                            .background(Color(0x26FFFFFF))
+                            .background(Color(0x286B7CA8))
                     ) {
                         Box(
                             modifier = Modifier
@@ -250,7 +256,7 @@ fun ForcedUpdateScreen(
                                 .clip(CircleShape)
                                 .background(
                                     Brush.horizontalGradient(
-                                        listOf(VenomColors.CyanAccent, VenomColors.VioletAccent)
+                                        listOf(ClayColors.AccentCyan, ClayColors.AccentBlue)
                                     )
                                 )
                         )
@@ -263,7 +269,7 @@ fun ForcedUpdateScreen(
                         Text(
                             text = "${GitHubUpdateManager.formatMegabytes(state.downloadedBytes)} / ${GitHubUpdateManager.formatMegabytes(state.totalBytes)}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = VenomColors.TextSecondary
+                            color = ClayColors.TextMuted
                         )
                         Text(
                             text = if (state.isDownloading) {
@@ -272,7 +278,8 @@ fun ForcedUpdateScreen(
                                 "Verified APK Ready"
                             },
                             style = MaterialTheme.typography.labelSmall,
-                            color = VenomColors.CyanAccent
+                            color = VenomColors.EmeraldAccent,
+                            fontWeight = FontWeight.Bold
                         )
                     }
                 }
@@ -289,27 +296,39 @@ fun ForcedUpdateScreen(
 
             Spacer(modifier = Modifier.height(22.dp))
 
-            Button(
-                onClick = {
-                    if (isReadyToInstall) onInstallApk() else onStartDownload()
-                },
-                enabled = !state.isDownloading,
+            // Tactile Clay Download / Install Button
+            val btnInteraction = remember { MutableInteractionSource() }
+            val btnPressed by btnInteraction.collectIsPressedAsState()
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(54.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (isReadyToInstall) VenomColors.EmeraldAccent else VenomColors.CyanAccent,
-                    contentColor = Color(0xFF041318),
-                    disabledContainerColor = Color(0x3300E5FF),
-                    disabledContentColor = VenomColors.TextSecondary
-                ),
-                shape = RoundedCornerShape(18.dp)
+                    .height(56.dp)
+                    .claySurface(
+                        color = when {
+                            state.isDownloading -> ClayColors.SurfaceSoft
+                            isReadyToInstall -> ClayColors.ChipSuccessGreen
+                            else -> ClayColors.AccentCyan
+                        },
+                        cornerRadius = 28.dp,
+                        depth = 9.dp,
+                        isPressed = !state.isDownloading && btnPressed
+                    )
+                    .clickable(
+                        enabled = !state.isDownloading,
+                        interactionSource = btnInteraction,
+                        indication = null
+                    ) {
+                        if (isReadyToInstall) onInstallApk() else onStartDownload()
+                    },
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
                     painter = painterResource(
                         id = if (isReadyToInstall) R.drawable.ic_install else R.drawable.ic_download
                     ),
                     contentDescription = null,
+                    tint = ClayColors.TextDark,
                     modifier = Modifier.size(20.dp)
                 )
                 Spacer(modifier = Modifier.width(10.dp))
@@ -320,6 +339,7 @@ fun ForcedUpdateScreen(
                         else -> "Download & Update Now"
                     },
                     style = MaterialTheme.typography.titleMedium,
+                    color = ClayColors.TextDark,
                     fontWeight = FontWeight.Bold
                 )
             }

@@ -3,8 +3,6 @@ package com.venomai.free.ui.screens
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,7 +10,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -25,9 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -35,8 +30,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.venomai.free.BuildConfig
 import com.venomai.free.R
-import com.venomai.free.ui.components.AmbientGlassBackground
-import com.venomai.free.ui.theme.VenomColors
+import com.venomai.free.ui.components.ClayColors
+import com.venomai.free.ui.components.ClayPastelBackground
+import com.venomai.free.ui.components.claySurface
 
 @Composable
 fun SplashScreen() {
@@ -45,16 +41,16 @@ fun SplashScreen() {
 
     val scale by animateFloatAsState(
         targetValue = if (visible) 1f else 0.72f,
-        animationSpec = tween(900, easing = FastOutSlowInEasing),
+        animationSpec = tween(850, easing = FastOutSlowInEasing),
         label = "splashScale"
     )
     val alpha by animateFloatAsState(
         targetValue = if (visible) 1f else 0f,
-        animationSpec = tween(900),
+        animationSpec = tween(850),
         label = "splashAlpha"
     )
 
-    AmbientGlassBackground {
+    ClayPastelBackground {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -66,22 +62,10 @@ fun SplashScreen() {
                 modifier = Modifier
                     .size(126.dp)
                     .scale(scale)
-                    .clip(CircleShape)
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(
-                                VenomColors.CyanAccent.copy(alpha = 0.28f),
-                                VenomColors.VioletAccent.copy(alpha = 0.16f),
-                                Color(0x660B1020)
-                            )
-                        )
-                    )
-                    .border(
-                        width = 1.5.dp,
-                        brush = Brush.linearGradient(
-                            listOf(VenomColors.CyanAccent, VenomColors.VioletAccent)
-                        ),
-                        shape = CircleShape
+                    .claySurface(
+                        color = ClayColors.SurfaceWhite,
+                        cornerRadius = 63.dp,
+                        depth = 12.dp
                     ),
                 contentAlignment = Alignment.Center
             ) {
@@ -93,22 +77,22 @@ fun SplashScreen() {
                 )
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(26.dp))
 
             Text(
                 text = "VENOM AI",
                 style = MaterialTheme.typography.displaySmall,
-                color = VenomColors.TextPrimary,
+                color = ClayColors.TextDark,
                 letterSpacing = 4.sp
             )
 
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = "GEMINI 3.8 LIVE NEURAL CORE",
+                text = "GEMINI LIVE VOICE ASSISTANT",
                 style = MaterialTheme.typography.labelSmall,
-                color = VenomColors.CyanAccent,
-                fontWeight = FontWeight.SemiBold,
+                color = ClayColors.AccentBlue,
+                fontWeight = FontWeight.Bold,
                 letterSpacing = 2.sp
             )
 
@@ -117,7 +101,7 @@ fun SplashScreen() {
             Text(
                 text = "v${BuildConfig.VERSION_NAME}",
                 style = MaterialTheme.typography.labelSmall,
-                color = VenomColors.TextMuted
+                color = ClayColors.TextMuted
             )
         }
     }

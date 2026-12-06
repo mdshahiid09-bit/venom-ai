@@ -247,7 +247,7 @@ fun PermissionsSectionScreen(
                     .fillMaxWidth()
                     .height(9.dp)
                     .clip(CircleShape)
-                    .background(Color(0x26FFFFFF))
+                    .background(Color(0x306B7CA8))
             ) {
                 Box(
                     modifier = Modifier
@@ -280,7 +280,7 @@ fun PermissionsSectionScreen(
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = VenomColors.CyanAccent,
-                        contentColor = Color(0xFF041318)
+                        contentColor = Color.White
                     ),
                     shape = RoundedCornerShape(14.dp)
                 ) {

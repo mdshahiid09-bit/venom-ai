@@ -72,8 +72,8 @@ class MainActivity : ComponentActivity() {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
+            statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
         )
 
         setContent {
@@ -110,14 +110,11 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
         viewModel.startForcedUpdateDownload()
     }
 
-    val isClayScreen = uiState.currentScreen == AppScreen.Main &&
-        (uiState.activeTab == MainTab.HOME || uiState.activeTab == MainTab.CHAT)
-
-    LaunchedEffect(isClayScreen) {
+    LaunchedEffect(Unit) {
         val window = (context as? Activity)?.window ?: return@LaunchedEffect
         val controller = WindowCompat.getInsetsController(window, window.decorView)
-        controller.isAppearanceLightStatusBars = isClayScreen
-        controller.isAppearanceLightNavigationBars = isClayScreen
+        controller.isAppearanceLightStatusBars = true
+        controller.isAppearanceLightNavigationBars = true
     }
 
     LaunchedEffect(uiState.snackbarMessage) {
@@ -345,11 +342,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
         }
     }
 
-    if (isClayScreen) {
-        ClayPastelBackground { rootContent() }
-    } else {
-        AmbientGlassBackground { rootContent() }
-    }
+    ClayPastelBackground { rootContent() }
 
     if (showExitConfirmDialog) {
         val isLiveActive = uiState.connectionState == LiveConnectionState.CONNECTING ||

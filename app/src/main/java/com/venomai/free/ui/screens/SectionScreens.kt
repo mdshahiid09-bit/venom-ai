@@ -186,7 +186,7 @@ private fun OptionTile(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(15.dp))
-            .background(if (selected) accent.copy(alpha = 0.16f) else Color(0x10FFFFFF))
+            .background(if (selected) accent.copy(alpha = 0.16f) else Color(0xFFEEF3FD))
             .border(
                 1.dp,
                 if (selected) accent else VenomColors.GlassBorderSubtle,
@@ -221,7 +221,7 @@ private fun OptionTile(
                 Icon(
                     painter = painterResource(id = R.drawable.ic_check),
                     contentDescription = "Selected",
-                    tint = Color(0xFF041318),
+                    tint = Color.White,
                     modifier = Modifier.size(15.dp)
                 )
             }
@@ -259,7 +259,7 @@ private fun ToggleRow(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color(0xFF041318),
+                checkedThumbColor = Color.White,
                 checkedTrackColor = VenomColors.CyanAccent
             )
         )
@@ -348,7 +348,7 @@ fun ApiKeySectionScreen(
                     .height(50.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = VenomColors.CyanAccent,
-                    contentColor = Color(0xFF041318)
+                    contentColor = Color.White
                 ),
                 shape = RoundedCornerShape(14.dp)
             ) {
@@ -669,7 +669,7 @@ fun PersonaSectionScreen(
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = VenomColors.CyanAccent,
-                    contentColor = Color(0xFF041318)
+                    contentColor = Color.White
                 ),
                 shape = RoundedCornerShape(14.dp)
             ) {
@@ -737,7 +737,7 @@ private fun SignalMeterRow(label: String, level: Float, color: Color) {
                 .fillMaxWidth()
                 .height(8.dp)
                 .clip(CircleShape)
-                .background(Color(0x22FFFFFF))
+                .background(Color(0x306B7CA8))
         ) {
             Box(
                 modifier = Modifier
@@ -824,7 +824,7 @@ fun UpdatesSectionScreen(
                     .height(50.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = VenomColors.EmeraldAccent,
-                    contentColor = Color(0xFF041A12)
+                    contentColor = Color.White
                 ),
                 shape = RoundedCornerShape(14.dp)
             ) {

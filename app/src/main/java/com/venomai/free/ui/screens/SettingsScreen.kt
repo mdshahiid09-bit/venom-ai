@@ -118,7 +118,7 @@ fun SettingsScreen(
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = VenomColors.CyanAccent,
-                        contentColor = Color(0xFF041318)
+                        contentColor = Color.White
                     ),
                     shape = RoundedCornerShape(14.dp)
                 ) {
