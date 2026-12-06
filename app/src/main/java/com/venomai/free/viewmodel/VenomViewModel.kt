@@ -4,6 +4,8 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.venomai.free.data.live.GeminiLiveClient
+import com.venomai.free.data.live.LiveFunctionCall
+import com.venomai.free.data.tools.DeviceToolsExecutor
 import com.venomai.free.data.live.LiveAudioEngine
 import com.venomai.free.data.live.LiveSessionService
 import com.venomai.free.data.model.AppScreen
@@ -31,6 +33,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private val appContext = application.applicationContext
     private val storage = SecurePreferences(appContext)
     val updateManager = GitHubUpdateManager(appContext)
+    private val toolsExecutor = DeviceToolsExecutor(appContext)
 
     private val _uiState = MutableStateFlow(VenomUiState())
     val uiState: StateFlow<VenomUiState> = _uiState.asStateFlow()
@@ -89,6 +92,18 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             if (pendingModelTranscript.isEmpty()) {
                 pendingModelTranscript.append(text)
                 _uiState.update { it.copy(liveOutputPreview = pendingModelTranscript.toString().trim()) }
+            }
+        }
+
+
+        override fun onToolCalls(calls: List<LiveFunctionCall>) {
+            viewModelScope.launch {
+                calls.forEach { call ->
+                    val execResult = toolsExecutor.execute(call.name, call.args)
+                    liveClient.sendToolResponse(call.id, call.name, execResult.responseText)
+                    appendTranscriptMessage(TranscriptRole.VENOM, "[Tool: ${call.name}] ${execResult.chatNotice}")
+                    _uiState.update { it.copy(statusMessage = execResult.chatNotice) }
+                }
             }
         }
 

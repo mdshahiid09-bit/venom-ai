@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Venom Ai</string>
+    <string name="accessibility_service_label">Venom Ai WhatsApp Automation</string>
+    <string name="accessibility_service_description">Allows Venom Ai to automatically tap Send in WhatsApp only when you explicitly ask Venom Ai to send a WhatsApp message.</string>
 </resources>
