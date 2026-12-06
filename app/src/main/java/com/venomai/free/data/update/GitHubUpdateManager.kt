@@ -96,20 +96,26 @@ class GitHubUpdateManager(private val context: Context) {
 
                 val downloadUrl = apkAsset["browser_download_url"]?.jsonPrimitive?.contentOrNull.orEmpty()
                 val fileName = apkAsset["name"]?.jsonPrimitive?.contentOrNull ?: "VenomAi-$tagName.apk"
-                val sizeBytes = apkAsset["size"]?.jsonPrimitive?.longOrNull ?: 0L
+                val rawAssetSize = apkAsset["size"]?.jsonPrimitive?.longOrNull ?: 0L
 
                 if (downloadUrl.isBlank()) {
                     return@withContext Result.success(null)
+                }
+
+                val resolvedSizeBytes = if (rawAssetSize > 0L) {
+                    rawAssetSize
+                } else {
+                    fetchRemoteContentLength(downloadUrl)
                 }
 
                 val info = GitHubReleaseInfo(
                     tagName = tagName,
                     versionName = versionName,
                     releaseTitle = title,
-                    releaseNotes = notes.ifBlank { "Performance upgrades, stability fixes, and new Venom Ai enhancements." },
+                    releaseNotes = notes,
                     apkDownloadUrl = downloadUrl,
                     apkFileName = fileName,
-                    apkSizeBytes = sizeBytes,
+                    apkSizeBytes = resolvedSizeBytes,
                     htmlUrl = htmlUrl,
                     publishedAt = publishedAt
                 )
@@ -122,6 +128,21 @@ class GitHubUpdateManager(private val context: Context) {
             }
         } catch (e: Exception) {
             Result.failure(e)
+        }
+    }
+
+    private fun fetchRemoteContentLength(url: String): Long {
+        return try {
+            val headRequest = Request.Builder()
+                .url(url)
+                .head()
+                .header("User-Agent", "VenomAi-Android/${BuildConfig.VERSION_NAME}")
+                .build()
+            client.newCall(headRequest).execute().use { resp ->
+                resp.header("Content-Length")?.toLongOrNull()?.takeIf { it > 0L } ?: 0L
+            }
+        } catch (_: Exception) {
+            0L
         }
     }
 
@@ -178,10 +199,15 @@ class GitHubUpdateManager(private val context: Context) {
                                 }
                                 onProgress(pct, downloaded, totalBytes, speed)
                                 val speedLabel = formatSpeed(speed)
+                                val sizeLabel = if (totalBytes > 0L) {
+                                    "${formatFileSize(downloaded)} / ${formatFileSize(totalBytes)}"
+                                } else {
+                                    "${formatFileSize(downloaded)} • Calculating size..."
+                                }
                                 showDownloadNotification(
                                     release.versionName,
                                     pct,
-                                    "$pct% • ${formatMegabytes(downloaded)} / ${formatMegabytes(totalBytes)} ($speedLabel)"
+                                    if (totalBytes > 0L) "$pct% • $sizeLabel ($speedLabel)" else "$sizeLabel ($speedLabel)"
                                 )
                             }
                         }
@@ -189,8 +215,26 @@ class GitHubUpdateManager(private val context: Context) {
                     }
                 }
 
+                val actualFileSize = targetFile.length()
+                if (actualFileSize <= 0L) {
+                    targetFile.delete()
+                    cancelDownloadNotification()
+                    return@withContext Result.failure(
+                        IllegalStateException("Downloaded APK file is empty. Please retry.")
+                    )
+                }
+                if (totalBytes > 0L && actualFileSize < totalBytes) {
+                    targetFile.delete()
+                    cancelDownloadNotification()
+                    return@withContext Result.failure(
+                        IllegalStateException(
+                            "Incomplete download (${formatFileSize(actualFileSize)} of ${formatFileSize(totalBytes)}). Please retry."
+                        )
+                    )
+                }
+
                 showDownloadCompleteNotification(release.versionName)
-                onProgress(100, downloaded, totalBytes.coerceAtLeast(downloaded), 0L)
+                onProgress(100, actualFileSize, actualFileSize, 0L)
                 Result.success(targetFile)
             }
         } catch (e: Exception) {
@@ -330,11 +374,21 @@ class GitHubUpdateManager(private val context: Context) {
             return false
         }
 
-        fun formatMegabytes(bytes: Long): String {
-            if (bytes <= 0L) return "0.0 MB"
-            val mb = bytes / (1024.0 * 1024.0)
-            return String.format(java.util.Locale.US, "%.1f MB", mb)
+        fun formatFileSize(bytes: Long): String {
+            if (bytes <= 0L) return "Size unavailable"
+            val kb = bytes / 1024.0
+            val mb = kb / 1024.0
+            val gb = mb / 1024.0
+            return when {
+                gb >= 1.0 -> String.format(java.util.Locale.US, "%.2f GB", gb)
+                mb >= 10.0 -> String.format(java.util.Locale.US, "%.1f MB", mb)
+                mb >= 1.0 -> String.format(java.util.Locale.US, "%.2f MB", mb)
+                kb >= 1.0 -> String.format(java.util.Locale.US, "%.0f KB", kb)
+                else -> "$bytes B"
+            }
         }
+
+        fun formatMegabytes(bytes: Long): String = formatFileSize(bytes)
 
         fun formatSpeed(bytesPerSec: Long): String {
             if (bytesPerSec <= 0L) return "0 KB/s"

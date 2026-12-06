@@ -686,12 +686,15 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             downloadResult.onSuccess { apkFile ->
+                val actualBytes = apkFile.length()
                 _uiState.update { state ->
                     val upd = state.updateState as? UpdateUiState.UpdateRequired ?: return@update state
                     state.copy(
                         updateState = upd.copy(
                             isDownloading = false,
                             progressPercent = 100,
+                            downloadedBytes = actualBytes,
+                            totalBytes = actualBytes.takeIf { it > 0L } ?: upd.totalBytes,
                             downloadedApkPath = apkFile.absolutePath,
                             errorMessage = null
                         )
