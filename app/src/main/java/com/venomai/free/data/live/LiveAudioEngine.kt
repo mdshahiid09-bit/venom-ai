@@ -22,6 +22,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.sqrt
 
 class LiveAudioEngine(
@@ -43,18 +44,16 @@ class LiveAudioEngine(
     private var noiseSuppressor: NoiseSuppressor? = null
     private var automaticGainControl: AutomaticGainControl? = null
 
-    private var previousAudioMode: Int = AudioManager.MODE_NORMAL
-    private var previousSpeakerphone: Boolean = false
-
     private val playbackQueue = LinkedBlockingQueue<ByteArray>()
     private val isRunning = AtomicBoolean(false)
+    private val lastPlaybackActiveMs = AtomicLong(0L)
 
     @SuppressLint("MissingPermission")
     fun start(loudspeakerEnabled: Boolean, micGainBoostEnabled: Boolean) {
         if (!isRunning.compareAndSet(false, true)) return
 
         try {
-            configureAudioRouting(loudspeakerEnabled)
+            configureCommunicationRouting(loudspeakerEnabled)
 
             val minRecBuf = AudioRecord.getMinBufferSize(
                 INPUT_SAMPLE_RATE,
@@ -112,17 +111,11 @@ class LiveAudioEngine(
                 AudioFormat.ENCODING_PCM_16BIT
             ).coerceAtLeast(3840)
 
-            // USAGE_MEDIA routes to full-volume Loudspeaker (or BT/headset if connected), NEVER call earpiece!
-            val audioUsage = if (loudspeakerEnabled) {
-                AudioAttributes.USAGE_MEDIA
-            } else {
-                AudioAttributes.USAGE_VOICE_COMMUNICATION
-            }
-
-            val trackBuilder = AudioTrack.Builder()
+            // USAGE_VOICE_COMMUNICATION + CONTENT_TYPE_SPEECH enables Android hardware AEC reference
+            val track = AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder()
-                        .setUsage(audioUsage)
+                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                         .build()
                 )
@@ -136,8 +129,8 @@ class LiveAudioEngine(
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .setBufferSizeInBytes(minPlayBuf)
                 .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+                .build()
 
-            val track = trackBuilder.build()
             audioTrack = track
             track.play()
             record.startRecording()
@@ -151,30 +144,22 @@ class LiveAudioEngine(
     }
 
     @Suppress("DEPRECATION")
-    private fun configureAudioRouting(loudspeakerEnabled: Boolean) {
+    private fun configureCommunicationRouting(loudspeakerEnabled: Boolean) {
         try {
-            previousAudioMode = audioManager.mode
-            previousSpeakerphone = audioManager.isSpeakerphoneOn
-
-            if (loudspeakerEnabled) {
-                // Keep MODE_NORMAL so Android uses full-volume Media Loudspeaker instead of phone-call earpiece
-                audioManager.mode = AudioManager.MODE_NORMAL
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    audioManager.clearCommunicationDevice()
+            audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val targetType = if (loudspeakerEnabled) {
+                    AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
                 } else {
-                    audioManager.isSpeakerphoneOn = true
+                    AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
+                }
+                val targetDevice = audioManager.availableCommunicationDevices
+                    .firstOrNull { it.type == targetType }
+                if (targetDevice != null) {
+                    audioManager.setCommunicationDevice(targetDevice)
                 }
             } else {
-                audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    val earpiece = audioManager.availableCommunicationDevices
-                        .firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE }
-                    if (earpiece != null) {
-                        audioManager.setCommunicationDevice(earpiece)
-                    }
-                } else {
-                    audioManager.isSpeakerphoneOn = false
-                }
+                audioManager.isSpeakerphoneOn = loudspeakerEnabled
             }
         } catch (_: Exception) {
             // Safe fallback
@@ -187,9 +172,9 @@ class LiveAudioEngine(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 audioManager.clearCommunicationDevice()
             } else {
-                audioManager.isSpeakerphoneOn = previousSpeakerphone
+                audioManager.isSpeakerphoneOn = false
             }
-            audioManager.mode = previousAudioMode
+            audioManager.mode = AudioManager.MODE_NORMAL
         } catch (_: Exception) {
             // Ignore
         }
@@ -208,10 +193,20 @@ class LiveAudioEngine(
                         chunkBuffer.copyOfRange(0, read)
                     }
                     if (micGainBoostEnabled) {
-                        applySoftMicGain(data, read, gain = 1.45f)
+                        applySoftMicGain(data, read, gain = 1.35f)
                     }
-                    onInputAmplitude(calculateNormalizedRms(data, read))
-                    onPcmCaptured(data)
+                    val rms = calculateNormalizedRms(data, read)
+                    val isEchoGateActive =
+                        (System.currentTimeMillis() - lastPlaybackActiveMs.get()) <= ECHO_GATE_TAIL_MS
+
+                    if (isEchoGateActive && rms < BARGE_IN_RMS_THRESHOLD) {
+                        // Suppress residual speaker bleed while allowing loud nearby user barge-in
+                        onInputAmplitude(0f)
+                        onPcmCaptured(ByteArray(read))
+                    } else {
+                        onInputAmplitude(rms)
+                        onPcmCaptured(data)
+                    }
                 }
             }
         }
@@ -224,8 +219,10 @@ class LiveAudioEngine(
                 try {
                     val chunk = playbackQueue.take()
                     if (!isRunning.get()) break
+                    lastPlaybackActiveMs.set(System.currentTimeMillis())
                     onOutputAmplitude(calculateNormalizedRms(chunk, chunk.size))
                     track.write(chunk, 0, chunk.size, AudioTrack.WRITE_BLOCKING)
+                    lastPlaybackActiveMs.set(System.currentTimeMillis())
                     if (playbackQueue.isEmpty()) {
                         onOutputAmplitude(0f)
                     }
@@ -253,12 +250,14 @@ class LiveAudioEngine(
 
     fun enqueueOutputPcm(pcm24kBytes: ByteArray) {
         if (isRunning.get() && pcm24kBytes.isNotEmpty()) {
+            lastPlaybackActiveMs.set(System.currentTimeMillis())
             playbackQueue.offer(pcm24kBytes)
         }
     }
 
     fun flushPlayback() {
         playbackQueue.clear()
+        lastPlaybackActiveMs.set(0L)
         onOutputAmplitude(0f)
         try {
             audioTrack?.let { track ->
@@ -276,11 +275,13 @@ class LiveAudioEngine(
     fun stop() {
         if (!isRunning.compareAndSet(true, false)) {
             cleanupHardware()
+            restoreAudioRouting()
             return
         }
         captureJob?.cancel()
         playbackJob?.cancel()
         playbackQueue.clear()
+        lastPlaybackActiveMs.set(0L)
         onInputAmplitude(0f)
         onOutputAmplitude(0f)
         cleanupHardware()
@@ -329,7 +330,11 @@ class LiveAudioEngine(
     companion object {
         const val INPUT_SAMPLE_RATE = 16000
         const val OUTPUT_SAMPLE_RATE = 24000
-        // 40ms of 16kHz 16-bit mono PCM = 1280 bytes (ultra-low latency streaming)
+        // 40ms of 16kHz 16-bit mono PCM = 1280 bytes
         private const val CAPTURE_CHUNK_BYTES = 1280
+        // Software echo gate stays active while Jarvis speaks + 300ms tail
+        private const val ECHO_GATE_TAIL_MS = 300L
+        // Normalized RMS threshold: blocks speaker bleed, lets nearby user barge in
+        private const val BARGE_IN_RMS_THRESHOLD = 0.24f
     }
 }

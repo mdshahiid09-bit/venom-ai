@@ -10,6 +10,7 @@ import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.net.Uri
 import android.os.BatteryManager
+import android.os.Build
 import android.provider.ContactsContract
 import android.provider.Settings
 import androidx.core.content.ContextCompat
@@ -29,6 +30,20 @@ import kotlin.math.roundToInt
 data class ToolExecutionResult(
     val responseText: String,
     val chatNotice: String
+)
+
+private data class ResolvedContact(
+    val contactId: Long,
+    val displayName: String,
+    val phoneDigits: String,
+    val last10: String
+)
+
+private data class PhoneCandidate(
+    val digits: String,
+    val last10: String,
+    val isWhatsApp: Boolean,
+    val isMobile: Boolean
 )
 
 class DeviceToolsExecutor(private val context: Context) {
@@ -137,7 +152,6 @@ class DeviceToolsExecutor(private val context: Context) {
 
         val normalizedQuery = query.lowercase(Locale.ENGLISH)
 
-        // Score every installed launcher app (exact -> startsWith -> contains -> fuzzy edit distance)
         val scored = apps.map { (label, pkg) ->
             val normLabel = label.lowercase(Locale.ENGLISH)
             val score = when {
@@ -193,37 +207,14 @@ class DeviceToolsExecutor(private val context: Context) {
 
         return try {
             val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-            val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-            val minVol = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
-                audioManager.getStreamMinVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(0)
-            } else {
-                0
-            }
-            val targetStep = (minVol + ((clamped / 100.0) * (maxVol - minVol)).roundToInt())
-                .coerceIn(minVol, maxVol)
 
-            try {
-                audioManager.setStreamVolume(
-                    AudioManager.STREAM_MUSIC,
-                    targetStep,
-                    AudioManager.FLAG_SHOW_UI
-                )
-            } catch (_: SecurityException) {
-                // Fallback if Do Not Disturb restricts muting to 0
-                val safeStep = targetStep.coerceAtLeast(1)
-                audioManager.setStreamVolume(
-                    AudioManager.STREAM_MUSIC,
-                    safeStep,
-                    AudioManager.FLAG_SHOW_UI
-                )
-            }
+            // Set BOTH STREAM_VOICE_CALL (active in MODE_IN_COMMUNICATION) and STREAM_MUSIC
+            val callPct = setStreamToPercent(audioManager, AudioManager.STREAM_VOICE_CALL, clamped, showUi = true)
+            val musicPct = setStreamToPercent(audioManager, AudioManager.STREAM_MUSIC, clamped, showUi = false)
 
-            // Read back the actual verified volume from AudioManager
-            val currentStep = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
-            val actualPercent = ((currentStep * 100.0) / maxVol).roundToInt().coerceIn(0, 100)
             ToolExecutionResult(
-                responseText = "media volume is now $actualPercent% (step $currentStep of $maxVol)",
-                chatNotice = "Media volume set to $actualPercent%."
+                responseText = "volume set to $musicPct% (voice call: $callPct%, media: $musicPct%)",
+                chatNotice = "Volume set to $musicPct%."
             )
         } catch (e: Exception) {
             val reason = e.localizedMessage ?: "volume adjustment failed"
@@ -232,6 +223,33 @@ class DeviceToolsExecutor(private val context: Context) {
                 chatNotice = "Volume error: $reason"
             )
         }
+    }
+
+    private fun setStreamToPercent(
+        audioManager: AudioManager,
+        streamType: Int,
+        percent: Int,
+        showUi: Boolean
+    ): Int {
+        val maxVol = audioManager.getStreamMaxVolume(streamType).coerceAtLeast(1)
+        val minVol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            audioManager.getStreamMinVolume(streamType).coerceAtLeast(0)
+        } else {
+            0
+        }
+        val targetStep = (minVol + ((percent / 100.0) * (maxVol - minVol)).roundToInt())
+            .coerceIn(minVol, maxVol)
+        val flags = if (showUi) AudioManager.FLAG_SHOW_UI else 0
+
+        try {
+            audioManager.setStreamVolume(streamType, targetStep, flags)
+        } catch (_: SecurityException) {
+            val safeStep = targetStep.coerceAtLeast(1).coerceAtMost(maxVol)
+            audioManager.setStreamVolume(streamType, safeStep, flags)
+        }
+
+        val currentStep = audioManager.getStreamVolume(streamType)
+        return ((currentStep * 100.0) / maxVol).roundToInt().coerceIn(0, 100)
     }
 
     private fun executeSendWhatsApp(args: JsonObject): ToolExecutionResult {
@@ -265,12 +283,64 @@ class DeviceToolsExecutor(private val context: Context) {
             )
         }
 
-        val phoneDigits = resolveRecipientPhoneDigits(recipient)
-            ?: return ToolExecutionResult(
-                responseText = "WhatsApp failed: could not find phone number for '$recipient'. Ask the user for the phone number with country code or grant Contacts permission.",
-                chatNotice = "No phone number found for $recipient."
-            )
+        // Case 1: User directly spoke/provided a phone number (>= 10 digits)
+        val directDigits = recipient.filter { it.isDigit() }
+        if (directDigits.length >= 10) {
+            val normalizedPhone = normalizeToWhatsAppNumber(directDigits)
+            val last4 = normalizedPhone.takeLast(4)
+            return launchWhatsAppAndArm(waPackage, recipient, normalizedPhone, last4, message)
+        }
 
+        // Case 2: Resolve contact name with deduplication & WhatsApp-account priority
+        if (ContextCompat.checkSelfPermission(
+                appContext,
+                Manifest.permission.READ_CONTACTS
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return ToolExecutionResult(
+                responseText = "Contacts permission is not granted. Ask the user to grant Contacts in Permission Manager or provide the 10-digit phone number.",
+                chatNotice = "Grant Contacts permission in Permission Manager."
+            )
+        }
+
+        val matches = findDeduplicatedContacts(recipient)
+        if (matches.isEmpty()) {
+            return ToolExecutionResult(
+                responseText = "WhatsApp failed: no contact found matching '$recipient'.",
+                chatNotice = "No contact found for $recipient."
+            )
+        }
+
+        // Exact full-name match (case-insensitive) takes immediate priority
+        val exactMatches = matches.filter {
+            it.displayName.trim().equals(recipient.trim(), ignoreCase = true)
+        }
+        val selected = when {
+            exactMatches.size == 1 -> exactMatches.first()
+            exactMatches.size > 1 -> exactMatches.first()
+            matches.size == 1 -> matches.first()
+            else -> null
+        }
+
+        if (selected == null) {
+            val namesList = matches.take(6).joinToString(", ") { it.displayName }
+            return ToolExecutionResult(
+                responseText = "multiple contacts found for '$recipient': $namesList. Ask the user which full name to message, then call send_whatsapp_message again with that exact full name.",
+                chatNotice = "Multiple contacts: $namesList"
+            )
+        }
+
+        val last4 = selected.last10.takeLast(4)
+        return launchWhatsAppAndArm(waPackage, selected.displayName, selected.phoneDigits, last4, message)
+    }
+
+    private fun launchWhatsAppAndArm(
+        waPackage: String,
+        displayName: String,
+        phoneDigits: String,
+        last4: String,
+        message: String
+    ): ToolExecutionResult {
         return try {
             val encodedMsg = URLEncoder.encode(message, "UTF-8")
             val uri = Uri.parse("https://api.whatsapp.com/send?phone=$phoneDigits&text=$encodedMsg")
@@ -281,8 +351,8 @@ class DeviceToolsExecutor(private val context: Context) {
             VenomAccessibilityService.armAutoSend(15_000L)
             appContext.startActivity(intent)
             ToolExecutionResult(
-                responseText = "WhatsApp message queued and sending to $recipient: '$message'",
-                chatNotice = "Sending WhatsApp to $recipient."
+                responseText = "WhatsApp message sent to $displayName (number ending in $last4)",
+                chatNotice = "WhatsApp to $displayName (••••$last4)."
             )
         } catch (e: Exception) {
             val reason = e.localizedMessage ?: "could not open WhatsApp"
@@ -291,6 +361,89 @@ class DeviceToolsExecutor(private val context: Context) {
                 chatNotice = "WhatsApp error: $reason"
             )
         }
+    }
+
+    private fun findDeduplicatedContacts(query: String): List<ResolvedContact> {
+        val projection = arrayOf(
+            ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
+            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+            ContactsContract.CommonDataKinds.Phone.NUMBER,
+            ContactsContract.CommonDataKinds.Phone.TYPE,
+            ContactsContract.RawContacts.ACCOUNT_TYPE
+        )
+        val selection = "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} LIKE ?"
+        val selectionArgs = arrayOf("%${query.trim()}%")
+
+        val byContactId = LinkedHashMap<Long, Pair<String, MutableList<PhoneCandidate>>>()
+
+        appContext.contentResolver.query(
+            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+            projection,
+            selection,
+            selectionArgs,
+            null
+        )?.use { cursor ->
+            val idIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
+            val nameIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+            val numIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+            val typeIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.TYPE)
+            val acctIdx = cursor.getColumnIndex(ContactsContract.RawContacts.ACCOUNT_TYPE)
+
+            while (cursor.moveToNext()) {
+                val contactId = if (idIdx >= 0) cursor.getLong(idIdx) else continue
+                val displayName = (if (nameIdx >= 0) cursor.getString(nameIdx) else null)?.trim().orEmpty()
+                val rawNum = (if (numIdx >= 0) cursor.getString(numIdx) else null).orEmpty()
+                val digits = rawNum.filter { it.isDigit() }
+                if (displayName.isEmpty() || digits.length < 10) continue
+
+                val last10 = digits.takeLast(10)
+                val fullNumber = normalizeToWhatsAppNumber(digits)
+                val isMobile = (if (typeIdx >= 0) cursor.getInt(typeIdx) else -1) ==
+                    ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE
+                val accountType = (if (acctIdx >= 0) cursor.getString(acctIdx) else null).orEmpty()
+                val isWhatsApp = accountType.equals("com.whatsapp", ignoreCase = true) ||
+                    accountType.equals("com.whatsapp.w4b", ignoreCase = true)
+
+                val entry = byContactId.getOrPut(contactId) { Pair(displayName, mutableListOf()) }
+                entry.second.add(
+                    PhoneCandidate(
+                        digits = fullNumber,
+                        last10 = last10,
+                        isWhatsApp = isWhatsApp,
+                        isMobile = isMobile
+                    )
+                )
+            }
+        }
+
+        // Collapse each contactId to its best number (com.whatsapp -> TYPE_MOBILE -> first)
+        // and deduplicate across contacts that share the exact same last 10 digits
+        val dedupedByLast10 = LinkedHashMap<String, ResolvedContact>()
+        for ((contactId, pair) in byContactId) {
+            val (name, candidates) = pair
+            val best = candidates
+                .sortedWith(
+                    compareByDescending<PhoneCandidate> { it.isWhatsApp }
+                        .thenByDescending { it.isMobile }
+                )
+                .firstOrNull() ?: continue
+
+            if (!dedupedByLast10.containsKey(best.last10)) {
+                dedupedByLast10[best.last10] = ResolvedContact(
+                    contactId = contactId,
+                    displayName = name,
+                    phoneDigits = best.digits,
+                    last10 = best.last10
+                )
+            }
+        }
+
+        return dedupedByLast10.values.toList()
+    }
+
+    private fun normalizeToWhatsAppNumber(digits: String): String {
+        val clean = digits.trimStart('0')
+        return if (clean.length == 10) "91$clean" else clean
     }
 
     private fun detectWhatsAppPackage(): String? {
@@ -304,46 +457,6 @@ class DeviceToolsExecutor(private val context: Context) {
                 false
             }
         }
-    }
-
-    private fun resolveRecipientPhoneDigits(recipient: String): String? {
-        val digitsOnly = recipient.filter { it.isDigit() }
-        if (digitsOnly.length >= 10) {
-            // Default to India country code (+91) if 10-digit local number
-            return if (digitsOnly.length == 10) "91$digitsOnly" else digitsOnly
-        }
-
-        if (ContextCompat.checkSelfPermission(
-                appContext,
-                Manifest.permission.READ_CONTACTS
-            ) != PackageManager.PERMISSION_GRANTED
-        ) {
-            return null
-        }
-
-        val projection = arrayOf(
-            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
-            ContactsContract.CommonDataKinds.Phone.NUMBER
-        )
-        val selection = "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} LIKE ?"
-        val selectionArgs = arrayOf("%$recipient%")
-
-        appContext.contentResolver.query(
-            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-            projection,
-            selection,
-            selectionArgs,
-            null
-        )?.use { cursor ->
-            if (cursor.moveToFirst()) {
-                val number = cursor.getString(1).orEmpty()
-                val cleaned = number.filter { it.isDigit() }
-                if (cleaned.length >= 10) {
-                    return if (cleaned.length == 10) "91$cleaned" else cleaned
-                }
-            }
-        }
-        return null
     }
 
     private fun levenshtein(a: String, b: String): Int {
