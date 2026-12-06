@@ -38,7 +38,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private val pendingUserTranscript = StringBuilder()
     private val pendingModelTranscript = StringBuilder()
 
-    private val liveClient = GeminiLiveClient(object : GeminiLiveClient.Listener {
+    private val liveClient: GeminiLiveClient = GeminiLiveClient(object : GeminiLiveClient.Listener {
         override fun onSetupComplete(handshakeLatencyMs: Long) {
             audioEngine.start()
             LiveSessionService.start(appContext)
@@ -144,7 +144,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
     })
 
-    private val audioEngine = LiveAudioEngine(
+    private val audioEngine: LiveAudioEngine = LiveAudioEngine(
         onPcmCaptured = { chunk ->
             val sent = liveClient.sendAudioChunk(chunk)
             if (sent) {
