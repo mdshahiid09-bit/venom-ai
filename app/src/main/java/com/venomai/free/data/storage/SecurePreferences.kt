@@ -159,6 +159,7 @@ class SecurePreferences(context: Context) {
         private const val KEY_MODEL_ID = "gemini_live_model_id"
         private const val KEY_VOICE_NAME = "gemini_live_voice"
         private const val KEY_LANGUAGE_CODE = "gemini_live_locale"
+        private const val KEY_HINGLISH_MIGRATED = "venom_hinglish_locale_migrated"
         private const val KEY_SYSTEM_INSTRUCTION = "gemini_system_instruction"
         private const val KEY_BARGE_IN = "gemini_barge_in"
         private const val KEY_LOUDSPEAKER = "venom_loudspeaker_enabled"
