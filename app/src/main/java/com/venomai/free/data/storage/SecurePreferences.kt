@@ -57,6 +57,7 @@ class SecurePreferences(context: Context) {
         val vadSilenceMs = configPrefs.getInt(KEY_VAD_SILENCE_MS, 220)
         val highSensitivity = configPrefs.getBoolean(KEY_HIGH_SENSITIVITY, true)
         val micGainBoost = configPrefs.getBoolean(KEY_MIC_GAIN_BOOST, true)
+        val memoryPaused = configPrefs.getBoolean(KEY_MEMORY_PAUSED, false)
 
         return VenomSettings(
             assistantName = assistantName.trim().ifEmpty { "Venom Ai" },
@@ -69,7 +70,8 @@ class SecurePreferences(context: Context) {
             loudspeakerEnabled = loudspeaker,
             vadSilenceMs = vadSilenceMs,
             highSpeechSensitivity = highSensitivity,
-            micGainBoostEnabled = micGainBoost
+            micGainBoostEnabled = micGainBoost,
+            memoryPaused = memoryPaused
         )
     }
 
@@ -90,6 +92,7 @@ class SecurePreferences(context: Context) {
             .putInt(KEY_VAD_SILENCE_MS, settings.vadSilenceMs)
             .putBoolean(KEY_HIGH_SENSITIVITY, settings.highSpeechSensitivity)
             .putBoolean(KEY_MIC_GAIN_BOOST, settings.micGainBoostEnabled)
+            .putBoolean(KEY_MEMORY_PAUSED, settings.memoryPaused)
             .apply()
     }
 
@@ -148,6 +151,7 @@ class SecurePreferences(context: Context) {
         private const val KEY_VAD_SILENCE_MS = "venom_vad_silence_ms"
         private const val KEY_HIGH_SENSITIVITY = "venom_high_speech_sensitivity"
         private const val KEY_MIC_GAIN_BOOST = "venom_mic_gain_boost"
+        private const val KEY_MEMORY_PAUSED = "venom_memory_paused"
 
         private const val MAX_STORED_MESSAGES = 250
     }

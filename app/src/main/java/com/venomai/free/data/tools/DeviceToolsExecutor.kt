@@ -60,6 +60,7 @@ private data class PhoneCandidate(
 class DeviceToolsExecutor(
     private val context: Context,
     private val memoryStore: MemoryStore,
+    private val isMemoryPaused: () -> Boolean,
     private val onMemoriesChanged: () -> Unit
 ) {
 
@@ -76,7 +77,7 @@ class DeviceToolsExecutor(
             "send_whatsapp_message" -> executeSendWhatsApp(args)
             "remember" -> executeRemember(args)
             "forget" -> executeForget(args)
-            "list_memories" -> executeListMemories()
+            "list_memories" -> executeListMemories(args)
             // Part 3 Tools [2]-[7]
             "set_wifi" -> executeSetWifi(args)
             "get_wifi_status" -> executeGetWifiStatus()
@@ -88,6 +89,7 @@ class DeviceToolsExecutor(
             "get_dnd_status" -> executeGetDndStatus()
             "search_contact" -> executeSearchContact(args)
             "call_contact" -> executeCallContact(args)
+            "get_recent_notifications" -> executeGetRecentNotifications(args)
             else -> ToolExecutionResult(
                 responseText = "Unknown tool: $name",
                 chatNotice = "Unknown tool",
@@ -686,8 +688,57 @@ class DeviceToolsExecutor(
         }
     }
 
+    private fun executeGetRecentNotifications(args: JsonObject): ToolExecutionResult {
+        val includeMessagingContent = args["include_messaging_content"]?.jsonPrimitive?.booleanOrNull ?: false
+
+        if (!VenomNotificationListenerService.isNotificationAccessEnabled(appContext)) {
+            try {
+                appContext.startActivity(
+                    Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            } catch (_: Exception) {}
+            return ToolExecutionResult(
+                responseText = "Notification Access is disabled. Opened Notification Access settings — enable Venom Ai Notification Reader to read recent notifications.",
+                chatNotice = "enable Notification Access",
+                isError = true
+            )
+        }
+
+        val items = VenomNotificationListenerService.getRecentNotifications()
+        if (items.isEmpty()) {
+            return ToolExecutionResult(
+                responseText = "No recent notifications are currently in memory.",
+                chatNotice = "0 notifications"
+            )
+        }
+
+        val summary = items.joinToString(" | ") { item ->
+            val bodyPart = when {
+                item.isSensitiveRedacted -> "[Sensitive content hidden]"
+                item.isMessagingApp && !includeMessagingContent -> "(message text hidden until user explicitly asks to read it)"
+                item.text.isNotBlank() -> item.text
+                else -> "(no body)"
+            }
+            val titlePart = if (item.title.isNotBlank()) " — ${item.title}" else ""
+            "${item.appName}$titlePart: $bodyPart"
+        }
+
+        return ToolExecutionResult(
+            responseText = "Recent notifications (${items.size}): $summary",
+            chatNotice = "${items.size} notification(s)"
+        )
+    }
+
     private fun executeRemember(args: JsonObject): ToolExecutionResult {
+        if (isMemoryPaused()) {
+            return ToolExecutionResult(
+                responseText = "Memory is currently paused by the user. Resume Memory in Settings -> Memories to save new facts.",
+                chatNotice = "memory paused",
+                isError = true
+            )
+        }
         val fact = args["fact"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val category = args["category"]?.jsonPrimitive?.contentOrNull?.trim()
         if (fact.isEmpty()) {
             return ToolExecutionResult(
                 responseText = "remember failed: empty fact",
@@ -695,9 +746,19 @@ class DeviceToolsExecutor(
                 isError = true
             )
         }
-        memoryStore.add(fact)
+        val outcome = memoryStore.add(fact, category)
         onMemoriesChanged()
-        return ToolExecutionResult(responseText = "remembered: $fact", chatNotice = "saved: $fact")
+        return if (outcome.wasDuplicateUpdated) {
+            ToolExecutionResult(
+                responseText = "updated existing memory [${outcome.entry.category}]: ${outcome.entry.text}",
+                chatNotice = "updated [${outcome.entry.category}]"
+            )
+        } else {
+            ToolExecutionResult(
+                responseText = "remembered [${outcome.entry.category}]: ${outcome.entry.text}",
+                chatNotice = "saved [${outcome.entry.category}]"
+            )
+        }
     }
 
     private fun executeForget(args: JsonObject): ToolExecutionResult {
@@ -713,7 +774,7 @@ class DeviceToolsExecutor(
         onMemoriesChanged()
         return if (removed.isNotEmpty()) {
             ToolExecutionResult(
-                responseText = "forgot ${removed.size} memory entry(s) about '$about'",
+                responseText = "forgot ${removed.size} memory entry(s) matching '$about'",
                 chatNotice = "forgot ${removed.size} item(s)"
             )
         } else {
@@ -724,15 +785,17 @@ class DeviceToolsExecutor(
         }
     }
 
-    private fun executeListMemories(): ToolExecutionResult {
-        val all = memoryStore.all()
+    private fun executeListMemories(args: JsonObject = JsonObject(emptyMap())): ToolExecutionResult {
+        val category = args["category"]?.jsonPrimitive?.contentOrNull?.trim()
+        val all = memoryStore.all(category)
         return if (all.isEmpty()) {
-            ToolExecutionResult(responseText = "no memories saved yet", chatNotice = "0 memories")
+            val label = if (category.isNullOrBlank()) "no memories saved yet" else "no memories saved in category '$category'"
+            ToolExecutionResult(responseText = label, chatNotice = "0 memories")
         } else {
-            val summary = all.joinToString("; ") { it.text }
+            val summary = all.joinToString("; ") { "[${it.category}] ${it.text}" }
             ToolExecutionResult(
                 responseText = "saved memories (${all.size}): $summary",
-                chatNotice = "${all.size} memories loaded"
+                chatNotice = "${all.size} memories"
             )
         }
     }

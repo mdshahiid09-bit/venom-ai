@@ -39,6 +39,7 @@ import com.venomai.free.data.model.AppScreen
 import com.venomai.free.data.model.VenomSettings
 import com.venomai.free.data.model.VenomUiState
 import com.venomai.free.data.tools.VenomAccessibilityService
+import com.venomai.free.data.tools.VenomNotificationListenerService
 import com.venomai.free.ui.components.GlassCard
 import com.venomai.free.ui.theme.VenomColors
 
@@ -66,6 +67,9 @@ fun SettingsScreen(
 
     val accessibilityOn = remember(refreshTick) {
         VenomAccessibilityService.isServiceEnabled(context)
+    }
+    val notificationAccessOn = remember(refreshTick) {
+        VenomNotificationListenerService.isNotificationAccessEnabled(context)
     }
 
     SectionScaffold(
@@ -207,6 +211,56 @@ fun SettingsScreen(
             ) {
                 Text(
                     text = if (accessibilityOn) "Manage Accessibility Service" else "Enable Accessibility Service",
+                    color = VenomColors.TextPrimary
+                )
+            }
+        }
+
+        // Notification Access Status Card (ON / OFF + Enable Notification Access button)
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            borderAccent = if (notificationAccessOn) VenomColors.EmeraldAccent.copy(alpha = 0.55f) else VenomColors.AmberAccent.copy(alpha = 0.6f)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Notification Access",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = VenomColors.TextPrimary
+                )
+                Text(
+                    text = if (notificationAccessOn) "ON" else "OFF",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (notificationAccessOn) VenomColors.EmeraldAccent else VenomColors.AmberAccent,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Allows Venom Ai to read your 10 most recent notifications when asked (in-memory only).",
+                style = MaterialTheme.typography.bodyMedium,
+                color = VenomColors.TextSecondary
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            OutlinedButton(
+                onClick = {
+                    val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    try { context.startActivity(intent) } catch (_: Exception) {}
+                },
+                modifier = Modifier.fillMaxWidth(),
+                border = BorderStroke(
+                    1.dp,
+                    if (notificationAccessOn) VenomColors.EmeraldAccent else VenomColors.AmberAccent
+                ),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Text(
+                    text = if (notificationAccessOn) "Manage Notification Access" else "Enable Notification Access",
                     color = VenomColors.TextPrimary
                 )
             }

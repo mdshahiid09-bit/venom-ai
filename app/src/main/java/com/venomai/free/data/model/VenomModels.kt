@@ -34,12 +34,37 @@ data class TranscriptMessage(
     val toolStatus: ToolChipStatus? = null
 )
 
+object MemoryCategories {
+    const val PERSONAL = "Personal"
+    const val PREFERENCES = "Preferences"
+    const val WORK = "Work"
+    const val IMPORTANT = "Important"
+    const val GENERAL = "General"
+
+    val all = listOf(PERSONAL, PREFERENCES, WORK, IMPORTANT, GENERAL)
+
+    fun normalize(raw: String?): String {
+        val cleaned = raw?.trim().orEmpty()
+        return all.firstOrNull { it.equals(cleaned, ignoreCase = true) } ?: GENERAL
+    }
+}
+
 @Serializable
 data class MemoryEntry(
     val id: String,
     val text: String,
-    val timestampMs: Long
-)
+    val category: String = MemoryCategories.GENERAL,
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L,
+    val timestampMs: Long = 0L
+) {
+    val effectiveUpdatedAt: Long
+        get() = when {
+            updatedAt > 0L -> updatedAt
+            createdAt > 0L -> createdAt
+            else -> timestampMs
+        }
+}
 
 data class AppLogEntry(
     val timestampMs: Long,
@@ -59,7 +84,8 @@ data class VenomSettings(
     val loudspeakerEnabled: Boolean = true,
     val vadSilenceMs: Int = 220,
     val highSpeechSensitivity: Boolean = true,
-    val micGainBoostEnabled: Boolean = true
+    val micGainBoostEnabled: Boolean = true,
+    val memoryPaused: Boolean = false
 ) {
     val hasApiKey: Boolean
         get() = apiKey.isNotBlank()

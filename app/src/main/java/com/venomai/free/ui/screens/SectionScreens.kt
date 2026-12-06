@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -50,6 +51,8 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.venomai.free.BuildConfig
 import com.venomai.free.R
+import com.venomai.free.data.model.MemoryCategories
+import com.venomai.free.data.model.MemoryEntry
 import com.venomai.free.data.model.UpdateUiState
 import com.venomai.free.data.model.VenomPresets
 import com.venomai.free.data.model.VenomSettings
@@ -877,71 +880,248 @@ fun UpdatesSectionScreen(
 }
 
 
-// 7. Dedicated Memories (Yaadein) Screen
+// 7. Dedicated Smart Memories Screen (Pause/Resume, Search, 5 Categories, Edit & Delete)
 @Composable
 fun MemoriesSectionScreen(
     uiState: VenomUiState,
     onBack: (() -> Unit)?,
     onDeleteMemory: (String) -> Unit,
+    onEditMemory: (id: String, newText: String, newCategory: String) -> Unit,
+    onToggleMemoryPaused: (Boolean) -> Unit,
     extraBottomPadding: androidx.compose.ui.unit.Dp = 16.dp
 ) {
+    var searchQuery by remember { mutableStateOf("") }
+    var selectedCategory by remember { mutableStateOf("All") }
+    var editingEntry by remember { mutableStateOf<MemoryEntry?>(null) }
+
+    val categories = remember { listOf("All") + MemoryCategories.all }
+    val filtered = remember(uiState.memories, searchQuery, selectedCategory) {
+        uiState.memories.filter { entry ->
+            val catOk = selectedCategory == "All" || entry.category.equals(selectedCategory, ignoreCase = true)
+            val qOk = searchQuery.isBlank() ||
+                entry.text.contains(searchQuery.trim(), ignoreCase = true) ||
+                entry.category.contains(searchQuery.trim(), ignoreCase = true)
+            catOk && qOk
+        }.reversed()
+    }
+
     SectionScaffold(
-        title = "Memories",
-        subtitle = "${uiState.memories.size} / 50 saved facts injected on every live session",
+        title = "Smart Memories",
+        subtitle = "${uiState.memories.size} / 200 saved facts • ${if (uiState.settings.memoryPaused) "PAUSED" else "ACTIVE"}",
         onBack = onBack,
         extraBottomPadding = extraBottomPadding
     ) {
-        if (uiState.memories.isEmpty()) {
+        // Memory Pause / Resume Control Card
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            borderAccent = if (uiState.settings.memoryPaused) VenomColors.AmberAccent else VenomColors.EmeraldAccent
+        ) {
+            ToggleRow(
+                title = if (uiState.settings.memoryPaused) "Memory Recording Paused" else "Memory Recording Active",
+                subtitle = if (uiState.settings.memoryPaused) {
+                    "New facts will not be saved until you resume memory."
+                } else {
+                    "Venom Ai can save approved facts into categories (max 200)."
+                },
+                checked = !uiState.settings.memoryPaused,
+                onCheckedChange = { active -> onToggleMemoryPaused(!active) }
+            )
+        }
+
+        // Search Bar
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            placeholder = { Text("Search memories by keyword or category...") },
+            shape = RoundedCornerShape(22.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = VenomColors.CyanAccent,
+                unfocusedBorderColor = VenomColors.GlassBorderSubtle,
+                focusedTextColor = VenomColors.TextPrimary,
+                unfocusedTextColor = VenomColors.TextPrimary
+            )
+        )
+
+        // Category Filter Chips
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            categories.forEach { cat ->
+                val active = selectedCategory == cat
+                val count = if (cat == "All") uiState.memories.size else uiState.memories.count {
+                    it.category.equals(cat, ignoreCase = true)
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(if (active) VenomColors.VioletAccent else Color(0xFFEEF3FD))
+                        .border(
+                            1.dp,
+                            if (active) VenomColors.VioletAccent else VenomColors.GlassBorderSubtle,
+                            CircleShape
+                        )
+                        .clickable { selectedCategory = cat }
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        text = "$cat ($count)",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (active) Color.White else VenomColors.TextPrimary,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                    )
+                }
+            }
+        }
+
+        if (filtered.isEmpty()) {
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = "No Memories Saved Yet",
+                    text = if (uiState.memories.isEmpty()) "No Memories Saved Yet" else "No Matching Memories",
                     style = MaterialTheme.typography.titleLarge,
                     color = VenomColors.TextPrimary
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Tell your assistant to remember something (e.g. 'Remember my name is Hunter') and it will be saved here automatically.",
+                    text = if (uiState.memories.isEmpty()) {
+                        "Tell Venom Ai to remember a fact (e.g. 'Remember I work as an Android developer') and it will be organized here by category."
+                    } else {
+                        "Try clearing your search or choosing another category."
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = VenomColors.TextSecondary
                 )
             }
         } else {
-            uiState.memories.reversed().forEach { entry ->
-                val dateLabel = remember(entry.timestampMs) {
+            filtered.forEach { entry ->
+                val dateLabel = remember(entry.effectiveUpdatedAt) {
                     java.text.SimpleDateFormat("d MMM yyyy, h:mm a", java.util.Locale.ENGLISH)
-                        .format(java.util.Date(entry.timestampMs))
+                        .format(java.util.Date(entry.effectiveUpdatedAt))
                 }
-                GlassCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    borderAccent = VenomColors.CyanAccent.copy(alpha = 0.45f)
-                ) {
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = entry.category.uppercase(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = VenomColors.VioletAccent,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = dateLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = VenomColors.TextMuted
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = entry.text,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = VenomColors.TextPrimary
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { editingEntry = entry },
+                            modifier = Modifier.weight(1f),
+                            border = BorderStroke(1.dp, VenomColors.CyanAccent.copy(alpha = 0.65f)),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Text("Edit", color = VenomColors.TextPrimary, fontWeight = FontWeight.SemiBold)
+                        }
+                        OutlinedButton(
+                            onClick = { onDeleteMemory(entry.id) },
+                            modifier = Modifier.weight(1f),
+                            border = BorderStroke(1.dp, VenomColors.CrimsonAccent.copy(alpha = 0.65f)),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Text("Delete", color = VenomColors.CrimsonAccent, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    editingEntry?.let { entry ->
+        var editText by remember(entry.id) { mutableStateOf(entry.text) }
+        var editCat by remember(entry.id) { mutableStateOf(entry.category) }
+        androidx.compose.ui.window.Dialog(onDismissRequest = { editingEntry = null }) {
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "Edit Memory",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = VenomColors.TextPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = editText,
+                    onValueChange = { editText = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 2,
+                    maxLines = 4,
+                    shape = RoundedCornerShape(16.dp)
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    MemoryCategories.all.forEach { cat ->
+                        val active = editCat.equals(cat, ignoreCase = true)
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (active) VenomColors.VioletAccent else Color(0xFFEEF3FD))
+                                .clickable { editCat = cat }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
                             Text(
-                                text = entry.text,
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = VenomColors.TextPrimary
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = dateLabel,
+                                text = cat,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = VenomColors.TextMuted
+                                color = if (active) Color.White else VenomColors.TextPrimary
                             )
                         }
-                        Spacer(modifier = Modifier.width(10.dp))
-                        GlassIconButton(
-                            iconRes = R.drawable.ic_trash,
-                            contentDescription = "Delete memory",
-                            onClick = { onDeleteMemory(entry.id) },
-                            tint = VenomColors.CrimsonAccent,
-                            size = 40.dp,
-                            accentBorder = VenomColors.CrimsonAccent.copy(alpha = 0.5f)
-                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { editingEntry = null },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text("Cancel", color = VenomColors.TextSecondary)
+                    }
+                    Button(
+                        onClick = {
+                            onEditMemory(entry.id, editText, editCat)
+                            editingEntry = null
+                        },
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = VenomColors.VioletAccent,
+                            contentColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text("Save", fontWeight = FontWeight.Bold)
                     }
                 }
             }

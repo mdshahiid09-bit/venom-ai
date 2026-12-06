@@ -41,6 +41,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private val toolsExecutor = DeviceToolsExecutor(
         context = appContext,
         memoryStore = memoryStore,
+        isMemoryPaused = { _uiState.value.settings.memoryPaused },
         onMemoriesChanged = { reloadMemories() }
     )
 
@@ -274,6 +275,20 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
     fun reloadMemories() {
         _uiState.update { it.copy(memories = memoryStore.all()) }
+    }
+
+    fun editMemory(id: String, newText: String, newCategory: String) {
+        if (memoryStore.update(id, newText, newCategory)) {
+            reloadMemories()
+            addLog("MEMORY", "Updated memory [$newCategory]")
+            _uiState.update { it.copy(snackbarMessage = "Memory updated.") }
+        }
+    }
+
+    fun toggleMemoryPaused(paused: Boolean) {
+        updateSettings(if (paused) "Memory paused." else "Memory resumed.") {
+            it.copy(memoryPaused = paused)
+        }
     }
 
     fun deleteMemory(id: String) {

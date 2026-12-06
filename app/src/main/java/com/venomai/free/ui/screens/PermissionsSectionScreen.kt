@@ -53,6 +53,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.venomai.free.R
 import com.venomai.free.data.tools.VenomAccessibilityService
+import com.venomai.free.data.tools.VenomNotificationListenerService
 import com.venomai.free.ui.components.GlassCard
 import com.venomai.free.ui.theme.VenomColors
 
@@ -152,6 +153,10 @@ fun PermissionsSectionScreen(
         VenomAccessibilityService.isServiceEnabled(context)
     }
 
+    val notificationAccessGranted = remember(refreshTick) {
+        VenomNotificationListenerService.isNotificationAccessEnabled(context)
+    }
+
     fun openAppDetails(ctx: Context) {
         val intent = Intent(
             Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
@@ -183,6 +188,13 @@ fun PermissionsSectionScreen(
             ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
         } else {
             Intent(Settings.ACTION_SECURITY_SETTINGS).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+        }
+        try { ctx.startActivity(intent) } catch (_: Exception) {}
+    }
+
+    fun openNotificationAccess(ctx: Context) {
+        val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         try { ctx.startActivity(intent) } catch (_: Exception) {}
     }
@@ -279,6 +291,14 @@ fun PermissionsSectionScreen(
             isGranted = installPackagesGranted,
             actionLabel = if (installPackagesGranted) "Enabled" else "Enable",
             onAction = { openInstallUnknownApps(context) }
+        ),
+        PermissionItemStatus(
+            title = "Notification Access (Listener)",
+            description = "Allows Venom Ai to read your 10 most recent notifications when you ask (RAM only).",
+            iconRes = R.drawable.ic_info,
+            isGranted = notificationAccessGranted,
+            actionLabel = if (notificationAccessGranted) "Enabled" else "Enable",
+            onAction = { openNotificationAccess(context) }
         ),
         PermissionItemStatus(
             title = "Automation Service (Accessibility)",

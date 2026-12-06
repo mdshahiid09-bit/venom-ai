@@ -218,13 +218,17 @@ class GeminiLiveClient(
 
                     add(buildJsonObject {
                         put("name", "remember")
-                        put("description", "Save a lasting personal fact about the user (name, preference, work, etc.) into long-term memory.")
+                        put("description", "Save a lasting fact about the user into categorized long-term memory only with user consent or explicit request.")
                         put("parameters", buildJsonObject {
                             put("type", "OBJECT")
                             put("properties", buildJsonObject {
                                 put("fact", buildJsonObject {
                                     put("type", "STRING")
                                     put("description", "One clear sentence describing the fact to remember")
+                                })
+                                put("category", buildJsonObject {
+                                    put("type", "STRING")
+                                    put("description", "Optional category: Personal, Preferences, Work, Important, or General")
                                 })
                             })
                             put("required", buildJsonArray { add(JsonPrimitive("fact")) })
@@ -248,7 +252,16 @@ class GeminiLiveClient(
 
                     add(buildJsonObject {
                         put("name", "list_memories")
-                        put("description", "List all saved facts remembered about the user.")
+                        put("description", "List saved facts remembered about the user, optionally filtered by category (Personal, Preferences, Work, Important, General).")
+                        put("parameters", buildJsonObject {
+                            put("type", "OBJECT")
+                            put("properties", buildJsonObject {
+                                put("category", buildJsonObject {
+                                    put("type", "STRING")
+                                    put("description", "Optional category filter: Personal, Preferences, Work, Important, or General")
+                                })
+                            })
+                        })
                     })
 
                     add(buildJsonObject {
@@ -371,6 +384,20 @@ class GeminiLiveClient(
                             })
                         })
                     })
+
+                    add(buildJsonObject {
+                        put("name", "get_recent_notifications")
+                        put("description", "Read up to 10 recent phone notifications (app name, title, and safe text). Always call this when asked about notifications.")
+                        put("parameters", buildJsonObject {
+                            put("type", "OBJECT")
+                            put("properties", buildJsonObject {
+                                put("include_messaging_content", buildJsonObject {
+                                    put("type", "BOOLEAN")
+                                    put("description", "Set true ONLY when the user explicitly asks to read message text from WhatsApp or other messaging apps; otherwise false")
+                                })
+                            })
+                        })
+                    })
                 })
             })
         }
@@ -384,7 +411,7 @@ class GeminiLiveClient(
         val assistantName = settings.assistantName.trim().ifEmpty { "Venom Ai" }
         val basePrompt = settings.systemInstruction.trim().ifEmpty { VenomSettings.DEFAULT_SYSTEM_INSTRUCTION }
         val memoryBlock = if (memories.isNotEmpty()) {
-            val lines = memories.joinToString("\n") { "- ${it.text}" }
+            val lines = memories.joinToString("\n") { "- [${it.category}] ${it.text}" }
             "\n\nUser ke baare me jo tumhe yaad hai (Saved User Memories):\n$lines"
         } else {
             ""
@@ -570,6 +597,8 @@ class GeminiLiveClient(
             "10) Screen brightness: call set_brightness or get_brightness. " +
             "11) Do Not Disturb / Silent mode: call set_dnd (modes: priority, total_silence, alarms_only) or get_dnd_status. " +
             "12) Contact lookup: call search_contact; never share any contact's number with another person without explicit user confirmation. " +
-            "13) Phone calls: ALWAYS ask the user to confirm the exact contact before calling call_contact with confirm=true, and NEVER claim a call connected or completed."
+            "13) Phone calls: ALWAYS ask the user to confirm the exact contact before calling call_contact with confirm=true, and NEVER claim a call connected or completed. " +
+            "14) Notifications: never guess notifications — always call get_recent_notifications; only set include_messaging_content=true when the user explicitly asks to read WhatsApp/messaging notification text. " +
+            "15) Memory privacy: never store sensitive or personal details without the user's explicit permission or request."
     }
 }
