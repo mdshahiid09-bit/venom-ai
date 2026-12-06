@@ -136,6 +136,10 @@ fun PermissionsSectionScreen(
         Settings.System.canWrite(context)
     }
 
+    val overlayGranted = remember(refreshTick) {
+        Settings.canDrawOverlays(context)
+    }
+
     val dndPolicyGranted = remember(refreshTick) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
         nm?.isNotificationPolicyAccessGranted == true
@@ -160,6 +164,14 @@ fun PermissionsSectionScreen(
     fun openAppDetails(ctx: Context) {
         val intent = Intent(
             Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:${ctx.packageName}")
+        ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+        try { ctx.startActivity(intent) } catch (_: Exception) {}
+    }
+
+    fun openOverlayPermission(ctx: Context) {
+        val intent = Intent(
+            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
             Uri.parse("package:${ctx.packageName}")
         ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
         try { ctx.startActivity(intent) } catch (_: Exception) {}
@@ -283,6 +295,14 @@ fun PermissionsSectionScreen(
             isGranted = dndPolicyGranted,
             actionLabel = if (dndPolicyGranted) "Enabled" else "Enable",
             onAction = { openDndAccess(context) }
+        ),
+        PermissionItemStatus(
+            title = "Display Over Other Apps",
+            description = "Backup permission for launching apps from background on Android 10–15 even when Accessibility is OFF.",
+            iconRes = R.drawable.ic_layers,
+            isGranted = overlayGranted,
+            actionLabel = if (overlayGranted) "Enabled" else "Enable",
+            onAction = { openOverlayPermission(context) }
         ),
         PermissionItemStatus(
             title = "Install Unknown Apps",
