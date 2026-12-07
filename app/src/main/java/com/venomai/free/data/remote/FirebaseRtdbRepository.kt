@@ -20,7 +20,7 @@ import kotlin.coroutines.resume
  * Spark Free (₹0) quota-conscious Firebase Realtime Database repository for Venom AI.
  *
  * Design guarantees:
- * - Read-only access to `/public/*` and specific `/licenses_public_status/<keyId>` nodes.
+ * - Read-only access to `/public nodes` and specific `/licenses_public_status/<keyId>` nodes.
  * - ZERO privileged writes from Venom AI end-user app (admin writes live in separate Admin Panel).
  * - ZERO Firebase Authentication and ZERO Firebase Storage.
  * - Enforces a minimum refresh cooldown ([MIN_REFRESH_INTERVAL_MS]) to avoid excessive polling.
