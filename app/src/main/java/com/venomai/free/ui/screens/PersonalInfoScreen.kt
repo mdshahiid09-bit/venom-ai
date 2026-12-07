@@ -354,7 +354,7 @@ fun PersonalInfoScreen(
             title = "Clear All Personal Info?",
             message = "This will erase all saved fields from your local profile and immediately remove them from future Venom AI context.",
             confirmText = "Clear All",
-            isDestructive = true,
+            accentColor = VenomColors.CrimsonAccent,
             onConfirm = {
                 showClearAllDialog = false
                 name = ""

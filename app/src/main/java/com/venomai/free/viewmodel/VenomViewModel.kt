@@ -982,6 +982,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             it.copy(
                 settings = VenomSettings(),
+                userProfile = UserPersonalProfile(),
                 transcripts = emptyList(),
                 memories = emptyList(),
                 liveInputPreview = "",
