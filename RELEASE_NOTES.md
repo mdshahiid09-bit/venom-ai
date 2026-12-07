@@ -1,4 +1,4 @@
-## What's New in Venom AI v1.0.45
+## What's New in Venom AI v1.0.46
 
 ### Personalization Expansion — Part 4: Personal Information & User Profile Memory
 - **Dedicated Personal Information Screen (`PersonalInfoScreen.kt`):** Optional local profile for Name, Nickname, Gender, Date of Birth (`YYYY-MM-DD`), Religion (`Muslim`, `Hindu`, `Sikh`, `Christian`), Occupation, and Additional Info (500-char limit), with Save, Edit, per-field Clear, and Clear All confirmation.

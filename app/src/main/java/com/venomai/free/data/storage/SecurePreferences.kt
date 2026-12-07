@@ -201,6 +201,7 @@ class SecurePreferences(context: Context) {
         private const val KEY_VOICE_PERSONALITY = "venom_voice_personality"
         private const val KEY_ORB_STYLE = "venom_orb_style"
         private const val KEY_GIRLFRIEND_VOICE = "venom_girlfriend_voice"
+        private const val KEY_USER_PROFILE = "venom_user_profile_json"
 
         private const val MAX_STORED_MESSAGES = 250
     }
