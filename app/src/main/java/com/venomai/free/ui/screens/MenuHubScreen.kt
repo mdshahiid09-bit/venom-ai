@@ -51,6 +51,19 @@ fun MenuHubScreen(
         )
 
         SectionNavCard(
+            iconRes = R.drawable.ic_layers,
+            accent = VenomColors.VioletAccent,
+            title = "Custom Instructions",
+            subtitle = if (uiState.customInstructions.isActive()) {
+                "Active global instructions (${uiState.customInstructions.characterCount()} / 2500 chars)."
+            } else {
+                "Set global AI preferences for Chat & Gemini Live (up to 2500 chars)."
+            },
+            badge = if (uiState.customInstructions.isActive()) "ACTIVE" else "GLOBAL",
+            onClick = { onNavigateSection(AppScreen.CustomInstructionsSection) }
+        )
+
+        SectionNavCard(
             iconRes = R.drawable.ic_shield,
             accent = VenomColors.EmeraldAccent,
             title = "Permission Manager",

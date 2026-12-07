@@ -55,6 +55,7 @@ import com.venomai.free.ui.screens.MemoriesSectionScreen
 import com.venomai.free.ui.screens.MenuHubScreen
 import com.venomai.free.ui.screens.ModelsSectionScreen
 import com.venomai.free.ui.screens.PermissionsSectionScreen
+import com.venomai.free.ui.screens.GlobalInstructionsScreen
 import com.venomai.free.ui.screens.PersonalInfoScreen
 import com.venomai.free.ui.screens.PersonaSectionScreen
 import com.venomai.free.ui.screens.SettingsScreen
@@ -313,6 +314,13 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onBack = { viewModel.navigateBack() },
                     onSaveProfile = { viewModel.saveUserProfile(it) },
                     onClearAllProfile = { viewModel.clearUserProfile() }
+                )
+
+                AppScreen.CustomInstructionsSection -> GlobalInstructionsScreen(
+                    uiState = uiState,
+                    onBack = { viewModel.navigateBack() },
+                    onSaveInstructions = { viewModel.saveCustomInstructions(it) },
+                    onClearInstructions = { viewModel.clearCustomInstructions() }
                 )
 
                 AppScreen.Main -> {

@@ -7,6 +7,7 @@ import androidx.security.crypto.MasterKey
 import com.venomai.free.BuildConfig
 import com.venomai.free.data.model.TranscriptMessage
 import com.venomai.free.data.model.OrbStyle
+import com.venomai.free.data.model.GlobalCustomInstructionsConfig
 import com.venomai.free.data.model.UserPersonalProfile
 import com.venomai.free.data.model.VoiceCatalog
 import com.venomai.free.data.model.VenomSettings
@@ -142,6 +143,32 @@ class SecurePreferences(context: Context) {
         encryptedPrefs.edit().remove(KEY_USER_PROFILE).apply()
     }
 
+
+    fun loadCustomInstructions(): GlobalCustomInstructionsConfig {
+        val raw = configPrefs.getString(KEY_GLOBAL_CUSTOM_INSTRUCTIONS, null)
+            ?: return GlobalCustomInstructionsConfig()
+        return try {
+            json.decodeFromString<GlobalCustomInstructionsConfig>(raw).normalized()
+        } catch (_: Exception) {
+            GlobalCustomInstructionsConfig()
+        }
+    }
+
+    fun saveCustomInstructions(config: GlobalCustomInstructionsConfig) {
+        val clean = config.normalized()
+        if (clean.text.isEmpty() && clean.enabled) {
+            clearCustomInstructions()
+            return
+        }
+        configPrefs.edit()
+            .putString(KEY_GLOBAL_CUSTOM_INSTRUCTIONS, json.encodeToString(clean))
+            .apply()
+    }
+
+    fun clearCustomInstructions() {
+        configPrefs.edit().remove(KEY_GLOBAL_CUSTOM_INSTRUCTIONS).apply()
+    }
+
     fun clearAll() {
         encryptedPrefs.edit().clear().apply()
         configPrefs.edit().clear().apply()
@@ -202,6 +229,7 @@ class SecurePreferences(context: Context) {
         private const val KEY_ORB_STYLE = "venom_orb_style"
         private const val KEY_GIRLFRIEND_VOICE = "venom_girlfriend_voice"
         private const val KEY_USER_PROFILE = "venom_user_profile_json"
+        private const val KEY_GLOBAL_CUSTOM_INSTRUCTIONS = "venom_global_custom_instructions_json"
 
         private const val MAX_STORED_MESSAGES = 250
     }

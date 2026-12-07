@@ -33,7 +33,7 @@
 - Save, Edit, per-field Clear, and Clear All (with confirmation).
 - Recall accurately in AI context without guessing missing fields; calculate **Age dynamically from DOB** (never store stale age); respectful educational religion handling without stereotyping or false encyclopedia claims; keep **Religion and Language strictly independent**; zero profile data in logs.
 
-### Part 5 — Global Custom Instructions (2500 Characters) — **PENDING**
+### Part 5 — Global Custom Instructions (2500 Characters) — **DONE** (`v1.0.49`, `versionCode = 50`)
 - Dedicated **Custom Instructions** screen with text input, **2500-character max**, live counter, Save, Edit, Clear, confirmation, and saved/unsaved status.
 - Apply globally across AI Chat and Gemini Live via `SystemPromptEngine` (explaining clearly if Live reconnect is needed).
 - Strict priority hierarchy: custom instructions are user preferences (never executable code) and can never override `Venom AI` identity, `Shahid` developer lock, security/privacy, permissions, or tool safety; reject prompt-injection bypasses; persist locally and remove cleanly on Clear.

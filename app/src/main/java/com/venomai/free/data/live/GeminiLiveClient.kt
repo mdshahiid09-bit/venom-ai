@@ -4,6 +4,7 @@ import android.util.Base64
 import com.venomai.free.brain.PromptMode
 import com.venomai.free.brain.SystemPromptEngine
 import com.venomai.free.data.model.MemoryEntry
+import com.venomai.free.data.model.GlobalCustomInstructionsConfig
 import com.venomai.free.data.model.UserPersonalProfile
 import com.venomai.free.data.model.VenomPresets
 import com.venomai.free.data.model.VoiceCatalog
@@ -75,7 +76,7 @@ class GeminiLiveClient(
     fun currentSessionId(): Long = activeSessionId.get()
     fun currentTurnId(): Long = currentTurnId.get()
 
-    fun connect(settings: VenomSettings, memories: List<MemoryEntry>, recentContext: List<String> = emptyList(), userProfile: UserPersonalProfile = UserPersonalProfile()) {
+    fun connect(settings: VenomSettings, memories: List<MemoryEntry>, recentContext: List<String> = emptyList(), userProfile: UserPersonalProfile = UserPersonalProfile(), customInstructions: GlobalCustomInstructionsConfig = GlobalCustomInstructionsConfig()) {
         disconnect()
         val apiKey = settings.apiKey.trim()
         if (apiKey.isEmpty()) {
@@ -108,7 +109,7 @@ class GeminiLiveClient(
                     webSocket.close(1000, "Stale session")
                     return
                 }
-                webSocket.send(buildSetupPayload(settings, memories, recentContext, userProfile))
+                webSocket.send(buildSetupPayload(settings, memories, recentContext, userProfile, customInstructions))
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -435,7 +436,7 @@ class GeminiLiveClient(
         }
     }
 
-    private fun buildSetupPayload(settings: VenomSettings, memories: List<MemoryEntry>, recentContext: List<String>, userProfile: UserPersonalProfile): String {
+    private fun buildSetupPayload(settings: VenomSettings, memories: List<MemoryEntry>, recentContext: List<String>, userProfile: UserPersonalProfile, customInstructions: GlobalCustomInstructionsConfig): String {
         val modelMeta = VenomPresets.modelById(settings.modelId)
         val modelPath = if (settings.modelId.startsWith("models/")) settings.modelId else "models/${settings.modelId}"
         val startSensitivity = if (settings.highSpeechSensitivity) "START_SENSITIVITY_HIGH" else "START_SENSITIVITY_LOW"
@@ -445,7 +446,8 @@ class GeminiLiveClient(
             memories = memories,
             recentContext = recentContext,
             mode = PromptMode.LIVE_VOICE,
-            userProfile = userProfile
+            userProfile = userProfile,
+            customInstructions = customInstructions
         )
 
         val payload = buildJsonObject {

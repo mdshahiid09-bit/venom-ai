@@ -121,6 +121,20 @@ fun SettingsScreen(
             onClick = { onNavigateSection(AppScreen.PersonalInfoSection) }
         )
 
+        // Global Custom Instructions (2500 Characters)
+        SectionNavCard(
+            iconRes = R.drawable.ic_layers,
+            accent = VenomColors.VioletAccent,
+            title = "Custom Instructions",
+            subtitle = if (uiState.customInstructions.isActive()) {
+                "Active (${uiState.customInstructions.characterCount()} / 2500 chars) across Chat & Live."
+            } else {
+                "Global preferences for AI Chat & Gemini Live (max 2500 chars)."
+            },
+            badge = "2500",
+            onClick = { onNavigateSection(AppScreen.CustomInstructionsSection) }
+        )
+
         // 3. Voice, Accent & Loudspeaker
         SectionNavCard(
             iconRes = R.drawable.ic_speaker,

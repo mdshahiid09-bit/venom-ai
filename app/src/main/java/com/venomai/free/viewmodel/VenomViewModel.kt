@@ -23,6 +23,7 @@ import com.venomai.free.data.model.TranscriptMessage
 import com.venomai.free.data.model.TranscriptRole
 import com.venomai.free.data.model.UpdateUiState
 import com.venomai.free.data.model.VenomSettings
+import com.venomai.free.data.model.GlobalCustomInstructionsConfig
 import com.venomai.free.data.model.UserPersonalProfile
 import com.venomai.free.data.model.VenomUiState
 import com.venomai.free.data.model.VoiceCatalog
@@ -263,7 +264,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     delay(delayMs)
                     if (!userRequestedStop) {
                         val s = _uiState.value.settings
-                        liveClient.connect(s, memoryStore.all(), conversationContext.toList(), _uiState.value.userProfile)
+                        liveClient.connect(s, memoryStore.all(), conversationContext.toList(), _uiState.value.userProfile, _uiState.value.customInstructions)
                     }
                 }
             } else {
@@ -347,6 +348,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 settings = loadedSettings,
                 userProfile = storage.loadUserProfile(),
+                customInstructions = storage.loadCustomInstructions(),
                 transcripts = loadedTranscripts,
                 memories = loadedMemories,
                 statusMessage = "Offline"
@@ -459,6 +461,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 AppScreen.CustomizationSection,
                 AppScreen.VoiceStudioSection,
                 AppScreen.PersonalInfoSection,
+                AppScreen.CustomInstructionsSection,
                 AppScreen.PermissionsSection,
                 AppScreen.MemoriesSection,
                 AppScreen.LogsSection,
@@ -714,7 +717,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 snackbarMessage = "Playing live ${profile.displayName} voice preview..."
             )
         }
-        liveClient.connect(previewSettings, memoryStore.all(), emptyList(), _uiState.value.userProfile)
+        liveClient.connect(previewSettings, memoryStore.all(), emptyList(), _uiState.value.userProfile, _uiState.value.customInstructions)
     }
 
     fun applyVoice(voiceId: String, testInLiveSession: Boolean = false) {
@@ -765,7 +768,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 )
             }
-            liveClient.connect(updatedSettings, memoryStore.all(), conversationContext.toList(), _uiState.value.userProfile)
+            liveClient.connect(updatedSettings, memoryStore.all(), conversationContext.toList(), _uiState.value.userProfile, _uiState.value.customInstructions)
         } else {
             _uiState.update {
                 it.copy(
@@ -799,7 +802,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         if (isLive && current.settings.hasApiKey) {
             stopAudioAndService()
             liveClient.disconnect()
-            liveClient.connect(current.settings, memoryStore.all(), conversationContext.toList(), clean)
+            liveClient.connect(current.settings, memoryStore.all(), conversationContext.toList(), clean, _uiState.value.customInstructions)
         }
     }
 
@@ -820,7 +823,56 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         if (isLive && current.settings.hasApiKey) {
             stopAudioAndService()
             liveClient.disconnect()
-            liveClient.connect(current.settings, memoryStore.all(), conversationContext.toList(), UserPersonalProfile())
+            liveClient.connect(current.settings, memoryStore.all(), conversationContext.toList(), UserPersonalProfile(), _uiState.value.customInstructions)
+        }
+    }
+
+
+    fun saveCustomInstructions(config: GlobalCustomInstructionsConfig) {
+        val clean = config.normalized()
+        storage.saveCustomInstructions(clean)
+        addLog("INSTRUCTIONS", "Saved global custom instructions (${clean.characterCount()} chars, enabled=${clean.enabled})")
+        val current = _uiState.value
+        val isLive = current.connectionState == LiveConnectionState.LISTENING ||
+            current.connectionState == LiveConnectionState.SPEAKING ||
+            current.connectionState == LiveConnectionState.THINKING ||
+            current.connectionState == LiveConnectionState.INTERRUPTED
+        _uiState.update {
+            it.copy(
+                customInstructions = clean,
+                snackbarMessage = if (isLive) {
+                    "Custom instructions saved. Reconnecting Live session to apply..."
+                } else {
+                    "Custom instructions saved (${clean.characterCount()} chars)."
+                }
+            )
+        }
+        if (isLive && current.settings.hasApiKey) {
+            stopAudioAndService()
+            liveClient.disconnect()
+            liveClient.connect(current.settings, memoryStore.all(), conversationContext.toList(), current.userProfile, clean)
+        }
+    }
+
+    fun clearCustomInstructions() {
+        storage.clearCustomInstructions()
+        addLog("INSTRUCTIONS", "Cleared global custom instructions")
+        val current = _uiState.value
+        val empty = GlobalCustomInstructionsConfig()
+        val isLive = current.connectionState == LiveConnectionState.LISTENING ||
+            current.connectionState == LiveConnectionState.SPEAKING ||
+            current.connectionState == LiveConnectionState.THINKING ||
+            current.connectionState == LiveConnectionState.INTERRUPTED
+        _uiState.update {
+            it.copy(
+                customInstructions = empty,
+                snackbarMessage = "Global custom instructions cleared."
+            )
+        }
+        if (isLive && current.settings.hasApiKey) {
+            stopAudioAndService()
+            liveClient.disconnect()
+            liveClient.connect(current.settings, memoryStore.all(), conversationContext.toList(), current.userProfile, empty)
         }
     }
 
@@ -984,6 +1036,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 settings = VenomSettings(),
                 userProfile = UserPersonalProfile(),
+                customInstructions = GlobalCustomInstructionsConfig(),
                 transcripts = emptyList(),
                 memories = emptyList(),
                 liveInputPreview = "",

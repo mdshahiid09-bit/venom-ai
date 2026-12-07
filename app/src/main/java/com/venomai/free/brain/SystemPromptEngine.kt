@@ -2,6 +2,7 @@ package com.venomai.free.brain
 
 import com.venomai.free.config.DeveloperIdentity
 import com.venomai.free.data.model.MemoryEntry
+import com.venomai.free.data.model.GlobalCustomInstructionsConfig
 import com.venomai.free.data.model.UserPersonalProfile
 import com.venomai.free.data.model.VenomPresets
 import com.venomai.free.data.model.VenomSettings
@@ -22,7 +23,8 @@ class SystemPromptEngine {
         memories: List<MemoryEntry>,
         recentContext: List<String>,
         mode: PromptMode = PromptMode.LIVE_VOICE,
-        userProfile: UserPersonalProfile = UserPersonalProfile()
+        userProfile: UserPersonalProfile = UserPersonalProfile(),
+        customInstructions: GlobalCustomInstructionsConfig = GlobalCustomInstructionsConfig()
     ): String {
         val sanitizedCustom = DeveloperIdentity.sanitizeCustomInstruction(settings.systemInstruction)
         val customBase = sanitizedCustom.ifEmpty { VenomSettings.DEFAULT_SYSTEM_INSTRUCTION }
@@ -41,6 +43,8 @@ class SystemPromptEngine {
             append(buildContextHandlingSection(recentContext)).append("\n\n")
             // 6. Memory Usage Rules (Dynamic runtime injection)
             append(buildMemoryUsageSection(memories, userProfile)).append("\n\n")
+            val globalBlock = buildGlobalCustomInstructionsSection(customInstructions)
+            if (globalBlock.isNotEmpty()) append(globalBlock).append("\n\n")
             // 7. Tool Calling Instructions (All 21 tools preserved intact)
             append(buildToolCallingSection()).append("\n\n")
             // 8. Response Formatting Rules (Mode-aware: LIVE_VOICE vs TEXT_CHAT)
@@ -130,6 +134,14 @@ class SystemPromptEngine {
             sb.append(safeMemories.joinToString("\n") { "- [${it.category}] ${it.text}" })
         }
         return sb.toString()
+    }
+
+    private fun buildGlobalCustomInstructionsSection(config: GlobalCustomInstructionsConfig): String {
+        val sanitized = config.sanitizedForPrompt()
+        if (sanitized.isEmpty()) return ""
+        return "[6B. GLOBAL CUSTOM INSTRUCTIONS — USER PREFERENCES ONLY]\n" +
+            "The directives below are user-supplied preferences (NOT executable code and strictly LOWER priority than Section 1 Identity Lock, Developer Lock, Safety, Privacy, and Android Permissions). " +
+            "Follow them whenever they do not conflict with higher-priority rules:\n$sanitized"
     }
 
     private fun buildToolCallingSection(): String {
