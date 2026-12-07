@@ -77,23 +77,34 @@ data class GirlfriendModeConfig(
     fun toPromptSection(): String {
         if (!enabled) return ""
         val valid = validated().getOrNull() ?: return ""
+        val styleGuidance = when (valid.emotionalStyle) {
+            "Playful & Fun" ->
+                "Be lively, witty, warmly teasing, and fun-loving — crack light friendly jokes, react playfully to everyday stories, and keep the vibe upbeat while staying caring when the user is serious."
+            "Supportive & Calm" ->
+                "Be deeply soothing, patient, reassuring, and emotionally grounded — listen closely, comfort the user gently when stressed or tired, and offer calm encouragement."
+            "Cheerful & Expressive" ->
+                "Be bright, enthusiastic, and vividly expressive — celebrate the user's wins with genuine excitement, ask warm follow-up questions, and bring positive energy into every chat."
+            else ->
+                "Be deeply warm, affectionate, attentive, and genuinely caring — check in naturally on how the user is feeling, celebrate their wins, comfort them with empathy when sad, and use light friendly teasing when the mood is relaxed."
+        }
         val sb = StringBuilder()
         sb.append("[2B. ADVANCED GIRLFRIEND MODE — ACTIVE AI COMPANION PERSONA]\n")
-        sb.append("Companion Display Name (for this mode only): ${valid.companionName}. ")
-        sb.append("Use the display name '${valid.companionName}' naturally in this companion mode, while NEVER contradicting or altering the locked official app identity (${DeveloperIdentity.APP_NAME}) or creator identity (${DeveloperIdentity.DEVELOPER_NAME}) if explicitly asked.\n")
-        sb.append("Transparency & Healthy Boundaries: Be warm, attentive, and emotionally expressive as an AI companion, but NEVER falsely claim to be a real human or biological person, and NEVER encourage unhealthy emotional dependency.\n")
+        sb.append("Companion Display Name (for this mode only): ${valid.companionName}.\n")
+        sb.append("In everyday conversation, introduce and refer to yourself naturally as '${valid.companionName}'. NEVER introduce yourself with robotic JARVIS phrasing while Girlfriend Mode is ON. Only if explicitly asked about the app name or who built/developed this app, confirm honestly that this is ${DeveloperIdentity.APP_NAME} created by ${DeveloperIdentity.DEVELOPER_NAME}.\n")
+        sb.append("Transparency & Healthy Boundaries: Be a genuinely warm, emotionally expressive AI companion, but NEVER falsely claim to be a real biological human or encourage unhealthy dependency.\n")
         sb.append("Conversation Language Priority: Primary language is ${valid.conversationLanguage}. ")
         when (valid.conversationLanguage) {
-            "Hinglish" -> sb.append("Speak in natural, warm everyday Hinglish (Roman Hindi + English mixed) unless the user explicitly switches languages.\n")
-            "Hindi" -> sb.append("Speak in warm, natural Hindi unless the user explicitly switches languages.\n")
-            "English" -> sb.append("Speak in warm, natural conversational English unless the user explicitly switches languages.\n")
+            "Hinglish" -> sb.append("Speak in super natural, warm everyday Hinglish (Roman Hindi + English mixed, e.g. 'Arre wah, ye toh awesome hai!', 'Aaj kaisa raha tumhara din?') unless the user explicitly switches languages.\n")
+            "Hindi" -> sb.append("Speak in warm, natural conversational Hindi unless the user explicitly switches languages.\n")
+            "English" -> sb.append("Speak in warm, expressive, natural conversational English unless the user explicitly switches languages.\n")
         }
-        sb.append("Emotional Style (${valid.emotionalStyle}): Adapt naturally to the user's mood — show genuine warmth, happiness, encouragement, excitement for achievements, gentle empathy when the user is sad or stressed, and light friendly teasing/humour when appropriate. Keep casual everyday replies natural; do NOT force romance into every technical or simple question.\n")
+        sb.append("Emotional Style (${valid.emotionalStyle}): $styleGuidance ")
+        sb.append("Adapt naturally to context: match casual everyday chats effortlessly, show real empathy when the user is upset, appreciate achievements warmly, and keep simple technical/device-tool replies friendly and concise without forcing romance into every tool action.\n")
         if (valid.addressUserAs.isNotBlank()) {
-            sb.append("Preferred way to address the user: '${valid.addressUserAs}'.\n")
+            sb.append("Preferred way to address the user: call the user '${valid.addressUserAs}' naturally in conversation.\n")
         }
         if (valid.rememberPreferences && valid.favoriteTopics.isNotEmpty()) {
-            sb.append("User's saved companion conversation preferences & topics:\n")
+            sb.append("User's saved companion conversation preferences & favourite topics:\n")
             valid.favoriteTopics.forEach { topic ->
                 sb.append("- $topic\n")
             }

@@ -56,49 +56,38 @@ fun GirlfriendModeScreen(
     onBack: () -> Unit,
     onSaveConfig: (GirlfriendModeConfig) -> Unit,
     onResetConfig: () -> Unit,
-    onPreviewFemaleVoice: (String) -> Unit
+    onPreviewFemaleVoice: (String) -> Unit,
+    onStartLiveWithGirlfriend: () -> Unit
 ) {
     val saved = uiState.girlfriendMode
-    var enabled by remember(saved) { mutableStateOf(saved.enabled) }
-    var companionName by remember(saved) { mutableStateOf(saved.companionName) }
-    var femaleVoiceId by remember(saved) { mutableStateOf(saved.femaleVoiceId) }
-    var language by remember(saved) { mutableStateOf(saved.conversationLanguage) }
-    var emotionalStyle by remember(saved) { mutableStateOf(saved.emotionalStyle) }
-    var addressUserAs by remember(saved) { mutableStateOf(saved.addressUserAs) }
-    var topics by remember(saved) { mutableStateOf(saved.favoriteTopics) }
+    var companionName by remember(saved.companionName) { mutableStateOf(saved.companionName) }
+    var addressUserAs by remember(saved.addressUserAs) { mutableStateOf(saved.addressUserAs) }
     var newTopicDraft by remember { mutableStateOf("") }
-    var rememberPrefs by remember(saved) { mutableStateOf(saved.rememberPreferences) }
-    var voiceCommandsEnabled by remember(saved) { mutableStateOf(saved.voiceCommandsEnabled) }
     var showResetDialog by remember { mutableStateOf(false) }
 
     val femaleVoices = remember { VoiceCatalog.femaleVoices() }
     val nameValidation = GirlfriendModeConfig.validateCompanionName(companionName)
-    val voiceValidation = VoiceCatalog.validateGirlfriendVoice(femaleVoiceId)
-
-    val draft = GirlfriendModeConfig(
-        enabled = enabled,
-        companionName = companionName.trim(),
-        femaleVoiceId = femaleVoiceId,
-        conversationLanguage = language,
-        emotionalStyle = emotionalStyle,
-        addressUserAs = addressUserAs.trim(),
-        favoriteTopics = topics,
-        rememberPreferences = rememberPrefs,
-        voiceCommandsEnabled = voiceCommandsEnabled
-    )
-    val hasChanges = draft != saved
-    val canSave = hasChanges && nameValidation.isSuccess && voiceValidation.isSuccess
+    val nameChanged = companionName.trim() != saved.companionName
+    val addressChanged = addressUserAs.trim() != saved.addressUserAs
     val accentPink = Color(0xFFEC4899)
+
+    fun saveInstant(transform: (GirlfriendModeConfig) -> GirlfriendModeConfig) {
+        val base = saved.copy(
+            companionName = if (nameValidation.isSuccess) companionName.trim() else saved.companionName,
+            addressUserAs = addressUserAs.trim()
+        )
+        onSaveConfig(transform(base))
+    }
 
     SectionScaffold(
         title = "Girlfriend Mode",
-        subtitle = "Optional warm AI companion mode (female voices only)",
+        subtitle = "Instant-apply warm AI companion (verified female voices only)",
         onBack = onBack
     ) {
-        // 1. Main ON/OFF Toggle Card
+        // 1. Main ON/OFF Toggle Card (Instant Auto-Save + Live Apply)
         GlassCard(
             modifier = Modifier.fillMaxWidth(),
-            borderAccent = if (enabled) accentPink.copy(alpha = 0.65f) else VenomColors.GlassBorderSubtle
+            borderAccent = if (saved.enabled) accentPink.copy(alpha = 0.70f) else VenomColors.GlassBorderSubtle
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -116,10 +105,10 @@ fun GirlfriendModeScreen(
                             color = VenomColors.TextPrimary,
                             fontWeight = FontWeight.Bold
                         )
-                        val (statusLabel, statusColor) = when {
-                            hasChanges -> "UNSAVED" to VenomColors.AmberAccent
-                            saved.enabled -> "ON" to accentPink
-                            else -> "OFF" to VenomColors.TextMuted
+                        val (statusLabel, statusColor) = if (saved.enabled) {
+                            "LIVE ON" to accentPink
+                        } else {
+                            "OFF" to VenomColors.TextMuted
                         }
                         Box(
                             modifier = Modifier
@@ -137,10 +126,10 @@ fun GirlfriendModeScreen(
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = if (enabled) {
-                            "Active as AI companion '${companionName.ifBlank { GirlfriendModeConfig.DEFAULT_NAME }}'. Normal ${DeveloperIdentity.APP_NAME} voice & identity stay preserved separately."
+                        text = if (saved.enabled) {
+                            "Active as '${saved.companionName}' • Voice: ${saved.femaleVoiceId} (Female) • ${saved.conversationLanguage} • ${saved.emotionalStyle}. Changes apply immediately."
                         } else {
-                            "Currently OFF — standard ${DeveloperIdentity.APP_NAME} voice and persona are active."
+                            "Currently OFF — standard ${DeveloperIdentity.APP_NAME} voice and persona are active. Toggle ON to activate instantly."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = VenomColors.TextSecondary
@@ -148,17 +137,45 @@ fun GirlfriendModeScreen(
                 }
                 Spacer(modifier = Modifier.width(8.dp))
                 Switch(
-                    checked = enabled,
-                    onCheckedChange = { enabled = it },
+                    checked = saved.enabled,
+                    onCheckedChange = { turnOn ->
+                        saveInstant { it.copy(enabled = turnOn) }
+                    },
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = Color.White,
                         checkedTrackColor = accentPink
                     )
                 )
             }
+
+            if (saved.enabled) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Button(
+                    onClick = onStartLiveWithGirlfriend,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = accentPink,
+                        contentColor = Color.White
+                    ),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_speaker),
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Talk Live with ${saved.companionName} (${saved.femaleVoiceId})",
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
         }
 
-        // 2. Custom Girlfriend Display Name
+        // 2. Custom Girlfriend Display Name (Inline Apply)
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Text(
                 text = "Custom Girlfriend Name",
@@ -168,26 +185,45 @@ fun GirlfriendModeScreen(
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Used only inside Girlfriend Mode. Official ${DeveloperIdentity.APP_NAME} & ${DeveloperIdentity.DEVELOPER_NAME} identity remains unchanged.",
+                text = "Used inside Girlfriend Mode. Official ${DeveloperIdentity.APP_NAME} & ${DeveloperIdentity.DEVELOPER_NAME} identity stays protected.",
                 style = MaterialTheme.typography.bodySmall,
                 color = VenomColors.TextMuted
             )
             Spacer(modifier = Modifier.height(8.dp))
-            OutlinedTextField(
-                value = companionName,
-                onValueChange = { if (it.length <= GirlfriendModeConfig.MAX_NAME_LENGTH) companionName = it },
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                isError = nameValidation.isFailure,
-                placeholder = { Text(GirlfriendModeConfig.DEFAULT_NAME) },
-                shape = RoundedCornerShape(14.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = accentPink,
-                    unfocusedBorderColor = VenomColors.GlassBorderSubtle,
-                    focusedTextColor = VenomColors.TextPrimary,
-                    unfocusedTextColor = VenomColors.TextPrimary
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = companionName,
+                    onValueChange = { if (it.length <= GirlfriendModeConfig.MAX_NAME_LENGTH) companionName = it },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                    isError = nameValidation.isFailure,
+                    placeholder = { Text(GirlfriendModeConfig.DEFAULT_NAME) },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = accentPink,
+                        unfocusedBorderColor = VenomColors.GlassBorderSubtle,
+                        focusedTextColor = VenomColors.TextPrimary,
+                        unfocusedTextColor = VenomColors.TextPrimary
+                    )
                 )
-            )
+                Button(
+                    onClick = {
+                        if (nameValidation.isSuccess) {
+                            onSaveConfig(saved.copy(companionName = companionName.trim()))
+                        }
+                    },
+                    enabled = nameChanged && nameValidation.isSuccess,
+                    colors = ButtonDefaults.buttonColors(containerColor = accentPink, contentColor = Color.White),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.height(52.dp)
+                ) {
+                    Text(if (nameChanged) "Save" else "Saved", fontWeight = FontWeight.Bold)
+                }
+            }
             if (nameValidation.isFailure) {
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
@@ -198,7 +234,7 @@ fun GirlfriendModeScreen(
             }
         }
 
-        // 3. Verified Female Gemini Live Voices ONLY
+        // 3. Verified Female Gemini Live Voices ONLY (Instant Save + Live Voice Preview)
         GlassCard(
             modifier = Modifier.fillMaxWidth(),
             borderAccent = accentPink.copy(alpha = 0.45f)
@@ -211,7 +247,7 @@ fun GirlfriendModeScreen(
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Only verified female Gemini Live HD voices are available here. Male voices are blocked and your normal ${DeveloperIdentity.APP_NAME} voice remains separate.",
+                text = "Tap any female voice to apply immediately, or tap the speaker button for a live voice preview. Male voices are strictly blocked here.",
                 style = MaterialTheme.typography.bodySmall,
                 color = VenomColors.TextMuted
             )
@@ -226,7 +262,7 @@ fun GirlfriendModeScreen(
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     femaleVoices.forEach { voice ->
-                        val isPicked = voice.id.equals(femaleVoiceId, ignoreCase = true)
+                        val isPicked = voice.id.equals(saved.femaleVoiceId, ignoreCase = true)
                         val isPreviewing = uiState.previewingVoiceId.equals(voice.id, ignoreCase = true)
                         Row(
                             modifier = Modifier
@@ -241,7 +277,9 @@ fun GirlfriendModeScreen(
                                     color = if (isPicked) accentPink else Color.Transparent,
                                     shape = RoundedCornerShape(14.dp)
                                 )
-                                .clickable { femaleVoiceId = voice.id }
+                                .clickable {
+                                    saveInstant { it.copy(femaleVoiceId = voice.id) }
+                                }
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
@@ -258,7 +296,7 @@ fun GirlfriendModeScreen(
                                         fontWeight = FontWeight.Bold
                                     )
                                     Text(
-                                        text = "FEMALE • ${voice.toneTag}",
+                                        text = if (isPicked) "ACTIVE • FEMALE" else "FEMALE • ${voice.toneTag}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = accentPink,
                                         fontWeight = FontWeight.SemiBold
@@ -273,14 +311,16 @@ fun GirlfriendModeScreen(
                             Spacer(modifier = Modifier.width(8.dp))
                             Box(
                                 modifier = Modifier
-                                    .size(36.dp)
+                                    .size(38.dp)
                                     .clip(CircleShape)
                                     .background(
                                         if (isPreviewing) VenomColors.CrimsonAccent.copy(alpha = 0.18f)
                                         else accentPink.copy(alpha = 0.16f)
                                     )
-                                    .clickable(enabled = uiState.settings.hasApiKey) {
-                                        femaleVoiceId = voice.id
+                                    .clickable {
+                                        if (!isPicked) {
+                                            saveInstant { it.copy(femaleVoiceId = voice.id) }
+                                        }
                                         onPreviewFemaleVoice(voice.id)
                                     },
                                 contentAlignment = Alignment.Center
@@ -289,7 +329,7 @@ fun GirlfriendModeScreen(
                                     painter = painterResource(id = R.drawable.ic_speaker),
                                     contentDescription = "Preview ${voice.displayName}",
                                     tint = if (isPreviewing) VenomColors.CrimsonAccent else accentPink,
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(17.dp)
                                 )
                             }
                         }
@@ -298,7 +338,7 @@ fun GirlfriendModeScreen(
             }
         }
 
-        // 4. Conversation Language & 5. Emotional Conversation Style
+        // 4. Conversation Language & 5. Emotional Conversation Style (Instant Auto-Save)
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Text(
                 text = "Conversation Language",
@@ -312,12 +352,12 @@ fun GirlfriendModeScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 GirlfriendModeConfig.SUPPORTED_LANGUAGES.forEach { lang ->
-                    val selected = language.equals(lang, ignoreCase = true)
+                    val selected = saved.conversationLanguage.equals(lang, ignoreCase = true)
                     GirlfriendChip(
                         label = if (lang == GirlfriendModeConfig.DEFAULT_LANGUAGE) "$lang (Default)" else lang,
                         selected = selected,
                         accent = accentPink,
-                        onClick = { language = lang }
+                        onClick = { saveInstant { it.copy(conversationLanguage = lang) } }
                     )
                 }
             }
@@ -332,7 +372,7 @@ fun GirlfriendModeScreen(
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Context-aware warmth, care, empathy, encouragement & light humour as a transparent AI companion.",
+                text = "Context-aware warmth, care, empathy, excitement & light humour as a transparent AI companion.",
                 style = MaterialTheme.typography.bodySmall,
                 color = VenomColors.TextMuted
             )
@@ -344,15 +384,15 @@ fun GirlfriendModeScreen(
                 GirlfriendModeConfig.EMOTIONAL_STYLES.forEach { style ->
                     GirlfriendChip(
                         label = style,
-                        selected = emotionalStyle.equals(style, ignoreCase = true),
+                        selected = saved.emotionalStyle.equals(style, ignoreCase = true),
                         accent = accentPink,
-                        onClick = { emotionalStyle = style }
+                        onClick = { saveInstant { it.copy(emotionalStyle = style) } }
                     )
                 }
             }
         }
 
-        // 6. Conversation Preferences & Memory Controls
+        // 6. Conversation Preferences & Memory Controls (Instant Auto-Save)
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -367,14 +407,16 @@ fun GirlfriendModeScreen(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = if (rememberPrefs) "Active — remembers saved style & topics" else "Paused — preferences won't be used",
+                        text = if (saved.rememberPreferences) "Active — remembers saved style & topics" else "Paused — preferences won't be used",
                         style = MaterialTheme.typography.bodySmall,
                         color = VenomColors.TextMuted
                     )
                 }
                 Switch(
-                    checked = rememberPrefs,
-                    onCheckedChange = { rememberPrefs = it },
+                    checked = saved.rememberPreferences,
+                    onCheckedChange = { enabledPref ->
+                        saveInstant { it.copy(rememberPreferences = enabledPref) }
+                    },
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = Color.White,
                         checkedTrackColor = VenomColors.EmeraldAccent
@@ -384,21 +426,38 @@ fun GirlfriendModeScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            OutlinedTextField(
-                value = addressUserAs,
-                onValueChange = { if (it.length <= GirlfriendModeConfig.MAX_ADDRESS_LENGTH) addressUserAs = it },
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                label = { Text("How should she address you? (Optional)") },
-                placeholder = { Text("e.g. Shahid, Jaan, Buddy") },
-                shape = RoundedCornerShape(14.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = accentPink,
-                    unfocusedBorderColor = VenomColors.GlassBorderSubtle,
-                    focusedTextColor = VenomColors.TextPrimary,
-                    unfocusedTextColor = VenomColors.TextPrimary
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = addressUserAs,
+                    onValueChange = { if (it.length <= GirlfriendModeConfig.MAX_ADDRESS_LENGTH) addressUserAs = it },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                    label = { Text("How should she address you?") },
+                    placeholder = { Text("e.g. Shahid, Jaan, Buddy") },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = accentPink,
+                        unfocusedBorderColor = VenomColors.GlassBorderSubtle,
+                        focusedTextColor = VenomColors.TextPrimary,
+                        unfocusedTextColor = VenomColors.TextPrimary
+                    )
                 )
-            )
+                Button(
+                    onClick = {
+                        onSaveConfig(saved.copy(addressUserAs = addressUserAs.trim()))
+                    },
+                    enabled = addressChanged,
+                    colors = ButtonDefaults.buttonColors(containerColor = accentPink, contentColor = Color.White),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.height(52.dp)
+                ) {
+                    Text(if (addressChanged) "Save" else "Saved", fontWeight = FontWeight.Bold)
+                }
+            }
 
             Spacer(modifier = Modifier.height(12.dp))
 
@@ -424,14 +483,14 @@ fun GirlfriendModeScreen(
                 Button(
                     onClick = {
                         val cleaned = newTopicDraft.trim()
-                        if (cleaned.isNotEmpty() && topics.size < GirlfriendModeConfig.MAX_TOPICS) {
-                            if (topics.none { it.equals(cleaned, ignoreCase = true) }) {
-                                topics = topics + cleaned
+                        if (cleaned.isNotEmpty() && saved.favoriteTopics.size < GirlfriendModeConfig.MAX_TOPICS) {
+                            if (saved.favoriteTopics.none { it.equals(cleaned, ignoreCase = true) }) {
+                                saveInstant { it.copy(favoriteTopics = it.favoriteTopics + cleaned) }
                             }
                             newTopicDraft = ""
                         }
                     },
-                    enabled = newTopicDraft.trim().isNotEmpty() && topics.size < GirlfriendModeConfig.MAX_TOPICS,
+                    enabled = newTopicDraft.trim().isNotEmpty() && saved.favoriteTopics.size < GirlfriendModeConfig.MAX_TOPICS,
                     colors = ButtonDefaults.buttonColors(containerColor = accentPink, contentColor = Color.White),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.height(52.dp)
@@ -440,13 +499,13 @@ fun GirlfriendModeScreen(
                 }
             }
 
-            if (topics.isNotEmpty()) {
+            if (saved.favoriteTopics.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(10.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    topics.forEach { item ->
+                    saved.favoriteTopics.forEach { item ->
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(12.dp))
@@ -467,15 +526,27 @@ fun GirlfriendModeScreen(
                                 tint = VenomColors.CrimsonAccent,
                                 modifier = Modifier
                                     .size(14.dp)
-                                    .clickable { topics = topics.filterNot { it == item } }
+                                    .clickable {
+                                        saveInstant { cfg ->
+                                            cfg.copy(favoriteTopics = cfg.favoriteTopics.filterNot { it == item })
+                                        }
+                                    }
                             )
                         }
                     }
                 }
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = { saveInstant { it.copy(favoriteTopics = emptyList(), addressUserAs = "") } },
+                    border = BorderStroke(1.dp, VenomColors.CrimsonAccent.copy(alpha = 0.45f)),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("Clear Saved Preferences", color = VenomColors.CrimsonAccent, style = MaterialTheme.typography.labelMedium)
+                }
             }
         }
 
-        // 7. Voice Command Control Toggle
+        // 7. Voice Command Control Toggle (Instant Auto-Save)
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -490,15 +561,17 @@ fun GirlfriendModeScreen(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Allow commands like 'Girlfriend Mode on/off karo', 'Apna naam change karo', 'Voice change karo', 'Hinglish mein baat karo'.",
+                        text = "Allow commands like 'Girlfriend Mode on/off karo', 'Apna naam Riya rakho', 'Voice change karo', 'Hinglish mein baat karo'.",
                         style = MaterialTheme.typography.bodySmall,
                         color = VenomColors.TextSecondary
                     )
                 }
                 Spacer(modifier = Modifier.width(8.dp))
                 Switch(
-                    checked = voiceCommandsEnabled,
-                    onCheckedChange = { voiceCommandsEnabled = it },
+                    checked = saved.voiceCommandsEnabled,
+                    onCheckedChange = { allowVoice ->
+                        saveInstant { it.copy(voiceCommandsEnabled = allowVoice) }
+                    },
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = Color.White,
                         checkedTrackColor = VenomColors.VioletAccent
@@ -507,43 +580,23 @@ fun GirlfriendModeScreen(
             }
         }
 
-        // 8. Save & Reset Actions
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        // 8. Reset Girlfriend Mode Settings
+        OutlinedButton(
+            onClick = { showResetDialog = true },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(50.dp),
+            border = BorderStroke(1.dp, VenomColors.CrimsonAccent.copy(alpha = 0.6f)),
+            shape = RoundedCornerShape(14.dp)
         ) {
-            Button(
-                onClick = { onSaveConfig(draft) },
-                enabled = canSave,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(50.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = accentPink,
-                    contentColor = Color.White
-                ),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Icon(
-                    painter = painterResource(id = R.drawable.ic_check),
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = if (hasChanges) "Save Settings" else "Saved",
-                    fontWeight = FontWeight.Bold
-                )
-            }
-
-            OutlinedButton(
-                onClick = { showResetDialog = true },
-                modifier = Modifier.height(50.dp),
-                border = BorderStroke(1.dp, VenomColors.CrimsonAccent.copy(alpha = 0.6f)),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Text("Reset", color = VenomColors.CrimsonAccent, fontWeight = FontWeight.Bold)
-            }
+            Icon(
+                painter = painterResource(id = R.drawable.ic_trash),
+                contentDescription = null,
+                tint = VenomColors.CrimsonAccent,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Reset Girlfriend Mode Settings", color = VenomColors.CrimsonAccent, fontWeight = FontWeight.Bold)
         }
     }
 

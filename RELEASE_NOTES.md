@@ -1,3 +1,9 @@
+## v1.0.54 — Advanced Girlfriend Mode Instant-Apply & Live Persona Upgrade
+- Fixed Girlfriend Mode controls so every toggle, female voice selection, language, emotional style, and topic change saves and applies immediately on tap (no lost changes on back navigation).
+- Added 1-tap **"Talk Live with <Name>"** launch button inside Girlfriend Mode and a live active status pill on Home Screen when Girlfriend Mode is ON.
+- Fixed System Prompt priority so Girlfriend Mode's warm Hinglish companion personality and custom name are no longer suppressed by the default JARVIS persona, while keeping official `Venom AI` and `Shahid` creator identity locked.
+- Upgraded Girlfriend Mode female voice preview to speak a warm Hinglish companion greeting and added 2 new SystemPromptEngine unit tests (44 total CI tests).
+
 ## v1.0.53 — Part 6: Advanced Girlfriend Mode
 - Added dedicated **Girlfriend Mode** screen in Command Modules & Settings with 8 working controls: Main ON/OFF toggle, Custom Companion Name, Verified Female-Only Gemini Live Voices (`Aoede`, `Kore`, `Leda`, `Zephyr`), Conversation Language (default Hinglish; Hindi & English supported), Emotional Conversation Style, Conversation Preferences & Pause/Resume, Voice Command Control, and Reset.
 - Enforced strict female-only voice validation in Girlfriend Mode (male voices can never be selected or used as fallback) while keeping normal Venom AI voice settings completely separate.

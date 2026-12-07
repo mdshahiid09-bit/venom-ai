@@ -775,7 +775,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     }
 
 
-    fun previewVoice(voiceId: String) {
+    fun previewVoice(voiceId: String, girlfriendPreview: Boolean = false) {
         val validation = VoiceCatalog.validateVoice(voiceId)
         val profile = validation.getOrElse { err ->
             val msg = err.message ?: "Unsupported Gemini Live voice."
@@ -806,8 +806,12 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         liveClient.disconnect()
 
         val previewSettings = current.settings.copy(voiceName = profile.id)
-        pendingVoicePreviewPrompt =
+        pendingVoicePreviewPrompt = if (girlfriendPreview) {
+            val gf = _uiState.value.girlfriendMode
+            "Give a warm, natural 1-sentence Hinglish AI companion greeting introducing yourself as ${gf.companionName} in a friendly caring tone."
+        } else {
             "Give a short, natural 1-sentence Hinglish voice preview introducing yourself as Venom AI in the ${profile.displayName} voice."
+        }
 
         addLog("VOICE", "Starting live voice preview: ${profile.displayName}")
         _uiState.update {
@@ -1013,6 +1017,25 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun startLiveWithGirlfriendMode() {
+        val current = _uiState.value
+        if (!current.settings.hasApiKey) {
+            _uiState.update { it.copy(showApiKeyMissingDialog = true) }
+            return
+        }
+        _uiState.update {
+            it.copy(
+                currentScreen = AppScreen.Main,
+                activeTab = MainTab.HOME
+            )
+        }
+        if (isLiveSessionActive(current.connectionState)) {
+            reconnectLiveWithCurrentState("Starting Girlfriend Mode Live")
+        } else {
+            toggleLiveSession()
+        }
+    }
+
     fun resetGirlfriendMode() {
         storage.clearGirlfriendMode()
         val defaults = GirlfriendModeConfig.defaultConfig()
@@ -1124,6 +1147,17 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     shouldReconnect = false
                 )
                 current.copy(conversationLanguage = match)
+            }
+            "set_style" -> {
+                val match = GirlfriendModeConfig.EMOTIONAL_STYLES.firstOrNull {
+                    it.equals(value, ignoreCase = true) || it.contains(value, ignoreCase = true)
+                } ?: return GirlfriendVoiceCommandOutcome(
+                    wireResponse = "error: Supported styles are Warm & Caring, Playful & Fun, Supportive & Calm, and Cheerful & Expressive.",
+                    chatNotice = "Unsupported style: $value",
+                    isError = true,
+                    shouldReconnect = false
+                )
+                current.copy(emotionalStyle = match)
             }
             else -> {
                 return GirlfriendVoiceCommandOutcome(

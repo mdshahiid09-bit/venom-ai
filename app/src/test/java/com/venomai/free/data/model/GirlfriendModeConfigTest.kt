@@ -1,5 +1,6 @@
 package com.venomai.free.data.model
 
+import com.venomai.free.brain.SystemPromptEngine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -78,5 +79,41 @@ class GirlfriendModeConfigTest {
         val paused = active.copy(rememberPreferences = false).toPromptSection()
         assertFalse(paused.contains("Late night coding"))
         assertTrue(paused.contains("PAUSED"))
+    }
+
+    @Test
+    fun systemPromptEngineSwitchesToCompanionToneWhenGirlfriendModeOn() {
+        val engine = SystemPromptEngine()
+        val gf = GirlfriendModeConfig(
+            enabled = true,
+            companionName = "Aanya",
+            femaleVoiceId = "Aoede",
+            conversationLanguage = "Hinglish",
+            emotionalStyle = "Warm & Caring"
+        )
+        val prompt = engine.assemble(
+            settings = VenomSettings(),
+            memories = emptyList(),
+            recentContext = emptyList(),
+            girlfriendMode = gf
+        )
+        assertTrue(prompt.contains("Aanya"))
+        assertTrue(prompt.contains("GIRLFRIEND MODE ACTIVE"))
+        assertTrue(prompt.contains("Shahid"))
+        assertTrue(prompt.contains("Venom AI"))
+        assertFalse(prompt.contains("[2. PERSONALITY — Professional Jarvis]"))
+    }
+
+    @Test
+    fun systemPromptEnginePreservesDefaultJarvisToneWhenGirlfriendModeOff() {
+        val engine = SystemPromptEngine()
+        val prompt = engine.assemble(
+            settings = VenomSettings(),
+            memories = emptyList(),
+            recentContext = emptyList(),
+            girlfriendMode = GirlfriendModeConfig(enabled = false)
+        )
+        assertTrue(prompt.contains("[2. PERSONALITY — Professional Jarvis]"))
+        assertFalse(prompt.contains("GIRLFRIEND MODE ACTIVE"))
     }
 }

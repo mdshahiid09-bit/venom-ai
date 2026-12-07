@@ -207,3 +207,11 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
 - **Wiring & Protection:**
   - Wired into `VenomModels.kt`, `SecurePreferences.kt` (`KEY_GIRLFRIEND_MODE`), `SystemPromptEngine.kt` (`[2B. ADVANCED GIRLFRIEND MODE]` overlay only when enabled), `GeminiLiveClient.kt` (`resolveActiveVoice()` + `control_girlfriend_mode` tool declaration), `VenomViewModel.kt` (load/save/reset, safe Live reconnect without duplicate sessions, `control_girlfriend_mode` voice command handler), `MenuHubScreen.kt`, `SettingsScreen.kt`, and `MainActivity.kt`.
   - **Locked Files Untouched:** `DeviceToolsExecutor.kt` (all 21 existing device & memory tools), `DeveloperIdentity.kt`, Firebase config, keystore/signing setup, and normal Venom AI voice selection remain completely intact and unmodified.
+
+
+## Part 6 Upgrade — Advanced Girlfriend Mode Live Fix & Instant-Apply (v1.0.54, versionCode = 55)
+- **Fixes Applied:**
+  - **Instant Auto-Save & Live-Apply:** Every toggle, female voice selection, language chip, emotional style chip, preference memory toggle, topic add/remove, and voice-command toggle in `GirlfriendModeScreen.kt` now persists and applies immediately on tap (zero lost state on back navigation), plus inline Save buttons for Name/Nickname and a 1-tap **"Talk Live with <Name>"** CTA button.
+  - **Eliminated System Prompt Contradiction:** `SystemPromptEngine.kt` now cleanly switches Section 2 from cold `Professional Jarvis` to the active `GirlfriendModeConfig` companion persona when enabled, while keeping `Venom AI` app & `Shahid` creator lock permanently intact.
+  - **Warm Girlfriend Voice Preview & Home Status Pill:** `VenomViewModel.previewVoice(..., girlfriendPreview = true)` speaks a warm Hinglish companion greeting in the selected female voice; `HomeScreen.kt` shows an active `GIRLFRIEND MODE • <Name> • <Voice>` pill when enabled.
+  - **Tests:** Expanded `GirlfriendModeConfigTest.kt` to 7 JUnit tests (44 total automated CI tests across 7 files). All 21 locked tools (`DeviceToolsExecutor.kt`) remain byte-identical.

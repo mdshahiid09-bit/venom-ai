@@ -329,7 +329,8 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onBack = { viewModel.navigateBack() },
                     onSaveConfig = { viewModel.saveGirlfriendMode(it) },
                     onResetConfig = { viewModel.resetGirlfriendMode() },
-                    onPreviewFemaleVoice = { voiceId -> viewModel.previewVoice(voiceId) }
+                    onPreviewFemaleVoice = { voiceId -> viewModel.previewVoice(voiceId, girlfriendPreview = true) },
+                    onStartLiveWithGirlfriend = { viewModel.startLiveWithGirlfriendMode() }
                 )
 
                 AppScreen.Main -> {

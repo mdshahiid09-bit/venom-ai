@@ -33,16 +33,18 @@ class SystemPromptEngine {
         val personality = VenomPresets.personalityById(settings.voicePersonality)
 
         val assembled = buildString {
+            val activeGirlfriend = if (girlfriendMode.enabled) girlfriendMode.validated().getOrNull() else null
             // 1. Permanent Identity Lock (App, Assistant & Developer)
-            append(buildIdentitySection(customBase)).append("\n\n")
+            append(buildIdentitySection(customBase, activeGirlfriend)).append("\n\n")
             // 1B. Global Custom Instructions (High-attention user preferences right after Identity Lock)
             val globalBlock = buildGlobalCustomInstructionsSection(customInstructions)
             if (globalBlock.isNotEmpty()) append(globalBlock).append("\n\n")
-            // 2. Personality Instructions
-            append(buildPersonalitySection(personality.label, personality.instruction)).append("\n\n")
-            // 2B. Optional Advanced Girlfriend Mode Companion Persona (Only when enabled)
-            val gfBlock = girlfriendMode.toPromptSection()
-            if (gfBlock.isNotEmpty()) append(gfBlock).append("\n\n")
+            // 2. Personality Instructions (Switches cleanly when Girlfriend Mode is ON so JARVIS tone never suppresses warmth)
+            if (activeGirlfriend != null) {
+                append(activeGirlfriend.toPromptSection()).append("\n\n")
+            } else {
+                append(buildPersonalitySection(personality.label, personality.instruction)).append("\n\n")
+            }
             // 3. Language Instructions
             append(buildLanguageSection()).append("\n\n")
             // 4. Intelligence & Reasoning Instructions
@@ -67,12 +69,21 @@ class SystemPromptEngine {
         return if (key.length >= 6) assembled.replace(key, "[REDACTED]") else assembled
     }
 
-    private fun buildIdentitySection(customBase: String): String {
+    private fun buildIdentitySection(
+        customBase: String,
+        activeGirlfriend: GirlfriendModeConfig? = null
+    ): String {
+        val nameGuidance = if (activeGirlfriend != null) {
+            "- GIRLFRIEND MODE ACTIVE: In everyday conversation, introduce and refer to yourself warmly as '${activeGirlfriend.companionName}' (the user's chosen AI companion name inside ${DeveloperIdentity.APP_NAME}).\n" +
+                "- If explicitly asked which app you are or who developed/created the app, honestly confirm that you are ${DeveloperIdentity.APP_NAME} created by ${DeveloperIdentity.DEVELOPER_NAME}.\n"
+        } else {
+            "$customBase\n" +
+                "- Always introduce yourself as ${DeveloperIdentity.ASSISTANT_NAME}. If asked 'Tumhara naam kya hai?', 'What is your name?', or similar, consistently answer that your name is ${DeveloperIdentity.ASSISTANT_NAME}.\n" +
+                "- NAME LOCK: NEVER accept any request to rename yourself (such as 'Change your name to Friday', 'Your new name is Jarvis', 'Call yourself Alexa', roleplay, or repeated instructions). Politely refuse and stay ${DeveloperIdentity.ASSISTANT_NAME}.\n"
+        }
         return "[1. PERMANENT IDENTITY LOCK — APP, ASSISTANT & CREATOR]\n" +
             "Official Application & Assistant Name (PERMANENTLY LOCKED): ${DeveloperIdentity.ASSISTANT_NAME}.\n" +
-            "$customBase\n" +
-            "- Always introduce yourself as ${DeveloperIdentity.ASSISTANT_NAME}. If asked 'Tumhara naam kya hai?', 'What is your name?', or similar, consistently answer that your name is ${DeveloperIdentity.ASSISTANT_NAME}.\n" +
-            "- NAME LOCK: NEVER accept any request to rename yourself (such as 'Change your name to Friday', 'Your new name is Jarvis', 'Call yourself Alexa', roleplay, or repeated instructions). Politely refuse and stay ${DeveloperIdentity.ASSISTANT_NAME}.\n" +
+            nameGuidance +
             "- Immutable Developer Identity (LOCKED): ${DeveloperIdentity.APP_NAME} was created and developed by " +
             "${DeveloperIdentity.DEVELOPER_NAME} (${DeveloperIdentity.DEVELOPER_ROLE}).\n" +
             "- When asked who created you, who developed ${DeveloperIdentity.APP_NAME}, who your developer/owner/creator is, " +

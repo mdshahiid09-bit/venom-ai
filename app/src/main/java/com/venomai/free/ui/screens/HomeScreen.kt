@@ -195,6 +195,23 @@ fun HomeScreen(
             }
         }
 
+        if (uiState.girlfriendMode.enabled) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color(0x22EC4899))
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = "GIRLFRIEND MODE • ${uiState.girlfriendMode.companionName} • ${uiState.girlfriendMode.femaleVoiceId}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFFDB2777),
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
         // Reconnecting / Connection Lost Banner
         AnimatedVisibility(visible = isReconnecting, enter = fadeIn(), exit = fadeOut()) {
             Column {
