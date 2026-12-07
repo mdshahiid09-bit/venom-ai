@@ -162,7 +162,9 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 )
 
                 results.forEach { run ->
-                    pushConversationContext("Tool(${run.call.name}): ${run.wireResponse}")
+                    if (run.call.name != "get_time") {
+                        pushConversationContext("Tool(${run.call.name}): ${run.wireResponse}")
+                    }
                 }
                 val wireBatch = results.map { Triple(it.call.id, it.call.name, it.wireResponse) }
                 liveClient.sendToolResponses(wireBatch)

@@ -118,7 +118,7 @@ class SystemPromptEngine {
     private fun buildToolCallingSection(): String {
         return "[7. TOOL CALLING]\n" +
             "1) Torch/flashlight: call set_torch. " +
-            "2) Time, date, or battery: never guess, call get_time or get_battery. " +
+            "2) Time, date, or battery: ALWAYS call get_time or get_battery fresh on EVERY time/date/battery question — NEVER reuse an earlier time from previous messages or chat history. " +
             "3) Open any app: call open_app. " +
             "4) Volume: call set_volume. " +
             "5) YouTube song/video: call play_youtube; ONLY say it is playing if tool result starts with 'playing:'. " +

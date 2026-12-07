@@ -166,7 +166,7 @@ class GeminiLiveClient(
 
                     add(buildJsonObject {
                         put("name", "get_time")
-                        put("description", "Get the exact current time, day of week, and date from the user's phone. Always call this when asked for time or date.")
+                        put("description", "Get the exact real-time current device clock (hours, minutes, seconds, timezone, and date). MUST be called fresh every single time the user asks for the time or date; never reuse earlier times from history.")
                     })
 
                     add(buildJsonObject {

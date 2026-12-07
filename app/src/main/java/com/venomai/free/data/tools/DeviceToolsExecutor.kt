@@ -37,6 +37,7 @@ import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -835,8 +836,15 @@ class DeviceToolsExecutor(
     }
 
     private fun executeGetTime(): ToolExecutionResult {
-        val formatted = SimpleDateFormat("EEEE, d MMMM yyyy, h:mm a", Locale.ENGLISH).format(Date())
-        return ToolExecutionResult(responseText = formatted, chatNotice = formatted)
+        val tz = TimeZone.getDefault()
+        val sdf = SimpleDateFormat("EEEE, d MMMM yyyy, h:mm:ss a z", Locale.ENGLISH).apply {
+            timeZone = tz
+        }
+        val formatted = sdf.format(Date(System.currentTimeMillis()))
+        return ToolExecutionResult(
+            responseText = "Exact current device time: $formatted",
+            chatNotice = formatted
+        )
     }
 
     private fun executeGetBattery(): ToolExecutionResult {

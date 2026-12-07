@@ -1,71 +1,56 @@
-# Venom AI — Advanced Personalization Expansion Roadmap (Separate 8-Part Plan)
+# Venom AI — Advanced Personalization Expansion Roadmap (Complete 8-Part Spec)
 
-> **Scope Note:** This is a separate 8-part feature expansion roadmap for **Venom AI** (`com.venomai.free`, baseline `v1.0.39` / `versionCode = 40`). It does **not** overwrite or replace the main Venom AI core roadmap in `AGENTS.md`.
-
----
-
-## 1. Existing Project Audit Summary (Code-Verified on `v1.0.39`)
-
-- **Codebase Scale:** 40 main Kotlin files, 1 JUnit test file (10 automated tests), 39 XML resources, 17 official PNG branding assets.
-- **Core Stack:** Kotlin + Jetpack Compose (BOM `2024.12.01`) + Material 3 + OkHttp 4.12 + Kotlinx Serialization + `security-crypto` (`EncryptedSharedPreferences`) + single `VenomViewModel` (`StateFlow<VenomUiState>`).
-- **Locked Invariants (Preserved Across All 8 Parts):**
-  - Package ID `com.venomai.free`, permanent release keystore signing, GitHub Releases OTA updater (`GitHubUpdateManager` + `ForcedUpdateScreen`).
-  - Immutable `DeveloperIdentity` (`APP_NAME = "Venom AI"`, `ASSISTANT_NAME = "Venom AI"`, `DEVELOPER_NAME = "Shahid"`). No personalization feature may ever rename the app, assistant, or developer.
-  - Firebase restrictions locked (no Firebase Auth, no Firebase Storage, no end-user login/signup; no Firebase changes in this expansion).
-  - Existing Gemini Live voice, 21 device/memory tools, 11/11 Permission Manager, pitch-periodicity DSP VAD (`v1.0.36`), and exactly-once `ResponsePlaybackController` (`v1.0.39`) stay intact.
+> **Scope Note:** Separate 8-part feature expansion roadmap for **Venom AI** (`com.venomai.free`). Does **not** overwrite the main Venom AI roadmap in `AGENTS.md`. Each Part is implemented, tested, built, and confirmed sequentially one at a time.
 
 ---
 
-## 2. Component Readiness Matrix (Code-Verified)
-
-| Capability | Status | Existing Codebase Asset | Reuse / Gap Notes |
-| :--- | :--- | :--- | :--- |
-| **Navigation & Menu Hub** | Fully Working | `AppScreen` (`VenomModels.kt`), `MenuHubScreen.kt`, `SettingsScreen.kt`, `MainActivity.kt`, `VenomViewModel.navigateTo/navigateBack` | Reuse `AppScreen` sealed interface + `SectionScaffold` + `SectionNavCard` directly for the 4 new dedicated screens. |
-| **Local Storage** | Fully Working | `SecurePreferences.kt` (`configPrefs` + `EncryptedSharedPreferences`), `MemoryStore.kt` (atomic `memory.json`, max 200) | Extend `SecurePreferences` with typed personalization preferences (or a single atomic JSON file for User Profile) — no duplicate managers. |
-| **System Prompt Assembly** | Fully Working | `brain/SystemPromptEngine.kt` (10 modular runtime sections, `LIVE_VOICE` vs `TEXT_CHAT`, `DeveloperIdentity` lock) | Reuse and inject Personal Info, Global Custom Instructions, and Girlfriend Mode cleanly as runtime sections (always below `[1. PERMANENT IDENTITY LOCK]`). |
-| **Tool Orchestration** | Fully Working | `brain/AIToolOrchestrator.kt` + `DeviceToolsExecutor.kt` + `GeminiLiveClient.buildTools()` (21 tools) | Reuse directly to add safe AI Agent settings-control tools (theme, orb style, voice, personality, Girlfriend Mode toggle, etc.) with validation and honest error reporting. |
-| **Gemini Live Voices** | Fully Working | 6 official prebuilt voices in `VenomPresets.voices` (`Fenrir`, `Kore`, `Zephyr`, `Puck`, `Charon`, `Aoede`) | Reuse strictly supported voices (`Kore`, `Aoede`, `Zephyr` for warm/female-leaning Companion/Girlfriend mode; `Fenrir`, `Charon`, `Puck` for others). Never fake unsupported voices. |
-| **ORB Visual Component** | Partial | `ui/components/VenomOrb.kt` (1 fixed clay/pastel gradient style, reactive to `inputAmplitude`/`outputAmplitude`) | Reusable core animation/Canvas; needs configurable `OrbStyle` & accent palette parameter (no rewrite). |
-| **Theme System** | Partial | `ui/theme/Theme.kt` (`VenomColors`, `VenomClayColorScheme` — currently single light clay palette) | Needs configurable theme/accent presets (`Clay Light`, `Obsidian Dark`, `Cyber Neon`, `Rose Aurora`, etc.) wired cleanly via `CompositionLocal` / theme state without breaking existing screens. |
-| **Custom Instructions** | Partial | `PersonaSectionScreen` (`settings.systemInstruction` single string) | Reusable foundation; needs dedicated **Global Custom Instructions** screen with structured rules (tone, response length, language preference, do/don't rules, enable/disable toggle, reset) + `DeveloperIdentity.sanitizeCustomInstruction()` guard. |
-| **Customization Screen** | Missing | None (no Theme/ORB/UI style picker yet) | Plan dedicated `AppScreen.CustomizationSection` + `CustomizationScreen.kt`. |
-| **Personal Information Screen** | Missing | Only unstructured `MemoryStore` facts | Plan dedicated `AppScreen.PersonalInfoSection` + `PersonalInfoScreen.kt` (structured user profile: nickname, preferred language, profession/interests, timezone/city, birthday, consent toggle, edit/clear all). |
-| **Girlfriend Mode Screen** | Missing | Only generic `VoicePersonalityOption` presets | Plan dedicated `AppScreen.GirlfriendModeSection` + `GirlfriendModeScreen.kt` (opt-in toggle, tone/affection style, optional nickname for user, supported female voice picker `Aoede`/`Kore`/`Zephyr`, warm companion prompt layer, healthy boundaries & instant disable). |
-| **AI Agent App-Settings Controls** | Missing | Tools currently control Android device + memory only | Plan controlled AI tools to update supported app settings (theme, orb style, voice, personality, Girlfriend Mode, VAD preset, loudspeaker) via `VenomViewModel` callback, while strictly blocking locked identity & system permissions. |
+## Global Rules (Locked Across Parts 1–8)
+- Work strictly inside existing `com.venomai.free` repo; preserve release keystore signing, OTA updater, Gemini Live, 21 tools, 11/11 Permission Manager, pitch-periodicity DSP VAD (`v1.0.36`), and exactly-once `ResponsePlaybackController` (`v1.0.39`).
+- Reuse `VenomViewModel`, `SecurePreferences`, `MemoryStore`, `SystemPromptEngine`, `AIToolOrchestrator` — zero duplicate ViewModels, services, or managers.
+- Immutable `DeveloperIdentity` lock (`APP_NAME = "Venom AI"`, `ASSISTANT_NAME = "Venom AI"`, `DEVELOPER_NAME = "Shahid"`) cannot be overridden by any personalization setting, custom instruction, or companion mode.
+- Firebase restrictions locked (no Firebase Auth, no Firebase Storage, no end-user login/signup; no Firebase changes in this expansion).
+- Only verified supported APIs/voices — zero dummy data, fake voices, fake permission grants, or placeholder screens.
 
 ---
 
-## 3. Planned Architecture (Simple, Reuse-First, Zero Bloat)
+## 8-Part Implementation Plan & Status
 
-- **Single ViewModel Preserved:** Continue using `VenomViewModel` + `VenomUiState` (zero duplicate ViewModels or services).
-- **Models (`data/model/PersonalizationModels.kt`):**
-  - `AppThemeStyle`, `OrbVisualStyle`, `CustomizationConfig`
-  - `UserPersonalProfile` (name/nickname, age/birthday optional, profession, interests, location/city, preferredLanguage, notes, `shareWithAi: Boolean`)
-  - `GlobalCustomInstructionsConfig` (enabled, responseStyle, preferredLength, customRules, avoidTopics)
-  - `GirlfriendModeConfig` (enabled, companionTone, userPetName, preferredVoiceId, proactiveWarmth)
-- **Persistence:** Store personalization configs cleanly inside existing `SecurePreferences.kt` (JSON-serialized via existing `kotlinx.serialization.json.Json`) so backup/reset/restore stays unified.
-- **Prompt Injection Order (`SystemPromptEngine.kt`):**
-  1. `[1. PERMANENT IDENTITY LOCK]` (`Venom AI` / `Shahid` — always highest priority, immutable)
-  2. `[2. PERSONALITY & COMPANION MODE]` (standard Voice Personality OR opt-in Girlfriend Mode overlay)
-  3. `[3. LANGUAGE]`
-  4. `[4. USER PROFILE]` (injected ONLY when `UserPersonalProfile.shareWithAi == true` and fields are non-empty)
-  5. `[5. GLOBAL CUSTOM INSTRUCTIONS]` (injected ONLY when enabled, always passed through `DeveloperIdentity.sanitizeCustomInstruction()`)
-  6. Existing Intelligence, Context, Memory, Tool Calling (including new safe App-Settings AI tools), Formatting, Error Handling, Safety sections.
-- **Dedicated Screens (`AppScreen` + `MenuHubScreen` + `SettingsScreen`):**
-  - `ui/screens/CustomizationScreen.kt` (`AppScreen.CustomizationSection`)
-  - `ui/screens/PersonalInfoScreen.kt` (`AppScreen.PersonalInfoSection`)
-  - `ui/screens/GlobalInstructionsScreen.kt` (`AppScreen.GlobalInstructionsSection`)
-  - `ui/screens/GirlfriendModeScreen.kt` (`AppScreen.GirlfriendModeSection`)
+### Part 1 — Existing Project Audit & Architecture Plan — **DONE** (`v1.0.39` baseline)
+- Audited all 40 main Kotlin files, 1 JUnit test suite (10 tests), 39 XML resources, 17 official PNG assets.
+- Mapped reusable vs. partial vs. missing components and created separate `PERSONALIZATION_ROADMAP.md` + `AGENTS.md` Section 13.
 
----
+### Part 2 — Customization Screen & Premium ORB Styles — **DONE** (`v1.0.40`, `versionCode = 41`)
+- Added `OrbStyle.kt` with 8 genuinely distinct Compose `Canvas` ORB styles (`Neon Pulse`, `Aurora`, `Plasma`, `Holographic`, `Cosmic`, `Crystal`, `Minimal Glow`, `Energy Wave`).
+- Added lifecycle-aware `VenomOrb.kt` (`ON_PAUSE`/`ON_STOP` pauses infinite animations), dedicated `CustomizationScreen.kt` (live state preview `Idle`/`Listening`/`Thinking`/`Speaking`, 2-column live gallery, Apply/Save, Reset), `SecurePreferences` persistence (`KEY_ORB_STYLE`), and `OrbStyleTest.kt` (4 unit tests).
 
-## 4. 8-Part Delivery Sequence
+### Part 3 — Gemini Live Voice Studio — **PENDING**
+- Inspect and verify only actually supported Gemini Live voices (zero invented voice names) grouped by reliable Male/Female categories (`Fenrir`, `Charon`, `Puck` vs. `Aoede`, `Kore`, `Zephyr`).
+- Dedicated **Voice Studio** screen with voice name, description, selected state, Apply/Save, Reset, and honest preview behavior (no fake samples; safe Live-session test only if supported).
+- Persist selected voice, handle reconnect cleanly with clear user notice, prepare female-only allowed voice list for Part 6 (zero male voices in Girlfriend Mode), and handle invalid/unavailable voice errors without silent unrelated fallback.
 
-1. **Part 1 (Current — Complete):** Existing Project Audit, Reusable Component Matrix & Architecture Plan (`PERSONALIZATION_ROADMAP.md` + `AGENTS.md`).
-2. **Part 2:** Personalization Data Models, `SecurePreferences` Persistence & Unit Tests.
-3. **Part 3:** Dedicated **Customization** Screen (Themes, Accent Palettes & Multi-Style `VenomOrb`).
-4. **Part 4:** Dedicated **Personal Information** Screen (Consent-Gated Structured Profile + Edit/Delete Controls).
-5. **Part 5:** Dedicated **Global Custom Instructions** Screen (Structured Directives + Identity-Lock Sanitization).
-6. **Part 6:** Dedicated **Girlfriend Mode** Screen (Opt-In Warm Companion Persona + Supported Voice Integration + Boundaries).
-7. **Part 7:** **AI Agent App-Settings Controls** (Voice/Chat Tool Integration for Supported App Settings + Safety Guards).
-8. **Part 8:** End-to-End Regression, Automated Unit Tests, Polish & Final Release Verification.
+### Part 4 — Personal Information & User Profile Memory — **PENDING**
+- Dedicated **Personal Information** menu screen with optional fields: **Name**, **Nickname**, **Gender**, **Date of Birth (DOB)**, **Religion** (`Muslim`, `Hindu`, `Sikh`, `Christian`), **Occupation** (free text), and **Additional personal information** (length-limited).
+- Save, Edit, per-field Clear, and Clear All (with confirmation).
+- Recall accurately in AI context without guessing missing fields; calculate **Age dynamically from DOB** (never store stale age); respectful educational religion handling without stereotyping or false encyclopedia claims; keep **Religion and Language strictly independent**; zero profile data in logs.
+
+### Part 5 — Global Custom Instructions (2500 Characters) — **PENDING**
+- Dedicated **Custom Instructions** screen with text input, **2500-character max**, live counter, Save, Edit, Clear, confirmation, and saved/unsaved status.
+- Apply globally across AI Chat and Gemini Live via `SystemPromptEngine` (explaining clearly if Live reconnect is needed).
+- Strict priority hierarchy: custom instructions are user preferences (never executable code) and can never override `Venom AI` identity, `Shahid` developer lock, security/privacy, permissions, or tool safety; reject prompt-injection bypasses; persist locally and remove cleanly on Clear.
+
+### Part 6 — Advanced Girlfriend Mode — **PENDING**
+- Dedicated premium **Girlfriend Mode** screen (optional AI companion mode; never claims to be a real human or encourage unhealthy dependency):
+  - Main ON/OFF toggle + status, custom girlfriend display name (used only inside this mode; never alters official `Venom AI` / `Shahid` identity), **female-only verified Gemini Live voices** (runtime validated; never fall back to male voice), conversation style/preferences, emotional expression style/intensity (happiness, care, encouragement, playfulness, empathy), Save & Reset.
+  - Default Hinglish language; separate normal Venom AI voice setting preserved cleanly when toggling OFF.
+  - Supported voice commands (`Girlfriend Mode on/off`, `Change girlfriend name`, `Change girlfriend voice`) via shared settings action layer with confirmation for important changes; zero duplicate Live sessions/audio playback on mode toggle.
+
+### Part 7 — AI Agent: Settings & Permission Controls — **PENDING**
+- Reuse existing `AIToolOrchestrator` & `DeviceToolsExecutor` (no duplicate agent system) to execute typed, allowlisted, validated in-app actions synced with UI state:
+  - *"ORB change karo"*, *"Customization kholo"*, *"Voice change karo"*, *"Girlfriend Mode on/off"*, *"Mera nickname update karo"*, *"Meri custom instructions dikhao"*, *"Settings kholo"*, *"Meri saved profile information batao"*.
+- Real Android permission status inspection + honest explanations (feature, benefits, privacy risks, optional vs. required, impact of denial); launch runtime prompt or Android special-permission settings ONLY after clear user request/confirmation in foreground UI (never claim granted without Android confirmation; respect denial).
+- Strict action allowlist, parameter validation, confirmation for sensitive actions, zero arbitrary shell/device execution, zero sensitive content in logs, honest capability boundaries.
+
+### Part 8 — Final Integration & Regression Testing — **PENDING**
+- Full end-to-end verification of Parts 1–7 checklist (Customization/ORB, Voice Studio, Personal Info + DOB/Age + Religion/Language separation, 2500-char Custom Instructions, Girlfriend Mode + female-only voice + custom name isolation, AI Agent controls + real permission status).
+- Full regression test of existing AI Chat, Gemini Live, Live Transcript, mic state, barge-in/cough VAD, duplicate playback protection, memory, settings, GitHub OTA updater, and `Venom AI`/`Shahid` identity locks.
+- Lifecycle/offline/security audit, clean Gradle build + unit tests, updated `AGENTS.md` & `PERSONALIZATION_ROADMAP.md`, version bump, APK copy & backup, and honest PASS/FAIL/NOT TESTED final report.

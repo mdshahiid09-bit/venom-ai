@@ -25,6 +25,7 @@ class AIToolOrchestrator(
     private val responseProcessor: AIResponseProcessor
 ) {
     private val launchTools = setOf("open_app", "play_youtube", "send_whatsapp_message", "call_contact")
+    private val liveStatusTools = setOf("get_time", "get_battery", "get_brightness", "get_wifi_status", "get_bluetooth_status", "get_dnd_status", "get_recent_notifications")
     private var lastToolSignature: String = ""
     private var consecutiveSameSignatureCount: Int = 0
 
@@ -62,15 +63,18 @@ class AIToolOrchestrator(
                 return@forEachIndexed
             }
 
-            // 2. Infinite loop / duplicate call prevention
+            // 2. Infinite loop / duplicate call prevention (live read-only sensors/clock are always allowed across turns)
             val isDuplicateInTurn = !seenInTurn.add(signature)
-            if (signature == lastToolSignature) {
-                consecutiveSameSignatureCount++
-            } else {
-                lastToolSignature = signature
-                consecutiveSameSignatureCount = 1
+            val isLiveStatusTool = call.name in liveStatusTools
+            if (!isLiveStatusTool) {
+                if (signature == lastToolSignature) {
+                    consecutiveSameSignatureCount++
+                } else {
+                    lastToolSignature = signature
+                    consecutiveSameSignatureCount = 1
+                }
             }
-            if (isDuplicateInTurn || consecutiveSameSignatureCount > MAX_CONSECUTIVE_SAME_TOOL) {
+            if (isDuplicateInTurn || (!isLiveStatusTool && consecutiveSameSignatureCount > MAX_CONSECUTIVE_SAME_TOOL)) {
                 val res = ToolExecutionResult(
                     responseText = "Loop guard prevented repeating ${call.name} with identical arguments.",
                     chatNotice = "duplicate call skipped",
