@@ -55,6 +55,7 @@ import com.venomai.free.ui.screens.MemoriesSectionScreen
 import com.venomai.free.ui.screens.MenuHubScreen
 import com.venomai.free.ui.screens.ModelsSectionScreen
 import com.venomai.free.ui.screens.PermissionsSectionScreen
+import com.venomai.free.ui.screens.GirlfriendModeScreen
 import com.venomai.free.ui.screens.GlobalInstructionsScreen
 import com.venomai.free.ui.screens.PersonalInfoScreen
 import com.venomai.free.ui.screens.PersonaSectionScreen
