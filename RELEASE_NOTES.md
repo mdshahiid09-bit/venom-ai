@@ -1,6 +1,7 @@
-## What's New in Venom AI v1.0.38
+## What's New in Venom AI v1.0.39
 
-### Official Venom AI Logo & Dark Splash Screen
-- **Official Launcher & Adaptive Icons:** Integrated the approved neon cyan-blue-purple V logo across all 5 Android densities (`mdpi`–`xxxhdpi`), Adaptive Icon foreground/background (`#060913` dark obsidian plate, 62% safe-zone scaling to prevent ring cropping), legacy square/round icons, and Android 13+ monochrome themed layer.
-- **Premium Dark Splash Screen:** Updated both Android 12+ system splash (`themes.xml`) and Compose `SplashScreen.kt` to a deep dark gradient (`#060913`) featuring the exact official PNG with smooth fade/scale animation and zero aspect-ratio distortion.
-- **Consistent In-App Branding:** Applied the official PNG consistently across About Venom AI, Settings, and Required System Update screens while preserving monochrome status-bar notification icon compatibility (`ic_venom_notif.xml`).
+### Duplicate Voice Playback Permanent Fix (Exactly-Once Audio Controller)
+- **Centralized `ResponsePlaybackController.kt`:** Tracks every AI response with a unique `(sessionId, responseId)` lifecycle (`IDLE → ACTIVE → PLAYING → COMPLETED | CANCELLED`), rejecting duplicate chunk callbacks, late post-completion audio, and stale reconnect replays while allowing genuine repeated user questions to play normally.
+- **Per-Response Audio Tracking (`GeminiLiveClient.kt`):** Assigns unique sequential response IDs and chunk indexes to every `modelTurn` audio stream, cleanly finalizing on `turnComplete` or `interrupted` while keeping text/transcript events strictly for UI display.
+- **Echo-Tail Isolation (`LiveAudioEngine.kt`):** Extended post-playback echo gate to `780ms`, clears `idlePreBuffer` during echo tail, and requires voiced human pitch periodicity to break out — eliminating speaker-tail self-trigger repeats.
+- **Automated Unit Tests (`ResponsePlaybackControllerTest.kt`):** Added 10 JUnit tests executed automatically in GitHub Actions CI (`testDebugUnitTest`).

@@ -322,7 +322,8 @@ class LiveAudioEngine(
                             bargeInConfirmFrames = 0
                             bargeInVoicedFrames = 0
                             bargePreBuffer.clear()
-                            if (analysis.isSpeechCandidate) {
+                            idlePreBuffer.clear()
+                            if (analysis.isSpeechCandidate && analysis.isVoicedSpeech) {
                                 lastPlaybackActiveMs.set(0L)
                                 listeningHangover = vadConfig.listeningHangoverFrames
                                 onInputAmplitude(analysis.rms)
@@ -530,7 +531,7 @@ class LiveAudioEngine(
         private const val CAPTURE_CHUNK_BYTES = 1280
         // Active playback window & post-speech echo tail
         private const val ACTIVE_PLAYBACK_WINDOW_MS = 180L
-        private const val ECHO_GATE_TAIL_MS = 550L
+        private const val ECHO_GATE_TAIL_MS = 780L
         // Drop residual server audio packets for up to 1.6s after local barge-in until server confirms interrupted/turnComplete
         private const val BARGE_IN_DROP_HOLD_MS = 1600L
         // Keep up to 3 frames (120ms) pre-speech buffer so initial syllables are never clipped

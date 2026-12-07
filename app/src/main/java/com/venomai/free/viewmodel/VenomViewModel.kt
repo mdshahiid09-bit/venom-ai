@@ -7,6 +7,8 @@ import com.venomai.free.brain.AIBrain
 import com.venomai.free.brain.AIRequest
 import com.venomai.free.data.live.GeminiLiveClient
 import com.venomai.free.data.live.LiveAudioEngine
+import com.venomai.free.data.live.PlaybackDispatchResult
+import com.venomai.free.data.live.ResponsePlaybackController
 import com.venomai.free.data.live.LiveFunctionCall
 import com.venomai.free.data.live.LiveNotificationAction
 import com.venomai.free.data.live.LiveSessionControlBus
@@ -67,8 +69,9 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private var lastInterruptHandledMs: Long = 0L
 
     private val liveClient: GeminiLiveClient = GeminiLiveClient(object : GeminiLiveClient.Listener {
-        override fun onSetupComplete(handshakeLatencyMs: Long) {
+        override fun onSetupComplete(sessionId: Long, handshakeLatencyMs: Long) {
             val currentSettings = _uiState.value.settings
+            playbackController.beginSession(sessionId)
             audioEngine.setMuted(_uiState.value.isMuted)
             audioEngine.start(
                 loudspeakerEnabled = currentSettings.loudspeakerEnabled,
@@ -92,9 +95,14 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        override fun onAudioChunkReceived(pcmBytes: ByteArray) {
-            val accepted = audioEngine.enqueueOutputPcm(pcmBytes)
-            if (!accepted) return
+        override fun onAudioChunkReceived(sessionId: Long, responseId: String, chunkIndex: Int, pcmBytes: ByteArray) {
+            val dispatch = playbackController.enqueueAudioChunk(
+                sessionId = sessionId,
+                responseId = responseId,
+                chunkIndex = chunkIndex,
+                pcmBytes = pcmBytes
+            )
+            if (dispatch != PlaybackDispatchResult.PLAYED) return
             _uiState.update { state ->
                 state.copy(
                     connectionState = LiveConnectionState.SPEAKING,
@@ -161,15 +169,15 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        override fun onInterrupted() {
+        override fun onInterrupted(sessionId: Long, responseId: String?) {
             val now = System.currentTimeMillis()
             if (now - lastInterruptHandledMs < 280L) {
                 audioEngine.clearBargeInGate()
                 return
             }
             lastInterruptHandledMs = now
+            playbackController.cancelActiveResponse(sessionId, responseId, "server_interrupted")
             audioEngine.clearBargeInGate()
-            audioEngine.flushPlayback()
             commitPendingModelTurnIfNeeded()
             val muted = _uiState.value.isMuted
             audioEngine.setMuted(muted)
@@ -181,8 +189,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        override fun onTurnComplete() {
-            audioEngine.clearBargeInGate()
+        override fun onTurnComplete(sessionId: Long, responseId: String?) {
+            playbackController.markResponseCompleted(sessionId, responseId)
             commitPendingUserTurnIfNeeded()
             commitPendingModelTurnIfNeeded()
             _uiState.update { state ->
@@ -232,7 +240,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 addLog("LIVE", "Transient error — auto-retrying ($attempt/$MAX_AUTO_RETRIES)...")
                 _uiState.update {
                     it.copy(
-                        connectionState = LiveConnectionState.CONNECTING,
+                        connectionState = LiveConnectionState.RECONNECTING,
                         statusMessage = "Reconnecting ($attempt/$MAX_AUTO_RETRIES)...",
                         errorBanner = null
                     )
@@ -283,6 +291,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         },
         onUserBargeIn = {
             lastInterruptHandledMs = System.currentTimeMillis()
+            playbackController.cancelActiveResponse(liveClient.currentSessionId(), null, "user_barge_in")
             commitPendingModelTurnIfNeeded()
             addLog("AUDIO", "Confirmed speech barge-in — flushed AI playback")
             _uiState.update { state ->
@@ -307,6 +316,13 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
         }
+    )
+
+    private val playbackController: ResponsePlaybackController = ResponsePlaybackController(
+        enqueueToAudioEngine = { pcm -> audioEngine.enqueueOutputPcm(pcm) },
+        flushAudioEngine = { audioEngine.flushPlayback() },
+        clearBargeInGate = { audioEngine.clearBargeInGate() },
+        onDiagnosticLog = { msg -> addLog("PLAYBACK", msg) }
     )
 
     init {
@@ -811,6 +827,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     fun notifyPermissionDenied(message: String) = _uiState.update { it.copy(errorBanner = aiBrain.handleFailure(message, _uiState.value.settings.apiKey)) }
 
     private fun stopAudioAndService() {
+        playbackController.endSession()
         audioEngine.stop()
         LiveSessionService.stop(appContext)
     }

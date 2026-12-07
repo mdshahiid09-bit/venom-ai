@@ -38,14 +38,14 @@ class GeminiLiveClient(
     private val listener: Listener
 ) {
     interface Listener {
-        fun onSetupComplete(handshakeLatencyMs: Long)
-        fun onAudioChunkReceived(pcmBytes: ByteArray)
+        fun onSetupComplete(sessionId: Long, handshakeLatencyMs: Long)
+        fun onAudioChunkReceived(sessionId: Long, responseId: String, chunkIndex: Int, pcmBytes: ByteArray)
         fun onInputTranscription(text: String)
         fun onOutputTranscription(text: String)
         fun onModelTextPart(text: String)
         fun onToolCalls(calls: List<LiveFunctionCall>)
-        fun onInterrupted()
-        fun onTurnComplete()
+        fun onInterrupted(sessionId: Long, responseId: String?)
+        fun onTurnComplete(sessionId: Long, responseId: String?)
         fun onDisconnected(code: Int, reason: String)
         fun onError(message: String)
     }
@@ -65,6 +65,9 @@ class GeminiLiveClient(
     private val isExplicitClose = AtomicBoolean(false)
     private val activeSessionId = AtomicLong(0L)
     private val currentTurnId = AtomicLong(0L)
+    private val responseSequence = AtomicLong(0L)
+    @Volatile private var activeResponseId: String? = null
+    @Volatile private var activeChunkIndex: Int = 0
     private var connectStartMs: Long = 0L
 
     fun currentSessionId(): Long = activeSessionId.get()
@@ -80,6 +83,9 @@ class GeminiLiveClient(
 
         val sessionId = activeSessionId.incrementAndGet()
         currentTurnId.set(0L)
+        responseSequence.set(0L)
+        activeResponseId = null
+        activeChunkIndex = 0
         isExplicitClose.set(false)
         isSetupCompleted.set(false)
         connectStartMs = System.currentTimeMillis()
@@ -553,7 +559,7 @@ class GeminiLiveClient(
             if (root.containsKey("setupComplete")) {
                 if (isSetupCompleted.compareAndSet(false, true)) {
                     val latency = (System.currentTimeMillis() - connectStartMs).coerceAtLeast(1L)
-                    listener.onSetupComplete(latency)
+                    listener.onSetupComplete(sessionId, latency)
                 }
                 return
             }
@@ -572,8 +578,11 @@ class GeminiLiveClient(
             val serverContent = root["serverContent"]?.jsonObject ?: return
 
             if (serverContent["interrupted"]?.jsonPrimitive?.booleanOrNull == true) {
+                val interruptedId = activeResponseId
+                activeResponseId = null
+                activeChunkIndex = 0
                 currentTurnId.incrementAndGet()
-                listener.onInterrupted()
+                listener.onInterrupted(sessionId, interruptedId)
             }
 
             serverContent["inputTranscription"]?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull?.let { txt ->
@@ -586,22 +595,37 @@ class GeminiLiveClient(
 
             val modelTurn = serverContent["modelTurn"]?.jsonObject
             val parts: JsonArray? = modelTurn?.get("parts")?.jsonArray
-            parts?.forEach { element ->
-                val partObj: JsonObject = element.jsonObject
-                partObj["inlineData"]?.jsonObject?.let { inlineData ->
-                    val dataB64 = inlineData["data"]?.jsonPrimitive?.contentOrNull
-                    if (!dataB64.isNullOrEmpty()) {
-                        listener.onAudioChunkReceived(Base64.decode(dataB64, Base64.DEFAULT))
-                    }
+            if (parts != null && parts.isNotEmpty()) {
+                val respId = activeResponseId ?: "s${sessionId}-r${responseSequence.incrementAndGet()}".also {
+                    activeResponseId = it
+                    activeChunkIndex = 0
                 }
-                partObj["text"]?.jsonPrimitive?.contentOrNull?.let { txt ->
-                    if (txt.isNotBlank()) listener.onModelTextPart(txt)
+                parts.forEach { element ->
+                    val partObj: JsonObject = element.jsonObject
+                    partObj["inlineData"]?.jsonObject?.let { inlineData ->
+                        val dataB64 = inlineData["data"]?.jsonPrimitive?.contentOrNull
+                        if (!dataB64.isNullOrEmpty()) {
+                            val idx = activeChunkIndex++
+                            listener.onAudioChunkReceived(
+                                sessionId = sessionId,
+                                responseId = respId,
+                                chunkIndex = idx,
+                                pcmBytes = Base64.decode(dataB64, Base64.DEFAULT)
+                            )
+                        }
+                    }
+                    partObj["text"]?.jsonPrimitive?.contentOrNull?.let { txt ->
+                        if (txt.isNotBlank()) listener.onModelTextPart(txt)
+                    }
                 }
             }
 
             if (serverContent["turnComplete"]?.jsonPrimitive?.booleanOrNull == true) {
+                val completedId = activeResponseId
+                activeResponseId = null
+                activeChunkIndex = 0
                 currentTurnId.incrementAndGet()
-                listener.onTurnComplete()
+                listener.onTurnComplete(sessionId, completedId)
             }
         } catch (_: Exception) {
             // Ignore keepalive frames
@@ -620,6 +644,8 @@ class GeminiLiveClient(
 
     fun disconnect() {
         activeSessionId.incrementAndGet()
+        activeResponseId = null
+        activeChunkIndex = 0
         isExplicitClose.set(true)
         isSetupCompleted.set(false)
         try { webSocket?.close(1000, "Client closed") } catch (_: Exception) {}
