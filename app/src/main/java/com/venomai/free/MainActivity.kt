@@ -62,6 +62,7 @@ import com.venomai.free.ui.screens.TelemetrySectionScreen
 import com.venomai.free.ui.screens.AboutSectionScreen
 import com.venomai.free.ui.screens.UpdatesSectionScreen
 import com.venomai.free.ui.screens.VoiceAudioSectionScreen
+import com.venomai.free.ui.screens.VoiceStudioScreen
 import com.venomai.free.ui.screens.VoicePersonalitySectionScreen
 import com.venomai.free.ui.theme.VenomAiTheme
 import com.venomai.free.ui.theme.VenomColors
@@ -297,6 +298,12 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     uiState = uiState,
                     onBack = { viewModel.navigateBack() },
                     onUpdateSettings = { msg, fn -> viewModel.updateSettings(msg, fn) }
+                )
+
+                AppScreen.VoiceStudioSection -> VoiceStudioScreen(
+                    uiState = uiState,
+                    onBack = { viewModel.navigateBack() },
+                    onApplyVoice = { voiceId, testLive -> viewModel.applyVoice(voiceId, testLive) }
                 )
 
                 AppScreen.Main -> {

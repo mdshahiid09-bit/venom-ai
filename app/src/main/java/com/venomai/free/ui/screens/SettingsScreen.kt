@@ -101,6 +101,16 @@ fun SettingsScreen(
             onClick = { onNavigateSection(AppScreen.CustomizationSection) }
         )
 
+        // Voice Studio (Verified Gemini Live Male/Female Catalog)
+        SectionNavCard(
+            iconRes = R.drawable.ic_speaker,
+            accent = VenomColors.CyanAccent,
+            title = "Voice Studio",
+            subtitle = "Verified Male & Female Gemini Live voices — active: ${uiState.settings.voiceName}.",
+            badge = "STUDIO",
+            onClick = { onNavigateSection(AppScreen.VoiceStudioSection) }
+        )
+
         // 3. Voice, Accent & Loudspeaker
         SectionNavCard(
             iconRes = R.drawable.ic_speaker,

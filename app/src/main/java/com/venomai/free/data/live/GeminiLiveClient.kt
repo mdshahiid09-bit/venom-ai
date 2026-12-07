@@ -5,6 +5,7 @@ import com.venomai.free.brain.PromptMode
 import com.venomai.free.brain.SystemPromptEngine
 import com.venomai.free.data.model.MemoryEntry
 import com.venomai.free.data.model.VenomPresets
+import com.venomai.free.data.model.VoiceCatalog
 import com.venomai.free.data.model.VenomSettings
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -78,6 +79,11 @@ class GeminiLiveClient(
         val apiKey = settings.apiKey.trim()
         if (apiKey.isEmpty()) {
             listener.onError("Gemini API key is missing. Add your key in Settings.")
+            return
+        }
+        val voiceCheck = VoiceCatalog.validateVoice(settings.voiceName)
+        if (voiceCheck.isFailure) {
+            listener.onError(voiceCheck.exceptionOrNull()?.message ?: "Selected voice is not supported by Gemini Live.")
             return
         }
 
@@ -443,9 +449,8 @@ class GeminiLiveClient(
         val payload = buildJsonObject {
             put("setup", buildJsonObject {
                 put("model", modelPath)
-                val safeVoiceName = VenomPresets.voices
-                    .firstOrNull { it.id.equals(settings.voiceName.trim(), ignoreCase = true) }
-                    ?.id ?: "Fenrir"
+                val safeVoiceName = VoiceCatalog.validateVoice(settings.voiceName)
+                    .getOrNull()?.id ?: settings.voiceName.trim()
                 put("generationConfig", buildJsonObject {
                     put("responseModalities", buildJsonArray { add(JsonPrimitive("AUDIO")) })
                     // Steady temperature prevents Gemini Live native-audio voice/accent drift across turns

@@ -33,6 +33,15 @@ fun MenuHubScreen(
         )
 
         SectionNavCard(
+            iconRes = R.drawable.ic_speaker,
+            accent = VenomColors.CyanAccent,
+            title = "Voice Studio",
+            subtitle = "Verified Gemini Live Male & Female HD voices (${uiState.settings.voiceName} active).",
+            badge = "8 VOICES",
+            onClick = { onNavigateSection(AppScreen.VoiceStudioSection) }
+        )
+
+        SectionNavCard(
             iconRes = R.drawable.ic_shield,
             accent = VenomColors.EmeraldAccent,
             title = "Permission Manager",

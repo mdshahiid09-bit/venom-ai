@@ -88,7 +88,8 @@ data class VenomSettings(
     val micGainBoostEnabled: Boolean = true,
     val memoryPaused: Boolean = false,
     val voicePersonality: String = "Professional Jarvis",
-    val orbStyleId: String = OrbStyle.DEFAULT.id
+    val orbStyleId: String = OrbStyle.DEFAULT.id,
+    val girlfriendVoiceName: String = VoiceCatalog.DEFAULT_GIRLFRIEND_VOICE_ID
 ) {
     val hasApiKey: Boolean
         get() = apiKey.isNotBlank()
@@ -177,14 +178,9 @@ object VenomPresets {
         )
     )
 
-    val voices = listOf(
-        VoiceOption("Fenrir", "Fenrir", "Deep, composed, tactical"),
-        VoiceOption("Kore", "Kore", "Clear, crisp, balanced"),
-        VoiceOption("Zephyr", "Zephyr", "Bright, smooth, natural"),
-        VoiceOption("Puck", "Puck", "Energetic, conversational"),
-        VoiceOption("Charon", "Charon", "Calm, authoritative"),
-        VoiceOption("Aoede", "Aoede", "Warm, expressive")
-    )
+    val voices: List<VoiceOption> = VoiceCatalog.allVoices.map {
+        VoiceOption(it.id, it.displayName, "${it.gender.label} • ${it.description}")
+    }
 
     val locales = listOf(
         LocaleOption("hi-IN", "Hinglish / Hindi + English (India)"),
@@ -330,6 +326,7 @@ sealed interface AppScreen {
     data object UpdatesSection : AppScreen
     data object AboutSection : AppScreen
     data object CustomizationSection : AppScreen
+    data object VoiceStudioSection : AppScreen
     data object PermissionsSection : AppScreen
     data object MemoriesSection : AppScreen
     data object LogsSection : AppScreen

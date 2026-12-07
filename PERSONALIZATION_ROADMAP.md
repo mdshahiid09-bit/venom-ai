@@ -23,7 +23,7 @@
 - Added `OrbStyle.kt` with 8 genuinely distinct Compose `Canvas` ORB styles (`Neon Pulse`, `Aurora`, `Plasma`, `Holographic`, `Cosmic`, `Crystal`, `Minimal Glow`, `Energy Wave`).
 - Added lifecycle-aware `VenomOrb.kt` (`ON_PAUSE`/`ON_STOP` pauses infinite animations), dedicated `CustomizationScreen.kt` (live state preview `Idle`/`Listening`/`Thinking`/`Speaking`, 2-column live gallery, Apply/Save, Reset), `SecurePreferences` persistence (`KEY_ORB_STYLE`), and `OrbStyleTest.kt` (4 unit tests).
 
-### Part 3 — Gemini Live Voice Studio — **PENDING**
+### Part 3 — Gemini Live Voice Studio — **DONE** (`v1.0.42`, `versionCode = 43`)
 - Inspect and verify only actually supported Gemini Live voices (zero invented voice names) grouped by reliable Male/Female categories (`Fenrir`, `Charon`, `Puck` vs. `Aoede`, `Kore`, `Zephyr`).
 - Dedicated **Voice Studio** screen with voice name, description, selected state, Apply/Save, Reset, and honest preview behavior (no fake samples; safe Live-session test only if supported).
 - Persist selected voice, handle reconnect cleanly with clear user notice, prepare female-only allowed voice list for Part 6 (zero male voices in Girlfriend Mode), and handle invalid/unavailable voice errors without silent unrelated fallback.

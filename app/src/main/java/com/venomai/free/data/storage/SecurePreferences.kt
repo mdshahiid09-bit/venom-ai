@@ -7,6 +7,7 @@ import androidx.security.crypto.MasterKey
 import com.venomai.free.BuildConfig
 import com.venomai.free.data.model.TranscriptMessage
 import com.venomai.free.data.model.OrbStyle
+import com.venomai.free.data.model.VoiceCatalog
 import com.venomai.free.data.model.VenomSettings
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -71,6 +72,8 @@ class SecurePreferences(context: Context) {
         val memoryPaused = configPrefs.getBoolean(KEY_MEMORY_PAUSED, false)
         val voicePersonality = configPrefs.getString(KEY_VOICE_PERSONALITY, "Professional Jarvis") ?: "Professional Jarvis"
         val orbStyleId = OrbStyle.fromId(configPrefs.getString(KEY_ORB_STYLE, OrbStyle.DEFAULT.id)).id
+        val rawGfVoice = configPrefs.getString(KEY_GIRLFRIEND_VOICE, VoiceCatalog.DEFAULT_GIRLFRIEND_VOICE_ID)
+        val girlfriendVoice = if (VoiceCatalog.isAllowedForGirlfriendMode(rawGfVoice)) rawGfVoice!! else VoiceCatalog.DEFAULT_GIRLFRIEND_VOICE_ID
 
         return VenomSettings(
             apiKey = apiKey.trim(),
@@ -85,7 +88,8 @@ class SecurePreferences(context: Context) {
             micGainBoostEnabled = micGainBoost,
             memoryPaused = memoryPaused,
             voicePersonality = voicePersonality,
-            orbStyleId = orbStyleId
+            orbStyleId = orbStyleId,
+            girlfriendVoiceName = girlfriendVoice
         )
     }
 
@@ -108,6 +112,7 @@ class SecurePreferences(context: Context) {
             .putBoolean(KEY_MEMORY_PAUSED, settings.memoryPaused)
             .putString(KEY_VOICE_PERSONALITY, settings.voicePersonality)
             .putString(KEY_ORB_STYLE, OrbStyle.fromId(settings.orbStyleId).id)
+            .putString(KEY_GIRLFRIEND_VOICE, if (VoiceCatalog.isAllowedForGirlfriendMode(settings.girlfriendVoiceName)) settings.girlfriendVoiceName else VoiceCatalog.DEFAULT_GIRLFRIEND_VOICE_ID)
             .apply()
     }
 
@@ -169,6 +174,7 @@ class SecurePreferences(context: Context) {
         private const val KEY_MEMORY_PAUSED = "venom_memory_paused"
         private const val KEY_VOICE_PERSONALITY = "venom_voice_personality"
         private const val KEY_ORB_STYLE = "venom_orb_style"
+        private const val KEY_GIRLFRIEND_VOICE = "venom_girlfriend_voice"
 
         private const val MAX_STORED_MESSAGES = 250
     }

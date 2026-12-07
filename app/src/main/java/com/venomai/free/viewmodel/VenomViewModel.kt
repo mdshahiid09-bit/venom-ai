@@ -24,6 +24,7 @@ import com.venomai.free.data.model.TranscriptRole
 import com.venomai.free.data.model.UpdateUiState
 import com.venomai.free.data.model.VenomSettings
 import com.venomai.free.data.model.VenomUiState
+import com.venomai.free.data.model.VoiceCatalog
 import com.venomai.free.data.storage.MemoryStore
 import com.venomai.free.data.storage.SecurePreferences
 import com.venomai.free.data.tools.DeviceToolsExecutor
@@ -444,6 +445,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 AppScreen.UpdatesSection,
                 AppScreen.AboutSection,
                 AppScreen.CustomizationSection,
+                AppScreen.VoiceStudioSection,
                 AppScreen.PermissionsSection,
                 AppScreen.MemoriesSection,
                 AppScreen.LogsSection,
@@ -651,6 +653,66 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 errorBanner = null,
                 snackbarMessage = if (cleaned.isNotEmpty()) "Gemini API key saved securely." else "Gemini API key cleared."
             )
+        }
+    }
+
+
+    fun applyVoice(voiceId: String, testInLiveSession: Boolean = false) {
+        val validation = VoiceCatalog.validateVoice(voiceId)
+        val profile = validation.getOrElse { err ->
+            val msg = err.message ?: "Unsupported Gemini Live voice."
+            addLog("VOICE", msg, isError = true)
+            _uiState.update { it.copy(snackbarMessage = msg) }
+            return
+        }
+        val current = _uiState.value
+        val updatedSettings = current.settings.copy(voiceName = profile.id)
+        storage.saveSettings(updatedSettings)
+        addLog("VOICE", "Selected voice: ${profile.displayName} (${profile.gender.label})")
+
+        val isLive = current.connectionState == LiveConnectionState.LISTENING ||
+            current.connectionState == LiveConnectionState.SPEAKING ||
+            current.connectionState == LiveConnectionState.THINKING ||
+            current.connectionState == LiveConnectionState.INTERRUPTED ||
+            current.connectionState == LiveConnectionState.CONNECTING ||
+            current.connectionState == LiveConnectionState.RECONNECTING
+
+        if (isLive || testInLiveSession) {
+            if (!updatedSettings.hasApiKey) {
+                _uiState.update {
+                    it.copy(
+                        settings = updatedSettings,
+                        snackbarMessage = "Voice saved (${profile.displayName}). Add Gemini API key to test live."
+                    )
+                }
+                return
+            }
+            userRequestedStop = false
+            retryAttempts = 0
+            retryJob?.cancel()
+            stopAudioAndService()
+            liveClient.disconnect()
+            _uiState.update {
+                it.copy(
+                    settings = updatedSettings,
+                    connectionState = LiveConnectionState.RECONNECTING,
+                    statusMessage = "Connecting with ${profile.displayName}...",
+                    errorBanner = null,
+                    snackbarMessage = if (testInLiveSession) {
+                        "Testing ${profile.displayName} in Live Session..."
+                    } else {
+                        "Voice set to ${profile.displayName}. Reconnecting Live session..."
+                    }
+                )
+            }
+            liveClient.connect(updatedSettings, memoryStore.all(), conversationContext.toList())
+        } else {
+            _uiState.update {
+                it.copy(
+                    settings = updatedSettings,
+                    snackbarMessage = "Voice set to ${profile.displayName} (${profile.gender.label})."
+                )
+            }
         }
     }
 
