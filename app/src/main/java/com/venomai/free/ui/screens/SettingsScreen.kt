@@ -135,6 +135,20 @@ fun SettingsScreen(
             onClick = { onNavigateSection(AppScreen.CustomInstructionsSection) }
         )
 
+        // Advanced Girlfriend Mode (Optional Female-Only Companion Mode)
+        SectionNavCard(
+            iconRes = R.drawable.ic_spark,
+            accent = if (uiState.girlfriendMode.enabled) VenomColors.CrimsonAccent else VenomColors.VioletAccent,
+            title = "Girlfriend Mode",
+            subtitle = if (uiState.girlfriendMode.enabled) {
+                "ON • ${uiState.girlfriendMode.companionName} (${uiState.girlfriendMode.femaleVoiceId}, ${uiState.girlfriendMode.conversationLanguage})."
+            } else {
+                "OFF • Warm AI companion mode with verified female-only voices."
+            },
+            badge = if (uiState.girlfriendMode.enabled) "ON" else "OFF",
+            onClick = { onNavigateSection(AppScreen.GirlfriendModeSection) }
+        )
+
         // 3. Voice, Accent & Loudspeaker
         SectionNavCard(
             iconRes = R.drawable.ic_speaker,

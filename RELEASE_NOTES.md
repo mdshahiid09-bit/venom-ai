@@ -1,3 +1,9 @@
+## v1.0.53 — Part 6: Advanced Girlfriend Mode
+- Added dedicated **Girlfriend Mode** screen in Command Modules & Settings with 8 working controls: Main ON/OFF toggle, Custom Companion Name, Verified Female-Only Gemini Live Voices (`Aoede`, `Kore`, `Leda`, `Zephyr`), Conversation Language (default Hinglish; Hindi & English supported), Emotional Conversation Style, Conversation Preferences & Pause/Resume, Voice Command Control, and Reset.
+- Enforced strict female-only voice validation in Girlfriend Mode (male voices can never be selected or used as fallback) while keeping normal Venom AI voice settings completely separate.
+- Added voice command control (`control_girlfriend_mode`) for turning Girlfriend Mode on/off, changing companion name, switching female voices, and changing conversation language without modifying any of the 21 locked existing tools.
+- Added 5 new JUnit tests (`GirlfriendModeConfigTest.kt`, bringing total CI suite to 42 automated tests across 7 files).
+
 ## What's New in Venom AI v1.0.52
 
 ### 3 Real Audit Edge-Case Fixes

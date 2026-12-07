@@ -323,6 +323,14 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onClearInstructions = { viewModel.clearCustomInstructions() }
                 )
 
+                AppScreen.GirlfriendModeSection -> GirlfriendModeScreen(
+                    uiState = uiState,
+                    onBack = { viewModel.navigateBack() },
+                    onSaveConfig = { viewModel.saveGirlfriendMode(it) },
+                    onResetConfig = { viewModel.resetGirlfriendMode() },
+                    onPreviewFemaleVoice = { voiceId -> viewModel.previewVoice(voiceId) }
+                )
+
                 AppScreen.Main -> {
                     Box(modifier = Modifier.fillMaxSize()) {
                         Crossfade(targetState = uiState.activeTab, label = "tabTransition") { tab ->

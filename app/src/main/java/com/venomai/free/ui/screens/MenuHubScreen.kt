@@ -64,6 +64,19 @@ fun MenuHubScreen(
         )
 
         SectionNavCard(
+            iconRes = R.drawable.ic_spark,
+            accent = if (uiState.girlfriendMode.enabled) VenomColors.CrimsonAccent else VenomColors.VioletAccent,
+            title = "Girlfriend Mode",
+            subtitle = if (uiState.girlfriendMode.enabled) {
+                "Active: ${uiState.girlfriendMode.companionName} • ${uiState.girlfriendMode.femaleVoiceId} (Female) • ${uiState.girlfriendMode.conversationLanguage}."
+            } else {
+                "Optional warm AI companion mode with verified female-only voices & Hinglish."
+            },
+            badge = if (uiState.girlfriendMode.enabled) "ON" else "OFF",
+            onClick = { onNavigateSection(AppScreen.GirlfriendModeSection) }
+        )
+
+        SectionNavCard(
             iconRes = R.drawable.ic_shield,
             accent = VenomColors.EmeraldAccent,
             title = "Permission Manager",

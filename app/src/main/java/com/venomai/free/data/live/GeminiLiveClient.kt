@@ -4,6 +4,7 @@ import android.util.Base64
 import com.venomai.free.brain.PromptMode
 import com.venomai.free.brain.SystemPromptEngine
 import com.venomai.free.data.model.MemoryEntry
+import com.venomai.free.data.model.GirlfriendModeConfig
 import com.venomai.free.data.model.GlobalCustomInstructionsConfig
 import com.venomai.free.data.model.UserPersonalProfile
 import com.venomai.free.data.model.VenomPresets
@@ -76,14 +77,14 @@ class GeminiLiveClient(
     fun currentSessionId(): Long = activeSessionId.get()
     fun currentTurnId(): Long = currentTurnId.get()
 
-    fun connect(settings: VenomSettings, memories: List<MemoryEntry>, recentContext: List<String> = emptyList(), userProfile: UserPersonalProfile = UserPersonalProfile(), customInstructions: GlobalCustomInstructionsConfig = GlobalCustomInstructionsConfig()) {
+    fun connect(settings: VenomSettings, memories: List<MemoryEntry>, recentContext: List<String> = emptyList(), userProfile: UserPersonalProfile = UserPersonalProfile(), customInstructions: GlobalCustomInstructionsConfig = GlobalCustomInstructionsConfig(), girlfriendMode: GirlfriendModeConfig = GirlfriendModeConfig()) {
         disconnect()
         val apiKey = settings.apiKey.trim()
         if (apiKey.isEmpty()) {
             listener.onError("Gemini API key is missing. Add your key in Settings.")
             return
         }
-        val voiceCheck = VoiceCatalog.validateVoice(settings.voiceName)
+        val voiceCheck = girlfriendMode.resolveActiveVoice(settings.voiceName)
         if (voiceCheck.isFailure) {
             listener.onError(voiceCheck.exceptionOrNull()?.message ?: "Selected voice is not supported by Gemini Live.")
             return
@@ -109,7 +110,7 @@ class GeminiLiveClient(
                     webSocket.close(1000, "Stale session")
                     return
                 }
-                webSocket.send(buildSetupPayload(settings, memories, recentContext, userProfile, customInstructions))
+                webSocket.send(buildSetupPayload(settings, memories, recentContext, userProfile, customInstructions, girlfriendMode))
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -431,12 +432,30 @@ class GeminiLiveClient(
                             })
                         })
                     })
+                    add(buildJsonObject {
+                        put("name", "control_girlfriend_mode")
+                        put("description", "Control Venom AI Advanced Girlfriend Mode settings by voice: enable or disable Girlfriend Mode, change the companion name, switch between verified female Gemini Live voices (Aoede, Kore, Leda, Zephyr only), or change Girlfriend Mode language (Hinglish, Hindi, English).")
+                        put("parameters", buildJsonObject {
+                            put("type", "OBJECT")
+                            put("properties", buildJsonObject {
+                                put("action", buildJsonObject {
+                                    put("type", "STRING")
+                                    put("description", "One of: enable, disable, set_name, set_voice, set_language")
+                                })
+                                put("value", buildJsonObject {
+                                    put("type", "STRING")
+                                    put("description", "New companion name (for set_name), female voice ID Aoede/Kore/Leda/Zephyr (for set_voice), or Hinglish/Hindi/English (for set_language)")
+                                })
+                            })
+                            put("required", buildJsonArray { add(JsonPrimitive("action")) })
+                        })
+                    })
                 })
             })
         }
     }
 
-    private fun buildSetupPayload(settings: VenomSettings, memories: List<MemoryEntry>, recentContext: List<String>, userProfile: UserPersonalProfile, customInstructions: GlobalCustomInstructionsConfig): String {
+    private fun buildSetupPayload(settings: VenomSettings, memories: List<MemoryEntry>, recentContext: List<String>, userProfile: UserPersonalProfile, customInstructions: GlobalCustomInstructionsConfig, girlfriendMode: GirlfriendModeConfig): String {
         val modelMeta = VenomPresets.modelById(settings.modelId)
         val modelPath = if (settings.modelId.startsWith("models/")) settings.modelId else "models/${settings.modelId}"
         val startSensitivity = if (settings.highSpeechSensitivity) "START_SENSITIVITY_HIGH" else "START_SENSITIVITY_LOW"
@@ -447,14 +466,15 @@ class GeminiLiveClient(
             recentContext = recentContext,
             mode = PromptMode.LIVE_VOICE,
             userProfile = userProfile,
-            customInstructions = customInstructions
+            customInstructions = customInstructions,
+            girlfriendMode = girlfriendMode
         )
 
         val payload = buildJsonObject {
             put("setup", buildJsonObject {
                 put("model", modelPath)
-                val safeVoiceName = VoiceCatalog.validateVoice(settings.voiceName)
-                    .getOrNull()?.id ?: settings.voiceName.trim()
+                val safeVoiceName = girlfriendMode.resolveActiveVoice(settings.voiceName)
+                    .getOrThrow().id
                 put("generationConfig", buildJsonObject {
                     put("responseModalities", buildJsonArray { add(JsonPrimitive("AUDIO")) })
                     // Steady temperature prevents Gemini Live native-audio voice/accent drift across turns

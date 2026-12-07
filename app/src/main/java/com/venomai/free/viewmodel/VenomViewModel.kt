@@ -23,6 +23,7 @@ import com.venomai.free.data.model.TranscriptMessage
 import com.venomai.free.data.model.TranscriptRole
 import com.venomai.free.data.model.UpdateUiState
 import com.venomai.free.data.model.VenomSettings
+import com.venomai.free.data.model.GirlfriendModeConfig
 import com.venomai.free.data.model.GlobalCustomInstructionsConfig
 import com.venomai.free.data.model.UserPersonalProfile
 import com.venomai.free.data.model.VenomUiState
@@ -182,31 +183,59 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
 
-                val results = aiBrain.toolOrchestrator.executeBatch(
-                    calls = calls,
-                    onToolStarted = { call ->
-                        val chipId = UUID.randomUUID().toString()
-                        appendToolChip(chipId, call.name, "running...", ToolChipStatus.RUNNING)
-                        addLog("TOOL", "Executing ${call.name}")
-                        chipId
-                    },
-                    onToolFinished = { chipId, call, res ->
-                        updateToolChip(
-                            chipId = chipId,
-                            text = res.chatNotice,
-                            status = if (res.isError) ToolChipStatus.ERROR else ToolChipStatus.SUCCESS
-                        )
-                        addLog("TOOL", "${call.name} -> ${res.chatNotice}", isError = res.isError)
-                    }
-                )
+                val gfCalls = calls.filter { it.name == "control_girlfriend_mode" }
+                val standardCalls = calls.filter { it.name != "control_girlfriend_mode" }
+                val wireBatch = mutableListOf<Triple<String, String, String>>()
+                var gfConfigChangedForReconnect = false
 
-                results.forEach { run ->
-                    if (run.call.name != "get_time") {
-                        pushConversationContext("Tool(${run.call.name}): ${run.wireResponse}")
+                if (standardCalls.isNotEmpty()) {
+                    val results = aiBrain.toolOrchestrator.executeBatch(
+                        calls = standardCalls,
+                        onToolStarted = { call ->
+                            val chipId = UUID.randomUUID().toString()
+                            appendToolChip(chipId, call.name, "running...", ToolChipStatus.RUNNING)
+                            addLog("TOOL", "Executing ${call.name}")
+                            chipId
+                        },
+                        onToolFinished = { chipId, call, res ->
+                            updateToolChip(
+                                chipId = chipId,
+                                text = res.chatNotice,
+                                status = if (res.isError) ToolChipStatus.ERROR else ToolChipStatus.SUCCESS
+                            )
+                            addLog("TOOL", "${call.name} -> ${res.chatNotice}", isError = res.isError)
+                        }
+                    )
+                    results.forEach { run ->
+                        if (run.call.name != "get_time") {
+                            pushConversationContext("Tool(${run.call.name}): ${run.wireResponse}")
+                        }
+                        wireBatch.add(Triple(run.call.id, run.call.name, run.wireResponse))
                     }
                 }
-                val wireBatch = results.map { Triple(it.call.id, it.call.name, it.wireResponse) }
+
+                gfCalls.forEach { call ->
+                    val chipId = UUID.randomUUID().toString()
+                    appendToolChip(chipId, call.name, "updating...", ToolChipStatus.RUNNING)
+                    val (wireResp, notice, isErr, shouldReconnect) = handleGirlfriendModeVoiceCommand(call)
+                    updateToolChip(
+                        chipId = chipId,
+                        text = notice,
+                        status = if (isErr) ToolChipStatus.ERROR else ToolChipStatus.SUCCESS
+                    )
+                    addLog("GIRLFRIEND_MODE", "${call.name} -> $notice", isError = isErr)
+                    pushConversationContext("Tool(${call.name}): $wireResp")
+                    wireBatch.add(Triple(call.id, call.name, wireResp))
+                    if (shouldReconnect) gfConfigChangedForReconnect = true
+                }
+
                 liveClient.sendToolResponses(wireBatch)
+                if (gfConfigChangedForReconnect) {
+                    viewModelScope.launch {
+                        delay(1800L)
+                        reconnectLiveWithCurrentState("Girlfriend Mode updated")
+                    }
+                }
             }
         }
 
@@ -294,7 +323,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     delay(delayMs)
                     if (!userRequestedStop) {
                         val s = _uiState.value.settings
-                        liveClient.connect(s, memoryStore.all(), conversationContext.toList(), _uiState.value.userProfile, _uiState.value.customInstructions)
+                        liveClient.connect(s, memoryStore.all(), conversationContext.toList(), _uiState.value.userProfile, _uiState.value.customInstructions, _uiState.value.girlfriendMode)
                     }
                 }
             } else {
@@ -379,6 +408,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 settings = loadedSettings,
                 userProfile = storage.loadUserProfile(),
                 customInstructions = storage.loadCustomInstructions(),
+                girlfriendMode = storage.loadGirlfriendMode(),
                 transcripts = loadedTranscripts,
                 memories = loadedMemories,
                 statusMessage = "Offline"
@@ -492,6 +522,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 AppScreen.VoiceStudioSection,
                 AppScreen.PersonalInfoSection,
                 AppScreen.CustomInstructionsSection,
+                AppScreen.GirlfriendModeSection,
                 AppScreen.PermissionsSection,
                 AppScreen.MemoriesSection,
                 AppScreen.LogsSection,
@@ -539,7 +570,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         retryJob?.cancel()
         toolExecutionJob?.cancel()
         aiBrain.toolOrchestrator.resetSessionGuards()
-        liveClient.connect(settings, currentMemories, conversationContext.toList(), _uiState.value.userProfile, _uiState.value.customInstructions)
+        liveClient.connect(settings, currentMemories, conversationContext.toList(), _uiState.value.userProfile, _uiState.value.customInstructions, _uiState.value.girlfriendMode)
     }
 
     fun stopLiveSession() {
@@ -786,7 +817,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 snackbarMessage = "Playing live ${profile.displayName} voice preview..."
             )
         }
-        liveClient.connect(previewSettings, memoryStore.all(), emptyList(), _uiState.value.userProfile, _uiState.value.customInstructions)
+        liveClient.connect(previewSettings, memoryStore.all(), emptyList(), _uiState.value.userProfile, _uiState.value.customInstructions, GirlfriendModeConfig(enabled = false))
     }
 
     fun applyVoice(voiceId: String, testInLiveSession: Boolean = false) {
@@ -837,7 +868,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 )
             }
-            liveClient.connect(updatedSettings, memoryStore.all(), conversationContext.toList(), _uiState.value.userProfile, _uiState.value.customInstructions)
+            liveClient.connect(updatedSettings, memoryStore.all(), conversationContext.toList(), _uiState.value.userProfile, _uiState.value.customInstructions, _uiState.value.girlfriendMode)
         } else {
             _uiState.update {
                 it.copy(
@@ -871,7 +902,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         if (isLive && current.settings.hasApiKey) {
             stopAudioAndService()
             liveClient.disconnect()
-            liveClient.connect(current.settings, memoryStore.all(), conversationContext.toList(), clean, _uiState.value.customInstructions)
+            liveClient.connect(current.settings, memoryStore.all(), conversationContext.toList(), clean, _uiState.value.customInstructions, _uiState.value.girlfriendMode)
         }
     }
 
@@ -892,7 +923,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         if (isLive && current.settings.hasApiKey) {
             stopAudioAndService()
             liveClient.disconnect()
-            liveClient.connect(current.settings, memoryStore.all(), conversationContext.toList(), UserPersonalProfile(), _uiState.value.customInstructions)
+            liveClient.connect(current.settings, memoryStore.all(), conversationContext.toList(), UserPersonalProfile(), _uiState.value.customInstructions, _uiState.value.girlfriendMode)
         }
     }
 
@@ -919,7 +950,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         if (isLive && current.settings.hasApiKey) {
             stopAudioAndService()
             liveClient.disconnect()
-            liveClient.connect(current.settings, memoryStore.all(), conversationContext.toList(), current.userProfile, clean)
+            liveClient.connect(current.settings, memoryStore.all(), conversationContext.toList(), current.userProfile, clean, current.girlfriendMode)
         }
     }
 
@@ -941,8 +972,199 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         if (isLive && current.settings.hasApiKey) {
             stopAudioAndService()
             liveClient.disconnect()
-            liveClient.connect(current.settings, memoryStore.all(), conversationContext.toList(), current.userProfile, empty)
+            liveClient.connect(current.settings, memoryStore.all(), conversationContext.toList(), current.userProfile, empty, current.girlfriendMode)
         }
+    }
+
+    fun saveGirlfriendMode(config: GirlfriendModeConfig) {
+        val savedResult = storage.saveGirlfriendMode(config)
+        val clean = savedResult.getOrElse { err ->
+            val msg = err.message ?: "Invalid Girlfriend Mode settings."
+            addLog("GIRLFRIEND_MODE", "Save rejected: $msg", isError = true)
+            _uiState.update { it.copy(snackbarMessage = msg) }
+            return
+        }
+        addLog(
+            "GIRLFRIEND_MODE",
+            "Saved Girlfriend Mode (enabled=${clean.enabled}, name=${clean.companionName}, voice=${clean.femaleVoiceId}, lang=${clean.conversationLanguage})"
+        )
+        val current = _uiState.value
+        val isLive = isLiveSessionActive(current.connectionState)
+        _uiState.update {
+            it.copy(
+                girlfriendMode = clean,
+                settings = it.settings.copy(girlfriendVoiceName = clean.femaleVoiceId),
+                snackbarMessage = when {
+                    isLive && clean.enabled ->
+                        "Girlfriend Mode ON (${clean.companionName} • ${clean.femaleVoiceId}). Reconnecting Live..."
+                    isLive && !clean.enabled ->
+                        "Girlfriend Mode OFF. Restoring normal Venom AI voice..."
+                    clean.enabled ->
+                        "Girlfriend Mode saved (${clean.companionName} • ${clean.femaleVoiceId})."
+                    else ->
+                        "Girlfriend Mode settings saved (currently OFF)."
+                }
+            )
+        }
+        if (isLive && current.settings.hasApiKey) {
+            reconnectLiveWithCurrentState("Girlfriend Mode updated")
+        }
+    }
+
+    fun resetGirlfriendMode() {
+        storage.clearGirlfriendMode()
+        val defaults = GirlfriendModeConfig.defaultConfig()
+        addLog("GIRLFRIEND_MODE", "Reset Girlfriend Mode to defaults (OFF)")
+        val current = _uiState.value
+        val isLive = isLiveSessionActive(current.connectionState)
+        _uiState.update {
+            it.copy(
+                girlfriendMode = defaults,
+                settings = it.settings.copy(girlfriendVoiceName = defaults.femaleVoiceId),
+                snackbarMessage = if (isLive) {
+                    "Girlfriend Mode reset to defaults. Reconnecting Live..."
+                } else {
+                    "Girlfriend Mode reset to defaults."
+                }
+            )
+        }
+        if (isLive && current.settings.hasApiKey) {
+            reconnectLiveWithCurrentState("Girlfriend Mode reset")
+        }
+    }
+
+    private fun isLiveSessionActive(state: LiveConnectionState): Boolean {
+        return state == LiveConnectionState.LISTENING ||
+            state == LiveConnectionState.SPEAKING ||
+            state == LiveConnectionState.THINKING ||
+            state == LiveConnectionState.INTERRUPTED
+    }
+
+    private fun reconnectLiveWithCurrentState(reason: String) {
+        val current = _uiState.value
+        if (!current.settings.hasApiKey || userRequestedStop) return
+        if (!isLiveSessionActive(current.connectionState) && current.connectionState != LiveConnectionState.CONNECTING) return
+        addLog("LIVE", "Reconnecting session safely: $reason")
+        stopAudioAndService()
+        liveClient.disconnect()
+        liveClient.connect(
+            current.settings,
+            memoryStore.all(),
+            conversationContext.toList(),
+            current.userProfile,
+            current.customInstructions,
+            current.girlfriendMode
+        )
+    }
+
+    private data class GirlfriendVoiceCommandOutcome(
+        val wireResponse: String,
+        val chatNotice: String,
+        val isError: Boolean,
+        val shouldReconnect: Boolean
+    )
+
+    private fun handleGirlfriendModeVoiceCommand(call: LiveFunctionCall): GirlfriendVoiceCommandOutcome {
+        val current = _uiState.value.girlfriendMode
+        val action = call.args["action"]?.trim()?.lowercase().orEmpty()
+        val value = call.args["value"]?.trim().orEmpty()
+
+        if (!current.voiceCommandsEnabled && current.enabled && action != "enable") {
+            return GirlfriendVoiceCommandOutcome(
+                wireResponse = "error: Girlfriend Mode voice commands are currently disabled in Girlfriend Mode settings.",
+                chatNotice = "Voice commands disabled in Girlfriend Mode",
+                isError = true,
+                shouldReconnect = false
+            )
+        }
+
+        val updated = when (action) {
+            "enable" -> current.copy(enabled = true)
+            "disable" -> current.copy(enabled = false)
+            "set_name" -> {
+                if (value.isEmpty()) {
+                    return GirlfriendVoiceCommandOutcome(
+                        wireResponse = "error: Please specify the new companion name.",
+                        chatNotice = "Missing companion name",
+                        isError = true,
+                        shouldReconnect = false
+                    )
+                }
+                current.copy(companionName = value)
+            }
+            "set_voice" -> {
+                val targetVoice = if (value.isNotEmpty()) {
+                    value
+                } else {
+                    val pool = VoiceCatalog.femaleVoices()
+                    val idx = pool.indexOfFirst { it.id.equals(current.femaleVoiceId, ignoreCase = true) }
+                    pool[(idx + 1) % pool.size].id
+                }
+                val check = VoiceCatalog.validateGirlfriendVoice(targetVoice)
+                if (check.isFailure) {
+                    val errMsg = check.exceptionOrNull()?.message ?: "Only verified female voices (Aoede, Kore, Leda, Zephyr) are supported in Girlfriend Mode."
+                    return GirlfriendVoiceCommandOutcome(
+                        wireResponse = "error: $errMsg",
+                        chatNotice = errMsg,
+                        isError = true,
+                        shouldReconnect = false
+                    )
+                }
+                current.copy(femaleVoiceId = check.getOrThrow().id)
+            }
+            "set_language" -> {
+                val match = GirlfriendModeConfig.SUPPORTED_LANGUAGES.firstOrNull {
+                    it.equals(value, ignoreCase = true)
+                } ?: return GirlfriendVoiceCommandOutcome(
+                    wireResponse = "error: Supported Girlfriend Mode languages are Hinglish, Hindi, and English.",
+                    chatNotice = "Unsupported language: $value",
+                    isError = true,
+                    shouldReconnect = false
+                )
+                current.copy(conversationLanguage = match)
+            }
+            else -> {
+                return GirlfriendVoiceCommandOutcome(
+                    wireResponse = "error: Unsupported Girlfriend Mode action '$action'. Use enable, disable, set_name, set_voice, or set_language.",
+                    chatNotice = "Unsupported Girlfriend Mode action",
+                    isError = true,
+                    shouldReconnect = false
+                )
+            }
+        }
+
+        val saved = storage.saveGirlfriendMode(updated)
+        if (saved.isFailure) {
+            val errMsg = saved.exceptionOrNull()?.message ?: "Failed to save Girlfriend Mode setting."
+            return GirlfriendVoiceCommandOutcome(
+                wireResponse = "error: $errMsg",
+                chatNotice = errMsg,
+                isError = true,
+                shouldReconnect = false
+            )
+        }
+
+        val clean = saved.getOrThrow()
+        _uiState.update {
+            it.copy(
+                girlfriendMode = clean,
+                settings = it.settings.copy(girlfriendVoiceName = clean.femaleVoiceId)
+            )
+        }
+        val summary = when (action) {
+            "enable" -> "Girlfriend Mode enabled (${clean.companionName}, voice ${clean.femaleVoiceId}, ${clean.conversationLanguage})"
+            "disable" -> "Girlfriend Mode disabled; normal Venom AI mode restored"
+            "set_name" -> "Companion name updated to ${clean.companionName}"
+            "set_voice" -> "Girlfriend Mode female voice switched to ${clean.femaleVoiceId}"
+            "set_language" -> "Girlfriend Mode language set to ${clean.conversationLanguage}"
+            else -> "Girlfriend Mode updated"
+        }
+        return GirlfriendVoiceCommandOutcome(
+            wireResponse = "ok: $summary",
+            chatNotice = summary,
+            isError = false,
+            shouldReconnect = true
+        )
     }
 
     fun updateSettings(
@@ -1100,12 +1322,14 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         stopLiveSession()
         storage.clearAll()
         storage.clearUserProfile()
+        storage.clearGirlfriendMode()
         memoryStore.clearAll()
         _uiState.update {
             it.copy(
                 settings = VenomSettings(),
                 userProfile = UserPersonalProfile(),
                 customInstructions = GlobalCustomInstructionsConfig(),
+                girlfriendMode = GirlfriendModeConfig.defaultConfig(),
                 transcripts = emptyList(),
                 memories = emptyList(),
                 liveInputPreview = "",

@@ -7,6 +7,7 @@ import androidx.security.crypto.MasterKey
 import com.venomai.free.BuildConfig
 import com.venomai.free.data.model.TranscriptMessage
 import com.venomai.free.data.model.OrbStyle
+import com.venomai.free.data.model.GirlfriendModeConfig
 import com.venomai.free.data.model.GlobalCustomInstructionsConfig
 import com.venomai.free.data.model.UserPersonalProfile
 import com.venomai.free.data.model.VoiceCatalog
@@ -169,6 +170,37 @@ class SecurePreferences(context: Context) {
         configPrefs.edit().remove(KEY_GLOBAL_CUSTOM_INSTRUCTIONS).apply()
     }
 
+    fun loadGirlfriendMode(): GirlfriendModeConfig {
+        val raw = configPrefs.getString(KEY_GIRLFRIEND_MODE, null)
+            ?: return GirlfriendModeConfig.defaultConfig()
+        return try {
+            val decoded = json.decodeFromString<GirlfriendModeConfig>(raw)
+            decoded.validated().getOrElse {
+                GirlfriendModeConfig.defaultConfig().copy(enabled = false)
+            }
+        } catch (_: Exception) {
+            GirlfriendModeConfig.defaultConfig()
+        }
+    }
+
+    fun saveGirlfriendMode(config: GirlfriendModeConfig): Result<GirlfriendModeConfig> {
+        val checked = config.validated()
+        if (checked.isFailure) return checked
+        val clean = checked.getOrThrow()
+        configPrefs.edit()
+            .putString(KEY_GIRLFRIEND_MODE, json.encodeToString(clean))
+            .putString(KEY_GIRLFRIEND_VOICE, clean.femaleVoiceId)
+            .apply()
+        return Result.success(clean)
+    }
+
+    fun clearGirlfriendMode() {
+        configPrefs.edit()
+            .remove(KEY_GIRLFRIEND_MODE)
+            .remove(KEY_GIRLFRIEND_VOICE)
+            .apply()
+    }
+
     fun clearAll() {
         encryptedPrefs.edit().clear().apply()
         configPrefs.edit().clear().apply()
@@ -230,6 +262,7 @@ class SecurePreferences(context: Context) {
         private const val KEY_GIRLFRIEND_VOICE = "venom_girlfriend_voice"
         private const val KEY_USER_PROFILE = "venom_user_profile_json"
         private const val KEY_GLOBAL_CUSTOM_INSTRUCTIONS = "venom_global_custom_instructions_json"
+        private const val KEY_GIRLFRIEND_MODE = "venom_girlfriend_mode_json"
 
         private const val MAX_STORED_MESSAGES = 250
     }

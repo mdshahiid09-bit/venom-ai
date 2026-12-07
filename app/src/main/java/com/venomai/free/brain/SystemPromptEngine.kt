@@ -2,6 +2,7 @@ package com.venomai.free.brain
 
 import com.venomai.free.config.DeveloperIdentity
 import com.venomai.free.data.model.MemoryEntry
+import com.venomai.free.data.model.GirlfriendModeConfig
 import com.venomai.free.data.model.GlobalCustomInstructionsConfig
 import com.venomai.free.data.model.UserPersonalProfile
 import com.venomai.free.data.model.VenomPresets
@@ -24,7 +25,8 @@ class SystemPromptEngine {
         recentContext: List<String>,
         mode: PromptMode = PromptMode.LIVE_VOICE,
         userProfile: UserPersonalProfile = UserPersonalProfile(),
-        customInstructions: GlobalCustomInstructionsConfig = GlobalCustomInstructionsConfig()
+        customInstructions: GlobalCustomInstructionsConfig = GlobalCustomInstructionsConfig(),
+        girlfriendMode: GirlfriendModeConfig = GirlfriendModeConfig()
     ): String {
         val sanitizedCustom = DeveloperIdentity.sanitizeCustomInstruction(settings.systemInstruction)
         val customBase = sanitizedCustom.ifEmpty { VenomSettings.DEFAULT_SYSTEM_INSTRUCTION }
@@ -38,6 +40,9 @@ class SystemPromptEngine {
             if (globalBlock.isNotEmpty()) append(globalBlock).append("\n\n")
             // 2. Personality Instructions
             append(buildPersonalitySection(personality.label, personality.instruction)).append("\n\n")
+            // 2B. Optional Advanced Girlfriend Mode Companion Persona (Only when enabled)
+            val gfBlock = girlfriendMode.toPromptSection()
+            if (gfBlock.isNotEmpty()) append(gfBlock).append("\n\n")
             // 3. Language Instructions
             append(buildLanguageSection()).append("\n\n")
             // 4. Intelligence & Reasoning Instructions
@@ -164,7 +169,8 @@ class SystemPromptEngine {
             "12) Contact lookup: call search_contact. " +
             "13) Phone calls: ALWAYS ask user confirmation before calling call_contact with confirm=true, and NEVER claim a call connected or completed. " +
             "14) Notifications: never guess — always call get_recent_notifications; set include_messaging_content=true ONLY when user explicitly asks to read messaging app text. " +
-            "15) MULTI-TASK 1-COMMAND EXECUTION: When the user asks for multiple actions in a single command (up to 6 tasks, e.g. 'Torch on karo, brightness 70% karo, volume 80% karo aur Chrome kholo'), emit ALL required tool calls together in one turn so every requested action executes cleanly in sequence, then report the exact honest result of EACH task."
+            "15) Girlfriend Mode voice control: call control_girlfriend_mode (action: enable, disable, set_name, set_voice, or set_language; optional value) whenever the user asks to turn Girlfriend Mode on/off, change companion name, switch female voice (Aoede, Kore, Leda, Zephyr only), or switch Girlfriend Mode language (Hinglish, Hindi, English). NEVER falsely claim a setting changed if the tool returns an error. " +
+            "16) MULTI-TASK 1-COMMAND EXECUTION: When the user asks for multiple actions in a single command (up to 6 tasks, e.g. 'Torch on karo, brightness 70% karo, volume 80% karo aur Chrome kholo'), emit ALL required tool calls together in one turn so every requested action executes cleanly in sequence, then report the exact honest result of EACH task."
     }
 
     private fun buildResponseFormattingSection(mode: PromptMode): String {
