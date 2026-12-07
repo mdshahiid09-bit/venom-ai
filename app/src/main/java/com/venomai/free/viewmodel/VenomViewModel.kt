@@ -39,6 +39,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 import java.util.UUID
 
@@ -1066,8 +1068,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun handleGirlfriendModeVoiceCommand(call: LiveFunctionCall): GirlfriendVoiceCommandOutcome {
         val current = _uiState.value.girlfriendMode
-        val action = call.args["action"]?.trim()?.lowercase().orEmpty()
-        val value = call.args["value"]?.trim().orEmpty()
+        val action = call.args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+        val value = call.args["value"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
 
         if (!current.voiceCommandsEnabled && current.enabled && action != "enable") {
             return GirlfriendVoiceCommandOutcome(
