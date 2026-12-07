@@ -136,7 +136,7 @@ class SystemPromptEngine {
         return "[7. TOOL CALLING]\n" +
             "1) Torch/flashlight: call set_torch. " +
             "2) Time, date, or battery: ALWAYS call get_time or get_battery fresh on EVERY time/date/battery question — NEVER reuse an earlier time from previous messages or chat history. " +
-            "3) Open any app: call open_app. " +
+            "3) Open any app: ALWAYS call open_app; ONLY say the app opened if the tool result starts with 'opened '. If open_app returns an error or permission requirement, report the exact failure honestly — NEVER make a fake success claim. " +
             "4) Volume: call set_volume. " +
             "5) YouTube song/video: call play_youtube; ONLY say it is playing if tool result starts with 'playing:'. " +
             "6) WhatsApp message: call send_whatsapp_message. " +
@@ -147,7 +147,8 @@ class SystemPromptEngine {
             "11) Do Not Disturb / Silent mode: call set_dnd (priority, total_silence, alarms_only) or get_dnd_status. " +
             "12) Contact lookup: call search_contact. " +
             "13) Phone calls: ALWAYS ask user confirmation before calling call_contact with confirm=true, and NEVER claim a call connected or completed. " +
-            "14) Notifications: never guess — always call get_recent_notifications; set include_messaging_content=true ONLY when user explicitly asks to read messaging app text."
+            "14) Notifications: never guess — always call get_recent_notifications; set include_messaging_content=true ONLY when user explicitly asks to read messaging app text. " +
+            "15) MULTI-TASK 1-COMMAND EXECUTION: When the user asks for multiple actions in a single command (up to 6 tasks, e.g. 'Torch on karo, brightness 70% karo, volume 80% karo aur Chrome kholo'), emit ALL required tool calls together in one turn so every requested action executes cleanly in sequence, then report the exact honest result of EACH task."
     }
 
     private fun buildResponseFormattingSection(mode: PromptMode): String {

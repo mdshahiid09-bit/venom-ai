@@ -6,6 +6,9 @@ import android.app.NotificationManager
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
+import android.app.ActivityManager
+import android.app.ActivityOptions
+import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -935,48 +938,89 @@ class DeviceToolsExecutor(
             Pair(Triple(label, pkg, actName), score)
         }.sortedByDescending { it.second }
 
+        // Verify background launch capability BEFORE claiming success (prevents Android 14/15 silent BAL drops)
+        val inForeground = isAppInForeground()
+        val hasBackgroundLaunchPermission = inForeground ||
+            VenomAccessibilityService.isRunning() ||
+            Settings.canDrawOverlays(appContext)
+
         val best = scored.firstOrNull()
         if (best != null && best.second >= 360) {
             val (label, pkg, actName) = best.first
-            val launched = launchAppOnMain(pm, pkg, actName)
-            if (launched) {
+            if (!hasBackgroundLaunchPermission) {
+                val errMsg = "Cannot open $label from background on Android 14/15: enable Venom AI Accessibility Service or 'Display over other apps' in Permission Manager."
+                return ToolExecutionResult(responseText = errMsg, chatNotice = "background launch permission needed", isError = true)
+            }
+            val launchResult = launchAppOnMain(pm, pkg, actName)
+            if (launchResult.isSuccess) {
                 return ToolExecutionResult(
                     responseText = "opened $label",
                     chatNotice = "opened $label"
                 )
+            } else {
+                val reason = launchResult.exceptionOrNull()?.localizedMessage ?: "system blocked app launch"
+                return ToolExecutionResult(
+                    responseText = "Failed to open $label: $reason",
+                    chatNotice = "open failed",
+                    isError = true
+                )
             }
         }
 
-        // 2. Fallback for well-known Android apps if launcher query missed them
+        // 2. Expanded fallback for well-known Android apps if launcher query missed them
         val knownPackages = mapOf(
             "chrome" to "com.android.chrome",
             "google chrome" to "com.android.chrome",
             "youtube" to "com.google.android.youtube",
+            "yt" to "com.google.android.youtube",
             "whatsapp" to "com.whatsapp",
+            "whatsapp business" to "com.whatsapp.w4b",
             "gmail" to "com.google.android.gm",
             "maps" to "com.google.android.apps.maps",
             "google maps" to "com.google.android.apps.maps",
             "play store" to "com.android.vending",
             "photos" to "com.google.android.apps.photos",
             "instagram" to "com.instagram.android",
-            "telegram" to "org.telegram.messenger"
+            "insta" to "com.instagram.android",
+            "telegram" to "org.telegram.messenger",
+            "spotify" to "com.spotify.music",
+            "youtube music" to "com.google.android.apps.youtube.music",
+            "facebook" to "com.facebook.katana",
+            "snapchat" to "com.snapchat.android",
+            "camera" to "com.android.camera",
+            "calculator" to "com.google.android.calculator",
+            "clock" to "com.google.android.deskclock",
+            "calendar" to "com.google.android.calendar",
+            "files" to "com.google.android.apps.nbu.files",
+            "contacts" to "com.google.android.contacts",
+            "messages" to "com.google.android.apps.messaging",
+            "phone" to "com.google.android.dialer"
         )
         val fallbackPkg = knownPackages[normalizedQuery]
-        if (fallbackPkg != null && launchAppOnMain(pm, fallbackPkg, null)) {
-            return ToolExecutionResult(
-                responseText = "opened $query",
-                chatNotice = "opened $query"
-            )
+        if (fallbackPkg != null) {
+            if (!hasBackgroundLaunchPermission) {
+                val errMsg = "Cannot open $query from background on Android 14/15: enable Venom AI Accessibility Service or 'Display over other apps' in Permission Manager."
+                return ToolExecutionResult(responseText = errMsg, chatNotice = "background launch permission needed", isError = true)
+            }
+            val res = launchAppOnMain(pm, fallbackPkg, null)
+            if (res.isSuccess) {
+                return ToolExecutionResult(responseText = "opened $query", chatNotice = "opened $query")
+            }
         }
 
         if (normalizedQuery == "settings" || normalizedQuery == "phone settings") {
-            withContext(Dispatchers.Main) {
-                val settingsIntent = Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                if (!VenomAccessibilityService.launchActivityFromBackground(settingsIntent)) {
-                    appContext.startActivity(settingsIntent)
-                }
+            if (!hasBackgroundLaunchPermission) {
+                val errMsg = "Cannot open Settings from background on Android 14/15: enable Venom AI Accessibility Service or 'Display over other apps' in Permission Manager."
+                return ToolExecutionResult(responseText = errMsg, chatNotice = "background launch permission needed", isError = true)
             }
-            return ToolExecutionResult(responseText = "opened Settings", chatNotice = "opened Settings")
+            val settingsIntent = Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val res = launchIntentSafelyOnMain(settingsIntent)
+            return if (res.isSuccess) {
+                ToolExecutionResult(responseText = "opened Settings", chatNotice = "opened Settings")
+            } else {
+                val reason = res.exceptionOrNull()?.localizedMessage ?: "system blocked launch"
+                ToolExecutionResult(responseText = "Failed to open Settings: $reason", chatNotice = "open failed", isError = true)
+            }
         }
 
         val suggestions = scored.take(3).joinToString(", ") { it.first.first }
@@ -988,31 +1032,61 @@ class DeviceToolsExecutor(
         return ToolExecutionResult(responseText = notFound, chatNotice = notFound, isError = true)
     }
 
-    private suspend fun launchAppOnMain(pm: PackageManager, pkg: String, activityName: String?): Boolean {
+    private fun isAppInForeground(): Boolean {
+        return try {
+            val am = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return false
+            val procs = am.runningAppProcesses ?: return false
+            procs.any {
+                it.processName == appContext.packageName &&
+                    it.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private suspend fun launchAppOnMain(pm: PackageManager, pkg: String, activityName: String?): Result<Unit> {
+        val launchIntent = pm.getLaunchIntentForPackage(pkg) ?: if (activityName != null) {
+            Intent(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_LAUNCHER)
+                component = ComponentName(pkg, activityName)
+            }
+        } else {
+            null
+        } ?: return Result.failure(IllegalStateException("Package $pkg has no launchable activity"))
+        return launchIntentSafelyOnMain(launchIntent)
+    }
+
+    private suspend fun launchIntentSafelyOnMain(launchIntent: Intent): Result<Unit> {
         return withContext(Dispatchers.Main) {
             try {
-                val launchIntent = pm.getLaunchIntentForPackage(pkg) ?: if (activityName != null) {
-                    Intent(Intent.ACTION_MAIN).apply {
-                        addCategory(Intent.CATEGORY_LAUNCHER)
-                        component = ComponentName(pkg, activityName)
-                    }
-                } else {
-                    null
+                launchIntent.addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+                )
+                // 1. Prefer active AccessibilityService (exempt from Android 10-15 BAL restrictions)
+                if (VenomAccessibilityService.launchActivityFromBackground(launchIntent)) {
+                    return@withContext Result.success(Unit)
                 }
-                if (launchIntent != null) {
-                    launchIntent.addFlags(
-                        Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+                // 2. Android 14+ explicit BAL opt-in via PendingIntent when overlay or foreground is active
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    val opts = ActivityOptions.makeBasic()
+                        .setPendingIntentBackgroundActivityStartMode(
+                            ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                        )
+                    val pi = PendingIntent.getActivity(
+                        appContext,
+                        (System.currentTimeMillis() and 0x7FFF).toInt(),
+                        launchIntent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                     )
-                    // Use active AccessibilityService context first to bypass Android 10-15 Background Activity Launch restrictions
-                    if (!VenomAccessibilityService.launchActivityFromBackground(launchIntent)) {
-                        appContext.startActivity(launchIntent)
-                    }
-                    true
-                } else {
-                    false
+                    pi.send(appContext, 0, null, null, null, null, opts.toBundle())
+                    return@withContext Result.success(Unit)
                 }
-            } catch (_: Exception) {
-                false
+                // 3. Standard foreground/pre-Android-14 startActivity
+                appContext.startActivity(launchIntent)
+                Result.success(Unit)
+            } catch (e: Exception) {
+                Result.failure(e)
             }
         }
     }

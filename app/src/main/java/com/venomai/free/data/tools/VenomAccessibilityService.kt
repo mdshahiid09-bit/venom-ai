@@ -1,7 +1,10 @@
 package com.venomai.free.data.tools
 
 import android.accessibilityservice.AccessibilityService
+import android.app.ActivityOptions
+import android.app.PendingIntent
 import android.content.ComponentName
+import android.os.Build
 import android.content.Context
 import android.content.Intent
 import android.os.Handler
@@ -220,16 +223,37 @@ class VenomAccessibilityService : AccessibilityService() {
             youtubeResultDeferred = null
         }
 
+        fun isRunning(): Boolean = instance != null
+
         fun launchActivityFromBackground(intent: Intent): Boolean {
             val svc = instance ?: return false
             return try {
                 intent.addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
                 )
-                svc.startActivity(intent)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    val opts = ActivityOptions.makeBasic()
+                        .setPendingIntentBackgroundActivityStartMode(
+                            ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                        )
+                    val pi = PendingIntent.getActivity(
+                        svc,
+                        (System.currentTimeMillis() and 0x7FFF).toInt(),
+                        intent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
+                    pi.send(svc, 0, null, null, null, null, opts.toBundle())
+                } else {
+                    svc.startActivity(intent)
+                }
                 true
             } catch (_: Exception) {
-                false
+                try {
+                    svc.startActivity(intent)
+                    true
+                } catch (_: Exception) {
+                    false
+                }
             }
         }
 

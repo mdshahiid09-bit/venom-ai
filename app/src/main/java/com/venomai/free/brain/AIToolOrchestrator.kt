@@ -6,6 +6,7 @@ import com.venomai.free.data.live.LiveFunctionCall
 import com.venomai.free.data.tools.DeviceToolsExecutor
 import com.venomai.free.data.tools.ToolExecutionResult
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -99,6 +100,10 @@ class AIToolOrchestrator(
             }
 
             // 4. Execute tool off Main thread (UI-launching internals hop to Main only when starting intents)
+            // When chaining device controls + foreground app launch in 1 command, allow a brief settle pause before launching
+            if (call.name in launchTools && index > 0) {
+                delay(150L)
+            }
             val rawResult = withContext(Dispatchers.IO) {
                 try {
                     executor.execute(call.name, call.args)
@@ -168,7 +173,7 @@ class AIToolOrchestrator(
     }
 
     companion object {
-        const val MAX_TOOLS_PER_TURN = 4
+        const val MAX_TOOLS_PER_TURN = 6
         const val MAX_CONSECUTIVE_SAME_TOOL = 2
     }
 }
