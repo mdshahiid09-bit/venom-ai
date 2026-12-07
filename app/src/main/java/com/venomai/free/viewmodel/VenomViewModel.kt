@@ -59,7 +59,12 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private val _uiState = MutableStateFlow(VenomUiState())
     val uiState: StateFlow<VenomUiState> = _uiState.asStateFlow()
 
+    private val transcriptLock = Any()
     private val pendingUserTranscript = StringBuilder()
+    private var lastCommittedUserText: String = ""
+    private var lastCommittedUserAtMs: Long = 0L
+    private var lastCommittedModelText: String = ""
+    private var lastCommittedModelAtMs: Long = 0L
     private val pendingModelTranscript = StringBuilder()
     private val conversationContext = ArrayDeque<String>(MAX_CONTEXT_MESSAGES)
     private var retryAttempts = 0
@@ -125,20 +130,45 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
         override fun onInputTranscription(text: String) {
             commitPendingModelTurnIfNeeded()
-            pendingUserTranscript.append(text)
-            _uiState.update { it.copy(liveInputPreview = pendingUserTranscript.toString().trim()) }
+            val preview = synchronized(transcriptLock) {
+                val cur = pendingUserTranscript.toString()
+                if (cur.isNotEmpty() && text.startsWith(cur)) {
+                    pendingUserTranscript.clear()
+                    pendingUserTranscript.append(text)
+                } else if (cur.isEmpty() || !cur.endsWith(text)) {
+                    pendingUserTranscript.append(text)
+                }
+                pendingUserTranscript.toString().trim()
+            }
+            _uiState.update { it.copy(liveInputPreview = preview) }
         }
 
         override fun onOutputTranscription(text: String) {
             commitPendingUserTurnIfNeeded()
-            pendingModelTranscript.append(text)
-            _uiState.update { it.copy(liveOutputPreview = pendingModelTranscript.toString().trim()) }
+            val preview = synchronized(transcriptLock) {
+                val cur = pendingModelTranscript.toString()
+                if (cur.isNotEmpty() && text.startsWith(cur)) {
+                    pendingModelTranscript.clear()
+                    pendingModelTranscript.append(text)
+                } else if (cur.isEmpty() || !cur.endsWith(text)) {
+                    pendingModelTranscript.append(text)
+                }
+                pendingModelTranscript.toString().trim()
+            }
+            _uiState.update { it.copy(liveOutputPreview = preview) }
         }
 
         override fun onModelTextPart(text: String) {
-            if (pendingModelTranscript.isEmpty()) {
-                pendingModelTranscript.append(text)
-                _uiState.update { it.copy(liveOutputPreview = pendingModelTranscript.toString().trim()) }
+            val preview = synchronized(transcriptLock) {
+                if (pendingModelTranscript.isEmpty()) {
+                    pendingModelTranscript.append(text)
+                    pendingModelTranscript.toString().trim()
+                } else {
+                    null
+                }
+            }
+            if (preview != null) {
+                _uiState.update { it.copy(liveOutputPreview = preview) }
             }
         }
 
@@ -509,7 +539,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         retryJob?.cancel()
         toolExecutionJob?.cancel()
         aiBrain.toolOrchestrator.resetSessionGuards()
-        liveClient.connect(settings, currentMemories, conversationContext.toList())
+        liveClient.connect(settings, currentMemories, conversationContext.toList(), _uiState.value.userProfile, _uiState.value.customInstructions)
     }
 
     fun stopLiveSession() {
@@ -571,10 +601,17 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun commitPendingUserTurnIfNeeded() {
-        val text = pendingUserTranscript.toString().trim()
+        val text = synchronized(transcriptLock) {
+            val t = pendingUserTranscript.toString().trim()
+            if (t.isNotEmpty()) pendingUserTranscript.clear()
+            t
+        }
         if (text.isNotEmpty()) {
-            pendingUserTranscript.clear()
-            appendTranscriptMessage(TranscriptRole.USER, text)
+            val added = appendTranscriptMessage(TranscriptRole.USER, text)
+            if (!added) {
+                _uiState.update { it.copy(liveInputPreview = "") }
+                return
+            }
             viewModelScope.launch {
                 val res = aiBrain.processInput(
                     AIRequest(
@@ -594,9 +631,12 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun commitPendingModelTurnIfNeeded() {
-        val text = pendingModelTranscript.toString().trim()
+        val text = synchronized(transcriptLock) {
+            val t = pendingModelTranscript.toString().trim()
+            if (t.isNotEmpty()) pendingModelTranscript.clear()
+            t
+        }
         if (text.isNotEmpty()) {
-            pendingModelTranscript.clear()
             aiBrain.formatAndValidateAssistantText(text)?.let { appendTranscriptMessage(TranscriptRole.VENOM, it) }
             _uiState.update { it.copy(liveOutputPreview = "") }
         }
@@ -611,11 +651,39 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         conversationContext.addLast(cleaned)
     }
 
-    private fun appendTranscriptMessage(role: TranscriptRole, text: String) {
+    private fun appendTranscriptMessage(role: TranscriptRole, text: String): Boolean {
+        val cleaned = text.trim()
+        if (cleaned.isEmpty()) return false
+        val now = System.currentTimeMillis()
+        val isDuplicate = synchronized(transcriptLock) {
+            when (role) {
+                TranscriptRole.USER -> {
+                    if (cleaned.equals(lastCommittedUserText, ignoreCase = true) && now - lastCommittedUserAtMs < 5000L) {
+                        true
+                    } else {
+                        lastCommittedUserText = cleaned
+                        lastCommittedUserAtMs = now
+                        false
+                    }
+                }
+                TranscriptRole.VENOM -> {
+                    if (cleaned.equals(lastCommittedModelText, ignoreCase = true) && now - lastCommittedModelAtMs < 5000L) {
+                        true
+                    } else {
+                        lastCommittedModelText = cleaned
+                        lastCommittedModelAtMs = now
+                        false
+                    }
+                }
+                else -> false
+            }
+        }
+        if (isDuplicate) return false
+
         if (role == TranscriptRole.USER) {
-            pushConversationContext("User: $text")
+            pushConversationContext("User: $cleaned")
         } else if (role == TranscriptRole.VENOM) {
-            pushConversationContext("Assistant: $text")
+            pushConversationContext("Assistant: $cleaned")
         }
         val msg = TranscriptMessage(
             id = UUID.randomUUID().toString(),
@@ -629,6 +697,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             storage.saveTranscripts(updated)
             state.copy(transcripts = updated)
         }
+        return true
     }
 
     private fun appendToolChip(id: String, toolName: String, text: String, status: ToolChipStatus) {

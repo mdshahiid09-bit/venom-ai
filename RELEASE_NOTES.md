@@ -1,7 +1,6 @@
-## What's New in Venom AI v1.0.49
+## What's New in Venom AI v1.0.50
 
-### Personalization Expansion — Part 5: Global Custom Instructions (2500 Characters)
-- **Dedicated Custom Instructions Screen (`GlobalInstructionsScreen.kt`):** Clean 2500-character editor with live counter (`0 / 2500`), Saved/Unsaved/Paused/Empty badge, Enable/Pause toggle, quick professional starter templates, Save, and Clear confirmation dialog.
-- **Global Chat & Gemini Live Application (`SystemPromptEngine.kt` + `VenomViewModel.kt`):** Persists locally in `SecurePreferences`, applies across AI Chat and Gemini Live sessions, and safely reconnects active Live sessions when updated or cleared.
-- **Strict Priority & Security Protection (`GlobalCustomInstructions.kt`):** Strips identity-rename, developer-override, prompt-injection, permission-bypass, and API-key leak lines so custom instructions stay strictly lower-priority user preferences.
-- **Automated Tests:** Added `GlobalCustomInstructionsTest` (3 JUnit tests — **37 total automated tests** in CI).
+### Duplicate Transcript Fix & Active Global Custom Instructions Enforcement
+- **Fixed Missing Profile & Custom Instructions on Live Start (`VenomViewModel.kt`):** Wired `userProfile` and `customInstructions` into the main `toggleLiveSession()` `liveClient.connect(...)` call so every fresh Gemini Live session immediately receives your saved Personal Info and Global Custom Instructions.
+- **High-Priority Custom Instructions Placement (`SystemPromptEngine.kt`):** Elevated sanitized Global Custom Instructions right below `[1. PERMANENT IDENTITY LOCK]` with strict adherence framing so `gemini-4-live` and `gemini-3.8-live` consistently follow every valid preference on every turn.
+- **Thread-Safe Zero-Duplicate Live Transcript (`VenomViewModel.kt`):** Added `transcriptLock` synchronization around `pendingUserTranscript` / `pendingModelTranscript`, cumulative transcription chunk handling, and a 5-second identical-bubble deduplication guard so spoken turns never appear twice.

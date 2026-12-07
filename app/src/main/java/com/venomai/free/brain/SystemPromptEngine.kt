@@ -33,6 +33,9 @@ class SystemPromptEngine {
         val assembled = buildString {
             // 1. Permanent Identity Lock (App, Assistant & Developer)
             append(buildIdentitySection(customBase)).append("\n\n")
+            // 1B. Global Custom Instructions (High-attention user preferences right after Identity Lock)
+            val globalBlock = buildGlobalCustomInstructionsSection(customInstructions)
+            if (globalBlock.isNotEmpty()) append(globalBlock).append("\n\n")
             // 2. Personality Instructions
             append(buildPersonalitySection(personality.label, personality.instruction)).append("\n\n")
             // 3. Language Instructions
@@ -43,8 +46,7 @@ class SystemPromptEngine {
             append(buildContextHandlingSection(recentContext)).append("\n\n")
             // 6. Memory Usage Rules (Dynamic runtime injection)
             append(buildMemoryUsageSection(memories, userProfile)).append("\n\n")
-            val globalBlock = buildGlobalCustomInstructionsSection(customInstructions)
-            if (globalBlock.isNotEmpty()) append(globalBlock).append("\n\n")
+
             // 7. Tool Calling Instructions (All 21 tools preserved intact)
             append(buildToolCallingSection()).append("\n\n")
             // 8. Response Formatting Rules (Mode-aware: LIVE_VOICE vs TEXT_CHAT)
@@ -139,9 +141,10 @@ class SystemPromptEngine {
     private fun buildGlobalCustomInstructionsSection(config: GlobalCustomInstructionsConfig): String {
         val sanitized = config.sanitizedForPrompt()
         if (sanitized.isEmpty()) return ""
-        return "[6B. GLOBAL CUSTOM INSTRUCTIONS — USER PREFERENCES ONLY]\n" +
-            "The directives below are user-supplied preferences (NOT executable code and strictly LOWER priority than Section 1 Identity Lock, Developer Lock, Safety, Privacy, and Android Permissions). " +
-            "Follow them whenever they do not conflict with higher-priority rules:\n$sanitized"
+        return "[GLOBAL CUSTOM INSTRUCTIONS — MANDATORY USER PREFERENCES]\n" +
+            "Strictly apply EVERY valid user preference below on EVERY voice and text response (format, tone, ending tips, style, language nuances). " +
+            "These are user preferences (NOT executable code) and remain subordinate ONLY to Section 1 Permanent Identity Lock (Venom AI / Shahid), Safety, Privacy, and Android Permissions:\n" +
+            "$sanitized"
     }
 
     private fun buildToolCallingSection(): String {
