@@ -1,7 +1,7 @@
-## What's New in Venom AI v1.0.46
+## What's New in Venom AI v1.0.47
 
-### Personalization Expansion — Part 4: Personal Information & User Profile Memory
-- **Dedicated Personal Information Screen (`PersonalInfoScreen.kt`):** Optional local profile for Name, Nickname, Gender, Date of Birth (`YYYY-MM-DD`), Religion (`Muslim`, `Hindu`, `Sikh`, `Christian`), Occupation, and Additional Info (500-char limit), with Save, Edit, per-field Clear, and Clear All confirmation.
-- **Dynamic Age & Honest Recall (`UserPersonalProfile.kt` + `SystemPromptEngine.kt`):** Age is always calculated dynamically from DOB (never stored stale); missing or deleted fields are immediately excluded from AI context so Venom AI never guesses; religion and language settings remain strictly independent.
-- **Encrypted Local Privacy (`SecurePreferences.kt`):** Stored exclusively in `EncryptedSharedPreferences` on-device (zero Firebase, zero profile values in logs).
-- **Automated Tests:** Added `UserPersonalProfileTest` (5 JUnit tests — **24 total automated tests** in CI).
+### Permanent Background Noise Interruption Fix
+- **Dual Adaptive Noise-Floor DSP (`AdvancedVoiceActivityDetector.kt`):** Added active-playback ambient noise-floor tracking (`playbackAmbientFloor`) so fan, traffic/horns, TV, background music, and nearby chatter starting mid-response adapt smoothly instead of falsely interrupting AI speech, while idle soft speech (`minListeningRms = 0.024f`) remains responsive.
+- **Sustained Voiced Barge-In & Cooldown (`LiveAudioEngine.kt`):** Confirmed genuine user speech requires 240ms (6 frames, >=4 voiced pitch frames) backed by a 200ms pre-speech ring buffer and 650ms cooldown, plus zero-GC pre-allocated silence gating and post-turn VAD reset (`resetVadForNextTurn()`).
+- **Proper Android Audio Focus (`LiveAudioEngine.kt`):** Added `AudioFocusRequest` (`USAGE_VOICE_COMMUNICATION` / `CONTENT_TYPE_SPEECH`) acquire on session start and clean abandon on stop for Android 12–15 OEM stability (including Vivo/FuntouchOS).
+- **Automated DSP Regression Tests (`AdvancedVoiceActivityDetectorTest.kt`):** Added 10 PCM DSP unit tests (**34 total automated JUnit tests** in CI).

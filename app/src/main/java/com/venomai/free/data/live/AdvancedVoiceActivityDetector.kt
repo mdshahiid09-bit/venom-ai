@@ -6,24 +6,26 @@ import kotlin.math.min
 import kotlin.math.sqrt
 
 /**
- * Configurable parameters for adaptive Voice Activity Detection & Smart Barge-In.
+ * Configurable parameters for adaptive, noise-resistant Voice Activity Detection & Smart Barge-In.
  * All frame durations assume 40ms PCM chunks at 16 kHz (640 samples / 1280 bytes).
  */
 data class VadConfig(
     val sampleRateHz: Int = 16000,
-    val bargeInConfidenceThreshold: Float = 0.66f,
-    val listeningConfidenceThreshold: Float = 0.44f,
-    val bargeInMinConsecutiveFrames: Int = 5, // 5 * 40ms = 200ms sustained voiced speech to confirm barge-in
-    val bargeInMinVoicedFrames: Int = 3, // At least 3 of 5 frames must show true human vocal-cord pitch periodicity
-    val minVoicingScoreForBargeIn: Float = 0.44f, // Coughs/sneezes are aperiodic (<0.32); vowels/speech are >=0.45..0.88
-    val listeningMinConsecutiveFrames: Int = 2, // 2 * 40ms = 80ms onset for idle listening
-    val listeningHangoverFrames: Int = 8, // 8 * 40ms = 320ms speech offset hangover
+    val bargeInConfidenceThreshold: Float = 0.68f,
+    val listeningConfidenceThreshold: Float = 0.42f,
+    val bargeInMinConsecutiveFrames: Int = 6, // 6 * 40ms = 240ms sustained voiced speech to confirm barge-in
+    val bargeInMinVoicedFrames: Int = 4, // At least 4 of 6 frames must exhibit periodic vocal-cord pitch
+    val minVoicingScoreForBargeIn: Float = 0.46f, // Rejects aperiodic coughs, sneezes, fan, traffic & noise
+    val listeningMinConsecutiveFrames: Int = 2, // 2 * 40ms = 80ms onset so soft-spoken users are never missed
+    val listeningHangoverFrames: Int = 8, // 8 * 40ms = 320ms smooth hysteresis hangover
     val bargeInSnrMultiplierAec: Float = 2.8f,
     val bargeInSnrMultiplierNoAec: Float = 3.8f,
-    val minBargeInRmsAec: Float = 0.12f,
-    val minBargeInRmsNoAec: Float = 0.23f,
-    val maxImpulseCrestFactor: Float = 4.7f, // Tightened to catch explosive coughs, sneezes & mic taps
-    val noiseFloorAlpha: Float = 0.035f
+    val minBargeInRmsAec: Float = 0.145f,
+    val minBargeInRmsNoAec: Float = 0.24f,
+    val minListeningRms: Float = 0.024f, // Preserves soft user speech when AI is idle
+    val maxImpulseCrestFactor: Float = 4.6f, // Rejects sharp claps, horns, cough bursts & mic bumps
+    val noiseFloorAlpha: Float = 0.035f,
+    val playbackNoiseFloorAlpha: Float = 0.05f
 )
 
 data class VadFrameAnalysis(
@@ -41,15 +43,14 @@ data class VadFrameAnalysis(
 )
 
 /**
- * Real-time DSP Voice Activity Detector designed for 16 kHz 16-bit mono PCM.
+ * Real-time, allocation-free DSP Voice Activity Detector for 16 kHz 16-bit mono PCM.
  * Combines:
- *  - Adaptive exponential-moving-average (EMA) ambient noise floor estimation
- *  - Signal-to-noise ratio (SNR) scoring
- *  - 1st-order 260 Hz – 3400 Hz voice-band energy ratio
+ *  - Dual adaptive ambient noise-floor estimators (idle room floor + active-playback noise floor
+ *    so TV/music/traffic/fan starting mid-response never freezes SNR at a quiet baseline)
+ *  - 260 Hz – 3400 Hz voice-band energy ratio
  *  - Zero-crossing rate (ZCR) vocal range check
  *  - Peak-to-RMS crest factor transient impulse detector
- *  - Normalized autocorrelation pitch-periodicity (voicing) detector (80–330 Hz) to reliably
- *    distinguish periodic human vocal-cord speech from aperiodic coughs, sneezes, and noise bursts.
+ *  - 80–330 Hz normalized autocorrelation pitch-periodicity (voicingScore) detector
  */
 class AdvancedVoiceActivityDetector(
     private val config: VadConfig = VadConfig()
@@ -58,10 +59,11 @@ class AdvancedVoiceActivityDetector(
     private var hpPrevOutput = 0f
     private var lpPrevOutput = 0f
 
-    private var noiseFloor = 0.025f
+    private var idleNoiseFloor = 0.024f
+    private var playbackAmbientFloor = 0.024f
     private var prevFrameRms = 0f
 
-    // Reusable decimated 8 kHz voice-band buffer (320 samples max for 40ms @ 16 kHz)
+    // Reusable 8 kHz decimated voice-band buffer (zero heap allocation per audio frame)
     private val decimatedVoice = FloatArray(340)
 
     private val hpAlpha = 0.907f
@@ -71,8 +73,22 @@ class AdvancedVoiceActivityDetector(
         hpPrevInput = 0f
         hpPrevOutput = 0f
         lpPrevOutput = 0f
-        noiseFloor = 0.025f
+        idleNoiseFloor = 0.024f
+        playbackAmbientFloor = 0.024f
         prevFrameRms = 0f
+    }
+
+    /**
+     * Resets playback-specific ambient floor after AI playback finishes so the next
+     * user utterance is evaluated against the normal room noise floor immediately.
+     */
+    fun resetForNextTurn() {
+        playbackAmbientFloor = idleNoiseFloor
+        prevFrameRms = 0f
+    }
+
+    fun currentNoiseFloor(isPlaybackActive: Boolean): Float {
+        return if (isPlaybackActive) max(idleNoiseFloor, playbackAmbientFloor) else idleNoiseFloor
     }
 
     fun analyzeFrame(
@@ -85,7 +101,7 @@ class AdvancedVoiceActivityDetector(
         if (sampleCount <= 0) {
             return VadFrameAnalysis(
                 rms = 0f,
-                noiseFloor = noiseFloor,
+                noiseFloor = currentNoiseFloor(isPlaybackActive),
                 snrRatio = 0f,
                 voiceBandRatio = 0f,
                 zeroCrossingRate = 0f,
@@ -144,24 +160,23 @@ class AdvancedVoiceActivityDetector(
         val zcr = (zeroCrossings.toFloat() / sampleCount.toFloat()).coerceIn(0f, 1f)
         val crestFactor = if (rawRms > 1f) (peakAbs / rawRms) else 0f
 
-        // Compute vocal-cord pitch periodicity (voicingScore 0..1) via normalized autocorrelation at 8 kHz
-        val voicingScore = if (normRms >= 0.025f && decLen >= 160) {
+        val voicingScore = if (normRms >= 0.020f && decLen >= 160) {
             computePitchPeriodicity(decimatedVoice, decLen)
         } else {
             0f
         }
 
-        // Coughs, sneezes, claps, and mic bumps have explosive onset / high crest factor and low pitch periodicity
-        val suddenExplosiveBurst = prevFrameRms > 0f && (normRms > prevFrameRms * 4.2f) && (voicingScore < 0.48f)
+        // Detect sudden impulsive bursts (coughs, sneezes, horns, claps, door slams, mic taps)
+        val suddenExplosiveBurst = prevFrameRms > 0f && (normRms > prevFrameRms * 4.0f) && (voicingScore < 0.50f)
         val isTransientImpulse = (crestFactor > config.maxImpulseCrestFactor) ||
             suddenExplosiveBurst ||
-            (zcr > 0.42f && voiceBandRatio < 0.50f) ||
-            (isPlaybackActive && voicingScore < 0.34f && crestFactor > 3.6f)
+            (zcr > 0.42f && voiceBandRatio < 0.52f) ||
+            (isPlaybackActive && voicingScore < 0.36f && crestFactor > 3.5f)
 
-        val effectiveFloor = max(noiseFloor, 0.012f)
+        val effectiveFloor = max(currentNoiseFloor(isPlaybackActive), 0.012f)
         val snrRatio = normRms / effectiveFloor
 
-        val snrScore = ((snrRatio - 1.40f) / 2.4f).coerceIn(0f, 1f)
+        val snrScore = ((snrRatio - 1.35f) / 2.4f).coerceIn(0f, 1f)
         val voiceBandScore = ((voiceBandRatio - 0.32f) / 0.36f).coerceIn(0f, 1f)
         val zcrScore = when {
             zcr in 0.035f..0.26f -> 1.0f
@@ -180,10 +195,24 @@ class AdvancedVoiceActivityDetector(
                 impulsePenalty
             ).coerceIn(0f, 1f)
 
-        // Adapt ambient noise floor ONLY when playback is idle and frame is not speech
-        if (!isPlaybackActive && rawConfidence < 0.36f && !isTransientImpulse) {
-            val alpha = if (normRms < noiseFloor) config.noiseFloorAlpha * 1.5f else config.noiseFloorAlpha
-            noiseFloor = (noiseFloor * (1f - alpha) + normRms * alpha).coerceIn(0.010f, 0.18f)
+        // Adaptive noise-floor tracking:
+        // - Idle mode: adapt idleNoiseFloor on non-speech frames
+        // - Active playback: adapt playbackAmbientFloor on moderate/non-barge-in frames so TV/fan/traffic
+        //   starting mid-speech raises the playback floor instead of false-triggering barge-in
+        if (!isPlaybackActive) {
+            if (rawConfidence < 0.36f && !isTransientImpulse) {
+                val alpha = if (normRms < idleNoiseFloor) config.noiseFloorAlpha * 1.5f else config.noiseFloorAlpha
+                idleNoiseFloor = (idleNoiseFloor * (1f - alpha) + normRms * alpha).coerceIn(0.010f, 0.18f)
+            }
+            playbackAmbientFloor = idleNoiseFloor
+        } else {
+            val looksLikeStrongNearSpeech = !isTransientImpulse &&
+                voicingScore >= config.minVoicingScoreForBargeIn &&
+                normRms >= max(if (aecActive) config.minBargeInRmsAec else config.minBargeInRmsNoAec, effectiveFloor * 2.4f)
+            if (!looksLikeStrongNearSpeech) {
+                val alpha = config.playbackNoiseFloorAlpha
+                playbackAmbientFloor = (playbackAmbientFloor * (1f - alpha) + normRms * alpha).coerceIn(0.012f, 0.24f)
+            }
         }
 
         prevFrameRms = normRms
@@ -194,13 +223,13 @@ class AdvancedVoiceActivityDetector(
             val minRms = if (aecActive) config.minBargeInRmsAec else config.minBargeInRmsNoAec
             val snrReq = if (aecActive) config.bargeInSnrMultiplierAec else config.bargeInSnrMultiplierNoAec
             !isTransientImpulse &&
-                voicingScore >= 0.36f &&
+                voicingScore >= 0.38f &&
                 rawConfidence >= config.bargeInConfidenceThreshold &&
                 normRms >= max(minRms, effectiveFloor * snrReq)
         } else {
             !isTransientImpulse &&
                 rawConfidence >= config.listeningConfidenceThreshold &&
-                normRms >= max(0.028f, effectiveFloor * 1.65f)
+                normRms >= max(config.minListeningRms, effectiveFloor * 1.55f)
         }
 
         return VadFrameAnalysis(
@@ -219,9 +248,8 @@ class AdvancedVoiceActivityDetector(
     }
 
     /**
-     * Normalized autocorrelation across human vocal fundamental pitch lags (80 Hz – 330 Hz)
-     * on the 8 kHz decimated voice-band signal (lags 24..100).
-     * Periodic voiced speech scores ~0.45..0.88; aperiodic coughs/sneezes/noise score ~0.10..0.32.
+     * Normalized autocorrelation across human vocal pitch lags (80 Hz – 330 Hz)
+     * on 8 kHz decimated voice-band PCM (lags 24..100).
      */
     private fun computePitchPeriodicity(signal: FloatArray, len: Int): Float {
         val window = min(len - 102, 200)
@@ -235,8 +263,8 @@ class AdvancedVoiceActivityDetector(
         if (baseEnergy < 1e-4) return 0f
 
         var bestCorr = 0f
-        var lag = 24 // ~333 Hz at 8 kHz
-        while (lag <= 100) { // ~80 Hz at 8 kHz
+        var lag = 24
+        while (lag <= 100) {
             var dot = 0.0
             var lagEnergy = 0.0
             var n = 0

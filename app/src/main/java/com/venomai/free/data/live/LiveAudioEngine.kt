@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
+import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
@@ -40,6 +41,7 @@ class LiveAudioEngine(
     private var captureJob: Job? = null
     private var playbackJob: Job? = null
 
+    private var audioFocusRequest: AudioFocusRequest? = null
     private var audioRecord: AudioRecord? = null
     private var audioTrack: AudioTrack? = null
     private var echoCanceler: AcousticEchoCanceler? = null
@@ -54,6 +56,7 @@ class LiveAudioEngine(
     private val bargeInEnabledFlag = AtomicBoolean(true)
     private val lastPlaybackActiveMs = AtomicLong(0L)
     private val bargeInHoldUntilMs = AtomicLong(0L)
+    private val bargeInCooldownUntilMs = AtomicLong(0L)
     private val playbackGeneration = AtomicLong(0L)
 
     @SuppressLint("MissingPermission")
@@ -177,6 +180,18 @@ class LiveAudioEngine(
     @Suppress("DEPRECATION")
     private fun configureCommunicationRouting(loudspeakerEnabled: Boolean) {
         try {
+            val focusReq = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                .setAcceptsDelayedFocusGain(false)
+                .setWillPauseWhenDucked(false)
+                .build()
+            audioFocusRequest = focusReq
+            audioManager.requestAudioFocus(focusReq)
             audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val targetType = if (loudspeakerEnabled) {
@@ -206,6 +221,10 @@ class LiveAudioEngine(
                 audioManager.isSpeakerphoneOn = false
             }
             audioManager.mode = AudioManager.MODE_NORMAL
+            audioFocusRequest?.let { req ->
+                audioManager.abandonAudioFocusRequest(req)
+            }
+            audioFocusRequest = null
         } catch (_: Exception) {
             // Ignore
         }
@@ -215,7 +234,8 @@ class LiveAudioEngine(
         captureJob = scope.launch {
             Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
             val chunkBuffer = ByteArray(CAPTURE_CHUNK_BYTES)
-            val bargePreBuffer = ArrayDeque<ByteArray>(4)
+            val silenceChunk = ByteArray(CAPTURE_CHUNK_BYTES)
+            val bargePreBuffer = ArrayDeque<ByteArray>(6)
             val idlePreBuffer = ArrayDeque<ByteArray>(4)
             var bargeInConfirmFrames = 0
             var bargeInVoicedFrames = 0
@@ -280,7 +300,7 @@ class LiveAudioEngine(
                             listeningHangover = 0
                             idlePreBuffer.clear()
 
-                            if (bargeInEnabledFlag.get() && analysis.isSpeechCandidate) {
+                            if (bargeInEnabledFlag.get() && now >= bargeInCooldownUntilMs.get() && analysis.isSpeechCandidate) {
                                 bargeInConfirmFrames++
                                 if (analysis.isVoicedSpeech) {
                                     bargeInVoicedFrames++
@@ -296,6 +316,7 @@ class LiveAudioEngine(
                                     // Confirmed sustained voiced human speech (>=200ms with vocal-cord pitch periodicity):
                                     // Rejects aperiodic coughs & sneezes; flushes speaker and replays pre-buffered frames
                                     bargeInHoldUntilMs.set(now + BARGE_IN_DROP_HOLD_MS)
+                                    bargeInCooldownUntilMs.set(now + BARGE_IN_COOLDOWN_MS)
                                     flushPlayback()
                                     onUserBargeIn()
                                     bargeInConfirmFrames = 0
@@ -308,13 +329,13 @@ class LiveAudioEngine(
                                 } else {
                                     // Still confirming — do NOT interrupt playback on short cough/sneeze/noise
                                     onInputAmplitude(0f)
-                                    onPcmCaptured(ByteArray(read))
+                                    onPcmCaptured(if (read == CAPTURE_CHUNK_BYTES) silenceChunk else ByteArray(read))
                                 }
                             } else {
                                 bargeInConfirmFrames = 0
                                 bargePreBuffer.clear()
                                 onInputAmplitude(0f)
-                                onPcmCaptured(ByteArray(read))
+                                onPcmCaptured(if (read == CAPTURE_CHUNK_BYTES) silenceChunk else ByteArray(read))
                             }
                         }
 
@@ -330,7 +351,7 @@ class LiveAudioEngine(
                                 onPcmCaptured(data)
                             } else {
                                 onInputAmplitude(0f)
-                                onPcmCaptured(ByteArray(read))
+                                onPcmCaptured(if (read == CAPTURE_CHUNK_BYTES) silenceChunk else ByteArray(read))
                             }
                         }
 
@@ -357,7 +378,7 @@ class LiveAudioEngine(
                                     }
                                     idlePreBuffer.addLast(data)
                                     onInputAmplitude(analysis.rms * 0.35f)
-                                    onPcmCaptured(ByteArray(read))
+                                    onPcmCaptured(if (read == CAPTURE_CHUNK_BYTES) silenceChunk else ByteArray(read))
                                 }
                             } else if (listeningHangover > 0) {
                                 listeningHangover--
@@ -371,7 +392,7 @@ class LiveAudioEngine(
                                 }
                                 idlePreBuffer.addLast(data)
                                 onInputAmplitude(0f)
-                                onPcmCaptured(ByteArray(read))
+                                onPcmCaptured(if (read == CAPTURE_CHUNK_BYTES) silenceChunk else ByteArray(read))
                             }
                         }
                     }
@@ -432,6 +453,10 @@ class LiveAudioEngine(
 
     fun clearBargeInGate() {
         bargeInHoldUntilMs.set(0L)
+    }
+
+    fun resetVadForNextTurn() {
+        vad.resetForNextTurn()
     }
 
     fun enqueueOutputPcm(pcm24kBytes: ByteArray): Boolean {
@@ -535,6 +560,7 @@ class LiveAudioEngine(
         // Drop residual server audio packets for up to 1.6s after local barge-in until server confirms interrupted/turnComplete
         private const val BARGE_IN_DROP_HOLD_MS = 1600L
         // Keep up to 3 frames (120ms) pre-speech buffer so initial syllables are never clipped
-        private const val MAX_PRE_BUFFER_FRAMES = 4
+        private const val MAX_PRE_BUFFER_FRAMES = 5
+        private const val BARGE_IN_COOLDOWN_MS = 650L
     }
 }

@@ -201,6 +201,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
         override fun onTurnComplete(sessionId: Long, responseId: String?) {
             playbackController.markResponseCompleted(sessionId, responseId)
+            audioEngine.resetVadForNextTurn()
             commitPendingUserTurnIfNeeded()
             commitPendingModelTurnIfNeeded()
             _uiState.update { state ->
