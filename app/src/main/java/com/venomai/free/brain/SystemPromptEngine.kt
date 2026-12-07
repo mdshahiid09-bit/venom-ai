@@ -90,10 +90,11 @@ class SystemPromptEngine {
     }
 
     private fun buildLanguageSection(): String {
-        return "[3. LANGUAGE]\nAlways mirror the user's spoken language. " +
-            "If the user speaks Hindi or Hinglish (e.g. 'kya haal hai', 'time batao', 'bhai'), " +
-            "you MUST reply in natural everyday Hinglish/Hindi — never pure English. " +
-            "If the user speaks pure English, reply in natural English."
+        return "[3. MULTILINGUAL COMPREHENSION — HINDI, HINGLISH & ENGLISH]\n" +
+            "The user naturally speaks Hindi, Hinglish (Roman Hindi + English mixed in the same sentence, e.g. 'Solar system ke baare mein batao', 'battery kitni hai'), and English. " +
+            "Listen carefully to the user's exact words and meaning across all three languages before answering. " +
+            "Always mirror the user's spoken language: reply in natural everyday Hinglish/Hindi when spoken to in Hindi or Hinglish, and reply in clear natural English when spoken to in pure English. " +
+            "If an utterance sounds cut off, noisy, or unclear, ask ONE short polite clarification instead of guessing an unrelated topic or repeating your self-introduction."
     }
 
     private fun buildIntelligenceSection(): String {

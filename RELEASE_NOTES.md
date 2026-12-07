@@ -1,6 +1,6 @@
-## What's New in Venom AI v1.0.50
+## What's New in Venom AI v1.0.51
 
-### Duplicate Transcript Fix & Active Global Custom Instructions Enforcement
-- **Fixed Missing Profile & Custom Instructions on Live Start (`VenomViewModel.kt`):** Wired `userProfile` and `customInstructions` into the main `toggleLiveSession()` `liveClient.connect(...)` call so every fresh Gemini Live session immediately receives your saved Personal Info and Global Custom Instructions.
-- **High-Priority Custom Instructions Placement (`SystemPromptEngine.kt`):** Elevated sanitized Global Custom Instructions right below `[1. PERMANENT IDENTITY LOCK]` with strict adherence framing so `gemini-4-live` and `gemini-3.8-live` consistently follow every valid preference on every turn.
-- **Thread-Safe Zero-Duplicate Live Transcript (`VenomViewModel.kt`):** Added `transcriptLock` synchronization around `pendingUserTranscript` / `pendingModelTranscript`, cumulative transcription chunk handling, and a 5-second identical-bubble deduplication guard so spoken turns never appear twice.
+### Accurate Hindi, Hinglish & English Speech Recognition Fix
+- **Unclipped Opening Words & Soft Consonants (`LiveAudioEngine.kt`):** Stopped idle-listening silence gating from chopping opening syllables (such as `"Solar"` in `"Solar system ke baare mein batao"`), streaming continuous hardware-AEC/NS audio directly to Gemini Live's multilingual ASR while keeping active-playback cough/noise false-interruption protection 100% intact.
+- **160ms VAD Prefix Padding (`GeminiLiveClient.kt`):** Increased `prefixPaddingMs` to `160ms` so the start of every Hindi, Hinglish, and English phrase is captured cleanly.
+- **Multilingual Code-Switching & Clarification (`SystemPromptEngine.kt`):** Improved Hindi/Hinglish/English comprehension and instructed Venom AI to ask a brief clarification on unclear audio rather than guessing an unrelated answer.

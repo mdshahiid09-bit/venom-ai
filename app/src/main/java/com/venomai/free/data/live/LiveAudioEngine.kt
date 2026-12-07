@@ -356,44 +356,24 @@ class LiveAudioEngine(
                         }
 
                         else -> {
-                            // Idle listening with adaptive noise floor + onset/offset speech gating
+                            // Idle listening (AI is NOT speaking):
+                            // Stream continuous hardware-AEC/NS PCM directly to Gemini Live's neural multilingual ASR
+                            // so opening words and soft Hindi/Hinglish/English consonants are NEVER clipped.
+                            // Active-playback false-interruption protection (isActivelyPlaying / isInEchoTail) stays intact above.
                             bargeInConfirmFrames = 0
                             bargeInVoicedFrames = 0
                             bargePreBuffer.clear()
+                            idlePreBuffer.clear()
+                            listeningOnsetFrames = 0
+                            listeningHangover = 0
 
-                            if (analysis.isSpeechCandidate) {
-                                listeningOnsetFrames++
-                                if (listeningHangover > 0 || listeningOnsetFrames >= vadConfig.listeningMinConsecutiveFrames) {
-                                    if (listeningHangover == 0) {
-                                        while (idlePreBuffer.isNotEmpty()) {
-                                            onPcmCaptured(idlePreBuffer.removeFirst())
-                                        }
-                                    }
-                                    listeningHangover = vadConfig.listeningHangoverFrames
-                                    onInputAmplitude(analysis.rms)
-                                    onPcmCaptured(data)
-                                } else {
-                                    if (idlePreBuffer.size >= MAX_PRE_BUFFER_FRAMES) {
-                                        idlePreBuffer.removeFirst()
-                                    }
-                                    idlePreBuffer.addLast(data)
-                                    onInputAmplitude(analysis.rms * 0.35f)
-                                    onPcmCaptured(if (read == CAPTURE_CHUNK_BYTES) silenceChunk else ByteArray(read))
-                                }
-                            } else if (listeningHangover > 0) {
-                                listeningHangover--
-                                listeningOnsetFrames = 0
-                                onInputAmplitude(analysis.rms * 0.5f)
-                                onPcmCaptured(data)
+                            val visualAmp = if (analysis.isSpeechCandidate || analysis.rms >= analysis.noiseFloor * 1.35f) {
+                                analysis.rms
                             } else {
-                                listeningOnsetFrames = 0
-                                if (idlePreBuffer.size >= 2) {
-                                    idlePreBuffer.removeFirst()
-                                }
-                                idlePreBuffer.addLast(data)
-                                onInputAmplitude(0f)
-                                onPcmCaptured(if (read == CAPTURE_CHUNK_BYTES) silenceChunk else ByteArray(read))
+                                0f
                             }
+                            onInputAmplitude(visualAmp)
+                            onPcmCaptured(data)
                         }
                     }
                 }
