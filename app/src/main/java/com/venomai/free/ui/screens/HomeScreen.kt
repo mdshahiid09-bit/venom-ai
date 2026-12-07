@@ -1,4 +1,5 @@
 package com.venomai.free.ui.screens
+import com.venomai.free.config.DeveloperIdentity
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -71,7 +72,7 @@ fun HomeScreen(
 ) {
     val screenWidthDp = LocalConfiguration.current.screenWidthDp
     val orbDp = (screenWidthDp * 0.60f).coerceIn(200f, 268f).dp
-    val assistantTitle = uiState.settings.assistantName.trim().ifEmpty { "Venom Ai" }.uppercase()
+    val assistantTitle = DeveloperIdentity.ASSISTANT_NAME.uppercase()
 
     val isLive = uiState.connectionState == LiveConnectionState.CONNECTING ||
         uiState.connectionState == LiveConnectionState.RECONNECTING ||

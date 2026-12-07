@@ -54,9 +54,6 @@ fun SettingsScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var refreshTick by remember { mutableIntStateOf(0) }
-    var nameDraft by remember(uiState.settings.assistantName) {
-        mutableStateOf(uiState.settings.assistantName)
-    }
 
     DisposableEffect(lifecycleOwner) {
         val obs = LifecycleEventObserver { _, event ->
@@ -75,63 +72,9 @@ fun SettingsScreen(
 
     SectionScaffold(
         title = "Settings",
-        subtitle = "Configure assistant identity, voice, keys & automation",
+        subtitle = "Configure voice, API key, memory & automation",
         onBack = onBack
     ) {
-        // 1. Assistant Name Card (injected into SYSTEM_PROMPT)
-        GlassCard(
-            modifier = Modifier.fillMaxWidth(),
-            borderAccent = VenomColors.CyanAccent.copy(alpha = 0.55f)
-        ) {
-            Text(
-                text = "Assistant Name",
-                style = MaterialTheme.typography.titleMedium,
-                color = VenomColors.TextPrimary
-            )
-            Spacer(modifier = Modifier.height(3.dp))
-            Text(
-                text = "Displayed on the HUD header and sent inside the system prompt.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = VenomColors.TextSecondary
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OutlinedTextField(
-                    value = nameDraft,
-                    onValueChange = { nameDraft = it },
-                    modifier = Modifier.weight(1f),
-                    singleLine = true,
-                    placeholder = { Text("Venom Ai") },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = VenomColors.CyanAccent,
-                        unfocusedBorderColor = VenomColors.GlassBorderSubtle,
-                        focusedTextColor = VenomColors.TextPrimary,
-                        unfocusedTextColor = VenomColors.TextPrimary
-                    )
-                )
-                Button(
-                    onClick = {
-                        val cleaned = nameDraft.trim().ifEmpty { "Venom Ai" }
-                        onUpdateSettings("Assistant renamed to $cleaned.") {
-                            it.copy(assistantName = cleaned)
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = VenomColors.CyanAccent,
-                        contentColor = Color.White
-                    ),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Text("Save", fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-
         // 2. API Key Vault (Last-4 masked)
         val keyBadge = if (uiState.settings.hasApiKey) {
             "••••${uiState.settings.apiKey.takeLast(4)}"
@@ -329,11 +272,12 @@ fun SettingsScreen(
 
         // 11. About & Developer Profile (Read-Only, Locked)
         SectionNavCard(
-            iconRes = R.drawable.ic_venom_logo,
+            iconRes = R.drawable.venom_official_logo,
             accent = VenomColors.EmeraldAccent,
             title = "About ${DeveloperIdentity.APP_NAME}",
             subtitle = "Created & Developed by ${DeveloperIdentity.DEVELOPER_NAME} (${DeveloperIdentity.DEVELOPER_DISPLAY_ROLE}).",
             badge = "ABOUT",
+            preserveIconColors = true,
             onClick = { onNavigateSection(AppScreen.AboutSection) }
         )
     }

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Venom Ai</string>
-    <string name="accessibility_service_label">Venom Ai Automation Service</string>
-    <string name="accessibility_service_description">Allows Venom Ai to automatically tap Send in WhatsApp and play the first real video in YouTube search only when you explicitly command it.</string>
-    <string name="notification_listener_label">Venom Ai Notification Reader</string>
+    <string name="app_name">Venom AI</string>
+    <string name="accessibility_service_label">Venom AI Automation Service</string>
+    <string name="accessibility_service_description">Allows Venom AI to automatically tap Send in WhatsApp and play the first real video in YouTube search only when you explicitly command it.</string>
+    <string name="notification_listener_label">Venom AI Notification Reader</string>
 </resources>

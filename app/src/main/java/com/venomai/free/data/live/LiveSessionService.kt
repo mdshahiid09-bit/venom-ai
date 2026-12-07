@@ -1,4 +1,5 @@
 package com.venomai.free.data.live
+import com.venomai.free.config.DeveloperIdentity
 
 import android.app.Notification
 import android.app.NotificationManager
@@ -117,8 +118,8 @@ class LiveSessionService : Service() {
         val toggleIcon = if (isMuted) R.drawable.ic_mic else R.drawable.ic_mic_off
 
         return NotificationCompat.Builder(this, VenomApplication.CHANNEL_LIVE_VOICE)
-            .setSmallIcon(R.drawable.ic_venom_logo)
-            .setContentTitle(if (isMuted) "Venom Ai Live (Muted)" else "Venom Ai Live Active")
+            .setSmallIcon(R.drawable.ic_venom_notif)
+            .setContentTitle(if (isMuted) "${DeveloperIdentity.APP_NAME} Live (Muted)" else "${DeveloperIdentity.APP_NAME} Live Active")
             .setContentText(statusText)
             .setOngoing(true)
             .setSilent(true)

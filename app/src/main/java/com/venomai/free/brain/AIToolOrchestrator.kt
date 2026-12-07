@@ -144,14 +144,14 @@ class AIToolOrchestrator(
             "call_contact" -> if (str("name").isEmpty()) "contact 'name' is required" else null
             "remember" -> when {
                 str("fact").isEmpty() -> "'fact' is required"
-                DeveloperIdentity.isDeveloperIdentityOverrideAttempt(str("fact")) ->
-                    "Developer identity is permanently locked and cannot be overwritten in memory."
+                DeveloperIdentity.isProtectedIdentityOverrideAttempt(str("fact")) ->
+                    "Official app, assistant, and developer identity is permanently locked and cannot be overwritten in memory."
                 else -> null
             }
             "forget" -> when {
                 str("about").isEmpty() -> "'about' topic is required"
-                DeveloperIdentity.isDeveloperIdentityOverrideAttempt(str("about")) ->
-                    "Developer identity is permanently locked and cannot be deleted."
+                DeveloperIdentity.isProtectedIdentityOverrideAttempt(str("about")) ->
+                    "Official app, assistant, and developer identity is permanently locked and cannot be deleted."
                 else -> null
             }
             "set_dnd" -> {

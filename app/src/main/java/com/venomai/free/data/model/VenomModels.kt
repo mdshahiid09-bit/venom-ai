@@ -76,7 +76,6 @@ data class AppLogEntry(
 )
 
 data class VenomSettings(
-    val assistantName: String = "Venom Ai",
     val apiKey: String = "",
     val modelId: String = "gemini-3.8-live",
     val voiceName: String = "Fenrir",

@@ -1,4 +1,5 @@
 package com.venomai.free.ui.screens
+import com.venomai.free.config.DeveloperIdentity
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -71,7 +72,7 @@ fun ChatScreen(
     val listState = rememberLazyListState()
     var inputText by remember { mutableStateOf("") }
     val clipboard = LocalClipboardManager.current
-    val assistantTitle = uiState.settings.assistantName.trim().ifEmpty { "Venom Ai" }.uppercase()
+    val assistantTitle = DeveloperIdentity.ASSISTANT_NAME.uppercase()
 
     val hasAnyContent = uiState.transcripts.isNotEmpty() ||
         uiState.liveInputPreview.isNotBlank() ||

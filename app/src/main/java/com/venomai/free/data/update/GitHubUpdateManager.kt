@@ -1,4 +1,5 @@
 package com.venomai.free.data.update
+import com.venomai.free.config.DeveloperIdentity
 
 import android.Manifest
 import android.app.NotificationManager
@@ -73,8 +74,8 @@ class GitHubUpdateManager(private val context: Context) {
                 val root = json.parseToJsonElement(body).jsonObject
                 val tagName = root["tag_name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
                 val versionName = tagName.removePrefix("v").removePrefix("V").trim()
-                val title = root["name"]?.jsonPrimitive?.contentOrNull?.ifBlank { "Venom Ai $tagName" }
-                    ?: "Venom Ai $tagName"
+                val title = root["name"]?.jsonPrimitive?.contentOrNull?.ifBlank { "${DeveloperIdentity.APP_NAME} $tagName" }
+                    ?: "${DeveloperIdentity.APP_NAME} $tagName"
                 val notes = root["body"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
                 val htmlUrl = root["html_url"]?.jsonPrimitive?.contentOrNull.orEmpty()
                 val publishedAt = root["published_at"]?.jsonPrimitive?.contentOrNull.orEmpty()
@@ -331,7 +332,7 @@ class GitHubUpdateManager(private val context: Context) {
         if (!canPostNotifications()) return
         val notification = NotificationCompat.Builder(appContext, VenomApplication.CHANNEL_APP_UPDATES)
             .setSmallIcon(R.drawable.ic_download)
-            .setContentTitle("Downloading Venom Ai v$versionName")
+            .setContentTitle("Downloading ${DeveloperIdentity.APP_NAME} v$versionName")
             .setContentText(statusText)
             .setOnlyAlertOnce(true)
             .setOngoing(true)
@@ -345,8 +346,8 @@ class GitHubUpdateManager(private val context: Context) {
         if (!canPostNotifications()) return
         val notification = NotificationCompat.Builder(appContext, VenomApplication.CHANNEL_APP_UPDATES)
             .setSmallIcon(R.drawable.ic_check)
-            .setContentTitle("Venom Ai v$versionName Ready")
-            .setContentText("Download complete. Tap Install Update inside Venom Ai.")
+            .setContentTitle("${DeveloperIdentity.APP_NAME} v$versionName Ready")
+            .setContentText("Download complete. Tap Install Update inside ${DeveloperIdentity.APP_NAME}.")
             .setOngoing(false)
             .setAutoCancel(true)
             .setProgress(0, 0, false)

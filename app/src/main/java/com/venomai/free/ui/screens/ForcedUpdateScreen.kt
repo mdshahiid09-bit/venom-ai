@@ -1,4 +1,5 @@
 package com.venomai.free.ui.screens
+import com.venomai.free.config.DeveloperIdentity
 
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -9,6 +10,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -46,6 +48,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -229,11 +232,11 @@ fun ForcedUpdateScreen(
                             fontWeight = FontWeight.Bold
                         )
                     } else {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_venom_logo),
-                            contentDescription = "Venom Ai",
-                            tint = Color.Unspecified,
-                            modifier = Modifier.size(58.dp)
+                        Image(
+                            painter = painterResource(id = R.drawable.venom_official_logo),
+                            contentDescription = DeveloperIdentity.APP_NAME,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.size(66.dp)
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
@@ -430,7 +433,7 @@ fun ForcedUpdateScreen(
                     text = when {
                         state.isDownloading && hasKnownSize -> "Downloading Update ($displayPercent%)..."
                         state.isDownloading -> "Downloading Update..."
-                        isReadyToInstall -> "Install Venom Ai v${state.release.versionName}"
+                        isReadyToInstall -> "Install ${DeveloperIdentity.APP_NAME} v${state.release.versionName}"
                         hasKnownSize -> "Download Update ($preDownloadSizeText)"
                         else -> "Download & Update Now"
                     },

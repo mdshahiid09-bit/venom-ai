@@ -42,7 +42,6 @@ class SecurePreferences(context: Context) {
     }
 
     fun loadSettings(): VenomSettings {
-        val assistantName = configPrefs.getString(KEY_ASSISTANT_NAME, "Venom Ai") ?: "Venom Ai"
         val apiKey = encryptedPrefs.getString(KEY_API_KEY, "") ?: ""
         val modelId = configPrefs.getString(KEY_MODEL_ID, BuildConfig.DEFAULT_LIVE_MODEL)
             ?: BuildConfig.DEFAULT_LIVE_MODEL
@@ -72,7 +71,6 @@ class SecurePreferences(context: Context) {
         val voicePersonality = configPrefs.getString(KEY_VOICE_PERSONALITY, "Professional Jarvis") ?: "Professional Jarvis"
 
         return VenomSettings(
-            assistantName = assistantName.trim().ifEmpty { "Venom Ai" },
             apiKey = apiKey.trim(),
             modelId = modelId,
             voiceName = voiceName,
@@ -95,7 +93,6 @@ class SecurePreferences(context: Context) {
     fun saveSettings(settings: VenomSettings) {
         encryptedPrefs.edit().putString(KEY_API_KEY, settings.apiKey.trim()).apply()
         configPrefs.edit()
-            .putString(KEY_ASSISTANT_NAME, settings.assistantName.trim().ifEmpty { "Venom Ai" })
             .putString(KEY_MODEL_ID, settings.modelId)
             .putString(KEY_VOICE_NAME, settings.voiceName)
             .putString(KEY_LANGUAGE_CODE, settings.languageCode)
@@ -154,7 +151,6 @@ class SecurePreferences(context: Context) {
         private const val SECURE_PREFS_FALLBACK = "venom_ai_secure_vault_fb"
         private const val CONFIG_PREFS_NAME = "venom_ai_config"
 
-        private const val KEY_ASSISTANT_NAME = "venom_assistant_name"
         private const val KEY_API_KEY = "gemini_api_key"
         private const val KEY_MODEL_ID = "gemini_live_model_id"
         private const val KEY_VOICE_NAME = "gemini_live_voice"

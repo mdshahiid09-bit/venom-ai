@@ -2,6 +2,7 @@ package com.venomai.free.ui.screens
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -44,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -116,6 +118,7 @@ fun SectionNavCard(
     title: String,
     subtitle: String,
     badge: String,
+    preserveIconColors: Boolean = false,
     onClick: () -> Unit
 ) {
     GlassCard(
@@ -135,12 +138,21 @@ fun SectionNavCard(
                     .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(14.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    painter = painterResource(id = iconRes),
-                    contentDescription = title,
-                    tint = accent,
-                    modifier = Modifier.size(22.dp)
-                )
+                if (preserveIconColors) {
+                    Image(
+                        painter = painterResource(id = iconRes),
+                        contentDescription = title,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.size(32.dp)
+                    )
+                } else {
+                    Icon(
+                        painter = painterResource(id = iconRes),
+                        contentDescription = title,
+                        tint = accent,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
             }
             Spacer(modifier = Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -786,7 +798,7 @@ fun UpdatesSectionScreen(
             borderAccent = VenomColors.EmeraldAccent.copy(alpha = 0.55f)
         ) {
             Text(
-                text = "Venom Ai v${BuildConfig.VERSION_NAME}",
+                text = "${DeveloperIdentity.APP_NAME} v${BuildConfig.VERSION_NAME}",
                 style = MaterialTheme.typography.headlineSmall,
                 color = VenomColors.TextPrimary
             )
@@ -1262,11 +1274,11 @@ fun AboutSectionScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Icon(
-                    painter = painterResource(id = R.drawable.ic_venom_logo),
+                Image(
+                    painter = painterResource(id = R.drawable.venom_official_logo),
                     contentDescription = DeveloperIdentity.APP_NAME,
-                    tint = Color.Unspecified,
-                    modifier = Modifier.size(56.dp)
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(62.dp)
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
