@@ -194,18 +194,35 @@ class LiveAudioEngine(
             audioManager.requestAudioFocus(focusReq)
             audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val targetType = if (loudspeakerEnabled) {
-                    AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
-                } else {
-                    AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
+                val devices = audioManager.availableCommunicationDevices
+                val headsetPriority = listOf(
+                    AudioDeviceInfo.TYPE_BLE_HEADSET,
+                    AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+                    AudioDeviceInfo.TYPE_USB_HEADSET,
+                    AudioDeviceInfo.TYPE_WIRED_HEADSET
+                )
+                val connectedHeadset = headsetPriority.firstNotNullOfOrNull { type ->
+                    devices.firstOrNull { it.type == type }
                 }
-                val targetDevice = audioManager.availableCommunicationDevices
-                    .firstOrNull { it.type == targetType }
+                val targetDevice = connectedHeadset ?: run {
+                    val fallbackType = if (loudspeakerEnabled) {
+                        AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+                    } else {
+                        AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
+                    }
+                    devices.firstOrNull { it.type == fallbackType }
+                }
                 if (targetDevice != null) {
                     audioManager.setCommunicationDevice(targetDevice)
                 }
             } else {
-                audioManager.isSpeakerphoneOn = loudspeakerEnabled
+                val outputs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                val hasExternalHeadset = outputs.any {
+                    it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                        it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                        it.type == AudioDeviceInfo.TYPE_USB_HEADSET
+                }
+                audioManager.isSpeakerphoneOn = if (hasExternalHeadset) false else loudspeakerEnabled
             }
         } catch (_: Exception) {
             // Safe fallback

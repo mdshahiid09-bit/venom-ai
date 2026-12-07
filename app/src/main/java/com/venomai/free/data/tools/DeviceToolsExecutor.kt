@@ -671,28 +671,25 @@ class DeviceToolsExecutor(
         }
     }
 
-    private fun launchYouTubeSearch(query: String): Boolean {
-        return try {
-            val ytIntent = Intent(Intent.ACTION_SEARCH).apply {
-                setPackage("com.google.android.youtube")
-                putExtra("query", query)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            if (!VenomAccessibilityService.launchActivityFromBackground(ytIntent)) { appContext.startActivity(ytIntent) }
-            true
-        } catch (_: Exception) {
-            try {
-                val encoded = URLEncoder.encode(query, "UTF-8")
-                val webIntent = Intent(
-                    Intent.ACTION_VIEW,
-                    Uri.parse("https://www.youtube.com/results?search_query=$encoded")
-                ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-                appContext.startActivity(webIntent)
-                true
-            } catch (_: Exception) {
-                false
-            }
+    private suspend fun launchYouTubeSearch(query: String): Boolean {
+        val hasBal = isAppInForeground() ||
+            VenomAccessibilityService.isRunning() ||
+            Settings.canDrawOverlays(appContext)
+        if (!hasBal) return false
+
+        val ytIntent = Intent(Intent.ACTION_SEARCH).apply {
+            setPackage("com.google.android.youtube")
+            putExtra("query", query)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
+        if (launchIntentSafelyOnMain(ytIntent).isSuccess) return true
+
+        val encoded = URLEncoder.encode(query, "UTF-8")
+        val webIntent = Intent(
+            Intent.ACTION_VIEW,
+            Uri.parse("https://www.youtube.com/results?search_query=$encoded")
+        ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+        return launchIntentSafelyOnMain(webIntent).isSuccess
     }
 
     private fun executeGetRecentNotifications(args: JsonObject): ToolExecutionResult {
@@ -1144,7 +1141,7 @@ class DeviceToolsExecutor(
         return ((currentStep * 100.0) / maxVol).roundToInt().coerceIn(0, 100)
     }
 
-    private fun executeSendWhatsApp(args: JsonObject): ToolExecutionResult {
+    private suspend fun executeSendWhatsApp(args: JsonObject): ToolExecutionResult {
         val recipient = args["recipient"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
         val message = args["message"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
 
@@ -1222,13 +1219,20 @@ class DeviceToolsExecutor(
         return launchWhatsAppAndArm(waPackage, selected.displayName, selected.phoneDigits, selected.last10.takeLast(4), message)
     }
 
-    private fun launchWhatsAppAndArm(
+    private suspend fun launchWhatsAppAndArm(
         waPackage: String,
         displayName: String,
         phoneDigits: String,
         last4: String,
         message: String
     ): ToolExecutionResult {
+        val hasBal = isAppInForeground() ||
+            VenomAccessibilityService.isRunning() ||
+            Settings.canDrawOverlays(appContext)
+        if (!hasBal) {
+            val errMsg = "Cannot open WhatsApp from background on Android 14/15: enable Venom AI Accessibility Service or 'Display over other apps' in Permission Manager."
+            return ToolExecutionResult(responseText = errMsg, chatNotice = "background launch permission needed", isError = true)
+        }
         return try {
             val encodedMsg = URLEncoder.encode(message, "UTF-8")
             val uri = Uri.parse("https://api.whatsapp.com/send?phone=$phoneDigits&text=$encodedMsg")
@@ -1237,11 +1241,16 @@ class DeviceToolsExecutor(
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             VenomAccessibilityService.armAutoSend(15_000L)
-            if (!VenomAccessibilityService.launchActivityFromBackground(intent)) { appContext.startActivity(intent) }
-            ToolExecutionResult(
-                responseText = "WhatsApp message sent to $displayName (number ending in $last4)",
-                chatNotice = "$displayName (••••$last4)"
-            )
+            val res = launchIntentSafelyOnMain(intent)
+            if (res.isSuccess) {
+                ToolExecutionResult(
+                    responseText = "WhatsApp message sent to $displayName (number ending in $last4)",
+                    chatNotice = "$displayName (••••$last4)"
+                )
+            } else {
+                val reason = res.exceptionOrNull()?.localizedMessage ?: "system blocked WhatsApp launch"
+                ToolExecutionResult(responseText = "WhatsApp failed: $reason", chatNotice = reason, isError = true)
+            }
         } catch (e: Exception) {
             val reason = e.localizedMessage ?: "could not open WhatsApp"
             ToolExecutionResult(responseText = "WhatsApp failed: $reason", chatNotice = reason, isError = true)

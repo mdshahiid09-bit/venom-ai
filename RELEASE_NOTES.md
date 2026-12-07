@@ -1,6 +1,6 @@
-## What's New in Venom AI v1.0.51
+## What's New in Venom AI v1.0.52
 
-### Accurate Hindi, Hinglish & English Speech Recognition Fix
-- **Unclipped Opening Words & Soft Consonants (`LiveAudioEngine.kt`):** Stopped idle-listening silence gating from chopping opening syllables (such as `"Solar"` in `"Solar system ke baare mein batao"`), streaming continuous hardware-AEC/NS audio directly to Gemini Live's multilingual ASR while keeping active-playback cough/noise false-interruption protection 100% intact.
-- **160ms VAD Prefix Padding (`GeminiLiveClient.kt`):** Increased `prefixPaddingMs` to `160ms` so the start of every Hindi, Hinglish, and English phrase is captured cleanly.
-- **Multilingual Code-Switching & Clarification (`SystemPromptEngine.kt`):** Improved Hindi/Hinglish/English comprehension and instructed Venom AI to ask a brief clarification on unclear audio rather than guessing an unrelated answer.
+### 3 Real Audit Edge-Case Fixes
+- **Background WhatsApp & YouTube Launch (`DeviceToolsExecutor.kt`):** Upgraded `send_whatsapp_message` and `play_youtube` to use Android 14/15 BAL-safe `launchIntentSafelyOnMain()` with foreground/Accessibility/Overlay verification so background commands never fail silently or make fake claims.
+- **Bluetooth Headset Priority (`LiveAudioEngine.kt`):** Connected Bluetooth (`BLE`/`SCO`), USB, or wired headsets now automatically take audio routing priority over the phone speaker.
+- **Hindi & Multilingual YouTube Auto-Play (`VenomAccessibilityService.kt`):** Added Hindi YouTube accessibility keywords (`बार देखा`, `मिनट`, `सेकंड`, `घंट`, `प्रायोजित`, `विज्ञापन`) alongside English for reliable first-video auto-play.

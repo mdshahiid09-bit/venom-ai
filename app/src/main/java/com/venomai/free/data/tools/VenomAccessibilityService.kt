@@ -118,6 +118,8 @@ class VenomAccessibilityService : AccessibilityService() {
         if (lower.contains("sponsored") ||
             lower.contains("promoted") ||
             lower.contains("shorts") ||
+            lower.contains("प्रायोजित") ||
+            lower.contains("विज्ञापन") ||
             Regex("\\bad\\b").containsMatchIn(lower) ||
             lower.startsWith("ad ") ||
             lower.contains("· ad") ||
@@ -126,11 +128,18 @@ class VenomAccessibilityService : AccessibilityService() {
             return false
         }
 
-        // Real YouTube video cards include views AND duration (minutes/seconds/hours)
-        val hasViews = lower.contains("view") || lower.contains("watching")
+        // Real YouTube video cards include views AND duration (English + Hindi + numeric timestamps)
+        val hasViews = lower.contains("view") ||
+            lower.contains("watching") ||
+            lower.contains("बार देखा") ||
+            lower.contains("व्यू") ||
+            lower.contains("देख रहे")
         val hasDuration = lower.contains("minute") ||
             lower.contains("second") ||
             lower.contains("hour") ||
+            lower.contains("मिनट") ||
+            lower.contains("सेकंड") ||
+            lower.contains("घंट") ||
             Regex("\\b\\d+:\\d{2}\\b").containsMatchIn(lower)
 
         return hasViews && hasDuration
