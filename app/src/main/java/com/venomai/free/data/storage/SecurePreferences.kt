@@ -7,6 +7,7 @@ import androidx.security.crypto.MasterKey
 import com.venomai.free.BuildConfig
 import com.venomai.free.data.model.TranscriptMessage
 import com.venomai.free.data.model.OrbStyle
+import com.venomai.free.data.model.UserPersonalProfile
 import com.venomai.free.data.model.VoiceCatalog
 import com.venomai.free.data.model.VenomSettings
 import kotlinx.serialization.encodeToString
@@ -114,6 +115,31 @@ class SecurePreferences(context: Context) {
             .putString(KEY_ORB_STYLE, OrbStyle.fromId(settings.orbStyleId).id)
             .putString(KEY_GIRLFRIEND_VOICE, if (VoiceCatalog.isAllowedForGirlfriendMode(settings.girlfriendVoiceName)) settings.girlfriendVoiceName else VoiceCatalog.DEFAULT_GIRLFRIEND_VOICE_ID)
             .apply()
+    }
+
+
+    fun loadUserProfile(): UserPersonalProfile {
+        val raw = encryptedPrefs.getString(KEY_USER_PROFILE, null) ?: return UserPersonalProfile()
+        return try {
+            json.decodeFromString<UserPersonalProfile>(raw).sanitized()
+        } catch (_: Exception) {
+            UserPersonalProfile()
+        }
+    }
+
+    fun saveUserProfile(profile: UserPersonalProfile) {
+        val clean = profile.sanitized()
+        if (!clean.hasAnyData()) {
+            clearUserProfile()
+            return
+        }
+        encryptedPrefs.edit()
+            .putString(KEY_USER_PROFILE, json.encodeToString(clean))
+            .apply()
+    }
+
+    fun clearUserProfile() {
+        encryptedPrefs.edit().remove(KEY_USER_PROFILE).apply()
     }
 
     fun clearAll() {

@@ -42,6 +42,15 @@ fun MenuHubScreen(
         )
 
         SectionNavCard(
+            iconRes = R.drawable.ic_info,
+            accent = VenomColors.EmeraldAccent,
+            title = "Personal Information",
+            subtitle = "Optional local profile (${uiState.userProfile.savedFieldCount()} / 7 fields saved) for accurate AI recall.",
+            badge = "PROFILE",
+            onClick = { onNavigateSection(AppScreen.PersonalInfoSection) }
+        )
+
+        SectionNavCard(
             iconRes = R.drawable.ic_shield,
             accent = VenomColors.EmeraldAccent,
             title = "Permission Manager",

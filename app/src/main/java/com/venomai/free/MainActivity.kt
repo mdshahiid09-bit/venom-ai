@@ -55,6 +55,7 @@ import com.venomai.free.ui.screens.MemoriesSectionScreen
 import com.venomai.free.ui.screens.MenuHubScreen
 import com.venomai.free.ui.screens.ModelsSectionScreen
 import com.venomai.free.ui.screens.PermissionsSectionScreen
+import com.venomai.free.ui.screens.PersonalInfoScreen
 import com.venomai.free.ui.screens.PersonaSectionScreen
 import com.venomai.free.ui.screens.SettingsScreen
 import com.venomai.free.ui.screens.SplashScreen
@@ -305,6 +306,13 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onBack = { viewModel.navigateBack() },
                     onApplyVoice = { voiceId, testLive -> viewModel.applyVoice(voiceId, testLive) },
                     onPreviewVoice = { voiceId -> viewModel.previewVoice(voiceId) }
+                )
+
+                AppScreen.PersonalInfoSection -> PersonalInfoScreen(
+                    uiState = uiState,
+                    onBack = { viewModel.navigateBack() },
+                    onSaveProfile = { viewModel.saveUserProfile(it) },
+                    onClearAllProfile = { viewModel.clearUserProfile() }
                 )
 
                 AppScreen.Main -> {

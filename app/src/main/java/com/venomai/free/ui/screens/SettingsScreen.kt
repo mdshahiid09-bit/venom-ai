@@ -111,6 +111,16 @@ fun SettingsScreen(
             onClick = { onNavigateSection(AppScreen.VoiceStudioSection) }
         )
 
+        // Personal Information (Local Encrypted Profile)
+        SectionNavCard(
+            iconRes = R.drawable.ic_info,
+            accent = VenomColors.EmeraldAccent,
+            title = "Personal Information",
+            subtitle = "Optional private profile (${uiState.userProfile.savedFieldCount()} / 7 saved) — edit or delete anytime.",
+            badge = "PROFILE",
+            onClick = { onNavigateSection(AppScreen.PersonalInfoSection) }
+        )
+
         // 3. Voice, Accent & Loudspeaker
         SectionNavCard(
             iconRes = R.drawable.ic_speaker,

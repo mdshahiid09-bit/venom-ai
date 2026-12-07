@@ -28,7 +28,7 @@
 - Dedicated **Voice Studio** screen with voice name, description, selected state, Apply/Save, Reset, and honest preview behavior (no fake samples; safe Live-session test only if supported).
 - Persist selected voice, handle reconnect cleanly with clear user notice, prepare female-only allowed voice list for Part 6 (zero male voices in Girlfriend Mode), and handle invalid/unavailable voice errors without silent unrelated fallback.
 
-### Part 4 — Personal Information & User Profile Memory — **PENDING**
+### Part 4 — Personal Information & User Profile Memory — **DONE** (`v1.0.44`, `versionCode = 45`)
 - Dedicated **Personal Information** menu screen with optional fields: **Name**, **Nickname**, **Gender**, **Date of Birth (DOB)**, **Religion** (`Muslim`, `Hindu`, `Sikh`, `Christian`), **Occupation** (free text), and **Additional personal information** (length-limited).
 - Save, Edit, per-field Clear, and Clear All (with confirmation).
 - Recall accurately in AI context without guessing missing fields; calculate **Age dynamically from DOB** (never store stale age); respectful educational religion handling without stereotyping or false encyclopedia claims; keep **Religion and Language strictly independent**; zero profile data in logs.

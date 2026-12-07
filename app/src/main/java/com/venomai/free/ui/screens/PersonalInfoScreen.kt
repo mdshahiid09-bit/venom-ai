@@ -1,0 +1,461 @@
+package com.venomai.free.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.venomai.free.R
+import com.venomai.free.data.model.UserPersonalProfile
+import com.venomai.free.data.model.VenomUiState
+import com.venomai.free.ui.components.GlassCard
+import com.venomai.free.ui.components.GlassConfirmationDialog
+import com.venomai.free.ui.theme.VenomColors
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun PersonalInfoScreen(
+    uiState: VenomUiState,
+    onBack: () -> Unit,
+    onSaveProfile: (UserPersonalProfile) -> Unit,
+    onClearAllProfile: () -> Unit
+) {
+    val saved = uiState.userProfile
+    var name by remember(saved) { mutableStateOf(saved.name) }
+    var nickname by remember(saved) { mutableStateOf(saved.nickname) }
+    var gender by remember(saved) { mutableStateOf(saved.gender) }
+    var dob by remember(saved) { mutableStateOf(saved.dateOfBirth) }
+    var religion by remember(saved) { mutableStateOf(saved.religion) }
+    var occupation by remember(saved) { mutableStateOf(saved.occupation) }
+    var additionalInfo by remember(saved) { mutableStateOf(saved.additionalInfo) }
+    var showClearAllDialog by remember { mutableStateOf(false) }
+
+    val dobTrimmed = dob.trim()
+    val isDobError = dobTrimmed.isNotEmpty() && !UserPersonalProfile.isValidDob(dobTrimmed)
+    val previewAge = remember(dobTrimmed) {
+        if (dobTrimmed.isNotEmpty() && !isDobError) {
+            UserPersonalProfile(dateOfBirth = dobTrimmed).calculateAgeYears()
+        } else {
+            null
+        }
+    }
+
+    val draft = UserPersonalProfile(
+        name = name,
+        nickname = nickname,
+        gender = gender,
+        dateOfBirth = dobTrimmed,
+        religion = religion,
+        occupation = occupation,
+        additionalInfo = additionalInfo
+    )
+    val hasChanges = draft.sanitized() != saved.sanitized() ||
+        (dobTrimmed.isNotEmpty() && dobTrimmed != saved.dateOfBirth)
+
+    SectionScaffold(
+        title = "Personal Information",
+        subtitle = "Optional local profile for accurate Venom AI recall",
+        onBack = onBack
+    ) {
+        // Privacy & Control Notice Card
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            borderAccent = VenomColors.EmeraldAccent.copy(alpha = 0.5f)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Local Private Profile",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = VenomColors.TextPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(VenomColors.EmeraldAccent.copy(alpha = 0.16f))
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = "${saved.savedFieldCount()} / 7 SAVED",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = VenomColors.EmeraldAccent,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "All fields are optional and stored locally on your device. Language settings stay independent of religion. Deleted fields are immediately removed from future AI context.",
+                style = MaterialTheme.typography.bodySmall,
+                color = VenomColors.TextSecondary
+            )
+        }
+
+        // Core Identity Fields
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            ProfileFieldWithClear(
+                label = "Name (Optional)",
+                value = name,
+                placeholder = "Your full or first name",
+                onValueChange = { if (it.length <= UserPersonalProfile.MAX_NAME_LENGTH) name = it },
+                onClear = { name = "" }
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            ProfileFieldWithClear(
+                label = "Nickname (Optional)",
+                value = nickname,
+                placeholder = "What Venom AI should call you",
+                onValueChange = { if (it.length <= UserPersonalProfile.MAX_NICKNAME_LENGTH) nickname = it },
+                onClear = { nickname = "" }
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            ProfileFieldWithClear(
+                label = "Date of Birth — YYYY-MM-DD (Optional)",
+                value = dob,
+                placeholder = "e.g. 2001-05-14",
+                isError = isDobError,
+                supportingText = when {
+                    isDobError -> "Enter a valid past date in YYYY-MM-DD format."
+                    previewAge != null -> "Calculated age: $previewAge years (always computed dynamically)"
+                    else -> "Age is calculated dynamically from DOB — never stored stale."
+                },
+                onValueChange = { if (it.length <= 10) dob = it },
+                onClear = { dob = "" }
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            ProfileFieldWithClear(
+                label = "Occupation (Optional)",
+                value = occupation,
+                placeholder = "e.g. I am a student, Android developer",
+                onValueChange = { if (it.length <= UserPersonalProfile.MAX_OCCUPATION_LENGTH) occupation = it },
+                onClear = { occupation = "" }
+            )
+        }
+
+        // Gender & Optional Religion Selectors
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Gender (Optional)",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = VenomColors.TextPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+                if (gender.isNotBlank()) {
+                    Text(
+                        text = "Clear",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = VenomColors.CrimsonAccent,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clickable { gender = "" }
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                UserPersonalProfile.GENDER_OPTIONS.forEach { option ->
+                    SelectableProfileChip(
+                        label = option,
+                        selected = gender.equals(option, ignoreCase = true),
+                        onClick = { gender = if (gender.equals(option, ignoreCase = true)) "" else option }
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Religion (Optional Preference)",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = VenomColors.TextPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+                if (religion.isNotBlank()) {
+                    Text(
+                        text = "Clear",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = VenomColors.CrimsonAccent,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clickable { religion = "" }
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Optional preference only; does not override your language setting.",
+                style = MaterialTheme.typography.bodySmall,
+                color = VenomColors.TextMuted
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                UserPersonalProfile.RELIGION_OPTIONS.forEach { option ->
+                    SelectableProfileChip(
+                        label = option,
+                        selected = religion.equals(option, ignoreCase = true),
+                        onClick = { religion = if (religion.equals(option, ignoreCase = true)) "" else option }
+                    )
+                }
+            }
+        }
+
+        // Additional Personal Information
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Additional Personal Info (Optional)",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = VenomColors.TextPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "${additionalInfo.length}/${UserPersonalProfile.MAX_ADDITIONAL_INFO_LENGTH}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = VenomColors.TextMuted
+                    )
+                    if (additionalInfo.isNotBlank()) {
+                        Text(
+                            text = "Clear",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = VenomColors.CrimsonAccent,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.clickable { additionalInfo = "" }
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedTextField(
+                value = additionalInfo,
+                onValueChange = { if (it.length <= UserPersonalProfile.MAX_ADDITIONAL_INFO_LENGTH) additionalInfo = it },
+                modifier = Modifier.fillMaxWidth(),
+                minLines = 3,
+                maxLines = 5,
+                placeholder = { Text("Interests, goals, city, or anything helpful for Venom AI...") },
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = VenomColors.CyanAccent,
+                    unfocusedBorderColor = VenomColors.GlassBorderSubtle,
+                    focusedTextColor = VenomColors.TextPrimary,
+                    unfocusedTextColor = VenomColors.TextPrimary
+                )
+            )
+        }
+
+        // Save & Clear All Actions
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Button(
+                onClick = { onSaveProfile(draft.sanitized()) },
+                enabled = !isDobError && hasChanges,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(50.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = VenomColors.VioletAccent,
+                    contentColor = Color.White
+                ),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_check),
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = if (hasChanges) "Save Profile" else "Saved",
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            OutlinedButton(
+                onClick = { showClearAllDialog = true },
+                enabled = saved.hasAnyData() || draft.hasAnyData(),
+                modifier = Modifier.height(50.dp),
+                border = BorderStroke(1.dp, VenomColors.CrimsonAccent.copy(alpha = 0.6f)),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Text(
+                    text = "Clear All",
+                    color = VenomColors.CrimsonAccent,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+
+    if (showClearAllDialog) {
+        GlassConfirmationDialog(
+            iconRes = R.drawable.ic_trash,
+            title = "Clear All Personal Info?",
+            message = "This will erase all saved fields from your local profile and immediately remove them from future Venom AI context.",
+            confirmText = "Clear All",
+            isDestructive = true,
+            onConfirm = {
+                showClearAllDialog = false
+                name = ""
+                nickname = ""
+                gender = ""
+                dob = ""
+                religion = ""
+                occupation = ""
+                additionalInfo = ""
+                onClearAllProfile()
+            },
+            onDismiss = { showClearAllDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun ProfileFieldWithClear(
+    label: String,
+    value: String,
+    placeholder: String,
+    isError: Boolean = false,
+    supportingText: String? = null,
+    onValueChange: (String) -> Unit,
+    onClear: () -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = VenomColors.TextPrimary,
+                fontWeight = FontWeight.SemiBold
+            )
+            if (value.isNotEmpty()) {
+                Text(
+                    text = "Clear",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = VenomColors.CrimsonAccent,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clickable(onClick = onClear)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            isError = isError,
+            placeholder = { Text(placeholder) },
+            shape = RoundedCornerShape(14.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = VenomColors.CyanAccent,
+                unfocusedBorderColor = VenomColors.GlassBorderSubtle,
+                focusedTextColor = VenomColors.TextPrimary,
+                unfocusedTextColor = VenomColors.TextPrimary
+            )
+        )
+        if (!supportingText.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = supportingText,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (isError) VenomColors.CrimsonAccent else VenomColors.TextMuted
+            )
+        }
+    }
+}
+
+@Composable
+private fun SelectableProfileChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(
+                if (selected) VenomColors.VioletAccent.copy(alpha = 0.18f)
+                else Color(0x12475569)
+            )
+            .border(
+                width = 1.dp,
+                color = if (selected) VenomColors.VioletAccent else Color.Transparent,
+                shape = RoundedCornerShape(12.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (selected) VenomColors.VioletAccent else VenomColors.TextSecondary,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+        )
+    }
+}

@@ -2,6 +2,7 @@ package com.venomai.free.brain
 
 import com.venomai.free.config.DeveloperIdentity
 import com.venomai.free.data.model.MemoryEntry
+import com.venomai.free.data.model.UserPersonalProfile
 import com.venomai.free.data.model.VenomPresets
 import com.venomai.free.data.model.VenomSettings
 
@@ -20,7 +21,8 @@ class SystemPromptEngine {
         settings: VenomSettings,
         memories: List<MemoryEntry>,
         recentContext: List<String>,
-        mode: PromptMode = PromptMode.LIVE_VOICE
+        mode: PromptMode = PromptMode.LIVE_VOICE,
+        userProfile: UserPersonalProfile = UserPersonalProfile()
     ): String {
         val sanitizedCustom = DeveloperIdentity.sanitizeCustomInstruction(settings.systemInstruction)
         val customBase = sanitizedCustom.ifEmpty { VenomSettings.DEFAULT_SYSTEM_INSTRUCTION }
@@ -38,7 +40,7 @@ class SystemPromptEngine {
             // 5. Context Handling Rules
             append(buildContextHandlingSection(recentContext)).append("\n\n")
             // 6. Memory Usage Rules (Dynamic runtime injection)
-            append(buildMemoryUsageSection(memories)).append("\n\n")
+            append(buildMemoryUsageSection(memories, userProfile)).append("\n\n")
             // 7. Tool Calling Instructions (All 21 tools preserved intact)
             append(buildToolCallingSection()).append("\n\n")
             // 8. Response Formatting Rules (Mode-aware: LIVE_VOICE vs TEXT_CHAT)
@@ -105,14 +107,29 @@ class SystemPromptEngine {
         return "$base\nRecent Conversation Context:\n$lines"
     }
 
-    private fun buildMemoryUsageSection(memories: List<MemoryEntry>): String {
-        val base = "[6. MEMORY USAGE]\nOnly save lasting facts via remember when the user explicitly asks or gives clear consent. " +
-            "Answer personal memory questions strictly from saved memories below — never guess."
-        if (memories.isEmpty()) return base
+    private fun buildMemoryUsageSection(
+        memories: List<MemoryEntry>,
+        userProfile: UserPersonalProfile
+    ): String {
+        val sb = StringBuilder()
+        sb.append("[6. USER PROFILE & MEMORY USAGE]\n")
+        sb.append("Only save lasting facts via remember when the user explicitly asks or gives clear consent. ")
+        sb.append("Answer personal profile or memory questions strictly from the saved fields/memories below — NEVER guess or infer missing fields. ")
+        sb.append("If a personal field (like name, DOB, gender, occupation, or religion) is not listed below, honestly state that the user has not saved it. ")
+        sb.append("Religion is an optional user preference, not proof of beliefs; answer religious questions respectfully and educationally, distinguish traditions, acknowledge uncertainty when appropriate, never stereotype, and never override the user's explicit language setting.")
+
+        val profileLines = userProfile.toPromptContextLines()
+        if (profileLines.isNotEmpty()) {
+            sb.append("\nSaved User Personal Profile:\n")
+            sb.append(profileLines.joinToString("\n"))
+        }
+
         val safeMemories = memories.filterNot { DeveloperIdentity.isProtectedIdentityOverrideAttempt(it.text) }
-        if (safeMemories.isEmpty()) return base
-        val lines = safeMemories.joinToString("\n") { "- [${it.category}] ${it.text}" }
-        return "$base\nSaved User Memories:\n$lines"
+        if (safeMemories.isNotEmpty()) {
+            sb.append("\nSaved User Memories:\n")
+            sb.append(safeMemories.joinToString("\n") { "- [${it.category}] ${it.text}" })
+        }
+        return sb.toString()
     }
 
     private fun buildToolCallingSection(): String {

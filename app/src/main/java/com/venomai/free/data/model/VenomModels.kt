@@ -327,6 +327,7 @@ sealed interface AppScreen {
     data object AboutSection : AppScreen
     data object CustomizationSection : AppScreen
     data object VoiceStudioSection : AppScreen
+    data object PersonalInfoSection : AppScreen
     data object PermissionsSection : AppScreen
     data object MemoriesSection : AppScreen
     data object LogsSection : AppScreen
@@ -338,6 +339,7 @@ data class VenomUiState(
     val previousScreen: AppScreen = AppScreen.Main,
     val activeTab: MainTab = MainTab.HOME,
     val settings: VenomSettings = VenomSettings(),
+    val userProfile: UserPersonalProfile = UserPersonalProfile(),
     val connectionState: LiveConnectionState = LiveConnectionState.IDLE,
     val isMuted: Boolean = false,
     val statusMessage: String = "Offline",
