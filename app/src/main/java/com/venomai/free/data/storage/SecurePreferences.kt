@@ -6,6 +6,7 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.venomai.free.BuildConfig
 import com.venomai.free.data.model.TranscriptMessage
+import com.venomai.free.data.model.OrbStyle
 import com.venomai.free.data.model.VenomSettings
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -69,6 +70,7 @@ class SecurePreferences(context: Context) {
         val micGainBoost = configPrefs.getBoolean(KEY_MIC_GAIN_BOOST, true)
         val memoryPaused = configPrefs.getBoolean(KEY_MEMORY_PAUSED, false)
         val voicePersonality = configPrefs.getString(KEY_VOICE_PERSONALITY, "Professional Jarvis") ?: "Professional Jarvis"
+        val orbStyleId = OrbStyle.fromId(configPrefs.getString(KEY_ORB_STYLE, OrbStyle.DEFAULT.id)).id
 
         return VenomSettings(
             apiKey = apiKey.trim(),
@@ -82,7 +84,8 @@ class SecurePreferences(context: Context) {
             highSpeechSensitivity = highSensitivity,
             micGainBoostEnabled = micGainBoost,
             memoryPaused = memoryPaused,
-            voicePersonality = voicePersonality
+            voicePersonality = voicePersonality,
+            orbStyleId = orbStyleId
         )
     }
 
@@ -104,6 +107,7 @@ class SecurePreferences(context: Context) {
             .putBoolean(KEY_MIC_GAIN_BOOST, settings.micGainBoostEnabled)
             .putBoolean(KEY_MEMORY_PAUSED, settings.memoryPaused)
             .putString(KEY_VOICE_PERSONALITY, settings.voicePersonality)
+            .putString(KEY_ORB_STYLE, OrbStyle.fromId(settings.orbStyleId).id)
             .apply()
     }
 
@@ -164,6 +168,7 @@ class SecurePreferences(context: Context) {
         private const val KEY_MIC_GAIN_BOOST = "venom_mic_gain_boost"
         private const val KEY_MEMORY_PAUSED = "venom_memory_paused"
         private const val KEY_VOICE_PERSONALITY = "venom_voice_personality"
+        private const val KEY_ORB_STYLE = "venom_orb_style"
 
         private const val MAX_STORED_MESSAGES = 250
     }

@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.venomai.free.R
 import com.venomai.free.data.model.LiveConnectionState
+import com.venomai.free.data.model.OrbStyle
 import com.venomai.free.data.model.VenomUiState
 import com.venomai.free.ui.components.ClayColors
 import com.venomai.free.ui.components.VenomOrb
@@ -270,7 +271,8 @@ fun HomeScreen(
             inputAmplitude = if (uiState.isMuted) 0f else uiState.inputAmplitude,
             outputAmplitude = uiState.outputAmplitude,
             onTap = onOrbTap,
-            orbSize = orbDp
+            orbSize = orbDp,
+            orbStyle = OrbStyle.fromId(uiState.settings.orbStyleId)
         )
 
         Spacer(modifier = Modifier.height(10.dp))

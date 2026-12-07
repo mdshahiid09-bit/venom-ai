@@ -87,7 +87,8 @@ data class VenomSettings(
     val highSpeechSensitivity: Boolean = true,
     val micGainBoostEnabled: Boolean = true,
     val memoryPaused: Boolean = false,
-    val voicePersonality: String = "Professional Jarvis"
+    val voicePersonality: String = "Professional Jarvis",
+    val orbStyleId: String = OrbStyle.DEFAULT.id
 ) {
     val hasApiKey: Boolean
         get() = apiKey.isNotBlank()
@@ -328,6 +329,7 @@ sealed interface AppScreen {
     data object TelemetrySection : AppScreen
     data object UpdatesSection : AppScreen
     data object AboutSection : AppScreen
+    data object CustomizationSection : AppScreen
     data object PermissionsSection : AppScreen
     data object MemoriesSection : AppScreen
     data object LogsSection : AppScreen

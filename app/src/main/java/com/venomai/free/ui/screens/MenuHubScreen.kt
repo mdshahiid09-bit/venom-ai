@@ -5,6 +5,7 @@ import androidx.compose.ui.unit.dp
 import com.venomai.free.BuildConfig
 import com.venomai.free.R
 import com.venomai.free.data.model.AppScreen
+import com.venomai.free.data.model.OrbStyle
 import com.venomai.free.data.model.VenomUiState
 import com.venomai.free.ui.theme.VenomColors
 
@@ -22,6 +23,15 @@ fun MenuHubScreen(
         onBack = onBack,
         extraBottomPadding = extraBottomPadding
     ) {
+        SectionNavCard(
+            iconRes = R.drawable.ic_spark,
+            accent = VenomColors.VioletAccent,
+            title = "Customization",
+            subtitle = "Choose from 8 live premium ORB styles (${OrbStyle.fromId(uiState.settings.orbStyleId).displayName} active).",
+            badge = "ORB",
+            onClick = { onNavigateSection(AppScreen.CustomizationSection) }
+        )
+
         SectionNavCard(
             iconRes = R.drawable.ic_shield,
             accent = VenomColors.EmeraldAccent,

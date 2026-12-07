@@ -47,6 +47,7 @@ import com.venomai.free.ui.components.GlassConfirmationDialog
 import com.venomai.free.ui.components.VenomBottomBar
 import com.venomai.free.ui.screens.ApiKeySectionScreen
 import com.venomai.free.ui.screens.ChatScreen
+import com.venomai.free.ui.screens.CustomizationScreen
 import com.venomai.free.ui.screens.ForcedUpdateScreen
 import com.venomai.free.ui.screens.HomeScreen
 import com.venomai.free.ui.screens.LogsSectionScreen
@@ -290,6 +291,12 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
 
                 AppScreen.AboutSection -> AboutSectionScreen(
                     onBack = { viewModel.navigateBack() }
+                )
+
+                AppScreen.CustomizationSection -> CustomizationScreen(
+                    uiState = uiState,
+                    onBack = { viewModel.navigateBack() },
+                    onUpdateSettings = { msg, fn -> viewModel.updateSettings(msg, fn) }
                 )
 
                 AppScreen.Main -> {

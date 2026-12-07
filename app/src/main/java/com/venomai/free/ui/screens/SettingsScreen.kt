@@ -37,6 +37,7 @@ import com.venomai.free.BuildConfig
 import com.venomai.free.config.DeveloperIdentity
 import com.venomai.free.R
 import com.venomai.free.data.model.AppScreen
+import com.venomai.free.data.model.OrbStyle
 import com.venomai.free.data.model.VenomSettings
 import com.venomai.free.data.model.VenomUiState
 import com.venomai.free.data.tools.VenomAccessibilityService
@@ -88,6 +89,16 @@ fun SettingsScreen(
             subtitle = "Hidden as password with last 4 chars only; never printed in logs.",
             badge = keyBadge,
             onClick = { onNavigateSection(AppScreen.ApiKeySection) }
+        )
+
+        // Customization (Premium ORB Styles)
+        SectionNavCard(
+            iconRes = R.drawable.ic_spark,
+            accent = VenomColors.VioletAccent,
+            title = "Customization",
+            subtitle = "Live ORB style gallery — active: ${OrbStyle.fromId(uiState.settings.orbStyleId).displayName}.",
+            badge = "8 ORBS",
+            onClick = { onNavigateSection(AppScreen.CustomizationSection) }
         )
 
         // 3. Voice, Accent & Loudspeaker
