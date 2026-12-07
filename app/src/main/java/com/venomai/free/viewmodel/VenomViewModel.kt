@@ -68,6 +68,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private var lastSentText: String = ""
     private var lastSentAtMs: Long = 0L
     private var lastInterruptHandledMs: Long = 0L
+    @Volatile private var pendingVoicePreviewPrompt: String? = null
 
     private val liveClient: GeminiLiveClient = GeminiLiveClient(object : GeminiLiveClient.Listener {
         override fun onSetupComplete(sessionId: Long, handshakeLatencyMs: Long) {
@@ -82,6 +83,11 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             LiveSessionService.start(appContext, isMuted = _uiState.value.isMuted, status = if (_uiState.value.isMuted) "Microphone muted" else "Listening on ${currentSettings.modelId}")
             retryAttempts = 0
             addLog("LIVE", "Connected to ${currentSettings.modelId} in ${handshakeLatencyMs}ms")
+            val previewPrompt = pendingVoicePreviewPrompt
+            if (previewPrompt != null) {
+                pendingVoicePreviewPrompt = null
+                liveClient.sendTextMessage(previewPrompt)
+            }
             _uiState.update { state ->
                 state.copy(
                     connectionState = LiveConnectionState.LISTENING,
@@ -203,6 +209,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     state.connectionState == LiveConnectionState.LISTENING
                 ) {
                     state.copy(
+                        previewingVoiceId = null,
                         connectionState = LiveConnectionState.LISTENING,
                         statusMessage = if (state.isMuted) "Muted" else "Listening"
                     )
@@ -219,6 +226,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             addLog("LIVE", "Disconnected ($code): $reason", isError = code != 1000)
             _uiState.update {
                 it.copy(
+                    previewingVoiceId = null,
                     connectionState = LiveConnectionState.IDLE,
                     statusMessage = "Offline",
                     errorBanner = if (code != 1000) reason else null
@@ -259,6 +267,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 _uiState.update {
                     it.copy(
+                        previewingVoiceId = null,
                         connectionState = LiveConnectionState.ERROR,
                         statusMessage = "Offline",
                         errorBanner = aiBrain.handleFailure(message, _uiState.value.settings.apiKey)
@@ -656,6 +665,53 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+
+    fun previewVoice(voiceId: String) {
+        val validation = VoiceCatalog.validateVoice(voiceId)
+        val profile = validation.getOrElse { err ->
+            val msg = err.message ?: "Unsupported Gemini Live voice."
+            addLog("VOICE", msg, isError = true)
+            _uiState.update { it.copy(snackbarMessage = msg) }
+            return
+        }
+        val current = _uiState.value
+        if (!current.settings.hasApiKey) {
+            _uiState.update {
+                it.copy(snackbarMessage = "Add your Gemini API key in Settings to hear live voice previews.")
+            }
+            return
+        }
+
+        // If tapping the currently previewing voice, stop preview cleanly
+        if (current.previewingVoiceId.equals(profile.id, ignoreCase = true)) {
+            pendingVoicePreviewPrompt = null
+            stopLiveSession()
+            _uiState.update { it.copy(previewingVoiceId = null, snackbarMessage = "Voice preview stopped.") }
+            return
+        }
+
+        userRequestedStop = false
+        retryAttempts = 0
+        retryJob?.cancel()
+        stopAudioAndService()
+        liveClient.disconnect()
+
+        val previewSettings = current.settings.copy(voiceName = profile.id)
+        pendingVoicePreviewPrompt =
+            "Give a short, natural 1-sentence Hinglish voice preview introducing yourself as Venom AI in the ${profile.displayName} voice."
+
+        addLog("VOICE", "Starting live voice preview: ${profile.displayName}")
+        _uiState.update {
+            it.copy(
+                previewingVoiceId = profile.id,
+                connectionState = LiveConnectionState.CONNECTING,
+                statusMessage = "Previewing ${profile.displayName}...",
+                errorBanner = null,
+                snackbarMessage = "Playing live ${profile.displayName} voice preview..."
+            )
+        }
+        liveClient.connect(previewSettings, memoryStore.all(), emptyList())
+    }
 
     fun applyVoice(voiceId: String, testInLiveSession: Boolean = false) {
         val validation = VoiceCatalog.validateVoice(voiceId)

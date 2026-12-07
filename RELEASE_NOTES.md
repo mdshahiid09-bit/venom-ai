@@ -1,7 +1,4 @@
-## What's New in Venom AI v1.0.42
+## What's New in Venom AI v1.0.43
 
-### Personalization Expansion — Part 3: Gemini Live Voice Studio
-- **Verified Gemini Live Voice Catalog (`VoiceCatalog.kt`):** 8 official prebuilt HD voices supported across all Gemini Live models — **Male (4):** `Fenrir`, `Charon`, `Puck`, `Orus`; **Female (4):** `Aoede`, `Kore`, `Leda`, `Zephyr`.
-- **Dedicated Voice Studio Screen (`VoiceStudioScreen.kt`):** All / Male / Female filter tabs, tone tags, descriptions, Apply & Save, Reset (`Fenrir`), safe Live session reconnect on voice change, and honest **"Test in Live Session"** (zero fake offline samples).
-- **Strict Validation & Girlfriend Mode Prep:** Unsupported voice IDs return clear errors without silent fallback; female-only voice pool (`Aoede`, `Kore`, `Leda`, `Zephyr`) and `girlfriendVoiceName` preference prepared for Part 6.
-- **Automated Tests:** Added `VoiceCatalogTest` (5 JUnit tests — **19 total automated tests** in CI).
+### Real Gemini Live Voice Preview in Voice Studio
+- **100% Real Live Voice Preview (`VenomViewModel.previewVoice()` + `VoiceStudioScreen.kt`):** Replaced the silent test button with a real **Voice Preview** button (plus 1-tap speaker preview icons on every voice card) that connects to Gemini Live with the selected voice and immediately speaks a real 1-sentence Hinglish introduction straight from Google's HD voice engine without overwriting your saved voice.

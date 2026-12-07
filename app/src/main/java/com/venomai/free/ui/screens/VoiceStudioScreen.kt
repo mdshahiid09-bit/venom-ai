@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -53,7 +54,8 @@ private enum class VoiceFilter(val label: String) {
 fun VoiceStudioScreen(
     uiState: VenomUiState,
     onBack: () -> Unit,
-    onApplyVoice: (voiceId: String, testInLiveSession: Boolean) -> Unit
+    onApplyVoice: (voiceId: String, testInLiveSession: Boolean) -> Unit,
+    onPreviewVoice: (voiceId: String) -> Unit
 ) {
     val savedVoice = VoiceCatalog.findById(uiState.settings.voiceName)
     var selectedVoiceId by remember(uiState.settings.voiceName) {
@@ -63,6 +65,7 @@ fun VoiceStudioScreen(
 
     val selectedProfile = VoiceCatalog.findById(selectedVoiceId)
     val hasUnsavedChange = !selectedVoiceId.equals(uiState.settings.voiceName, ignoreCase = true)
+    val isSelectedPreviewing = uiState.previewingVoiceId.equals(selectedVoiceId, ignoreCase = true)
     val isLiveActive = uiState.connectionState == LiveConnectionState.LISTENING ||
         uiState.connectionState == LiveConnectionState.SPEAKING ||
         uiState.connectionState == LiveConnectionState.THINKING ||
@@ -81,7 +84,7 @@ fun VoiceStudioScreen(
         subtitle = "Verified Gemini Live prebuilt HD voices",
         onBack = onBack
     ) {
-        // 1. Active Selection & Safe Live Reconnect Card
+        // 1. Active Selection & Real Live Voice Preview Card
         GlassCard(
             modifier = Modifier.fillMaxWidth(),
             borderAccent = VenomColors.CyanAccent.copy(alpha = 0.55f)
@@ -128,9 +131,9 @@ fun VoiceStudioScreen(
 
             Text(
                 text = if (isLiveActive) {
-                    "Live session is active — applying a new voice will safely reconnect Gemini Live so the new voice takes effect immediately."
+                    "Tap Voice Preview to hear a real live sample from Gemini Live, or Apply & Save to switch your active session."
                 } else {
-                    "Gemini Live has no offline sample playback. Save a voice and use 'Test in Live Session' (requires API key) to hear it live."
+                    "Tap Voice Preview to hear a real live Gemini HD voice sample directly from your speaker before saving."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = VenomColors.TextMuted
@@ -185,30 +188,31 @@ fun VoiceStudioScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Real Live Session Test button (no fake offline samples)
-            OutlinedButton(
-                onClick = { onApplyVoice(selectedVoiceId, true) },
+            // 100% Real Gemini Live Voice Preview Button
+            Button(
+                onClick = { onPreviewVoice(selectedVoiceId) },
                 enabled = selectedProfile != null && uiState.settings.hasApiKey,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(46.dp),
-                border = BorderStroke(1.dp, VenomColors.CyanAccent.copy(alpha = 0.65f)),
+                    .height(48.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (isSelectedPreviewing) VenomColors.CrimsonAccent else VenomColors.CyanAccent,
+                    contentColor = Color.White
+                ),
                 shape = RoundedCornerShape(14.dp)
             ) {
                 Icon(
                     painter = painterResource(id = R.drawable.ic_speaker),
                     contentDescription = null,
-                    tint = VenomColors.CyanAccent,
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = if (uiState.settings.hasApiKey) {
-                        "Test ${selectedProfile?.displayName ?: "Voice"} in Live Session"
-                    } else {
-                        "Add Gemini API Key to Test Live Voice"
+                    text = when {
+                        !uiState.settings.hasApiKey -> "Add Gemini API Key for Voice Preview"
+                        isSelectedPreviewing -> "Stop ${selectedProfile?.displayName ?: ""} Preview"
+                        else -> "Voice Preview (${selectedProfile?.displayName ?: "Voice"})"
                     },
-                    color = VenomColors.CyanAccent,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -250,13 +254,19 @@ fun VoiceStudioScreen(
             }
         }
 
-        // 3. Verified Gemini Live Voice Catalog
+        // 3. Verified Gemini Live Voice Catalog (with direct per-voice Preview button)
         visibleVoices.forEach { voice ->
             VoiceCatalogRowCard(
                 voice = voice,
                 isSelected = voice.id.equals(selectedVoiceId, ignoreCase = true),
                 isApplied = voice.id.equals(uiState.settings.voiceName, ignoreCase = true),
-                onSelect = { selectedVoiceId = voice.id }
+                isPreviewing = uiState.previewingVoiceId.equals(voice.id, ignoreCase = true),
+                canPreview = uiState.settings.hasApiKey,
+                onSelect = { selectedVoiceId = voice.id },
+                onPreview = {
+                    selectedVoiceId = voice.id
+                    onPreviewVoice(voice.id)
+                }
             )
         }
     }
@@ -267,13 +277,17 @@ private fun VoiceCatalogRowCard(
     voice: GeminiVoiceProfile,
     isSelected: Boolean,
     isApplied: Boolean,
-    onSelect: () -> Unit
+    isPreviewing: Boolean,
+    canPreview: Boolean,
+    onSelect: () -> Unit,
+    onPreview: () -> Unit
 ) {
     val genderColor = if (voice.gender == VoiceGender.FEMALE) Color(0xFFEC4899) else VenomColors.CyanAccent
 
     GlassCard(
         modifier = Modifier.fillMaxWidth(),
         borderAccent = when {
+            isPreviewing -> VenomColors.CyanAccent
             isSelected -> VenomColors.VioletAccent
             isApplied -> VenomColors.EmeraldAccent.copy(alpha = 0.7f)
             else -> VenomColors.GlassBorderSubtle
@@ -309,11 +323,21 @@ private fun VoiceCatalogRowCard(
                             fontWeight = FontWeight.Bold
                         )
                     }
-                    Text(
-                        text = voice.toneTag,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = VenomColors.TextMuted
-                    )
+                    if (isApplied) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(VenomColors.EmeraldAccent.copy(alpha = 0.16f))
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "SAVED",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = VenomColors.EmeraldAccent,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
                 }
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
@@ -323,24 +347,34 @@ private fun VoiceCatalogRowCard(
                 )
             }
 
-            if (isSelected || isApplied) {
-                Spacer(modifier = Modifier.width(8.dp))
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(
-                            if (isApplied) VenomColors.EmeraldAccent.copy(alpha = 0.16f)
-                            else VenomColors.VioletAccent.copy(alpha = 0.16f)
-                        )
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        text = if (isApplied) "SAVED" else "SELECTED",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (isApplied) VenomColors.EmeraldAccent else VenomColors.VioletAccent,
-                        fontWeight = FontWeight.Bold
+            Spacer(modifier = Modifier.width(10.dp))
+
+            // Quick 1-tap Real Live Voice Preview icon button
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(
+                        when {
+                            isPreviewing -> VenomColors.CrimsonAccent.copy(alpha = 0.18f)
+                            canPreview -> VenomColors.CyanAccent.copy(alpha = 0.16f)
+                            else -> Color(0x1464748B)
+                        }
                     )
-                }
+                    .border(
+                        width = 1.dp,
+                        color = if (isPreviewing) VenomColors.CrimsonAccent else VenomColors.CyanAccent.copy(alpha = 0.45f),
+                        shape = CircleShape
+                    )
+                    .clickable(enabled = canPreview, onClick = onPreview),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_speaker),
+                    contentDescription = "Preview ${voice.displayName}",
+                    tint = if (isPreviewing) VenomColors.CrimsonAccent else VenomColors.CyanAccent,
+                    modifier = Modifier.size(18.dp)
+                )
             }
         }
     }

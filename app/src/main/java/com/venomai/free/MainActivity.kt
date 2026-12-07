@@ -303,7 +303,8 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                 AppScreen.VoiceStudioSection -> VoiceStudioScreen(
                     uiState = uiState,
                     onBack = { viewModel.navigateBack() },
-                    onApplyVoice = { voiceId, testLive -> viewModel.applyVoice(voiceId, testLive) }
+                    onApplyVoice = { voiceId, testLive -> viewModel.applyVoice(voiceId, testLive) },
+                    onPreviewVoice = { voiceId -> viewModel.previewVoice(voiceId) }
                 )
 
                 AppScreen.Main -> {

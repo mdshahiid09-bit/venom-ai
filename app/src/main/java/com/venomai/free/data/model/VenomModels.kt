@@ -355,5 +355,6 @@ data class VenomUiState(
     val showClearChatDialog: Boolean = false,
     val showResetSettingsDialog: Boolean = false,
     val showInstallPermissionDialog: Boolean = false,
+    val previewingVoiceId: String? = null,
     val snackbarMessage: String? = null
 )
