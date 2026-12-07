@@ -1,13 +1,15 @@
 package com.venomai.free.brain
 
 import com.venomai.free.config.DeveloperIdentity
-
 import com.venomai.free.data.live.LiveFunctionCall
 import com.venomai.free.data.tools.DeviceToolsExecutor
 import com.venomai.free.data.tools.ToolExecutionResult
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
@@ -36,8 +38,8 @@ class AIToolOrchestrator(
     }
 
     /**
-     * Orders calls (device controls before foreground app launches), enforces max tools per turn
-     * and anti-loop limits, validates arguments, executes off Main thread, and validates results.
+     * Orders calls (device controls before foreground app launches), enforces max tools per turn,
+     * anti-loop limits, argument validation, per-tool timeout, and cancellation-safe off-Main execution.
      */
     suspend fun executeBatch(
         calls: List<LiveFunctionCall>,
@@ -99,14 +101,23 @@ class AIToolOrchestrator(
                 return@forEachIndexed
             }
 
-            // 4. Execute tool off Main thread (UI-launching internals hop to Main only when starting intents)
-            // When chaining device controls + foreground app launch in 1 command, allow a brief settle pause before launching
+            // 4. Execute tool off Main thread with bounded timeout and strict CancellationException propagation
             if (call.name in launchTools && index > 0) {
                 delay(150L)
             }
             val rawResult = withContext(Dispatchers.IO) {
                 try {
-                    executor.execute(call.name, call.args)
+                    withTimeout(TOOL_TIMEOUT_MS) {
+                        executor.execute(call.name, call.args)
+                    }
+                } catch (e: TimeoutCancellationException) {
+                    ToolExecutionResult(
+                        responseText = "${call.name} timed out after ${TOOL_TIMEOUT_MS / 1000L} seconds.",
+                        chatNotice = "timed out",
+                        isError = true
+                    )
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     ToolExecutionResult(
                         responseText = "${call.name} failed: ${e.localizedMessage ?: "unexpected error"}",
@@ -131,49 +142,50 @@ class AIToolOrchestrator(
         return outputs
     }
 
-    private fun validateToolArgs(name: String, args: JsonObject): String? {
-        fun str(key: String) = args[key]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-        fun hasNumber(key: String): Boolean {
-            val p = args[key]?.jsonPrimitive ?: return false
-            return p.doubleOrNull != null || p.intOrNull != null ||
-                p.contentOrNull?.trim()?.removeSuffix("%")?.toDoubleOrNull() != null
-        }
-
-        return when (name) {
-            "open_app" -> if (str("name").isEmpty()) "app 'name' is required" else null
-            "play_youtube" -> if (str("query").isEmpty()) "search 'query' is required" else null
-            "set_volume" -> if (!hasNumber("percent")) "numeric 'percent' (0-100) is required" else null
-            "set_brightness" -> if (!hasNumber("percent")) "numeric 'percent' (0-100) is required" else null
-            "send_whatsapp_message" -> when {
-                str("recipient").isEmpty() -> "'recipient' is required"
-                str("message").isEmpty() -> "'message' is required"
-                else -> null
-            }
-            "search_contact" -> if (str("name").isEmpty()) "contact 'name' is required" else null
-            "call_contact" -> if (str("name").isEmpty()) "contact 'name' is required" else null
-            "remember" -> when {
-                str("fact").isEmpty() -> "'fact' is required"
-                DeveloperIdentity.isProtectedIdentityOverrideAttempt(str("fact")) ->
-                    "Official app, assistant, and developer identity is permanently locked and cannot be overwritten in memory."
-                else -> null
-            }
-            "forget" -> when {
-                str("about").isEmpty() -> "'about' topic is required"
-                DeveloperIdentity.isProtectedIdentityOverrideAttempt(str("about")) ->
-                    "Official app, assistant, and developer identity is permanently locked and cannot be deleted."
-                else -> null
-            }
-            "set_dnd" -> {
-                val mode = str("mode").lowercase()
-                val allowed = setOf("", "priority", "total_silence", "alarms_only", "none", "silent", "alarms")
-                if (mode !in allowed) "invalid DND mode '$mode'" else null
-            }
-            else -> null
-        }
-    }
-
     companion object {
         const val MAX_TOOLS_PER_TURN = 6
         const val MAX_CONSECUTIVE_SAME_TOOL = 2
+        const val TOOL_TIMEOUT_MS = 12_000L
+
+        fun validateToolArgs(name: String, args: JsonObject): String? {
+            fun str(key: String) = args[key]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            fun hasNumber(key: String): Boolean {
+                val p = args[key]?.jsonPrimitive ?: return false
+                return p.doubleOrNull != null || p.intOrNull != null ||
+                    p.contentOrNull?.trim()?.removeSuffix("%")?.toDoubleOrNull() != null
+            }
+
+            return when (name) {
+                "open_app" -> if (str("name").isEmpty()) "app 'name' is required" else null
+                "play_youtube" -> if (str("query").isEmpty()) "search 'query' is required" else null
+                "set_volume" -> if (!hasNumber("percent")) "numeric 'percent' (0-100) is required" else null
+                "set_brightness" -> if (!hasNumber("percent")) "numeric 'percent' (0-100) is required" else null
+                "send_whatsapp_message" -> when {
+                    str("recipient").isEmpty() -> "'recipient' is required"
+                    str("message").isEmpty() -> "'message' is required"
+                    else -> null
+                }
+                "search_contact" -> if (str("name").isEmpty()) "contact 'name' is required" else null
+                "call_contact" -> if (str("name").isEmpty()) "contact 'name' is required" else null
+                "remember" -> when {
+                    str("fact").isEmpty() -> "'fact' is required"
+                    DeveloperIdentity.isProtectedIdentityOverrideAttempt(str("fact")) ->
+                        "Official app, assistant, and developer identity is permanently locked and cannot be overwritten in memory."
+                    else -> null
+                }
+                "forget" -> when {
+                    str("about").isEmpty() -> "'about' topic is required"
+                    DeveloperIdentity.isProtectedIdentityOverrideAttempt(str("about")) ->
+                        "Official app, assistant, and developer identity is permanently locked and cannot be deleted."
+                    else -> null
+                }
+                "set_dnd" -> {
+                    val mode = str("mode").lowercase()
+                    val allowed = setOf("", "priority", "total_silence", "alarms_only", "none", "silent", "alarms")
+                    if (mode !in allowed) "invalid DND mode '$mode'" else null
+                }
+                else -> null
+            }
+        }
     }
 }

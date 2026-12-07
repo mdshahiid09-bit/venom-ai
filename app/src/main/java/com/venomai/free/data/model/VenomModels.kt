@@ -1,5 +1,6 @@
 package com.venomai.free.data.model
 
+import com.venomai.free.data.remote.RtdbUiState
 import kotlinx.serialization.Serializable
 
 enum class LiveConnectionState {
@@ -344,6 +345,7 @@ data class VenomUiState(
     val userProfile: UserPersonalProfile = UserPersonalProfile(),
     val customInstructions: GlobalCustomInstructionsConfig = GlobalCustomInstructionsConfig(),
     val girlfriendMode: GirlfriendModeConfig = GirlfriendModeConfig(),
+    val rtdbState: RtdbUiState = RtdbUiState(),
     val connectionState: LiveConnectionState = LiveConnectionState.IDLE,
     val isMuted: Boolean = false,
     val statusMessage: String = "Offline",

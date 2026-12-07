@@ -1,6 +1,9 @@
 package com.venomai.free.brain
 
+import com.venomai.free.data.model.GirlfriendModeConfig
+import com.venomai.free.data.model.GlobalCustomInstructionsConfig
 import com.venomai.free.data.model.MemoryEntry
+import com.venomai.free.data.model.UserPersonalProfile
 import com.venomai.free.data.model.VenomSettings
 import com.venomai.free.data.storage.MemoryStore
 import com.venomai.free.data.tools.DeviceToolsExecutor
@@ -19,13 +22,35 @@ class AIBrain(
     val promptEngine = SystemPromptEngine()
     val toolOrchestrator = AIToolOrchestrator(toolsExecutor, validator, responseProcessor)
 
+    private val duplicateGuard = DuplicateRequestGuard()
+
+    fun shouldSkipDuplicateRequest(rawInput: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+        return duplicateGuard.shouldSkip(rawInput, nowMs)
+    }
+
+    fun resetDuplicateGuard() {
+        duplicateGuard.reset()
+    }
+
     suspend fun processInput(request: AIRequest): AIResponse = withContext(Dispatchers.Default) {
-        val intent = reasoningEngine.classifyIntent(request)
-        val memories = contextProvider.getRelevantMemories(request.rawInput, intent)
-        val plan = reasoningEngine.buildReasoningPlan(intent, request.rawInput)
-        val reasoning = reasoningEngine.analyzeReasoning(request, intent, memories)
-        val blueprint = reasoningEngine.buildResponseBlueprint(request, intent, memories)
-        val hint = contextProvider.buildContextDigest(intent, memories, request.recentContext)
+        val boundedContext = AIContextProvider.assembleBoundedContext(request.recentContext)
+        val boundedRequest = request.copy(recentContext = boundedContext)
+        val intent = reasoningEngine.classifyIntent(boundedRequest)
+        val memories = contextProvider.getRelevantMemories(
+            input = boundedRequest.rawInput,
+            intent = intent,
+            memoryPaused = boundedRequest.settings.memoryPaused
+        )
+        val plan = reasoningEngine.buildReasoningPlan(intent, boundedRequest.rawInput)
+        val reasoning = reasoningEngine.analyzeReasoning(boundedRequest, intent, memories)
+        val blueprint = reasoningEngine.buildResponseBlueprint(boundedRequest, intent, memories)
+        val modeLabel = if (boundedRequest.isVoiceTurn) "LIVE_VOICE" else "TEXT_CHAT"
+        val hint = contextProvider.buildContextDigest(
+            intent = intent,
+            relevantMemories = memories,
+            recentContext = boundedContext,
+            modeLabel = modeLabel
+        )
 
         AIResponse(
             intent = intent,
@@ -42,9 +67,22 @@ class AIBrain(
         settings: VenomSettings,
         memories: List<MemoryEntry>,
         recentContext: List<String>,
-        mode: PromptMode = PromptMode.LIVE_VOICE
+        mode: PromptMode = PromptMode.LIVE_VOICE,
+        userProfile: UserPersonalProfile = UserPersonalProfile(),
+        customInstructions: GlobalCustomInstructionsConfig = GlobalCustomInstructionsConfig(),
+        girlfriendMode: GirlfriendModeConfig = GirlfriendModeConfig()
     ): String {
-        return promptEngine.assemble(settings, memories, recentContext, mode)
+        val boundedHistory = AIContextProvider.assembleBoundedContext(recentContext)
+        val safeMemories = if (settings.memoryPaused) emptyList() else memories
+        return promptEngine.assemble(
+            settings = settings,
+            memories = safeMemories,
+            recentContext = boundedHistory,
+            mode = mode,
+            userProfile = userProfile,
+            customInstructions = customInstructions,
+            girlfriendMode = girlfriendMode
+        )
     }
 
     fun processToolResult(toolName: String, result: ToolExecutionResult): String {
@@ -64,5 +102,40 @@ class AIBrain(
 
     fun handleFailure(rawError: String, apiKey: String): String {
         return responseProcessor.formatIntelligentError(rawError, apiKey)
+    }
+}
+
+/**
+ * Thread-safe normalized duplicate-request guard to prevent rapid duplicate AI requests.
+ */
+class DuplicateRequestGuard(
+    private val windowMs: Long = DEFAULT_WINDOW_MS
+) {
+    private val lock = Any()
+    private var lastNormalized: String = ""
+    private var lastTimestampMs: Long = 0L
+
+    fun shouldSkip(rawInput: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val normalized = rawInput.trim().lowercase().replace(Regex("\\s+"), " ")
+        if (normalized.isEmpty()) return true
+        synchronized(lock) {
+            val isDuplicate = normalized == lastNormalized && (nowMs - lastTimestampMs) in 0L until windowMs
+            if (!isDuplicate) {
+                lastNormalized = normalized
+                lastTimestampMs = nowMs
+            }
+            return isDuplicate
+        }
+    }
+
+    fun reset() {
+        synchronized(lock) {
+            lastNormalized = ""
+            lastTimestampMs = 0L
+        }
+    }
+
+    companion object {
+        const val DEFAULT_WINDOW_MS = 1200L
     }
 }

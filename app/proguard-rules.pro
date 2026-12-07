@@ -14,6 +14,13 @@
 -keepclasseswithmembers class com.venomai.free.data.model.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
+-keep,includedescriptorclasses class com.venomai.free.data.remote.**$$serializer { *; }
+-keepclassmembers class com.venomai.free.data.remote.** {
+    *** Companion;
+}
+-keepclasseswithmembers class com.venomai.free.data.remote.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
 
 # OkHttp
 -dontwarn okhttp3.**

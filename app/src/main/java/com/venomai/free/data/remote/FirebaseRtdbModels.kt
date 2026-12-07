@@ -1,0 +1,281 @@
+package com.venomai.free.data.remote
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
+enum class RtdbConnectionState {
+    IDLE,
+    SYNCING,
+    ONLINE_SYNCED,
+    OFFLINE_CACHED,
+    ACCESS_DENIED,
+    ERROR
+}
+
+@Serializable
+data class RemoteAppConfig(
+    val schemaVersion: Int = FirebaseRtdbPaths.SCHEMA_VERSION,
+    val displayAppName: String = "",
+    val displayDeveloperName: String = "",
+    val updatedAtMs: Long = 0L
+)
+
+@Serializable
+data class RemotePlanCatalogItem(
+    val id: String = "",
+    val name: String = "",
+    val priceDisplay: String = "",
+    val billingCycle: String = "",
+    val available: Boolean = false,
+    val benefits: List<String> = emptyList(),
+    val dailyLimitNote: String = ""
+)
+
+@Serializable
+data class RemoteAnnouncement(
+    val id: String = "",
+    val title: String = "",
+    val message: String = "",
+    val active: Boolean = false,
+    val actionUrl: String = "",
+    val updatedAtMs: Long = 0L
+)
+
+@Serializable
+data class RemoteMaintenanceState(
+    val enabled: Boolean = false,
+    val title: String = "",
+    val message: String = "",
+    val scheduledWindow: String = "",
+    val updatedAtMs: Long = 0L
+)
+
+@Serializable
+data class RemoteVersionPolicy(
+    val minVersionCode: Int = 0,
+    val minVersionName: String = "",
+    val latestVersionName: String = "",
+    val forceUpdate: Boolean = false,
+    val releaseNotesUrl: String = ""
+)
+
+@Serializable
+data class RemoteFeatureFlags(
+    val girlfriendModeEnabled: Boolean = true,
+    val voiceStudioEnabled: Boolean = true,
+    val plansScreenEnabled: Boolean = true,
+    val announcementsEnabled: Boolean = true
+)
+
+@Serializable
+data class RemoteSupportLinks(
+    val whatsappUrl: String = "",
+    val telegramUrl: String = "",
+    val supportEmail: String = "",
+    val supportNote: String = ""
+)
+
+@Serializable
+data class RemoteLicenseStatusSnapshot(
+    val keyId: String = "",
+    val plan: String = "FREE",
+    val status: String = "UNKNOWN",
+    val isEvaluation: Boolean = false,
+    val evaluationType: String = "",
+    val expiresAtMs: Long = 0L,
+    val maxDevices: Int = 1,
+    val entitlements: List<String> = emptyList(),
+    val updatedAtMs: Long = 0L
+)
+
+@Serializable
+data class RtdbPublicSnapshot(
+    val schemaVersion: Int = FirebaseRtdbPaths.SCHEMA_VERSION,
+    val appConfig: RemoteAppConfig = RemoteAppConfig(),
+    val plans: List<RemotePlanCatalogItem> = emptyList(),
+    val announcements: List<RemoteAnnouncement> = emptyList(),
+    val maintenance: RemoteMaintenanceState = RemoteMaintenanceState(),
+    val versionPolicy: RemoteVersionPolicy = RemoteVersionPolicy(),
+    val featureFlags: RemoteFeatureFlags = RemoteFeatureFlags(),
+    val supportLinks: RemoteSupportLinks = RemoteSupportLinks(),
+    val syncedAtMs: Long = 0L
+)
+
+data class RtdbUiState(
+    val connectionState: RtdbConnectionState = RtdbConnectionState.IDLE,
+    val snapshot: RtdbPublicSnapshot = RtdbPublicSnapshot(),
+    val isFromCache: Boolean = false,
+    val lastError: String? = null
+)
+
+object RtdbPayloadMapper {
+    val json: Json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+        coerceInputValues = true
+    }
+
+    fun encodeSnapshot(snapshot: RtdbPublicSnapshot): String = json.encodeToString(snapshot)
+
+    fun decodeSnapshot(raw: String?): RtdbPublicSnapshot? {
+        if (raw.isNullOrBlank()) return null
+        return try {
+            json.decodeFromString<RtdbPublicSnapshot>(raw)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Parses a raw RTDB `/public` map (from Firebase DataSnapshot.value) into a strongly-typed
+     * [RtdbPublicSnapshot] without ever throwing on missing or malformed fields.
+     */
+    fun parsePublicRootMap(raw: Any?, syncedAtMs: Long = System.currentTimeMillis()): RtdbPublicSnapshot {
+        val root = raw as? Map<*, *> ?: return RtdbPublicSnapshot(syncedAtMs = syncedAtMs)
+
+        val appCfgMap = root["app_config"] as? Map<*, *>
+        val appConfig = RemoteAppConfig(
+            schemaVersion = asInt(appCfgMap?.get("schemaVersion"), FirebaseRtdbPaths.SCHEMA_VERSION),
+            displayAppName = asString(appCfgMap?.get("displayAppName")),
+            displayDeveloperName = asString(appCfgMap?.get("displayDeveloperName")),
+            updatedAtMs = asLong(appCfgMap?.get("updatedAtMs"))
+        )
+
+        val plansMap = root["plans"] as? Map<*, *>
+        val plans = plansMap?.entries
+            ?.mapNotNull { (k, v) ->
+                val item = v as? Map<*, *> ?: return@mapNotNull null
+                val id = asString(item["id"]).ifBlank { k?.toString().orEmpty() }
+                if (id.isBlank()) return@mapNotNull null
+                RemotePlanCatalogItem(
+                    id = id.uppercase(),
+                    name = asString(item["name"]).ifBlank { id.uppercase() },
+                    priceDisplay = asString(item["priceDisplay"]),
+                    billingCycle = asString(item["billingCycle"]),
+                    available = asBoolean(item["available"], false),
+                    benefits = asStringList(item["benefits"]),
+                    dailyLimitNote = asString(item["dailyLimitNote"])
+                )
+            }
+            ?.sortedBy {
+                when (it.id) {
+                    "FREE" -> 0
+                    "PRO" -> 1
+                    "MAX" -> 2
+                    else -> 3
+                }
+            }
+            .orEmpty()
+
+        val annRaw = root["announcements"]
+        val announcements = when (annRaw) {
+            is Map<*, *> -> annRaw.entries.mapNotNull { (k, v) ->
+                parseAnnouncement(k?.toString().orEmpty(), v as? Map<*, *>)
+            }
+            is List<*> -> annRaw.mapIndexedNotNull { idx, v ->
+                parseAnnouncement("ann_$idx", v as? Map<*, *>)
+            }
+            else -> emptyList()
+        }.filter { it.active && (it.title.isNotBlank() || it.message.isNotBlank()) }
+
+        val maintMap = root["maintenance"] as? Map<*, *>
+        val maintenance = RemoteMaintenanceState(
+            enabled = asBoolean(maintMap?.get("enabled"), false),
+            title = asString(maintMap?.get("title")),
+            message = asString(maintMap?.get("message")),
+            scheduledWindow = asString(maintMap?.get("scheduledWindow")),
+            updatedAtMs = asLong(maintMap?.get("updatedAtMs"))
+        )
+
+        val verMap = root["version_policy"] as? Map<*, *>
+        val versionPolicy = RemoteVersionPolicy(
+            minVersionCode = asInt(verMap?.get("minVersionCode"), 0),
+            minVersionName = asString(verMap?.get("minVersionName")),
+            latestVersionName = asString(verMap?.get("latestVersionName")),
+            forceUpdate = asBoolean(verMap?.get("forceUpdate"), false),
+            releaseNotesUrl = asString(verMap?.get("releaseNotesUrl"))
+        )
+
+        val flagsMap = root["feature_flags"] as? Map<*, *>
+        val featureFlags = RemoteFeatureFlags(
+            girlfriendModeEnabled = asBoolean(flagsMap?.get("girlfriendModeEnabled"), true),
+            voiceStudioEnabled = asBoolean(flagsMap?.get("voiceStudioEnabled"), true),
+            plansScreenEnabled = asBoolean(flagsMap?.get("plansScreenEnabled"), true),
+            announcementsEnabled = asBoolean(flagsMap?.get("announcementsEnabled"), true)
+        )
+
+        val supMap = root["support"] as? Map<*, *>
+        val supportLinks = RemoteSupportLinks(
+            whatsappUrl = asString(supMap?.get("whatsappUrl")),
+            telegramUrl = asString(supMap?.get("telegramUrl")),
+            supportEmail = asString(supMap?.get("supportEmail")),
+            supportNote = asString(supMap?.get("supportNote"))
+        )
+
+        return RtdbPublicSnapshot(
+            schemaVersion = appConfig.schemaVersion,
+            appConfig = appConfig,
+            plans = plans,
+            announcements = announcements,
+            maintenance = maintenance,
+            versionPolicy = versionPolicy,
+            featureFlags = featureFlags,
+            supportLinks = supportLinks,
+            syncedAtMs = syncedAtMs
+        )
+    }
+
+    fun parseLicenseStatusMap(keyId: String, raw: Any?): RemoteLicenseStatusSnapshot? {
+        val m = raw as? Map<*, *> ?: return null
+        return RemoteLicenseStatusSnapshot(
+            keyId = asString(m["keyId"]).ifBlank { keyId },
+            plan = asString(m["plan"]).ifBlank { "FREE" }.uppercase(),
+            status = asString(m["status"]).ifBlank { "UNKNOWN" }.uppercase(),
+            isEvaluation = asBoolean(m["isEvaluation"], false),
+            evaluationType = asString(m["evaluationType"]),
+            expiresAtMs = asLong(m["expiresAtMs"]),
+            maxDevices = asInt(m["maxDevices"], 1).coerceAtLeast(1),
+            entitlements = asStringList(m["entitlements"]),
+            updatedAtMs = asLong(m["updatedAtMs"])
+        )
+    }
+
+    private fun parseAnnouncement(fallbackId: String, map: Map<*, *>?): RemoteAnnouncement? {
+        if (map == null) return null
+        return RemoteAnnouncement(
+            id = asString(map["id"]).ifBlank { fallbackId },
+            title = asString(map["title"]),
+            message = asString(map["message"]),
+            active = asBoolean(map["active"], false),
+            actionUrl = asString(map["actionUrl"]),
+            updatedAtMs = asLong(map["updatedAtMs"])
+        )
+    }
+
+    private fun asString(v: Any?): String = (v as? String)?.trim().orEmpty()
+
+    private fun asBoolean(v: Any?, default: Boolean): Boolean = when (v) {
+        is Boolean -> v
+        is String -> v.equals("true", ignoreCase = true)
+        else -> default
+    }
+
+    private fun asInt(v: Any?, default: Int): Int = when (v) {
+        is Number -> v.toInt()
+        is String -> v.trim().toIntOrNull() ?: default
+        else -> default
+    }
+
+    private fun asLong(v: Any?, default: Long = 0L): Long = when (v) {
+        is Number -> v.toLong()
+        is String -> v.trim().toLongOrNull() ?: default
+        else -> default
+    }
+
+    private fun asStringList(v: Any?): List<String> = when (v) {
+        is List<*> -> v.mapNotNull { (it as? String)?.trim()?.takeIf { s -> s.isNotEmpty() } }
+        is Map<*, *> -> v.values.mapNotNull { (it as? String)?.trim()?.takeIf { s -> s.isNotEmpty() } }
+        else -> emptyList()
+    }
+}

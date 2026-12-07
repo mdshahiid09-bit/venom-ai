@@ -1,0 +1,30 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "public": {
+      ".read": true,
+      ".write": "auth != null && root.child('admin_allowlist').child(auth.uid).exists()"
+    },
+    "licenses_public_status": {
+      ".read": false,
+      ".write": false,
+      "$keyId": {
+        ".read": true,
+        ".write": "auth != null && root.child('admin_allowlist').child(auth.uid).exists()"
+      }
+    },
+    "admin_allowlist": {
+      ".read": "auth != null && root.child('admin_allowlist').child(auth.uid).exists()",
+      ".write": false
+    },
+    "admin_records": {
+      ".read": "auth != null && root.child('admin_allowlist').child(auth.uid).exists()",
+      ".write": "auth != null && root.child('admin_allowlist').child(auth.uid).exists()"
+    },
+    "admin_audit_logs": {
+      ".read": "auth != null && root.child('admin_allowlist').child(auth.uid).exists()",
+      ".write": "auth != null && root.child('admin_allowlist').child(auth.uid).exists()"
+    }
+  }
+}

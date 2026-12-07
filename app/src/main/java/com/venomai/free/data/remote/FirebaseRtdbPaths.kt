@@ -1,0 +1,40 @@
+package com.venomai.free.data.remote
+
+/**
+ * Canonical Firebase Realtime Database (RTDB) paths for Venom AI (`venom-ai-pro`).
+ * Spark Free (₹0) constraints:
+ * - RTDB ONLY (+ optional Analytics).
+ * - ZERO Firebase Storage, ZERO Cloud Functions, ZERO end-user Firebase Auth.
+ * - End-user Venom AI app only performs read-only access on published public nodes
+ *   and specific per-key license status nodes (never privileged writes).
+ */
+object FirebaseRtdbPaths {
+    const val RTDB_URL: String = "https://venom-ai-pro-default-rtdb.asia-southeast1.firebasedatabase.app"
+    const val SCHEMA_VERSION: Int = 1
+
+    const val PUBLIC_ROOT: String = "public"
+    const val PUBLIC_APP_CONFIG: String = "public/app_config"
+    const val PUBLIC_PLANS: String = "public/plans"
+    const val PUBLIC_ANNOUNCEMENTS: String = "public/announcements"
+    const val PUBLIC_MAINTENANCE: String = "public/maintenance"
+    const val PUBLIC_VERSION_POLICY: String = "public/version_policy"
+    const val PUBLIC_FEATURE_FLAGS: String = "public/feature_flags"
+    const val PUBLIC_SUPPORT: String = "public/support"
+
+    /**
+     * Per-key read-only status node for Part 4 customer license verification.
+     * Parent node `/licenses_public_status` MUST have `.read = false` in RTDB rules
+     * so unauthenticated clients cannot enumerate keys.
+     */
+    const val LICENSES_PUBLIC_STATUS_ROOT: String = "licenses_public_status"
+
+    /** Admin-only paths — NEVER readable or writable by Venom AI end-user app. */
+    const val ADMIN_RECORDS_ROOT: String = "admin_records"
+    const val ADMIN_ALLOWLIST_ROOT: String = "admin_allowlist"
+    const val ADMIN_AUDIT_LOGS_ROOT: String = "admin_audit_logs"
+
+    fun licenseStatusPath(sanitizedKeyId: String): String {
+        val clean = sanitizedKeyId.trim().replace(Regex("[^A-Za-z0-9_-]"), "")
+        return "$LICENSES_PUBLIC_STATUS_ROOT/$clean"
+    }
+}

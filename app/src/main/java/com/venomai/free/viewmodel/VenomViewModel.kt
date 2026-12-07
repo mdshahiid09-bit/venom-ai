@@ -28,6 +28,9 @@ import com.venomai.free.data.model.GlobalCustomInstructionsConfig
 import com.venomai.free.data.model.UserPersonalProfile
 import com.venomai.free.data.model.VenomUiState
 import com.venomai.free.data.model.VoiceCatalog
+import com.venomai.free.data.remote.FirebaseRtdbRepository
+import com.venomai.free.data.remote.RtdbConnectionState
+import com.venomai.free.data.remote.VenomAnalytics
 import com.venomai.free.data.storage.MemoryStore
 import com.venomai.free.data.storage.SecurePreferences
 import com.venomai.free.data.tools.DeviceToolsExecutor
@@ -50,6 +53,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private val storage = SecurePreferences(appContext)
     private val memoryStore = MemoryStore(appContext)
     val updateManager = GitHubUpdateManager(appContext)
+    val rtdbRepository = FirebaseRtdbRepository(appContext)
+    private val analytics = VenomAnalytics(appContext)
 
     private val toolsExecutor = DeviceToolsExecutor(
         context = appContext,
@@ -417,6 +422,23 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         addLog("INIT", "Venom Ai initialized (${loadedMemories.size} memories loaded)")
+        analytics.logSafeEvent("venom_app_started")
+        viewModelScope.launch {
+            rtdbRepository.state.collect { remoteState ->
+                _uiState.update { it.copy(rtdbState = remoteState) }
+            }
+        }
+        viewModelScope.launch {
+            val synced = rtdbRepository.syncPublicSnapshot(force = false)
+            if (synced.connectionState == RtdbConnectionState.ONLINE_SYNCED) {
+                analytics.logSafeEvent("venom_rtdb_sync_ok")
+                addLog("RTDB", "Public config synced (plans=${synced.snapshot.plans.size})")
+            } else {
+                analytics.logSafeEvent("venom_rtdb_sync_fallback")
+                addLog("RTDB", "RTDB state=${synced.connectionState.name} (cached=${synced.isFromCache})")
+            }
+            rtdbRepository.attachMaintenanceListener()
+        }
 
         viewModelScope.launch {
             LiveSessionControlBus.actions.collect { action ->
@@ -1394,7 +1416,15 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         private const val MAX_AUTO_RETRIES = 2
     }
 
+    fun refreshRemoteConfig(force: Boolean = true) {
+        viewModelScope.launch {
+            val synced = rtdbRepository.syncPublicSnapshot(force = force)
+            addLog("RTDB", "Manual RTDB refresh -> ${synced.connectionState.name}")
+        }
+    }
+
     override fun onCleared() {
+        rtdbRepository.detachListeners()
         liveClient.disconnect()
         stopAudioAndService()
         super.onCleared()

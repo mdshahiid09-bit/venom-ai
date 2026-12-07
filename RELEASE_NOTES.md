@@ -1,3 +1,14 @@
+## v1.0.56 — Main Roadmap Part 3: Firebase Realtime Database (Spark Free ₹0)
+- Integrated Firebase Realtime Database (`venom-ai-pro`, `asia-southeast1`) + privacy-conscious Firebase Analytics ONLY (zero Firebase Storage, zero end-user Firebase Auth, zero Cloud Functions/Blaze).
+- Added `FirebaseRtdbPaths`, `FirebaseRtdbModels`, `FirebaseRtdbRepository` (60s Spark refresh cooldown, local offline cache fallback, read-only `/public` sync, per-key license status lookup for Part 4, clean listener detachment on `onCleared`), and `VenomAnalytics`.
+- Added production-ready `firebase/database.rules.json` (root deny, public read-only `/public`, non-listable per-key license status, admin-UID-only writes) and `FIREBASE_RTDB_SCHEMA.md`.
+- Added 10 new JUnit tests in `FirebaseRtdbIntegrationTest.kt` (total **66 automated CI tests across 9 files**). All 21 locked tools (`DeviceToolsExecutor.kt`) remain 100% untouched.
+
+## v1.0.55 — Main Roadmap Part 1 (Master Foundation) & Part 2 (AI Brain & Context Engine)
+- **Part 1 — Master Foundation & Architecture:** Completed full project audit and added `ARCHITECTURE.md` and `ROADMAP.md` (Original Main 8-Part Roadmap with honest status tracking), plus reconciled `AGENTS.md` with permanent Firebase Spark Free (₹0) RTDB-only restrictions, future FREE/PRO/MAX licensing contracts, and deferred Admin Panel rules.
+- **Part 2 — AI Brain & Context Engine Upgrades:** Enhanced `AIContextProvider` with bounded conversation context (`20` turns / `4000` chars), `memoryPaused` privacy enforcement, and identity-override filtering; added `12s` per-tool timeout and strict coroutine `CancellationException` propagation in `AIToolOrchestrator`; added thread-safe `DuplicateRequestGuard` and full prompt forwarding in `AIBrain`.
+- **Automated Tests:** Added 12 new JUnit tests in `AIBrainEngineTest.kt` (bringing total CI test suite to **56 automated tests across 8 files**). All 21 locked device & memory tools (`DeviceToolsExecutor.kt`) remain 100% untouched.
+
 ## v1.0.54 — Advanced Girlfriend Mode Instant-Apply & Live Persona Upgrade
 - Fixed Girlfriend Mode controls so every toggle, female voice selection, language, emotional style, and topic change saves and applies immediately on tap (no lost changes on back navigation).
 - Added 1-tap **"Talk Live with <Name>"** launch button inside Girlfriend Mode and a live active status pill on Home Screen when Girlfriend Mode is ON.

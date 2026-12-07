@@ -105,7 +105,7 @@ gh release download v<new_versionName> -p "VenomAi-release.apk" -D "/storage/emu
 - **UI Masking:** Settings displays only the last 4 characters (`••••XXXX`) with an eye toggle to reveal on demand.
 - **No Hardcoded Secrets:** Keystore and passwords stay strictly out of git (`.gitignore`) and inside GitHub Actions Secrets (`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`).
 
-### Identified Regression Watchpoints (For Future Parts — Not Modified Now)
+### Historical Baseline Watchpoints (Items 1 & 2 Resolved in v1.0.52)
 1. **Bluetooth Routing vs Loudspeaker:** `LiveAudioEngine.configureCommunicationRouting()` currently picks `TYPE_BUILTIN_SPEAKER` when `loudspeakerEnabled == true`; if a Bluetooth headset is connected, checking for `TYPE_BLUETOOTH_SCO` / `TYPE_BLE_HEADSET` first will prevent overriding headset audio.
 2. **Localized YouTube UI:** `VenomAccessibilityService.isRealYouTubeVideoDescription()` checks English words (`view`, `minute`, `second`, `hour`) plus `\d+:\d{2}`. Non-English YouTube locales (e.g., Hindi `"बार देखा गया"`) may miss the `view` keyword.
 3. **Mid-Session Memory Refresh:** Memories saved via `remember` persist immediately to `memory.json` and appear in the UI, and are injected into `systemInstruction` on the next WebSocket reconnect.
@@ -143,7 +143,7 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
 | `AIReasoningEngine.kt` | Subtask decomposition for multi-step/complex queries, contradiction detection, response-depth selection, Hinglish (`hi-IN`) vs English auto-mirroring, and zero hidden chain-of-thought leakage. |
 | `AIResponseProcessor.kt` | Strips robotic fillers, repetitive greetings, and redundant phrasing while preserving clear, natural Hinglish/English output. |
 | `SystemPromptEngine.kt` | Runtime assembler for 10 modular sections (`Identity`, `Personality`, `Language`, `Intelligence`, `Context Handling`, `Memory Usage`, `Tool Calling`, `Response Formatting`, `Error Handling`, `Safety`), strictly separating `LIVE_VOICE` vs `TEXT_CHAT`, preserving all 21 tools, and sanitizing API keys. |
-| `AIToolOrchestrator.kt` | Validates arguments for all 21 tools, orders device controls before foreground app launches, enforces `MAX_TOOLS_PER_TURN = 4` and `MAX_CONSECUTIVE_SAME_TOOL = 2` anti-loop limits, respects existing permission/confirmation rules, and executes off the Main thread. |
+| `AIToolOrchestrator.kt` | Validates arguments for all 21 tools, orders device controls before foreground app launches, enforces `MAX_TOOLS_PER_TURN = 6` and `MAX_CONSECUTIVE_SAME_TOOL = 2` anti-loop limits, respects existing permission/confirmation rules, and executes off the Main thread. |
 | `AIResponseValidator.kt` | Validates empty/malformed/incomplete/contradictory tool & model responses, enforces honest error reporting (never claims fake success), and redacts API keys, `?key=` query strings, and phone numbers from logs/banners. |
 
 ### Performance, Security & Delivery Controls
@@ -215,3 +215,45 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
   - **Eliminated System Prompt Contradiction:** `SystemPromptEngine.kt` now cleanly switches Section 2 from cold `Professional Jarvis` to the active `GirlfriendModeConfig` companion persona when enabled, while keeping `Venom AI` app & `Shahid` creator lock permanently intact.
   - **Warm Girlfriend Voice Preview & Home Status Pill:** `VenomViewModel.previewVoice(..., girlfriendPreview = true)` speaks a warm Hinglish companion greeting in the selected female voice; `HomeScreen.kt` shows an active `GIRLFRIEND MODE • <Name> • <Voice>` pill when enabled.
   - **Tests:** Expanded `GirlfriendModeConfigTest.kt` to 7 JUnit tests (44 total automated CI tests across 7 files). All 21 locked tools (`DeviceToolsExecutor.kt`) remain byte-identical.
+
+---
+
+## 16. Original Main 8-Part Roadmap — Master Foundation & AI Brain (Parts 1 & 2, v1.0.55)
+
+### Permanent Global Locked Requirements (All 8 Parts)
+- **Identity & Existing Features:** `Venom AI` (`com.venomai.free`) created by **Shahid**. Preserve all existing working features (Chat, Gemini Live, 21 locked tools in `DeviceToolsExecutor.kt`, Girlfriend Mode, Voice Studio, Personal Info, Custom Instructions, 8 ORB styles, Permission Manager, OTA Updater, permanent release keystore).
+- **Firebase Spark Free (₹0) Permanent Restrictions:**
+  - Target project: `venom-ai-pro` (`https://venom-ai-pro-default-rtdb.asia-southeast1.firebasedatabase.app`), `package_name = com.venomai.free`.
+  - **Spark Free plan only (₹0 target cost)** — **Firebase Realtime Database (RTDB) only** (+ optional Firebase Analytics).
+  - **NO Firebase Storage**, **NO Blaze auto-upgrade / Cloud Functions**, and **NO Firebase Authentication / login / signup / anonymous auth in the Venom AI end-user app**.
+  - **Honest Security Limitation:** Client-side license/device checks under Spark-only + no end-user auth + no Cloud Functions cannot be 100% tamper-proof or fraud-proof; always document limitations honestly.
+  - **Activated in Part 3 (`v1.0.56`):** Firebase BoM `33.7.0` with `firebase-database` and `firebase-analytics` ONLY (zero `firebase-auth`, zero `firebase-storage`, zero `firebase-functions`), `app/google-services.json` (`venom-ai-pro` / `com.venomai.free`), and production RTDB rules blueprint in `firebase/database.rules.json`.
+- **Plans, Licenses & Deferred Admin Panel:**
+  - Planned tiers: `FREE` (no login/key required), `PRO`, `MAX` (default 1 authorized device per paid license; APK sharing intentionally allowed; manual payment verification initially by owner with zero fake payment success).
+  - **Separate Native Android Admin Panel (Deferred):** Built only AFTER the Venom AI end-user app is complete and production-ready. Never embed admin credentials/tokens in the Venom AI APK. Admin Panel will use Firebase Email/Password + authorized Google Sign-In + Firebase UID allowlist with auditable admin logs.
+
+### Part 1 & Part 2 Deliverables (`v1.0.55`, `versionCode = 56`)
+- **Documentation Created/Updated:**
+  - `ARCHITECTURE.md` — Layered Presentation/Domain/Data/Core/AI Brain architecture, security foundation, and future Part 3–8 integration contracts.
+  - `ROADMAP.md` — Complete Original Main 8-Part Roadmap with strict honest status separation (`PLANNED` / `IMPLEMENTED` / `TESTED` / `VERIFIED`).
+  - `AGENTS.md` — Full read, reconciliation of outdated notes (`MAX_TOOLS_PER_TURN = 6`, resolved `v1.0.52` watchpoints), and merged locked roadmap rules.
+- **Part 2 AI Brain & Context Engine Upgrades (Reused Existing `brain/` Layer — Zero Duplicate Engines):**
+  - `AIContextProvider.kt` — Pure testable `selectRelevantMemories()` with `memoryPaused` privacy enforcement and `DeveloperIdentity` override filtering; bounded `assembleBoundedContext(maxTurns = 20, maxTotalChars = 4000)`; future `planTier`/`modeLabel` digest hooks.
+  - `AIToolOrchestrator.kt` — Added `TOOL_TIMEOUT_MS = 12_000L` via `withTimeout`, strict `CancellationException` propagation, honest timeout reporting, and testable `validateToolArgs()` companion helper.
+  - `AIBrain.kt` — Bounded context & `memoryPaused` enforcement in `processInput()`, full profile/instructions/girlfriendMode forwarding in `assembleSystemPrompt()`, and thread-safe `DuplicateRequestGuard` (`1200ms` window).
+  - `app/src/test/java/com/venomai/free/brain/AIBrainEngineTest.kt` — 12 new JUnit tests covering intent classification, follow-ups, bounded context, memory ranking & pause privacy, identity-override filtering, unknown-fact honesty, tool arg & outcome validation, duplicate request guard, secret log redaction, and `LIVE_VOICE` vs `TEXT_CHAT` separation (**56 total automated CI JUnit tests across 8 files**).
+- **Verification Status:** Statically audited in sandbox (`DeviceToolsExecutor.kt` untouched, 0 missing imports, 56 JUnit `@Test` methods); Gradle build, CI unit tests (`testDebugUnitTest assembleDebug assembleRelease`), and physical Android device verification run via GitHub Actions + APK install.
+
+### Part 3 — Firebase Realtime Database Backend Integration (`v1.0.56`, `versionCode = 57`)
+- **Status:** Implemented & statically audited in sandbox; CI unit tests (**66 total across 9 test files**), Gradle Debug/Release build, and physical Android device verification run via GitHub Actions + APK install. Production RTDB rules (`firebase/database.rules.json`) must be published in Firebase Console by the owner (NOT live-tested from sandbox).
+- **Firebase Services Used:** `firebase-database` (RTDB) + `firebase-analytics` (privacy-conscious allowlisted events only) via `firebase-bom:33.7.0` and `com.google.gms.google-services:4.4.2`.
+- **Firebase Services Explicitly NOT Used:** `firebase-storage`, `firebase-auth` (zero login/signup/anonymous auth in Venom AI user app), `firebase-functions`, Blaze paid tier.
+- **New Files:**
+  - `app/google-services.json` — Official client config for `venom-ai-pro` (`com.venomai.free`, `asia-southeast1` RTDB).
+  - `app/src/main/java/com/venomai/free/data/remote/FirebaseRtdbPaths.kt` — Canonical RTDB URL, schema version (`1`), and public/license/admin path constants.
+  - `app/src/main/java/com/venomai/free/data/remote/FirebaseRtdbModels.kt` — Typed `@Serializable` models + fault-tolerant `RtdbPayloadMapper`.
+  - `app/src/main/java/com/venomai/free/data/remote/FirebaseRtdbRepository.kt` — Spark quota-conscious repository (`60s` `SparkRefreshLimiter`, local offline cache `venom_rtdb_cache`, read-only `/public` sync, per-key `/licenses_public_status/<keyId>` lookup, lightweight `/public/maintenance` listener with `detachListeners()` in `VenomViewModel.onCleared()`).
+  - `app/src/main/java/com/venomai/free/data/remote/VenomAnalytics.kt` — Allowlisted, sensitive-key-blocked Analytics wrapper.
+  - `firebase/database.rules.json` & `FIREBASE_RTDB_SCHEMA.md` — Production RTDB rules (default root deny, public read-only `/public`, non-listable `/licenses_public_status/$keyId`, admin-UID-only writes) and honest Spark security limitations disclosure.
+  - `app/src/test/java/com/venomai/free/data/remote/FirebaseRtdbIntegrationTest.kt` — 10 automated JUnit tests.
+- **Preserved Locked Systems:** All 21 device & memory tools (`DeviceToolsExecutor.kt` byte-identical), `DeveloperIdentity.kt`, Gemini Live, Chat, Girlfriend Mode, Voice Studio, Personal Info, Custom Instructions, 8 ORB styles, signing keystore, and GitHub OTA updater remain intact.
