@@ -135,7 +135,7 @@ data class CustomerLicenseState(
     ): String {
         val sb = StringBuilder()
         sb.append("[6C. CUSTOMER PLAN, LIVE FREE POLICY & ADMIN PLANS CATALOG — VERIFIED STATE]\n")
-        sb.append("Active User Plan: ${formattedPlanTitle()} (${status.label}).\n")
+        sb.append("Current Plan: ${formattedPlanTitle()} (${status.label}).\n")
         if (isEvaluation) {
             sb.append("Evaluation Notice: This is a temporary ${evaluationType.label}, NOT a paid purchase.\n")
         }
@@ -161,16 +161,24 @@ data class CustomerLicenseState(
         if (planTier == PlanTier.FREE && !hasActivePaidOrEvalAccess()) {
             val mins = freePolicy.dailyVoiceMinutes.coerceIn(1, 1440)
             val humanLimit = PlanEntitlementEngine.formatMinutesShort(mins)
-            sb.append("Free Tier Rule (Controlled Real-Time by Owner Admin Panel /public/free_plan_policy — AUTHORITATIVE over any older catalog note): Daily Free Talk Limit = $mins minutes/day ($humanLimit/day). IMPORTANT: This timer counts ONLY active live conversation time (when the user is speaking or AI is replying) and automatically PAUSES when the mic is open in silence or muted. Zero login/key required; BYOK Gemini API key applies.\n")
+            sb.append("FREE plan is active without login/signup or paid key (BYOK Gemini API key applies).\n")
+            sb.append("Free Tier Rule (Controlled Real-Time by Owner Admin Panel /public/free_plan_policy — AUTHORITATIVE over any older catalog note): Daily Free Talk Limit = $mins minutes/day ($humanLimit/day). IMPORTANT: This timer counts ONLY active live conversation time (when the user is speaking or AI is replying) and automatically PAUSES when the mic is open in silence or muted.\n")
             if (freePolicy.allowToolsOnFree) {
                 sb.append("FREE PLAN TOOLS UNLOCKED BY OWNER: All 21 device, app, memory, WhatsApp, YouTube, call, and notification tools ARE ENABLED for Free users right now.\n")
             } else {
                 sb.append("FREE PLAN TOOL LOCK: All 21 device, app, memory, WhatsApp, YouTube, call, and notification tools are LOCKED on the Free plan. If the user asks to execute any device command or locked feature, do NOT pretend to run it — politely reply in the user's language: '${freePolicy.lockMessage}'\n")
             }
-            if (freePolicy.allowPremiumFeaturesOnFree) {
-                sb.append("FREE PLAN PREMIUM FEATURES UNLOCKED BY OWNER: Admin has enabled 'allowPremiumFeaturesOnFree = true' right now! Free users CURRENTLY HAVE UNLOCKED access to: Girlfriend Mode, Gemini 4 Live, Gemini 3.8 Extended Thinking, all 8 HD Voices, all 8 3D Clay ORB themes, and 2500-char Global Custom Instructions. Answer honestly that these premium features ARE free & unlocked right now thanks to the owner's setting.\n")
+            if (freePolicy.allowGirlfriendModeOnFree) {
+                val gfMins = freePolicy.freeGirlfriendDailyMinutes.coerceIn(1, 1440)
+                val gfHuman = PlanEntitlementEngine.formatMinutesShort(gfMins)
+                sb.append("FREE PLAN GIRLFRIEND MODE UNLOCKED (LIMITED TIME): Owner has enabled 'allowGirlfriendModeOnFree = true' with a daily limit of $gfMins minutes/day ($gfHuman/day, active speech only). PRO/MAX users have unlimited Girlfriend Mode.\n")
             } else {
-                sb.append("FREE PLAN PREMIUM FEATURES LOCKED: Standard Free voice models, default voice (Fenrir), and default ORB (Neon Pulse) are active. Girlfriend Mode, Gemini 4 Live, Extended Thinking, extra 8 HD Voices/8 ORBs, and Custom Instructions are currently LOCKED unless the user activates PRO/MAX or the owner enables them in Admin Panel.\n")
+                sb.append("FREE PLAN GIRLFRIEND MODE LOCKED: Girlfriend Mode is currently LOCKED on the Free plan (available on PRO/MAX or when Admin enables 'allowGirlfriendModeOnFree'). If asked on Free, do NOT pretend to enable it.\n")
+            }
+            if (freePolicy.allowPremiumFeaturesOnFree) {
+                sb.append("FREE PLAN PREMIUM FEATURES UNLOCKED BY OWNER: Admin has enabled 'allowPremiumFeaturesOnFree = true' right now! Free users CURRENTLY HAVE UNLOCKED access to: Gemini 4 Live, Gemini 3.8 Extended Thinking, all 8 HD Voices, all 8 3D Clay ORB themes, and 2500-char Global Custom Instructions. Answer honestly that these premium features ARE free & unlocked right now thanks to the owner's setting.\n")
+            } else {
+                sb.append("FREE PLAN PREMIUM FEATURES LOCKED: Standard Free voice models, default voice (Fenrir), and default ORB (Neon Pulse) are active. Gemini 4 Live, Extended Thinking, extra 8 HD Voices/8 ORBs, and Custom Instructions are currently LOCKED unless the user activates PRO/MAX or the owner enables them in Admin Panel.\n")
             }
         }
         if (plans.isNotEmpty()) {

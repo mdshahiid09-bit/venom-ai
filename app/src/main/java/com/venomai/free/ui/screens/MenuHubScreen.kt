@@ -69,18 +69,24 @@ fun MenuHubScreen(
             onClick = { onNavigateSection(AppScreen.CustomInstructionsSection) }
         )
 
+        val gfEnt = uiState.currentEntitlements()
         SectionNavCard(
             iconRes = R.drawable.ic_spark,
-            accent = if (uiState.girlfriendMode.enabled) VenomColors.CrimsonAccent else VenomColors.VioletAccent,
+            accent = if (uiState.girlfriendMode.enabled && gfEnt.girlfriendModeAllowed) VenomColors.CrimsonAccent else VenomColors.VioletAccent,
             title = "Girlfriend Mode",
             subtitle = if (!flags.girlfriendModeEnabled) {
-                "Currently disabled by owner config."
+                "Currently disabled globally by owner config."
+            } else if (!gfEnt.girlfriendModeAllowed) {
+                "Locked on Free plan — enable via Admin toggle or upgrade to PRO/MAX."
             } else if (uiState.girlfriendMode.enabled) {
                 "Active: ${uiState.girlfriendMode.companionName} • ${uiState.girlfriendMode.femaleVoiceId} (Female) • ${uiState.girlfriendMode.conversationLanguage}."
+            } else if (gfEnt.dailyGirlfriendSecondsLimit > 0) {
+                val gfLimitTxt = com.venomai.free.data.model.PlanEntitlementEngine.formatMinutesShort(gfEnt.dailyGirlfriendSecondsLimit / 60)
+                "Free Limited Time ($gfLimitTxt/day active talk) — tap to customize & enable."
             } else {
                 "Optional warm AI companion mode with verified female-only voices & Hinglish."
             },
-            badge = if (!flags.girlfriendModeEnabled) "OFFLINE" else if (uiState.girlfriendMode.enabled) "ON" else "OFF",
+            badge = if (!flags.girlfriendModeEnabled) "OFFLINE" else if (!gfEnt.girlfriendModeAllowed) "LOCKED" else if (uiState.girlfriendMode.enabled) "ON" else "OFF",
             onClick = { onNavigateSection(AppScreen.GirlfriendModeSection) }
         )
 

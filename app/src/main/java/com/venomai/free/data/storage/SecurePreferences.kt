@@ -308,8 +308,40 @@ class SecurePreferences(context: Context) {
         return next
     }
 
+    fun loadDailyGirlfriendSecondsUsed(): Int {
+        val today = LocalDate.now().toString()
+        val storedDate = configPrefs.getString(KEY_DAILY_GF_DATE, "") ?: ""
+        return if (storedDate == today) {
+            configPrefs.getInt(KEY_DAILY_GF_SECONDS, 0).coerceAtLeast(0)
+        } else {
+            0
+        }
+    }
+
+    fun setDailyGirlfriendSecondsUsed(seconds: Int): Int {
+        val today = LocalDate.now().toString()
+        val safe = maxOf(loadDailyGirlfriendSecondsUsed(), seconds.coerceAtLeast(0))
+        configPrefs.edit()
+            .putString(KEY_DAILY_GF_DATE, today)
+            .putInt(KEY_DAILY_GF_SECONDS, safe)
+            .apply()
+        return safe
+    }
+
+    fun addDailyGirlfriendSecondsUsed(deltaSeconds: Int): Int {
+        if (deltaSeconds <= 0) return loadDailyGirlfriendSecondsUsed()
+        val today = LocalDate.now().toString()
+        val next = (loadDailyGirlfriendSecondsUsed() + deltaSeconds).coerceAtLeast(0)
+        configPrefs.edit()
+            .putString(KEY_DAILY_GF_DATE, today)
+            .putInt(KEY_DAILY_GF_SECONDS, next)
+            .apply()
+        return next
+    }
+
     fun clearAll() {
         val preservedVoiceSeconds = loadDailyVoiceSecondsUsed()
+        val preservedGfSeconds = loadDailyGirlfriendSecondsUsed()
         val today = LocalDate.now().toString()
         encryptedPrefs.edit().clear().apply()
         configPrefs.edit().clear().apply()
@@ -317,6 +349,12 @@ class SecurePreferences(context: Context) {
             configPrefs.edit()
                 .putString(KEY_DAILY_VOICE_DATE, today)
                 .putInt(KEY_DAILY_VOICE_SECONDS, preservedVoiceSeconds)
+                .apply()
+        }
+        if (preservedGfSeconds > 0) {
+            configPrefs.edit()
+                .putString(KEY_DAILY_GF_DATE, today)
+                .putInt(KEY_DAILY_GF_SECONDS, preservedGfSeconds)
                 .apply()
         }
         if (transcriptFile.exists()) {
@@ -384,6 +422,8 @@ class SecurePreferences(context: Context) {
         private const val KEY_DAILY_QUOTA_COUNT = "venom_daily_quota_count"
         private const val KEY_DAILY_VOICE_DATE = "venom_daily_voice_date"
         private const val KEY_DAILY_VOICE_SECONDS = "venom_daily_voice_seconds"
+        private const val KEY_DAILY_GF_DATE = "venom_daily_gf_date"
+        private const val KEY_DAILY_GF_SECONDS = "venom_daily_gf_seconds"
 
         private const val MAX_STORED_MESSAGES = 250
     }

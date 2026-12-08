@@ -171,29 +171,33 @@ class FirebaseRtdbRepository(
     }
 
     /**
-     * Syncs daily Free voice usage against `/free_voice_usage/<deviceHash>` so
-     * clearing app data or updating the app cannot reset today's used voice seconds.
+     * Syncs daily Free voice & Girlfriend usage against `/free_voice_usage/<deviceHash>` so
+     * clearing app data or updating the app cannot reset today's used seconds.
      */
     suspend fun syncFreeVoiceUsage(
         deviceHash: String,
         todayDate: String,
-        localSeconds: Int
-    ): Int {
+        localSeconds: Int,
+        localGfSeconds: Int = 0
+    ): Pair<Int, Int> {
         val cleanHash = deviceHash.trim().replace(Regex("[^A-Za-z0-9_-]"), "")
-        if (cleanHash.isEmpty()) return localSeconds.coerceAtLeast(0)
-        val db = getDatabaseOrNull() ?: return localSeconds.coerceAtLeast(0)
+        if (cleanHash.isEmpty()) return localSeconds.coerceAtLeast(0) to localGfSeconds.coerceAtLeast(0)
+        val db = getDatabaseOrNull() ?: return localSeconds.coerceAtLeast(0) to localGfSeconds.coerceAtLeast(0)
         val ref = db.getReference(FirebaseRtdbPaths.freeVoiceUsagePath(cleanHash))
         val raw = withTimeoutOrNull(FETCH_TIMEOUT_MS) { fetchSingleValue(ref) }
         val map = raw?.getOrNull() as? Map<*, *>
         val remoteDate = (map?.get("date") as? String)?.trim().orEmpty()
         val remoteSeconds = (map?.get("secondsUsed") as? Number)?.toInt()?.coerceAtLeast(0) ?: 0
-        return mergeDailyVoiceUsage(todayDate, localSeconds, remoteDate, remoteSeconds)
+        val remoteGfSeconds = (map?.get("gfSecondsUsed") as? Number)?.toInt()?.coerceAtLeast(0) ?: 0
+        return mergeDailyVoiceUsage(todayDate, localSeconds, remoteDate, remoteSeconds) to
+            mergeDailyVoiceUsage(todayDate, localGfSeconds, remoteDate, remoteGfSeconds)
     }
 
     fun pushFreeVoiceUsage(
         deviceHash: String,
         todayDate: String,
-        secondsUsed: Int
+        secondsUsed: Int,
+        gfSecondsUsed: Int = 0
     ) {
         val cleanHash = deviceHash.trim().replace(Regex("[^A-Za-z0-9_-]"), "")
         if (cleanHash.isEmpty()) return
@@ -202,6 +206,7 @@ class FirebaseRtdbRepository(
             val payload = mapOf(
                 "date" to todayDate,
                 "secondsUsed" to secondsUsed.coerceIn(0, 86400),
+                "gfSecondsUsed" to gfSecondsUsed.coerceIn(0, 86400),
                 "updatedAtMs" to System.currentTimeMillis()
             )
             db.getReference(FirebaseRtdbPaths.freeVoiceUsagePath(cleanHash)).setValue(payload)

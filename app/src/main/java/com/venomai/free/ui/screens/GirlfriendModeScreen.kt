@@ -60,6 +60,10 @@ fun GirlfriendModeScreen(
     onStartLiveWithGirlfriend: () -> Unit
 ) {
     val saved = uiState.girlfriendMode
+    val ent = uiState.currentEntitlements()
+    val gfLocked = !ent.girlfriendModeAllowed
+    val gfQuotaExceeded = ent.dailyGirlfriendSecondsLimit >= 0 &&
+        ent.isDailyGirlfriendTimeExceeded(uiState.dailyGirlfriendSecondsUsed)
     var companionName by remember(saved.companionName) { mutableStateOf(saved.companionName) }
     var addressUserAs by remember(saved.addressUserAs) { mutableStateOf(saved.addressUserAs) }
     var newTopicDraft by remember { mutableStateOf("") }
@@ -84,6 +88,69 @@ fun GirlfriendModeScreen(
         subtitle = "Instant-apply warm AI companion (verified female voices only)",
         onBack = onBack
     ) {
+        // 0. Plan Access / Free Limited-Time Quota Banner
+        if (gfLocked || ent.dailyGirlfriendSecondsLimit > 0) {
+            val bannerAccent = if (gfLocked || gfQuotaExceeded) VenomColors.CrimsonAccent else accentPink
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                borderAccent = bannerAccent.copy(alpha = 0.70f)
+            ) {
+                when {
+                    gfLocked -> {
+                        Text(
+                            text = "LOCKED ON FREE PLAN",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = VenomColors.CrimsonAccent,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Admin ne Free plan mein Girlfriend Mode OFF rakha hai. PRO/MAX license activate karein ya Admin 'Allow Girlfriend Mode on Free' ON karein.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = VenomColors.TextSecondary
+                        )
+                    }
+                    gfQuotaExceeded -> {
+                        val gfLimitTxt = com.venomai.free.data.model.PlanEntitlementEngine.formatMinutesShort(
+                            ent.dailyGirlfriendSecondsLimit / 60
+                        )
+                        Text(
+                            text = "FREE GF TIME FINISHED TODAY ($gfLimitTxt)",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = VenomColors.CrimsonAccent,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Aaj ka Free Girlfriend Mode limited time poora ho gaya hai. Kal phir milega ya PRO/MAX se unlimited use karein.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = VenomColors.TextSecondary
+                        )
+                    }
+                    else -> {
+                        val gfUsedTxt = com.venomai.free.data.model.PlanEntitlementEngine.formatSecondsShort(
+                            uiState.dailyGirlfriendSecondsUsed
+                        )
+                        val gfLimitTxt = com.venomai.free.data.model.PlanEntitlementEngine.formatMinutesShort(
+                            ent.dailyGirlfriendSecondsLimit / 60
+                        )
+                        Text(
+                            text = "FREE LIMITED TIME • $gfUsedTxt / $gfLimitTxt (Active Talk Only)",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = accentPink,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Admin ne Free users ke liye Girlfriend Mode limited time ke liye unlock kiya hai. Unlimited GF Mode ke liye PRO/MAX lein.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = VenomColors.TextSecondary
+                        )
+                    }
+                }
+            }
+        }
+
         // 1. Main ON/OFF Toggle Card (Instant Auto-Save + Live Apply)
         GlassCard(
             modifier = Modifier.fillMaxWidth(),
@@ -137,7 +204,8 @@ fun GirlfriendModeScreen(
                 }
                 Spacer(modifier = Modifier.width(8.dp))
                 Switch(
-                    checked = saved.enabled,
+                    checked = saved.enabled && !gfLocked && !gfQuotaExceeded,
+                    enabled = !gfLocked && (!gfQuotaExceeded || saved.enabled),
                     onCheckedChange = { turnOn ->
                         saveInstant { it.copy(enabled = turnOn) }
                     },

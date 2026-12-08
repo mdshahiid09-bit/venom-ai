@@ -27,6 +27,7 @@ data class PlanEntitlements(
     val allowedOrbIds: Set<String>,
     val customInstructionsAllowed: Boolean,
     val girlfriendModeAllowed: Boolean,
+    val dailyGirlfriendSecondsLimit: Int = -1, // -1 = Unlimited within plan; >= 0 = Free limited daily quota
     val ownerVoiceIdAllowed: Boolean = false,
     val futureFeaturesIncluded: Boolean,
     val isAdminUnlimited: Boolean = false,
@@ -49,6 +50,14 @@ data class PlanEntitlements(
 
     fun remainingDailyVoiceSeconds(secondsUsedToday: Int): Int? {
         return if (dailyVoiceSecondsLimit < 0) null else (dailyVoiceSecondsLimit - secondsUsedToday).coerceAtLeast(0)
+    }
+
+    fun isDailyGirlfriendTimeExceeded(gfSecondsUsedToday: Int): Boolean {
+        return dailyGirlfriendSecondsLimit >= 0 && gfSecondsUsedToday >= dailyGirlfriendSecondsLimit
+    }
+
+    fun remainingDailyGirlfriendSeconds(gfSecondsUsedToday: Int): Int? {
+        return if (dailyGirlfriendSecondsLimit < 0) null else (dailyGirlfriendSecondsLimit - gfSecondsUsedToday).coerceAtLeast(0)
     }
 
     companion object {
@@ -161,8 +170,10 @@ object PlanEntitlementEngine {
         return when (effectiveTier) {
             PlanTier.FREE -> {
                 val safeMinutes = freePolicy.dailyVoiceMinutes.coerceIn(1, 1440)
+                val safeGfMinutes = freePolicy.freeGirlfriendDailyMinutes.coerceIn(1, 1440)
                 val toolsUnlocked = freePolicy.allowToolsOnFree
                 val featuresUnlocked = freePolicy.allowPremiumFeaturesOnFree
+                val gfUnlockedOnFree = featureFlags.girlfriendModeEnabled && freePolicy.allowGirlfriendModeOnFree
                 PlanEntitlements(
                     effectivePlan = PlanTier.FREE,
                     isEvaluation = false,
@@ -178,7 +189,8 @@ object PlanEntitlementEngine {
                     allowedVoiceIds = if (featuresUnlocked) ALL_VOICES else FREE_VOICES,
                     allowedOrbIds = if (featuresUnlocked) ALL_ORBS else FREE_ORBS,
                     customInstructionsAllowed = featuresUnlocked,
-                    girlfriendModeAllowed = featuresUnlocked && featureFlags.girlfriendModeEnabled,
+                    girlfriendModeAllowed = gfUnlockedOnFree,
+                    dailyGirlfriendSecondsLimit = if (gfUnlockedOnFree) safeGfMinutes * 60 else 0,
                     ownerVoiceIdAllowed = true,
                     futureFeaturesIncluded = false,
                     freeLockMessage = freePolicy.lockMessage.ifBlank { PlanEntitlements.DEFAULT_LOCK_MESSAGE }

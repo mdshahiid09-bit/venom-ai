@@ -525,6 +525,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 ownerVoiceConfig = ownerVoiceStore.loadConfig(),
                 enrolledOwners = ownerVoiceStore.loadOwners(),
                 licenseState = storage.loadCustomerLicenseState(),
+                dailyVoiceSecondsUsed = storage.loadDailyVoiceSecondsUsed(),
+                dailyGirlfriendSecondsUsed = storage.loadDailyGirlfriendSecondsUsed(),
                 transcripts = loadedTranscripts,
                 memories = loadedMemories,
                 statusMessage = "Offline"
@@ -542,6 +544,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             rtdbRepository.state.collect { remoteState ->
                 val snapshot = remoteState.snapshot
                 var settingsChangedByPolicy = false
+                var gfAutoDisabledReason: String? = null
                 _uiState.update { state ->
                     val flags = snapshot.featureFlags
                     val nextEnt = PlanEntitlementEngine.resolve(
@@ -549,9 +552,18 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                         freePolicy = snapshot.freePlanPolicy,
                         featureFlags = flags
                     )
-                    val nextGirlfriend = if (!nextEnt.girlfriendModeAllowed && state.girlfriendMode.enabled) {
+                    val curGfUsed = storage.loadDailyGirlfriendSecondsUsed()
+                    val gfLockedOrQuotaDone = !nextEnt.girlfriendModeAllowed ||
+                        (nextEnt.dailyGirlfriendSecondsLimit >= 0 && nextEnt.isDailyGirlfriendTimeExceeded(curGfUsed))
+                    val nextGirlfriend = if (gfLockedOrQuotaDone && state.girlfriendMode.enabled) {
                         val disabled = state.girlfriendMode.copy(enabled = false)
                         storage.saveGirlfriendMode(disabled)
+                        gfAutoDisabledReason = if (!nextEnt.girlfriendModeAllowed) {
+                            "Owner locked Girlfriend Mode on Free plan — switched to standard Venom AI."
+                        } else {
+                            val gfLimitTxt = PlanEntitlementEngine.formatMinutesShort(nextEnt.dailyGirlfriendSecondsLimit / 60)
+                            "Aaj ka $gfLimitTxt Free Girlfriend Mode limit poora ho gaya hai — standard Venom AI continue hai."
+                        }
                         disabled
                     } else {
                         state.girlfriendMode
@@ -609,12 +621,18 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     val policySig = "${snapshot.freePlanPolicy}|${snapshot.featureFlags}|${snapshot.plans.hashCode()}"
                     val prevSig = lastRtdbPolicySignature
                     lastRtdbPolicySignature = policySig
-                    if (prevSig != null && prevSig != policySig && (isLiveSessionActive(current.connectionState) || settingsChangedByPolicy)) {
+                    if (prevSig != null && prevSig != policySig && (isLiveSessionActive(current.connectionState) || settingsChangedByPolicy || gfAutoDisabledReason != null)) {
                         addLog("RTDB", "Live plan/policy update detected; syncing session")
                         if (isLiveSessionActive(current.connectionState)) {
-                            _uiState.update { it.copy(snackbarMessage = "Plan policy updated by owner — syncing live session...") }
+                            _uiState.update {
+                                it.copy(snackbarMessage = gfAutoDisabledReason ?: "Plan policy updated by owner — syncing live session...")
+                            }
                             reconnectLiveWithCurrentState("Plan policy updated by owner")
+                        } else if (gfAutoDisabledReason != null) {
+                            _uiState.update { it.copy(snackbarMessage = gfAutoDisabledReason) }
                         }
+                    } else if (gfAutoDisabledReason != null) {
+                        _uiState.update { it.copy(snackbarMessage = gfAutoDisabledReason) }
                     }
                 }
                 val vp = snapshot.versionPolicy
@@ -865,7 +883,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         freeVoiceTimerJob?.cancel()
         freeVoiceTimerJob = null
         val used = storage.loadDailyVoiceSecondsUsed()
-        if (used > 0) pushFreeVoiceUsageToCloud(used)
+        val usedGf = storage.loadDailyGirlfriendSecondsUsed()
+        if (used > 0 || usedGf > 0) pushFreeVoiceUsageToCloud(used, usedGf)
         userRequestedStop = true
         retryJob?.cancel()
         toolExecutionJob?.cancel()
@@ -1336,7 +1355,18 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         if (config.enabled && !ent.girlfriendModeAllowed) {
             _uiState.update {
                 it.copy(
-                    snackbarMessage = "Girlfriend Mode requires PRO/MAX or Admin 'Allow Premium Features on Free' toggle."
+                    snackbarMessage = "Girlfriend Mode Free plan mein Admin ne LOCK kiya hai. PRO/MAX activate karein ya Admin toggle ON hone dein."
+                )
+            }
+            return
+        }
+        val gfUsed = storage.loadDailyGirlfriendSecondsUsed()
+        if (config.enabled && ent.dailyGirlfriendSecondsLimit >= 0 && ent.isDailyGirlfriendTimeExceeded(gfUsed)) {
+            val gfLimitTxt = PlanEntitlementEngine.formatMinutesShort(ent.dailyGirlfriendSecondsLimit / 60)
+            _uiState.update {
+                it.copy(
+                    dailyGirlfriendSecondsUsed = gfUsed,
+                    snackbarMessage = "Aaj ka $gfLimitTxt Free Girlfriend Mode limited time poora ho gaya hai! Unlimited ke liye PRO/MAX activate karein."
                 )
             }
             return
@@ -1381,7 +1411,18 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         if (current.girlfriendMode.enabled && !ent.girlfriendModeAllowed) {
             _uiState.update {
                 it.copy(
-                    snackbarMessage = "Girlfriend Mode requires PRO/MAX or Admin 'Allow Premium Features on Free' toggle."
+                    snackbarMessage = "Girlfriend Mode Free plan mein Admin ne LOCK kiya hai. PRO/MAX activate karein ya Admin toggle ON hone dein."
+                )
+            }
+            return
+        }
+        val gfUsed = storage.loadDailyGirlfriendSecondsUsed()
+        if (current.girlfriendMode.enabled && ent.dailyGirlfriendSecondsLimit >= 0 && ent.isDailyGirlfriendTimeExceeded(gfUsed)) {
+            val gfLimitTxt = PlanEntitlementEngine.formatMinutesShort(ent.dailyGirlfriendSecondsLimit / 60)
+            _uiState.update {
+                it.copy(
+                    dailyGirlfriendSecondsUsed = gfUsed,
+                    snackbarMessage = "Aaj ka $gfLimitTxt Free Girlfriend Mode limited time poora ho gaya hai! Standard Venom AI use karein ya PRO/MAX lein."
                 )
             }
             return
@@ -1481,8 +1522,18 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
         if (!ent.girlfriendModeAllowed && action != "disable") {
             return GirlfriendVoiceCommandOutcome(
-                wireResponse = "error: Girlfriend Mode is currently locked on this plan. ${ent.freeLockMessage}",
+                wireResponse = "error: Girlfriend Mode is currently locked on the Free plan by Admin. PRO/MAX unlocks unlimited Girlfriend Mode.",
                 chatNotice = "Girlfriend Mode locked on Free plan",
+                isError = true,
+                shouldReconnect = false
+            )
+        }
+        val gfUsed = storage.loadDailyGirlfriendSecondsUsed()
+        if (action == "enable" && ent.dailyGirlfriendSecondsLimit >= 0 && ent.isDailyGirlfriendTimeExceeded(gfUsed)) {
+            val gfLimitTxt = PlanEntitlementEngine.formatMinutesShort(ent.dailyGirlfriendSecondsLimit / 60)
+            return GirlfriendVoiceCommandOutcome(
+                wireResponse = "error: Today's $gfLimitTxt Free Girlfriend Mode limited time is finished. Upgrade to PRO/MAX for unlimited Girlfriend Mode.",
+                chatNotice = "Free GF daily limit ($gfLimitTxt) reached",
                 isError = true,
                 shouldReconnect = false
             )
@@ -1809,17 +1860,27 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val today = LocalDate.now().toString()
             val deviceHash = storage.getPermanentDeviceQuotaHash()
-            val local = storage.loadDailyVoiceSecondsUsed()
-            val merged = rtdbRepository.syncFreeVoiceUsage(deviceHash, today, local)
-            val saved = storage.setDailyVoiceSecondsUsed(merged)
-            _uiState.update { it.copy(dailyVoiceSecondsUsed = saved) }
+            val localVoice = storage.loadDailyVoiceSecondsUsed()
+            val localGf = storage.loadDailyGirlfriendSecondsUsed()
+            val (mergedVoice, mergedGf) = rtdbRepository.syncFreeVoiceUsage(deviceHash, today, localVoice, localGf)
+            val savedVoice = storage.setDailyVoiceSecondsUsed(mergedVoice)
+            val savedGf = storage.setDailyGirlfriendSecondsUsed(mergedGf)
+            _uiState.update {
+                it.copy(
+                    dailyVoiceSecondsUsed = savedVoice,
+                    dailyGirlfriendSecondsUsed = savedGf
+                )
+            }
         }
     }
 
-    private fun pushFreeVoiceUsageToCloud(secondsUsed: Int) {
+    private fun pushFreeVoiceUsageToCloud(
+        secondsUsed: Int,
+        gfSecondsUsed: Int = storage.loadDailyGirlfriendSecondsUsed()
+    ) {
         val today = LocalDate.now().toString()
         val deviceHash = storage.getPermanentDeviceQuotaHash()
-        rtdbRepository.pushFreeVoiceUsage(deviceHash, today, secondsUsed)
+        rtdbRepository.pushFreeVoiceUsage(deviceHash, today, secondsUsed, gfSecondsUsed)
     }
 
     private fun startFreeVoiceUsageTickerIfNeeded() {
@@ -1852,7 +1913,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 val currentUsed = storage.loadDailyVoiceSecondsUsed()
                 if (ent.isDailyVoiceTimeExceeded(currentUsed)) {
-                    pushFreeVoiceUsageToCloud(currentUsed)
+                    val curGf = storage.loadDailyGirlfriendSecondsUsed()
+                    pushFreeVoiceUsageToCloud(currentUsed, curGf)
                     val limitTxt = PlanEntitlementEngine.formatMinutesShort(ent.dailyVoiceSecondsLimit / 60)
                     addLog("LICENSE", "Daily Free talk limit ($limitTxt) reached; ending live session.")
                     stopLiveSession()
@@ -1864,6 +1926,23 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     }
                     break
+                }
+                val currentGfUsed = storage.loadDailyGirlfriendSecondsUsed()
+                if (ent.dailyGirlfriendSecondsLimit >= 0 && state.girlfriendMode.enabled && ent.isDailyGirlfriendTimeExceeded(currentGfUsed)) {
+                    val disabled = state.girlfriendMode.copy(enabled = false)
+                    storage.saveGirlfriendMode(disabled)
+                    val gfLimitTxt = PlanEntitlementEngine.formatMinutesShort(ent.dailyGirlfriendSecondsLimit / 60)
+                    addLog("GIRLFRIEND_MODE", "Free GF daily limit ($gfLimitTxt) reached; reverting to standard Venom AI.")
+                    pushFreeVoiceUsageToCloud(currentUsed, currentGfUsed)
+                    _uiState.update {
+                        it.copy(
+                            girlfriendMode = disabled,
+                            dailyGirlfriendSecondsUsed = currentGfUsed,
+                            snackbarMessage = "Aaj ka $gfLimitTxt Free Girlfriend Mode limited time poora ho gaya hai! Standard Venom AI continue hai."
+                        )
+                    }
+                    reconnectLiveWithCurrentState("Free Girlfriend Mode daily limit reached")
+                    continue
                 }
                 val nowMs = System.currentTimeMillis()
                 val aiActive = state.connectionState == LiveConnectionState.SPEAKING ||
@@ -1881,13 +1960,20 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     continue
                 }
                 val nextSeconds = storage.addDailyVoiceSecondsUsed(1)
-                _uiState.update { it.copy(dailyVoiceSecondsUsed = nextSeconds) }
+                val gfActive = ent.dailyGirlfriendSecondsLimit >= 0 && state.girlfriendMode.enabled
+                val nextGfSeconds = if (gfActive) storage.addDailyGirlfriendSecondsUsed(1) else currentGfUsed
+                _uiState.update {
+                    it.copy(
+                        dailyVoiceSecondsUsed = nextSeconds,
+                        dailyGirlfriendSecondsUsed = nextGfSeconds
+                    )
+                }
                 tickCount++
                 if (tickCount % 10 == 0) {
-                    pushFreeVoiceUsageToCloud(nextSeconds)
+                    pushFreeVoiceUsageToCloud(nextSeconds, nextGfSeconds)
                 }
                 if (ent.isDailyVoiceTimeExceeded(nextSeconds)) {
-                    pushFreeVoiceUsageToCloud(nextSeconds)
+                    pushFreeVoiceUsageToCloud(nextSeconds, nextGfSeconds)
                     val limitTxt = PlanEntitlementEngine.formatMinutesShort(ent.dailyVoiceSecondsLimit / 60)
                     addLog("LICENSE", "Daily Free talk limit ($limitTxt) reached; ending live session.")
                     stopLiveSession()
@@ -1897,6 +1983,19 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     }
                     break
+                } else if (gfActive && ent.isDailyGirlfriendTimeExceeded(nextGfSeconds)) {
+                    pushFreeVoiceUsageToCloud(nextSeconds, nextGfSeconds)
+                    val disabled = state.girlfriendMode.copy(enabled = false)
+                    storage.saveGirlfriendMode(disabled)
+                    val gfLimitTxt = PlanEntitlementEngine.formatMinutesShort(ent.dailyGirlfriendSecondsLimit / 60)
+                    addLog("GIRLFRIEND_MODE", "Free GF daily limit ($gfLimitTxt) reached; reverting to standard Venom AI.")
+                    _uiState.update {
+                        it.copy(
+                            girlfriendMode = disabled,
+                            snackbarMessage = "Aaj ka $gfLimitTxt Free Girlfriend Mode limited time poora ho gaya hai! Standard Venom AI continue hai."
+                        )
+                    }
+                    reconnectLiveWithCurrentState("Free Girlfriend Mode daily limit reached")
                 }
             }
         }

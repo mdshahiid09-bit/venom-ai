@@ -91,6 +91,8 @@ data class RemoteFreePlanPolicy(
     val dailyVoiceMinutes: Int = 60,
     val allowToolsOnFree: Boolean = false,
     val allowPremiumFeaturesOnFree: Boolean = false,
+    val allowGirlfriendModeOnFree: Boolean = false,
+    val freeGirlfriendDailyMinutes: Int = 15,
     val lockMessage: String = "Pehle license key activate karo — tools aur advanced features unlock karne ke liye Plans & License mein apni key daalein."
 )
 
@@ -242,6 +244,8 @@ object RtdbPayloadMapper {
             dailyVoiceMinutes = asInt(freePolicyMap?.get("dailyVoiceMinutes"), 60).coerceIn(1, 1440),
             allowToolsOnFree = asBoolean(freePolicyMap?.get("allowToolsOnFree"), false),
             allowPremiumFeaturesOnFree = asBoolean(freePolicyMap?.get("allowPremiumFeaturesOnFree"), false),
+            allowGirlfriendModeOnFree = asBoolean(freePolicyMap?.get("allowGirlfriendModeOnFree"), false),
+            freeGirlfriendDailyMinutes = asInt(freePolicyMap?.get("freeGirlfriendDailyMinutes"), 15).coerceIn(1, 1440),
             lockMessage = asString(freePolicyMap?.get("lockMessage")).ifBlank {
                 "Pehle license key activate karo — tools aur advanced features unlock karne ke liye Plans & License mein apni key daalein."
             }

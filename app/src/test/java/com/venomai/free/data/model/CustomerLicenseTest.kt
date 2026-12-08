@@ -187,7 +187,9 @@ class CustomerLicenseTest {
             freePlanPolicy = RemoteFreePlanPolicy(
                 dailyVoiceMinutes = 90,
                 allowToolsOnFree = true,
-                allowPremiumFeaturesOnFree = true
+                allowPremiumFeaturesOnFree = true,
+                allowGirlfriendModeOnFree = true,
+                freeGirlfriendDailyMinutes = 20
             ),
             plans = listOf(
                 RemotePlanCatalogItem(
@@ -204,6 +206,7 @@ class CustomerLicenseTest {
         )
         assertTrue(prompt.contains("FREE PLAN PREMIUM FEATURES UNLOCKED BY OWNER"))
         assertTrue(prompt.contains("FREE PLAN TOOLS UNLOCKED BY OWNER"))
+        assertTrue(prompt.contains("FREE PLAN GIRLFRIEND MODE UNLOCKED"))
         assertTrue(prompt.contains("Venom PRO (PRO, Available)"))
         assertTrue(prompt.contains("20% OFF"))
         assertTrue(prompt.contains("https://instagram.com/venomai"))

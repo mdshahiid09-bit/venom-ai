@@ -48,6 +48,8 @@ class PlanEntitlementEngineTest {
             dailyVoiceMinutes = 30,
             allowToolsOnFree = true,
             allowPremiumFeaturesOnFree = true,
+            allowGirlfriendModeOnFree = true,
+            freeGirlfriendDailyMinutes = 10,
             lockMessage = "Custom admin lock message"
         )
         val free = PlanEntitlementEngine.resolve(CustomerLicenseState(), customPolicy)
@@ -58,15 +60,36 @@ class PlanEntitlementEngineTest {
         assertEquals(2500, free.maxCustomInstructionChars)
         assertEquals(25, free.maxContextTurns)
         assertTrue(free.girlfriendModeAllowed)
+        assertEquals(600, free.dailyGirlfriendSecondsLimit)
+        assertFalse(free.isDailyGirlfriendTimeExceeded(599))
+        assertTrue(free.isDailyGirlfriendTimeExceeded(600))
         assertTrue(free.isModelAllowed("gemini-4-live"))
         assertTrue(free.isModelAllowed("gemini-3.8-live-extended-thinking"))
         assertTrue(free.isVoiceAllowed("Kore"))
         assertTrue(free.isOrbAllowed(OrbStyle.COSMIC.id))
         assertEquals("Custom admin lock message", free.freeLockMessage)
 
+        val gfOffOnly = PlanEntitlementEngine.resolve(
+            CustomerLicenseState(),
+            customPolicy.copy(allowGirlfriendModeOnFree = false)
+        )
+        assertFalse(gfOffOnly.girlfriendModeAllowed)
+        assertEquals(0, gfOffOnly.dailyGirlfriendSecondsLimit)
+        // Turning Free GF OFF must leave PRO/MAX completely unaffected
+        val proStillOn = PlanEntitlementEngine.resolve(
+            CustomerLicenseState(planTier = PlanTier.PRO, status = LicenseStatus.ACTIVE),
+            customPolicy.copy(allowGirlfriendModeOnFree = false)
+        )
+        assertTrue(proStillOn.girlfriendModeAllowed)
+        assertEquals(-1, proStillOn.dailyGirlfriendSecondsLimit)
+
         val turnedOff = PlanEntitlementEngine.resolve(
             CustomerLicenseState(),
-            customPolicy.copy(allowToolsOnFree = false, allowPremiumFeaturesOnFree = false)
+            customPolicy.copy(
+                allowToolsOnFree = false,
+                allowPremiumFeaturesOnFree = false,
+                allowGirlfriendModeOnFree = false
+            )
         )
         assertFalse(turnedOff.allToolsAllowed)
         assertFalse(turnedOff.customInstructionsAllowed)

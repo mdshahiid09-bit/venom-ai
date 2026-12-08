@@ -264,8 +264,15 @@ fun HomeScreen(
             }
         }
 
-        if (uiState.girlfriendMode.enabled) {
+        if (uiState.girlfriendMode.enabled && freeEnt.girlfriendModeAllowed) {
             Spacer(modifier = Modifier.height(8.dp))
+            val gfLabel = if (freeEnt.dailyGirlfriendSecondsLimit > 0) {
+                val usedGfTxt = com.venomai.free.data.model.PlanEntitlementEngine.formatSecondsShort(uiState.dailyGirlfriendSecondsUsed)
+                val limitGfTxt = com.venomai.free.data.model.PlanEntitlementEngine.formatMinutesShort(freeEnt.dailyGirlfriendSecondsLimit / 60)
+                "GIRLFRIEND MODE • ${uiState.girlfriendMode.companionName} • ${uiState.girlfriendMode.femaleVoiceId} · $usedGfTxt / $limitGfTxt"
+            } else {
+                "GIRLFRIEND MODE • ${uiState.girlfriendMode.companionName} • ${uiState.girlfriendMode.femaleVoiceId}"
+            }
             Box(
                 modifier = Modifier
                     .clip(CircleShape)
@@ -273,7 +280,7 @@ fun HomeScreen(
                     .padding(horizontal = 12.dp, vertical = 4.dp)
             ) {
                 Text(
-                    text = "GIRLFRIEND MODE • ${uiState.girlfriendMode.companionName} • ${uiState.girlfriendMode.femaleVoiceId}",
+                    text = gfLabel,
                     style = MaterialTheme.typography.labelSmall,
                     color = Color(0xFFDB2777),
                     fontWeight = FontWeight.Bold

@@ -95,13 +95,24 @@ class GirlfriendModeConfigTest {
             settings = VenomSettings(),
             memories = emptyList(),
             recentContext = emptyList(),
-            girlfriendMode = gf
+            girlfriendMode = gf,
+            licenseState = CustomerLicenseState(planTier = PlanTier.PRO, status = LicenseStatus.ACTIVE)
         )
         assertTrue(prompt.contains("Aanya"))
         assertTrue(prompt.contains("GIRLFRIEND MODE ACTIVE"))
         assertTrue(prompt.contains("Shahid"))
         assertTrue(prompt.contains("Venom AI"))
         assertFalse(prompt.contains("[2. PERSONALITY — Professional Jarvis]"))
+
+        // Free tier without allowGirlfriendModeOnFree blocks Girlfriend Mode persona injection
+        val freeBlockedPrompt = engine.assemble(
+            settings = VenomSettings(),
+            memories = emptyList(),
+            recentContext = emptyList(),
+            girlfriendMode = gf
+        )
+        assertFalse(freeBlockedPrompt.contains("GIRLFRIEND MODE ACTIVE"))
+        assertTrue(freeBlockedPrompt.contains("[2. PERSONALITY — Professional Jarvis]"))
     }
 
     @Test
