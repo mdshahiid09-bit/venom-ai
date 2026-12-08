@@ -1,3 +1,13 @@
+## v1.0.85 (Build 86) — Venom AI Build Studio (Part 1/10: Shell, Themes & Paid Access)
+- **Build Studio Menu Section & Responsive Shell (`BuildStudioScreen.kt`, `MenuHubScreen.kt`, `VenomViewModel.kt`, `MainActivity.kt`):**
+  - Added dedicated **Build Studio** section to Command Modules with smooth animations, responsive compact/tablet layouts, real workspace readiness telemetry, and persisted theme preferences (without exposing unbuilt Part 2–10 controls).
+- **Material 3 Dark, Light & System Themes (`Theme.kt`, `VenomModels.kt`, `SecurePreferences.kt`):**
+  - Added `BuildStudioThemeMode` (`SYSTEM`, `LIGHT`, `DARK`) and `VenomBuildStudioTheme` with animated palette transitions and adaptive status/navigation bar appearance.
+- **Authoritative Paid Access Gates (`PlanEntitlementEngine.kt`, `BuildStudioModels.kt`):**
+  - Locked **Website Builder** and **Android ZIP Builder** for Free, expired/revoked/suspended, and Restricted Trial plans while unlocking all eligible paid plans (`PRO`, `MAX`, `AdminUnlimited`).
+- **Docs & Tests (`AGENTS.md`, `PlanEntitlementEngineTest.kt`, `BuildStudioAccessTest.kt`):**
+  - Reconciled outdated `AGENTS.md` counts with current source code and added unit tests covering free/paid Build Studio access and theme mode resolution.
+
 ## v1.0.84 (Build 85) — Persona Studio (Tool 6), Girlfriend Mode (Tool 7) & Explicit-Only Self-Intro Fixes
 - **No Unsolicited Self-Introduction (`SystemPromptEngine.kt`, `GirlfriendModeConfig.kt`):**
   - Removed always-introduce phrasing on casual greetings; Venom AI and Girlfriend Mode now respond naturally to `"hello"`, `"hi"`, `"hey"`, or session reconnects and ONLY introduce themselves when explicitly asked who they are or what their name is.

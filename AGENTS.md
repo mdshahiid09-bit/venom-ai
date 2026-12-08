@@ -1,19 +1,20 @@
 # AGENTS.md — Venom Ai (`com.venomai.free`)
 
-> **Part 2 Baseline Audit Completed (v1.0.11 → v1.0.12 docs sync)**  
-> All Part 2 features, 10 Gemini Live tools, atomic JSON memory, hardware AEC echo-gated audio, full 3D Claymorphism UI, permanent keystore signing, and OTA forced updates have been audited and verified.
+> **Current Source-Code Reconciliation (Synced for `v1.0.85`, Build `86`)**
+> Notice: Historical Part 2 notes below referenced earlier baselines (`10 tools`, `max 50 entries`, `25 Kotlin files`). Actual current source code runs **29 shared AI tools** (`21` preserved device & memory tools in `DeviceToolsExecutor.kt` / `GeminiLiveClient.kt` + `8` approved app tools in `AppToolRegistry.kt`), **`200`-entry Smart Memories** (`MemoryStore.MAX_MEMORIES = 200` with `isManual` AI-overwrite/delete protection), **dual-protocol AI Chat (`GeminiChatClient.kt`) + Gemini Live (`GeminiLiveClient.kt`)**, **Owner Voice ID (`SpeakerEmbeddingEngine.kt`)**, **Subscription & License Engine (`PlanEntitlementEngine.kt`, `FirebaseRtdbRepository.kt` Spark Free RTDB + Analytics ONLY)**, and **Venom AI Build Studio (Part 1/10 Shell)**.
 
 ---
 
 ## 1. Project Overview
 
-**Venom Ai** (`com.venomai.free`) is a native Android **JARVIS-style real-time voice assistant** built with **Kotlin**, **Jetpack Compose**, **Material 3**, and a unified pastel **3D Claymorphism UI** (`#EEF1FB` → `#DCE3F6` background, `#2B3350` slate typography, `28dp+` puffy clay surfaces, tactile press-inward buttons, and SVG-only Android Vector Drawables).
+**Venom Ai** (`com.venomai.free`) is a native Android **JARVIS-style real-time voice & chat assistant** built with **Kotlin**, **Jetpack Compose (BOM `2024.12.01`)**, **Material 3**, and a unified pastel **3D Claymorphism UI** (`#EEF1FB` → `#DCE3F6` background, `#2B3350` slate typography, `28dp+` puffy clay surfaces, tactile press-inward buttons, and SVG-only Android Vector Drawables), alongside an adaptive **Material 3 Light / Dark / System** workspace inside **Build Studio**.
 
-- **AI Engine:** Direct WebSocket connection to Google's **Gemini Live API** (`wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent`).
+- **AI Engines:** Direct WebSocket connection to Google's **Gemini Live API** (`wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent`) + standalone Gemini REST **AI Chat** (`GeminiChatClient.kt`, `gemini-2.5-flash` with live post-tool prompt refresh).
 - **Supported Live Models:** `gemini-3.8-live` (default), `gemini-4-live`, `gemini-3.8-live-extended-thinking`, `gemini-3.1-flash-live-preview`, and `gemini-2.5-flash-native-audio-preview-12-2025`.
-- **Audio Engine:** 16 kHz 16-bit mono PCM capture (40 ms / 1280-byte chunks) + 24 kHz low-latency `AudioTrack` (`USAGE_VOICE_COMMUNICATION`, `MODE_IN_COMMUNICATION`, built-in speaker routing, hardware AEC/NS/AGC, and 300 ms software barge-in echo gate).
-- **Long-Term Memory (Layer 1):** Atomic `memory.json` (max 50 entries) injected into `systemInstruction` on every live connection, plus `remember`, `forget`, and `list_memories` tools and a dedicated **Memories** management screen.
-- **In-App Forced Updates:** Checks public GitHub Releases (`mdshahiid09-bit/venom-ai`), renders a full-screen 3D Clay forced-update screen with animated progress + Android notification progress bar, and installs signed APKs via `FileProvider`.
+- **Audio Engine:** 16 kHz 16-bit mono PCM capture (40 ms / 1280-byte chunks) + 24 kHz low-latency `AudioTrack` (`USAGE_VOICE_COMMUNICATION`, `MODE_IN_COMMUNICATION`, Bluetooth/speaker routing, hardware AEC/NS/AGC, DSP VAD, and Owner Voice ID speaker gate).
+- **Long-Term Memory (Layer 1):** Atomic `memory.json` (max `200` entries, manual entry protection via `isManual`) injected into `systemInstruction` on Chat & Live connections, plus `remember`, `forget`, and `list_memories` tools and a dedicated **Memories** management screen.
+- **Zero-Log / Redacted Secret Hygiene:** `VenomViewModel.addLog()` redacts `settings.apiKey` (`[REDACTED]`), and `SecurePreferences` stores keys/licenses in `EncryptedSharedPreferences`. *(Note: Historical Section 5 line below stating zero `android.util.Log` calls is superseded by redacted diagnostic logs such as `VenomVoiceTurn` which never log API keys or secrets.)*
+- **In-App Forced Updates:** Checks public GitHub Releases (`mdshahiid09-bit/venom-ai`), renders a full-screen 3D Clay forced-update screen or background download progress notification, verifies APK certificate + version metadata, and installs signed APKs via `FileProvider`.
 - **Build Environment:** Developed in Termux on Android; **all Gradle builds execute on GitHub Actions servers** (`ubuntu-latest`, JDK 17, Gradle 8.9), never on the phone.
 
 ---
@@ -384,3 +385,25 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
 - **Girlfriend Mode Tool 7 (`toggle_girlfriend_mode`) Reliability (`AppToolRegistry.kt`, `AIReasoningEngine.kt`, `VenomViewModel.kt`):**
   - Added `AppToolRegistry.resolveGirlfriendToggleEnabled()` for flexible boolean, string (`"on"`/`"off"`/`"enable"`/`"disable"`), and `action` argument parsing, broadened `AIReasoningEngine.detectToolMatch()` for short GF commands, and updated `reconnectLiveWithCurrentState()` to transition cleanly through `LiveConnectionState.RECONNECTING`.
 - **Tests:** Expanded `AppToolRegistryTest.kt` to **10 `@Test` methods**.
+
+---
+
+### Venom AI Build Studio — 10-Part Roadmap (`v1.0.85+`)
+#### Implemented (Part 1/10 — Inspection, Build Studio Shell & Paid Access)
+- **Codebase & Docs Reconciliation:** Reconciled outdated `AGENTS.md` baselines (29 total tools, 200-entry `MemoryStore`, `GeminiChatClient`, Firebase Spark RTDB, Build Studio shell) while preserving all existing rules and milestone logs.
+- **Build Studio Theme Engine (`ui/theme/Theme.kt`, `VenomModels.kt`, `SecurePreferences.kt`):**
+  - Added `BuildStudioThemeMode` (`SYSTEM`, `LIGHT`, `DARK`) persisted cleanly in `SecurePreferences` (`KEY_BUILD_STUDIO_THEME`).
+  - Added `VenomBuildStudioTheme` with Material 3 Light & Dark `ColorScheme`s, animated palette transitions (`animateColorAsState`), and dynamic edge-to-edge status/navigation bar contrast in `MainActivity.kt`.
+- **Build Studio Shell & Navigation (`buildstudio/BuildStudioModels.kt`, `buildstudio/ui/BuildStudioScreen.kt`, `MenuHubScreen.kt`, `VenomViewModel.kt`, `MainActivity.kt`):**
+  - Added **Build Studio** section card in `MenuHubScreen` → `AppScreen.BuildStudioSection` with responsive `BoxWithConstraints` compact/wide layout, animated Material 3 cards, theme segmented control, BYOK key status, and authoritative plan-access display (with zero dead buttons or unbuilt Part 2–10 screens).
+- **Paid Access Entitlements (`PlanEntitlementEngine.kt`, `BuildStudioModels.kt`):**
+  - Added `buildStudioWebsiteBuilderAllowed` and `buildStudioAndroidZipBuilderAllowed` plus `BuildStudioAccessResolver.resolve()`.
+  - Strictly locked both Website Builder and Android ZIP Builder on `FREE`, expired/revoked/suspended licenses, and `RESTRICTED_TRIAL` (even when `allowPremiumFeaturesOnFree` is toggled), while unlocking all eligible paid plans (`PRO`, `MAX`, `AdminUnlimited`).
+- **Tests Added:** Updated `PlanEntitlementEngineTest.kt` and added `app/src/test/java/com/venomai/free/buildstudio/BuildStudioAccessTest.kt`.
+
+#### Pending (Parts 2/10 – 10/10 — Not Yet Implemented; No Dead Controls Rendered)
+- Website Builder (planned in upcoming parts)
+- Android App Builder / ZIP Builder (planned in upcoming parts)
+- AI Providers hub for Build Studio (planned in upcoming parts)
+- My Projects workspace manager (planned in upcoming parts)
+- Backup & Restore workspace archives (planned in upcoming parts)

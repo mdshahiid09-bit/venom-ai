@@ -234,4 +234,51 @@ class PlanEntitlementEngineTest {
         assertFalse(twoHoursFree.isDailyVoiceTimeExceeded(7199))
         assertTrue(twoHoursFree.isDailyVoiceTimeExceeded(7200))
     }
+
+    @Test
+    fun buildStudioBuildersLockedForFreeAndTrialButUnlockedForAllPaidPlans() {
+        val freeDefault = PlanEntitlementEngine.resolve(CustomerLicenseState())
+        assertFalse(freeDefault.buildStudioWebsiteBuilderAllowed)
+        assertFalse(freeDefault.buildStudioAndroidZipBuilderAllowed)
+        assertFalse(freeDefault.buildStudioBuildersUnlocked)
+
+        // Even if admin toggles allowPremiumFeaturesOnFree, Website & Android ZIP Builders stay locked on Free plan
+        val freeWithPolicy = PlanEntitlementEngine.resolve(
+            CustomerLicenseState(),
+            RemoteFreePlanPolicy(allowToolsOnFree = true, allowPremiumFeaturesOnFree = true)
+        )
+        assertFalse(freeWithPolicy.buildStudioWebsiteBuilderAllowed)
+        assertFalse(freeWithPolicy.buildStudioAndroidZipBuilderAllowed)
+
+        val restrictedTrial = PlanEntitlementEngine.resolve(
+            CustomerLicenseState(
+                planTier = PlanTier.PRO,
+                status = LicenseStatus.EVALUATION,
+                isEvaluation = true,
+                evaluationType = EvaluationType.RESTRICTED_TRIAL
+            )
+        )
+        assertFalse(restrictedTrial.buildStudioWebsiteBuilderAllowed)
+        assertFalse(restrictedTrial.buildStudioAndroidZipBuilderAllowed)
+
+        val expiredPro = PlanEntitlementEngine.resolve(
+            CustomerLicenseState(planTier = PlanTier.PRO, status = LicenseStatus.EXPIRED)
+        )
+        assertFalse(expiredPro.buildStudioWebsiteBuilderAllowed)
+        assertFalse(expiredPro.buildStudioAndroidZipBuilderAllowed)
+
+        val proPaid = PlanEntitlementEngine.resolve(
+            CustomerLicenseState(planTier = PlanTier.PRO, status = LicenseStatus.ACTIVE)
+        )
+        assertTrue(proPaid.buildStudioWebsiteBuilderAllowed)
+        assertTrue(proPaid.buildStudioAndroidZipBuilderAllowed)
+        assertTrue(proPaid.buildStudioBuildersUnlocked)
+
+        val maxPaid = PlanEntitlementEngine.resolve(
+            CustomerLicenseState(planTier = PlanTier.MAX, status = LicenseStatus.ACTIVE)
+        )
+        assertTrue(maxPaid.buildStudioWebsiteBuilderAllowed)
+        assertTrue(maxPaid.buildStudioAndroidZipBuilderAllowed)
+        assertTrue(maxPaid.buildStudioBuildersUnlocked)
+    }
 }

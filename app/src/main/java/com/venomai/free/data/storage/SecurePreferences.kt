@@ -6,6 +6,7 @@ import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.venomai.free.BuildConfig
+import com.venomai.free.data.model.BuildStudioThemeMode
 import com.venomai.free.data.model.TranscriptMessage
 import com.venomai.free.data.model.OrbStyle
 import com.venomai.free.data.model.CustomerLicenseState
@@ -83,6 +84,9 @@ class SecurePreferences(context: Context) {
         val orbStyleId = OrbStyle.fromId(configPrefs.getString(KEY_ORB_STYLE, OrbStyle.DEFAULT.id)).id
         val rawGfVoice = configPrefs.getString(KEY_GIRLFRIEND_VOICE, VoiceCatalog.DEFAULT_GIRLFRIEND_VOICE_ID)
         val girlfriendVoice = if (VoiceCatalog.isAllowedForGirlfriendMode(rawGfVoice)) rawGfVoice!! else VoiceCatalog.DEFAULT_GIRLFRIEND_VOICE_ID
+        val buildStudioThemeMode = BuildStudioThemeMode.fromId(
+            configPrefs.getString(KEY_BUILD_STUDIO_THEME, BuildStudioThemeMode.SYSTEM.id)
+        )
 
         return VenomSettings(
             apiKey = apiKey.trim(),
@@ -98,7 +102,8 @@ class SecurePreferences(context: Context) {
             memoryPaused = memoryPaused,
             voicePersonality = voicePersonality,
             orbStyleId = orbStyleId,
-            girlfriendVoiceName = girlfriendVoice
+            girlfriendVoiceName = girlfriendVoice,
+            buildStudioThemeMode = buildStudioThemeMode
         )
     }
 
@@ -146,6 +151,7 @@ class SecurePreferences(context: Context) {
             .putString(KEY_VOICE_PERSONALITY, settings.voicePersonality)
             .putString(KEY_ORB_STYLE, nextOrb)
             .putString(KEY_GIRLFRIEND_VOICE, if (VoiceCatalog.isAllowedForGirlfriendMode(settings.girlfriendVoiceName)) settings.girlfriendVoiceName else VoiceCatalog.DEFAULT_GIRLFRIEND_VOICE_ID)
+            .putString(KEY_BUILD_STUDIO_THEME, settings.buildStudioThemeMode.id)
             .apply()
     }
 
@@ -553,6 +559,7 @@ class SecurePreferences(context: Context) {
         private const val KEY_PREVIOUS_SYSTEM_INSTRUCTION = "venom_previous_system_instruction"
         private const val KEY_PREVIOUS_VOICE_PERSONALITY = "venom_previous_voice_personality"
         private const val KEY_GIRLFRIEND_VOICE = "venom_girlfriend_voice"
+        private const val KEY_BUILD_STUDIO_THEME = "venom_build_studio_theme"
         private const val KEY_USER_PROFILE = "venom_user_profile_json"
         private const val KEY_GLOBAL_CUSTOM_INSTRUCTIONS = "venom_global_custom_instructions_json"
         private const val KEY_GIRLFRIEND_MODE = "venom_girlfriend_mode_json"

@@ -30,11 +30,16 @@ data class PlanEntitlements(
     val dailyGirlfriendSecondsLimit: Int = -1, // -1 = Unlimited within plan; >= 0 = Free limited daily quota
     val ownerVoiceIdAllowed: Boolean = false,
     val futureFeaturesIncluded: Boolean,
+    val buildStudioWebsiteBuilderAllowed: Boolean = false,
+    val buildStudioAndroidZipBuilderAllowed: Boolean = false,
     val isAdminUnlimited: Boolean = false,
     val freeLockMessage: String = DEFAULT_LOCK_MESSAGE
 ) {
     val blockedTools: Set<String>
         get() = if (allToolsAllowed) emptySet() else ALL_LOCKED_TOOLS
+
+    val buildStudioBuildersUnlocked: Boolean
+        get() = buildStudioWebsiteBuilderAllowed && buildStudioAndroidZipBuilderAllowed
 
     fun isModelAllowed(modelId: String): Boolean = modelId in allowedModelIds
 
@@ -140,6 +145,8 @@ object PlanEntitlementEngine {
                 girlfriendModeAllowed = featureFlags.girlfriendModeEnabled,
                 ownerVoiceIdAllowed = true,
                 futureFeaturesIncluded = true,
+                buildStudioWebsiteBuilderAllowed = true,
+                buildStudioAndroidZipBuilderAllowed = true,
                 isAdminUnlimited = true
             )
         }
@@ -163,7 +170,9 @@ object PlanEntitlementEngine {
                 customInstructionsAllowed = true,
                 girlfriendModeAllowed = (effectiveTier == PlanTier.MAX) && featureFlags.girlfriendModeEnabled,
                 ownerVoiceIdAllowed = true,
-                futureFeaturesIncluded = false
+                futureFeaturesIncluded = false,
+                buildStudioWebsiteBuilderAllowed = false,
+                buildStudioAndroidZipBuilderAllowed = false
             )
         }
 
@@ -193,6 +202,8 @@ object PlanEntitlementEngine {
                     dailyGirlfriendSecondsLimit = if (gfUnlockedOnFree) safeGfMinutes * 60 else 0,
                     ownerVoiceIdAllowed = true,
                     futureFeaturesIncluded = false,
+                    buildStudioWebsiteBuilderAllowed = false,
+                    buildStudioAndroidZipBuilderAllowed = false,
                     freeLockMessage = freePolicy.lockMessage.ifBlank { PlanEntitlements.DEFAULT_LOCK_MESSAGE }
                 )
             }
@@ -213,7 +224,9 @@ object PlanEntitlementEngine {
                 customInstructionsAllowed = true,
                 girlfriendModeAllowed = featureFlags.girlfriendModeEnabled,
                 ownerVoiceIdAllowed = true,
-                futureFeaturesIncluded = false
+                futureFeaturesIncluded = false,
+                buildStudioWebsiteBuilderAllowed = true,
+                buildStudioAndroidZipBuilderAllowed = true
             )
             PlanTier.MAX -> PlanEntitlements(
                 effectivePlan = PlanTier.MAX,
@@ -232,7 +245,9 @@ object PlanEntitlementEngine {
                 customInstructionsAllowed = true,
                 girlfriendModeAllowed = featureFlags.girlfriendModeEnabled,
                 ownerVoiceIdAllowed = true,
-                futureFeaturesIncluded = true
+                futureFeaturesIncluded = true,
+                buildStudioWebsiteBuilderAllowed = true,
+                buildStudioAndroidZipBuilderAllowed = true
             )
         }
     }

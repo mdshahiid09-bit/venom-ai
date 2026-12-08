@@ -77,6 +77,19 @@ data class AppLogEntry(
     val isError: Boolean = false
 )
 
+enum class BuildStudioThemeMode(val id: String, val label: String) {
+    SYSTEM("system", "System"),
+    LIGHT("light", "Light"),
+    DARK("dark", "Dark");
+
+    companion object {
+        fun fromId(raw: String?): BuildStudioThemeMode {
+            val cleaned = raw?.trim()?.lowercase().orEmpty()
+            return entries.firstOrNull { it.id == cleaned } ?: SYSTEM
+        }
+    }
+}
+
 data class VenomSettings(
     val apiKey: String = "",
     val modelId: String = "gemini-3.8-live",
@@ -91,7 +104,8 @@ data class VenomSettings(
     val memoryPaused: Boolean = false,
     val voicePersonality: String = "Professional Jarvis",
     val orbStyleId: String = OrbStyle.DEFAULT.id,
-    val girlfriendVoiceName: String = VoiceCatalog.DEFAULT_GIRLFRIEND_VOICE_ID
+    val girlfriendVoiceName: String = VoiceCatalog.DEFAULT_GIRLFRIEND_VOICE_ID,
+    val buildStudioThemeMode: BuildStudioThemeMode = BuildStudioThemeMode.SYSTEM
 ) {
     val hasApiKey: Boolean
         get() = apiKey.isNotBlank()
@@ -340,6 +354,7 @@ sealed interface AppScreen {
     data object LogsSection : AppScreen
     data object VoicePersonalitySection : AppScreen
     data object OwnerVoiceIdSection : AppScreen
+    data object BuildStudioSection : AppScreen
 }
 
 data class VenomUiState(

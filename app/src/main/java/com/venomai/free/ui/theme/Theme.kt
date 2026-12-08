@@ -1,14 +1,23 @@
 package com.venomai.free.ui.theme
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.venomai.free.data.model.BuildStudioThemeMode
 
 object VenomColors {
     val DeepSpace = Color(0xFFEEF1FB)
@@ -109,4 +118,143 @@ fun VenomAiTheme(content: @Composable () -> Unit) {
         typography = VenomTypography,
         content = content
     )
+}
+
+@Immutable
+data class BuildStudioPalette(
+    val isDark: Boolean,
+    val bgTop: Color,
+    val bgBottom: Color,
+    val surface: Color,
+    val surfaceElevated: Color,
+    val surfaceSubtle: Color,
+    val border: Color,
+    val textPrimary: Color,
+    val textSecondary: Color,
+    val primary: Color,
+    val secondary: Color,
+    val success: Color,
+    val warning: Color,
+    val danger: Color
+)
+
+private val BuildStudioLightPalette = BuildStudioPalette(
+    isDark = false,
+    bgTop = Color(0xFFF3F6FF),
+    bgBottom = Color(0xFFE7EEFC),
+    surface = Color(0xFFFFFFFF),
+    surfaceElevated = Color(0xFFF8FAFF),
+    surfaceSubtle = Color(0xFFEDF2FC),
+    border = Color(0xFFD0DCF5),
+    textPrimary = Color(0xFF172038),
+    textSecondary = Color(0xFF4C5A7A),
+    primary = Color(0xFF4763E4),
+    secondary = Color(0xFF0284C7),
+    success = Color(0xFF059669),
+    warning = Color(0xFFD97706),
+    danger = Color(0xFFDC2626)
+)
+
+private val BuildStudioDarkPalette = BuildStudioPalette(
+    isDark = true,
+    bgTop = Color(0xFF0A0F1E),
+    bgBottom = Color(0xFF11192E),
+    surface = Color(0xFF161F36),
+    surfaceElevated = Color(0xFF1D2844),
+    surfaceSubtle = Color(0xFF121A2E),
+    border = Color(0xFF2B3B63),
+    textPrimary = Color(0xFFF1F5FF),
+    textSecondary = Color(0xFF9FB0D6),
+    primary = Color(0xFF7B93FF),
+    secondary = Color(0xFF38BDF8),
+    success = Color(0xFF34D399),
+    warning = Color(0xFFFBBF24),
+    danger = Color(0xFFFB7185)
+)
+
+private val BuildStudioLightColorScheme = lightColorScheme(
+    primary = BuildStudioLightPalette.primary,
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFDFE5FF),
+    onPrimaryContainer = Color(0xFF15235E),
+    secondary = BuildStudioLightPalette.secondary,
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFD6F0FF),
+    onSecondaryContainer = Color(0xFF063754),
+    tertiary = BuildStudioLightPalette.success,
+    background = BuildStudioLightPalette.bgTop,
+    onBackground = BuildStudioLightPalette.textPrimary,
+    surface = BuildStudioLightPalette.surface,
+    onSurface = BuildStudioLightPalette.textPrimary,
+    surfaceVariant = BuildStudioLightPalette.surfaceSubtle,
+    onSurfaceVariant = BuildStudioLightPalette.textSecondary,
+    outline = BuildStudioLightPalette.border,
+    error = BuildStudioLightPalette.danger,
+    onError = Color.White
+)
+
+private val BuildStudioDarkColorScheme = darkColorScheme(
+    primary = BuildStudioDarkPalette.primary,
+    onPrimary = Color(0xFF091336),
+    primaryContainer = Color(0xFF283A75),
+    onPrimaryContainer = Color(0xFFE3E9FF),
+    secondary = BuildStudioDarkPalette.secondary,
+    onSecondary = Color(0xFF06253A),
+    secondaryContainer = Color(0xFF0E3F5E),
+    onSecondaryContainer = Color(0xFFD2F1FF),
+    tertiary = BuildStudioDarkPalette.success,
+    background = BuildStudioDarkPalette.bgTop,
+    onBackground = BuildStudioDarkPalette.textPrimary,
+    surface = BuildStudioDarkPalette.surface,
+    onSurface = BuildStudioDarkPalette.textPrimary,
+    surfaceVariant = BuildStudioDarkPalette.surfaceSubtle,
+    onSurfaceVariant = BuildStudioDarkPalette.textSecondary,
+    outline = BuildStudioDarkPalette.border,
+    error = BuildStudioDarkPalette.danger,
+    onError = Color(0xFF360612)
+)
+
+val LocalBuildStudioPalette = staticCompositionLocalOf { BuildStudioLightPalette }
+
+@Composable
+fun VenomBuildStudioTheme(
+    themeMode: BuildStudioThemeMode,
+    systemInDarkTheme: Boolean = isSystemInDarkTheme(),
+    content: @Composable () -> Unit
+) {
+    val useDark = when (themeMode) {
+        BuildStudioThemeMode.DARK -> true
+        BuildStudioThemeMode.LIGHT -> false
+        BuildStudioThemeMode.SYSTEM -> systemInDarkTheme
+    }
+    val target = if (useDark) BuildStudioDarkPalette else BuildStudioLightPalette
+    val animSpec = tween<Color>(durationMillis = 280)
+
+    val bgTop by animateColorAsState(target.bgTop, animSpec, label = "bsBgTop")
+    val bgBottom by animateColorAsState(target.bgBottom, animSpec, label = "bsBgBottom")
+    val surface by animateColorAsState(target.surface, animSpec, label = "bsSurface")
+    val surfaceElevated by animateColorAsState(target.surfaceElevated, animSpec, label = "bsSurfaceElevated")
+    val surfaceSubtle by animateColorAsState(target.surfaceSubtle, animSpec, label = "bsSurfaceSubtle")
+    val border by animateColorAsState(target.border, animSpec, label = "bsBorder")
+    val textPrimary by animateColorAsState(target.textPrimary, animSpec, label = "bsTextPrimary")
+    val textSecondary by animateColorAsState(target.textSecondary, animSpec, label = "bsTextSecondary")
+
+    val animatedPalette = target.copy(
+        bgTop = bgTop,
+        bgBottom = bgBottom,
+        surface = surface,
+        surfaceElevated = surfaceElevated,
+        surfaceSubtle = surfaceSubtle,
+        border = border,
+        textPrimary = textPrimary,
+        textSecondary = textSecondary
+    )
+
+    CompositionLocalProvider(LocalBuildStudioPalette provides animatedPalette) {
+        MaterialTheme(
+            colorScheme = if (useDark) BuildStudioDarkColorScheme else BuildStudioLightColorScheme,
+            typography = VenomTypography,
+            content = content
+        )
+    }
 }

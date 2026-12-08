@@ -17,6 +17,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -36,7 +37,9 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.venomai.free.buildstudio.ui.BuildStudioScreen
 import com.venomai.free.data.model.AppScreen
+import com.venomai.free.data.model.BuildStudioThemeMode
 import com.venomai.free.data.model.LiveConnectionState
 import com.venomai.free.data.model.MainTab
 import com.venomai.free.data.model.UpdateUiState
@@ -121,11 +124,17 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
         viewModel.startForcedUpdateDownload()
     }
 
-    LaunchedEffect(Unit) {
+    val systemDark = isSystemInDarkTheme()
+    val useDarkStatusBar = uiState.currentScreen == AppScreen.BuildStudioSection && when (uiState.settings.buildStudioThemeMode) {
+        BuildStudioThemeMode.DARK -> true
+        BuildStudioThemeMode.LIGHT -> false
+        BuildStudioThemeMode.SYSTEM -> systemDark
+    }
+    LaunchedEffect(useDarkStatusBar) {
         val window = (context as? Activity)?.window ?: return@LaunchedEffect
         val controller = WindowCompat.getInsetsController(window, window.decorView)
-        controller.isAppearanceLightStatusBars = true
-        controller.isAppearanceLightNavigationBars = true
+        controller.isAppearanceLightStatusBars = !useDarkStatusBar
+        controller.isAppearanceLightNavigationBars = !useDarkStatusBar
     }
 
     LaunchedEffect(uiState.snackbarMessage) {
@@ -403,6 +412,19 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onRefreshSupport = { viewModel.refreshRemoteConfig(force = true) },
                     onGoToActivateKey = { viewModel.navigateTo(AppScreen.PlansLicenseSection) },
                     onFeedback = { viewModel.showSnackbar(it) }
+                )
+
+                AppScreen.BuildStudioSection -> BuildStudioScreen(
+                    uiState = uiState,
+                    onBack = { viewModel.navigateBack() },
+                    onSelectThemeMode = { mode ->
+                        viewModel.updateSettings("Build Studio theme: ${mode.label}") {
+                            it.copy(buildStudioThemeMode = mode)
+                        }
+                    },
+                    onOpenPlansLicense = { viewModel.navigateTo(AppScreen.PlansLicenseSection) },
+                    onOpenBuyPlan = { viewModel.navigateTo(AppScreen.BuyPlanSection) },
+                    onOpenApiKey = { viewModel.navigateTo(AppScreen.ApiKeySection) }
                 )
 
                 AppScreen.Main -> {
