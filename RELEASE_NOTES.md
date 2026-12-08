@@ -1,3 +1,6 @@
+## v1.0.79 (Build 80) — Release Build & Unit Test Verification
+- Aligned `CustomerLicenseTest` prompt assertion with `formattedPlanTitle()` (`Pro (Active)`) so all 105 unit tests + Debug & Signed Release APK builds pass cleanly on CI alongside v1.0.76–v1.0.78 features (Real-Time Free Premium Toggle, Talk-Only Free Timer, Custom Free Daily Limits, and Admin-Controlled Free Limited-Time Girlfriend Mode).
+
 ## v1.0.78 (Build 79) — Free Plan Girlfriend Mode Limited-Time Toggle & Unit Test Sync
 - **Admin-Controlled Free Girlfriend Mode (`allowGirlfriendModeOnFree` + `freeGirlfriendDailyMinutes`):** Added a dedicated real-time switch + custom daily talk-time limit (`5m`, `10m`, `15m`, `30m`, `1h`, or custom `1–1440` mins) under Free Plan Policy for **FREE tier ONLY** (PRO, MAX, and Admin Unlimited remain completely unaffected).
 - **Separate Daily Free GF Talk-Time Metering (`SecurePreferences.kt`, `FirebaseRtdbRepository.kt`, `VenomViewModel.kt`, `GirlfriendModeScreen.kt`, `HomeScreen.kt`, `MenuHubScreen.kt`):** Counts active GF speech seconds only and pauses when mic is idle/silent; auto-reverts cleanly back to standard Venom AI when today's limited GF quota finishes or when Admin turns the toggle OFF in real time.

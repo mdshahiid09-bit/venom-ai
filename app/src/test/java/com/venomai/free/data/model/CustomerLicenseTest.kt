@@ -130,7 +130,8 @@ class CustomerLicenseTest {
             licenseState = lic,
             supportLinks = support
         )
-        assertTrue(prompt.contains("Current Plan: PRO (Active)"))
+        assertTrue(prompt.contains("Current Plan: Pro (Active)"))
+        assertTrue(prompt.contains("PRO Plan Rule"))
         assertTrue(prompt.contains("https://wa.me/910000000000"))
         assertFalse(prompt.contains("VNM-PRO-SECRETKEY99"))
     }
