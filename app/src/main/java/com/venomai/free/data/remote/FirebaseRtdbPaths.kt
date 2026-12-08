@@ -15,6 +15,7 @@ object FirebaseRtdbPaths {
     const val PUBLIC_ROOT: String = "public"
     const val PUBLIC_APP_CONFIG: String = "public/app_config"
     const val PUBLIC_PLANS: String = "public/plans"
+    const val PUBLIC_FREE_PLAN_POLICY: String = "public/free_plan_policy"
     const val PUBLIC_ANNOUNCEMENTS: String = "public/announcements"
     const val PUBLIC_MAINTENANCE: String = "public/maintenance"
     const val PUBLIC_VERSION_POLICY: String = "public/version_policy"

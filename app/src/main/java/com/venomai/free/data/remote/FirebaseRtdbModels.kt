@@ -69,6 +69,14 @@ data class RemoteFeatureFlags(
 )
 
 @Serializable
+data class RemoteFreePlanPolicy(
+    val dailyVoiceMinutes: Int = 60,
+    val allowToolsOnFree: Boolean = false,
+    val allowPremiumFeaturesOnFree: Boolean = false,
+    val lockMessage: String = "Pehle license key activate karo — tools aur advanced features unlock karne ke liye Plans & License mein apni key daalein."
+)
+
+@Serializable
 data class RemoteSupportLinks(
     val whatsappUrl: String = "",
     val telegramUrl: String = "",
@@ -99,6 +107,7 @@ data class RtdbPublicSnapshot(
     val versionPolicy: RemoteVersionPolicy = RemoteVersionPolicy(),
     val featureFlags: RemoteFeatureFlags = RemoteFeatureFlags(),
     val supportLinks: RemoteSupportLinks = RemoteSupportLinks(),
+    val freePlanPolicy: RemoteFreePlanPolicy = RemoteFreePlanPolicy(),
     val syncedAtMs: Long = 0L
 )
 
@@ -205,6 +214,16 @@ object RtdbPayloadMapper {
             announcementsEnabled = asBoolean(flagsMap?.get("announcementsEnabled"), true)
         )
 
+        val freePolicyMap = root["free_plan_policy"] as? Map<*, *>
+        val freePlanPolicy = RemoteFreePlanPolicy(
+            dailyVoiceMinutes = asInt(freePolicyMap?.get("dailyVoiceMinutes"), 60).coerceIn(1, 1440),
+            allowToolsOnFree = asBoolean(freePolicyMap?.get("allowToolsOnFree"), false),
+            allowPremiumFeaturesOnFree = asBoolean(freePolicyMap?.get("allowPremiumFeaturesOnFree"), false),
+            lockMessage = asString(freePolicyMap?.get("lockMessage")).ifBlank {
+                "Pehle license key activate karo — tools aur advanced features unlock karne ke liye Plans & License mein apni key daalein."
+            }
+        )
+
         val supMap = root["support"] as? Map<*, *>
         val supportLinks = RemoteSupportLinks(
             whatsappUrl = asString(supMap?.get("whatsappUrl")),
@@ -222,6 +241,7 @@ object RtdbPayloadMapper {
             versionPolicy = versionPolicy,
             featureFlags = featureFlags,
             supportLinks = supportLinks,
+            freePlanPolicy = freePlanPolicy,
             syncedAtMs = syncedAtMs
         )
     }

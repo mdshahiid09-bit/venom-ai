@@ -1,0 +1,124 @@
+package com.venomai.free.data.model
+
+import com.venomai.free.data.remote.RemoteFreePlanPolicy
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PlanEntitlementEngineTest {
+
+    @Test
+    fun allPlansRequireUserOwnGeminiApiKey() {
+        val free = PlanEntitlementEngine.resolve(CustomerLicenseState(planTier = PlanTier.FREE, status = LicenseStatus.FREE))
+        val pro = PlanEntitlementEngine.resolve(CustomerLicenseState(planTier = PlanTier.PRO, status = LicenseStatus.ACTIVE))
+        val max = PlanEntitlementEngine.resolve(CustomerLicenseState(planTier = PlanTier.MAX, status = LicenseStatus.ACTIVE))
+        assertTrue(free.requiresUserOwnApiKey)
+        assertTrue(pro.requiresUserOwnApiKey)
+        assertTrue(max.requiresUserOwnApiKey)
+    }
+
+    @Test
+    fun freePlanAllowsOneHourVoiceChatOnlyAndLocksAll21ToolsAndPremiumFeatures() {
+        val free = PlanEntitlementEngine.resolve(CustomerLicenseState())
+        assertEquals(PlanTier.FREE, free.effectivePlan)
+        assertEquals(3600, free.dailyVoiceSecondsLimit)
+        assertEquals(0, free.defaultValidityDays)
+        assertFalse(free.allToolsAllowed)
+        assertEquals(21, free.blockedTools.size)
+        assertTrue("set_torch" in free.blockedTools)
+        assertTrue("get_time" in free.blockedTools)
+        assertTrue("send_whatsapp_message" in free.blockedTools)
+        assertFalse(free.customInstructionsAllowed)
+        assertFalse(free.girlfriendModeAllowed)
+        assertFalse(free.futureFeaturesIncluded)
+        assertTrue(free.isModelAllowed("gemini-3.8-live"))
+        assertFalse(free.isModelAllowed("gemini-4-live"))
+        assertTrue(free.isVoiceAllowed("Fenrir"))
+        assertFalse(free.isVoiceAllowed("Kore"))
+        assertTrue(free.isOrbAllowed(OrbStyle.NEON_PULSE.id))
+        assertFalse(free.isOrbAllowed(OrbStyle.COSMIC.id))
+    }
+
+    @Test
+    fun freePlanRespectsAdminRtdbCustomizationPolicy() {
+        val customPolicy = RemoteFreePlanPolicy(
+            dailyVoiceMinutes = 30,
+            allowToolsOnFree = true,
+            allowPremiumFeaturesOnFree = true,
+            lockMessage = "Custom admin lock message"
+        )
+        val free = PlanEntitlementEngine.resolve(CustomerLicenseState(), customPolicy)
+        assertEquals(1800, free.dailyVoiceSecondsLimit)
+        assertTrue(free.allToolsAllowed)
+        assertTrue(free.blockedTools.isEmpty())
+        assertTrue(free.customInstructionsAllowed)
+        assertEquals("Custom admin lock message", free.freeLockMessage)
+    }
+
+    @Test
+    fun proPlanUnlocksAll21ToolsAllCurrentFeaturesAndUnlimitedVoiceForOneMonth() {
+        val pro = PlanEntitlementEngine.resolve(CustomerLicenseState(planTier = PlanTier.PRO, status = LicenseStatus.ACTIVE))
+        assertEquals(PlanTier.PRO, pro.effectivePlan)
+        assertEquals(30, pro.defaultValidityDays)
+        assertEquals(-1, pro.dailyVoiceSecondsLimit)
+        assertNull(pro.remainingDailyVoiceSeconds(5000))
+        assertFalse(pro.isDailyVoiceTimeExceeded(5000))
+        assertTrue(pro.allToolsAllowed)
+        assertTrue(pro.blockedTools.isEmpty())
+        assertEquals(6, pro.maxToolsPerTurn)
+        assertEquals(2500, pro.maxCustomInstructionChars)
+        assertTrue(pro.customInstructionsAllowed)
+        assertTrue(pro.girlfriendModeAllowed)
+        assertTrue(pro.isModelAllowed("gemini-4-live"))
+        assertTrue(pro.isModelAllowed("gemini-3.8-live-extended-thinking"))
+        assertFalse(pro.futureFeaturesIncluded)
+    }
+
+    @Test
+    fun maxPlanIncludesAllProBenefitsPlusFutureFeaturesForOneYear() {
+        val max = PlanEntitlementEngine.resolve(CustomerLicenseState(planTier = PlanTier.MAX, status = LicenseStatus.ACTIVE))
+        assertEquals(PlanTier.MAX, max.effectivePlan)
+        assertEquals(365, max.defaultValidityDays)
+        assertEquals(-1, max.dailyVoiceSecondsLimit)
+        assertTrue(max.allToolsAllowed)
+        assertTrue(max.blockedTools.isEmpty())
+        assertEquals(40, max.maxContextTurns)
+        assertEquals(150, max.maxMemories)
+        assertEquals(6, max.maxToolsPerTurn)
+        assertEquals(2500, max.maxCustomInstructionChars)
+        assertTrue(max.girlfriendModeAllowed)
+        assertTrue(max.futureFeaturesIncluded)
+        assertTrue(max.isModelAllowed("gemini-3.8-live-extended-thinking"))
+    }
+
+    @Test
+    fun expiredOrRevokedLicenseRevertsSafelyToFreeOneHourVoiceAndLockedTools() {
+        val revoked = PlanEntitlementEngine.resolve(
+            CustomerLicenseState(planTier = PlanTier.MAX, status = LicenseStatus.REVOKED)
+        )
+        assertEquals(PlanTier.FREE, revoked.effectivePlan)
+        assertEquals(3600, revoked.dailyVoiceSecondsLimit)
+        assertFalse(revoked.allToolsAllowed)
+        assertFalse(revoked.girlfriendModeAllowed)
+        assertFalse(revoked.futureFeaturesIncluded)
+    }
+
+    @Test
+    fun sanitizersFallBackSafelyWhenDowngradedToFree() {
+        val free = PlanEntitlementEngine.resolve(CustomerLicenseState())
+        assertEquals("gemini-3.8-live", PlanEntitlementEngine.sanitizeModelForPlan("gemini-4-live", free))
+        assertEquals(VoiceCatalog.DEFAULT_VOICE_ID, PlanEntitlementEngine.sanitizeVoiceForPlan("Kore", free))
+        assertEquals(OrbStyle.DEFAULT.id, PlanEntitlementEngine.sanitizeOrbForPlan(OrbStyle.COSMIC.id, free))
+    }
+
+    @Test
+    fun dailyVoiceTimeLimitAccuratelyEnforcesOneHourCap() {
+        val free = PlanEntitlementEngine.resolve(CustomerLicenseState())
+        assertFalse(free.isDailyVoiceTimeExceeded(3599))
+        assertEquals(1, free.remainingDailyVoiceSeconds(3599))
+        assertTrue(free.isDailyVoiceTimeExceeded(3600))
+        assertEquals(0, free.remainingDailyVoiceSeconds(3600))
+    }
+}

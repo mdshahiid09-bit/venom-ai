@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import com.venomai.free.R
 import com.venomai.free.config.DeveloperIdentity
 import com.venomai.free.data.model.LicenseStatus
+import com.venomai.free.data.model.PlanEntitlementEngine
 import com.venomai.free.data.model.PlanTier
 import com.venomai.free.data.model.VenomUiState
 import com.venomai.free.data.remote.RtdbConnectionState
@@ -143,8 +144,35 @@ fun PlansLicenseScreen(
                 )
             }
 
+            val ent = PlanEntitlementEngine.resolve(license, rtdb.snapshot.freePlanPolicy)
+            val usageLabel = if (ent.dailyVoiceSecondsLimit < 0) {
+                if (ent.futureFeaturesIncluded) {
+                    "MAX (1 Year): Unlimited Voice • All 21 Tools & Current + Upcoming New Features INCLUDED"
+                } else {
+                    "PRO (1 Month): Unlimited Voice • All 21 Tools & All Current Features UNLOCKED"
+                }
+            } else {
+                val usedMin = uiState.dailyVoiceSecondsUsed / 60
+                val usedSec = uiState.dailyVoiceSecondsUsed % 60
+                val limitMin = ent.dailyVoiceSecondsLimit / 60
+                val toolsTxt = if (ent.allToolsAllowed) "Tools: UNLOCKED" else "Tools & Features: LOCKED"
+                "Today's Voice Time: ${usedMin}m ${usedSec}s / ${limitMin}m • $toolsTxt"
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = usageLabel,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (ent.allToolsAllowed) VenomColors.EmeraldAccent else VenomColors.AmberAccent,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "BYOK Notice: Every plan (Free, Pro & Max) uses your own Gemini API key. Paid plans unlock app intelligence, models, and automation limits.",
+                style = MaterialTheme.typography.bodySmall,
+                color = VenomColors.TextMuted
+            )
             if (license.licenseKeyId.isNotBlank()) {
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = "Key: ${license.maskedKeyPreview()} • Validity: ${license.formattedExpiry()} • Max Devices: ${license.maxDevices}",
                     style = MaterialTheme.typography.bodySmall,

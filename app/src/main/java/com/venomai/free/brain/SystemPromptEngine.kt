@@ -4,6 +4,7 @@ import com.venomai.free.config.DeveloperIdentity
 import com.venomai.free.data.model.MemoryEntry
 import com.venomai.free.data.model.CustomerLicenseState
 import com.venomai.free.data.model.GirlfriendModeConfig
+import com.venomai.free.data.remote.RemoteFreePlanPolicy
 import com.venomai.free.data.remote.RemoteSupportLinks
 import com.venomai.free.data.model.GlobalCustomInstructionsConfig
 import com.venomai.free.data.model.UserPersonalProfile
@@ -30,7 +31,8 @@ class SystemPromptEngine {
         customInstructions: GlobalCustomInstructionsConfig = GlobalCustomInstructionsConfig(),
         girlfriendMode: GirlfriendModeConfig = GirlfriendModeConfig(),
         licenseState: CustomerLicenseState = CustomerLicenseState(),
-        supportLinks: RemoteSupportLinks = RemoteSupportLinks()
+        supportLinks: RemoteSupportLinks = RemoteSupportLinks(),
+        freePlanPolicy: RemoteFreePlanPolicy = RemoteFreePlanPolicy()
     ): String {
         val sanitizedCustom = DeveloperIdentity.sanitizeCustomInstruction(settings.systemInstruction)
         val customBase = sanitizedCustom.ifEmpty { VenomSettings.DEFAULT_SYSTEM_INSTRUCTION }
@@ -58,7 +60,7 @@ class SystemPromptEngine {
             // 6. Memory Usage Rules (Dynamic runtime injection)
             append(buildMemoryUsageSection(memories, userProfile)).append("\n\n")
             // 6C. Verified Plan & License Status
-            append(licenseState.toPromptContextSection(supportLinks)).append("\n\n")
+            append(licenseState.toPromptContextSection(supportLinks, freePlanPolicy)).append("\n\n")
 
             // 7. Tool Calling Instructions (All 21 tools preserved intact)
             append(buildToolCallingSection()).append("\n\n")

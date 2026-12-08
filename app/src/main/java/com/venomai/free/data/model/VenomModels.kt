@@ -348,6 +348,8 @@ data class VenomUiState(
     val girlfriendMode: GirlfriendModeConfig = GirlfriendModeConfig(),
     val rtdbState: RtdbUiState = RtdbUiState(),
     val licenseState: CustomerLicenseState = CustomerLicenseState(),
+    val dailyTurnsUsed: Int = 0,
+    val dailyVoiceSecondsUsed: Int = 0,
     val connectionState: LiveConnectionState = LiveConnectionState.IDLE,
     val isMuted: Boolean = false,
     val statusMessage: String = "Offline",

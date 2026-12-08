@@ -1,0 +1,221 @@
+package com.venomai.free.data.model
+
+import com.venomai.free.data.remote.RemoteFreePlanPolicy
+
+/**
+ * Single Source of Truth for FREE / PRO / MAX plan entitlements and limits.
+ *
+ * BYOK Policy: ALL plans (FREE, PRO, MAX) require the user's OWN Gemini API key.
+ * - FREE: Admin-customizable (default 1 hour/day voice chat only; all 21 tools & advanced features LOCKED).
+ * - PRO (1 Month / 30 Days): Unlimited voice + ALL 21 tools + ALL current features unlocked.
+ * - MAX (1 Year / 365 Days): All PRO benefits + ALL upcoming new Venom AI features included.
+ */
+data class PlanEntitlements(
+    val effectivePlan: PlanTier,
+    val isEvaluation: Boolean,
+    val requiresUserOwnApiKey: Boolean = true,
+    val dailyVoiceSecondsLimit: Int, // -1 = Unlimited
+    val defaultValidityDays: Int,    // 0 = Free, 30 = Pro (1 Month), 365 = Max (1 Year)
+    val allToolsAllowed: Boolean,
+    val maxContextTurns: Int,
+    val maxMemories: Int,
+    val maxToolsPerTurn: Int,
+    val maxCustomInstructionChars: Int,
+    val allowedModelIds: Set<String>,
+    val allowedVoiceIds: Set<String>,
+    val allowedOrbIds: Set<String>,
+    val customInstructionsAllowed: Boolean,
+    val girlfriendModeAllowed: Boolean,
+    val futureFeaturesIncluded: Boolean,
+    val freeLockMessage: String = DEFAULT_LOCK_MESSAGE
+) {
+    val blockedTools: Set<String>
+        get() = if (allToolsAllowed) emptySet() else ALL_LOCKED_TOOLS
+
+    fun isModelAllowed(modelId: String): Boolean = modelId in allowedModelIds
+
+    fun isVoiceAllowed(voiceId: String): Boolean =
+        allowedVoiceIds.any { it.equals(voiceId.trim(), ignoreCase = true) }
+
+    fun isOrbAllowed(orbId: String): Boolean =
+        allowedOrbIds.any { it.equals(orbId.trim(), ignoreCase = true) }
+
+    fun isDailyVoiceTimeExceeded(secondsUsedToday: Int): Boolean {
+        return dailyVoiceSecondsLimit >= 0 && secondsUsedToday >= dailyVoiceSecondsLimit
+    }
+
+    fun remainingDailyVoiceSeconds(secondsUsedToday: Int): Int? {
+        return if (dailyVoiceSecondsLimit < 0) null else (dailyVoiceSecondsLimit - secondsUsedToday).coerceAtLeast(0)
+    }
+
+    companion object {
+        const val DEFAULT_FREE_VOICE_SECONDS = 3600 // 1 hour per day
+        const val PRO_VALIDITY_DAYS = 30            // 1 Month
+        const val MAX_VALIDITY_DAYS = 365           // 1 Year
+        const val DEFAULT_LOCK_MESSAGE =
+            "Pehle license key activate karo — tools aur advanced features unlock karne ke liye Plans & License mein apni key daalein."
+
+        val ALL_LOCKED_TOOLS = setOf(
+            "set_torch",
+            "get_time",
+            "get_battery",
+            "open_app",
+            "set_volume",
+            "play_youtube",
+            "send_whatsapp_message",
+            "remember",
+            "forget",
+            "list_memories",
+            "set_wifi",
+            "get_wifi_status",
+            "set_bluetooth",
+            "get_bluetooth_status",
+            "set_brightness",
+            "get_brightness",
+            "set_dnd",
+            "get_dnd_status",
+            "search_contact",
+            "call_contact",
+            "get_recent_notifications"
+        )
+    }
+}
+
+object PlanEntitlementEngine {
+
+    private val FREE_MODELS = setOf(
+        "gemini-3.8-live",
+        "gemini-3.1-flash-live-preview",
+        "gemini-2.5-flash-native-audio-preview-12-2025"
+    )
+    private val ALL_MODELS = FREE_MODELS + setOf(
+        "gemini-4-live",
+        "gemini-3.8-live-extended-thinking"
+    )
+
+    private val FREE_VOICES = setOf(VoiceCatalog.DEFAULT_VOICE_ID)
+    private val ALL_VOICES = VoiceCatalog.allVoices.map { it.id }.toSet()
+
+    private val FREE_ORBS = setOf(OrbStyle.NEON_PULSE.id)
+    private val ALL_ORBS = OrbStyle.entries.map { it.id }.toSet()
+
+    fun resolve(
+        licenseState: CustomerLicenseState,
+        freePolicy: RemoteFreePlanPolicy = RemoteFreePlanPolicy()
+    ): PlanEntitlements {
+        val effectiveTier = if (licenseState.hasActivePaidOrEvalAccess()) {
+            licenseState.planTier
+        } else {
+            PlanTier.FREE
+        }
+        val isEval = licenseState.isEvaluation && licenseState.status == LicenseStatus.EVALUATION
+
+        if (isEval && licenseState.evaluationType == EvaluationType.RESTRICTED_TRIAL) {
+            return PlanEntitlements(
+                effectivePlan = effectiveTier,
+                isEvaluation = true,
+                requiresUserOwnApiKey = true,
+                dailyVoiceSecondsLimit = 3600,
+                defaultValidityDays = 7,
+                allToolsAllowed = true,
+                maxContextTurns = 12,
+                maxMemories = 25,
+                maxToolsPerTurn = 3,
+                maxCustomInstructionChars = 600,
+                allowedModelIds = ALL_MODELS,
+                allowedVoiceIds = ALL_VOICES,
+                allowedOrbIds = ALL_ORBS,
+                customInstructionsAllowed = true,
+                girlfriendModeAllowed = effectiveTier == PlanTier.MAX,
+                futureFeaturesIncluded = false
+            )
+        }
+
+        return when (effectiveTier) {
+            PlanTier.FREE -> {
+                val safeMinutes = freePolicy.dailyVoiceMinutes.coerceIn(1, 1440)
+                val toolsUnlocked = freePolicy.allowToolsOnFree
+                val featuresUnlocked = freePolicy.allowPremiumFeaturesOnFree
+                PlanEntitlements(
+                    effectivePlan = PlanTier.FREE,
+                    isEvaluation = false,
+                    requiresUserOwnApiKey = true,
+                    dailyVoiceSecondsLimit = safeMinutes * 60,
+                    defaultValidityDays = 0,
+                    allToolsAllowed = toolsUnlocked,
+                    maxContextTurns = 8,
+                    maxMemories = if (toolsUnlocked) 15 else 0,
+                    maxToolsPerTurn = if (toolsUnlocked) 2 else 0,
+                    maxCustomInstructionChars = if (featuresUnlocked) 600 else 0,
+                    allowedModelIds = FREE_MODELS,
+                    allowedVoiceIds = if (featuresUnlocked) ALL_VOICES else FREE_VOICES,
+                    allowedOrbIds = if (featuresUnlocked) ALL_ORBS else FREE_ORBS,
+                    customInstructionsAllowed = featuresUnlocked,
+                    girlfriendModeAllowed = false,
+                    futureFeaturesIncluded = false,
+                    freeLockMessage = freePolicy.lockMessage.ifBlank { PlanEntitlements.DEFAULT_LOCK_MESSAGE }
+                )
+            }
+            PlanTier.PRO -> PlanEntitlements(
+                effectivePlan = PlanTier.PRO,
+                isEvaluation = isEval,
+                requiresUserOwnApiKey = true,
+                dailyVoiceSecondsLimit = -1, // Unlimited voice for 1 Month
+                defaultValidityDays = PlanEntitlements.PRO_VALIDITY_DAYS,
+                allToolsAllowed = true,
+                maxContextTurns = 40,
+                maxMemories = 150,
+                maxToolsPerTurn = 6,
+                maxCustomInstructionChars = 2500,
+                allowedModelIds = ALL_MODELS,
+                allowedVoiceIds = ALL_VOICES,
+                allowedOrbIds = ALL_ORBS,
+                customInstructionsAllowed = true,
+                girlfriendModeAllowed = true,
+                futureFeaturesIncluded = false
+            )
+            PlanTier.MAX -> PlanEntitlements(
+                effectivePlan = PlanTier.MAX,
+                isEvaluation = isEval,
+                requiresUserOwnApiKey = true,
+                dailyVoiceSecondsLimit = -1, // Unlimited voice for 1 Year + all future features
+                defaultValidityDays = PlanEntitlements.MAX_VALIDITY_DAYS,
+                allToolsAllowed = true,
+                maxContextTurns = 40,
+                maxMemories = 150,
+                maxToolsPerTurn = 6,
+                maxCustomInstructionChars = 2500,
+                allowedModelIds = ALL_MODELS,
+                allowedVoiceIds = ALL_VOICES,
+                allowedOrbIds = ALL_ORBS,
+                customInstructionsAllowed = true,
+                girlfriendModeAllowed = true,
+                futureFeaturesIncluded = true
+            )
+        }
+    }
+
+    fun sanitizeModelForPlan(requestedModelId: String, entitlements: PlanEntitlements): String {
+        return if (entitlements.isModelAllowed(requestedModelId)) {
+            requestedModelId
+        } else {
+            "gemini-3.8-live"
+        }
+    }
+
+    fun sanitizeVoiceForPlan(requestedVoiceId: String, entitlements: PlanEntitlements): String {
+        return if (entitlements.isVoiceAllowed(requestedVoiceId)) {
+            requestedVoiceId
+        } else {
+            VoiceCatalog.DEFAULT_VOICE_ID
+        }
+    }
+
+    fun sanitizeOrbForPlan(requestedOrbId: String, entitlements: PlanEntitlements): String {
+        return if (entitlements.isOrbAllowed(requestedOrbId)) {
+            requestedOrbId
+        } else {
+            OrbStyle.DEFAULT.id
+        }
+    }
+}

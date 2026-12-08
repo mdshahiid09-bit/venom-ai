@@ -198,8 +198,13 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 var gfConfigChangedForReconnect = false
 
                 if (standardCalls.isNotEmpty()) {
+                    val ent = PlanEntitlementEngine.resolve(_uiState.value.licenseState, _uiState.value.rtdbState.snapshot.freePlanPolicy)
                     val results = aiBrain.toolOrchestrator.executeBatch(
                         calls = standardCalls,
+                        maxToolsOverride = ent.maxToolsPerTurn,
+                        blockedTools = ent.blockedTools,
+                        planLabel = ent.effectivePlan.name,
+                        lockMessageOverride = ent.freeLockMessage,
                         onToolStarted = { call ->
                             val chipId = UUID.randomUUID().toString()
                             appendToolChip(chipId, call.name, "running...", ToolChipStatus.RUNNING)
@@ -332,7 +337,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     delay(delayMs)
                     if (!userRequestedStop) {
                         val s = _uiState.value.settings
-                        liveClient.connect(s, memoryStore.all(), conversationContext.toList(), _uiState.value.userProfile, _uiState.value.customInstructions, _uiState.value.girlfriendMode, _uiState.value.licenseState, _uiState.value.rtdbState.snapshot.supportLinks)
+                        liveClient.connect(s, memoryStore.all(), conversationContext.toList(), _uiState.value.userProfile, _uiState.value.customInstructions, _uiState.value.girlfriendMode, _uiState.value.licenseState, _uiState.value.rtdbState.snapshot.supportLinks, _uiState.value.rtdbState.snapshot.freePlanPolicy)
                     }
                 }
             } else {
@@ -577,11 +582,30 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun startLiveSession() {
-        val settings = _uiState.value.settings
-        if (!settings.hasApiKey) {
+        val rawSettings = _uiState.value.settings
+        if (!rawSettings.hasApiKey) {
             _uiState.update { it.copy(showApiKeyMissingDialog = true, statusMessage = "Offline") }
             return
         }
+        val ent = PlanEntitlementEngine.resolve(_uiState.value.licenseState, _uiState.value.rtdbState.snapshot.freePlanPolicy)
+        val usedSeconds = storage.loadDailyVoiceSecondsUsed()
+        if (ent.isDailyVoiceTimeExceeded(usedSeconds)) {
+            val mins = (ent.dailyVoiceSecondsLimit / 60).coerceAtLeast(1)
+            _uiState.update {
+                it.copy(
+                    dailyVoiceSecondsUsed = usedSeconds,
+                    statusMessage = "Offline",
+                    snackbarMessage = "Aaj ka $mins min Free voice chat limit poora ho gaya hai. Pehle license key activate karo."
+                )
+            }
+            return
+        }
+        startFreeVoiceUsageTickerIfNeeded()
+        val settings = rawSettings.copy(
+            modelId = PlanEntitlementEngine.sanitizeModelForPlan(rawSettings.modelId, ent),
+            voiceName = PlanEntitlementEngine.sanitizeVoiceForPlan(rawSettings.voiceName, ent),
+            orbStyleId = PlanEntitlementEngine.sanitizeOrbForPlan(rawSettings.orbStyleId, ent)
+        )
         val currentMemories = memoryStore.all()
         addLog("LIVE", "Connecting to ${settings.modelId} (${currentMemories.size} memories)")
         _uiState.update {
@@ -598,10 +622,12 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         retryJob?.cancel()
         toolExecutionJob?.cancel()
         aiBrain.toolOrchestrator.resetSessionGuards()
-        liveClient.connect(settings, currentMemories, conversationContext.toList(), _uiState.value.userProfile, _uiState.value.customInstructions, _uiState.value.girlfriendMode, _uiState.value.licenseState, _uiState.value.rtdbState.snapshot.supportLinks)
+        liveClient.connect(settings, currentMemories, conversationContext.toList(), _uiState.value.userProfile, _uiState.value.customInstructions, _uiState.value.girlfriendMode, _uiState.value.licenseState, _uiState.value.rtdbState.snapshot.supportLinks, _uiState.value.rtdbState.snapshot.freePlanPolicy)
     }
 
     fun stopLiveSession() {
+        freeVoiceTimerJob?.cancel()
+        freeVoiceTimerJob = null
         userRequestedStop = true
         retryJob?.cancel()
         toolExecutionJob?.cancel()
@@ -638,6 +664,18 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(snackbarMessage = "Start the live session first.") }
             return
         }
+        val ent = PlanEntitlementEngine.resolve(state.licenseState, state.rtdbState.snapshot.freePlanPolicy)
+        val usedSeconds = storage.loadDailyVoiceSecondsUsed()
+        if (ent.isDailyVoiceTimeExceeded(usedSeconds)) {
+            val mins = (ent.dailyVoiceSecondsLimit / 60).coerceAtLeast(1)
+            _uiState.update {
+                it.copy(
+                    dailyVoiceSecondsUsed = usedSeconds,
+                    snackbarMessage = "Aaj ka $mins min Free voice chat limit poora ho gaya hai. Pehle license key activate karo."
+                )
+            }
+            return
+        }
         viewModelScope.launch {
             val res = aiBrain.processInput(
                 AIRequest(
@@ -653,6 +691,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         if (liveClient.sendTextMessage(cleaned)) {
+            val nextUsed = storage.incrementDailyTurnsUsed()
+            _uiState.update { it.copy(dailyTurnsUsed = nextUsed) }
             appendTranscriptMessage(TranscriptRole.USER, cleaned)
         } else {
             _uiState.update { it.copy(errorBanner = "Failed to send message over live socket.") }
@@ -671,6 +711,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update { it.copy(liveInputPreview = "") }
                 return
             }
+            val nextUsed = storage.incrementDailyTurnsUsed()
+            _uiState.update { it.copy(dailyTurnsUsed = nextUsed) }
             viewModelScope.launch {
                 val res = aiBrain.processInput(
                     AIRequest(
@@ -802,6 +844,19 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
 
     fun previewVoice(voiceId: String, girlfriendPreview: Boolean = false) {
+        val ent = PlanEntitlementEngine.resolve(_uiState.value.licenseState, _uiState.value.rtdbState.snapshot.freePlanPolicy)
+        if (!girlfriendPreview && !ent.isVoiceAllowed(voiceId)) {
+            _uiState.update {
+                it.copy(snackbarMessage = "Voice '$voiceId' requires PRO or MAX plan (Current: ${ent.effectivePlan.label}).")
+            }
+            return
+        }
+        if (girlfriendPreview && !ent.girlfriendModeAllowed) {
+            _uiState.update {
+                it.copy(snackbarMessage = "Girlfriend Mode voices require the MAX plan.")
+            }
+            return
+        }
         val validation = VoiceCatalog.validateVoice(voiceId)
         val profile = validation.getOrElse { err ->
             val msg = err.message ?: "Unsupported Gemini Live voice."
@@ -849,10 +904,17 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 snackbarMessage = "Playing live ${profile.displayName} voice preview..."
             )
         }
-        liveClient.connect(previewSettings, memoryStore.all(), emptyList(), _uiState.value.userProfile, _uiState.value.customInstructions, GirlfriendModeConfig(enabled = false), _uiState.value.licenseState, _uiState.value.rtdbState.snapshot.supportLinks)
+        liveClient.connect(previewSettings, memoryStore.all(), emptyList(), _uiState.value.userProfile, _uiState.value.customInstructions, GirlfriendModeConfig(enabled = false), _uiState.value.licenseState, _uiState.value.rtdbState.snapshot.supportLinks, _uiState.value.rtdbState.snapshot.freePlanPolicy)
     }
 
     fun applyVoice(voiceId: String, testInLiveSession: Boolean = false) {
+        val ent = PlanEntitlementEngine.resolve(_uiState.value.licenseState, _uiState.value.rtdbState.snapshot.freePlanPolicy)
+        if (!ent.isVoiceAllowed(voiceId)) {
+            _uiState.update {
+                it.copy(snackbarMessage = "Voice '$voiceId' requires PRO or MAX plan (Current: ${ent.effectivePlan.label}).")
+            }
+            return
+        }
         val validation = VoiceCatalog.validateVoice(voiceId)
         val profile = validation.getOrElse { err ->
             val msg = err.message ?: "Unsupported Gemini Live voice."
@@ -900,7 +962,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 )
             }
-            liveClient.connect(updatedSettings, memoryStore.all(), conversationContext.toList(), _uiState.value.userProfile, _uiState.value.customInstructions, _uiState.value.girlfriendMode, _uiState.value.licenseState, _uiState.value.rtdbState.snapshot.supportLinks)
+            liveClient.connect(updatedSettings, memoryStore.all(), conversationContext.toList(), _uiState.value.userProfile, _uiState.value.customInstructions, _uiState.value.girlfriendMode, _uiState.value.licenseState, _uiState.value.rtdbState.snapshot.supportLinks, _uiState.value.rtdbState.snapshot.freePlanPolicy)
         } else {
             _uiState.update {
                 it.copy(
@@ -934,7 +996,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         if (isLive && current.settings.hasApiKey) {
             stopAudioAndService()
             liveClient.disconnect()
-            liveClient.connect(current.settings, memoryStore.all(), conversationContext.toList(), clean, _uiState.value.customInstructions, _uiState.value.girlfriendMode, _uiState.value.licenseState, _uiState.value.rtdbState.snapshot.supportLinks)
+            liveClient.connect(current.settings, memoryStore.all(), conversationContext.toList(), clean, _uiState.value.customInstructions, _uiState.value.girlfriendMode, _uiState.value.licenseState, _uiState.value.rtdbState.snapshot.supportLinks, _uiState.value.rtdbState.snapshot.freePlanPolicy)
         }
     }
 
@@ -955,13 +1017,25 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         if (isLive && current.settings.hasApiKey) {
             stopAudioAndService()
             liveClient.disconnect()
-            liveClient.connect(current.settings, memoryStore.all(), conversationContext.toList(), UserPersonalProfile(), _uiState.value.customInstructions, _uiState.value.girlfriendMode, _uiState.value.licenseState, _uiState.value.rtdbState.snapshot.supportLinks)
+            liveClient.connect(current.settings, memoryStore.all(), conversationContext.toList(), UserPersonalProfile(), _uiState.value.customInstructions, _uiState.value.girlfriendMode, _uiState.value.licenseState, _uiState.value.rtdbState.snapshot.supportLinks, _uiState.value.rtdbState.snapshot.freePlanPolicy)
         }
     }
 
 
     fun saveCustomInstructions(config: GlobalCustomInstructionsConfig) {
-        val clean = config.normalized()
+        val ent = PlanEntitlementEngine.resolve(_uiState.value.licenseState, _uiState.value.rtdbState.snapshot.freePlanPolicy)
+        if (config.enabled && !ent.customInstructionsAllowed) {
+            _uiState.update {
+                it.copy(snackbarMessage = "Global Custom Instructions require PRO or MAX plan (Current: ${ent.effectivePlan.label}).")
+            }
+            return
+        }
+        val cappedText = if (ent.maxCustomInstructionChars > 0) {
+            config.text.take(ent.maxCustomInstructionChars)
+        } else {
+            config.text
+        }
+        val clean = config.copy(text = cappedText).normalized()
         storage.saveCustomInstructions(clean)
         addLog("INSTRUCTIONS", "Saved global custom instructions (${clean.characterCount()} chars, enabled=${clean.enabled})")
         val current = _uiState.value
@@ -982,7 +1056,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         if (isLive && current.settings.hasApiKey) {
             stopAudioAndService()
             liveClient.disconnect()
-            liveClient.connect(current.settings, memoryStore.all(), conversationContext.toList(), current.userProfile, clean, current.girlfriendMode, current.licenseState, current.rtdbState.snapshot.supportLinks)
+            liveClient.connect(current.settings, memoryStore.all(), conversationContext.toList(), current.userProfile, clean, current.girlfriendMode, current.licenseState, current.rtdbState.snapshot.supportLinks, current.rtdbState.snapshot.freePlanPolicy)
         }
     }
 
@@ -1004,7 +1078,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         if (isLive && current.settings.hasApiKey) {
             stopAudioAndService()
             liveClient.disconnect()
-            liveClient.connect(current.settings, memoryStore.all(), conversationContext.toList(), current.userProfile, empty, current.girlfriendMode, current.licenseState, current.rtdbState.snapshot.supportLinks)
+            liveClient.connect(current.settings, memoryStore.all(), conversationContext.toList(), current.userProfile, empty, current.girlfriendMode, current.licenseState, current.rtdbState.snapshot.supportLinks, current.rtdbState.snapshot.freePlanPolicy)
         }
     }
 
@@ -1106,7 +1180,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             current.customInstructions,
             current.girlfriendMode,
             current.licenseState,
-            current.rtdbState.snapshot.supportLinks
+            current.rtdbState.snapshot.supportLinks,
+            current.rtdbState.snapshot.freePlanPolicy
         )
     }
 
@@ -1235,7 +1310,21 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         feedback: String = "Configuration updated.",
         transform: (VenomSettings) -> VenomSettings
     ) {
-        val updated = transform(_uiState.value.settings)
+        val ent = PlanEntitlementEngine.resolve(_uiState.value.licenseState, _uiState.value.rtdbState.snapshot.freePlanPolicy)
+        val rawUpdated = transform(_uiState.value.settings)
+        if (rawUpdated.modelId != _uiState.value.settings.modelId && !ent.isModelAllowed(rawUpdated.modelId)) {
+            _uiState.update {
+                it.copy(snackbarMessage = "Model '${rawUpdated.modelId}' requires a higher plan (Current: ${ent.effectivePlan.label}).")
+            }
+            return
+        }
+        if (rawUpdated.orbStyleId != _uiState.value.settings.orbStyleId && !ent.isOrbAllowed(rawUpdated.orbStyleId)) {
+            _uiState.update {
+                it.copy(snackbarMessage = "ORB style '${rawUpdated.orbStyleId}' requires PRO or MAX plan.")
+            }
+            return
+        }
+        val updated = rawUpdated
         storage.saveSettings(updated)
         _uiState.update { it.copy(settings = updated, snackbarMessage = feedback) }
     }
@@ -1422,6 +1511,38 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     companion object {
         private const val MAX_CONTEXT_MESSAGES = 20
         private const val MAX_AUTO_RETRIES = 2
+    }
+
+    private fun startFreeVoiceUsageTickerIfNeeded() {
+        freeVoiceTimerJob?.cancel()
+        freeVoiceTimerJob = viewModelScope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(1000L)
+                val state = _uiState.value
+                val isLive = isLiveSessionActive(state.connectionState)
+                if (!isLive) {
+                    if (state.connectionState == LiveConnectionState.IDLE || state.connectionState == LiveConnectionState.ERROR) {
+                        break
+                    }
+                    continue
+                }
+                val ent = PlanEntitlementEngine.resolve(state.licenseState, state.rtdbState.snapshot.freePlanPolicy)
+                if (ent.dailyVoiceSecondsLimit < 0) continue
+                val nextSeconds = storage.addDailyVoiceSecondsUsed(1)
+                _uiState.update { it.copy(dailyVoiceSecondsUsed = nextSeconds) }
+                if (ent.isDailyVoiceTimeExceeded(nextSeconds)) {
+                    val mins = (ent.dailyVoiceSecondsLimit / 60).coerceAtLeast(1)
+                    addLog("LICENSE", "Daily Free voice limit ($mins min) reached; ending live session.")
+                    stopLiveSession()
+                    _uiState.update {
+                        it.copy(
+                            snackbarMessage = "Aaj ka $mins min Free voice chat limit poora ho gaya hai. Unlimited access & tools ke liye license key activate karo."
+                        )
+                    }
+                    break
+                }
+            }
+        }
     }
 
     fun refreshRemoteConfig(force: Boolean = true) {

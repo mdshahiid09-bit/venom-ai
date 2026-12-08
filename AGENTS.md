@@ -267,3 +267,23 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
 - **Wiring & Security:**
   - `SecurePreferences.kt` stores `KEY_DEVICE_INSTALL_ID` and `KEY_CUSTOMER_LICENSE_JSON` inside `EncryptedSharedPreferences`; `SystemPromptEngine.kt` injects `[6C. CUSTOMER PLAN & LICENSE STATUS]` and redacts raw license keys; wired into `VenomModels.kt`, `GeminiLiveClient.kt`, `VenomViewModel.kt`, `MenuHubScreen.kt`, `SettingsScreen.kt`, and `MainActivity.kt`.
   - **Honest Spark Limitation:** Under Spark Free + no end-user auth + no Cloud Functions, client-side license/device checks are best-effort deterrence, not 100% tamper-proof. Zero Firebase Auth, zero Firebase Storage, and all 21 locked tools (`DeviceToolsExecutor.kt`) remain 100% intact.
+
+### Plan-Wise Entitlements & BYOK Enforcement (`v1.0.58`, `versionCode = 59`)
+- **Strict BYOK Rule:** All plans (`FREE`, `PRO`, `MAX`) require the **user's own Gemini API key** (never the owner's/admin's Gemini API key).
+- **`PlanEntitlementEngine.kt` (`FREE` / `PRO` / `MAX` / `EVALUATION`):**
+  - **FREE:** `25` daily turns, `8` context turns, `15` memories, `2` chained tools/turn, `gemini-3.8-live`/`3.1-flash`/`2.5-flash`, `2` voices (`Fenrir`, `Aoede`), `2` ORBs (`neon_pulse`, `minimal_glow`); `Girlfriend Mode`, `Custom Instructions`, `gemini-4-live`, `Extended Thinking`, and advanced automation (`send_whatsapp_message`, `play_youtube`, `call_contact`, `get_recent_notifications`) locked.
+  - **PRO:** `150` daily turns, `20` context turns, `50` memories, `4` chained tools/turn, `gemini-4-live` unlocked, all `8` voices, all `8` ORBs, all `21` tools, `Custom Instructions` up to `1200` chars.
+  - **MAX:** Unlimited daily turns, `40` context turns, `150` memories, `6` chained tools/turn, all `5` models (including `Extended Thinking`), full `2500`-char `Custom Instructions`, and `Girlfriend Mode` unlocked.
+- **Tests:** Added 8 JUnit tests in `PlanEntitlementEngineTest.kt` (**82 total automated CI tests across 11 files**). `DeviceToolsExecutor.kt` remains 100% locked/untouched.
+
+### Free Plan 1-Hour/Day Voice Limit & Locked Tools (`v1.0.59`, `versionCode = 60`)
+- **Free Plan Policy (Admin-Customizable via RTDB `/public/free_plan_policy`):**
+  - Default `dailyVoiceMinutes = 60` (`3600` seconds/day voice chat only, tracked via `SecurePreferences.addDailyVoiceSecondsUsed` with midnight reset and 1-second live session ticker).
+  - `allowToolsOnFree = false` by default — **all 21 tools and advanced features** (`Girlfriend Mode`, `Custom Instructions`, extra voices/ORBs, `gemini-4-live`, `Extended Thinking`) are **LOCKED** on Free until the user activates a valid license key (`PRO` / `MAX`).
+  - When a Free user attempts any tool command, `AIToolOrchestrator` & `SystemPromptEngine` return `"Pehle license key activate karo..."` without executing `DeviceToolsExecutor.kt`.
+  - **BYOK Preserved:** Every user enters their own Gemini API key across FREE, PRO, and MAX.
+
+### PRO (1 Month) & MAX (1 Year + Future Features) (`v1.0.60`, `versionCode = 61`)
+- **PRO Plan (`30` days / 1 Month):** Unlimited daily voice chat (`dailyVoiceSecondsLimit = -1`), **all 21 tools unlocked**, **all current features unlocked** (`Girlfriend Mode`, `2500`-char `Custom Instructions`, all `5` models including `gemini-4-live` & `Extended Thinking`, all `8` voices, all `8` ORBs, `6` chained tools/turn, `150` memories, `40` context turns).
+- **MAX Plan (`365` days / 1 Year):** Includes **all PRO benefits** + `futureFeaturesIncluded = true` (all upcoming new Venom AI features included free to use).
+- **BYOK Preserved:** Every user enters their own Gemini API key across FREE, PRO, and MAX. `DeviceToolsExecutor.kt` remains 100% untouched.

@@ -44,7 +44,11 @@ class AIToolOrchestrator(
     suspend fun executeBatch(
         calls: List<LiveFunctionCall>,
         onToolStarted: (LiveFunctionCall) -> String,
-        onToolFinished: (chipId: String, LiveFunctionCall, ToolExecutionResult) -> Unit
+        onToolFinished: (chipId: String, LiveFunctionCall, ToolExecutionResult) -> Unit,
+        maxToolsOverride: Int = MAX_TOOLS_PER_TURN,
+        blockedTools: Set<String> = emptySet(),
+        planLabel: String = "FREE",
+        lockMessageOverride: String = ""
     ): List<OrchestratedToolRun> {
         val ordered = calls.sortedBy { if (it.name in launchTools) 1 else 0 }
         val outputs = mutableListOf<OrchestratedToolRun>()
@@ -54,11 +58,27 @@ class AIToolOrchestrator(
             val chipId = onToolStarted(call)
             val signature = "${call.name}:${call.args}"
 
-            // 1. Max tools per turn guard
-            if (index >= MAX_TOOLS_PER_TURN) {
+            // 0. Plan entitlement guard (blocks tools cleanly on Free until License Key activated)
+            if (call.name in blockedTools) {
+                val msg = lockMessageOverride.ifBlank {
+                    "${call.name} locked on $planLabel plan. Pehle license key activate karo."
+                }
                 val res = ToolExecutionResult(
-                    responseText = "Tool execution limit ($MAX_TOOLS_PER_TURN per turn) reached. Skipped ${call.name}.",
-                    chatNotice = "turn limit reached",
+                    responseText = msg,
+                    chatNotice = "License key required",
+                    isError = true
+                )
+                onToolFinished(chipId, call, res)
+                outputs.add(OrchestratedToolRun(call, res, responseProcessor.formatToolOutcomeForModel(call.name, res)))
+                return@forEachIndexed
+            }
+
+            // 1. Max tools per turn guard (plan-aware)
+            val effectiveMaxTools = maxToolsOverride.coerceIn(1, MAX_TOOLS_PER_TURN)
+            if (index >= effectiveMaxTools) {
+                val res = ToolExecutionResult(
+                    responseText = "Plan tool limit ($effectiveMaxTools per command on $planLabel) reached. Skipped ${call.name}.",
+                    chatNotice = "plan limit reached",
                     isError = true
                 )
                 onToolFinished(chipId, call, res)

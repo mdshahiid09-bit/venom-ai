@@ -16,6 +16,7 @@ import com.venomai.free.data.model.VenomSettings
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.time.LocalDate
 import java.util.UUID
 
 class SecurePreferences(context: Context) {
@@ -235,6 +236,47 @@ class SecurePreferences(context: Context) {
         encryptedPrefs.edit().remove(KEY_CUSTOMER_LICENSE_JSON).apply()
     }
 
+    fun loadDailyTurnsUsed(): Int {
+        val today = LocalDate.now().toString()
+        val storedDate = configPrefs.getString(KEY_DAILY_QUOTA_DATE, "") ?: ""
+        return if (storedDate == today) {
+            configPrefs.getInt(KEY_DAILY_QUOTA_COUNT, 0).coerceAtLeast(0)
+        } else {
+            0
+        }
+    }
+
+    fun incrementDailyTurnsUsed(): Int {
+        val today = LocalDate.now().toString()
+        val next = loadDailyTurnsUsed() + 1
+        configPrefs.edit()
+            .putString(KEY_DAILY_QUOTA_DATE, today)
+            .putInt(KEY_DAILY_QUOTA_COUNT, next)
+            .apply()
+        return next
+    }
+
+    fun loadDailyVoiceSecondsUsed(): Int {
+        val today = LocalDate.now().toString()
+        val storedDate = configPrefs.getString(KEY_DAILY_VOICE_DATE, "") ?: ""
+        return if (storedDate == today) {
+            configPrefs.getInt(KEY_DAILY_VOICE_SECONDS, 0).coerceAtLeast(0)
+        } else {
+            0
+        }
+    }
+
+    fun addDailyVoiceSecondsUsed(deltaSeconds: Int): Int {
+        if (deltaSeconds <= 0) return loadDailyVoiceSecondsUsed()
+        val today = LocalDate.now().toString()
+        val next = (loadDailyVoiceSecondsUsed() + deltaSeconds).coerceAtLeast(0)
+        configPrefs.edit()
+            .putString(KEY_DAILY_VOICE_DATE, today)
+            .putInt(KEY_DAILY_VOICE_SECONDS, next)
+            .apply()
+        return next
+    }
+
     fun clearAll() {
         encryptedPrefs.edit().clear().apply()
         configPrefs.edit().clear().apply()
@@ -299,6 +341,10 @@ class SecurePreferences(context: Context) {
         private const val KEY_GIRLFRIEND_MODE = "venom_girlfriend_mode_json"
         private const val KEY_CUSTOMER_LICENSE_JSON = "venom_customer_license_json"
         private const val KEY_DEVICE_INSTALL_ID = "venom_device_install_id"
+        private const val KEY_DAILY_QUOTA_DATE = "venom_daily_quota_date"
+        private const val KEY_DAILY_QUOTA_COUNT = "venom_daily_quota_count"
+        private const val KEY_DAILY_VOICE_DATE = "venom_daily_voice_date"
+        private const val KEY_DAILY_VOICE_SECONDS = "venom_daily_voice_seconds"
 
         private const val MAX_STORED_MESSAGES = 250
     }

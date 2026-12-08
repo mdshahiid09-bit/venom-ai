@@ -1,3 +1,18 @@
+## v1.0.60 — PRO (1-Month Unlimited) & MAX (1-Year + Future Features) Plan Rules
+- Updated **PRO Plan** (1 Month / 30 days): Unlimited daily voice chat + ALL 21 tools + ALL current features (`Girlfriend Mode`, `Custom Instructions`, all 5 models, all 8 voices, all 8 ORBs) unlocked.
+- Updated **MAX Plan** (1 Year / 365 days): Includes ALL PRO benefits PLUS all upcoming new Venom AI features (`futureFeaturesIncluded = true`).
+- Preserved Free Plan (1 hour/day voice chat only, admin-customizable via `/public/free_plan_policy`, tools locked until key activation) and strict BYOK across all plans.
+
+## v1.0.59 — Free Plan 1-Hour/Day Voice Chat + All Tools Locked Until License Activation
+- Updated **FREE** plan logic: **1 hour/day (60 minutes)** voice chat limit with real-time countdown & midnight reset, and **all 21 device/memory tools + advanced features locked** until a license key is activated.
+- Added admin-customizable `/public/free_plan_policy` in Firebase RTDB (`dailyVoiceMinutes`, `allowToolsOnFree`, `allowPremiumFeaturesOnFree`, `lockMessage`) so Free plan rules can be adjusted remotely from the Admin Panel.
+- Preserved strict BYOK across all plans (every user uses their own Gemini API key) and kept all 21 locked tools (`DeviceToolsExecutor.kt`) 100% untouched.
+
+## v1.0.58 — Real Plan-Wise Entitlements (`FREE` / `PRO` / `MAX`) & BYOK Enforcement
+- Integrated `PlanEntitlementEngine` across live sessions, text chat, model selection, Voice Studio, ORB styles, Custom Instructions, Girlfriend Mode, and multi-task tool chaining (`AIToolOrchestrator`).
+- Enforced strict BYOK policy across all tiers (every user uses their own Gemini API key; paid plans unlock app models, daily turn quotas, memory/context caps, and advanced features).
+- Added daily usage quota tracking with midnight reset in `SecurePreferences` + live usage display in `Plans & License` screen, plus 8 new JUnit tests (`PlanEntitlementEngineTest.kt`, total **82 automated CI tests across 11 files**).
+
 ## v1.0.57 — Main Roadmap Part 4: Plans (`FREE`/`PRO`/`MAX`) & Customer License System
 - Added dedicated **Plans & License** screen in Command Modules & Settings with real-time RTDB Plan Catalog (`FREE`/`PRO`/`MAX`), license key activation & re-verification, evaluation temporary labels (`Restricted Trial` / `Full Evaluation`), expiry/suspended/revoked status handling, owner support links, verification history, and licensing guide.
 - Free plan remains 100% usable with zero login/signup or paid key; zero fake prices, zero fake payment gateways, and honest Spark security disclosure.

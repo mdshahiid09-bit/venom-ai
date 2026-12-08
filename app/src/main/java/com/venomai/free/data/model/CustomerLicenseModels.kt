@@ -2,6 +2,7 @@ package com.venomai.free.data.model
 
 import com.venomai.free.config.DeveloperIdentity
 import com.venomai.free.data.remote.RemoteLicenseStatusSnapshot
+import com.venomai.free.data.remote.RemoteFreePlanPolicy
 import com.venomai.free.data.remote.RemoteSupportLinks
 import kotlinx.serialization.Serializable
 import java.text.SimpleDateFormat
@@ -90,7 +91,7 @@ data class CustomerLicenseState(
         return SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.ENGLISH).format(Date(expiresAtMs))
     }
 
-    fun toPromptContextSection(supportLinks: RemoteSupportLinks = RemoteSupportLinks()): String {
+    fun toPromptContextSection(supportLinks: RemoteSupportLinks = RemoteSupportLinks(), freePolicy: RemoteFreePlanPolicy = RemoteFreePlanPolicy()): String {
         val sb = StringBuilder()
         sb.append("[6C. CUSTOMER PLAN & LICENSE STATUS — VERIFIED STATE]\n")
         sb.append("Current Plan: ${planTier.name} (${status.label}).\n")
@@ -106,8 +107,18 @@ data class CustomerLicenseState(
         if (status == LicenseStatus.REVOKED || status == LicenseStatus.SUSPENDED || status == LicenseStatus.EXPIRED) {
             sb.append("Access Notice: The previous license is ${status.label}; the user currently falls back to FREE tier capabilities. Explain honestly without falsely claiming premium access.\n")
         }
+        if (planTier == PlanTier.PRO && hasActivePaidOrEvalAccess()) {
+            sb.append("PRO Plan Rule: 1-Month (30 days) full access — ALL 21 tools, ALL current features, and unlimited daily voice chat are UNLOCKED.\n")
+        }
+        if (planTier == PlanTier.MAX && hasActivePaidOrEvalAccess()) {
+            sb.append("MAX Plan Rule: 1-Year (365 days) full access — includes ALL PRO benefits PLUS all upcoming new Venom AI features free to use.\n")
+        }
         if (planTier == PlanTier.FREE && !hasActivePaidOrEvalAccess()) {
-            sb.append("Free Tier Rule: Venom AI FREE plan is active without login/signup or paid key.\n")
+            val mins = freePolicy.dailyVoiceMinutes.coerceIn(1, 1440)
+            sb.append("Free Tier Rule: Venom AI FREE plan is active without login/signup or paid key (Voice/Live chat limit: $mins minutes per day).\n")
+            if (!freePolicy.allowToolsOnFree) {
+                sb.append("FREE PLAN TOOL LOCK: All device, app, memory, WhatsApp, YouTube, call, and notification tools are LOCKED on the Free plan. If the user asks to execute any device command or locked feature, do NOT pretend to run it — politely reply in the user's language: '${freePolicy.lockMessage}'\n")
+            }
         }
         val supportParts = listOfNotNull(
             supportLinks.whatsappUrl.takeIf { it.isNotBlank() }?.let { "WhatsApp: $it" },
