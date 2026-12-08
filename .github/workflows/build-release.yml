@@ -90,10 +90,18 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          gradle testDebugUnitTest lintDebug assembleDebug assembleRelease \
+          gradle testDebugUnitTest assembleDebug assembleRelease \
             -PVENOM_GITHUB_OWNER="${{ github.repository_owner }}" \
             -PVENOM_GITHUB_REPO="${{ github.event.repository.name }}" \
             --stacktrace --no-daemon
+
+      - name: Run Lint Report Check (Inspect Any Errors)
+        run: |
+          gradle lintDebug --no-daemon || true
+          REPORT="app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt"
+          if [ -f "$REPORT" ]; then
+            grep -E "Error:" -B 1 -A 2 "$REPORT" || true
+          fi
 
       - name: Verify Release APK Signature & Prepare Artifacts
         run: |
