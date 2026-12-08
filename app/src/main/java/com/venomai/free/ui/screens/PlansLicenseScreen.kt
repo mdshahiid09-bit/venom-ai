@@ -94,7 +94,8 @@ fun PlansLicenseScreen(
     SectionScaffold(
         title = "Plans & License",
         subtitle = "Free, Pro & Max tiers, key verification & support",
-        onBack = onBack
+        onBack = onBack,
+        extraBottomPadding = 32.dp
     ) {
         // 1. Current Plan & License Status Card
         GlassCard(

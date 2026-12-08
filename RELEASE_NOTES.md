@@ -1,3 +1,7 @@
+## v1.0.62 — Buy Plan USD/INR Live Converter, Admin Discount% & Real-Time Contact Cards
+- Added real-time RTDB `/public` sync so Admin Panel changes to `$` USD prices, discount percentages (e.g. `40% OFF`), and WhatsApp/Instagram/Telegram/Email contacts appear live without app restart.
+- Added 100% working **Live USD ($) to INR Converter** + `$ USD` / `INR` display toggle, warm greeting-style copyable request message, clean non-clipping PRO/MAX cards, and full-width contact cards in `BuyPlanScreen`.
+
 ## v1.0.61 — Voice Stop/Noise Interruption Fix & Dedicated Buy Plan Screen
 - **Voice Interruption & Stop Fix:** Fixed background noise falsely interrupting Gemini Live (gated stationary room noise with 160ms speech-onset pre-buffer + fixed `bargeInVoicedFrames` reset) and made saying `"Stop"` / `"Ruko"` / `"Chup"` immediately halt AI playback.
 - **Dedicated Buy / Upgrade Plan Screen:** Added `BuyPlanScreen` with PRO (1 Month) vs MAX (1 Year) selector, step-by-step purchase & licensing guide, admin-published WhatsApp / Telegram / Instagram / Email contacts, and 1-tap order message copy.

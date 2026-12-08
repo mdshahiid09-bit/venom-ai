@@ -153,4 +153,31 @@ class FirebaseRtdbIntegrationTest {
         assertFalse(snap.maintenance.enabled)
         assertEquals("", snap.maintenance.message)
     }
+
+    @Test
+    fun planUsdDiscountAndInrConversionCalculatesAccurately() {
+        val raw = mapOf(
+            "plans" to mapOf(
+                "pro" to mapOf(
+                    "id" to "PRO",
+                    "name" to "Pro Plan",
+                    "priceUsd" to 10.0,
+                    "discountPercent" to 40,
+                    "usdToInrRate" to 85.0,
+                    "available" to true
+                )
+            ),
+            "support" to mapOf(
+                "whatsappUrl" to "https://wa.me/910000000000",
+                "instagramUrl" to "https://instagram.com/venomai",
+                "telegramUrl" to "https://t.me/venomai"
+            )
+        )
+        val snap = RtdbPayloadMapper.parsePublicRootMap(raw)
+        val pro = snap.plans.first()
+        assertEquals(40, pro.safeDiscountPercent())
+        assertEquals(6.0, pro.effectivePriceUsd(), 0.01)
+        assertEquals(510.0, pro.effectivePriceInr(85.0), 0.1)
+        assertEquals("https://instagram.com/venomai", snap.supportLinks.instagramUrl)
+    }
 }

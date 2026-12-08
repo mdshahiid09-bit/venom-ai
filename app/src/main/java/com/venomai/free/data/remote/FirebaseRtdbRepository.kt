@@ -40,6 +40,8 @@ class FirebaseRtdbRepository(
     private val refreshLimiter = SparkRefreshLimiter(MIN_REFRESH_INTERVAL_MS)
     private var maintenanceRef: DatabaseReference? = null
     private var maintenanceListener: ValueEventListener? = null
+    private var publicRootRef: DatabaseReference? = null
+    private var publicRootListener: ValueEventListener? = null
 
     private fun loadInitialState(): RtdbUiState {
         val cached = RtdbPayloadMapper.decodeSnapshot(cachePrefs.getString(KEY_PUBLIC_CACHE, null))
@@ -170,6 +172,7 @@ class FirebaseRtdbRepository(
      * notices reflect cleanly without downloading the entire `/public` tree repeatedly.
      */
     fun attachMaintenanceListener() {
+        attachPublicRealtimeListener()
         if (maintenanceListener != null) return
         val db = getDatabaseOrNull() ?: return
         val ref = db.getReference(FirebaseRtdbPaths.PUBLIC_MAINTENANCE)
@@ -206,7 +209,56 @@ class FirebaseRtdbRepository(
     /**
      * Safely detaches any active RTDB listeners to prevent Spark quota/memory leaks.
      */
+    /**
+     * Real-time listener on `/public` so Admin Panel updates to plan USD prices,
+     * discount percentages, and support contacts (WhatsApp/Instagram/Telegram) reflect live.
+     */
+    fun attachPublicRealtimeListener() {
+        if (publicRootListener != null) return
+        val db = getDatabaseOrNull() ?: return
+        val ref = db.getReference(FirebaseRtdbPaths.PUBLIC_ROOT)
+        val listener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                val parsed = RtdbPayloadMapper.parsePublicRootMap(snapshot.value, System.currentTimeMillis())
+                saveCache(parsed)
+                _state.update {
+                    it.copy(
+                        connectionState = RtdbConnectionState.ONLINE_SYNCED,
+                        snapshot = parsed,
+                        isFromCache = false,
+                        lastError = null
+                    )
+                }
+            }
+
+            override fun onCancelled(error: DatabaseError) {
+                if (error.code == DatabaseError.PERMISSION_DENIED) {
+                    _state.update {
+                        it.copy(
+                            connectionState = RtdbConnectionState.ACCESS_DENIED,
+                            lastError = "RTDB read denied by security rules."
+                        )
+                    }
+                }
+            }
+        }
+        publicRootRef = ref
+        publicRootListener = listener
+        ref.addValueEventListener(listener)
+    }
+
     fun detachListeners() {
+        val pRef = publicRootRef
+        val pListener = publicRootListener
+        if (pRef != null && pListener != null) {
+            try {
+                pRef.removeEventListener(pListener)
+            } catch (_: Exception) {
+                // Ignore
+            }
+        }
+        publicRootRef = null
+        publicRootListener = null
         val ref = maintenanceRef
         val listener = maintenanceListener
         if (ref != null && listener != null) {

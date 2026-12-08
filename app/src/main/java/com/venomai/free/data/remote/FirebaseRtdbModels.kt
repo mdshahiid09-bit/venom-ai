@@ -26,11 +26,29 @@ data class RemotePlanCatalogItem(
     val id: String = "",
     val name: String = "",
     val priceDisplay: String = "",
+    val priceUsd: Double = 0.0,
+    val discountPercent: Int = 0,
+    val usdToInrRate: Double = 85.0,
     val billingCycle: String = "",
     val available: Boolean = false,
     val benefits: List<String> = emptyList(),
     val dailyLimitNote: String = ""
-)
+) {
+    fun safeDiscountPercent(): Int = discountPercent.coerceIn(0, 95)
+
+    fun effectivePriceUsd(): Double {
+        if (priceUsd <= 0.0) return 0.0
+        val disc = safeDiscountPercent()
+        return if (disc > 0) priceUsd * (100.0 - disc) / 100.0 else priceUsd
+    }
+
+    fun effectivePriceInr(liveRate: Double = usdToInrRate): Double {
+        val effUsd = effectivePriceUsd()
+        if (effUsd <= 0.0) return 0.0
+        val rate = if (liveRate > 0.0) liveRate else 85.0
+        return effUsd * rate
+    }
+}
 
 @Serializable
 data class RemoteAnnouncement(
@@ -162,6 +180,9 @@ object RtdbPayloadMapper {
                     id = id.uppercase(),
                     name = asString(item["name"]).ifBlank { id.uppercase() },
                     priceDisplay = asString(item["priceDisplay"]),
+                    priceUsd = asDouble(item["priceUsd"]),
+                    discountPercent = asInt(item["discountPercent"], 0).coerceIn(0, 95),
+                    usdToInrRate = asDouble(item["usdToInrRate"], 85.0),
                     billingCycle = asString(item["billingCycle"]),
                     available = asBoolean(item["available"], false),
                     benefits = asStringList(item["benefits"]),
@@ -286,6 +307,12 @@ object RtdbPayloadMapper {
     private fun asInt(v: Any?, default: Int): Int = when (v) {
         is Number -> v.toInt()
         is String -> v.trim().toIntOrNull() ?: default
+        else -> default
+    }
+
+    private fun asDouble(v: Any?, default: Double = 0.0): Double = when (v) {
+        is Number -> v.toDouble()
+        is String -> v.trim().toDoubleOrNull() ?: default
         else -> default
     }
 
