@@ -1,6 +1,5 @@
 package com.venomai.free.buildstudio
 
-import com.sun.net.httpserver.HttpServer
 import com.venomai.free.brain.AIResponseValidator
 import com.venomai.free.buildstudio.providers.BuildProviderType
 import com.venomai.free.buildstudio.providers.BuildStudioAiConfigStorage
@@ -14,11 +13,15 @@ import com.venomai.free.data.model.VenomSettings
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.net.InetSocketAddress
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
 
 class BuildStudioProvidersTest {
 
@@ -42,6 +45,83 @@ class BuildStudioProvidersTest {
 
         override fun allStoredSecrets(): List<String> =
             keys.values.filter { it.length >= 6 }.distinct()
+    }
+
+    private data class RecordedHttpRequest(
+        val method: String,
+        val path: String,
+        val headers: Map<String, String>,
+        val body: String
+    )
+
+    private class LocalTestHttpServer(
+        private val handler: (RecordedHttpRequest) -> Pair<Int, String>
+    ) : AutoCloseable {
+        private val socket = ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"))
+        private val running = AtomicBoolean(true)
+        val port: Int get() = socket.localPort
+
+        private val worker = thread(isDaemon = true) {
+            while (running.get()) {
+                val client = try {
+                    socket.accept()
+                } catch (_: Exception) {
+                    break
+                }
+                try {
+                    client.use { s ->
+                        val reader = BufferedReader(InputStreamReader(s.getInputStream(), Charsets.UTF_8))
+                        val requestLine = reader.readLine() ?: return@use
+                        val parts = requestLine.split(" ")
+                        val method = parts.getOrElse(0) { "GET" }
+                        val path = parts.getOrElse(1) { "/" }
+                        val headers = mutableMapOf<String, String>()
+                        var contentLength = 0
+                        while (true) {
+                            val line = reader.readLine() ?: break
+                            if (line.isEmpty()) break
+                            val colon = line.indexOf(':')
+                            if (colon > 0) {
+                                val name = line.substring(0, colon).trim().lowercase()
+                                val value = line.substring(colon + 1).trim()
+                                headers[name] = value
+                                if (name == "content-length") {
+                                    contentLength = value.toIntOrNull() ?: 0
+                                }
+                            }
+                        }
+                        val bodyChars = CharArray(contentLength)
+                        var readTotal = 0
+                        while (readTotal < contentLength) {
+                            val n = reader.read(bodyChars, readTotal, contentLength - readTotal)
+                            if (n <= 0) break
+                            readTotal += n
+                        }
+                        val (code, respBody) = handler(
+                            RecordedHttpRequest(method, path, headers, String(bodyChars, 0, readTotal))
+                        )
+                        val bodyBytes = respBody.toByteArray(Charsets.UTF_8)
+                        val out = s.getOutputStream()
+                        val statusText = if (code in 200..299) "OK" else "Error"
+                        val respHeaders = "HTTP/1.1 $code $statusText\r\n" +
+                            "Content-Type: application/json\r\n" +
+                            "Content-Length: ${bodyBytes.size}\r\n" +
+                            "Connection: close\r\n\r\n"
+                        out.write(respHeaders.toByteArray(Charsets.UTF_8))
+                        out.write(bodyBytes)
+                        out.flush()
+                    }
+                } catch (_: Exception) {
+                    // Ignore test socket close
+                }
+            }
+        }
+
+        override fun close() {
+            running.set(false)
+            try { socket.close() } catch (_: Exception) {}
+            worker.join(1000)
+        }
     }
 
     @Test
@@ -79,7 +159,10 @@ class BuildStudioProvidersTest {
         assertTrue(storage.settingsFor(BuildTargetType.ANDROID).confirmBeforeFallbackSwitch)
         assertEquals("", vault.loadProviderApiKey(BuildTargetType.WEBSITE, BuildProviderType.GROQ))
         assertEquals("", vault.loadProviderApiKey(BuildTargetType.ANDROID, BuildProviderType.GEMINI))
-        assertEquals("Website Claude (anthropic/claude-sonnet-4)", storage.slotFor(BuildTargetType.WEBSITE, BuildProviderType.OPENROUTER).effectiveModelLabel())
+        assertEquals(
+            "Website Claude (anthropic/claude-sonnet-4)",
+            storage.slotFor(BuildTargetType.WEBSITE, BuildProviderType.OPENROUTER).effectiveModelLabel()
+        )
     }
 
     @Test
@@ -122,7 +205,6 @@ class BuildStudioProvidersTest {
 
     @Test
     fun strictSeparationNeverUsesGeminiLiveVoiceApiKeyForCodingGeneration() = runBlocking {
-        // User has Gemini Live Voice key configured in VenomSettings, but NO Build Studio coding key
         val liveSettings = VenomSettings(apiKey = "AIzaSyLIVE_VOICE_ONLY_DO_NOT_USE")
         assertTrue(liveSettings.hasApiKey)
 
@@ -144,44 +226,35 @@ class BuildStudioProvidersTest {
 
     @Test
     fun realHttpClientFetchModelsTestConnectionAndInferenceAcrossGeminiAndCustomProvider() = runBlocking {
-        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         val receivedGeminiHeader = mutableListOf<String>()
         val receivedCustomHeaders = mutableListOf<String>()
-        try {
-            server.createContext("/v1beta/models") { ex ->
-                receivedGeminiHeader.add(ex.requestHeaders.getFirst("x-goog-api-key").orEmpty())
-                val path = ex.requestURI.path
-                val body = if (path.endsWith(":generateContent")) {
-                    """{"candidates":[{"content":{"parts":[{"text":"READY_GEMINI_CODER"}]}}]}"""
-                } else {
-                    """{"models":[{"name":"models/gemini-2.5-flash","supportedGenerationMethods":["generateContent"]},{"name":"models/gemini-2.5-pro","supportedGenerationMethods":["generateContent"]}]}"""
-                }
-                val bytes = body.toByteArray()
-                ex.sendResponseHeaders(200, bytes.size.toLong())
-                ex.responseBody.use { it.write(bytes) }
-            }
-            server.createContext("/custom/v1/models") { ex ->
-                receivedCustomHeaders.add(ex.requestHeaders.getFirst("X-Studio-Auth").orEmpty())
-                val body = """{"data":[{"id":"qwen-coder-custom"},{"id":"llama-custom"}]}"""
-                val bytes = body.toByteArray()
-                ex.sendResponseHeaders(200, bytes.size.toLong())
-                ex.responseBody.use { it.write(bytes) }
-            }
-            server.createContext("/custom/v1/chat/completions") { ex ->
-                receivedCustomHeaders.add(ex.requestHeaders.getFirst("X-Org-Id").orEmpty())
-                val body = """{"choices":[{"message":{"content":"READY_CUSTOM_ENDPOINT"}}]}"""
-                val bytes = body.toByteArray()
-                ex.sendResponseHeaders(200, bytes.size.toLong())
-                ex.responseBody.use { it.write(bytes) }
-            }
-            server.start()
 
-            val port = server.address.port
+        LocalTestHttpServer { req ->
+            when {
+                req.path.startsWith("/v1beta/models") -> {
+                    receivedGeminiHeader.add(req.headers["x-goog-api-key"].orEmpty())
+                    val body = if (req.path.endsWith(":generateContent")) {
+                        """{"candidates":[{"content":{"parts":[{"text":"READY_GEMINI_CODER"}]}}]}"""
+                    } else {
+                        """{"models":[{"name":"models/gemini-2.5-flash","supportedGenerationMethods":["generateContent"]},{"name":"models/gemini-2.5-pro","supportedGenerationMethods":["generateContent"]}]}"""
+                    }
+                    200 to body
+                }
+                req.path == "/custom/v1/models" -> {
+                    receivedCustomHeaders.add(req.headers["x-studio-auth"].orEmpty())
+                    200 to """{"data":[{"id":"qwen-coder-custom"},{"id":"llama-custom"}]}"""
+                }
+                req.path == "/custom/v1/chat/completions" -> {
+                    receivedCustomHeaders.add(req.headers["x-org-id"].orEmpty())
+                    200 to """{"choices":[{"message":{"content":"READY_CUSTOM_ENDPOINT"}}]}"""
+                }
+                else -> 404 to """{"error":"not found"}"""
+            }
+        }.use { server ->
             val client = BuildStudioProviderClient()
 
-            // Test Gemini coding slot
             val geminiSlot = ProviderSlotConfig.defaultFor(BuildTargetType.WEBSITE, BuildProviderType.GEMINI)
-                .copy(baseUrl = "http://127.0.0.1:$port/v1beta", modelId = "gemini-2.5-flash")
+                .copy(baseUrl = "http://127.0.0.1:${server.port}/v1beta", modelId = "gemini-2.5-flash")
             val fetchGemini = client.fetchModels(geminiSlot, "coding-gemini-secret-123", "")
             assertTrue(fetchGemini.success)
             assertEquals(listOf("gemini-2.5-flash", "gemini-2.5-pro"), fetchGemini.models)
@@ -191,9 +264,8 @@ class BuildStudioProvidersTest {
             assertEquals("READY_GEMINI_CODER", inferGemini.text)
             assertTrue(receivedGeminiHeader.all { it == "coding-gemini-secret-123" })
 
-            // Test Custom Provider slot
             val customSlot = ProviderSlotConfig.defaultFor(BuildTargetType.ANDROID, BuildProviderType.CUSTOM).copy(
-                baseUrl = "http://127.0.0.1:$port/custom/v1",
+                baseUrl = "http://127.0.0.1:${server.port}/custom/v1",
                 modelId = "qwen-coder-custom",
                 enabled = true,
                 customAuthType = CustomAuthType.CUSTOM_HEADER,
@@ -206,55 +278,44 @@ class BuildStudioProvidersTest {
             assertEquals("READY_CUSTOM_ENDPOINT", inferCustom.text)
             assertTrue("custom-secret-999" in receivedCustomHeaders)
             assertTrue("venom-lab" in receivedCustomHeaders)
-        } finally {
-            server.stop(0)
         }
     }
 
     @Test
     fun fallbackRetriesTemporaryErrorsFollowsPriorityConfirmsSwitchAndSupportsProjectOverride() = runBlocking {
-        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         val geminiCalls = AtomicInteger(0)
         var geminiFailMode = "TEMP_ONCE"
-        try {
-            server.createContext("/gemini/models") { ex ->
-                val count = geminiCalls.incrementAndGet()
-                val shouldFail = when (geminiFailMode) {
-                    "TEMP_ONCE" -> count == 1
-                    "TEMP_ALWAYS" -> true
-                    else -> false
-                }
-                val (code, body) = if (shouldFail) {
-                    503 to """{"error":{"message":"Temporary upstream overload"}}"""
-                } else {
-                    200 to """{"candidates":[{"content":{"parts":[{"text":"FROM_GEMINI_RETRY"}]}}]}"""
-                }
-                val bytes = body.toByteArray()
-                ex.sendResponseHeaders(code, bytes.size.toLong())
-                ex.responseBody.use { it.write(bytes) }
-            }
-            server.createContext("/groq/chat/completions") { ex ->
-                val body = """{"choices":[{"message":{"content":"FROM_GROQ_FALLBACK"}}]}"""
-                val bytes = body.toByteArray()
-                ex.sendResponseHeaders(200, bytes.size.toLong())
-                ex.responseBody.use { it.write(bytes) }
-            }
-            server.createContext("/openrouter/chat/completions") { ex ->
-                val body = """{"choices":[{"message":{"content":"FROM_OPENROUTER"}}]}"""
-                val bytes = body.toByteArray()
-                ex.sendResponseHeaders(200, bytes.size.toLong())
-                ex.responseBody.use { it.write(bytes) }
-            }
-            server.start()
-            val port = server.address.port
 
+        LocalTestHttpServer { req ->
+            when {
+                req.path.startsWith("/gemini/models") -> {
+                    val count = geminiCalls.incrementAndGet()
+                    val shouldFail = when (geminiFailMode) {
+                        "TEMP_ONCE" -> count == 1
+                        "TEMP_ALWAYS" -> true
+                        else -> false
+                    }
+                    if (shouldFail) {
+                        503 to """{"error":{"message":"Temporary upstream overload"}}"""
+                    } else {
+                        200 to """{"candidates":[{"content":{"parts":[{"text":"FROM_GEMINI_RETRY"}]}}]}"""
+                    }
+                }
+                req.path == "/groq/chat/completions" ->
+                    200 to """{"choices":[{"message":{"content":"FROM_GROQ_FALLBACK"}}]}"""
+                req.path == "/openrouter/chat/completions" ->
+                    200 to """{"choices":[{"message":{"content":"FROM_OPENROUTER"}}]}"""
+                else -> 404 to """{"error":"not found"}"""
+            }
+        }.use { server ->
+            val port = server.port
             val vault = InMemorySecretVault().apply {
                 saveProviderApiKey(BuildTargetType.WEBSITE, BuildProviderType.GEMINI, "gem-key-111111")
                 saveProviderApiKey(BuildTargetType.WEBSITE, BuildProviderType.GROQ, "gsk_key-222222")
                 saveProviderApiKey(BuildTargetType.WEBSITE, BuildProviderType.OPENROUTER, "or-key-333333")
             }
 
-            var config = BuildStudioAiConfigStorage()
+            val config = BuildStudioAiConfigStorage()
                 .withUpdatedSlot(
                     ProviderSlotConfig.defaultFor(BuildTargetType.WEBSITE, BuildProviderType.GEMINI)
                         .copy(baseUrl = "http://127.0.0.1:$port/gemini", modelId = "gemini-2.5-flash")
@@ -287,7 +348,6 @@ class BuildStudioProvidersTest {
 
             val executor = BuildStudioFallbackExecutor(BuildStudioProviderClient(), vault, retryDelayMs = 0L)
 
-            // 1. Temporary failure recovers on same-provider retry without switching provider
             val retrySuccess = executor.executeInference(config, BuildTargetType.WEBSITE, "hi")
             assertTrue(retrySuccess.success)
             assertEquals(BuildProviderType.GEMINI, retrySuccess.finalProvider)
@@ -295,7 +355,6 @@ class BuildStudioProvidersTest {
             assertEquals(1, retrySuccess.totalRetries)
             assertEquals(2, retrySuccess.attempts.size)
 
-            // 2. Persistent temporary error retries once then falls back by priority to GROQ
             geminiFailMode = "TEMP_ALWAYS"
             val fallbackSuccess = executor.executeInference(config, BuildTargetType.WEBSITE, "hi")
             assertTrue(fallbackSuccess.success)
@@ -303,7 +362,6 @@ class BuildStudioProvidersTest {
             assertTrue(fallbackSuccess.wasFallbackUsed)
             assertEquals("FROM_GROQ_FALLBACK", fallbackSuccess.responseText)
 
-            // 3. Automatic fallback OFF refuses to switch
             val noFallbackCfg = config.withUpdatedSettings(
                 BuildTargetType.WEBSITE,
                 config.settingsFor(BuildTargetType.WEBSITE).copy(automaticFallbackEnabled = false)
@@ -312,7 +370,6 @@ class BuildStudioProvidersTest {
             assertFalse(stopped.success)
             assertEquals(BuildProviderType.GEMINI, stopped.finalProvider)
 
-            // 4. Confirm before fallback switch: decline cancels cleanly; approve switches
             val confirmCfg = config.withUpdatedSettings(
                 BuildTargetType.WEBSITE,
                 config.settingsFor(BuildTargetType.WEBSITE).copy(confirmBeforeFallbackSwitch = true)
@@ -341,7 +398,6 @@ class BuildStudioProvidersTest {
             assertTrue(approved.success)
             assertEquals(BuildProviderType.GROQ, approved.finalProvider)
 
-            // 5. Per-project override selects OPENROUTER for "proj_shop"
             val projectRun = executor.executeInference(
                 config = config,
                 target = BuildTargetType.WEBSITE,
@@ -351,8 +407,6 @@ class BuildStudioProvidersTest {
             assertTrue(projectRun.success)
             assertEquals(BuildProviderType.OPENROUTER, projectRun.finalProvider)
             assertEquals("FROM_OPENROUTER", projectRun.responseText)
-        } finally {
-            server.stop(0)
         }
     }
 
