@@ -86,7 +86,6 @@ import com.venomai.free.data.tools.DeviceToolsExecutor
 import com.venomai.free.data.tools.ToolExecutionResult
 import com.venomai.free.BuildConfig
 import com.venomai.free.data.update.GitHubUpdateManager
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
@@ -3071,6 +3070,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     companion object {
         private const val MAX_CONTEXT_MESSAGES = 20
         private const val MAX_AUTO_RETRIES = 2
+        private const val NOTIF_WEBSITE_ID = 4101
+        private const val NOTIF_ANDROID_ID = 4102
     }
 
     private fun syncFreeVoiceUsageFromCloud() {
@@ -4394,10 +4395,5 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         } catch (_: SecurityException) {
             // Ignored gracefully
         }
-    }
-
-    companion object {
-        private const val NOTIF_WEBSITE_ID = 4101
-        private const val NOTIF_ANDROID_ID = 4102
     }
 }
