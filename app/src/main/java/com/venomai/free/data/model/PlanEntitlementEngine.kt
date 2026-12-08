@@ -128,7 +128,7 @@ object PlanEntitlementEngine {
                 allowedOrbIds = ALL_ORBS,
                 customInstructionsAllowed = true,
                 girlfriendModeAllowed = effectiveTier == PlanTier.MAX,
-                ownerVoiceIdAllowed = false,
+                ownerVoiceIdAllowed = true,
                 futureFeaturesIncluded = false
             )
         }
@@ -154,7 +154,7 @@ object PlanEntitlementEngine {
                     allowedOrbIds = if (featuresUnlocked) ALL_ORBS else FREE_ORBS,
                     customInstructionsAllowed = featuresUnlocked,
                     girlfriendModeAllowed = false,
-                    ownerVoiceIdAllowed = false,
+                    ownerVoiceIdAllowed = true,
                     futureFeaturesIncluded = false,
                     freeLockMessage = freePolicy.lockMessage.ifBlank { PlanEntitlements.DEFAULT_LOCK_MESSAGE }
                 )

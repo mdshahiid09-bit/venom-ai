@@ -123,9 +123,9 @@ class PlanEntitlementEngineTest {
     }
 
     @Test
-    fun ownerVoiceIdIsGatedToProAndMaxPlansOnly() {
+    fun ownerVoiceIdIsEnabledAcrossAllPlans() {
         val freeEnt = PlanEntitlementEngine.resolve(CustomerLicenseState(planTier = PlanTier.FREE, status = LicenseStatus.FREE))
-        assertFalse(freeEnt.ownerVoiceIdAllowed)
+        assertTrue(freeEnt.ownerVoiceIdAllowed)
 
         val proEnt = PlanEntitlementEngine.resolve(
             CustomerLicenseState(

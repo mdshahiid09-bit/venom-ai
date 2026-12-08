@@ -1,3 +1,6 @@
+## v1.0.65 (Build 66) — Owner Voice ID Unlocked for Free Plan
+- **Free Plan Owner Voice ID:** Unlocked **Owner Voice ID & Anti-Interruption System** across ALL plans (**FREE**, **PRO**, and **MAX**), so Free users can also enroll their voiceprint and block non-owners, TV/media voices, and background noise.
+
 ## v1.0.64 (Build 65) — Owner Voice ID & Anti-Interruption System
 - **Owner Voice ID & Biometric Speaker Lock (`OwnerVoiceIdScreen.kt`)**: Added dedicated dark glassmorphic screen accessible from Settings, Menu Hub, and Home Lock badge (PRO & MAX exclusive).
 - **Zero-Delay Stage 4 Speaker Gate (`LiveAudioEngine.kt` & `SpeakerEmbeddingEngine.kt`)**: Pure Kotlin real-time 26-band MFCC + Delta-MFCCs + CMVN + Pitch F0 + Cosine Similarity (`<15ms` latency, 0 MB APK bloat) silently drops non-owners, TV/media voices, coughs, sneezes, and far-field chatter before audio reaches Gemini Live.

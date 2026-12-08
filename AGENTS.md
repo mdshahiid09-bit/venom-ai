@@ -303,7 +303,7 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
 - **Honest Spark Limitation:** Requires network connectivity after Clear All Data to restore remote usage; offline fresh clear-data cannot be restored until network reconnects.
 
 ### Owner Voice ID & Anti-Interruption System (`v1.0.64`, `versionCode = 65`)
-- **PRO & MAX Plan Gating (`PlanEntitlementEngine.kt`):** `ownerVoiceIdAllowed = true` on `PRO` and `MAX`, `false` on `FREE` and `RESTRICTED_TRIAL`.
+- **All-Plan Owner Voice ID (`PlanEntitlementEngine.kt`):** `ownerVoiceIdAllowed = true` across `FREE`, `RESTRICTED_TRIAL`, `PRO`, and `MAX` (updated in `v1.0.65`, `versionCode = 66`).
 - **Pure Kotlin Real-Time DSP Engine (`SpeakerEmbeddingEngine.kt`):** On-device 26-band MFCC + Delta-MFCCs + utterance-level CMVN + fundamental pitch F0 + spectral centroid/rolloff (`56`-dim L2-normalized embedding) with `<15ms` cosine similarity verification and `0 MB` APK bloat.
 - **Stage 4 Speaker Gate & Zero-Cutoff Pipeline (`LiveAudioEngine.kt`):**
   - `400ms` rolling `idlePreBuffer` prevents opening-syllable clipping.

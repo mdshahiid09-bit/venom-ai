@@ -92,7 +92,7 @@ fun MenuHubScreen(
             subtitle = if (uiState.ownerVoiceConfig.isEffectivelyLocked(uiState.enrolledOwners.size)) {
                 "Active (${uiState.enrolledOwners.size} owner) • Ignores non-owners, TV & ambient noise."
             } else {
-                "Biometric speaker lock & 10-sentence voiceprint enrollment (PRO / MAX)."
+                "Biometric speaker lock & 10-sentence voiceprint enrollment."
             },
             badge = if (!uiState.currentEntitlements().ownerVoiceIdAllowed) "PRO"
             else if (uiState.ownerVoiceConfig.isEffectivelyLocked(uiState.enrolledOwners.size)) "LOCKED"
