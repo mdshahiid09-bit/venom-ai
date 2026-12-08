@@ -77,6 +77,15 @@ fun MenuHubScreen(
         )
 
         SectionNavCard(
+            iconRes = R.drawable.ic_key,
+            accent = VenomColors.EmeraldAccent,
+            title = "Plans & License",
+            subtitle = "Current: ${uiState.licenseState.planTier.label} (${uiState.licenseState.status.name}) • Free/Pro/Max & key activation.",
+            badge = uiState.licenseState.planTier.name,
+            onClick = { onNavigateSection(AppScreen.PlansLicenseSection) }
+        )
+
+        SectionNavCard(
             iconRes = R.drawable.ic_shield,
             accent = VenomColors.EmeraldAccent,
             title = "Permission Manager",

@@ -331,6 +331,7 @@ sealed interface AppScreen {
     data object PersonalInfoSection : AppScreen
     data object CustomInstructionsSection : AppScreen
     data object GirlfriendModeSection : AppScreen
+    data object PlansLicenseSection : AppScreen
     data object PermissionsSection : AppScreen
     data object MemoriesSection : AppScreen
     data object LogsSection : AppScreen
@@ -346,6 +347,7 @@ data class VenomUiState(
     val customInstructions: GlobalCustomInstructionsConfig = GlobalCustomInstructionsConfig(),
     val girlfriendMode: GirlfriendModeConfig = GirlfriendModeConfig(),
     val rtdbState: RtdbUiState = RtdbUiState(),
+    val licenseState: CustomerLicenseState = CustomerLicenseState(),
     val connectionState: LiveConnectionState = LiveConnectionState.IDLE,
     val isMuted: Boolean = false,
     val statusMessage: String = "Offline",

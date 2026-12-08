@@ -23,7 +23,9 @@ import com.venomai.free.data.model.TranscriptMessage
 import com.venomai.free.data.model.TranscriptRole
 import com.venomai.free.data.model.UpdateUiState
 import com.venomai.free.data.model.VenomSettings
+import com.venomai.free.data.model.CustomerLicenseState
 import com.venomai.free.data.model.GirlfriendModeConfig
+import com.venomai.free.data.model.LicenseEvaluator
 import com.venomai.free.data.model.GlobalCustomInstructionsConfig
 import com.venomai.free.data.model.UserPersonalProfile
 import com.venomai.free.data.model.VenomUiState
@@ -330,7 +332,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     delay(delayMs)
                     if (!userRequestedStop) {
                         val s = _uiState.value.settings
-                        liveClient.connect(s, memoryStore.all(), conversationContext.toList(), _uiState.value.userProfile, _uiState.value.customInstructions, _uiState.value.girlfriendMode)
+                        liveClient.connect(s, memoryStore.all(), conversationContext.toList(), _uiState.value.userProfile, _uiState.value.customInstructions, _uiState.value.girlfriendMode, _uiState.value.licenseState, _uiState.value.rtdbState.snapshot.supportLinks)
                     }
                 }
             } else {
@@ -416,6 +418,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 userProfile = storage.loadUserProfile(),
                 customInstructions = storage.loadCustomInstructions(),
                 girlfriendMode = storage.loadGirlfriendMode(),
+                licenseState = storage.loadCustomerLicenseState(),
                 transcripts = loadedTranscripts,
                 memories = loadedMemories,
                 statusMessage = "Offline"
@@ -547,6 +550,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 AppScreen.PersonalInfoSection,
                 AppScreen.CustomInstructionsSection,
                 AppScreen.GirlfriendModeSection,
+                AppScreen.PlansLicenseSection,
                 AppScreen.PermissionsSection,
                 AppScreen.MemoriesSection,
                 AppScreen.LogsSection,
@@ -594,7 +598,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         retryJob?.cancel()
         toolExecutionJob?.cancel()
         aiBrain.toolOrchestrator.resetSessionGuards()
-        liveClient.connect(settings, currentMemories, conversationContext.toList(), _uiState.value.userProfile, _uiState.value.customInstructions, _uiState.value.girlfriendMode)
+        liveClient.connect(settings, currentMemories, conversationContext.toList(), _uiState.value.userProfile, _uiState.value.customInstructions, _uiState.value.girlfriendMode, _uiState.value.licenseState, _uiState.value.rtdbState.snapshot.supportLinks)
     }
 
     fun stopLiveSession() {
@@ -845,7 +849,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 snackbarMessage = "Playing live ${profile.displayName} voice preview..."
             )
         }
-        liveClient.connect(previewSettings, memoryStore.all(), emptyList(), _uiState.value.userProfile, _uiState.value.customInstructions, GirlfriendModeConfig(enabled = false))
+        liveClient.connect(previewSettings, memoryStore.all(), emptyList(), _uiState.value.userProfile, _uiState.value.customInstructions, GirlfriendModeConfig(enabled = false), _uiState.value.licenseState, _uiState.value.rtdbState.snapshot.supportLinks)
     }
 
     fun applyVoice(voiceId: String, testInLiveSession: Boolean = false) {
@@ -896,7 +900,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 )
             }
-            liveClient.connect(updatedSettings, memoryStore.all(), conversationContext.toList(), _uiState.value.userProfile, _uiState.value.customInstructions, _uiState.value.girlfriendMode)
+            liveClient.connect(updatedSettings, memoryStore.all(), conversationContext.toList(), _uiState.value.userProfile, _uiState.value.customInstructions, _uiState.value.girlfriendMode, _uiState.value.licenseState, _uiState.value.rtdbState.snapshot.supportLinks)
         } else {
             _uiState.update {
                 it.copy(
@@ -930,7 +934,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         if (isLive && current.settings.hasApiKey) {
             stopAudioAndService()
             liveClient.disconnect()
-            liveClient.connect(current.settings, memoryStore.all(), conversationContext.toList(), clean, _uiState.value.customInstructions, _uiState.value.girlfriendMode)
+            liveClient.connect(current.settings, memoryStore.all(), conversationContext.toList(), clean, _uiState.value.customInstructions, _uiState.value.girlfriendMode, _uiState.value.licenseState, _uiState.value.rtdbState.snapshot.supportLinks)
         }
     }
 
@@ -951,7 +955,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         if (isLive && current.settings.hasApiKey) {
             stopAudioAndService()
             liveClient.disconnect()
-            liveClient.connect(current.settings, memoryStore.all(), conversationContext.toList(), UserPersonalProfile(), _uiState.value.customInstructions, _uiState.value.girlfriendMode)
+            liveClient.connect(current.settings, memoryStore.all(), conversationContext.toList(), UserPersonalProfile(), _uiState.value.customInstructions, _uiState.value.girlfriendMode, _uiState.value.licenseState, _uiState.value.rtdbState.snapshot.supportLinks)
         }
     }
 
@@ -978,7 +982,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         if (isLive && current.settings.hasApiKey) {
             stopAudioAndService()
             liveClient.disconnect()
-            liveClient.connect(current.settings, memoryStore.all(), conversationContext.toList(), current.userProfile, clean, current.girlfriendMode)
+            liveClient.connect(current.settings, memoryStore.all(), conversationContext.toList(), current.userProfile, clean, current.girlfriendMode, current.licenseState, current.rtdbState.snapshot.supportLinks)
         }
     }
 
@@ -1000,7 +1004,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         if (isLive && current.settings.hasApiKey) {
             stopAudioAndService()
             liveClient.disconnect()
-            liveClient.connect(current.settings, memoryStore.all(), conversationContext.toList(), current.userProfile, empty, current.girlfriendMode)
+            liveClient.connect(current.settings, memoryStore.all(), conversationContext.toList(), current.userProfile, empty, current.girlfriendMode, current.licenseState, current.rtdbState.snapshot.supportLinks)
         }
     }
 
@@ -1100,7 +1104,9 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             conversationContext.toList(),
             current.userProfile,
             current.customInstructions,
-            current.girlfriendMode
+            current.girlfriendMode,
+            current.licenseState,
+            current.rtdbState.snapshot.supportLinks
         )
     }
 
@@ -1381,6 +1387,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         storage.clearAll()
         storage.clearUserProfile()
         storage.clearGirlfriendMode()
+        storage.clearCustomerLicenseState()
         memoryStore.clearAll()
         _uiState.update {
             it.copy(
@@ -1388,6 +1395,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 userProfile = UserPersonalProfile(),
                 customInstructions = GlobalCustomInstructionsConfig(),
                 girlfriendMode = GirlfriendModeConfig.defaultConfig(),
+                licenseState = CustomerLicenseState(authorizedDeviceId = storage.getOrCreateDeviceInstallId()),
                 transcripts = emptyList(),
                 memories = emptyList(),
                 liveInputPreview = "",
@@ -1420,6 +1428,77 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val synced = rtdbRepository.syncPublicSnapshot(force = force)
             addLog("RTDB", "Manual RTDB refresh -> ${synced.connectionState.name}")
+        }
+    }
+
+    fun activateLicenseKey(rawKey: String) {
+        val cleanKey = LicenseEvaluator.sanitizeKey(rawKey)
+        if (cleanKey.length < 6) {
+            _uiState.update {
+                it.copy(
+                    licenseState = it.licenseState.copy(
+                        isVerifying = false,
+                        errorMessage = "Enter a valid license key (minimum 6 characters)."
+                    ),
+                    snackbarMessage = "Invalid license key format."
+                )
+            }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(licenseState = it.licenseState.copy(isVerifying = true, errorMessage = null))
+            }
+            val remoteResult = rtdbRepository.fetchLicenseStatus(cleanKey)
+            val deviceId = storage.getOrCreateDeviceInstallId()
+            if (remoteResult.isFailure) {
+                val errMsg = remoteResult.exceptionOrNull()?.localizedMessage ?: "Unable to verify license right now."
+                addLog("LICENSE", "License verification failed: $errMsg", isError = true)
+                _uiState.update {
+                    it.copy(
+                        licenseState = it.licenseState.copy(isVerifying = false, errorMessage = errMsg),
+                        snackbarMessage = errMsg
+                    )
+                }
+                return@launch
+            }
+            val outcome = LicenseEvaluator.evaluate(
+                rawKey = cleanKey,
+                remote = remoteResult.getOrNull(),
+                deviceId = deviceId,
+                previousState = _uiState.value.licenseState
+            )
+            storage.saveCustomerLicenseState(outcome.nextState)
+            addLog("LICENSE", "${outcome.nextState.planTier.name} (${outcome.nextState.status.name})", isError = !outcome.isSuccess)
+            _uiState.update {
+                it.copy(
+                    licenseState = outcome.nextState,
+                    snackbarMessage = outcome.userMessage
+                )
+            }
+        }
+    }
+
+    fun refreshCurrentLicense() {
+        val key = _uiState.value.licenseState.licenseKeyId
+        if (key.isNotBlank()) {
+            activateLicenseKey(key)
+        }
+    }
+
+    fun clearActiveLicense() {
+        storage.clearCustomerLicenseState()
+        val fresh = CustomerLicenseState(
+            authorizedDeviceId = storage.getOrCreateDeviceInstallId(),
+            history = _uiState.value.licenseState.history
+        )
+        storage.saveCustomerLicenseState(fresh)
+        addLog("LICENSE", "Cleared active license; reverted to FREE tier")
+        _uiState.update {
+            it.copy(
+                licenseState = fresh,
+                snackbarMessage = "Switched back to Free tier."
+            )
         }
     }
 

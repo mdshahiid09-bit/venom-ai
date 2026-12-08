@@ -7,6 +7,7 @@ import androidx.security.crypto.MasterKey
 import com.venomai.free.BuildConfig
 import com.venomai.free.data.model.TranscriptMessage
 import com.venomai.free.data.model.OrbStyle
+import com.venomai.free.data.model.CustomerLicenseState
 import com.venomai.free.data.model.GirlfriendModeConfig
 import com.venomai.free.data.model.GlobalCustomInstructionsConfig
 import com.venomai.free.data.model.UserPersonalProfile
@@ -15,6 +16,7 @@ import com.venomai.free.data.model.VenomSettings
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.util.UUID
 
 class SecurePreferences(context: Context) {
 
@@ -201,6 +203,38 @@ class SecurePreferences(context: Context) {
             .apply()
     }
 
+    fun getOrCreateDeviceInstallId(): String {
+        val existing = encryptedPrefs.getString(KEY_DEVICE_INSTALL_ID, null)?.trim()
+        if (!existing.isNullOrEmpty()) return existing
+        val created = "vnm_" + UUID.randomUUID().toString().replace("-", "").take(16)
+        encryptedPrefs.edit().putString(KEY_DEVICE_INSTALL_ID, created).apply()
+        return created
+    }
+
+    fun loadCustomerLicenseState(): CustomerLicenseState {
+        val raw = encryptedPrefs.getString(KEY_CUSTOMER_LICENSE_JSON, null)
+            ?: return CustomerLicenseState(authorizedDeviceId = getOrCreateDeviceInstallId())
+        return try {
+            json.decodeFromString<CustomerLicenseState>(raw).copy(isVerifying = false)
+        } catch (_: Exception) {
+            CustomerLicenseState(authorizedDeviceId = getOrCreateDeviceInstallId())
+        }
+    }
+
+    fun saveCustomerLicenseState(state: CustomerLicenseState) {
+        try {
+            encryptedPrefs.edit()
+                .putString(KEY_CUSTOMER_LICENSE_JSON, json.encodeToString(state.copy(isVerifying = false)))
+                .apply()
+        } catch (_: Exception) {
+            // Non-fatal
+        }
+    }
+
+    fun clearCustomerLicenseState() {
+        encryptedPrefs.edit().remove(KEY_CUSTOMER_LICENSE_JSON).apply()
+    }
+
     fun clearAll() {
         encryptedPrefs.edit().clear().apply()
         configPrefs.edit().clear().apply()
@@ -263,6 +297,8 @@ class SecurePreferences(context: Context) {
         private const val KEY_USER_PROFILE = "venom_user_profile_json"
         private const val KEY_GLOBAL_CUSTOM_INSTRUCTIONS = "venom_global_custom_instructions_json"
         private const val KEY_GIRLFRIEND_MODE = "venom_girlfriend_mode_json"
+        private const val KEY_CUSTOMER_LICENSE_JSON = "venom_customer_license_json"
+        private const val KEY_DEVICE_INSTALL_ID = "venom_device_install_id"
 
         private const val MAX_STORED_MESSAGES = 250
     }

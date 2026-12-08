@@ -1,0 +1,144 @@
+package com.venomai.free.data.model
+
+import com.venomai.free.brain.SystemPromptEngine
+import com.venomai.free.data.remote.RemoteLicenseStatusSnapshot
+import com.venomai.free.data.remote.RemoteSupportLinks
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class CustomerLicenseTest {
+
+    @Test
+    fun defaultFreePlanRequiresNoLoginOrLicenseKey() {
+        val state = CustomerLicenseState()
+        assertEquals(PlanTier.FREE, state.planTier)
+        assertEquals(LicenseStatus.FREE, state.status)
+        assertFalse(state.hasActivePaidOrEvalAccess())
+        val prompt = state.toPromptContextSection()
+        assertTrue(prompt.contains("FREE plan is active without login/signup or paid key"))
+    }
+
+    @Test
+    fun invalidOrMissingKeyNeverGrantsFalseActivation() {
+        val prev = CustomerLicenseState()
+        val tooShort = LicenseEvaluator.evaluate("abc", null, "dev1", prev, 1000L)
+        assertFalse(tooShort.isSuccess)
+        assertEquals(PlanTier.FREE, tooShort.nextState.planTier)
+
+        val notFound = LicenseEvaluator.evaluate("VNM-PRO-9999-8888", null, "dev1", prev, 1000L)
+        assertFalse(notFound.isSuccess)
+        assertEquals(PlanTier.FREE, notFound.nextState.planTier)
+        assertEquals(1, notFound.nextState.history.size)
+        assertEquals("INVALID", notFound.nextState.history.first().status)
+    }
+
+    @Test
+    fun validActiveProKeyGrantsProEntitlementsAndSameDeviceReactivation() {
+        val remote = RemoteLicenseStatusSnapshot(
+            keyId = "VNM-PRO-1111-2222",
+            plan = "PRO",
+            status = "ACTIVE",
+            isEvaluation = false,
+            expiresAtMs = 5_000_000L,
+            maxDevices = 1,
+            entitlements = listOf("pro_voice", "priority_brain")
+        )
+        val first = LicenseEvaluator.evaluate("VNM-PRO-1111-2222", remote, "dev_A", CustomerLicenseState(), 1_000_000L)
+        assertTrue(first.isSuccess)
+        assertEquals(PlanTier.PRO, first.nextState.planTier)
+        assertEquals(LicenseStatus.ACTIVE, first.nextState.status)
+        assertTrue(first.nextState.hasActivePaidOrEvalAccess())
+        assertEquals("dev_A", first.nextState.authorizedDeviceId)
+
+        // Same authorized device reactivation succeeds
+        val recheck = LicenseEvaluator.evaluate("VNM-PRO-1111-2222", remote, "dev_A", first.nextState, 2_000_000L)
+        assertTrue(recheck.isSuccess)
+        assertEquals(PlanTier.PRO, recheck.nextState.planTier)
+    }
+
+    @Test
+    fun expiredKeyRevertsToFreeTierAndReportsExpiredAccurately() {
+        val remote = RemoteLicenseStatusSnapshot(
+            keyId = "VNM-MAX-1111-2222",
+            plan = "MAX",
+            status = "ACTIVE",
+            expiresAtMs = 10_000L
+        )
+        val out = LicenseEvaluator.evaluate("VNM-MAX-1111-2222", remote, "dev_A", CustomerLicenseState(), 15_000L)
+        assertFalse(out.isSuccess)
+        assertEquals(LicenseStatus.EXPIRED, out.nextState.status)
+        assertEquals(PlanTier.FREE, out.nextState.planTier)
+        assertFalse(out.nextState.hasActivePaidOrEvalAccess())
+    }
+
+    @Test
+    fun revokedAndSuspendedLicensesRevertToFreeWithoutDeletingHistory() {
+        val revoked = RemoteLicenseStatusSnapshot(keyId = "VNM-PRO-REV1", plan = "PRO", status = "REVOKED")
+        val rOut = LicenseEvaluator.evaluate("VNM-PRO-REV1", revoked, "dev_A", CustomerLicenseState(), 5000L)
+        assertFalse(rOut.isSuccess)
+        assertEquals(LicenseStatus.REVOKED, rOut.nextState.status)
+        assertEquals(PlanTier.FREE, rOut.nextState.planTier)
+        assertTrue(rOut.nextState.entitlements.isEmpty())
+        assertEquals(1, rOut.nextState.history.size)
+
+        val suspended = RemoteLicenseStatusSnapshot(keyId = "VNM-PRO-SUS1", plan = "PRO", status = "SUSPENDED")
+        val sOut = LicenseEvaluator.evaluate("VNM-PRO-SUS1", suspended, "dev_A", rOut.nextState, 6000L)
+        assertFalse(sOut.isSuccess)
+        assertEquals(LicenseStatus.SUSPENDED, sOut.nextState.status)
+        assertEquals(2, sOut.nextState.history.size)
+    }
+
+    @Test
+    fun evaluationKeysAreClearlyLabeledTemporaryNotPaid() {
+        val restricted = RemoteLicenseStatusSnapshot(
+            keyId = "VNM-TRIAL-1001",
+            plan = "PRO",
+            status = "EVALUATION",
+            isEvaluation = true,
+            evaluationType = "RESTRICTED_TRIAL",
+            expiresAtMs = 9_999_999L
+        )
+        val rOut = LicenseEvaluator.evaluate("VNM-TRIAL-1001", restricted, "dev_A", CustomerLicenseState(), 1000L)
+        assertTrue(rOut.isSuccess)
+        assertTrue(rOut.nextState.isEvaluation)
+        assertEquals(EvaluationType.RESTRICTED_TRIAL, rOut.nextState.evaluationType)
+        assertTrue(rOut.nextState.toPromptContextSection().contains("NOT a paid purchase"))
+
+        val fullEval = restricted.copy(evaluationType = "FULL_EVALUATION")
+        val fOut = LicenseEvaluator.evaluate("VNM-TRIAL-1002", fullEval, "dev_A", CustomerLicenseState(), 1000L)
+        assertEquals(EvaluationType.FULL_EVALUATION, fOut.nextState.evaluationType)
+    }
+
+    @Test
+    fun systemPromptIncludesVerifiedPlanAndSupportWithoutLeakingRawKey() {
+        val engine = SystemPromptEngine()
+        val lic = CustomerLicenseState(
+            planTier = PlanTier.PRO,
+            status = LicenseStatus.ACTIVE,
+            licenseKeyId = "VNM-PRO-SECRETKEY99",
+            entitlements = listOf("pro_voice")
+        )
+        val support = RemoteSupportLinks(whatsappUrl = "https://wa.me/910000000000")
+        val prompt = engine.assemble(
+            settings = VenomSettings(),
+            memories = emptyList(),
+            recentContext = emptyList(),
+            licenseState = lic,
+            supportLinks = support
+        )
+        assertTrue(prompt.contains("Current Plan: PRO (Active)"))
+        assertTrue(prompt.contains("https://wa.me/910000000000"))
+        assertFalse(prompt.contains("VNM-PRO-SECRETKEY99"))
+    }
+
+    @Test
+    fun maskedKeyPreviewNeverExposesMiddleCharacters() {
+        val lic = CustomerLicenseState(licenseKeyId = "VNM-PRO-SECRETKEY99")
+        val masked = lic.maskedKeyPreview()
+        assertFalse(masked.contains("SECRET"))
+        assertTrue(masked.startsWith("VNM-"))
+        assertTrue(masked.endsWith("EY99"))
+    }
+}

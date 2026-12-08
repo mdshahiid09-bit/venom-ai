@@ -2,7 +2,9 @@ package com.venomai.free.brain
 
 import com.venomai.free.config.DeveloperIdentity
 import com.venomai.free.data.model.MemoryEntry
+import com.venomai.free.data.model.CustomerLicenseState
 import com.venomai.free.data.model.GirlfriendModeConfig
+import com.venomai.free.data.remote.RemoteSupportLinks
 import com.venomai.free.data.model.GlobalCustomInstructionsConfig
 import com.venomai.free.data.model.UserPersonalProfile
 import com.venomai.free.data.model.VenomPresets
@@ -26,7 +28,9 @@ class SystemPromptEngine {
         mode: PromptMode = PromptMode.LIVE_VOICE,
         userProfile: UserPersonalProfile = UserPersonalProfile(),
         customInstructions: GlobalCustomInstructionsConfig = GlobalCustomInstructionsConfig(),
-        girlfriendMode: GirlfriendModeConfig = GirlfriendModeConfig()
+        girlfriendMode: GirlfriendModeConfig = GirlfriendModeConfig(),
+        licenseState: CustomerLicenseState = CustomerLicenseState(),
+        supportLinks: RemoteSupportLinks = RemoteSupportLinks()
     ): String {
         val sanitizedCustom = DeveloperIdentity.sanitizeCustomInstruction(settings.systemInstruction)
         val customBase = sanitizedCustom.ifEmpty { VenomSettings.DEFAULT_SYSTEM_INSTRUCTION }
@@ -53,6 +57,8 @@ class SystemPromptEngine {
             append(buildContextHandlingSection(recentContext)).append("\n\n")
             // 6. Memory Usage Rules (Dynamic runtime injection)
             append(buildMemoryUsageSection(memories, userProfile)).append("\n\n")
+            // 6C. Verified Plan & License Status
+            append(licenseState.toPromptContextSection(supportLinks)).append("\n\n")
 
             // 7. Tool Calling Instructions (All 21 tools preserved intact)
             append(buildToolCallingSection()).append("\n\n")
@@ -66,7 +72,10 @@ class SystemPromptEngine {
 
         // Security guarantee: never leak API key into system prompt
         val key = settings.apiKey.trim()
-        return if (key.length >= 6) assembled.replace(key, "[REDACTED]") else assembled
+        val licKey = licenseState.licenseKeyId.trim()
+        var out = if (key.length >= 6) assembled.replace(key, "[REDACTED]") else assembled
+        if (licKey.length >= 6) out = out.replace(licKey, "[REDACTED_LICENSE]")
+        return out
     }
 
     private fun buildIdentitySection(

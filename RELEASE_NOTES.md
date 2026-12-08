@@ -1,3 +1,8 @@
+## v1.0.57 — Main Roadmap Part 4: Plans (`FREE`/`PRO`/`MAX`) & Customer License System
+- Added dedicated **Plans & License** screen in Command Modules & Settings with real-time RTDB Plan Catalog (`FREE`/`PRO`/`MAX`), license key activation & re-verification, evaluation temporary labels (`Restricted Trial` / `Full Evaluation`), expiry/suspended/revoked status handling, owner support links, verification history, and licensing guide.
+- Free plan remains 100% usable with zero login/signup or paid key; zero fake prices, zero fake payment gateways, and honest Spark security disclosure.
+- Added AI prompt plan awareness (`SystemPromptEngine`) without leaking raw license keys and added 8 new JUnit tests (`CustomerLicenseTest.kt`, total **74 automated CI tests across 10 files**).
+
 ## v1.0.56 — Main Roadmap Part 3: Firebase Realtime Database (Spark Free ₹0)
 - Integrated Firebase Realtime Database (`venom-ai-pro`, `asia-southeast1`) + privacy-conscious Firebase Analytics ONLY (zero Firebase Storage, zero end-user Firebase Auth, zero Cloud Functions/Blaze).
 - Added `FirebaseRtdbPaths`, `FirebaseRtdbModels`, `FirebaseRtdbRepository` (60s Spark refresh cooldown, local offline cache fallback, read-only `/public` sync, per-key license status lookup for Part 4, clean listener detachment on `onCleared`), and `VenomAnalytics`.

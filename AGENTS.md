@@ -257,3 +257,13 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
   - `firebase/database.rules.json` & `FIREBASE_RTDB_SCHEMA.md` — Production RTDB rules (default root deny, public read-only `/public`, non-listable `/licenses_public_status/$keyId`, admin-UID-only writes) and honest Spark security limitations disclosure.
   - `app/src/test/java/com/venomai/free/data/remote/FirebaseRtdbIntegrationTest.kt` — 10 automated JUnit tests.
 - **Preserved Locked Systems:** All 21 device & memory tools (`DeviceToolsExecutor.kt` byte-identical), `DeveloperIdentity.kt`, Gemini Live, Chat, Girlfriend Mode, Voice Studio, Personal Info, Custom Instructions, 8 ORB styles, signing keystore, and GitHub OTA updater remain intact.
+
+### Part 4 — Subscription, Plans & Customer License System (`v1.0.57`, `versionCode = 58`)
+- **Status:** Implemented & statically audited in sandbox; CI unit tests (**74 total across 10 test files**), Gradle Debug/Release build, and physical Android device verification run via GitHub Actions + APK install.
+- **New Files:**
+  - `app/src/main/java/com/venomai/free/data/model/CustomerLicenseModels.kt` — `PlanTier` (`FREE`/`PRO`/`MAX`), `LicenseStatus`, `EvaluationType` (`RESTRICTED_TRIAL`/`FULL_EVALUATION`), `LicenseEvaluator` (honest best-effort verification, expiry/revoked/suspended fallback to `FREE`, no false payment/activation success), and `toPromptContextSection()` for AI plan awareness without leaking raw keys.
+  - `app/src/main/java/com/venomai/free/ui/screens/PlansLicenseScreen.kt` — Dedicated screen showing current plan/status, key entry & RTDB verification, real published RTDB plan catalog (shows clear unavailable state if unpublished — zero fake prices), manual owner purchase/support links (`/public/support`), verification history, and licensing guide.
+  - `app/src/test/java/com/venomai/free/data/model/CustomerLicenseTest.kt` — 8 automated JUnit tests.
+- **Wiring & Security:**
+  - `SecurePreferences.kt` stores `KEY_DEVICE_INSTALL_ID` and `KEY_CUSTOMER_LICENSE_JSON` inside `EncryptedSharedPreferences`; `SystemPromptEngine.kt` injects `[6C. CUSTOMER PLAN & LICENSE STATUS]` and redacts raw license keys; wired into `VenomModels.kt`, `GeminiLiveClient.kt`, `VenomViewModel.kt`, `MenuHubScreen.kt`, `SettingsScreen.kt`, and `MainActivity.kt`.
+  - **Honest Spark Limitation:** Under Spark Free + no end-user auth + no Cloud Functions, client-side license/device checks are best-effort deterrence, not 100% tamper-proof. Zero Firebase Auth, zero Firebase Storage, and all 21 locked tools (`DeviceToolsExecutor.kt`) remain 100% intact.

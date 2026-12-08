@@ -149,6 +149,15 @@ fun SettingsScreen(
             onClick = { onNavigateSection(AppScreen.GirlfriendModeSection) }
         )
 
+        SectionNavCard(
+            iconRes = R.drawable.ic_key,
+            accent = VenomColors.EmeraldAccent,
+            title = "Plans & License",
+            subtitle = "Plan: ${uiState.licenseState.planTier.label} (${uiState.licenseState.status.name}) • Free/Pro/Max & support.",
+            badge = uiState.licenseState.planTier.name,
+            onClick = { onNavigateSection(AppScreen.PlansLicenseSection) }
+        )
+
         // 3. Voice, Accent & Loudspeaker
         SectionNavCard(
             iconRes = R.drawable.ic_speaker,

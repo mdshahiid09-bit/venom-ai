@@ -58,6 +58,7 @@ import com.venomai.free.ui.screens.PermissionsSectionScreen
 import com.venomai.free.ui.screens.GirlfriendModeScreen
 import com.venomai.free.ui.screens.GlobalInstructionsScreen
 import com.venomai.free.ui.screens.PersonalInfoScreen
+import com.venomai.free.ui.screens.PlansLicenseScreen
 import com.venomai.free.ui.screens.PersonaSectionScreen
 import com.venomai.free.ui.screens.SettingsScreen
 import com.venomai.free.ui.screens.SplashScreen
@@ -331,6 +332,15 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onResetConfig = { viewModel.resetGirlfriendMode() },
                     onPreviewFemaleVoice = { voiceId -> viewModel.previewVoice(voiceId, girlfriendPreview = true) },
                     onStartLiveWithGirlfriend = { viewModel.startLiveWithGirlfriendMode() }
+                )
+
+                AppScreen.PlansLicenseSection -> PlansLicenseScreen(
+                    uiState = uiState,
+                    onBack = { viewModel.navigateBack() },
+                    onRefreshPlans = { viewModel.refreshRemoteConfig(force = true) },
+                    onActivateLicense = { viewModel.activateLicenseKey(it) },
+                    onReverifyLicense = { viewModel.refreshCurrentLicense() },
+                    onClearLicense = { viewModel.clearActiveLicense() }
                 )
 
                 AppScreen.Main -> {
