@@ -102,6 +102,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     @Volatile private var activeVoiceTurnRequestId: String? = null
     @Volatile private var lastAudioDropWarnMs: Long = 0L
     private var rtdbTriggeredUpdateCheck: Boolean = false
+    private var lastRtdbPolicySignature: String? = null
 
     private val liveClient: GeminiLiveClient = GeminiLiveClient(object : GeminiLiveClient.Listener {
         override fun onSetupComplete(sessionId: Long, handshakeLatencyMs: Long) {
@@ -233,7 +234,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 var gfConfigChangedForReconnect = false
 
                 if (standardCalls.isNotEmpty()) {
-                    val ent = PlanEntitlementEngine.resolve(_uiState.value.licenseState, _uiState.value.rtdbState.snapshot.freePlanPolicy)
+                    val ent = PlanEntitlementEngine.resolve(_uiState.value.licenseState, _uiState.value.rtdbState.snapshot.freePlanPolicy, _uiState.value.rtdbState.snapshot.featureFlags)
                     val results = aiBrain.toolOrchestrator.executeBatch(
                         calls = standardCalls,
                         maxToolsOverride = ent.maxToolsPerTurn,
@@ -538,16 +539,42 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             rtdbRepository.state.collect { remoteState ->
+                val snapshot = remoteState.snapshot
+                var settingsChangedByPolicy = false
                 _uiState.update { state ->
-                    val flags = remoteState.snapshot.featureFlags
-                    val nextGirlfriend = if (!flags.girlfriendModeEnabled && state.girlfriendMode.enabled) {
+                    val flags = snapshot.featureFlags
+                    val nextEnt = PlanEntitlementEngine.resolve(
+                        licenseState = state.licenseState,
+                        freePolicy = snapshot.freePlanPolicy,
+                        featureFlags = flags
+                    )
+                    val nextGirlfriend = if (!nextEnt.girlfriendModeAllowed && state.girlfriendMode.enabled) {
                         val disabled = state.girlfriendMode.copy(enabled = false)
                         storage.saveGirlfriendMode(disabled)
                         disabled
                     } else {
                         state.girlfriendMode
                     }
-                    val maint = remoteState.snapshot.maintenance
+                    val safeModel = PlanEntitlementEngine.sanitizeModelForPlan(state.settings.modelId, nextEnt)
+                    val safeVoice = PlanEntitlementEngine.sanitizeVoiceForPlan(state.settings.voiceName, nextEnt)
+                    val safeOrb = PlanEntitlementEngine.sanitizeOrbForPlan(state.settings.orbStyleId, nextEnt)
+                    val nextSettings = if (
+                        safeModel != state.settings.modelId ||
+                        safeVoice != state.settings.voiceName ||
+                        safeOrb != state.settings.orbStyleId
+                    ) {
+                        settingsChangedByPolicy = true
+                        val sanitized = state.settings.copy(
+                            modelId = safeModel,
+                            voiceName = safeVoice,
+                            orbStyleId = safeOrb
+                        )
+                        storage.saveSettings(sanitized)
+                        sanitized
+                    } else {
+                        state.settings
+                    }
+                    val maint = snapshot.maintenance
                     val nextBypassTs = if (!maint.enabled || state.bypassedMaintenanceUpdatedAtMs != maint.updatedAtMs) {
                         null
                     } else {
@@ -555,16 +582,27 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     state.copy(
                         rtdbState = remoteState,
+                        settings = nextSettings,
                         girlfriendMode = nextGirlfriend,
                         bypassedMaintenanceUpdatedAtMs = nextBypassTs
                     )
                 }
                 syncAudioEngineOwnerGate()
-                val snapshot = remoteState.snapshot
                 val current = _uiState.value
                 if (snapshot.maintenance.enabled && !current.isMaintenanceBypassed() && isLiveSessionActive(current.connectionState)) {
                     stopLiveSession()
                     _uiState.update { it.copy(snackbarMessage = "Live session paused: Maintenance Mode is active.") }
+                } else {
+                    val policySig = "${snapshot.freePlanPolicy}|${snapshot.featureFlags}|${snapshot.plans.hashCode()}"
+                    val prevSig = lastRtdbPolicySignature
+                    lastRtdbPolicySignature = policySig
+                    if (prevSig != null && prevSig != policySig && (isLiveSessionActive(current.connectionState) || settingsChangedByPolicy)) {
+                        addLog("RTDB", "Live plan/policy update detected; syncing session")
+                        if (isLiveSessionActive(current.connectionState)) {
+                            _uiState.update { it.copy(snackbarMessage = "Plan policy updated by owner — syncing live session...") }
+                            reconnectLiveWithCurrentState("Plan policy updated by owner")
+                        }
+                    }
                 }
                 val vp = snapshot.versionPolicy
                 val cleanCurrent = updateManager.currentCleanVersion()
@@ -799,7 +837,9 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             licenseState = _uiState.value.licenseState,
             supportLinks = _uiState.value.rtdbState.snapshot.supportLinks,
             freePlanPolicy = _uiState.value.rtdbState.snapshot.freePlanPolicy,
-            adminDiagnosticContext = AdminSystemAdvisor.buildDiagnostics(_uiState.value)
+            adminDiagnosticContext = AdminSystemAdvisor.buildDiagnostics(_uiState.value),
+            plans = _uiState.value.rtdbState.snapshot.plans,
+            featureFlags = _uiState.value.rtdbState.snapshot.featureFlags
         )
     }
 
@@ -1267,6 +1307,15 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun saveGirlfriendMode(config: GirlfriendModeConfig) {
+        val ent = _uiState.value.currentEntitlements()
+        if (config.enabled && !ent.girlfriendModeAllowed) {
+            _uiState.update {
+                it.copy(
+                    snackbarMessage = "Girlfriend Mode requires PRO/MAX or Admin 'Allow Premium Features on Free' toggle."
+                )
+            }
+            return
+        }
         val savedResult = storage.saveGirlfriendMode(config)
         val clean = savedResult.getOrElse { err ->
             val msg = err.message ?: "Invalid Girlfriend Mode settings."
@@ -1303,6 +1352,15 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
     fun startLiveWithGirlfriendMode() {
         val current = _uiState.value
+        val ent = current.currentEntitlements()
+        if (current.girlfriendMode.enabled && !ent.girlfriendModeAllowed) {
+            _uiState.update {
+                it.copy(
+                    snackbarMessage = "Girlfriend Mode requires PRO/MAX or Admin 'Allow Premium Features on Free' toggle."
+                )
+            }
+            return
+        }
         if (!current.settings.hasApiKey) {
             _uiState.update { it.copy(showApiKeyMissingDialog = true) }
             return
@@ -1377,7 +1435,9 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             licenseState = current.licenseState,
             supportLinks = current.rtdbState.snapshot.supportLinks,
             freePlanPolicy = current.rtdbState.snapshot.freePlanPolicy,
-            adminDiagnosticContext = AdminSystemAdvisor.buildDiagnostics(current)
+            adminDiagnosticContext = AdminSystemAdvisor.buildDiagnostics(current),
+            plans = current.rtdbState.snapshot.plans,
+            featureFlags = current.rtdbState.snapshot.featureFlags
         )
     }
 
@@ -1392,6 +1452,16 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         val current = _uiState.value.girlfriendMode
         val action = call.args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
         val value = call.args["value"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val ent = _uiState.value.currentEntitlements()
+
+        if (!ent.girlfriendModeAllowed && action != "disable") {
+            return GirlfriendVoiceCommandOutcome(
+                wireResponse = "error: Girlfriend Mode is currently locked on this plan. ${ent.freeLockMessage}",
+                chatNotice = "Girlfriend Mode locked on Free plan",
+                isError = true,
+                shouldReconnect = false
+            )
+        }
 
         if (!current.voiceCommandsEnabled && current.enabled && action != "enable") {
             return GirlfriendVoiceCommandOutcome(
@@ -1506,7 +1576,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         feedback: String = "Configuration updated.",
         transform: (VenomSettings) -> VenomSettings
     ) {
-        val ent = PlanEntitlementEngine.resolve(_uiState.value.licenseState, _uiState.value.rtdbState.snapshot.freePlanPolicy)
+        val ent = _uiState.value.currentEntitlements()
         val rawUpdated = transform(_uiState.value.settings)
         if (rawUpdated.modelId != _uiState.value.settings.modelId && !ent.isModelAllowed(rawUpdated.modelId)) {
             _uiState.update {

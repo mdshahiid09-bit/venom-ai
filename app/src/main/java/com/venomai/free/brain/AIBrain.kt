@@ -6,7 +6,9 @@ import com.venomai.free.data.model.GlobalCustomInstructionsConfig
 import com.venomai.free.data.model.MemoryEntry
 import com.venomai.free.data.model.UserPersonalProfile
 import com.venomai.free.data.model.VenomSettings
+import com.venomai.free.data.remote.RemoteFeatureFlags
 import com.venomai.free.data.remote.RemoteFreePlanPolicy
+import com.venomai.free.data.remote.RemotePlanCatalogItem
 import com.venomai.free.data.remote.RemoteSupportLinks
 import com.venomai.free.data.storage.MemoryStore
 import com.venomai.free.data.tools.DeviceToolsExecutor
@@ -77,7 +79,9 @@ class AIBrain(
         licenseState: CustomerLicenseState = CustomerLicenseState(),
         supportLinks: RemoteSupportLinks = RemoteSupportLinks(),
         freePlanPolicy: RemoteFreePlanPolicy = RemoteFreePlanPolicy(),
-        adminDiagnosticContext: String = ""
+        adminDiagnosticContext: String = "",
+        plans: List<RemotePlanCatalogItem> = emptyList(),
+        featureFlags: RemoteFeatureFlags = RemoteFeatureFlags()
     ): String {
         val boundedHistory = AIContextProvider.assembleBoundedContext(recentContext)
         val safeMemories = if (settings.memoryPaused) emptyList() else memories
@@ -92,7 +96,9 @@ class AIBrain(
             licenseState = licenseState,
             supportLinks = supportLinks,
             freePlanPolicy = freePlanPolicy,
-            adminDiagnosticContext = adminDiagnosticContext
+            adminDiagnosticContext = adminDiagnosticContext,
+            plans = plans,
+            featureFlags = featureFlags
         )
     }
 

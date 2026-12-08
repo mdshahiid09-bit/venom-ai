@@ -3,11 +3,13 @@ package com.venomai.free.data.model
 import com.venomai.free.config.DeveloperIdentity
 import com.venomai.free.data.remote.RemoteLicenseStatusSnapshot
 import com.venomai.free.data.remote.RemoteFreePlanPolicy
+import com.venomai.free.data.remote.RemotePlanCatalogItem
 import com.venomai.free.data.remote.RemoteSupportLinks
 import kotlinx.serialization.Serializable
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 enum class PlanTier(val label: String) {
     FREE("Free"),
@@ -126,15 +128,19 @@ data class CustomerLicenseState(
         return SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.ENGLISH).format(Date(expiresAtMs))
     }
 
-    fun toPromptContextSection(supportLinks: RemoteSupportLinks = RemoteSupportLinks(), freePolicy: RemoteFreePlanPolicy = RemoteFreePlanPolicy()): String {
+    fun toPromptContextSection(
+        supportLinks: RemoteSupportLinks = RemoteSupportLinks(),
+        freePolicy: RemoteFreePlanPolicy = RemoteFreePlanPolicy(),
+        plans: List<RemotePlanCatalogItem> = emptyList()
+    ): String {
         val sb = StringBuilder()
-        sb.append("[6C. CUSTOMER PLAN & LICENSE STATUS — VERIFIED STATE]\n")
-        sb.append("Current Plan: ${planTier.name} (${status.label}).\n")
+        sb.append("[6C. CUSTOMER PLAN, LIVE FREE POLICY & ADMIN PLANS CATALOG — VERIFIED STATE]\n")
+        sb.append("Active User Plan: ${formattedPlanTitle()} (${status.label}).\n")
         if (isEvaluation) {
             sb.append("Evaluation Notice: This is a temporary ${evaluationType.label}, NOT a paid purchase.\n")
         }
-        if (expiresAtMs > 0L) {
-            sb.append("License Expiry: ${formattedExpiry()}.\n")
+        if (expiresAtMs > 0L || isAdminLicense()) {
+            sb.append("License Validity: ${formattedExpiry()}.\n")
         }
         if (entitlements.isNotEmpty() && hasActivePaidOrEvalAccess()) {
             sb.append("Active Entitlements: ${entitlements.joinToString(", ")}.\n")
@@ -154,18 +160,47 @@ data class CustomerLicenseState(
         }
         if (planTier == PlanTier.FREE && !hasActivePaidOrEvalAccess()) {
             val mins = freePolicy.dailyVoiceMinutes.coerceIn(1, 1440)
-            sb.append("Free Tier Rule: Venom AI FREE plan is active without login/signup or paid key (Voice/Live chat limit: $mins minutes per day).\n")
-            if (!freePolicy.allowToolsOnFree) {
-                sb.append("FREE PLAN TOOL LOCK: All device, app, memory, WhatsApp, YouTube, call, and notification tools are LOCKED on the Free plan. If the user asks to execute any device command or locked feature, do NOT pretend to run it — politely reply in the user's language: '${freePolicy.lockMessage}'\n")
+            sb.append("Free Tier Rule (Controlled Real-Time by Owner Admin Panel /public/free_plan_policy): Daily Voice limit = $mins minutes/day, zero login/key required, BYOK Gemini API key applies.\n")
+            if (freePolicy.allowToolsOnFree) {
+                sb.append("FREE PLAN TOOLS UNLOCKED BY OWNER: All 21 device, app, memory, WhatsApp, YouTube, call, and notification tools ARE ENABLED for Free users right now.\n")
+            } else {
+                sb.append("FREE PLAN TOOL LOCK: All 21 device, app, memory, WhatsApp, YouTube, call, and notification tools are LOCKED on the Free plan. If the user asks to execute any device command or locked feature, do NOT pretend to run it — politely reply in the user's language: '${freePolicy.lockMessage}'\n")
+            }
+            if (freePolicy.allowPremiumFeaturesOnFree) {
+                sb.append("FREE PLAN PREMIUM FEATURES UNLOCKED BY OWNER: Admin has enabled 'allowPremiumFeaturesOnFree = true' right now! Free users CURRENTLY HAVE UNLOCKED access to: Girlfriend Mode, Gemini 4 Live, Gemini 3.8 Extended Thinking, all 8 HD Voices, all 8 3D Clay ORB themes, and 2500-char Global Custom Instructions. Answer honestly that these premium features ARE free & unlocked right now thanks to the owner's setting.\n")
+            } else {
+                sb.append("FREE PLAN PREMIUM FEATURES LOCKED: Standard Free voice models, default voice (Fenrir), and default ORB (Neon Pulse) are active. Girlfriend Mode, Gemini 4 Live, Extended Thinking, extra 8 HD Voices/8 ORBs, and Custom Instructions are currently LOCKED unless the user activates PRO/MAX or the owner enables them in Admin Panel.\n")
+            }
+        }
+        if (plans.isNotEmpty()) {
+            sb.append("LIVE ADMIN-CONFIGURED PLANS CATALOG (from RTDB /public/plans — cite exact details when asked about plans/pricing/features):\n")
+            plans.forEach { p ->
+                val priceText = buildString {
+                    if (p.priceUsd > 0.0) {
+                        val disc = p.safeDiscountPercent()
+                        val effUsd = p.effectivePriceUsd()
+                        val effInr = p.effectivePriceInr().roundToInt()
+                        append("$${String.format(Locale.US, "%.2f", effUsd)} USD (~Rs $effInr INR)")
+                        if (disc > 0) append(" [$disc% OFF from $${String.format(Locale.US, "%.2f", p.priceUsd)}]")
+                    } else if (p.priceDisplay.isNotBlank()) {
+                        append(p.priceDisplay)
+                    } else {
+                        append("Free")
+                    }
+                }
+                val availTxt = if (p.available) "Available" else "Unavailable"
+                val benefitsTxt = if (p.benefits.isNotEmpty()) p.benefits.joinToString("; ") else "Standard tier"
+                sb.append("- ${p.name.ifBlank { p.id }} (${p.id}, $availTxt): Price=$priceText | Cycle=${p.billingCycle.ifBlank { "Standard" }} | Limit=${p.dailyLimitNote.ifBlank { "See plan rules" }} | Benefits: $benefitsTxt\n")
             }
         }
         val supportParts = listOfNotNull(
             supportLinks.whatsappUrl.takeIf { it.isNotBlank() }?.let { "WhatsApp: $it" },
+            supportLinks.instagramUrl.takeIf { it.isNotBlank() }?.let { "Instagram: $it" },
             supportLinks.telegramUrl.takeIf { it.isNotBlank() }?.let { "Telegram: $it" },
             supportLinks.supportEmail.takeIf { it.isNotBlank() }?.let { "Email: $it" }
         )
         if (supportParts.isNotEmpty()) {
-            sb.append("Owner Support Contacts (${DeveloperIdentity.DEVELOPER_NAME}): ${supportParts.joinToString(" | ")}. Payments are verified manually by the owner.\n")
+            sb.append("Owner Support Contacts (${DeveloperIdentity.DEVELOPER_NAME}): ${supportParts.joinToString(" | ")}. Payments are verified manually by the owner.")
         }
         return sb.toString().trim()
     }

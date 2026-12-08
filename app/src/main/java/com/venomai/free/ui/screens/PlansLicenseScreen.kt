@@ -163,8 +163,9 @@ fun PlansLicenseScreen(
                 val usedMin = uiState.dailyVoiceSecondsUsed / 60
                 val usedSec = uiState.dailyVoiceSecondsUsed % 60
                 val limitMin = ent.dailyVoiceSecondsLimit / 60
-                val toolsTxt = if (ent.allToolsAllowed) "Tools: UNLOCKED" else "Tools & Features: LOCKED"
-                "Today's Voice Time: ${usedMin}m ${usedSec}s / ${limitMin}m • $toolsTxt"
+                val toolsTxt = if (ent.allToolsAllowed) "UNLOCKED" else "LOCKED"
+                val premiumTxt = if (rtdb.snapshot.freePlanPolicy.allowPremiumFeaturesOnFree) "UNLOCKED" else "LOCKED"
+                "Today's Voice: ${usedMin}m ${usedSec}s / ${limitMin}m • Tools: $toolsTxt • Premium: $premiumTxt"
             }
             Spacer(modifier = Modifier.height(8.dp))
             Text(

@@ -1,7 +1,9 @@
 package com.venomai.free.data.model
 
 import com.venomai.free.brain.SystemPromptEngine
+import com.venomai.free.data.remote.RemoteFreePlanPolicy
 import com.venomai.free.data.remote.RemoteLicenseStatusSnapshot
+import com.venomai.free.data.remote.RemotePlanCatalogItem
 import com.venomai.free.data.remote.RemoteSupportLinks
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -172,6 +174,39 @@ class CustomerLicenseTest {
         assertFalse(customerMaxZeroExpiry.isLifetimeValidity())
         assertEquals("Max", customerMaxZeroExpiry.formattedPlanTitle())
         assertEquals("1-Year Plan (Standard Validity)", customerMaxZeroExpiry.formattedExpiry())
+    }
+
+    @Test
+    fun freePromptReflectsAdminFreePremiumToggleAndLivePlansCatalog() {
+        val prompt = SystemPromptEngine().assemble(
+            settings = VenomSettings(),
+            memories = emptyList(),
+            recentContext = emptyList(),
+            licenseState = CustomerLicenseState(),
+            supportLinks = RemoteSupportLinks(instagramUrl = "https://instagram.com/venomai"),
+            freePlanPolicy = RemoteFreePlanPolicy(
+                dailyVoiceMinutes = 90,
+                allowToolsOnFree = true,
+                allowPremiumFeaturesOnFree = true
+            ),
+            plans = listOf(
+                RemotePlanCatalogItem(
+                    id = "PRO",
+                    name = "Venom PRO",
+                    priceUsd = 4.99,
+                    discountPercent = 20,
+                    usdToInrRate = 85.0,
+                    billingCycle = "1 Month",
+                    available = true,
+                    benefits = listOf("Unlimited voice", "All 21 tools")
+                )
+            )
+        )
+        assertTrue(prompt.contains("FREE PLAN PREMIUM FEATURES UNLOCKED BY OWNER"))
+        assertTrue(prompt.contains("FREE PLAN TOOLS UNLOCKED BY OWNER"))
+        assertTrue(prompt.contains("Venom PRO (PRO, Available)"))
+        assertTrue(prompt.contains("20% OFF"))
+        assertTrue(prompt.contains("https://instagram.com/venomai"))
     }
 
     @Test

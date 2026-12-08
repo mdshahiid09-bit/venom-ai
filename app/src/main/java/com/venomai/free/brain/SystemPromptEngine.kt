@@ -4,7 +4,10 @@ import com.venomai.free.config.DeveloperIdentity
 import com.venomai.free.data.model.MemoryEntry
 import com.venomai.free.data.model.CustomerLicenseState
 import com.venomai.free.data.model.GirlfriendModeConfig
+import com.venomai.free.data.model.PlanEntitlementEngine
+import com.venomai.free.data.remote.RemoteFeatureFlags
 import com.venomai.free.data.remote.RemoteFreePlanPolicy
+import com.venomai.free.data.remote.RemotePlanCatalogItem
 import com.venomai.free.data.remote.RemoteSupportLinks
 import com.venomai.free.data.model.GlobalCustomInstructionsConfig
 import com.venomai.free.data.model.UserPersonalProfile
@@ -33,19 +36,28 @@ class SystemPromptEngine {
         licenseState: CustomerLicenseState = CustomerLicenseState(),
         supportLinks: RemoteSupportLinks = RemoteSupportLinks(),
         freePlanPolicy: RemoteFreePlanPolicy = RemoteFreePlanPolicy(),
-        adminDiagnosticContext: String = ""
+        adminDiagnosticContext: String = "",
+        plans: List<RemotePlanCatalogItem> = emptyList(),
+        featureFlags: RemoteFeatureFlags = RemoteFeatureFlags()
     ): String {
         val sanitizedCustom = DeveloperIdentity.sanitizeCustomInstruction(settings.systemInstruction)
         val customBase = sanitizedCustom.ifEmpty { VenomSettings.DEFAULT_SYSTEM_INSTRUCTION }
         val personality = VenomPresets.personalityById(settings.voicePersonality)
+        val entitlements = PlanEntitlementEngine.resolve(licenseState, freePlanPolicy, featureFlags)
 
         val assembled = buildString {
-            val activeGirlfriend = if (girlfriendMode.enabled) girlfriendMode.validated().getOrNull() else null
+            val activeGirlfriend = if (entitlements.girlfriendModeAllowed && girlfriendMode.enabled) {
+                girlfriendMode.validated().getOrNull()
+            } else {
+                null
+            }
             // 1. Permanent Identity Lock (App, Assistant & Developer)
             append(buildIdentitySection(customBase, activeGirlfriend)).append("\n\n")
-            // 1B. Global Custom Instructions (High-attention user preferences right after Identity Lock)
-            val globalBlock = buildGlobalCustomInstructionsSection(customInstructions)
-            if (globalBlock.isNotEmpty()) append(globalBlock).append("\n\n")
+            // 1B. Global Custom Instructions (Enforced ONLY when customInstructionsAllowed)
+            if (entitlements.customInstructionsAllowed) {
+                val globalBlock = buildGlobalCustomInstructionsSection(customInstructions, entitlements.maxCustomInstructionChars)
+                if (globalBlock.isNotEmpty()) append(globalBlock).append("\n\n")
+            }
             // 2. Personality Instructions (Switches cleanly when Girlfriend Mode is ON so JARVIS tone never suppresses warmth)
             if (activeGirlfriend != null) {
                 append(activeGirlfriend.toPromptSection()).append("\n\n")
@@ -60,8 +72,8 @@ class SystemPromptEngine {
             append(buildContextHandlingSection(recentContext)).append("\n\n")
             // 6. Memory Usage Rules (Dynamic runtime injection)
             append(buildMemoryUsageSection(memories, userProfile)).append("\n\n")
-            // 6C. Verified Plan & License Status
-            append(licenseState.toPromptContextSection(supportLinks, freePlanPolicy)).append("\n\n")
+            // 6C. Verified Plan, Free Policy & Live Plans Catalog
+            append(licenseState.toPromptContextSection(supportLinks, freePlanPolicy, plans)).append("\n\n")
             if (adminDiagnosticContext.isNotBlank() && licenseState.isAdminLicense()) {
                 append(adminDiagnosticContext).append("\n\n")
             }
@@ -170,8 +182,13 @@ class SystemPromptEngine {
         return sb.toString()
     }
 
-    private fun buildGlobalCustomInstructionsSection(config: GlobalCustomInstructionsConfig): String {
-        val sanitized = config.sanitizedForPrompt()
+    private fun buildGlobalCustomInstructionsSection(
+        config: GlobalCustomInstructionsConfig,
+        maxChars: Int = GlobalCustomInstructionsConfig.MAX_LENGTH
+    ): String {
+        val sanitized = config.sanitizedForPrompt().let {
+            if (maxChars > 0) it.take(maxChars) else ""
+        }
         if (sanitized.isEmpty()) return ""
         return "[GLOBAL CUSTOM INSTRUCTIONS — MANDATORY USER PREFERENCES]\n" +
             "Strictly apply EVERY valid user preference below on EVERY voice and text response (format, tone, ending tips, style, language nuances). " +

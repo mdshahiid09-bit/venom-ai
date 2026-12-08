@@ -55,7 +55,25 @@ class PlanEntitlementEngineTest {
         assertTrue(free.allToolsAllowed)
         assertTrue(free.blockedTools.isEmpty())
         assertTrue(free.customInstructionsAllowed)
+        assertEquals(2500, free.maxCustomInstructionChars)
+        assertEquals(25, free.maxContextTurns)
+        assertTrue(free.girlfriendModeAllowed)
+        assertTrue(free.isModelAllowed("gemini-4-live"))
+        assertTrue(free.isModelAllowed("gemini-3.8-live-extended-thinking"))
+        assertTrue(free.isVoiceAllowed("Kore"))
+        assertTrue(free.isOrbAllowed(OrbStyle.COSMIC.id))
         assertEquals("Custom admin lock message", free.freeLockMessage)
+
+        val turnedOff = PlanEntitlementEngine.resolve(
+            CustomerLicenseState(),
+            customPolicy.copy(allowToolsOnFree = false, allowPremiumFeaturesOnFree = false)
+        )
+        assertFalse(turnedOff.allToolsAllowed)
+        assertFalse(turnedOff.customInstructionsAllowed)
+        assertFalse(turnedOff.girlfriendModeAllowed)
+        assertFalse(turnedOff.isModelAllowed("gemini-4-live"))
+        assertFalse(turnedOff.isVoiceAllowed("Kore"))
+        assertFalse(turnedOff.isOrbAllowed(OrbStyle.COSMIC.id))
     }
 
     @Test
