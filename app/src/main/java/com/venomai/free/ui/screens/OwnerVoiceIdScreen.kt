@@ -61,7 +61,8 @@ import com.venomai.free.data.model.PlanEntitlements
 import com.venomai.free.data.model.VoiceStrictnessLevel
 import com.venomai.free.data.model.VoiceVerificationDecision
 import com.venomai.free.ui.components.GlassCard
-import com.venomai.free.ui.theme.ClayColors
+import com.venomai.free.ui.components.ClayColors
+import com.venomai.free.ui.theme.VenomColors
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -143,7 +144,7 @@ fun OwnerVoiceIdScreen(
         if (!entitlements.ownerVoiceIdAllowed) {
             GlassCard(
                 modifier = Modifier.fillMaxWidth(),
-                accentColor = ClayColors.AccentPurple
+                borderAccent = VenomColors.VioletAccent
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(
@@ -154,13 +155,13 @@ fun OwnerVoiceIdScreen(
                             modifier = Modifier
                                 .size(40.dp)
                                 .clip(CircleShape)
-                                .background(ClayColors.AccentPurple.copy(alpha = 0.2f)),
+                                .background(VenomColors.VioletAccent.copy(alpha = 0.2f)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_shield),
                                 contentDescription = null,
-                                tint = ClayColors.AccentPurple,
+                                tint = VenomColors.VioletAccent,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -169,12 +170,12 @@ fun OwnerVoiceIdScreen(
                                 text = "PRO & MAX Exclusive Feature",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = ClayColors.TextPrimary
+                                color = VenomColors.TextPrimary
                             )
                             Text(
                                 text = "Current Plan: ${entitlements.effectivePlan.displayName}",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = ClayColors.TextSecondary
+                                color = VenomColors.TextSecondary
                             )
                         }
                     }
@@ -182,7 +183,7 @@ fun OwnerVoiceIdScreen(
                     Text(
                         text = "Unlock Owner-Only Voice Lock, 10-sentence multilingual voiceprint enrollment, Anti-TV / Anti-Cough rejection, and zero-delay speaker verification with Venom AI PRO or MAX.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = ClayColors.TextSecondary
+                        color = VenomColors.TextSecondary
                     )
 
                     Row(
@@ -192,7 +193,7 @@ fun OwnerVoiceIdScreen(
                         Button(
                             onClick = onOpenBuyPlan,
                             modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.buttonColors(containerColor = ClayColors.AccentPurple)
+                            colors = ButtonDefaults.buttonColors(containerColor = VenomColors.VioletAccent)
                         ) {
                             Text("Upgrade Plan", fontWeight = FontWeight.SemiBold)
                         }
@@ -200,7 +201,7 @@ fun OwnerVoiceIdScreen(
                             onClick = onOpenPlansLicense,
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("Activate Key", color = ClayColors.TextPrimary)
+                            Text("Activate Key", color = VenomColors.TextPrimary)
                         }
                     }
                 }
@@ -215,7 +216,7 @@ fun OwnerVoiceIdScreen(
 
             GlassCard(
                 modifier = Modifier.fillMaxWidth(),
-                accentColor = ClayColors.AccentBlue
+                borderAccent = ClayColors.AccentBlue
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Row(
@@ -228,7 +229,7 @@ fun OwnerVoiceIdScreen(
                                 text = if (reEnrollOwnerId != null) "Re-enroll Owner Voice" else "10-Step Voice Enrollment",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = ClayColors.TextPrimary
+                                color = VenomColors.TextPrimary
                             )
                             Text(
                                 text = if (wizardStepIndex < 0) "Step 0: Setup & Room Calibration" else "Sentence ${wizardStepIndex + 1} of 10",
@@ -244,7 +245,7 @@ fun OwnerVoiceIdScreen(
                             Icon(
                                 painter = painterResource(R.drawable.ic_close),
                                 contentDescription = "Close wizard",
-                                tint = ClayColors.TextSecondary
+                                tint = VenomColors.TextSecondary
                             )
                         }
                     }
@@ -257,7 +258,7 @@ fun OwnerVoiceIdScreen(
                                 .height(6.dp)
                                 .clip(RoundedCornerShape(4.dp)),
                             color = ClayColors.AccentBlue,
-                            trackColor = Color.White.copy(alpha = 0.1f)
+                            trackColor = VenomColors.GlassBorderSubtle
                         )
                     }
 
@@ -270,16 +271,16 @@ fun OwnerVoiceIdScreen(
                             modifier = Modifier.fillMaxWidth(),
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = ClayColors.AccentBlue,
-                                unfocusedBorderColor = Color.White.copy(alpha = 0.2f),
-                                focusedTextColor = ClayColors.TextPrimary,
-                                unfocusedTextColor = ClayColors.TextPrimary
+                                unfocusedBorderColor = VenomColors.GlassBorderSubtle,
+                                focusedTextColor = VenomColors.TextPrimary,
+                                unfocusedTextColor = VenomColors.TextPrimary
                             )
                         )
 
                         Text(
                             text = "Enrollment Language",
                             style = MaterialTheme.typography.labelLarge,
-                            color = ClayColors.TextPrimary
+                            color = VenomColors.TextPrimary
                         )
 
                         FlowRow(
@@ -293,11 +294,11 @@ fun OwnerVoiceIdScreen(
                                         .clip(RoundedCornerShape(12.dp))
                                         .background(
                                             if (selected) ClayColors.AccentBlue.copy(alpha = 0.22f)
-                                            else Color.White.copy(alpha = 0.05f)
+                                            else ClayColors.SurfaceSoft
                                         )
                                         .border(
                                             1.dp,
-                                            if (selected) ClayColors.AccentBlue else Color.White.copy(alpha = 0.12f),
+                                            if (selected) ClayColors.AccentBlue else VenomColors.GlassBorderSubtle,
                                             RoundedCornerShape(12.dp)
                                         )
                                         .clickable { wizardLanguage = lang }
@@ -305,7 +306,7 @@ fun OwnerVoiceIdScreen(
                                 ) {
                                     Text(
                                         text = lang.displayName,
-                                        color = if (selected) ClayColors.AccentBlue else ClayColors.TextSecondary,
+                                        color = if (selected) ClayColors.AccentBlue else VenomColors.TextSecondary,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                         style = MaterialTheme.typography.bodySmall
                                     )
@@ -316,7 +317,7 @@ fun OwnerVoiceIdScreen(
                         Text(
                             text = "Stay quiet for 1.5 seconds when starting so Venom AI can measure your room's background noise floor.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = ClayColors.TextSecondary
+                            color = VenomColors.TextSecondary
                         )
 
                         Button(
@@ -349,8 +350,8 @@ fun OwnerVoiceIdScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(16.dp))
-                                .background(Color.White.copy(alpha = 0.05f))
-                                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(16.dp))
+                                .background(ClayColors.SurfaceSoft)
+                                .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(16.dp))
                                 .padding(16.dp)
                         ) {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -363,7 +364,7 @@ fun OwnerVoiceIdScreen(
                                 Text(
                                     text = prompt.sentence,
                                     style = MaterialTheme.typography.titleMedium,
-                                    color = ClayColors.TextPrimary,
+                                    color = VenomColors.TextPrimary,
                                     fontWeight = FontWeight.Medium
                                 )
                             }
@@ -372,13 +373,13 @@ fun OwnerVoiceIdScreen(
                         LiveWaveformBar(
                             amplitude = if (isRecordingStep) liveAmplitude else 0f,
                             isActive = isRecordingStep,
-                            accentColor = ClayColors.AccentBlue
+                            borderAccent = ClayColors.AccentBlue
                         )
 
                         Text(
                             text = "Room Noise Floor: ${(roomNoiseFloor * 100).toInt()}% • ${if (roomNoiseFloor > 0.09f) "Noisy room detected" else "Good acoustic environment"}",
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (roomNoiseFloor > 0.09f) Color(0xFFF59E0B) else ClayColors.TextSecondary
+                            color = if (roomNoiseFloor > 0.09f) Color(0xFFF59E0B) else VenomColors.TextSecondary
                         )
 
                         stepFeedback?.let { fb ->
@@ -407,7 +408,7 @@ fun OwnerVoiceIdScreen(
                                         Text(
                                             text = "Heard: ${fb.recognizedText}",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = ClayColors.TextSecondary
+                                            color = VenomColors.TextSecondary
                                         )
                                     }
                                 }
@@ -508,7 +509,7 @@ fun OwnerVoiceIdScreen(
         val isPaused = config.isTemporarilyPaused()
         GlassCard(
             modifier = Modifier.fillMaxWidth(),
-            accentColor = if (config.isEffectivelyLocked(enrolledOwners.size)) Color(0xFF10B981) else ClayColors.AccentBlue
+            borderAccent = if (config.isEffectivelyLocked(enrolledOwners.size)) Color(0xFF10B981) else ClayColors.AccentBlue
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(
@@ -521,7 +522,7 @@ fun OwnerVoiceIdScreen(
                             text = "Owner-Only Voice Lock",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = ClayColors.TextPrimary
+                            color = VenomColors.TextPrimary
                         )
                         Text(
                             text = when {
@@ -531,7 +532,7 @@ fun OwnerVoiceIdScreen(
                                 else -> "Standard open-mic mode (anyone can speak)"
                             },
                             style = MaterialTheme.typography.bodySmall,
-                            color = ClayColors.TextSecondary
+                            color = VenomColors.TextSecondary
                         )
                     }
                     Switch(
@@ -557,7 +558,7 @@ fun OwnerVoiceIdScreen(
                     ) {
                         Text(
                             text = if (isPaused) "Resume Owner Lock Now" else "Pause Lock for 15 Mins (Sore Throat / Quick Share)",
-                            color = ClayColors.TextPrimary,
+                            color = VenomColors.TextPrimary,
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
@@ -566,7 +567,7 @@ fun OwnerVoiceIdScreen(
                 Text(
                     text = "Security Strictness",
                     style = MaterialTheme.typography.labelLarge,
-                    color = ClayColors.TextPrimary
+                    color = VenomColors.TextPrimary
                 )
 
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -578,11 +579,11 @@ fun OwnerVoiceIdScreen(
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(
                                     if (selected) ClayColors.AccentBlue.copy(alpha = 0.16f)
-                                    else Color.White.copy(alpha = 0.04f)
+                                    else ClayColors.SurfaceSoft
                                 )
                                 .border(
                                     1.dp,
-                                    if (selected) ClayColors.AccentBlue else Color.White.copy(alpha = 0.1f),
+                                    if (selected) ClayColors.AccentBlue else VenomColors.GlassBorderSubtle,
                                     RoundedCornerShape(14.dp)
                                 )
                                 .clickable { onUpdateConfig(config.copy(strictness = level)) }
@@ -598,12 +599,12 @@ fun OwnerVoiceIdScreen(
                                         text = "${level.label} (${level.threshold})",
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (selected) ClayColors.AccentBlue else ClayColors.TextPrimary
+                                        color = if (selected) ClayColors.AccentBlue else VenomColors.TextPrimary
                                     )
                                     Text(
                                         text = level.description,
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = ClayColors.TextSecondary
+                                        color = VenomColors.TextSecondary
                                     )
                                 }
                                 if (selected) {
@@ -655,12 +656,12 @@ fun OwnerVoiceIdScreen(
                             text = "Enrolled Owners (${enrolledOwners.size})",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = ClayColors.TextPrimary
+                            color = VenomColors.TextPrimary
                         )
                         Text(
                             text = "Add Primary Owner + trusted family voices",
                             style = MaterialTheme.typography.bodySmall,
-                            color = ClayColors.TextSecondary
+                            color = VenomColors.TextSecondary
                         )
                     }
                     Button(
@@ -675,7 +676,7 @@ fun OwnerVoiceIdScreen(
                     Text(
                         text = "No voices enrolled yet. Tap '+ Add Owner' to complete the 10-sentence voiceprint setup.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = ClayColors.TextSecondary
+                        color = VenomColors.TextSecondary
                     )
                 } else {
                     val dateFmt = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
@@ -684,8 +685,8 @@ fun OwnerVoiceIdScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(Color.White.copy(alpha = 0.04f))
-                                .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(14.dp))
+                                .background(ClayColors.SurfaceSoft)
+                                .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(14.dp))
                                 .padding(12.dp)
                         ) {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -716,12 +717,12 @@ fun OwnerVoiceIdScreen(
                                                 text = owner.name,
                                                 style = MaterialTheme.typography.bodyLarge,
                                                 fontWeight = FontWeight.SemiBold,
-                                                color = ClayColors.TextPrimary
+                                                color = VenomColors.TextPrimary
                                             )
                                             Text(
                                                 text = "${if (owner.isPrimary || idx == 0) "Primary Owner" else "Owner #${idx + 1}"} • ${EnrollmentLanguage.fromCode(owner.languageCode).displayName} • ${dateFmt.format(Date(owner.enrolledAtMs))}",
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = ClayColors.TextSecondary
+                                                color = VenomColors.TextSecondary
                                             )
                                         }
                                     }
@@ -745,7 +746,7 @@ fun OwnerVoiceIdScreen(
                                         onClick = { launchWizard(owner) },
                                         modifier = Modifier.weight(1f)
                                     ) {
-                                        Text("Re-enroll", color = ClayColors.TextPrimary, style = MaterialTheme.typography.labelMedium)
+                                        Text("Re-enroll", color = VenomColors.TextPrimary, style = MaterialTheme.typography.labelMedium)
                                     }
                                     OutlinedButton(
                                         onClick = { onDeleteOwner(owner.id) },
@@ -769,19 +770,19 @@ fun OwnerVoiceIdScreen(
                     text = "Live Voice Test & Diagnostics",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = ClayColors.TextPrimary
+                    color = VenomColors.TextPrimary
                 )
                 Text(
                     text = "Test your voice or play TV/someone else's voice to verify the similarity gate.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = ClayColors.TextSecondary
+                    color = VenomColors.TextSecondary
                 )
 
                 if (enrolledOwners.isNotEmpty()) {
                     LiveWaveformBar(
                         amplitude = if (isTestingVoice) testAmplitude else 0f,
                         isActive = isTestingVoice,
-                        accentColor = Color(0xFF10B981)
+                        borderAccent = Color(0xFF10B981)
                     )
                     Button(
                         onClick = {
@@ -846,7 +847,7 @@ fun OwnerVoiceIdScreen(
                 Text(
                     text = "Session Gate: Accepted ${telemetry.acceptedCount} • Blocked ${telemetry.blockedCount} • Last: ${telemetry.lastReason}",
                     style = MaterialTheme.typography.labelSmall,
-                    color = ClayColors.TextSecondary
+                    color = VenomColors.TextSecondary
                 )
             }
         }
@@ -870,12 +871,12 @@ private fun VoiceToggleRow(
                 text = title,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Medium,
-                color = ClayColors.TextPrimary
+                color = VenomColors.TextPrimary
             )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = ClayColors.TextSecondary
+                color = VenomColors.TextSecondary
             )
         }
         Switch(
@@ -901,7 +902,7 @@ private fun LiveWaveformBar(
             .fillMaxWidth()
             .height(36.dp)
             .clip(RoundedCornerShape(10.dp))
-            .background(Color.White.copy(alpha = 0.04f))
+            .background(ClayColors.SurfaceSoft)
             .padding(horizontal = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
@@ -915,7 +916,7 @@ private fun LiveWaveformBar(
                     .width(5.dp)
                     .height((28.dp * animated))
                     .clip(RoundedCornerShape(3.dp))
-                    .background(if (isActive) accentColor else Color.White.copy(alpha = 0.18f))
+                    .background(if (isActive) accentColor else VenomColors.GlassBorderSubtle)
             )
         }
     }
