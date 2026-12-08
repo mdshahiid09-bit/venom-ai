@@ -1,3 +1,7 @@
+## v1.0.61 — Voice Stop/Noise Interruption Fix & Dedicated Buy Plan Screen
+- **Voice Interruption & Stop Fix:** Fixed background noise falsely interrupting Gemini Live (gated stationary room noise with 160ms speech-onset pre-buffer + fixed `bargeInVoicedFrames` reset) and made saying `"Stop"` / `"Ruko"` / `"Chup"` immediately halt AI playback.
+- **Dedicated Buy / Upgrade Plan Screen:** Added `BuyPlanScreen` with PRO (1 Month) vs MAX (1 Year) selector, step-by-step purchase & licensing guide, admin-published WhatsApp / Telegram / Instagram / Email contacts, and 1-tap order message copy.
+
 ## v1.0.60 — PRO (1-Month Unlimited) & MAX (1-Year + Future Features) Plan Rules
 - Updated **PRO Plan** (1 Month / 30 days): Unlimited daily voice chat + ALL 21 tools + ALL current features (`Girlfriend Mode`, `Custom Instructions`, all 5 models, all 8 voices, all 8 ORBs) unlocked.
 - Updated **MAX Plan** (1 Year / 365 days): Includes ALL PRO benefits PLUS all upcoming new Venom AI features (`futureFeaturesIncluded = true`).

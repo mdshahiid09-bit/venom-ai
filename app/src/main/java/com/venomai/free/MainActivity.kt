@@ -58,6 +58,7 @@ import com.venomai.free.ui.screens.PermissionsSectionScreen
 import com.venomai.free.ui.screens.GirlfriendModeScreen
 import com.venomai.free.ui.screens.GlobalInstructionsScreen
 import com.venomai.free.ui.screens.PersonalInfoScreen
+import com.venomai.free.ui.screens.BuyPlanScreen
 import com.venomai.free.ui.screens.PlansLicenseScreen
 import com.venomai.free.ui.screens.PersonaSectionScreen
 import com.venomai.free.ui.screens.SettingsScreen
@@ -340,7 +341,16 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onRefreshPlans = { viewModel.refreshRemoteConfig(force = true) },
                     onActivateLicense = { viewModel.activateLicenseKey(it) },
                     onReverifyLicense = { viewModel.refreshCurrentLicense() },
-                    onClearLicense = { viewModel.clearActiveLicense() }
+                    onClearLicense = { viewModel.clearActiveLicense() },
+                    onOpenBuyPlan = { viewModel.navigateTo(AppScreen.BuyPlanSection) }
+                )
+
+                AppScreen.BuyPlanSection -> BuyPlanScreen(
+                    uiState = uiState,
+                    onBack = { viewModel.navigateBack() },
+                    onRefreshSupport = { viewModel.refreshRemoteConfig(force = true) },
+                    onGoToActivateKey = { viewModel.navigateTo(AppScreen.PlansLicenseSection) },
+                    onFeedback = { viewModel.showSnackbar(it) }
                 )
 
                 AppScreen.Main -> {

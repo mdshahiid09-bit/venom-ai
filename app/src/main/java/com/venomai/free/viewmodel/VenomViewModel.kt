@@ -141,6 +141,22 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         override fun onInputTranscription(text: String) {
+            val lowerText = text.trim().lowercase()
+            val isExplicitStopCommand = Regex("\\b(stop|ruko|ruk ja|chup|bas kar|band karo|cancel)\\b").containsMatchIn(lowerText)
+            if (isExplicitStopCommand) {
+                val st = _uiState.value.connectionState
+                if (st == LiveConnectionState.SPEAKING || st == LiveConnectionState.THINKING) {
+                    playbackController.cancelActiveResponse(liveClient.currentSessionId(), null, "voice_stop_word")
+                    audioEngine.flushPlayback()
+                    _uiState.update {
+                        it.copy(
+                            connectionState = LiveConnectionState.LISTENING,
+                            statusMessage = "Listening",
+                            outputAmplitude = 0f
+                        )
+                    }
+                }
+            }
             commitPendingModelTurnIfNeeded()
             val preview = synchronized(transcriptLock) {
                 val cur = pendingUserTranscript.toString()

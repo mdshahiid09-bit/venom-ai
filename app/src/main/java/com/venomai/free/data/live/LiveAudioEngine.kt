@@ -350,6 +350,7 @@ class LiveAudioEngine(
                                 }
                             } else {
                                 bargeInConfirmFrames = 0
+                                bargeInVoicedFrames = 0
                                 bargePreBuffer.clear()
                                 onInputAmplitude(0f)
                                 onPcmCaptured(if (read == CAPTURE_CHUNK_BYTES) silenceChunk else ByteArray(read))
@@ -373,24 +374,43 @@ class LiveAudioEngine(
                         }
 
                         else -> {
-                            // Idle listening (AI is NOT speaking):
-                            // Stream continuous hardware-AEC/NS PCM directly to Gemini Live's neural multilingual ASR
-                            // so opening words and soft Hindi/Hinglish/English consonants are NEVER clipped.
-                            // Active-playback false-interruption protection (isActivelyPlaying / isInEchoTail) stays intact above.
+                            // Idle listening: gate stationary room noise so Gemini Live server VAD never false-triggers
+                            // between turns, while replaying 160ms idlePreBuffer on speech onset so opening syllables
+                            // ("स", "श", "क", "St-") are never clipped.
                             bargeInConfirmFrames = 0
                             bargeInVoicedFrames = 0
                             bargePreBuffer.clear()
-                            idlePreBuffer.clear()
-                            listeningOnsetFrames = 0
-                            listeningHangover = 0
 
-                            val visualAmp = if (analysis.isSpeechCandidate || analysis.rms >= analysis.noiseFloor * 1.35f) {
-                                analysis.rms
+                            val isVoiceOrLoud = analysis.isSpeechCandidate ||
+                                (analysis.rms >= analysis.noiseFloor * 1.45f && !analysis.isTransientImpulse && analysis.voiceBandRatio >= 0.35f)
+
+                            if (isVoiceOrLoud) {
+                                listeningOnsetFrames++
+                                if (listeningHangover > 0 || listeningOnsetFrames >= vadConfig.listeningMinConsecutiveFrames) {
+                                    listeningHangover = vadConfig.listeningHangoverFrames
+                                    onInputAmplitude(analysis.rms)
+                                    while (idlePreBuffer.isNotEmpty()) {
+                                        onPcmCaptured(idlePreBuffer.removeFirst())
+                                    }
+                                    onPcmCaptured(data)
+                                } else {
+                                    if (idlePreBuffer.size >= 4) idlePreBuffer.removeFirst()
+                                    idlePreBuffer.addLast(data)
+                                    onInputAmplitude(0f)
+                                    onPcmCaptured(if (read == CAPTURE_CHUNK_BYTES) silenceChunk else ByteArray(read))
+                                }
+                            } else if (listeningHangover > 0) {
+                                listeningHangover--
+                                listeningOnsetFrames = 0
+                                onInputAmplitude(analysis.rms * 0.6f)
+                                onPcmCaptured(data)
                             } else {
-                                0f
+                                listeningOnsetFrames = 0
+                                if (idlePreBuffer.size >= 4) idlePreBuffer.removeFirst()
+                                idlePreBuffer.addLast(data)
+                                onInputAmplitude(0f)
+                                onPcmCaptured(if (read == CAPTURE_CHUNK_BYTES) silenceChunk else ByteArray(read))
                             }
-                            onInputAmplitude(visualAmp)
-                            onPcmCaptured(data)
                         }
                     }
                 }

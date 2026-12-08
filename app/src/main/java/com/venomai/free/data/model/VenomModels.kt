@@ -332,6 +332,7 @@ sealed interface AppScreen {
     data object CustomInstructionsSection : AppScreen
     data object GirlfriendModeSection : AppScreen
     data object PlansLicenseSection : AppScreen
+    data object BuyPlanSection : AppScreen
     data object PermissionsSection : AppScreen
     data object MemoriesSection : AppScreen
     data object LogsSection : AppScreen

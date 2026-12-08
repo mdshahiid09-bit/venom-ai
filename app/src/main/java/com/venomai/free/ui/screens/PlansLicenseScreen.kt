@@ -62,7 +62,8 @@ fun PlansLicenseScreen(
     onRefreshPlans: () -> Unit,
     onActivateLicense: (String) -> Unit,
     onReverifyLicense: () -> Unit,
-    onClearLicense: () -> Unit
+    onClearLicense: () -> Unit,
+    onOpenBuyPlan: () -> Unit
 ) {
     val context = LocalContext.current
     val license = uiState.licenseState
@@ -202,6 +203,27 @@ fun PlansLicenseScreen(
                         }
                     }
                 }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+            Button(
+                onClick = onOpenBuyPlan,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(46.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = VenomColors.EmeraldAccent,
+                    contentColor = Color.White
+                ),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_spark),
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Buy / Upgrade Plan (Guide & Contacts)", fontWeight = FontWeight.Bold)
             }
 
             if (!license.errorMessage.isNullOrBlank()) {

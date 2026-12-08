@@ -13,14 +13,14 @@ data class VadConfig(
     val sampleRateHz: Int = 16000,
     val bargeInConfidenceThreshold: Float = 0.68f,
     val listeningConfidenceThreshold: Float = 0.42f,
-    val bargeInMinConsecutiveFrames: Int = 6, // 6 * 40ms = 240ms sustained voiced speech to confirm barge-in
-    val bargeInMinVoicedFrames: Int = 4, // At least 4 of 6 frames must exhibit periodic vocal-cord pitch
-    val minVoicingScoreForBargeIn: Float = 0.46f, // Rejects aperiodic coughs, sneezes, fan, traffic & noise
+    val bargeInMinConsecutiveFrames: Int = 4, // 4 * 40ms = 160ms catches short "Stop" / "Ruko" while rejecting 40ms impulses
+    val bargeInMinVoicedFrames: Int = 2, // At least 2 of 4 frames must exhibit periodic vocal-cord pitch
+    val minVoicingScoreForBargeIn: Float = 0.44f, // Rejects aperiodic coughs, sneezes, fan, traffic & noise
     val listeningMinConsecutiveFrames: Int = 2, // 2 * 40ms = 80ms onset so soft-spoken users are never missed
-    val listeningHangoverFrames: Int = 8, // 8 * 40ms = 320ms smooth hysteresis hangover
-    val bargeInSnrMultiplierAec: Float = 2.8f,
-    val bargeInSnrMultiplierNoAec: Float = 3.8f,
-    val minBargeInRmsAec: Float = 0.145f,
+    val listeningHangoverFrames: Int = 10, // 10 * 40ms = 400ms smooth hysteresis hangover
+    val bargeInSnrMultiplierAec: Float = 2.6f,
+    val bargeInSnrMultiplierNoAec: Float = 3.6f,
+    val minBargeInRmsAec: Float = 0.105f,
     val minBargeInRmsNoAec: Float = 0.24f,
     val minListeningRms: Float = 0.024f, // Preserves soft user speech when AI is idle
     val maxImpulseCrestFactor: Float = 4.6f, // Rejects sharp claps, horns, cough bursts & mic bumps

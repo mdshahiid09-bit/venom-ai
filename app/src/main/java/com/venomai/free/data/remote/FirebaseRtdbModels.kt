@@ -80,6 +80,7 @@ data class RemoteFreePlanPolicy(
 data class RemoteSupportLinks(
     val whatsappUrl: String = "",
     val telegramUrl: String = "",
+    val instagramUrl: String = "",
     val supportEmail: String = "",
     val supportNote: String = ""
 )
@@ -228,6 +229,7 @@ object RtdbPayloadMapper {
         val supportLinks = RemoteSupportLinks(
             whatsappUrl = asString(supMap?.get("whatsappUrl")),
             telegramUrl = asString(supMap?.get("telegramUrl")),
+            instagramUrl = asString(supMap?.get("instagramUrl")),
             supportEmail = asString(supMap?.get("supportEmail")),
             supportNote = asString(supMap?.get("supportNote"))
         )
