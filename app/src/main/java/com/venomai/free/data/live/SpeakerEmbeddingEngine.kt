@@ -258,7 +258,7 @@ object SpeakerEmbeddingEngine {
         }
 
         val (candidateEmbedding, voicedRatio, candidatePitchHz, impulseRatio) = stats
-        if (config.rejectCoughSneezeNoise && (impulseRatio > 0.42f || voicedRatio < 0.22f)) {
+        if (config.rejectCoughSneezeNoise && (impulseRatio > 0.55f || voicedRatio < 0.05f)) {
             return VoiceVerificationDecision(
                 allowed = false,
                 similarity = 0f,
@@ -271,16 +271,22 @@ object SpeakerEmbeddingEngine {
         var bestSim = -1f
         for (owner in enrolledOwners) {
             if (owner.embedding.size != EMBEDDING_DIM) continue
-            var sim = cosineSimilarity(candidateEmbedding, owner.embedding)
-            // Explicit vocal-cord Pitch F0 guard: different voice/pitch impersonation drops similarity
+            val rawCosine = cosineSimilarity(candidateEmbedding, owner.embedding)
+            var calibrated = rawCosine
+            // Real-speech calibration: short 320ms windows vary by phoneme, so combine formant similarity + Pitch F0 agreement
             if (owner.avgPitchHz > 0f && candidatePitchHz > 0f) {
                 val relPitchDiff = abs(candidatePitchHz - owner.avgPitchHz) / owner.avgPitchHz
-                if (relPitchDiff > 0.30f) {
-                    sim -= (relPitchDiff - 0.30f) * 0.65f
+                calibrated = when {
+                    relPitchDiff <= 0.22f && rawCosine >= 0.42f -> rawCosine + 0.20f * (1f - relPitchDiff / 0.22f)
+                    relPitchDiff > 0.28f -> rawCosine - (relPitchDiff - 0.28f) * 0.75f
+                    else -> rawCosine
                 }
+            } else if (rawCosine >= 0.55f) {
+                calibrated = rawCosine + 0.12f
             }
-            if (sim > bestSim) {
-                bestSim = sim
+            calibrated = calibrated.coerceIn(0f, 1f)
+            if (calibrated > bestSim) {
+                bestSim = calibrated
                 bestOwner = owner
             }
         }

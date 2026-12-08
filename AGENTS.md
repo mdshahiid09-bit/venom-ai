@@ -329,3 +329,7 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
 ### Unified Acoustic Pipeline & Short-Window Matching (`v1.0.69`, `versionCode = 70`)
 - **`OwnerVoiceEnrollmentRecorder.kt`:** Switched to `VOICE_COMMUNICATION` + `NoiseSuppressor` to match `LiveAudioEngine.kt` 1:1.
 - **`SpeakerEmbeddingEngine.kt` & `LiveAudioEngine.kt`:** Time-scale-invariant `MFCC[1..16]` (no short-window `std` variance mismatch), `280ms` (`7` frames) onset window with `120ms` sliding re-evaluation on borderline opening consonants, and `>30%` Pitch F0 guard.
+
+### Real-Speech Calibrated Owner Verification (`v1.0.70`, `versionCode = 71`)
+- **`LiveAudioEngine.kt`:** Gated unverified onset strictly on `analysis.isSpeechCandidate && analysis.isVoicedSpeech` with `8`-frame (`320ms`) window and `900ms` reject cooldown to prevent room-noise block spam.
+- **`SpeakerEmbeddingEngine.kt`:** Calibrated short-window real-speech verification with Pitch F0 agreement (`±22%` bonus, `>28%` penalty) and `voicedRatio < 0.05f` impulse floor.

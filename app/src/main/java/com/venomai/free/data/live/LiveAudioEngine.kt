@@ -440,8 +440,12 @@ class LiveAudioEngine(
                             bargeInVoicedFrames = 0
                             bargePreBuffer.clear()
 
-                            val isVoiceOrLoud = analysis.isSpeechCandidate ||
-                                (analysis.rms >= analysis.noiseFloor * 1.45f && !analysis.isTransientImpulse && analysis.voiceBandRatio >= 0.35f)
+                            val isVoiceOrLoud = if (ownerGateActive && !utteranceOwnerVerified) {
+                                analysis.isSpeechCandidate && analysis.isVoicedSpeech
+                            } else {
+                                analysis.isSpeechCandidate ||
+                                    (analysis.rms >= analysis.noiseFloor * 1.45f && !analysis.isTransientImpulse && analysis.voiceBandRatio >= 0.35f)
+                            }
 
                             if (isVoiceOrLoud) {
                                 listeningOnsetFrames++
@@ -757,9 +761,9 @@ class LiveAudioEngine(
         // 10 * 40ms = 400ms rolling pre-buffer so opening syllables are never clipped
         private const val IDLE_PRE_BUFFER_FRAMES = 10
         // 5 * 40ms = 200ms voiced onset window for instant <15ms speaker verification
-        private const val OWNER_VERIFY_WINDOW_FRAMES = 7
+        private const val OWNER_VERIFY_WINDOW_FRAMES = 8
         // 20 * 40ms = 800ms utterance grace hangover so Owner speech never cuts off mid-sentence
         private const val OWNER_UTTERANCE_HANGOVER_FRAMES = 20
-        private const val REJECT_COOLDOWN_MS = 320L
+        private const val REJECT_COOLDOWN_MS = 900L
     }
 }

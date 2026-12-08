@@ -1,3 +1,7 @@
+## v1.0.70 (Build 71) — Real-Speech Calibrated Owner Verification & Noise Spam Fix
+- **Fixed `45 NON-OWNER BLOCKED` in 17s Spam (`LiveAudioEngine.kt`):** Owner verification now triggers ONLY on confirmed voiced speech (`isSpeechCandidate && isVoicedSpeech`), eliminating false triggers on faint room noise, and sets `900ms` reject cooldown.
+- **Real-Speech Phoneme + Pitch F0 Calibration (`SpeakerEmbeddingEngine.kt`):** Removed harsh `voicedRatio < 0.22f` rejection on short `320ms` live windows and added Pitch F0 agreement calibration (`+0.20` within `±22%` of Owner's pitch, `-0.75x` penalty for `>28%` pitch shift) so the Owner's real spoken words match reliably while different voices/TV stay blocked.
+
 ## v1.0.69 (Build 70) — Unified Acoustic Pipeline & Short-Window Owner Matching Fix
 - **Matched Enrollment & Live AudioSource (`OwnerVoiceEnrollmentRecorder.kt`):** Enrollment now records via `VOICE_COMMUNICATION` + `NoiseSuppressor` (matching `LiveAudioEngine.kt`) so hardware mic EQ and frequency curves match 1:1.
 - **Time-Scale-Invariant Speaker Vector (`SpeakerEmbeddingEngine.kt`):** Removed short-window `std` variance mismatch and focused on `MFCC[1..16]` vocal-tract formants + balanced pitch F0 (`>30%` shift guard), so `280ms` live onset windows match `2.5s` enrolled centroids reliably.
