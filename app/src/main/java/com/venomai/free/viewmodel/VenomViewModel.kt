@@ -1,8 +1,18 @@
 package com.venomai.free.viewmodel
 
+import android.Manifest
 import android.app.Application
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.venomai.free.R
+import com.venomai.free.VenomApplication
 import com.venomai.free.brain.AIBrain
 import com.venomai.free.brain.AIRequest
 import com.venomai.free.brain.AdminSystemAdvisor
@@ -10,6 +20,8 @@ import com.venomai.free.brain.OrchestratedToolRun
 import com.venomai.free.brain.PromptMode
 import com.venomai.free.brain.tools.AppToolRegistry
 import com.venomai.free.brain.tools.CustomInstructionMutationResult
+import com.venomai.free.buildstudio.androidbuilder.AndroidBuildStage
+import com.venomai.free.buildstudio.androidbuilder.AndroidZipGenerator
 import com.venomai.free.buildstudio.providers.BuildProviderType
 import com.venomai.free.buildstudio.providers.BuildStudioFallbackExecutor
 import com.venomai.free.buildstudio.providers.BuildStudioProviderClient
@@ -17,6 +29,16 @@ import com.venomai.free.buildstudio.providers.BuildTargetType
 import com.venomai.free.buildstudio.providers.ProviderHealthStatus
 import com.venomai.free.buildstudio.providers.ProviderSlotConfig
 import com.venomai.free.buildstudio.providers.TargetAiPipelineSettings
+import com.venomai.free.buildstudio.storage.BuildProjectType
+import com.venomai.free.buildstudio.storage.BuildStudioProject
+import com.venomai.free.buildstudio.storage.BuildStudioProjectRepository
+import com.venomai.free.buildstudio.storage.BuildVerificationStatus
+import com.venomai.free.buildstudio.storage.ProjectSaveResult
+import com.venomai.free.buildstudio.web.EditableHtmlElement
+import com.venomai.free.buildstudio.web.WebsiteBuildStage
+import com.venomai.free.buildstudio.web.WebsiteGeneratorEngine
+import com.venomai.free.buildstudio.web.WebsitePatchEngine
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import com.venomai.free.data.chat.GeminiChatClient
 import com.venomai.free.data.live.GeminiLiveClient
@@ -115,7 +137,14 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private val chatClient = GeminiChatClient()
     private val buildStudioProviderClient = BuildStudioProviderClient(aiBrain.validator)
     private val buildStudioFallbackExecutor = BuildStudioFallbackExecutor(buildStudioProviderClient, storage)
+    private val projectRepository = BuildStudioProjectRepository(File(appContext.filesDir, "buildstudio"))
+    private val websiteGenerator = WebsiteGeneratorEngine(buildStudioFallbackExecutor)
+    private val androidZipGenerator = AndroidZipGenerator(buildStudioFallbackExecutor)
     @Volatile private var pendingFallbackSwitchDeferred: CompletableDeferred<Boolean>? = null
+    private var websiteBuildJob: kotlinx.coroutines.Job? = null
+    private var androidBuildJob: kotlinx.coroutines.Job? = null
+    private var lastWebsitePrompt: String = ""
+    private var lastAndroidPrompt: String = ""
     private var retryJob: kotlinx.coroutines.Job? = null
     private var toolExecutionJob: kotlinx.coroutines.Job? = null
     private var chatRequestJob: kotlinx.coroutines.Job? = null
@@ -538,6 +567,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 settings = loadedSettings,
                 buildStudioAiConfig = storage.loadBuildStudioAiConfig(),
                 buildStudioSecretPreviews = storage.loadAllBuildStudioSecretPreviews(),
+                buildStudioProjects = projectRepository.listProjects(),
+                buildStudioStorageUsage = projectRepository.calculateStorageUsage(),
                 userProfile = storage.loadUserProfile(),
                 customInstructions = storage.loadCustomInstructions(),
                 girlfriendMode = storage.loadGirlfriendMode(),
@@ -890,6 +921,9 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 AppScreen.OwnerVoiceIdSection,
                 AppScreen.BuildStudioSection,
                 AppScreen.BuildStudioAiProvidersSection,
+                AppScreen.BuildStudioProjectsSection,
+                AppScreen.BuildStudioWebsiteBuilderSection,
+                AppScreen.BuildStudioAndroidBuilderSection,
                 AppScreen.PermissionsSection,
                 AppScreen.MemoriesSection,
                 AppScreen.LogsSection,
@@ -3769,5 +3803,601 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         pendingFallbackSwitchDeferred?.complete(approved)
         pendingFallbackSwitchDeferred = null
         _uiState.update { it.copy(pendingFallbackSwitchPrompt = null) }
+    }
+
+    // --- Build Studio Part 3/10: My Projects, Local Storage & Exports ---
+
+    fun refreshBuildStudioProjects() {
+        _uiState.update {
+            it.copy(
+                buildStudioProjects = projectRepository.listProjects(),
+                buildStudioStorageUsage = projectRepository.calculateStorageUsage()
+            )
+        }
+    }
+
+    fun openBuildStudioProject(project: BuildStudioProject) {
+        when (project.type) {
+            BuildProjectType.WEBSITE -> {
+                val html = projectRepository.getPrimaryHtml(project.id).orEmpty()
+                _uiState.update {
+                    it.copy(
+                        activeWebsiteProjectId = project.id,
+                        activeWebsiteHtml = html,
+                        websiteEditableElements = WebsitePatchEngine.extractEditableElements(html),
+                        websiteBuildStage = if (html.isNotBlank()) WebsiteBuildStage.COMPLETED else WebsiteBuildStage.IDLE,
+                        websiteBuildError = null,
+                        lastPatchDiffLines = emptyList()
+                    )
+                }
+                navigateTo(AppScreen.BuildStudioWebsiteBuilderSection)
+            }
+            BuildProjectType.ANDROID_APP -> {
+                val zipFile = projectRepository.getProjectZipFile(project.id)
+                val zipBytes = zipFile?.readBytes() ?: ByteArray(0)
+                val integrity = if (zipBytes.isNotEmpty()) androidZipGenerator.verifyZipArchive(zipBytes) else null
+                val files = projectRepository.getProjectFiles(project.id)
+                _uiState.update {
+                    it.copy(
+                        activeAndroidProjectId = project.id,
+                        androidBuildStage = if (zipBytes.isNotEmpty()) AndroidBuildStage.COMPLETED else AndroidBuildStage.IDLE,
+                        androidBuildError = null,
+                        androidLastOutcome = com.venomai.free.buildstudio.androidbuilder.AndroidZipGenerationOutcome(
+                            success = zipBytes.isNotEmpty(),
+                            appName = project.name,
+                            packageName = project.packageName,
+                            summary = project.currentVersion()?.promptSummary.orEmpty(),
+                            zipFileName = project.zipArtifactFileName.ifBlank { "${project.name.lowercase().replace(' ', '-')}.zip" },
+                            zipBytes = zipBytes,
+                            textFiles = files,
+                            integrity = integrity,
+                            verificationStatus = project.verificationStatus
+                        )
+                    )
+                }
+                navigateTo(AppScreen.BuildStudioAndroidBuilderSection)
+            }
+        }
+    }
+
+    fun renameBuildStudioProject(projectId: String, newName: String, allowOverwrite: Boolean = false): ProjectSaveResult {
+        val result = projectRepository.renameProject(projectId, newName, allowOverwrite)
+        refreshBuildStudioProjects()
+        when (result) {
+            is ProjectSaveResult.Success ->
+                _uiState.update { it.copy(snackbarMessage = "Renamed project to '${result.project.name}'.") }
+            is ProjectSaveResult.NameConflict ->
+                _uiState.update { it.copy(snackbarMessage = result.message) }
+            is ProjectSaveResult.Error ->
+                _uiState.update { it.copy(snackbarMessage = result.message) }
+        }
+        return result
+    }
+
+    fun duplicateBuildStudioProject(projectId: String) {
+        val copy = projectRepository.duplicateProject(projectId)
+        refreshBuildStudioProjects()
+        _uiState.update {
+            it.copy(
+                snackbarMessage = if (copy != null) "Duplicated as '${copy.name}'." else "Unable to duplicate project."
+            )
+        }
+    }
+
+    fun deleteBuildStudioProject(projectId: String) {
+        val deleted = projectRepository.deleteProject(projectId)
+        refreshBuildStudioProjects()
+        _uiState.update {
+            it.copy(
+                activeWebsiteProjectId = if (it.activeWebsiteProjectId == projectId) null else it.activeWebsiteProjectId,
+                activeAndroidProjectId = if (it.activeAndroidProjectId == projectId) null else it.activeAndroidProjectId,
+                snackbarMessage = if (deleted) "Project deleted." else "Project not found."
+            )
+        }
+    }
+
+    fun toggleBuildStudioProjectFavorite(projectId: String) {
+        projectRepository.toggleFavorite(projectId)
+        refreshBuildStudioProjects()
+    }
+
+    fun updateBuildStudioProjectMeta(projectId: String, folder: String, tagsCsv: String) {
+        val tags = tagsCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        projectRepository.updateFolderAndTags(projectId, folder, tags)
+        refreshBuildStudioProjects()
+        _uiState.update { it.copy(snackbarMessage = "Updated folder & tags.") }
+    }
+
+    fun exportBytesToSafUri(uri: Uri, bytes: ByteArray) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val res = projectRepository.exportToSafUri(appContext, uri, bytes)
+            _uiState.update { it.copy(snackbarMessage = res.message) }
+        }
+    }
+
+    fun exportBytesToDownloads(fileName: String, mimeType: String, bytes: ByteArray) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val res = projectRepository.exportToDownloads(appContext, fileName, mimeType, bytes)
+            _uiState.update { it.copy(snackbarMessage = res.message) }
+        }
+    }
+
+    fun createProjectShareIntent(fileName: String, mimeType: String, bytes: ByteArray): Intent {
+        return projectRepository.createShareIntent(appContext, fileName, mimeType, bytes)
+    }
+
+    // --- Build Studio Part 4 & 5: Website Generation, Live Monitoring, Preview, Targeted AI Edit & History ---
+
+    private suspend fun confirmFallbackPromptFromUi(promptInfo: com.venomai.free.buildstudio.providers.PendingFallbackSwitchPrompt): Boolean {
+        val deferred = CompletableDeferred<Boolean>()
+        pendingFallbackSwitchDeferred = deferred
+        _uiState.update { it.copy(pendingFallbackSwitchPrompt = promptInfo) }
+        return try {
+            deferred.await()
+        } finally {
+            pendingFallbackSwitchDeferred = null
+            _uiState.update { it.copy(pendingFallbackSwitchPrompt = null) }
+        }
+    }
+
+    fun startWebsiteGeneration(
+        projectName: String,
+        masterPrompt: String,
+        allowOverwrite: Boolean = false
+    ) {
+        val ent = _uiState.value.currentEntitlements()
+        if (!ent.buildStudioWebsiteBuilderAllowed) {
+            _uiState.update {
+                it.copy(
+                    websiteBuildStage = WebsiteBuildStage.FAILED,
+                    websiteBuildError = "Website Builder is locked on the Free plan. Activate PRO or MAX to generate websites.",
+                    snackbarMessage = "Website Builder requires PRO or MAX plan."
+                )
+            }
+            return
+        }
+        val cleanPrompt = masterPrompt.trim()
+        if (cleanPrompt.isEmpty()) {
+            _uiState.update { it.copy(snackbarMessage = "Enter a Master Prompt first.") }
+            return
+        }
+        lastWebsitePrompt = cleanPrompt
+        val cleanName = projectName.trim().ifBlank { "Website ${System.currentTimeMillis() % 10000}" }
+
+        websiteBuildJob?.cancel()
+        websiteBuildJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    websiteBuildStage = WebsiteBuildStage.PREPARING,
+                    websiteDetectedSections = emptyList(),
+                    websiteBackendNotice = null,
+                    websiteBuildError = null,
+                    lastPatchDiffLines = emptyList()
+                )
+            }
+            postBuildStudioNotification(NOTIF_WEBSITE_ID, "Venom Website Builder", "Preparing AI website build...", ongoing = true)
+
+            try {
+                val outcome = websiteGenerator.generateWebsite(
+                    config = _uiState.value.buildStudioAiConfig,
+                    masterPrompt = cleanPrompt,
+                    projectId = _uiState.value.activeWebsiteProjectId,
+                    onStageChanged = { stage, sections ->
+                        _uiState.update {
+                            it.copy(
+                                websiteBuildStage = stage,
+                                websiteDetectedSections = if (sections.isNotEmpty()) sections else it.websiteDetectedSections
+                            )
+                        }
+                        if (stage == WebsiteBuildStage.CALLING_AI || stage == WebsiteBuildStage.VALIDATING) {
+                            postBuildStudioNotification(NOTIF_WEBSITE_ID, "Venom Website Builder", stage.label, ongoing = true)
+                        }
+                    },
+                    onConfirmFallbackSwitch = { promptInfo -> confirmFallbackPromptFromUi(promptInfo) }
+                )
+
+                if (!outcome.success) {
+                    val err = outcome.errorMessage ?: "Website generation failed."
+                    postBuildStudioNotification(NOTIF_WEBSITE_ID, "Website Build Failed", err, ongoing = false)
+                    _uiState.update {
+                        it.copy(
+                            websiteBuildStage = WebsiteBuildStage.FAILED,
+                            websiteBuildError = err,
+                            snackbarMessage = err
+                        )
+                    }
+                    return@launch
+                }
+
+                _uiState.update { it.copy(websiteBuildStage = WebsiteBuildStage.SAVING) }
+                val saveRes = projectRepository.saveProject(
+                    existingProjectId = _uiState.value.activeWebsiteProjectId,
+                    name = cleanName,
+                    type = BuildProjectType.WEBSITE,
+                    files = mapOf("index.html" to outcome.html),
+                    preferredProvider = outcome.providerUsed,
+                    verificationStatus = BuildVerificationStatus.VALIDATED,
+                    versionLabel = "AI Generated",
+                    promptSummary = cleanPrompt,
+                    providerUsed = outcome.providerUsed?.displayName.orEmpty(),
+                    modelUsed = outcome.modelUsed.orEmpty(),
+                    allowOverwrite = allowOverwrite
+                )
+                refreshBuildStudioProjects()
+
+                val savedProject = when (saveRes) {
+                    is ProjectSaveResult.Success -> saveRes.project
+                    is ProjectSaveResult.NameConflict -> {
+                        val fallbackSave = projectRepository.saveProject(
+                            name = "$cleanName (${System.currentTimeMillis() % 1000})",
+                            type = BuildProjectType.WEBSITE,
+                            files = mapOf("index.html" to outcome.html),
+                            preferredProvider = outcome.providerUsed,
+                            verificationStatus = BuildVerificationStatus.VALIDATED,
+                            versionLabel = "AI Generated",
+                            promptSummary = cleanPrompt,
+                            providerUsed = outcome.providerUsed?.displayName.orEmpty(),
+                            modelUsed = outcome.modelUsed.orEmpty(),
+                            allowOverwrite = false
+                        )
+                        refreshBuildStudioProjects()
+                        (fallbackSave as? ProjectSaveResult.Success)?.project
+                    }
+                    is ProjectSaveResult.Error -> null
+                }
+
+                val elements = WebsitePatchEngine.extractEditableElements(outcome.html)
+                postBuildStudioNotification(NOTIF_WEBSITE_ID, "Website Ready", "$cleanName saved to My Projects.", ongoing = false)
+                addLog("BUILD_STUDIO", "Generated website '$cleanName' via ${outcome.providerUsed?.displayName} (${outcome.html.length} chars)")
+                _uiState.update {
+                    it.copy(
+                        activeWebsiteProjectId = savedProject?.id ?: it.activeWebsiteProjectId,
+                        activeWebsiteHtml = outcome.html,
+                        websiteEditableElements = elements,
+                        websiteDetectedSections = outcome.detectedSections,
+                        websiteBackendNotice = outcome.backendNotice,
+                        websiteBuildStage = WebsiteBuildStage.COMPLETED,
+                        websiteBuildError = null,
+                        snackbarMessage = "Website generated & saved to My Projects."
+                    )
+                }
+            } catch (_: CancellationException) {
+                postBuildStudioNotification(NOTIF_WEBSITE_ID, "Website Build Cancelled", "Generation stopped by user.", ongoing = false)
+                _uiState.update {
+                    it.copy(
+                        websiteBuildStage = WebsiteBuildStage.CANCELLED,
+                        snackbarMessage = "Website generation cancelled."
+                    )
+                }
+            }
+        }
+    }
+
+    fun cancelWebsiteGeneration() {
+        websiteBuildJob?.cancel()
+        websiteBuildJob = null
+    }
+
+    fun retryWebsiteGeneration(projectName: String) {
+        if (lastWebsitePrompt.isNotBlank()) {
+            startWebsiteGeneration(projectName, lastWebsitePrompt, allowOverwrite = true)
+        }
+    }
+
+    fun openWebsiteInChrome(html: String): Intent? {
+        if (html.isBlank()) return null
+        val uri = projectRepository.prepareExportShareUri(appContext, "index.html", html.toByteArray(Charsets.UTF_8))
+        val viewIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+            setDataAndType(uri, "text/html")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val chromeIntent = Intent(viewIntent).apply { setPackage("com.android.chrome") }
+        val pm = appContext.packageManager
+        return if (chromeIntent.resolveActivity(pm) != null) {
+            chromeIntent
+        } else {
+            Intent.createChooser(viewIntent, "Open Website Preview").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+
+    fun applyAiWebsitePatch(
+        editInstruction: String,
+        selectedElement: EditableHtmlElement? = null
+    ) {
+        val ent = _uiState.value.currentEntitlements()
+        if (!ent.buildStudioWebsiteBuilderAllowed) {
+            _uiState.update { it.copy(snackbarMessage = "AI Website Editing requires a PRO or MAX plan.") }
+            return
+        }
+        val currentHtml = _uiState.value.activeWebsiteHtml
+        if (currentHtml.isBlank()) {
+            _uiState.update { it.copy(snackbarMessage = "Generate or open a website project first.") }
+            return
+        }
+        val projectId = _uiState.value.activeWebsiteProjectId
+
+        websiteBuildJob?.cancel()
+        websiteBuildJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    websiteBuildStage = WebsiteBuildStage.CALLING_AI,
+                    websiteBuildError = null
+                )
+            }
+            val backupVersion = projectId?.let { projectRepository.createAutoBackupBeforeEdit(it) }
+            val patchOutcome = WebsitePatchEngine.requestAndApplyTargetedEdit(
+                fallbackExecutor = buildStudioFallbackExecutor,
+                config = _uiState.value.buildStudioAiConfig,
+                projectId = projectId,
+                currentHtml = currentHtml,
+                editInstruction = editInstruction,
+                selectedElement = selectedElement,
+                onConfirmFallbackSwitch = { promptInfo -> confirmFallbackPromptFromUi(promptInfo) }
+            )
+
+            if (!patchOutcome.success) {
+                // Automatic rollback safety: restore pre-edit snapshot cleanly if anything changed
+                if (projectId != null && backupVersion != null) {
+                    projectRepository.restoreVersion(projectId, backupVersion.versionNumber)
+                    refreshBuildStudioProjects()
+                }
+                val err = patchOutcome.errorMessage ?: "Targeted AI patch failed — rolled back to backup."
+                _uiState.update {
+                    it.copy(
+                        websiteBuildStage = WebsiteBuildStage.FAILED,
+                        websiteBuildError = err,
+                        snackbarMessage = err
+                    )
+                }
+                return@launch
+            }
+
+            if (projectId != null) {
+                projectRepository.commitEditedVersion(
+                    projectId = projectId,
+                    newFiles = mapOf("index.html" to patchOutcome.patchedHtml),
+                    label = "AI Patch (${patchOutcome.patchesApplied} block${if (patchOutcome.patchesApplied == 1) "" else "s"})",
+                    promptSummary = editInstruction,
+                    providerUsed = patchOutcome.providerUsed?.displayName.orEmpty(),
+                    modelUsed = patchOutcome.modelUsed.orEmpty()
+                )
+                refreshBuildStudioProjects()
+            }
+
+            addLog("BUILD_STUDIO", "Applied ${patchOutcome.patchesApplied} targeted website patch(es)")
+            _uiState.update {
+                it.copy(
+                    activeWebsiteHtml = patchOutcome.patchedHtml,
+                    websiteEditableElements = WebsitePatchEngine.extractEditableElements(patchOutcome.patchedHtml),
+                    lastPatchDiffLines = patchOutcome.diffLines,
+                    websiteBuildStage = WebsiteBuildStage.COMPLETED,
+                    websiteBuildError = null,
+                    snackbarMessage = "Applied ${patchOutcome.patchesApplied} targeted edit(s) with auto-backup."
+                )
+            }
+        }
+    }
+
+    fun undoWebsiteEdit() {
+        val projectId = _uiState.value.activeWebsiteProjectId ?: return
+        val before = _uiState.value.activeWebsiteHtml
+        val updated = projectRepository.undoVersion(projectId) ?: return
+        val after = projectRepository.getPrimaryHtml(projectId).orEmpty()
+        refreshBuildStudioProjects()
+        _uiState.update {
+            it.copy(
+                activeWebsiteHtml = after,
+                websiteEditableElements = WebsitePatchEngine.extractEditableElements(after),
+                lastPatchDiffLines = WebsitePatchEngine.computeLineDiff(before, after),
+                snackbarMessage = "Undid to v${updated.currentVersionNumber}."
+            )
+        }
+    }
+
+    fun redoWebsiteEdit() {
+        val projectId = _uiState.value.activeWebsiteProjectId ?: return
+        val before = _uiState.value.activeWebsiteHtml
+        val updated = projectRepository.redoVersion(projectId) ?: return
+        val after = projectRepository.getPrimaryHtml(projectId).orEmpty()
+        refreshBuildStudioProjects()
+        _uiState.update {
+            it.copy(
+                activeWebsiteHtml = after,
+                websiteEditableElements = WebsitePatchEngine.extractEditableElements(after),
+                lastPatchDiffLines = WebsitePatchEngine.computeLineDiff(before, after),
+                snackbarMessage = "Redid to v${updated.currentVersionNumber}."
+            )
+        }
+    }
+
+    fun restoreWebsiteVersion(versionNumber: Int) {
+        val projectId = _uiState.value.activeWebsiteProjectId ?: return
+        val before = _uiState.value.activeWebsiteHtml
+        val updated = projectRepository.restoreVersion(projectId, versionNumber) ?: return
+        val after = projectRepository.getPrimaryHtml(projectId).orEmpty()
+        refreshBuildStudioProjects()
+        _uiState.update {
+            it.copy(
+                activeWebsiteHtml = after,
+                websiteEditableElements = WebsitePatchEngine.extractEditableElements(after),
+                lastPatchDiffLines = WebsitePatchEngine.computeLineDiff(before, after),
+                snackbarMessage = "Restored version v${updated.currentVersionNumber}."
+            )
+        }
+    }
+
+    // --- Build Studio Part 6: Android App ZIP Builder (Paid Only) ---
+
+    fun startAndroidZipGeneration(
+        projectName: String,
+        masterPrompt: String
+    ) {
+        val ent = _uiState.value.currentEntitlements()
+        if (!ent.buildStudioAndroidZipBuilderAllowed) {
+            _uiState.update {
+                it.copy(
+                    androidBuildStage = AndroidBuildStage.FAILED,
+                    androidBuildError = "Android ZIP Builder is locked on the Free plan. Activate PRO or MAX to build Android Studio ZIPs.",
+                    snackbarMessage = "Android ZIP Builder requires PRO or MAX plan."
+                )
+            }
+            return
+        }
+        val cleanPrompt = masterPrompt.trim()
+        if (cleanPrompt.isEmpty()) {
+            _uiState.update { it.copy(snackbarMessage = "Enter an Android App Master Prompt first.") }
+            return
+        }
+        lastAndroidPrompt = cleanPrompt
+
+        androidBuildJob?.cancel()
+        androidBuildJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    androidBuildStage = AndroidBuildStage.PREPARING,
+                    androidBuildError = null
+                )
+            }
+            postBuildStudioNotification(NOTIF_ANDROID_ID, "Venom Android ZIP Builder", "Preparing Kotlin/Compose project...", ongoing = true)
+
+            try {
+                val outcome = androidZipGenerator.generateAndroidZip(
+                    context = appContext,
+                    config = _uiState.value.buildStudioAiConfig,
+                    masterPrompt = cleanPrompt,
+                    projectId = _uiState.value.activeAndroidProjectId,
+                    onStageChanged = { stage ->
+                        _uiState.update { it.copy(androidBuildStage = stage) }
+                        if (stage == AndroidBuildStage.CALLING_AI || stage == AndroidBuildStage.PACKAGING_ZIP) {
+                            postBuildStudioNotification(NOTIF_ANDROID_ID, "Venom Android ZIP Builder", stage.label, ongoing = true)
+                        }
+                    },
+                    onConfirmFallbackSwitch = { promptInfo -> confirmFallbackPromptFromUi(promptInfo) }
+                )
+
+                if (!outcome.success) {
+                    val err = outcome.errorMessage ?: "Android ZIP generation failed."
+                    postBuildStudioNotification(NOTIF_ANDROID_ID, "Android ZIP Failed", err, ongoing = false)
+                    _uiState.update {
+                        it.copy(
+                            androidBuildStage = AndroidBuildStage.FAILED,
+                            androidBuildError = err,
+                            snackbarMessage = err
+                        )
+                    }
+                    return@launch
+                }
+
+                _uiState.update { it.copy(androidBuildStage = AndroidBuildStage.SAVING) }
+                val finalName = projectName.trim().ifBlank { outcome.appName }
+                val saveRes = projectRepository.saveProject(
+                    existingProjectId = _uiState.value.activeAndroidProjectId,
+                    name = finalName,
+                    type = BuildProjectType.ANDROID_APP,
+                    files = outcome.textFiles,
+                    packageName = outcome.packageName,
+                    preferredProvider = outcome.providerUsed,
+                    verificationStatus = BuildVerificationStatus.UNVERIFIED,
+                    versionLabel = "Android ZIP (Unverified)",
+                    promptSummary = cleanPrompt,
+                    providerUsed = outcome.providerUsed?.displayName.orEmpty(),
+                    modelUsed = outcome.modelUsed.orEmpty(),
+                    allowOverwrite = false,
+                    binaryArtifacts = mapOf("exports/${outcome.zipFileName}" to outcome.zipBytes),
+                    zipArtifactFileName = outcome.zipFileName,
+                    zipArtifactSizeBytes = outcome.zipBytes.size.toLong(),
+                    zipArtifactSha256 = outcome.integrity?.sha256.orEmpty()
+                )
+                refreshBuildStudioProjects()
+                val savedProject = when (saveRes) {
+                    is ProjectSaveResult.Success -> saveRes.project
+                    is ProjectSaveResult.NameConflict -> {
+                        val alt = projectRepository.saveProject(
+                            name = "$finalName (${System.currentTimeMillis() % 1000})",
+                            type = BuildProjectType.ANDROID_APP,
+                            files = outcome.textFiles,
+                            packageName = outcome.packageName,
+                            preferredProvider = outcome.providerUsed,
+                            verificationStatus = BuildVerificationStatus.UNVERIFIED,
+                            versionLabel = "Android ZIP (Unverified)",
+                            promptSummary = cleanPrompt,
+                            providerUsed = outcome.providerUsed?.displayName.orEmpty(),
+                            modelUsed = outcome.modelUsed.orEmpty(),
+                            binaryArtifacts = mapOf("exports/${outcome.zipFileName}" to outcome.zipBytes),
+                            zipArtifactFileName = outcome.zipFileName,
+                            zipArtifactSizeBytes = outcome.zipBytes.size.toLong(),
+                            zipArtifactSha256 = outcome.integrity?.sha256.orEmpty()
+                        )
+                        refreshBuildStudioProjects()
+                        (alt as? ProjectSaveResult.Success)?.project
+                    }
+                    is ProjectSaveResult.Error -> null
+                }
+
+                postBuildStudioNotification(NOTIF_ANDROID_ID, "Android ZIP Ready (Unverified)", "${outcome.zipFileName} saved to My Projects.", ongoing = false)
+                addLog("BUILD_STUDIO", "Generated Android ZIP '${outcome.zipFileName}' (${outcome.zipBytes.size} bytes, Unverified)")
+                _uiState.update {
+                    it.copy(
+                        activeAndroidProjectId = savedProject?.id ?: it.activeAndroidProjectId,
+                        androidLastOutcome = outcome,
+                        androidBuildStage = AndroidBuildStage.COMPLETED,
+                        androidBuildError = null,
+                        snackbarMessage = "Android Studio ZIP ready & saved (Unverified)."
+                    )
+                }
+            } catch (_: CancellationException) {
+                postBuildStudioNotification(NOTIF_ANDROID_ID, "Android ZIP Cancelled", "Generation stopped by user.", ongoing = false)
+                _uiState.update {
+                    it.copy(
+                        androidBuildStage = AndroidBuildStage.CANCELLED,
+                        snackbarMessage = "Android ZIP generation cancelled."
+                    )
+                }
+            }
+        }
+    }
+
+    fun cancelAndroidZipGeneration() {
+        androidBuildJob?.cancel()
+        androidBuildJob = null
+    }
+
+    fun retryAndroidZipGeneration(projectName: String) {
+        if (lastAndroidPrompt.isNotBlank()) {
+            startAndroidZipGeneration(projectName, lastAndroidPrompt)
+        }
+    }
+
+    private fun postBuildStudioNotification(
+        notificationId: Int,
+        title: String,
+        message: String,
+        ongoing: Boolean
+    ) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(appContext, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        val builder = NotificationCompat.Builder(appContext, VenomApplication.CHANNEL_BUILD_STUDIO)
+            .setSmallIcon(R.drawable.ic_venom_notif)
+            .setContentTitle(title)
+            .setContentText(message)
+            .setOngoing(ongoing)
+            .setOnlyAlertOnce(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+        if (ongoing) {
+            builder.setProgress(0, 0, true)
+        }
+        try {
+            NotificationManagerCompat.from(appContext).notify(notificationId, builder.build())
+        } catch (_: SecurityException) {
+            // Ignored gracefully
+        }
+    }
+
+    companion object {
+        private const val NOTIF_WEBSITE_ID = 4101
+        private const val NOTIF_ANDROID_ID = 4102
     }
 }

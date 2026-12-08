@@ -52,6 +52,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.venomai.free.R
+import com.venomai.free.buildstudio.storage.BuildStudioStoragePermissions
 import com.venomai.free.data.tools.VenomAccessibilityService
 import com.venomai.free.data.tools.VenomNotificationListenerService
 import com.venomai.free.ui.components.GlassCard
@@ -159,6 +160,10 @@ fun PermissionsSectionScreen(
 
     val notificationAccessGranted = remember(refreshTick) {
         VenomNotificationListenerService.isNotificationAccessEnabled(context)
+    }
+
+    val storageState = remember(refreshTick) {
+        BuildStudioStoragePermissions.inspect(context)
     }
 
     fun openAppDetails(ctx: Context) {
@@ -311,6 +316,29 @@ fun PermissionsSectionScreen(
             isGranted = installPackagesGranted,
             actionLabel = if (installPackagesGranted) "Enabled" else "Enable",
             onAction = { openInstallUnknownApps(context) }
+        ),
+        PermissionItemStatus(
+            title = if (storageState.isAllFilesAccessRequired) "All Files Access (Build Studio)" else "Storage Access (Build Studio)",
+            description = storageState.explanationText,
+            iconRes = R.drawable.ic_layers,
+            isGranted = storageState.hasDirectExternalAccess,
+            actionLabel = if (storageState.hasDirectExternalAccess) "Granted" else "Allow",
+            onAction = {
+                if (storageState.isAllFilesAccessRequired) {
+                    try {
+                        context.startActivity(BuildStudioStoragePermissions.createAllFilesAccessIntent(context))
+                    } catch (_: Exception) {
+                        openAppDetails(context)
+                    }
+                } else {
+                    val perms = BuildStudioStoragePermissions.legacyRuntimePermissions()
+                    if (perms.isNotEmpty() && !storageState.hasDirectExternalAccess) {
+                        multiPermissionLauncher.launch(perms)
+                    } else {
+                        openAppDetails(context)
+                    }
+                }
+            }
         ),
         PermissionItemStatus(
             title = "Notification Access (Listener)",

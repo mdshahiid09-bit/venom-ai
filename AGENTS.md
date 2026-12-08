@@ -410,8 +410,22 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
   - Dedicated encrypted coding key/header slots (`bs_provider_key_*`, `bs_provider_headers_*`) in `EncryptedSharedPreferences`; **never** falls back to or uses Gemini Live voice `KEY_API_KEY`; all keys scrubbed by `AIResponseValidator.sanitizeLogMessage()`.
 - **Tests Added:** 5 unit tests in `app/src/test/java/com/venomai/free/buildstudio/BuildStudioProvidersTest.kt` covering Website vs Android separation, validation/custom headers, Live voice key isolation, real local HTTP model fetch/test/inference, temporary retry + priority fallback + user switch confirmation + per-project override, and log redaction.
 
-#### Pending (Parts 3/10 – 10/10 — Not Yet Implemented; No Dead Controls Rendered)
-- Website Builder (planned in upcoming parts)
-- Android App Builder / ZIP Builder (planned in upcoming parts)
-- My Projects workspace manager (planned in upcoming parts)
-- Backup & Restore workspace archives (planned in upcoming parts)
+#### Implemented (Part 3/10 — Local Storage, My Projects & Permissions, `v1.0.87`, `versionCode = 88`)
+- **Storage & Permissions (`BuildStudioProjectModels.kt`, `BuildStudioProjectRepository.kt`, `BuildStudioStoragePermissions.kt`, `PermissionsSectionScreen.kt`, `AndroidManifest.xml`):**
+  - Atomic `projects_index.json` + per-project folders (`filesDir/buildstudio/projects/<id>/`), overwrite confirmation guards, SAF/Downloads/Share exports, `MANAGE_EXTERNAL_STORAGE` + Android <= 10 storage permissions + Settings shortcut + graceful SAF/internal fallback.
+- **My Projects (`BuildStudioProjectsScreen.kt`):** Search, type/favorite/folder filters, sort, rename, duplicate, delete confirmation, favorite, folder/tags editor, and storage usage stats.
+
+#### Implemented (Part 4/10 & Part 5/10 — Website Generation, Preview, AI Targeted Editing & History, `v1.0.87`, `versionCode = 88`)
+- **Website Builder (Paid Only) (`WebsiteGeneratorEngine.kt`, `BuildStudioWebsiteBuilderScreen.kt`):**
+  - Single-file `index.html` (embedded CSS/JS, no React/Next.js/npm), background execution + `CHANNEL_BUILD_STUDIO` notification + Cancel/Retry, real stage monitoring, secure `WebView` (Mobile/Desktop/Full-Screen), Open in Chrome, Download/SAF/Share HTML, and My Projects persistence.
+- **AI Website Editing & Version History (`WebsitePatchEngine.kt`, `BuildStudioProjectRepository.kt`):**
+  - Visual Element Selection (`extractEditableElements`), targeted `<<<SEARCH ... === ... >>>` patching, Before/After Diff Viewer, Undo/Redo, Version History/Restore, automatic pre-edit backup, and rollback on failure.
+
+#### Implemented (Part 6/10 — Android App ZIP Builder, `v1.0.87`, `versionCode = 88`)
+- **Android ZIP Builder (Paid Only) (`AndroidZipGenerator.kt`, `BuildStudioAndroidBuilderScreen.kt`):**
+  - Generates Kotlin + Jetpack Compose + Material 3 + Gradle Kotlin DSL ZIPs bundling verified official `gradle/wrapper/gradle-wrapper.jar` (`assets/buildstudio/gradle-wrapper.jar`), `AGENTS.md`, `BUILD_INSTRUCTIONS.md`, unit test scaffold, ZIP integrity + SHA-256 verification, Download/SAF/Share ZIP, and honest **Unverified** badge until Gradle runs in a supported environment.
+- **Tests Added:** `app/src/test/java/com/venomai/free/buildstudio/BuildStudioParts3To6Test.kt` (4 JUnit tests covering My Projects CRUD/overwrite, single-file Website generation/validation, targeted patching/diff/undo-redo/backup, and Android ZIP bundling/wrapper verification).
+
+#### Pending (Parts 7/10 – 10/10 — Not Yet Implemented; No Dead Controls Rendered)
+- Voice-driven Build Studio commands & live iteration (Part 7)
+- GitHub Hosting / Deploy & Custom Domain / Backup & Restore (Parts 8–10)

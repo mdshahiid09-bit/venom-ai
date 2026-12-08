@@ -1,3 +1,13 @@
+## v1.0.87 (Build 88) — Venom AI Build Studio (Parts 3–6/10: Storage, Website Builder, AI Patch Editor & Android ZIP Builder)
+- **Part 3 — Local Storage, My Projects & Permissions (`BuildStudioProjectRepository.kt`, `BuildStudioStoragePermissions.kt`, `BuildStudioProjectsScreen.kt`, `PermissionsSectionScreen.kt`, `AndroidManifest.xml`):**
+  - Added atomic project/version index storage, search/sort/filter/favorites/folders/tags, storage usage stats, rename/duplicate/delete with overwrite & delete confirmations, SAF + Downloads + Share exports, `MANAGE_EXTERNAL_STORAGE` (All Files Access) + Android <= 10 storage permissions with graceful SAF/internal fallback.
+- **Part 4 — Website Generation & Preview (Paid Only) (`WebsiteGeneratorEngine.kt`, `BuildStudioWebsiteBuilderScreen.kt`):**
+  - Single-file `index.html` generation via Part 2 AI pipeline, background build + notification + Cancel/Retry + real stage monitoring, secure `WebView` Mobile/Desktop/Full-screen preview, **Open in Chrome**, and HTML export/share.
+- **Part 5 — AI Website Editing & Version History (`WebsitePatchEngine.kt`, `BuildStudioWebsiteBuilderScreen.kt`):**
+  - Targeted `<<<SEARCH ... === ... >>>` patch editing (never blindly regenerating the whole site), Visual Element Selection, Before/After Line Diff Viewer, Undo/Redo, Version History & Restore, plus automatic pre-edit backup and rollback on failure.
+- **Part 6 — Android App ZIP Builder (Paid Only) (`AndroidZipGenerator.kt`, `BuildStudioAndroidBuilderScreen.kt`):**
+  - Generates Kotlin + Jetpack Compose + Material 3 + Gradle Kotlin DSL ZIPs bundling verified official Gradle 8.9 `gradle-wrapper.jar` (`assets/buildstudio/gradle-wrapper.jar`), `AGENTS.md`, `BUILD_INSTRUCTIONS.md`, tests, ZIP integrity + SHA-256 verification, Download/SAF/Share ZIP, and honest **Unverified** status badge.
+
 ## v1.0.86 (Build 87) — Venom AI Build Studio (Part 2/10: AI Providers & Fallback)
 - **Independent Website & Android Provider Pipelines (`BuildStudioProviderModels.kt`, `BuildStudioAiProvidersScreen.kt`):**
   - Configured **Gemini**, **OpenRouter**, **Groq**, **NVIDIA NIM**, and **Custom Provider** (custom endpoint, auth mode, headers, manual model ID, optional model alias) completely separately for Website Builder vs Android App Builder.

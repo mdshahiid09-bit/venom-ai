@@ -75,7 +75,10 @@ fun BuildStudioScreen(
     onOpenPlansLicense: () -> Unit,
     onOpenBuyPlan: () -> Unit,
     onOpenApiKey: () -> Unit,
-    onOpenAiProviders: () -> Unit
+    onOpenAiProviders: () -> Unit,
+    onOpenProjects: () -> Unit,
+    onOpenWebsiteBuilder: () -> Unit,
+    onOpenAndroidBuilder: () -> Unit
 ) {
     VenomBuildStudioTheme(themeMode = uiState.settings.buildStudioThemeMode) {
         val palette = LocalBuildStudioPalette.current
@@ -135,6 +138,30 @@ fun BuildStudioScreen(
                                         selectedMode = uiState.settings.buildStudioThemeMode,
                                         onSelectMode = onSelectThemeMode
                                     )
+                                    StudioNavigationCard(
+                                        iconRes = R.drawable.ic_spark,
+                                        title = "Website Builder",
+                                        subtitle = if (access.websiteBuilderUnlocked) "Single-file HTML/CSS/JS + AI Patch Editor" else "Locked on Free plan (PRO / MAX)",
+                                        badge = if (access.websiteBuilderUnlocked) "PAID" else "LOCKED",
+                                        badgeAccent = if (access.websiteBuilderUnlocked) palette.success else palette.warning,
+                                        onClick = onOpenWebsiteBuilder
+                                    )
+                                    StudioNavigationCard(
+                                        iconRes = R.drawable.ic_layers,
+                                        title = "Android App Builder (ZIP)",
+                                        subtitle = if (access.androidZipBuilderUnlocked) "Kotlin + Compose + Official Gradle Wrapper ZIP" else "Locked on Free plan (PRO / MAX)",
+                                        badge = if (access.androidZipBuilderUnlocked) "PAID" else "LOCKED",
+                                        badgeAccent = if (access.androidZipBuilderUnlocked) palette.success else palette.warning,
+                                        onClick = onOpenAndroidBuilder
+                                    )
+                                    StudioNavigationCard(
+                                        iconRes = R.drawable.ic_update,
+                                        title = "My Projects & Storage",
+                                        subtitle = "${uiState.buildStudioProjects.size} local project(s) • SAF & All Files Access",
+                                        badge = "${uiState.buildStudioProjects.size}",
+                                        badgeAccent = palette.primary,
+                                        onClick = onOpenProjects
+                                    )
                                     AiProvidersHubCard(
                                         uiState = uiState,
                                         onOpenAiProviders = onOpenAiProviders
@@ -161,6 +188,30 @@ fun BuildStudioScreen(
                             ThemeAppearanceCard(
                                 selectedMode = uiState.settings.buildStudioThemeMode,
                                 onSelectMode = onSelectThemeMode
+                            )
+                            StudioNavigationCard(
+                                iconRes = R.drawable.ic_spark,
+                                title = "Website Builder",
+                                subtitle = if (access.websiteBuilderUnlocked) "Single-file HTML/CSS/JS + AI Patch Editor" else "Locked on Free plan (PRO / MAX)",
+                                badge = if (access.websiteBuilderUnlocked) "PAID" else "LOCKED",
+                                badgeAccent = if (access.websiteBuilderUnlocked) palette.success else palette.warning,
+                                onClick = onOpenWebsiteBuilder
+                            )
+                            StudioNavigationCard(
+                                iconRes = R.drawable.ic_layers,
+                                title = "Android App Builder (ZIP)",
+                                subtitle = if (access.androidZipBuilderUnlocked) "Kotlin + Compose + Official Gradle Wrapper ZIP" else "Locked on Free plan (PRO / MAX)",
+                                badge = if (access.androidZipBuilderUnlocked) "PAID" else "LOCKED",
+                                badgeAccent = if (access.androidZipBuilderUnlocked) palette.success else palette.warning,
+                                onClick = onOpenAndroidBuilder
+                            )
+                            StudioNavigationCard(
+                                iconRes = R.drawable.ic_update,
+                                title = "My Projects & Storage",
+                                subtitle = "${uiState.buildStudioProjects.size} local project(s) • SAF & All Files Access",
+                                badge = "${uiState.buildStudioProjects.size}",
+                                badgeAccent = palette.primary,
+                                onClick = onOpenProjects
                             )
                             AiProvidersHubCard(
                                 uiState = uiState,
@@ -679,6 +730,78 @@ private fun AiProvidersHubCard(
 }
 
 @Composable
+private fun StudioNavigationCard(
+    @androidx.annotation.DrawableRes iconRes: Int,
+    title: String,
+    subtitle: String,
+    badge: String,
+    badgeAccent: Color,
+    onClick: () -> Unit
+) {
+    val palette = LocalBuildStudioPalette.current
+    ElevatedCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .animateContentSize(),
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.elevatedCardColors(
+            containerColor = palette.surface,
+            contentColor = palette.textPrimary
+        ),
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 3.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(badgeAccent.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(iconRes),
+                    contentDescription = null,
+                    tint = badgeAccent,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = palette.textPrimary,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.textSecondary
+                )
+            }
+            Surface(
+                color = badgeAccent.copy(alpha = 0.16f),
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Text(
+                    text = badge,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = badgeAccent,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun BuildStudioShellScopeCard() {
     val palette = LocalBuildStudioPalette.current
     ElevatedCard(
@@ -695,13 +818,13 @@ private fun BuildStudioShellScopeCard() {
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = "Module Rollout (Part 2 of 10 Active)",
+                text = "Module Rollout (Parts 1–6 of 10 Active)",
                 style = MaterialTheme.typography.titleMedium,
                 color = palette.textPrimary,
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                text = "Studio Shell and AI Providers & Fallback are active. Upcoming parts will unlock Website Builder, Android App Builder, My Projects, and Backup & Restore.",
+                text = "Studio Shell, AI Providers & Fallback, Local Storage & My Projects, Website Builder & AI Patch Editor, and Android ZIP Builder are active. Upcoming parts will unlock Voice Builder, Hosting/Deploy, and Backup & Restore.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = palette.textSecondary
             )

@@ -3,4 +3,10 @@
     <cache-path
         name="updates"
         path="updates/" />
+    <cache-path
+        name="buildstudio_exports"
+        path="buildstudio_exports/" />
+    <files-path
+        name="buildstudio_projects"
+        path="buildstudio/" />
 </paths>

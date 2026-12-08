@@ -38,7 +38,10 @@ import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.venomai.free.buildstudio.ui.BuildStudioAiProvidersScreen
+import com.venomai.free.buildstudio.ui.BuildStudioAndroidBuilderScreen
+import com.venomai.free.buildstudio.ui.BuildStudioProjectsScreen
 import com.venomai.free.buildstudio.ui.BuildStudioScreen
+import com.venomai.free.buildstudio.ui.BuildStudioWebsiteBuilderScreen
 import com.venomai.free.data.model.AppScreen
 import com.venomai.free.data.model.BuildStudioThemeMode
 import com.venomai.free.data.model.LiveConnectionState
@@ -127,7 +130,10 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
 
     val systemDark = isSystemInDarkTheme()
     val isBuildStudioScreen = uiState.currentScreen == AppScreen.BuildStudioSection ||
-        uiState.currentScreen == AppScreen.BuildStudioAiProvidersSection
+        uiState.currentScreen == AppScreen.BuildStudioAiProvidersSection ||
+        uiState.currentScreen == AppScreen.BuildStudioProjectsSection ||
+        uiState.currentScreen == AppScreen.BuildStudioWebsiteBuilderSection ||
+        uiState.currentScreen == AppScreen.BuildStudioAndroidBuilderSection
     val useDarkStatusBar = isBuildStudioScreen && when (uiState.settings.buildStudioThemeMode) {
         BuildStudioThemeMode.DARK -> true
         BuildStudioThemeMode.LIGHT -> false
@@ -428,7 +434,75 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onOpenPlansLicense = { viewModel.navigateTo(AppScreen.PlansLicenseSection) },
                     onOpenBuyPlan = { viewModel.navigateTo(AppScreen.BuyPlanSection) },
                     onOpenApiKey = { viewModel.navigateTo(AppScreen.ApiKeySection) },
-                    onOpenAiProviders = { viewModel.navigateTo(AppScreen.BuildStudioAiProvidersSection) }
+                    onOpenAiProviders = { viewModel.navigateTo(AppScreen.BuildStudioAiProvidersSection) },
+                    onOpenProjects = {
+                        viewModel.refreshBuildStudioProjects()
+                        viewModel.navigateTo(AppScreen.BuildStudioProjectsSection)
+                    },
+                    onOpenWebsiteBuilder = { viewModel.navigateTo(AppScreen.BuildStudioWebsiteBuilderSection) },
+                    onOpenAndroidBuilder = { viewModel.navigateTo(AppScreen.BuildStudioAndroidBuilderSection) }
+                )
+
+                AppScreen.BuildStudioProjectsSection -> BuildStudioProjectsScreen(
+                    uiState = uiState,
+                    onBack = { viewModel.navigateBack() },
+                    onOpenProject = { viewModel.openBuildStudioProject(it) },
+                    onRenameProject = { id, newName, allowOverwrite ->
+                        viewModel.renameBuildStudioProject(id, newName, allowOverwrite)
+                    },
+                    onDuplicateProject = { viewModel.duplicateBuildStudioProject(it) },
+                    onDeleteProject = { viewModel.deleteBuildStudioProject(it) },
+                    onToggleFavorite = { viewModel.toggleBuildStudioProjectFavorite(it) },
+                    onUpdateFolderTags = { id, folder, tags ->
+                        viewModel.updateBuildStudioProjectMeta(id, folder, tags)
+                    }
+                )
+
+                AppScreen.BuildStudioWebsiteBuilderSection -> BuildStudioWebsiteBuilderScreen(
+                    uiState = uiState,
+                    onBack = { viewModel.navigateBack() },
+                    onStartGeneration = { name, prompt -> viewModel.startWebsiteGeneration(name, prompt) },
+                    onCancelGeneration = { viewModel.cancelWebsiteGeneration() },
+                    onRetryGeneration = { name -> viewModel.retryWebsiteGeneration(name) },
+                    onApplyAiPatch = { instruction, element ->
+                        viewModel.applyAiWebsitePatch(instruction, element)
+                    },
+                    onUndo = { viewModel.undoWebsiteEdit() },
+                    onRedo = { viewModel.redoWebsiteEdit() },
+                    onRestoreVersion = { ver -> viewModel.restoreWebsiteVersion(ver) },
+                    onExportDownloads = { fileName, bytes ->
+                        viewModel.exportBytesToDownloads(fileName, "text/html", bytes)
+                    },
+                    onExportSafUri = { uri, bytes ->
+                        viewModel.exportBytesToSafUri(uri, bytes)
+                    },
+                    onOpenChromeIntent = { html -> viewModel.openWebsiteInChrome(html) },
+                    onCreateShareIntent = { fileName, bytes ->
+                        viewModel.createProjectShareIntent(fileName, "text/html", bytes)
+                    },
+                    onResolveFallbackPrompt = { approved -> viewModel.resolvePendingFallbackSwitch(approved) },
+                    onOpenPlansLicense = { viewModel.navigateTo(AppScreen.PlansLicenseSection) },
+                    onOpenBuyPlan = { viewModel.navigateTo(AppScreen.BuyPlanSection) }
+                )
+
+                AppScreen.BuildStudioAndroidBuilderSection -> BuildStudioAndroidBuilderScreen(
+                    uiState = uiState,
+                    onBack = { viewModel.navigateBack() },
+                    onStartGeneration = { name, prompt -> viewModel.startAndroidZipGeneration(name, prompt) },
+                    onCancelGeneration = { viewModel.cancelAndroidZipGeneration() },
+                    onRetryGeneration = { name -> viewModel.retryAndroidZipGeneration(name) },
+                    onExportDownloads = { fileName, bytes ->
+                        viewModel.exportBytesToDownloads(fileName, "application/zip", bytes)
+                    },
+                    onExportSafUri = { uri, bytes ->
+                        viewModel.exportBytesToSafUri(uri, bytes)
+                    },
+                    onCreateShareIntent = { fileName, bytes ->
+                        viewModel.createProjectShareIntent(fileName, "application/zip", bytes)
+                    },
+                    onResolveFallbackPrompt = { approved -> viewModel.resolvePendingFallbackSwitch(approved) },
+                    onOpenPlansLicense = { viewModel.navigateTo(AppScreen.PlansLicenseSection) },
+                    onOpenBuyPlan = { viewModel.navigateTo(AppScreen.BuyPlanSection) }
                 )
 
                 AppScreen.BuildStudioAiProvidersSection -> BuildStudioAiProvidersScreen(

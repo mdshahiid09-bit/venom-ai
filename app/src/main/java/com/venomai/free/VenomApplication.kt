@@ -34,13 +34,24 @@ class VenomApplication : Application() {
                 setShowBadge(false)
             }
 
+            val buildStudioChannel = NotificationChannel(
+                CHANNEL_BUILD_STUDIO,
+                "Venom Build Studio",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Background website & Android ZIP generation status"
+                setShowBadge(false)
+            }
+
             manager.createNotificationChannel(liveChannel)
             manager.createNotificationChannel(updateChannel)
+            manager.createNotificationChannel(buildStudioChannel)
         }
     }
 
     companion object {
         const val CHANNEL_LIVE_VOICE = "venom_live_voice_channel"
         const val CHANNEL_APP_UPDATES = "venom_app_updates_channel"
+        const val CHANNEL_BUILD_STUDIO = "venom_build_studio_channel"
     }
 }
