@@ -1,3 +1,13 @@
+## v1.0.84 (Build 85) — Persona Studio (Tool 6), Girlfriend Mode (Tool 7) & Explicit-Only Self-Intro Fixes
+- **No Unsolicited Self-Introduction (`SystemPromptEngine.kt`, `GirlfriendModeConfig.kt`):**
+  - Removed always-introduce phrasing on casual greetings; Venom AI and Girlfriend Mode now respond naturally to `"hello"`, `"hi"`, `"hey"`, or session reconnects and ONLY introduce themselves when explicitly asked who they are or what their name is.
+- **Tool 6 `manage_persona_studio` Fixes (`AppToolRegistry.kt`, `VenomViewModel.kt`, `SystemPromptEngine.kt`, `GeminiChatClient.kt`):**
+  - Moved active Persona Studio instructions into a dedicated `[2A. ACTIVE PERSONA STUDIO]` prompt section and added live `systemInstructionProvider` refresh in `GeminiChatClient.sendMessage()` so AI Chat tool turns immediately answer using the newly switched persona.
+  - Handled `action="set"` with `persona="previous"` / `"pichla"` / `"last"` via `restore_previous`, applied `persona` when combined with `action="open"`, prevented stale style overwrites on restore, supported trailing `"persona"`/`"mode"` words in `resolvePersona()`, and clearly noted active Girlfriend Mode overrides when GF Mode is ON.
+- **Tool 7 `toggle_girlfriend_mode` Fixes (`AppToolRegistry.kt`, `AIReasoningEngine.kt`, `VenomViewModel.kt`, `GeminiChatClient.kt`):**
+  - Added flexible boolean/action resolution (`resolveGirlfriendToggleEnabled()`) supporting JSON booleans as well as `"true"`/`"false"`, `"on"`/`"off"`, `"enable"`/`"disable"`, and optional `action` parameters; broadened `AIReasoningEngine` intent detection for short commands like `"GF band karo"` / `"GF on"`.
+  - Refreshed AI Chat `systemInstructionProvider` mid-turn after Girlfriend Mode toggles ON/OFF and set explicit `LiveConnectionState.RECONNECTING` state during Live session reconnects.
+
 ## v1.0.83 (Build 84) — Professional AI Agent Tool-Calling System (8 Approved App Tools | AI Chat + Gemini Live)
 - **Centralized Tool Registry (`AppToolRegistry.kt`):**
   - Implemented **exactly 8 approved tools** shared identically between AI Chat and Gemini Live:

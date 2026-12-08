@@ -1089,26 +1089,13 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     "Intent=${res.intent.type.name} (${String.format(java.util.Locale.US, "%.2f", res.intent.confidence)})"
                 )
                 val current = _uiState.value
-                val systemPrompt = aiBrain.assembleSystemPrompt(
-                    settings = current.settings,
-                    memories = memoryStore.all(),
-                    recentContext = historySnapshot,
-                    mode = PromptMode.TEXT_CHAT,
-                    userProfile = current.userProfile,
-                    customInstructions = current.customInstructions,
-                    girlfriendMode = current.girlfriendMode,
-                    licenseState = current.licenseState,
-                    supportLinks = current.rtdbState.snapshot.supportLinks,
-                    freePlanPolicy = current.rtdbState.snapshot.freePlanPolicy,
-                    adminDiagnosticContext = AdminSystemAdvisor.buildDiagnostics(current),
-                    plans = current.rtdbState.snapshot.plans,
-                    featureFlags = current.rtdbState.snapshot.featureFlags
-                )
+                val systemPrompt = buildTextChatSystemPrompt(historySnapshot)
                 val outcome = chatClient.sendMessage(
                     apiKey = current.settings.apiKey,
                     systemInstruction = systemPrompt,
                     recentContext = historySnapshot,
                     userText = cleaned,
+                    systemInstructionProvider = { buildTextChatSystemPrompt(historySnapshot) },
                     onExecuteTools = { calls -> executeUnifiedToolBatch(calls, isLiveSession = false) }
                 )
                 _uiState.update { it.copy(liveOutputPreview = "") }
@@ -1136,6 +1123,25 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update { it.copy(liveOutputPreview = "", errorBanner = errMsg) }
             }
         }
+    }
+
+    private fun buildTextChatSystemPrompt(historySnapshot: List<String>): String {
+        val current = _uiState.value
+        return aiBrain.assembleSystemPrompt(
+            settings = current.settings,
+            memories = memoryStore.all(),
+            recentContext = historySnapshot,
+            mode = PromptMode.TEXT_CHAT,
+            userProfile = current.userProfile,
+            customInstructions = current.customInstructions,
+            girlfriendMode = current.girlfriendMode,
+            licenseState = current.licenseState,
+            supportLinks = current.rtdbState.snapshot.supportLinks,
+            freePlanPolicy = current.rtdbState.snapshot.freePlanPolicy,
+            adminDiagnosticContext = AdminSystemAdvisor.buildDiagnostics(current),
+            plans = current.rtdbState.snapshot.plans,
+            featureFlags = current.rtdbState.snapshot.featureFlags
+        )
     }
 
     private suspend fun executeUnifiedToolBatch(
@@ -1819,43 +1825,98 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         call: LiveFunctionCall,
         isLiveSession: Boolean
     ): ToolExecutionResult {
-        val action = call.args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+        val rawAction = call.args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
         val rawPersona = call.args["persona"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
         val state = _uiState.value
+        val previousPersonaAliases = setOf("previous", "prev", "last", "pichla", "pichli", "restore", "back")
+        val action = when {
+            rawAction == "restore" -> "restore_previous"
+            rawAction == "set" && rawPersona.lowercase() in previousPersonaAliases -> "restore_previous"
+            else -> rawAction
+        }
 
         val currentPreset = VenomPresets.personaPresets.firstOrNull {
             it.prompt.trim() == state.settings.systemInstruction.trim()
         }
         val currentLabel = currentPreset?.name ?: "Custom (${state.settings.voicePersonality})"
+        val gfOverrideNote = if (state.girlfriendMode.enabled) {
+            " Note: Girlfriend Mode (${state.girlfriendMode.companionName}) is currently ON and temporarily overrides Persona Studio tone until Girlfriend Mode is turned OFF."
+        } else {
+            ""
+        }
+
+        fun applyPersonaSelection(rawInput: String): ToolExecutionResult {
+            val resolved = AppToolRegistry.resolvePersona(rawInput)
+                ?: return ToolExecutionResult(
+                    responseText = "Unsupported persona '$rawInput'. Supported personas: ${
+                        VenomPresets.personaPresets.joinToString(", ") { it.name }
+                    } (or speaking styles: ${VenomPresets.voicePersonalities.joinToString(", ") { it.label }}).",
+                    chatNotice = "unsupported persona",
+                    isError = true
+                )
+
+            val updated = when {
+                resolved.personaPreset != null -> state.settings.copy(systemInstruction = resolved.personaPreset.prompt)
+                resolved.voicePersonality != null -> state.settings.copy(voicePersonality = resolved.voicePersonality.id)
+                else -> state.settings
+            }
+            storage.saveSettings(updated)
+            _uiState.update {
+                it.copy(
+                    settings = updated,
+                    snackbarMessage = "Applied ${resolved.label} persona."
+                )
+            }
+            if (isLiveSession && !state.girlfriendMode.enabled) {
+                pendingLiveReconnectAfterTurnReason = "Persona switched to ${resolved.label}"
+            }
+            return ToolExecutionResult(
+                responseText = "Switched Persona Studio to '${resolved.label}' and persisted it. Active AI responses now use ${resolved.label}.$gfOverrideNote",
+                chatNotice = "Persona -> ${resolved.label}"
+            )
+        }
 
         return when (action) {
             "open" -> {
+                val applyResult = if (rawPersona.isNotBlank()) applyPersonaSelection(rawPersona) else null
+                if (applyResult != null && applyResult.isError) {
+                    return applyResult
+                }
                 withContext(Dispatchers.Main) {
                     navigateTo(AppScreen.PersonaSection)
                 }
-                ToolExecutionResult(
-                    responseText = "Opened Persona Studio screen. Current active persona: $currentLabel.",
-                    chatNotice = "opened Persona Studio"
-                )
+                if (applyResult != null) {
+                    ToolExecutionResult(
+                        responseText = "Opened Persona Studio screen. ${applyResult.responseText}",
+                        chatNotice = applyResult.chatNotice
+                    )
+                } else {
+                    ToolExecutionResult(
+                        responseText = "Opened Persona Studio screen. Current active persona: $currentLabel.$gfOverrideNote",
+                        chatNotice = "opened Persona Studio"
+                    )
+                }
             }
             "list" -> {
                 val presets = VenomPresets.personaPresets.joinToString(", ") { "${it.name} (${it.summary})" }
                 val styles = VenomPresets.voicePersonalities.joinToString(", ") { it.label }
                 ToolExecutionResult(
-                    responseText = "Current persona: $currentLabel. Supported Persona Studio presets: $presets. Speaking styles: $styles.",
+                    responseText = "Current persona: $currentLabel. Supported Persona Studio presets: $presets. Speaking styles: $styles.$gfOverrideNote",
                     chatNotice = "${VenomPresets.personaPresets.size} persona presets"
                 )
             }
             "get_current" -> {
                 ToolExecutionResult(
-                    responseText = "Current active Persona Studio preset is $currentLabel (speaking tone: ${state.settings.voicePersonality}).",
+                    responseText = "Current active Persona Studio preset is $currentLabel (speaking tone: ${state.settings.voicePersonality}).$gfOverrideNote",
                     chatNotice = currentLabel
                 )
             }
             "restore_previous" -> {
                 val prevPrompt = storage.loadPreviousPersonaPrompt()
                 val prevStyle = storage.loadPreviousVoicePersonality()
-                if (prevPrompt == null && prevStyle == null) {
+                val hasPromptChange = prevPrompt != null && prevPrompt.trim() != state.settings.systemInstruction.trim()
+                val hasStyleChange = prevStyle != null && prevStyle != state.settings.voicePersonality
+                if (!hasPromptChange && !hasStyleChange) {
                     return ToolExecutionResult(
                         responseText = "No previous persona is saved yet. Current persona is $currentLabel.",
                         chatNotice = "no previous persona",
@@ -1863,8 +1924,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 val updated = state.settings.copy(
-                    systemInstruction = prevPrompt ?: state.settings.systemInstruction,
-                    voicePersonality = prevStyle ?: state.settings.voicePersonality
+                    systemInstruction = if (hasPromptChange) prevPrompt!! else state.settings.systemInstruction,
+                    voicePersonality = if (!hasPromptChange && hasStyleChange) prevStyle!! else state.settings.voicePersonality
                 )
                 storage.saveSettings(updated)
                 val restoredPreset = VenomPresets.personaPresets.firstOrNull {
@@ -1877,44 +1938,15 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                         snackbarMessage = "Restored previous persona: $restoredName."
                     )
                 }
-                if (isLiveSession) {
+                if (isLiveSession && !state.girlfriendMode.enabled) {
                     pendingLiveReconnectAfterTurnReason = "Persona restored to $restoredName"
                 }
                 ToolExecutionResult(
-                    responseText = "Restored previous persona ($restoredName) and persisted settings.",
+                    responseText = "Restored previous persona ($restoredName) and persisted settings.$gfOverrideNote",
                     chatNotice = "Persona -> $restoredName"
                 )
             }
-            "set" -> {
-                val resolved = AppToolRegistry.resolvePersona(rawPersona)
-                    ?: return ToolExecutionResult(
-                        responseText = "Unsupported persona '$rawPersona'. Supported personas: ${
-                            VenomPresets.personaPresets.joinToString(", ") { it.name }
-                        } (or styles: ${VenomPresets.voicePersonalities.joinToString(", ") { it.label }}).",
-                        chatNotice = "unsupported persona",
-                        isError = true
-                    )
-
-                val updated = when {
-                    resolved.personaPreset != null -> state.settings.copy(systemInstruction = resolved.personaPreset.prompt)
-                    resolved.voicePersonality != null -> state.settings.copy(voicePersonality = resolved.voicePersonality.id)
-                    else -> state.settings
-                }
-                storage.saveSettings(updated)
-                _uiState.update {
-                    it.copy(
-                        settings = updated,
-                        snackbarMessage = "Applied ${resolved.label} persona."
-                    )
-                }
-                if (isLiveSession) {
-                    pendingLiveReconnectAfterTurnReason = "Persona switched to ${resolved.label}"
-                }
-                ToolExecutionResult(
-                    responseText = "Switched Persona Studio to '${resolved.label}' and persisted it. Active AI responses now use ${resolved.label}.",
-                    chatNotice = "Persona -> ${resolved.label}"
-                )
-            }
+            "set" -> applyPersonaSelection(rawPersona)
             else -> ToolExecutionResult(
                 responseText = "Unsupported Persona Studio action '$action'.",
                 chatNotice = "invalid persona action",
@@ -1928,7 +1960,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         call: LiveFunctionCall,
         isLiveSession: Boolean
     ): ToolExecutionResult {
-        val enabled = call.args["enabled"]?.jsonPrimitive?.booleanOrNull
+        val enabled = AppToolRegistry.resolveGirlfriendToggleEnabled(call.args)
             ?: return ToolExecutionResult(
                 responseText = "Invalid argument: 'enabled' boolean (true or false) is required.",
                 chatNotice = "missing enabled flag",
@@ -2599,6 +2631,12 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         addLog("LIVE", "Reconnecting session safely: $reason")
         stopAudioAndService()
         liveClient.disconnect()
+        _uiState.update {
+            it.copy(
+                connectionState = LiveConnectionState.RECONNECTING,
+                statusMessage = "Reconnecting..."
+            )
+        }
         connectLiveWithState()
     }
 

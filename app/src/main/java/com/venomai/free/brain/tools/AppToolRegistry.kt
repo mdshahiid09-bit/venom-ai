@@ -224,32 +224,39 @@ object AppToolRegistry {
         ),
         ApprovedToolDefinition(
             name = TOOL_MANAGE_PERSONA_STUDIO,
-            description = "Open the Persona Studio screen, list available personas, switch to a supported persona preset (JARVIS Tactical, Ultra-Concise, Technical Architect, Friendly Companion) or speaking style, or restore the previous persona.",
+            description = "Open the Persona Studio screen, list available personas, switch to a supported persona preset (JARVIS Tactical, Ultra-Concise, Technical Architect, Friendly Companion) or speaking style (Professional Jarvis, Funny Jarvis, Calm Jarvis, Confident Jarvis), or restore the previous persona.",
             parameters = listOf(
                 ToolParameterSpec(
                     name = "action",
                     type = "STRING",
-                    description = "Operation: 'open' to navigate to Persona Studio, 'set' to switch persona, 'restore_previous' to revert, 'list' to view options, or 'get_current' to check active persona.",
+                    description = "Operation: 'open' to navigate to Persona Studio (optionally also pass persona to apply first), 'set' to switch persona, 'restore_previous' to revert, 'list' to view options, or 'get_current' to check active persona.",
                     required = true,
                     enumValues = listOf("open", "set", "restore_previous", "list", "get_current")
                 ),
                 ToolParameterSpec(
                     name = "persona",
                     type = "STRING",
-                    description = "Supported persona name when action='set'.",
+                    description = "Supported persona name when action='set' (or optional when action='open').",
                     required = false
                 )
             )
         ),
         ApprovedToolDefinition(
             name = TOOL_TOGGLE_GIRLFRIEND_MODE,
-            description = "Turn Venom AI Girlfriend Mode ON (true) or OFF (false to restore normal Venom AI assistant mode).",
+            description = "Turn Venom AI Girlfriend Mode ON (enabled=true) or OFF (enabled=false to restore normal Venom AI assistant mode).",
             parameters = listOf(
                 ToolParameterSpec(
                     name = "enabled",
                     type = "BOOLEAN",
                     description = "true to enable Girlfriend Mode, false to disable it and restore normal assistant mode.",
                     required = true
+                ),
+                ToolParameterSpec(
+                    name = "action",
+                    type = "STRING",
+                    description = "Optional alias ('enable', 'disable', 'on', 'off') when enabled boolean is not specified directly.",
+                    required = false,
+                    enumValues = listOf("enable", "disable", "on", "off")
                 )
             )
         ),
@@ -346,7 +353,7 @@ object AppToolRegistry {
             TOOL_MANAGE_PERSONA_STUDIO -> {
                 val action = str("action").lowercase()
                 when {
-                    action !in setOf("open", "set", "restore_previous", "list", "get_current") ->
+                    action !in setOf("open", "set", "restore_previous", "restore", "list", "get_current") ->
                         "action must be one of: open, set, restore_previous, list, get_current"
                     action == "set" && str("persona").isEmpty() ->
                         "'persona' is required when action is 'set'"
@@ -354,7 +361,11 @@ object AppToolRegistry {
                 }
             }
             TOOL_TOGGLE_GIRLFRIEND_MODE -> {
-                if (!hasBoolean("enabled")) "'enabled' boolean (true/false) is required" else null
+                if (resolveGirlfriendToggleEnabled(args) == null) {
+                    "'enabled' boolean (true/false) is required"
+                } else {
+                    null
+                }
             }
             TOOL_MANAGE_GF_NAME -> {
                 val action = str("action").lowercase()
@@ -471,36 +482,65 @@ object AppToolRegistry {
     }
 
     /**
+     * Parses Girlfriend Mode toggle intent cleanly from JSON boolean literals, string booleans
+     * ("true"/"false", "on"/"off", "enable"/"disable"), or fallback action/mode/state parameters.
+     */
+    fun resolveGirlfriendToggleEnabled(args: JsonObject): Boolean? {
+        fun parseToken(key: String): Boolean? {
+            val prim = args[key]?.jsonPrimitive ?: return null
+            prim.booleanOrNull?.let { return it }
+            return when (prim.contentOrNull?.trim()?.lowercase()) {
+                "true", "yes", "on", "enable", "enabled", "1", "chalu", "start", "activate" -> true
+                "false", "no", "off", "disable", "disabled", "0", "band", "stop", "deactivate", "normal" -> false
+                else -> null
+            }
+        }
+        return parseToken("enabled")
+            ?: parseToken("action")
+            ?: parseToken("mode")
+            ?: parseToken("state")
+    }
+
+    /**
      * Resolves supported Persona Studio presets & speaking personalities strictly from VenomPresets.
      */
     fun resolvePersona(raw: String?): PersonaSelection? {
         val cleaned = raw?.trim()?.lowercase().orEmpty()
         if (cleaned.isEmpty()) return null
+        val stripped = cleaned
+            .replace(Regex("\\b(persona|preset|mode|style)\\b"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
 
-        VenomPresets.personaPresets.firstOrNull {
-            it.name.equals(cleaned, ignoreCase = true) ||
-                it.name.lowercase().replace("-", " ") == cleaned.replace("-", " ")
-        }?.let { return PersonaSelection(personaPreset = it) }
+        val candidates = listOf(cleaned, stripped).filter { it.isNotEmpty() }.distinct()
+        for (candidate in candidates) {
+            VenomPresets.personaPresets.firstOrNull {
+                it.name.equals(candidate, ignoreCase = true) ||
+                    it.name.lowercase().replace("-", " ") == candidate.replace("-", " ")
+            }?.let { return PersonaSelection(personaPreset = it) }
 
-        VenomPresets.voicePersonalities.firstOrNull {
-            it.id.equals(cleaned, ignoreCase = true) ||
-                it.label.equals(cleaned, ignoreCase = true)
-        }?.let { return PersonaSelection(voicePersonality = it) }
+            VenomPresets.voicePersonalities.firstOrNull {
+                it.id.equals(candidate, ignoreCase = true) ||
+                    it.label.equals(candidate, ignoreCase = true)
+            }?.let { return PersonaSelection(voicePersonality = it) }
+        }
 
+        val norm = stripped.ifEmpty { cleaned }
         return when {
-            cleaned == "jarvis" || cleaned == "tactical" || cleaned == "default" || cleaned == "normal" ->
+            norm == "jarvis" || norm == "tactical" || norm == "default" || norm == "normal" ||
+                norm == "normal assistant" || norm == "reset" || norm == "professional" || norm == "professional jarvis" ->
                 PersonaSelection(personaPreset = VenomPresets.personaPresets.first { it.name == "JARVIS Tactical" })
-            cleaned == "concise" || cleaned == "short" || cleaned == "brief" ->
+            norm == "concise" || norm == "short" || norm == "brief" || norm == "ultra concise" ->
                 PersonaSelection(personaPreset = VenomPresets.personaPresets.first { it.name == "Ultra-Concise" })
-            cleaned == "technical" || cleaned == "architect" || cleaned == "developer" || cleaned == "coding" ->
+            norm == "technical" || norm == "architect" || norm == "developer" || norm == "coding" ->
                 PersonaSelection(personaPreset = VenomPresets.personaPresets.first { it.name == "Technical Architect" })
-            cleaned == "friendly" || cleaned == "companion" ->
+            norm == "friendly" || norm == "companion" || norm == "friendly assistant" ->
                 PersonaSelection(personaPreset = VenomPresets.personaPresets.first { it.name == "Friendly Companion" })
-            cleaned == "funny" || cleaned == "witty" || cleaned == "humorous" ->
+            norm == "funny" || norm == "witty" || norm == "humorous" ->
                 PersonaSelection(voicePersonality = VenomPresets.voicePersonalities.first { it.id == "Funny Jarvis" })
-            cleaned == "calm" || cleaned == "peaceful" ->
+            norm == "calm" || norm == "peaceful" ->
                 PersonaSelection(voicePersonality = VenomPresets.voicePersonalities.first { it.id == "Calm Jarvis" })
-            cleaned == "confident" || cleaned == "direct" ->
+            norm == "confident" || norm == "direct" ->
                 PersonaSelection(voicePersonality = VenomPresets.voicePersonalities.first { it.id == "Confident Jarvis" })
             else -> null
         }

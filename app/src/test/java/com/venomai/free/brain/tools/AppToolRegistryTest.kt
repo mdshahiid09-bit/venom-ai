@@ -6,11 +6,16 @@ import com.venomai.free.brain.AIResponseProcessor
 import com.venomai.free.brain.AIResponseValidator
 import com.venomai.free.brain.AIToolOrchestrator
 import com.venomai.free.brain.IntentType
+import com.venomai.free.brain.PromptMode
+import com.venomai.free.brain.SystemPromptEngine
 import com.venomai.free.data.chat.GeminiChatClient
 import com.venomai.free.data.live.GeminiLiveClient
+import com.venomai.free.data.model.CustomerLicenseState
 import com.venomai.free.data.model.GirlfriendModeConfig
 import com.venomai.free.data.model.GlobalCustomInstructionsConfig
+import com.venomai.free.data.model.LicenseStatus
 import com.venomai.free.data.model.OrbStyle
+import com.venomai.free.data.model.PlanTier
 import com.venomai.free.data.model.VenomSettings
 import com.venomai.free.data.storage.MemoryStore
 import com.venomai.free.data.tools.ToolExecutionResult
@@ -235,5 +240,43 @@ class AppToolRegistryTest {
         )
         assertTrue(failed.isError)
         assertTrue(processor.formatToolOutcomeForModel(AppToolRegistry.TOOL_CHANGE_ORB, failed).startsWith("FAILED"))
+    }
+
+    @Test
+    fun girlfriendToggleSupportsBooleanStringAndActionAliasesAndPromptBlocksUnsolicitedIntro() {
+        assertEquals(true, AppToolRegistry.resolveGirlfriendToggleEnabled(buildJsonObject { put("enabled", true) }))
+        assertEquals(false, AppToolRegistry.resolveGirlfriendToggleEnabled(buildJsonObject { put("enabled", "false") }))
+        assertEquals(true, AppToolRegistry.resolveGirlfriendToggleEnabled(buildJsonObject { put("enabled", "on") }))
+        assertEquals(false, AppToolRegistry.resolveGirlfriendToggleEnabled(buildJsonObject { put("action", "disable") }))
+        assertNull(AIToolOrchestrator.validateToolArgs(AppToolRegistry.TOOL_TOGGLE_GIRLFRIEND_MODE, buildJsonObject {
+            put("action", "enable")
+        }))
+
+        assertNotNull(AppToolRegistry.resolvePersona("Technical Architect persona"))
+        assertNotNull(AppToolRegistry.resolvePersona("Normal Assistant"))
+        val engine = AIReasoningEngine()
+        val gfOff = engine.classifyIntent(AIRequest("GF band karo", isVoiceTurn = false, emptyList(), VenomSettings()))
+        assertEquals(AppToolRegistry.TOOL_TOGGLE_GIRLFRIEND_MODE, gfOff.suggestedTool)
+
+        val promptEngine = SystemPromptEngine()
+        val normalPrompt = promptEngine.assemble(
+            settings = VenomSettings(systemInstruction = "Custom Persona Instruction"),
+            memories = emptyList(),
+            recentContext = emptyList(),
+            mode = PromptMode.TEXT_CHAT
+        )
+        assertFalse(normalPrompt.contains("Always introduce yourself"))
+        assertTrue(normalPrompt.contains("GREETING & INTRODUCTION RULE"))
+        assertTrue(normalPrompt.contains("[2A. ACTIVE PERSONA STUDIO]"))
+
+        val gfPrompt = promptEngine.assemble(
+            settings = VenomSettings(),
+            memories = emptyList(),
+            recentContext = emptyList(),
+            girlfriendMode = GirlfriendModeConfig(enabled = true, companionName = "Aanya"),
+            licenseState = CustomerLicenseState(planTier = PlanTier.PRO, status = LicenseStatus.ACTIVE)
+        )
+        assertFalse(gfPrompt.contains("introduce and refer to yourself naturally"))
+        assertTrue(gfPrompt.contains("NEVER proactively introduce yourself"))
     }
 }

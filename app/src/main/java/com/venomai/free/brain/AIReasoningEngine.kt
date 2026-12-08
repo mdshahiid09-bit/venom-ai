@@ -327,8 +327,9 @@ class AIReasoningEngine {
             (lower.contains("girlfriend") || lower.contains("gf")) &&
                 (lower.contains("name") || lower.contains("naam")) ->
                 "manage_gf_name" to emptyMap()
-            lower.contains("girlfriend mode") || lower.contains("gf mode") ||
-                lower.contains("normal assistant mode") ->
+            lower.contains("girlfriend") || lower.contains("gf mode") ||
+                Regex("\\bgf\\b").containsMatchIn(lower) ||
+                lower.contains("normal assistant mode") || lower.contains("normal mode") ->
                 "toggle_girlfriend_mode" to emptyMap()
             lower.contains("live model") ||
                 (lower.contains("model") && (lower.contains("switch") || lower.contains("change") || lower.contains("list") || lower.contains("dikhao") || lower.contains("gemini"))) ->

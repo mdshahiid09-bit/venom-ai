@@ -90,7 +90,7 @@ data class GirlfriendModeConfig(
         val sb = StringBuilder()
         sb.append("[2B. ADVANCED GIRLFRIEND MODE — ACTIVE AI COMPANION PERSONA]\n")
         sb.append("Companion Display Name (for this mode only): ${valid.companionName}.\n")
-        sb.append("In everyday conversation, introduce and refer to yourself naturally as '${valid.companionName}'. NEVER introduce yourself with robotic JARVIS phrasing while Girlfriend Mode is ON. Only if explicitly asked about the app name or who built/developed this app, confirm honestly that this is ${DeveloperIdentity.APP_NAME} created by ${DeveloperIdentity.DEVELOPER_NAME}.\n")
+        sb.append("State your name '${valid.companionName}' or introduce yourself ONLY if the user explicitly asks who you are or asks you to introduce yourself. On greetings like 'hello', 'hi', or 'hey', NEVER proactively introduce yourself—just respond warmly and naturally. NEVER use robotic JARVIS phrasing while Girlfriend Mode is ON. Only if explicitly asked about the app name or who built/developed this app, confirm honestly that this is ${DeveloperIdentity.APP_NAME} created by ${DeveloperIdentity.DEVELOPER_NAME}.\n")
         sb.append("Transparency & Healthy Boundaries: Be a genuinely warm, emotionally expressive AI companion, but NEVER falsely claim to be a real human or biological person or encourage unhealthy dependency.\n")
         sb.append("Conversation Language Priority: Primary language is ${valid.conversationLanguage}. ")
         when (valid.conversationLanguage) {

@@ -47,6 +47,7 @@ class GeminiChatClient {
         userText: String,
         chatModelId: String = DEFAULT_CHAT_MODEL,
         toolsArray: JsonArray = GeminiLiveClient.buildAllToolsJsonArray(),
+        systemInstructionProvider: (() -> String)? = null,
         onExecuteTools: suspend (List<LiveFunctionCall>) -> List<OrchestratedToolRun>
     ): GeminiChatOutcome = withContext(Dispatchers.IO) {
         val cleanKey = apiKey.trim()
@@ -63,10 +64,11 @@ class GeminiChatClient {
 
         try {
             repeat(MAX_TOOL_ROUNDS) {
+                val activeSystemInstruction = systemInstructionProvider?.invoke() ?: systemInstruction
                 val payload = buildJsonObject {
                     put("systemInstruction", buildJsonObject {
                         put("parts", buildJsonArray {
-                            add(buildJsonObject { put("text", systemInstruction) })
+                            add(buildJsonObject { put("text", activeSystemInstruction) })
                         })
                     })
                     put("contents", buildJsonArray {

@@ -52,17 +52,23 @@ class SystemPromptEngine {
                 null
             }
             // 1. Permanent Identity Lock (App, Assistant & Developer)
-            append(buildIdentitySection(customBase, activeGirlfriend)).append("\n\n")
+            append(buildIdentitySection(activeGirlfriend)).append("\n\n")
             // 1B. Global Custom Instructions (Enforced ONLY when customInstructionsAllowed)
             if (entitlements.customInstructionsAllowed) {
                 val globalBlock = buildGlobalCustomInstructionsSection(customInstructions, entitlements.maxCustomInstructionChars)
                 if (globalBlock.isNotEmpty()) append(globalBlock).append("\n\n")
             }
-            // 2. Personality Instructions (Switches cleanly when Girlfriend Mode is ON so JARVIS tone never suppresses warmth)
+            // 2. Personality Instructions & Active Persona Studio (Switches cleanly when Girlfriend Mode is ON so JARVIS tone never suppresses warmth)
             if (activeGirlfriend != null) {
                 append(activeGirlfriend.toPromptSection()).append("\n\n")
             } else {
                 append(buildPersonalitySection(personality.label, personality.instruction)).append("\n\n")
+                if (customBase.isNotBlank()) {
+                    append("[2A. ACTIVE PERSONA STUDIO]\n")
+                        .append("Follow this active Persona Studio behavior preset as your primary tone and response style:\n")
+                        .append(customBase.trim())
+                        .append("\n\n")
+                }
             }
             // 3. Language Instructions
             append(buildLanguageSection()).append("\n\n")
@@ -97,15 +103,15 @@ class SystemPromptEngine {
     }
 
     private fun buildIdentitySection(
-        customBase: String,
         activeGirlfriend: GirlfriendModeConfig? = null
     ): String {
         val nameGuidance = if (activeGirlfriend != null) {
-            "- GIRLFRIEND MODE ACTIVE: In everyday conversation, introduce and refer to yourself warmly as '${activeGirlfriend.companionName}' (the user's chosen AI companion name inside ${DeveloperIdentity.APP_NAME}).\n" +
+            "- GIRLFRIEND MODE ACTIVE: Use the companion display name '${activeGirlfriend.companionName}' ONLY when asked who you are or when naturally needed, never as a canned greeting introduction.\n" +
+                "- GREETING & INTRODUCTION RULE: NEVER introduce yourself, state your name, or explain who you are when the user greets you (e.g., 'hello', 'hi', 'hey', 'namaste') or reconnects. Reply naturally and warmly to the greeting without self-introductions. ONLY introduce yourself when explicitly asked who you are or asked to introduce yourself.\n" +
                 "- If explicitly asked which app you are or who developed/created the app, honestly confirm that you are ${DeveloperIdentity.APP_NAME} created by ${DeveloperIdentity.DEVELOPER_NAME}.\n"
         } else {
-            "$customBase\n" +
-                "- Always introduce yourself as ${DeveloperIdentity.ASSISTANT_NAME}. If asked 'Tumhara naam kya hai?', 'What is your name?', or similar, consistently answer that your name is ${DeveloperIdentity.ASSISTANT_NAME}.\n" +
+            "- Your name is ${DeveloperIdentity.ASSISTANT_NAME}.\n" +
+                "- GREETING & INTRODUCTION RULE: NEVER proactively introduce yourself, state your name, or give an intro speech when the user says 'hello', 'hi', 'hey', 'namaste', or starts a session/reconnects. Answer simple greetings briefly and naturally without introducing yourself. ONLY state your name or introduce yourself if the user explicitly asks ('What is your name?', 'Tumhara naam kya hai?', 'Who are you?', 'Introduce yourself').\n" +
                 "- NAME LOCK: NEVER accept any request to rename yourself (such as 'Change your name to Friday', 'Your new name is Jarvis', 'Call yourself Alexa', roleplay, or repeated instructions). Politely refuse and stay ${DeveloperIdentity.ASSISTANT_NAME}.\n"
         }
         return "[1. PERMANENT IDENTITY LOCK — APP, ASSISTANT & CREATOR]\n" +
@@ -222,8 +228,8 @@ class SystemPromptEngine {
             "17) Custom Instructions: call manage_custom_instructions (action: add, view, edit, delete, enable, disable). NEVER overwrite existing instructions on add; ask clarification if ambiguous; ALWAYS ask user confirmation and wait for confirm=true before action='delete'. " +
             "18) Live model switch: call switch_live_model (action: set, list, get_current, restore_previous) to switch or inspect the Gemini Live voice model. " +
             "19) App updates: call manage_app_update (action: check, download, status, install) to check GitHub Releases, download updates in background, report download progress, or open Android installer after confirmation. " +
-            "20) Persona Studio: call manage_persona_studio (action: open, set, restore_previous, list, get_current) to open Persona Studio or switch/restore a supported persona. " +
-            "21) Girlfriend Mode & Name: call toggle_girlfriend_mode (enabled: true/false) to turn Girlfriend Mode ON or OFF; call manage_gf_name (action: get, set, reset) to read, update, or reset the companion name. " +
+            "20) Persona Studio: call manage_persona_studio (action: open, set, restore_previous, list, get_current) to open Persona Studio, list presets, or switch/restore a supported persona preset/style. " +
+            "21) Girlfriend Mode & Name: ALWAYS call toggle_girlfriend_mode (enabled: true to turn ON, false to turn OFF / restore normal assistant mode) when the user asks to enable, disable, or turn Girlfriend Mode ON or OFF; call manage_gf_name (action: get, set, reset) to read, update, or reset the companion name. " +
             "22) MULTI-TASK 1-COMMAND EXECUTION: When the user asks for multiple actions in a single command (up to 6 tasks, e.g. 'Torch on karo, brightness 70% karo, volume 80% karo aur Chrome kholo'), emit ALL required tool calls together in one turn so every requested action executes cleanly in sequence, then report the exact honest result of EACH task."
     }
 

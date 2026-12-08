@@ -372,3 +372,15 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
 - **Testing & Verification:**
   - Unit tests in `app/src/test/java/com/venomai/free/brain/tools/AppToolRegistryTest.kt` (9 `@Test` methods).
   - Test both **AI Chat** (Live Voice OFF via REST function calling) and **Gemini Live** (Live Voice ON via WebSocket tool calls) for all 8 tools, plus unsupported arguments, permission denials, duplicate call skipping, and app-restart persistence.
+
+---
+
+### Tool 6, Tool 7 & Greeting Introduction Fixes (`v1.0.84`, `versionCode = 85`)
+- **Explicit-Only Self-Introduction (`SystemPromptEngine.kt`, `GirlfriendModeConfig.kt`):**
+  - Removed unconditional self-introduction directives from `buildIdentitySection()` and `GirlfriendModeConfig.toPromptSection()`, replacing them with a strict `GREETING & INTRODUCTION RULE` so neither normal Venom AI nor Girlfriend Mode introduces itself on `"hello"`, `"hi"`, `"namaste"`, or Live reconnects unless explicitly asked.
+- **Persona Studio Tool 6 (`manage_persona_studio`) & AI Chat Post-Tool Prompt Refresh (`SystemPromptEngine.kt`, `AppToolRegistry.kt`, `GeminiChatClient.kt`, `VenomViewModel.kt`):**
+  - Separated `settings.systemInstruction` out of Identity Lock into `[2A. ACTIVE PERSONA STUDIO]` and passed `systemInstructionProvider` into `GeminiChatClient.sendMessage()` so Chat tool calls (`manage_persona_studio`, `toggle_girlfriend_mode`, `change_language`, `manage_custom_instructions`, `manage_gf_name`) immediately update the final reply turn.
+  - Handled `action="set", persona="previous"` (and `"pichla"`/`"last"`) cleanly, supported `action="open"` with an optional `persona`, prevented unrelated `voicePersonality` overwrites during `restore_previous`, normalized `"persona"`/`"mode"`/`"style"` suffixes in `resolvePersona()`, and surfaced active Girlfriend Mode override notices.
+- **Girlfriend Mode Tool 7 (`toggle_girlfriend_mode`) Reliability (`AppToolRegistry.kt`, `AIReasoningEngine.kt`, `VenomViewModel.kt`):**
+  - Added `AppToolRegistry.resolveGirlfriendToggleEnabled()` for flexible boolean, string (`"on"`/`"off"`/`"enable"`/`"disable"`), and `action` argument parsing, broadened `AIReasoningEngine.detectToolMatch()` for short GF commands, and updated `reconnectLiveWithCurrentState()` to transition cleanly through `LiveConnectionState.RECONNECTING`.
+- **Tests:** Expanded `AppToolRegistryTest.kt` to **10 `@Test` methods**.
