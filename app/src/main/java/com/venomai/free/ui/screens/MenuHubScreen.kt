@@ -88,6 +88,21 @@ fun MenuHubScreen(
         SectionNavCard(
             iconRes = R.drawable.ic_shield,
             accent = VenomColors.EmeraldAccent,
+            title = "Owner Voice ID",
+            subtitle = if (uiState.ownerVoiceConfig.isEffectivelyLocked(uiState.enrolledOwners.size)) {
+                "Active (${uiState.enrolledOwners.size} owner) • Ignores non-owners, TV & ambient noise."
+            } else {
+                "Biometric speaker lock & 10-sentence voiceprint enrollment (PRO / MAX)."
+            },
+            badge = if (!uiState.currentEntitlements().ownerVoiceIdAllowed) "PRO"
+            else if (uiState.ownerVoiceConfig.isEffectivelyLocked(uiState.enrolledOwners.size)) "LOCKED"
+            else "OPEN",
+            onClick = { onNavigateSection(AppScreen.OwnerVoiceIdSection) }
+        )
+
+        SectionNavCard(
+            iconRes = R.drawable.ic_shield,
+            accent = VenomColors.EmeraldAccent,
             title = "Permission Manager",
             subtitle = "Manage Microphone, Notifications, Contacts, Install APKs & WhatsApp Accessibility.",
             badge = "CONTROL",

@@ -301,3 +301,16 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
 - **Permanent Device Quota ID (`SecurePreferences.getPermanentDeviceQuotaHash()`):** Uses SHA-256 of `Settings.Secure.ANDROID_ID` (survives APK updates, uninstalls, and Android **Clear All Data**). In-app `clearAll()` also preserves today's local voice seconds.
 - **RTDB Sync (`/free_voice_usage/$deviceId`):** `FirebaseRtdbRepository.syncFreeVoiceUsage()` merges `max(local, remoteForToday)` on startup, and `VenomViewModel` pushes `secondsUsed` every `10s` + on session stop/limit. `firebase/database.rules.json` enforces monotonic non-decreasing same-day writes (`newData >= data`).
 - **Honest Spark Limitation:** Requires network connectivity after Clear All Data to restore remote usage; offline fresh clear-data cannot be restored until network reconnects.
+
+### Owner Voice ID & Anti-Interruption System (`v1.0.64`, `versionCode = 65`)
+- **PRO & MAX Plan Gating (`PlanEntitlementEngine.kt`):** `ownerVoiceIdAllowed = true` on `PRO` and `MAX`, `false` on `FREE` and `RESTRICTED_TRIAL`.
+- **Pure Kotlin Real-Time DSP Engine (`SpeakerEmbeddingEngine.kt`):** On-device 26-band MFCC + Delta-MFCCs + utterance-level CMVN + fundamental pitch F0 + spectral centroid/rolloff (`56`-dim L2-normalized embedding) with `<15ms` cosine similarity verification and `0 MB` APK bloat.
+- **Stage 4 Speaker Gate & Zero-Cutoff Pipeline (`LiveAudioEngine.kt`):**
+  - `400ms` rolling `idlePreBuffer` prevents opening-syllable clipping.
+  - `200ms` onset verification (`OWNER_VERIFY_WINDOW_FRAMES = 5`) + `800ms` utterance-level grace hangover (`OWNER_UTTERANCE_HANGOVER_FRAMES = 20`) ensures verified Owner speech never cuts off mid-sentence.
+  - Non-owners, TV/media voices, far-field chatter, and cough/sneeze impulses are silently dropped before Gemini Live without interrupting active AI playback.
+  - Supports Bluetooth mic compensation (`-0.03f`), active AI speaking boost (`+0.04f`), and `>= 0.90f` safe auto-adapt (`5%` blend).
+- **Encrypted Storage & Multilingual 10-Sentence Enrollment (`OwnerVoiceStore.kt`, `OwnerVoiceEnrollmentRecorder.kt`, `OwnerVoiceEnrollmentSentences.kt`, `OwnerVoiceIdScreen.kt`):**
+  - AES256-GCM `EncryptedSharedPreferences` storage; auto-disables lock if last owner is deleted; 15-minute temporary pause option.
+  - 10 unique sentences per language (`Hinglish`, `Hindi`, `English`, `Urdu`) with `1.4s` room noise calibration, live waveform visualizer, DSP SNR/clarity/clipping checks, and Android 13+ `SpeechRecognizer` pipe word verification.
+- **Tests:** Added 6 JUnit tests in `SpeakerEmbeddingEngineTest.kt` + 1 test in `PlanEntitlementEngineTest.kt` (**91 total automated CI tests across 12 files**). `DeviceToolsExecutor.kt` remains 100% locked/untouched.

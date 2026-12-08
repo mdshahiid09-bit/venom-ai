@@ -1,0 +1,106 @@
+package com.venomai.free.data.model
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+enum class VoiceStrictnessLevel(
+    val id: String,
+    val label: String,
+    val threshold: Float,
+    val description: String
+) {
+    BALANCED(
+        id = "balanced",
+        label = "Balanced",
+        threshold = 0.72f,
+        description = "Best for quiet rooms and relaxed everyday use"
+    ),
+    HIGH(
+        id = "high",
+        label = "High (Recommended)",
+        threshold = 0.80f,
+        description = "Strong protection against TV, media, and nearby voices"
+    ),
+    ULTRA_STRICT(
+        id = "ultra_strict",
+        label = "Ultra Strict",
+        threshold = 0.86f,
+        description = "Maximum rejection for noisy rooms and speaker playback"
+    );
+
+    companion object {
+        fun fromId(id: String?): VoiceStrictnessLevel {
+            return entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: HIGH
+        }
+    }
+}
+
+@Serializable
+data class OwnerVoiceProfile(
+    val id: String,
+    val name: String,
+    val isPrimary: Boolean,
+    val languageCode: String,
+    val enrolledAtMs: Long,
+    val qualityScorePercent: Int,
+    val embedding: List<Float>,
+    val sampleCount: Int = 10,
+    val avgPitchHz: Float = 0f,
+    val avgSnrDb: Float = 0f
+)
+
+@Serializable
+data class OwnerVoiceConfig(
+    val ownerLockEnabled: Boolean = false,
+    val strictness: VoiceStrictnessLevel = VoiceStrictnessLevel.HIGH,
+    val rejectCoughSneezeNoise: Boolean = true,
+    val rejectFarFieldTvChatter: Boolean = true,
+    val autoAdaptHighConfidence: Boolean = true,
+    val temporaryPauseUntilMs: Long = 0L
+) {
+    fun isTemporarilyPaused(nowMs: Long = System.currentTimeMillis()): Boolean {
+        return temporaryPauseUntilMs > nowMs
+    }
+
+    fun isEffectivelyLocked(
+        enrolledOwnersCount: Int,
+        nowMs: Long = System.currentTimeMillis()
+    ): Boolean {
+        return ownerLockEnabled && enrolledOwnersCount > 0 && !isTemporarilyPaused(nowMs)
+    }
+}
+
+data class VoiceVerificationDecision(
+    val allowed: Boolean,
+    val similarity: Float,
+    val matchedOwnerId: String? = null,
+    val matchedOwnerName: String? = null,
+    val reason: String,
+    val usedThreshold: Float,
+    val isBluetoothCompensated: Boolean = false
+)
+
+data class LiveVoiceGateTelemetry(
+    val lastSimilarity: Float = 0f,
+    val lastMatchedOwner: String? = null,
+    val lastReason: String = "Standby",
+    val lastDecisionAllowed: Boolean = true,
+    val blockedCount: Int = 0,
+    val acceptedCount: Int = 0,
+    val lastEvaluatedAtMs: Long = 0L,
+    val ambientNoiseFloor: Float = 0f,
+    val utteranceLocked: Boolean = false
+)
+
+data class EnrollmentStepCheckResult(
+    val passed: Boolean,
+    val clarityScore: Int,
+    val snrDb: Float,
+    val voicedRatio: Float,
+    val clippingRatio: Float,
+    val wordMatchPercent: Int,
+    val recognizedText: String,
+    val rejectionReason: String? = null,
+    val embedding: List<Float>? = null,
+    val pitchHz: Float = 0f
+)

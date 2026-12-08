@@ -337,6 +337,7 @@ sealed interface AppScreen {
     data object MemoriesSection : AppScreen
     data object LogsSection : AppScreen
     data object VoicePersonalitySection : AppScreen
+    data object OwnerVoiceIdSection : AppScreen
 }
 
 data class VenomUiState(
@@ -347,6 +348,9 @@ data class VenomUiState(
     val userProfile: UserPersonalProfile = UserPersonalProfile(),
     val customInstructions: GlobalCustomInstructionsConfig = GlobalCustomInstructionsConfig(),
     val girlfriendMode: GirlfriendModeConfig = GirlfriendModeConfig(),
+    val ownerVoiceConfig: OwnerVoiceConfig = OwnerVoiceConfig(),
+    val enrolledOwners: List<OwnerVoiceProfile> = emptyList(),
+    val voiceGateTelemetry: LiveVoiceGateTelemetry = LiveVoiceGateTelemetry(),
     val rtdbState: RtdbUiState = RtdbUiState(),
     val licenseState: CustomerLicenseState = CustomerLicenseState(),
     val dailyTurnsUsed: Int = 0,

@@ -158,6 +158,26 @@ fun SettingsScreen(
             onClick = { onNavigateSection(AppScreen.PlansLicenseSection) }
         )
 
+        // Owner Voice ID & Anti-Interruption
+        SectionNavCard(
+            iconRes = R.drawable.ic_shield,
+            accent = VenomColors.EmeraldAccent,
+            title = "Owner Voice ID",
+            subtitle = when {
+                !uiState.currentEntitlements().ownerVoiceIdAllowed -> "PRO / MAX Exclusive • Biometric speaker lock & anti-TV filter."
+                uiState.ownerVoiceConfig.isEffectivelyLocked(uiState.enrolledOwners.size) ->
+                    "LOCKED • ${uiState.enrolledOwners.size} owner(s) • ${uiState.ownerVoiceConfig.strictness.label}"
+                uiState.ownerVoiceConfig.isTemporarilyPaused() -> "PAUSED (15m) • Tap to resume Owner Voice Lock."
+                else -> "OFF • Enroll your voice so Venom only obeys you."
+            },
+            badge = when {
+                !uiState.currentEntitlements().ownerVoiceIdAllowed -> "PRO"
+                uiState.ownerVoiceConfig.isEffectivelyLocked(uiState.enrolledOwners.size) -> "LOCKED"
+                else -> "OPEN"
+            },
+            onClick = { onNavigateSection(AppScreen.OwnerVoiceIdSection) }
+        )
+
         // 3. Voice, Accent & Loudspeaker
         SectionNavCard(
             iconRes = R.drawable.ic_speaker,

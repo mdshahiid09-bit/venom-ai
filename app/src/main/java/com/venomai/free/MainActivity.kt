@@ -59,6 +59,7 @@ import com.venomai.free.ui.screens.GirlfriendModeScreen
 import com.venomai.free.ui.screens.GlobalInstructionsScreen
 import com.venomai.free.ui.screens.PersonalInfoScreen
 import com.venomai.free.ui.screens.BuyPlanScreen
+import com.venomai.free.ui.screens.OwnerVoiceIdScreen
 import com.venomai.free.ui.screens.PlansLicenseScreen
 import com.venomai.free.ui.screens.PersonaSectionScreen
 import com.venomai.free.ui.screens.SettingsScreen
@@ -335,6 +336,23 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onStartLiveWithGirlfriend = { viewModel.startLiveWithGirlfriendMode() }
                 )
 
+                AppScreen.OwnerVoiceIdSection -> OwnerVoiceIdScreen(
+                    entitlements = uiState.currentEntitlements(),
+                    config = uiState.ownerVoiceConfig,
+                    enrolledOwners = uiState.enrolledOwners,
+                    telemetry = uiState.voiceGateTelemetry,
+                    recorder = viewModel.ownerVoiceRecorder,
+                    onBack = { viewModel.navigateBack() },
+                    onPauseLiveMic = { viewModel.pauseLiveMicForVoiceEnrollment() },
+                    onUpdateConfig = { viewModel.updateOwnerVoiceConfig(it) },
+                    onSaveOwner = { viewModel.saveEnrolledOwner(it) },
+                    onDeleteOwner = { viewModel.deleteEnrolledOwner(it) },
+                    onPause15Min = { viewModel.pauseOwnerVoiceLock15Min() },
+                    onResumeLock = { viewModel.resumeOwnerVoiceLock() },
+                    onOpenBuyPlan = { viewModel.navigateTo(AppScreen.BuyPlanSection) },
+                    onOpenPlansLicense = { viewModel.navigateTo(AppScreen.PlansLicenseSection) }
+                )
+
                 AppScreen.PlansLicenseSection -> PlansLicenseScreen(
                     uiState = uiState,
                     onBack = { viewModel.navigateBack() },
@@ -361,6 +379,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                                     uiState = uiState,
                                     onOpenMenu = { viewModel.selectTab(MainTab.MODULES) },
                                     onOpenSettings = { viewModel.navigateTo(AppScreen.SettingsHub) },
+                                    onOpenOwnerVoiceId = { viewModel.navigateTo(AppScreen.OwnerVoiceIdSection) },
                                     onOrbTap = { requestMicAndToggle() },
                                     onToggleMute = { viewModel.toggleMute() },
                                     onMinimizeApp = { (context as? Activity)?.moveTaskToBack(true) },

@@ -121,4 +121,28 @@ class PlanEntitlementEngineTest {
         assertTrue(free.isDailyVoiceTimeExceeded(3600))
         assertEquals(0, free.remainingDailyVoiceSeconds(3600))
     }
+
+    @Test
+    fun ownerVoiceIdIsGatedToProAndMaxPlansOnly() {
+        val freeEnt = PlanEntitlementEngine.resolve(CustomerLicenseState(planTier = PlanTier.FREE, status = LicenseStatus.FREE))
+        assertFalse(freeEnt.ownerVoiceIdAllowed)
+
+        val proEnt = PlanEntitlementEngine.resolve(
+            CustomerLicenseState(
+                planTier = PlanTier.PRO,
+                status = LicenseStatus.ACTIVE,
+                expiresAtEpochMs = System.currentTimeMillis() + 86_400_000L
+            )
+        )
+        assertTrue(proEnt.ownerVoiceIdAllowed)
+
+        val maxEnt = PlanEntitlementEngine.resolve(
+            CustomerLicenseState(
+                planTier = PlanTier.MAX,
+                status = LicenseStatus.ACTIVE,
+                expiresAtEpochMs = System.currentTimeMillis() + 86_400_000L
+            )
+        )
+        assertTrue(maxEnt.ownerVoiceIdAllowed)
+    }
 }

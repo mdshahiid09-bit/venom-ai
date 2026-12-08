@@ -26,6 +26,7 @@ data class PlanEntitlements(
     val allowedOrbIds: Set<String>,
     val customInstructionsAllowed: Boolean,
     val girlfriendModeAllowed: Boolean,
+    val ownerVoiceIdAllowed: Boolean = false,
     val futureFeaturesIncluded: Boolean,
     val freeLockMessage: String = DEFAULT_LOCK_MESSAGE
 ) {
@@ -127,6 +128,7 @@ object PlanEntitlementEngine {
                 allowedOrbIds = ALL_ORBS,
                 customInstructionsAllowed = true,
                 girlfriendModeAllowed = effectiveTier == PlanTier.MAX,
+                ownerVoiceIdAllowed = false,
                 futureFeaturesIncluded = false
             )
         }
@@ -152,6 +154,7 @@ object PlanEntitlementEngine {
                     allowedOrbIds = if (featuresUnlocked) ALL_ORBS else FREE_ORBS,
                     customInstructionsAllowed = featuresUnlocked,
                     girlfriendModeAllowed = false,
+                    ownerVoiceIdAllowed = false,
                     futureFeaturesIncluded = false,
                     freeLockMessage = freePolicy.lockMessage.ifBlank { PlanEntitlements.DEFAULT_LOCK_MESSAGE }
                 )
@@ -172,6 +175,7 @@ object PlanEntitlementEngine {
                 allowedOrbIds = ALL_ORBS,
                 customInstructionsAllowed = true,
                 girlfriendModeAllowed = true,
+                ownerVoiceIdAllowed = true,
                 futureFeaturesIncluded = false
             )
             PlanTier.MAX -> PlanEntitlements(
@@ -190,6 +194,7 @@ object PlanEntitlementEngine {
                 allowedOrbIds = ALL_ORBS,
                 customInstructionsAllowed = true,
                 girlfriendModeAllowed = true,
+                ownerVoiceIdAllowed = true,
                 futureFeaturesIncluded = true
             )
         }

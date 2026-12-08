@@ -65,6 +65,7 @@ fun HomeScreen(
     uiState: VenomUiState,
     onOpenMenu: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenOwnerVoiceId: () -> Unit = {},
     onOrbTap: () -> Unit,
     onToggleMute: () -> Unit,
     onMinimizeApp: () -> Unit,
@@ -191,6 +192,34 @@ fun HomeScreen(
                     contentDescription = "Settings",
                     tint = ClayColors.TextDark,
                     onClick = onOpenSettings
+                )
+            }
+        }
+
+        if (uiState.currentEntitlements().ownerVoiceIdAllowed && uiState.ownerVoiceConfig.ownerLockEnabled) {
+            Spacer(modifier = Modifier.height(6.dp))
+            val isPaused = uiState.ownerVoiceConfig.isTemporarilyPaused()
+            val blocked = uiState.voiceGateTelemetry.blockedCount
+            val badgeBg = if (isPaused) Color(0x22F59E0B) else Color(0x2210B981)
+            val badgeFg = if (isPaused) Color(0xFFD97706) else Color(0xFF059669)
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(badgeBg)
+                    .clickable(onClick = onOpenOwnerVoiceId)
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = if (isPaused) {
+                        "OWNER VOICE LOCK PAUSED"
+                    } else if (blocked > 0) {
+                        "OWNER LOCK ON • $blocked NON-OWNER BLOCKED"
+                    } else {
+                        "OWNER LOCK ON • ${uiState.ownerVoiceConfig.strictness.label.uppercase()}"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = badgeFg,
+                    fontWeight = FontWeight.Bold
                 )
             }
         }

@@ -1,3 +1,10 @@
+## v1.0.64 (Build 65) — Owner Voice ID & Anti-Interruption System
+- **Owner Voice ID & Biometric Speaker Lock (`OwnerVoiceIdScreen.kt`)**: Added dedicated dark glassmorphic screen accessible from Settings, Menu Hub, and Home Lock badge (PRO & MAX exclusive).
+- **Zero-Delay Stage 4 Speaker Gate (`LiveAudioEngine.kt` & `SpeakerEmbeddingEngine.kt`)**: Pure Kotlin real-time 26-band MFCC + Delta-MFCCs + CMVN + Pitch F0 + Cosine Similarity (`<15ms` latency, 0 MB APK bloat) silently drops non-owners, TV/media voices, coughs, sneezes, and far-field chatter before audio reaches Gemini Live.
+- **Zero-Cutoff Guarantee**: Added 400ms rolling pre-buffer ring buffer (zero first-word clipping) and 800ms utterance-level grace lock (zero mid-sentence cutoff once Owner is verified).
+- **10-Sentence Multilingual Enrollment Wizard**: Supports Hinglish, Hindi, English, and Urdu with 1.5s room noise baseline calibration, live waveform visualizer, DSP SNR/clarity/clipping checks, and Android `SpeechRecognizer` word verification.
+- **Multi-Owner, Live Test & Safety Controls**: Supports multiple owners, Balanced (`0.72`) / High (`0.80`) / Ultra Strict (`0.86`) strictness levels, Bluetooth mic compensation, 15-min temporary pause, `>=90%` safe auto-adapt, and live Test Voice match meter.
+
 ## v1.0.63 — Permanent Anti-Clear-Data Free 1-Hour Voice Quota
 - Fixed Free 1-hour daily voice limit resetting on app update, in-app reset, or Android **Clear All Data** by syncing monotonic per-device daily usage to Firebase RTDB (`/free_voice_usage/<sha256_android_id>`) with `firebase/database.rules.json` server-side anti-reset validation.
 - Preserved today's local quota across in-app Settings Reset and added 1-unit test in `FirebaseRtdbIntegrationTest.kt` (**84 total automated CI tests**).

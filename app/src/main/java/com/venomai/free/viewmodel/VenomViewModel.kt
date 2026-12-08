@@ -7,6 +7,12 @@ import com.venomai.free.brain.AIBrain
 import com.venomai.free.brain.AIRequest
 import com.venomai.free.data.live.GeminiLiveClient
 import com.venomai.free.data.live.LiveAudioEngine
+import com.venomai.free.data.live.OwnerVoiceEnrollmentRecorder
+import com.venomai.free.data.live.SpeakerEmbeddingEngine
+import com.venomai.free.data.model.OwnerVoiceConfig
+import com.venomai.free.data.model.OwnerVoiceProfile
+import com.venomai.free.data.model.LiveVoiceGateTelemetry
+import com.venomai.free.data.storage.OwnerVoiceStore
 import com.venomai.free.data.live.PlaybackDispatchResult
 import com.venomai.free.data.live.ResponsePlaybackController
 import com.venomai.free.data.live.LiveFunctionCall
@@ -55,6 +61,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
     private val appContext = application.applicationContext
     private val storage = SecurePreferences(appContext)
+    private val ownerVoiceStore = OwnerVoiceStore(appContext)
+    val ownerVoiceRecorder = OwnerVoiceEnrollmentRecorder(appContext)
     private val memoryStore = MemoryStore(appContext)
     val updateManager = GitHubUpdateManager(appContext)
     val rtdbRepository = FirebaseRtdbRepository(appContext)
@@ -396,6 +404,34 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
         },
+        onVoiceGateDecision = { decision, noiseFloor, utteranceLocked ->
+            _uiState.update { state ->
+                val prev = state.voiceGateTelemetry
+                val isBlockedEvent = !decision.allowed
+                val isAcceptedEvent = decision.allowed && decision.matchedOwnerId != null && !prev.utteranceLocked
+                state.copy(
+                    voiceGateTelemetry = prev.copy(
+                        lastSimilarity = decision.similarity,
+                        lastMatchedOwner = decision.matchedOwnerName ?: prev.lastMatchedOwner,
+                        lastReason = decision.reason,
+                        lastDecisionAllowed = decision.allowed,
+                        blockedCount = if (isBlockedEvent) prev.blockedCount + 1 else prev.blockedCount,
+                        acceptedCount = if (isAcceptedEvent) prev.acceptedCount + 1 else prev.acceptedCount,
+                        lastEvaluatedAtMs = System.currentTimeMillis(),
+                        ambientNoiseFloor = noiseFloor,
+                        utteranceLocked = utteranceLocked
+                    )
+                )
+            }
+        },
+        onOwnerAutoAdapt = { ownerId, incomingEmbedding ->
+            val currentOwners = _uiState.value.enrolledOwners
+            val target = currentOwners.firstOrNull { it.id == ownerId } ?: return@LiveAudioEngine
+            val adapted = SpeakerEmbeddingEngine.adaptEmbedding(target.embedding, incomingEmbedding, weight = 0.05f)
+            val updatedList = ownerVoiceStore.upsertOwner(target.copy(embedding = adapted))
+            _uiState.update { it.copy(enrolledOwners = updatedList) }
+            syncAudioEngineOwnerGate()
+        },
         onUserBargeIn = {
             lastInterruptHandledMs = System.currentTimeMillis()
             playbackController.cancelActiveResponse(liveClient.currentSessionId(), null, "user_barge_in")
@@ -442,12 +478,15 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 userProfile = storage.loadUserProfile(),
                 customInstructions = storage.loadCustomInstructions(),
                 girlfriendMode = storage.loadGirlfriendMode(),
+                ownerVoiceConfig = ownerVoiceStore.loadConfig(),
+                enrolledOwners = ownerVoiceStore.loadOwners(),
                 licenseState = storage.loadCustomerLicenseState(),
                 transcripts = loadedTranscripts,
                 memories = loadedMemories,
                 statusMessage = "Offline"
             )
         }
+        syncAudioEngineOwnerGate()
         addLog("INIT", "Venom Ai initialized (${loadedMemories.size} memories loaded)")
         analytics.logSafeEvent("venom_app_started")
         syncFreeVoiceUsageFromCloud()
@@ -1642,6 +1681,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     snackbarMessage = outcome.userMessage
                 )
             }
+            syncAudioEngineOwnerGate()
         }
     }
 
@@ -1665,6 +1705,94 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 licenseState = fresh,
                 snackbarMessage = "Switched back to Free tier."
             )
+        }
+        syncAudioEngineOwnerGate()
+    }
+
+    private fun syncAudioEngineOwnerGate() {
+        val state = _uiState.value
+        val entitlements = state.currentEntitlements()
+        val effectiveConfig = if (entitlements.ownerVoiceIdAllowed) {
+            state.ownerVoiceConfig
+        } else {
+            state.ownerVoiceConfig.copy(ownerLockEnabled = false)
+        }
+        audioEngine.updateOwnerVoiceGate(effectiveConfig, state.enrolledOwners)
+    }
+
+    fun updateOwnerVoiceConfig(config: OwnerVoiceConfig) {
+        val owners = _uiState.value.enrolledOwners
+        val safeConfig = if (owners.isEmpty() && config.ownerLockEnabled) {
+            config.copy(ownerLockEnabled = false)
+        } else {
+            config
+        }
+        ownerVoiceStore.saveConfig(safeConfig)
+        _uiState.update { it.copy(ownerVoiceConfig = safeConfig) }
+        syncAudioEngineOwnerGate()
+        addLog("VOICE_ID", "Updated Owner Voice config: lock=${safeConfig.ownerLockEnabled}, strictness=${safeConfig.strictness.id}")
+    }
+
+    fun saveEnrolledOwner(profile: OwnerVoiceProfile, autoEnableLock: Boolean = true) {
+        val updatedOwners = ownerVoiceStore.upsertOwner(profile)
+        var updatedConfig = _uiState.value.ownerVoiceConfig
+        if (autoEnableLock && _uiState.value.currentEntitlements().ownerVoiceIdAllowed && !updatedConfig.ownerLockEnabled) {
+            updatedConfig = updatedConfig.copy(ownerLockEnabled = true, temporaryPauseUntilMs = 0L)
+            ownerVoiceStore.saveConfig(updatedConfig)
+        }
+        _uiState.update {
+            it.copy(
+                enrolledOwners = updatedOwners,
+                ownerVoiceConfig = updatedConfig,
+                snackbarMessage = "${profile.name} voiceprint saved (${profile.qualityScorePercent}% quality)."
+            )
+        }
+        syncAudioEngineOwnerGate()
+        addLog("VOICE_ID", "Saved Owner voiceprint '${profile.name}' (lang=${profile.languageCode}, quality=${profile.qualityScorePercent}%)")
+    }
+
+    fun deleteEnrolledOwner(ownerId: String) {
+        val updatedOwners = ownerVoiceStore.deleteOwner(ownerId)
+        val updatedConfig = ownerVoiceStore.loadConfig()
+        _uiState.update {
+            it.copy(
+                enrolledOwners = updatedOwners,
+                ownerVoiceConfig = updatedConfig,
+                snackbarMessage = if (updatedOwners.isEmpty()) "All owners removed — Owner Lock turned OFF." else "Owner voiceprint deleted."
+            )
+        }
+        syncAudioEngineOwnerGate()
+        addLog("VOICE_ID", "Deleted Owner voiceprint ($ownerId); remaining=${updatedOwners.size}")
+    }
+
+    fun pauseOwnerVoiceLock15Min() {
+        val updated = ownerVoiceStore.pauseForMinutes(15)
+        _uiState.update {
+            it.copy(
+                ownerVoiceConfig = updated,
+                snackbarMessage = "Owner Voice Lock paused for 15 minutes."
+            )
+        }
+        syncAudioEngineOwnerGate()
+        addLog("VOICE_ID", "Owner Voice Lock paused for 15 minutes")
+    }
+
+    fun resumeOwnerVoiceLock() {
+        val updated = ownerVoiceStore.resumeLock()
+        _uiState.update {
+            it.copy(
+                ownerVoiceConfig = updated,
+                snackbarMessage = "Owner Voice Lock resumed."
+            )
+        }
+        syncAudioEngineOwnerGate()
+        addLog("VOICE_ID", "Owner Voice Lock resumed")
+    }
+
+    fun pauseLiveMicForVoiceEnrollment() {
+        val state = _uiState.value.connectionState
+        if (state != LiveConnectionState.IDLE && state != LiveConnectionState.ERROR) {
+            stopLiveSession()
         }
     }
 
