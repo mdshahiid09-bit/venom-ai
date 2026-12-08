@@ -28,6 +28,7 @@ import java.io.ByteArrayOutputStream
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.sqrt
 
@@ -38,7 +39,7 @@ class LiveAudioEngine(
     private val onOutputAmplitude: (Float) -> Unit,
     private val onAudioEffectsStatus: (aecActive: Boolean, nsActive: Boolean, agcActive: Boolean, loudspeakerActive: Boolean) -> Unit,
     private val onUserBargeIn: () -> Unit = {},
-    private val onVoiceGateDecision: (decision: VoiceVerificationDecision, noiseFloor: Float, utteranceLocked: Boolean) -> Unit = { _, _, _ -> },
+    private val onVoiceGateDecision: (decision: VoiceVerificationDecision, noiseFloor: Float, utteranceLocked: Boolean, requestId: String?) -> Unit = { _, _, _, _ -> },
     private val onOwnerAutoAdapt: (ownerId: String, embedding: FloatArray) -> Unit = { _, _ -> },
     private val onAudioError: (String) -> Unit,
     private val vadConfig: VadConfig = VadConfig()
@@ -56,6 +57,7 @@ class LiveAudioEngine(
     private var automaticGainControl: AutomaticGainControl? = null
 
     private val vad = AdvancedVoiceActivityDetector(vadConfig)
+    private val voiceGate = VoiceGateStateMachine()
     private val playbackQueue = LinkedBlockingQueue<ByteArray>()
     private val isRunning = AtomicBoolean(false)
     private val isMutedFlag = AtomicBoolean(false)
@@ -79,6 +81,7 @@ class LiveAudioEngine(
         bargeInEnabledFlag.set(bargeInEnabled)
         bargeInHoldUntilMs.set(0L)
         vad.reset()
+        voiceGate.reset()
 
         try {
             configureCommunicationRouting(loudspeakerEnabled)
@@ -273,14 +276,9 @@ class LiveAudioEngine(
             val chunkBuffer = ByteArray(CAPTURE_CHUNK_BYTES)
             val silenceChunk = ByteArray(CAPTURE_CHUNK_BYTES)
             val bargePreBuffer = ArrayDeque<ByteArray>(6)
-            val idlePreBuffer = ArrayDeque<ByteArray>(IDLE_PRE_BUFFER_FRAMES + 1)
-            val ownerVerifyBuffer = ArrayDeque<ByteArray>(6)
             var bargeInConfirmFrames = 0
             var bargeInVoicedFrames = 0
-            var listeningOnsetFrames = 0
-            var listeningHangover = 0
-            var utteranceOwnerVerified = false
-            var lastVerifyRejectAtMs = 0L
+            voiceGate.reset()
 
             while (isActive && isRunning.get()) {
                 val read = record.read(chunkBuffer, 0, chunkBuffer.size)
@@ -309,12 +307,8 @@ class LiveAudioEngine(
                     if (isMutedFlag.get()) {
                         bargeInConfirmFrames = 0
                         bargeInVoicedFrames = 0
-                        listeningOnsetFrames = 0
-                        listeningHangover = 0
-                        utteranceOwnerVerified = false
                         bargePreBuffer.clear()
-                        idlePreBuffer.clear()
-                        ownerVerifyBuffer.clear()
+                        voiceGate.reset()
                         onInputAmplitude(0f)
                         continue
                     }
@@ -336,15 +330,11 @@ class LiveAudioEngine(
                             bargeInConfirmFrames = 0
                             bargeInVoicedFrames = 0
                             bargePreBuffer.clear()
-                            listeningHangover = vadConfig.listeningHangoverFrames
                             onInputAmplitude(analysis.rms)
                             onPcmCaptured(data)
                         }
 
                         isActivelyPlaying -> {
-                            listeningOnsetFrames = 0
-                            listeningHangover = 0
-                            idlePreBuffer.clear()
 
                             if (bargeInEnabledFlag.get() && now >= bargeInCooldownUntilMs.get() && analysis.isSpeechCandidate) {
                                 bargeInConfirmFrames++
@@ -370,7 +360,8 @@ class LiveAudioEngine(
                                             isBluetoothMic = bluetoothMicActiveFlag.get(),
                                             ambientFloor = analysis.noiseFloor
                                         )
-                                        onVoiceGateDecision(decision, analysis.noiseFloor, decision.allowed)
+                                        val bargeReqId = if (decision.allowed) "vt_" + UUID.randomUUID().toString().replace("-", "").take(8) else null
+                                        onVoiceGateDecision(decision, analysis.noiseFloor, decision.allowed, bargeReqId)
                                         if (decision.allowed) {
                                             maybeAutoAdaptOwner(bargePreBuffer, decision, ownerConfig)
                                             true
@@ -380,16 +371,14 @@ class LiveAudioEngine(
                                     }
 
                                     if (gateAllowed) {
-                                        // Confirmed sustained voiced human speech from verified Owner:
-                                        // Flushes speaker and replays pre-buffered frames with zero first-word clipping
-                                        utteranceOwnerVerified = true
+                                        val reqId = voiceGate.activeRequestId ?: ("vt_" + UUID.randomUUID().toString().replace("-", "").take(8))
+                                        voiceGate.markAcceptedFromBargeIn(reqId)
                                         bargeInHoldUntilMs.set(now + BARGE_IN_DROP_HOLD_MS)
                                         bargeInCooldownUntilMs.set(now + BARGE_IN_COOLDOWN_MS)
                                         flushPlayback()
                                         onUserBargeIn()
                                         bargeInConfirmFrames = 0
                                         bargeInVoicedFrames = 0
-                                        listeningHangover = OWNER_UTTERANCE_HANGOVER_FRAMES
                                         onInputAmplitude(analysis.rms)
                                         while (bargePreBuffer.isNotEmpty()) {
                                             onPcmCaptured(bargePreBuffer.removeFirst())
@@ -399,7 +388,6 @@ class LiveAudioEngine(
                                         bargeInConfirmFrames = 0
                                         bargeInVoicedFrames = 0
                                         bargePreBuffer.clear()
-                                        lastVerifyRejectAtMs = now
                                         onInputAmplitude(0f)
                                         onPcmCaptured(if (read == CAPTURE_CHUNK_BYTES) silenceChunk else ByteArray(read))
                                     }
@@ -421,11 +409,9 @@ class LiveAudioEngine(
                             bargeInConfirmFrames = 0
                             bargeInVoicedFrames = 0
                             bargePreBuffer.clear()
-                            idlePreBuffer.clear()
                             if (analysis.isSpeechCandidate && analysis.isVoicedSpeech) {
                                 lastPlaybackActiveMs.set(0L)
-                                listeningHangover = vadConfig.listeningHangoverFrames
-                                onInputAmplitude(analysis.rms)
+                                    onInputAmplitude(analysis.rms)
                                 onPcmCaptured(data)
                             } else {
                                 onInputAmplitude(0f)
@@ -434,118 +420,52 @@ class LiveAudioEngine(
                         }
 
                         else -> {
-                            // Idle listening: 400ms idlePreBuffer + Stage 4 Owner Voice Gate + 800ms Utterance Grace Lock
-                            // Ensures zero first-word clipping AND zero mid-sentence cutoff once Owner is verified.
                             bargeInConfirmFrames = 0
                             bargeInVoicedFrames = 0
                             bargePreBuffer.clear()
 
-                            val isVoiceOrLoud = if (ownerGateActive && !utteranceOwnerVerified) {
-                                analysis.isSpeechCandidate && analysis.isVoicedSpeech
-                            } else {
-                                analysis.isSpeechCandidate ||
-                                    (analysis.rms >= analysis.noiseFloor * 1.45f && !analysis.isTransientImpulse && analysis.voiceBandRatio >= 0.35f)
-                            }
+                            val isSpeechEnergy = analysis.rms >= analysis.noiseFloor * 1.45f &&
+                                !analysis.isTransientImpulse && analysis.voiceBandRatio >= 0.35f
 
-                            if (isVoiceOrLoud) {
-                                listeningOnsetFrames++
-                                if (!ownerGateActive) {
-                                    ownerVerifyBuffer.clear()
-                                    utteranceOwnerVerified = false
-                                    if (listeningHangover > 0 || listeningOnsetFrames >= vadConfig.listeningMinConsecutiveFrames) {
-                                        listeningHangover = OWNER_UTTERANCE_HANGOVER_FRAMES
-                                        onInputAmplitude(analysis.rms)
-                                        while (idlePreBuffer.isNotEmpty()) {
-                                            onPcmCaptured(idlePreBuffer.removeFirst())
-                                        }
-                                        onPcmCaptured(data)
-                                    } else {
-                                        if (idlePreBuffer.size >= IDLE_PRE_BUFFER_FRAMES) idlePreBuffer.removeFirst()
-                                        idlePreBuffer.addLast(data)
-                                        onInputAmplitude(0f)
-                                        onPcmCaptured(if (read == CAPTURE_CHUNK_BYTES) silenceChunk else ByteArray(read))
+                            val outcome = voiceGate.processIdleFrame(
+                                frame = data,
+                                isSpeechCandidate = analysis.isSpeechCandidate,
+                                isVoicedOrSpeechEnergy = isSpeechEnergy,
+                                ownerGateActive = ownerGateActive,
+                                nowMs = now,
+                                verifyWindowFn = { combinedPcm ->
+                                    SpeakerEmbeddingEngine.verifyWindow(
+                                        pcm16Le = combinedPcm,
+                                        length = combinedPcm.size,
+                                        enrolledOwners = enrolledOwners,
+                                        config = ownerConfig,
+                                        isAiSpeaking = false,
+                                        isBluetoothMic = bluetoothMicActiveFlag.get(),
+                                        ambientNoiseFloor = analysis.noiseFloor * (8000f / 32768f)
+                                    )
+                                }
+                            )
+
+                            when (outcome) {
+                                is VoiceGateStateMachine.FrameOutcome.PassAudio -> {
+                                    if (outcome.acceptedNow && outcome.decision != null) {
+                                        onVoiceGateDecision(outcome.decision, analysis.noiseFloor, true, outcome.requestId)
+                                        val dq = ArrayDeque<ByteArray>(outcome.chunks.size)
+                                        dq.addAll(outcome.chunks)
+                                        maybeAutoAdaptOwner(dq, outcome.decision, ownerConfig)
                                     }
-                                } else if (utteranceOwnerVerified) {
-                                    // Owner already verified for this utterance: stream seamlessly with zero mid-sentence drop!
-                                    listeningHangover = OWNER_UTTERANCE_HANGOVER_FRAMES
                                     onInputAmplitude(analysis.rms)
-                                    onPcmCaptured(data)
-                                } else {
-                                    // Accumulate voiced onset frames for <15ms speaker verification
-                                    if (now - lastVerifyRejectAtMs < REJECT_COOLDOWN_MS) {
-                                        onInputAmplitude(0f)
-                                        onPcmCaptured(if (read == CAPTURE_CHUNK_BYTES) silenceChunk else ByteArray(read))
-                                    } else {
-                                        ownerVerifyBuffer.addLast(data)
-                                        if (ownerVerifyBuffer.size >= OWNER_VERIFY_WINDOW_FRAMES) {
-                                            val decision = evaluateBufferedSpeaker(
-                                                frames = ownerVerifyBuffer,
-                                                owners = enrolledOwners,
-                                                config = ownerConfig,
-                                                isAiSpeaking = false,
-                                                isBluetoothMic = bluetoothMicActiveFlag.get(),
-                                                ambientFloor = analysis.noiseFloor
-                                            )
-                                            onVoiceGateDecision(decision, analysis.noiseFloor, decision.allowed)
-                                            if (decision.allowed) {
-                                                utteranceOwnerVerified = true
-                                                listeningHangover = OWNER_UTTERANCE_HANGOVER_FRAMES
-                                                maybeAutoAdaptOwner(ownerVerifyBuffer, decision, ownerConfig)
-                                                onInputAmplitude(analysis.rms)
-                                                while (idlePreBuffer.isNotEmpty()) {
-                                                    onPcmCaptured(idlePreBuffer.removeFirst())
-                                                }
-                                                while (ownerVerifyBuffer.isNotEmpty()) {
-                                                    onPcmCaptured(ownerVerifyBuffer.removeFirst())
-                                                }
-                                            } else if (decision.similarity >= (decision.usedThreshold - 0.14f) && ownerVerifyBuffer.size == OWNER_VERIFY_WINDOW_FRAMES) {
-                                                // Borderline onset (e.g. breathy consonant 'Hey'/'Sun'): slide 3 frames (120ms) and re-check vowel body
-                                                repeat(3) { if (ownerVerifyBuffer.isNotEmpty()) ownerVerifyBuffer.removeFirst() }
-                                                onInputAmplitude(0f)
-                                                onPcmCaptured(if (read == CAPTURE_CHUNK_BYTES) silenceChunk else ByteArray(read))
-                                            } else {
-                                                // Silently drop non-owner / TV / noise
-                                                ownerVerifyBuffer.clear()
-                                                idlePreBuffer.clear()
-                                                listeningOnsetFrames = 0
-                                                lastVerifyRejectAtMs = now
-                                                onInputAmplitude(0f)
-                                                onPcmCaptured(if (read == CAPTURE_CHUNK_BYTES) silenceChunk else ByteArray(read))
-                                            }
-                                        } else {
-                                            onInputAmplitude(0f)
-                                            onPcmCaptured(if (read == CAPTURE_CHUNK_BYTES) silenceChunk else ByteArray(read))
-                                        }
+                                    for (chunk in outcome.chunks) {
+                                        onPcmCaptured(chunk)
                                     }
                                 }
-                            } else if (listeningHangover > 0) {
-                                listeningHangover--
-                                listeningOnsetFrames = 0
-                                if (listeningHangover == 0) {
-                                    utteranceOwnerVerified = false
-                                    if (ownerGateActive) {
-                                        onVoiceGateDecision(
-                                            VoiceVerificationDecision(
-                                                allowed = true,
-                                                similarity = 0f,
-                                                reason = "Utterance complete — standing by",
-                                                usedThreshold = ownerConfig.strictness.threshold
-                                            ),
-                                            analysis.noiseFloor,
-                                            false
-                                        )
+                                is VoiceGateStateMachine.FrameOutcome.DropSilence -> {
+                                    outcome.decision?.let { d ->
+                                        onVoiceGateDecision(d, analysis.noiseFloor, false, null)
                                     }
+                                    onInputAmplitude(0f)
+                                    onPcmCaptured(if (read == CAPTURE_CHUNK_BYTES) silenceChunk else ByteArray(read))
                                 }
-                                onInputAmplitude(analysis.rms * 0.6f)
-                                onPcmCaptured(data)
-                            } else {
-                                listeningOnsetFrames = 0
-                                utteranceOwnerVerified = false
-                                ownerVerifyBuffer.clear()
-                                if (idlePreBuffer.size >= IDLE_PRE_BUFFER_FRAMES) idlePreBuffer.removeFirst()
-                                idlePreBuffer.addLast(data)
-                                onInputAmplitude(0f)
-                                onPcmCaptured(if (read == CAPTURE_CHUNK_BYTES) silenceChunk else ByteArray(read))
                             }
                         }
                     }
@@ -700,6 +620,7 @@ class LiveAudioEngine(
         lastPlaybackActiveMs.set(0L)
         bargeInHoldUntilMs.set(0L)
         vad.reset()
+        voiceGate.reset()
         onInputAmplitude(0f)
         onOutputAmplitude(0f)
         cleanupHardware()

@@ -347,6 +347,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onUpdateConfig = { viewModel.updateOwnerVoiceConfig(it) },
                     onSaveOwner = { viewModel.saveEnrolledOwner(it) },
                     onDeleteOwner = { viewModel.deleteEnrolledOwner(it) },
+                    onResetAdapt = { viewModel.resetOwnerAdaptation(it) },
                     onPause15Min = { viewModel.pauseOwnerVoiceLock15Min() },
                     onResumeLock = { viewModel.resumeOwnerVoiceLock() },
                     onOpenBuyPlan = { viewModel.navigateTo(AppScreen.BuyPlanSection) },

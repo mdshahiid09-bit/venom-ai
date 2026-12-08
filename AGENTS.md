@@ -333,3 +333,6 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
 ### Real-Speech Calibrated Owner Verification (`v1.0.70`, `versionCode = 71`)
 - **`LiveAudioEngine.kt`:** Gated unverified onset strictly on `analysis.isSpeechCandidate && analysis.isVoicedSpeech` with `8`-frame (`320ms`) window and `900ms` reject cooldown to prevent room-noise block spam.
 - **`SpeakerEmbeddingEngine.kt`:** Calibrated short-window real-speech verification with Pitch F0 agreement (`±22%` bonus, `>28%` penalty) and `voicedRatio < 0.05f` impulse floor.
+
+### Owner Voice ID Production Fix (`v1.0.71`, `versionCode = 72`)
+- **Diagnosis & Architecture (`DIAGNOSIS.md`, `VoiceGateStateMachine.kt`):** Separated enrollment quality (`qualityScorePercent`) from live pure-cosine verification (`SpeakerEmbeddingEngine.verifyWindow`), stored per-sentence templates (`sentenceEmbeddings`) + `originalEmbedding` + `embeddingVersion = 2` (`featureConfig = "mfcc16_centered_v2"`), aligned live onset to `480 ms` (`12` frames) with `3`-frame unvoiced tolerance and `250 ms` bounded cooldown, unified `Live Voice Test` via `verifyRecordedSampleThroughGate()`, added `[VOICE_TURN:<requestId>]` reply-path logging, and added `VoiceGateStateMachineTest.kt` (**97 total automated CI tests across 13 files**).

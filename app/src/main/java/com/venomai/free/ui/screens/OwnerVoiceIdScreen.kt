@@ -82,6 +82,7 @@ fun OwnerVoiceIdScreen(
     onUpdateConfig: (OwnerVoiceConfig) -> Unit,
     onSaveOwner: (OwnerVoiceProfile) -> Unit,
     onDeleteOwner: (String) -> Unit,
+    onResetAdapt: (String) -> Unit = {},
     onPause15Min: () -> Unit,
     onResumeLock: () -> Unit,
     onOpenBuyPlan: () -> Unit,
@@ -463,6 +464,10 @@ fun OwnerVoiceIdScreen(
                                                     enrolledAtMs = System.currentTimeMillis(),
                                                     qualityScorePercent = avgQuality.coerceIn(70, 99),
                                                     embedding = merged,
+                                                    originalEmbedding = merged,
+                                                    sentenceEmbeddings = collectedEmbeddings.toList(),
+                                                    embeddingVersion = OwnerVoiceProfile.CURRENT_EMBEDDING_VERSION,
+                                                    featureConfig = OwnerVoiceProfile.CURRENT_FEATURE_CONFIG,
                                                     sampleCount = collectedEmbeddings.size,
                                                     avgPitchHz = avgPitch,
                                                     avgSnrDb = avgSnr
@@ -726,17 +731,25 @@ fun OwnerVoiceIdScreen(
                                             )
                                         }
                                     }
+                                    val needsReEnroll = owner.needsReEnroll()
                                     Box(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(10.dp))
-                                            .background(Color(0xFF10B981).copy(alpha = 0.16f))
+                                            .background(
+                                                if (needsReEnroll) Color(0xFFF59E0B).copy(alpha = 0.18f)
+                                                else Color(0xFF10B981).copy(alpha = 0.16f)
+                                            )
                                             .padding(horizontal = 8.dp, vertical = 4.dp)
                                     ) {
                                         Text(
-                                            text = "${owner.qualityScorePercent}%",
-                                            style = MaterialTheme.typography.labelMedium,
+                                            text = if (needsReEnroll) {
+                                                "Re-enroll required"
+                                            } else {
+                                                "Enrollment Quality: ${owner.qualityScorePercent}%"
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
-                                            color = Color(0xFF34D399)
+                                            color = if (needsReEnroll) Color(0xFFD97706) else Color(0xFF059669)
                                         )
                                     }
                                 }
@@ -746,14 +759,22 @@ fun OwnerVoiceIdScreen(
                                         onClick = { launchWizard(owner) },
                                         modifier = Modifier.weight(1f)
                                     ) {
-                                        Text("Re-enroll", color = VenomColors.TextPrimary, style = MaterialTheme.typography.labelMedium)
+                                        Text("Re-enroll", color = VenomColors.TextPrimary, style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    if (owner.originalEmbedding.isNotEmpty()) {
+                                        OutlinedButton(
+                                            onClick = { onResetAdapt(owner.id) },
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text("Reset Adapt", color = VenomColors.TextPrimary, style = MaterialTheme.typography.labelSmall)
+                                        }
                                     }
                                     OutlinedButton(
                                         onClick = { onDeleteOwner(owner.id) },
                                         border = BorderStroke(1.dp, Color(0xFFE11D48).copy(alpha = 0.5f)),
                                         modifier = Modifier.weight(1f)
                                     ) {
-                                        Text("Delete", color = Color(0xFFFB7185), style = MaterialTheme.typography.labelMedium)
+                                        Text("Delete", color = Color(0xFFFB7185), style = MaterialTheme.typography.labelSmall)
                                     }
                                 }
                             }
@@ -799,12 +820,10 @@ fun OwnerVoiceIdScreen(
                             } else {
                                 isTestingVoice = false
                                 val pcm = recorder.stopCaptureAndGetPcm()
-                                val decision = SpeakerEmbeddingEngine.verifyWindow(
+                                val decision = SpeakerEmbeddingEngine.verifyRecordedSampleThroughGate(
                                     pcm16Le = pcm,
-                                    length = pcm.size,
                                     enrolledOwners = enrolledOwners,
-                                    config = config.copy(ownerLockEnabled = true, temporaryPauseUntilMs = 0L),
-                                    isAiSpeaking = false,
+                                    config = config,
                                     isBluetoothMic = false,
                                     ambientNoiseFloor = roomNoiseFloor
                                 )
@@ -834,10 +853,10 @@ fun OwnerVoiceIdScreen(
                                 .padding(12.dp)
                         ) {
                             Text(
-                                text = "${if (d.allowed) "MATCH" else "BLOCKED"} • ${d.reason} (Threshold ${(d.usedThreshold * 100).toInt()}%)",
+                                text = "Decision: ${if (d.allowed) "MATCH" else "BLOCKED"} • Live Score: ${(d.similarity * 100).toInt()}% • Threshold: ${(d.usedThreshold * 100).toInt()}% (${d.reason})",
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (d.allowed) Color(0xFF34D399) else Color(0xFFFB7185)
+                                color = if (d.allowed) Color(0xFF059669) else Color(0xFFE11D48)
                             )
                         }
                     }

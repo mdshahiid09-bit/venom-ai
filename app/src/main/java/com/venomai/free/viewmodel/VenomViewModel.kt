@@ -97,6 +97,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private var lastSentAtMs: Long = 0L
     private var lastInterruptHandledMs: Long = 0L
     @Volatile private var pendingVoicePreviewPrompt: String? = null
+    @Volatile private var activeVoiceTurnRequestId: String? = null
+    @Volatile private var lastAudioDropWarnMs: Long = 0L
 
     private val liveClient: GeminiLiveClient = GeminiLiveClient(object : GeminiLiveClient.Listener {
         override fun onSetupComplete(sessionId: Long, handshakeLatencyMs: Long) {
@@ -150,6 +152,9 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         override fun onInputTranscription(text: String) {
+            activeVoiceTurnRequestId?.let { reqId ->
+                android.util.Log.i("VenomVoiceTurn", "[$reqId] INPUT_TRANSCRIPT chars=${text.length}")
+            }
             val lowerText = text.trim().lowercase()
             val isExplicitStopCommand = Regex("\\b(stop|ruko|ruk ja|chup|bas kar|band karo|cancel)\\b").containsMatchIn(lowerText)
             if (isExplicitStopCommand) {
@@ -301,6 +306,10 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         override fun onTurnComplete(sessionId: Long, responseId: String?) {
+            activeVoiceTurnRequestId?.let { reqId ->
+                android.util.Log.i("VenomVoiceTurn", "[$reqId] TURN_COMPLETE session=$sessionId responseId=$responseId")
+            }
+            activeVoiceTurnRequestId = null
             playbackController.markResponseCompleted(sessionId, responseId)
             audioEngine.resetVadForNextTurn()
             commitPendingUserTurnIfNeeded()
@@ -388,6 +397,17 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update { state ->
                     state.copy(telemetry = state.telemetry.copy(packetsSent = state.telemetry.packetsSent + 1))
                 }
+            } else {
+                val reqId = activeVoiceTurnRequestId
+                val nowMs = System.currentTimeMillis()
+                if (reqId != null && nowMs - lastAudioDropWarnMs > 2500L) {
+                    lastAudioDropWarnMs = nowMs
+                    android.util.Log.w("VenomVoiceTurn", "[$reqId] AUDIO_DROP socket_not_ready")
+                    addLog("VOICE_TURN", "[$reqId] Audio dropped: Gemini Live socket not connected", isError = true)
+                    _uiState.update {
+                        it.copy(errorBanner = "Voice connection dropped before reaching Gemini. Tap Retry.")
+                    }
+                }
             }
         },
         onInputAmplitude = { amp -> _uiState.update { it.copy(inputAmplitude = amp) } },
@@ -404,7 +424,17 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
         },
-        onVoiceGateDecision = { decision, noiseFloor, utteranceLocked ->
+        onVoiceGateDecision = { decision, noiseFloor, utteranceLocked, requestId ->
+            if (utteranceLocked && requestId != null) {
+                activeVoiceTurnRequestId = requestId
+                android.util.Log.i(
+                    "VenomVoiceTurn",
+                    "[$requestId] ACCEPTED owner=${decision.matchedOwnerName} sim=${decision.similarity} threshold=${decision.usedThreshold}"
+                )
+                addLog("VOICE_TURN", "[$requestId] ${decision.reason}")
+            } else if (!decision.allowed) {
+                android.util.Log.d("VenomVoiceTurn", "[BLOCKED] ${decision.reason}")
+            }
             _uiState.update { state ->
                 val prev = state.voiceGateTelemetry
                 val isBlockedEvent = !decision.allowed
@@ -412,8 +442,10 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 state.copy(
                     voiceGateTelemetry = prev.copy(
                         lastSimilarity = decision.similarity,
+                        lastThreshold = decision.usedThreshold,
                         lastMatchedOwner = decision.matchedOwnerName ?: prev.lastMatchedOwner,
                         lastReason = decision.reason,
+                        lastRequestId = requestId ?: prev.lastRequestId,
                         lastDecisionAllowed = decision.allowed,
                         blockedCount = if (isBlockedEvent) prev.blockedCount + 1 else prev.blockedCount,
                         acceptedCount = if (isAcceptedEvent) prev.acceptedCount + 1 else prev.acceptedCount,
@@ -427,10 +459,18 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         onOwnerAutoAdapt = { ownerId, incomingEmbedding ->
             val currentOwners = _uiState.value.enrolledOwners
             val target = currentOwners.firstOrNull { it.id == ownerId } ?: return@LiveAudioEngine
-            val adapted = SpeakerEmbeddingEngine.adaptEmbedding(target.embedding, incomingEmbedding, weight = 0.05f)
-            val updatedList = ownerVoiceStore.upsertOwner(target.copy(embedding = adapted))
-            _uiState.update { it.copy(enrolledOwners = updatedList) }
-            syncAudioEngineOwnerGate()
+            val adapted = SpeakerEmbeddingEngine.adaptEmbedding(
+                existing = target.embedding,
+                incoming = incomingEmbedding,
+                originalAnchor = target.originalEmbedding.ifEmpty { target.embedding },
+                weight = 0.04f,
+                minAnchorSimilarity = 0.85f
+            )
+            if (adapted != target.embedding) {
+                val updatedList = ownerVoiceStore.upsertOwner(target.copy(embedding = adapted))
+                _uiState.update { it.copy(enrolledOwners = updatedList) }
+                syncAudioEngineOwnerGate()
+            }
         },
         onUserBargeIn = {
             lastInterruptHandledMs = System.currentTimeMillis()
@@ -1749,6 +1789,18 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
         syncAudioEngineOwnerGate()
         addLog("VOICE_ID", "Saved Owner voiceprint '${profile.name}' (lang=${profile.languageCode}, quality=${profile.qualityScorePercent}%)")
+    }
+
+    fun resetOwnerAdaptation(ownerId: String) {
+        val updatedOwners = ownerVoiceStore.resetAdaptation(ownerId)
+        _uiState.update {
+            it.copy(
+                enrolledOwners = updatedOwners,
+                snackbarMessage = "Owner voiceprint reset to original enrollment."
+            )
+        }
+        syncAudioEngineOwnerGate()
+        addLog("VOICE_ID", "Reset adaptation for owner ($ownerId)")
     }
 
     fun deleteEnrolledOwner(ownerId: String) {

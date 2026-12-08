@@ -44,10 +44,25 @@ data class OwnerVoiceProfile(
     val enrolledAtMs: Long,
     val qualityScorePercent: Int,
     val embedding: List<Float>,
+    val originalEmbedding: List<Float> = emptyList(),
+    val sentenceEmbeddings: List<List<Float>> = emptyList(),
+    val embeddingVersion: Int = CURRENT_EMBEDDING_VERSION,
+    val featureConfig: String = CURRENT_FEATURE_CONFIG,
     val sampleCount: Int = 10,
     val avgPitchHz: Float = 0f,
     val avgSnrDb: Float = 0f
-)
+) {
+    fun needsReEnroll(): Boolean {
+        return embeddingVersion != CURRENT_EMBEDDING_VERSION ||
+            featureConfig != CURRENT_FEATURE_CONFIG ||
+            embedding.isEmpty()
+    }
+
+    companion object {
+        const val CURRENT_EMBEDDING_VERSION = 2
+        const val CURRENT_FEATURE_CONFIG = "mfcc16_centered_v2"
+    }
+}
 
 @Serializable
 data class OwnerVoiceConfig(
@@ -77,13 +92,16 @@ data class VoiceVerificationDecision(
     val matchedOwnerName: String? = null,
     val reason: String,
     val usedThreshold: Float,
-    val isBluetoothCompensated: Boolean = false
+    val isBluetoothCompensated: Boolean = false,
+    val requiresReEnroll: Boolean = false
 )
 
 data class LiveVoiceGateTelemetry(
     val lastSimilarity: Float = 0f,
+    val lastThreshold: Float = 0.80f,
     val lastMatchedOwner: String? = null,
     val lastReason: String = "Standby",
+    val lastRequestId: String? = null,
     val lastDecisionAllowed: Boolean = true,
     val blockedCount: Int = 0,
     val acceptedCount: Int = 0,

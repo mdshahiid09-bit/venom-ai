@@ -69,7 +69,18 @@ object SpeakerEmbeddingEngine {
     fun extractEmbedding(pcm16Le: ByteArray, length: Int = pcm16Le.size): FloatArray? {
         val samples = pcm16LeToFloat(pcm16Le, length)
         if (samples.size < FRAME_SAMPLES * 2) return null
-        return extractEmbeddingFromFloat(samples)?.embedding
+        var peakAbs = 0f
+        for (s in samples) {
+            val a = abs(s)
+            if (a > peakAbs) peakAbs = a
+        }
+        val normGain = if (peakAbs in 0.02f..0.45f) (0.55f / peakAbs).coerceAtMost(4.0f) else 1.0f
+        val normSamples = if (normGain != 1.0f) {
+            FloatArray(samples.size) { i -> (samples[i] * normGain).coerceIn(-1f, 1f) }
+        } else {
+            samples
+        }
+        return extractEmbeddingFromFloat(normSamples)?.embedding
     }
 
     fun analyzeEnrollmentSample(
@@ -267,26 +278,36 @@ object SpeakerEmbeddingEngine {
             )
         }
 
+        val eligibleOwners = enrolledOwners.filter { !it.needsReEnroll() && it.embedding.size == EMBEDDING_DIM }
+        if (eligibleOwners.isEmpty()) {
+            return VoiceVerificationDecision(
+                allowed = false,
+                similarity = 0f,
+                reason = "Re-enroll required (outdated voiceprint version)",
+                usedThreshold = config.strictness.threshold,
+                requiresReEnroll = true
+            )
+        }
+
         var bestOwner: OwnerVoiceProfile? = null
         var bestSim = -1f
-        for (owner in enrolledOwners) {
-            if (owner.embedding.size != EMBEDDING_DIM) continue
-            val rawCosine = cosineSimilarity(candidateEmbedding, owner.embedding)
-            var calibrated = rawCosine
-            // Real-speech calibration: short 320ms windows vary by phoneme, so combine formant similarity + Pitch F0 agreement
-            if (owner.avgPitchHz > 0f && candidatePitchHz > 0f) {
-                val relPitchDiff = abs(candidatePitchHz - owner.avgPitchHz) / owner.avgPitchHz
-                calibrated = when {
-                    relPitchDiff <= 0.22f && rawCosine >= 0.42f -> rawCosine + 0.20f * (1f - relPitchDiff / 0.22f)
-                    relPitchDiff > 0.28f -> rawCosine - (relPitchDiff - 0.28f) * 0.75f
-                    else -> rawCosine
+        for (owner in eligibleOwners) {
+            // Single pure-cosine scoring function: top-2 mean across per-sentence templates (or centroid fallback)
+            val score = if (owner.sentenceEmbeddings.isNotEmpty()) {
+                val sims = owner.sentenceEmbeddings
+                    .filter { it.size == EMBEDDING_DIM }
+                    .map { cosineSimilarity(candidateEmbedding, it).coerceIn(0f, 1f) }
+                    .sortedDescending()
+                when {
+                    sims.size >= 2 -> (sims[0] + sims[1]) * 0.5f
+                    sims.size == 1 -> sims[0]
+                    else -> cosineSimilarity(candidateEmbedding, owner.embedding).coerceIn(0f, 1f)
                 }
-            } else if (rawCosine >= 0.55f) {
-                calibrated = rawCosine + 0.12f
+            } else {
+                cosineSimilarity(candidateEmbedding, owner.embedding).coerceIn(0f, 1f)
             }
-            calibrated = calibrated.coerceIn(0f, 1f)
-            if (calibrated > bestSim) {
-                bestSim = calibrated
+            if (score > bestSim) {
+                bestSim = score
                 bestOwner = owner
             }
         }
@@ -294,17 +315,18 @@ object SpeakerEmbeddingEngine {
         val aiSpeakBoost = if (isAiSpeaking) 0.04f else 0f
         val btOffset = if (isBluetoothMic) -0.03f else 0f
         val effectiveThreshold = (config.strictness.threshold + aiSpeakBoost + btOffset).coerceIn(0.65f, 0.92f)
-        val matched = bestOwner != null && bestSim >= effectiveThreshold
+        val finalSim = bestSim.coerceIn(0f, 1f)
+        val matched = bestOwner != null && finalSim >= effectiveThreshold
 
         return VoiceVerificationDecision(
             allowed = matched,
-            similarity = bestSim.coerceIn(0f, 1f),
+            similarity = finalSim,
             matchedOwnerId = if (matched) bestOwner?.id else null,
-            matchedOwnerName = if (matched) bestOwner?.name else bestOwner?.name,
+            matchedOwnerName = bestOwner?.name,
             reason = if (matched) {
-                "Verified ${bestOwner?.name} (${(bestSim * 100).toInt()}%)"
+                "Verified ${bestOwner?.name} (${(finalSim * 100).toInt()}%)"
             } else {
-                "Non-owner voice blocked (${(bestSim.coerceAtLeast(0f) * 100).toInt()}% < ${(effectiveThreshold * 100).toInt()}%)"
+                "Non-owner voice blocked (${(finalSim * 100).toInt()}% < ${(effectiveThreshold * 100).toInt()}%)"
             },
             usedThreshold = effectiveThreshold,
             isBluetoothCompensated = isBluetoothMic
@@ -331,18 +353,81 @@ object SpeakerEmbeddingEngine {
         return acc.toList()
     }
 
+    /**
+     * Unified Live Voice Test entry point: evaluates a recorded sample using the exact same
+     * 480ms (15,360 bytes) gate windowing and verifyWindow() threshold logic as LiveAudioEngine.
+     */
+    fun verifyRecordedSampleThroughGate(
+        pcm16Le: ByteArray,
+        enrolledOwners: List<OwnerVoiceProfile>,
+        config: OwnerVoiceConfig,
+        isBluetoothMic: Boolean = false,
+        ambientNoiseFloor: Float = 0.005f
+    ): VoiceVerificationDecision {
+        val windowBytes = 15360 // 12 * 40ms @ 16kHz 16-bit mono
+        if (pcm16Le.size <= windowBytes) {
+            return verifyWindow(
+                pcm16Le = pcm16Le,
+                length = pcm16Le.size,
+                enrolledOwners = enrolledOwners,
+                config = config.copy(ownerLockEnabled = true, temporaryPauseUntilMs = 0L),
+                isAiSpeaking = false,
+                isBluetoothMic = isBluetoothMic,
+                ambientNoiseFloor = ambientNoiseFloor
+            )
+        }
+        var bestDecision: VoiceVerificationDecision? = null
+        var offset = 0
+        val hop = windowBytes / 2
+        while (offset + windowBytes <= pcm16Le.size) {
+            val slice = pcm16Le.copyOfRange(offset, offset + windowBytes)
+            val d = verifyWindow(
+                pcm16Le = slice,
+                length = slice.size,
+                enrolledOwners = enrolledOwners,
+                config = config.copy(ownerLockEnabled = true, temporaryPauseUntilMs = 0L),
+                isAiSpeaking = false,
+                isBluetoothMic = isBluetoothMic,
+                ambientNoiseFloor = ambientNoiseFloor
+            )
+            if (d.allowed) return d
+            if (bestDecision == null || d.similarity > bestDecision.similarity) {
+                bestDecision = d
+            }
+            offset += hop
+        }
+        return bestDecision ?: verifyWindow(
+            pcm16Le = pcm16Le,
+            length = pcm16Le.size,
+            enrolledOwners = enrolledOwners,
+            config = config.copy(ownerLockEnabled = true, temporaryPauseUntilMs = 0L),
+            isAiSpeaking = false,
+            isBluetoothMic = isBluetoothMic,
+            ambientNoiseFloor = ambientNoiseFloor
+        )
+    }
+
     fun adaptEmbedding(
         existing: List<Float>,
         incoming: FloatArray,
-        weight: Float = 0.05f
+        originalAnchor: List<Float> = existing,
+        weight: Float = 0.04f,
+        minAnchorSimilarity: Float = 0.85f
     ): List<Float> {
         if (existing.size != EMBEDDING_DIM || incoming.size != EMBEDDING_DIM) return existing
-        val w = weight.coerceIn(0.01f, 0.15f)
+        val w = weight.coerceIn(0.01f, 0.10f)
         val blended = FloatArray(EMBEDDING_DIM) { i ->
             existing[i] * (1f - w) + incoming[i] * w
         }
         l2NormalizeInPlace(blended)
-        return blended.toList()
+        val candidate = blended.toList()
+        if (originalAnchor.size == EMBEDDING_DIM) {
+            val anchorSim = cosineSimilarity(candidate, originalAnchor)
+            if (anchorSim < minAnchorSimilarity) {
+                return existing
+            }
+        }
+        return candidate
     }
 
     fun cosineSimilarity(a: FloatArray, b: List<Float>): Float {

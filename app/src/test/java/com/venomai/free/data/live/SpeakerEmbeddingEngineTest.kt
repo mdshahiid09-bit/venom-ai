@@ -221,4 +221,93 @@ class SpeakerEmbeddingEngineTest {
         assertTrue("Expected >= 90%, got $good", good >= 90)
         assertTrue("Expected < 30%, got $bad", bad < 30)
     }
+
+    @Test
+    fun thresholdDecisionsMatchStrictnessLevelsAndLiveVoiceTestUsesSamePath() {
+        val ownerPcm = synthesizeHarmonicVoicePcm(f0Hz = 128f, durationSec = 1.8f, amplitude = 0.35f)
+        val ownerEmb = SpeakerEmbeddingEngine.extractEmbedding(ownerPcm)!!.toList()
+        val profile = OwnerVoiceProfile(
+            id = "owner_1",
+            name = "Shahid",
+            isPrimary = true,
+            languageCode = "hinglish",
+            enrolledAtMs = 1700000000000L,
+            qualityScorePercent = 90,
+            embedding = ownerEmb,
+            originalEmbedding = ownerEmb,
+            sentenceEmbeddings = listOf(ownerEmb, ownerEmb),
+            embeddingVersion = OwnerVoiceProfile.CURRENT_EMBEDDING_VERSION,
+            featureConfig = OwnerVoiceProfile.CURRENT_FEATURE_CONFIG
+        )
+
+        val testSample = synthesizeHarmonicVoicePcm(f0Hz = 130f, durationSec = 1.2f, amplitude = 0.33f)
+        VoiceStrictnessLevel.entries.forEach { level ->
+            val cfg = OwnerVoiceConfig(ownerLockEnabled = true, strictness = level)
+            val gateDecision = SpeakerEmbeddingEngine.verifyWindow(
+                pcm16Le = testSample,
+                length = testSample.size,
+                enrolledOwners = listOf(profile),
+                config = cfg,
+                isAiSpeaking = false,
+                isBluetoothMic = false,
+                ambientNoiseFloor = 0.005f
+            )
+            val liveTestDecision = SpeakerEmbeddingEngine.verifyRecordedSampleThroughGate(
+                pcm16Le = testSample,
+                enrolledOwners = listOf(profile),
+                config = cfg,
+                isBluetoothMic = false,
+                ambientNoiseFloor = 0.005f
+            )
+            assertEquals(level.threshold, gateDecision.usedThreshold, 0.001f)
+            assertEquals(gateDecision.usedThreshold, liveTestDecision.usedThreshold, 0.001f)
+            assertEquals(gateDecision.allowed, liveTestDecision.allowed)
+            assertTrue(liveTestDecision.allowed)
+        }
+    }
+
+    @Test
+    fun outdatedEnrollmentVersionIsDetectedAndRequiresReEnroll() {
+        val emb = SpeakerEmbeddingEngine.extractEmbedding(synthesizeHarmonicVoicePcm(130f, 1.5f))!!.toList()
+        val staleProfile = OwnerVoiceProfile(
+            id = "old_1",
+            name = "Shahid",
+            isPrimary = true,
+            languageCode = "hinglish",
+            enrolledAtMs = 1700000000000L,
+            qualityScorePercent = 84,
+            embedding = emb,
+            embeddingVersion = 1,
+            featureConfig = "legacy_v1"
+        )
+        assertTrue(staleProfile.needsReEnroll())
+
+        val sample = synthesizeHarmonicVoicePcm(130f, 0.8f)
+        val decision = SpeakerEmbeddingEngine.verifyWindow(
+            pcm16Le = sample,
+            length = sample.size,
+            enrolledOwners = listOf(staleProfile),
+            config = OwnerVoiceConfig(ownerLockEnabled = true, strictness = VoiceStrictnessLevel.BALANCED),
+            isAiSpeaking = false,
+            isBluetoothMic = false,
+            ambientNoiseFloor = 0.005f
+        )
+        assertFalse(decision.allowed)
+        assertTrue(decision.requiresReEnroll)
+    }
+
+    @Test
+    fun autoAdaptDriftFloorRejectsDivergentEmbedding() {
+        val original = SpeakerEmbeddingEngine.extractEmbedding(synthesizeHarmonicVoicePcm(125f, 1.5f))!!.toList()
+        val divergent = SpeakerEmbeddingEngine.extractEmbedding(synthesizeHarmonicVoicePcm(250f, 1.5f, formantTilt = 0.3f))!!
+        // With minAnchorSimilarity = 0.99f, any divergent update must be rejected and return original unchanged
+        val kept = SpeakerEmbeddingEngine.adaptEmbedding(
+            existing = original,
+            incoming = divergent,
+            originalAnchor = original,
+            weight = 0.10f,
+            minAnchorSimilarity = 0.99f
+        )
+        assertEquals(original, kept)
+    }
 }

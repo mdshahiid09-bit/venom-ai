@@ -80,10 +80,15 @@ class OwnerVoiceStore(context: Context) {
     fun upsertOwner(profile: OwnerVoiceProfile): List<OwnerVoiceProfile> {
         val existing = loadOwners().toMutableList()
         val index = existing.indexOfFirst { it.id == profile.id }
-        val normalized = if (existing.isEmpty() || (index == 0 && profile.isPrimary)) {
-            profile.copy(isPrimary = true)
+        val anchored = if (profile.originalEmbedding.isEmpty() && profile.embedding.isNotEmpty()) {
+            profile.copy(originalEmbedding = profile.embedding)
         } else {
             profile
+        }
+        val normalized = if (existing.isEmpty() || (index == 0 && anchored.isPrimary)) {
+            anchored.copy(isPrimary = true)
+        } else {
+            anchored
         }
         if (index >= 0) {
             existing[index] = normalized
@@ -115,6 +120,18 @@ class OwnerVoiceStore(context: Context) {
     fun resumeLock(): OwnerVoiceConfig {
         val updated = loadConfig().copy(temporaryPauseUntilMs = 0L)
         saveConfig(updated)
+        return updated
+    }
+
+    fun resetAdaptation(ownerId: String): List<OwnerVoiceProfile> {
+        val updated = loadOwners().map { owner ->
+            if (owner.id == ownerId && owner.originalEmbedding.isNotEmpty()) {
+                owner.copy(embedding = owner.originalEmbedding)
+            } else {
+                owner
+            }
+        }
+        saveOwners(updated)
         return updated
     }
 
