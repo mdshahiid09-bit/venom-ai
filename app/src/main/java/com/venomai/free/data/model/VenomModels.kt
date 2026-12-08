@@ -374,7 +374,8 @@ data class VenomUiState(
     val showInstallPermissionDialog: Boolean = false,
     val previewingVoiceId: String? = null,
     val snackbarMessage: String? = null,
-    val dismissedAnnouncementKeys: Set<String> = emptySet()
+    val dismissedAnnouncementKeys: Set<String> = emptySet(),
+    val bypassedMaintenanceUpdatedAtMs: Long? = null
 ) {
     fun currentEntitlements(): PlanEntitlements {
         return PlanEntitlementEngine.resolve(
@@ -382,5 +383,12 @@ data class VenomUiState(
             freePolicy = rtdbState.snapshot.freePlanPolicy,
             featureFlags = rtdbState.snapshot.featureFlags
         )
+    }
+
+    fun isMaintenanceBypassed(): Boolean {
+        val maint = rtdbState.snapshot.maintenance
+        return licenseState.isOwnerMasterBypass() &&
+            bypassedMaintenanceUpdatedAtMs != null &&
+            bypassedMaintenanceUpdatedAtMs == maint.updatedAtMs
     }
 }

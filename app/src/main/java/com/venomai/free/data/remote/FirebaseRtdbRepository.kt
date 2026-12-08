@@ -221,7 +221,7 @@ class FirebaseRtdbRepository(
         val ref = db.getReference(FirebaseRtdbPaths.PUBLIC_MAINTENANCE)
         val listener = object : ValueEventListener {
             override fun onDataChange(snapshot: DataSnapshot) {
-                val map = snapshot.value as? Map<*, *> ?: return
+                val map = snapshot.value as? Map<*, *> ?: emptyMap<String, Any>()
                 val maint = RtdbPayloadMapper.parsePublicRootMap(
                     mapOf("maintenance" to map),
                     System.currentTimeMillis()

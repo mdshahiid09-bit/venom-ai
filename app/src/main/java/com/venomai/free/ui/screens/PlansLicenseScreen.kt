@@ -109,14 +109,18 @@ fun PlansLicenseScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Current Plan: ${license.planTier.label}",
+                        text = "Current Plan: ${license.formattedPlanTitle()}",
                         style = MaterialTheme.typography.titleLarge,
                         color = VenomColors.TextPrimary,
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Free tier works immediately with zero login or paid key.",
+                        text = if (license.isAdminLicense()) {
+                            "Owner Master Access · Lifetime & Unlimited privileges active."
+                        } else {
+                            "Free tier works immediately with zero login or paid key."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = VenomColors.TextSecondary
                     )
@@ -146,9 +150,13 @@ fun PlansLicenseScreen(
                 )
             }
 
-            val ent = PlanEntitlementEngine.resolve(license, rtdb.snapshot.freePlanPolicy)
-            val usageLabel = if (ent.dailyVoiceSecondsLimit < 0) {
-                if (ent.futureFeaturesIncluded) {
+            val ent = uiState.currentEntitlements()
+            val usageLabel = if (ent.isAdminUnlimited) {
+                "ADMIN UNLIMITED (${license.formattedExpiry()}): Unlimited Voice • All 21 Tools, Capacity & Future Features Included Forever"
+            } else if (ent.dailyVoiceSecondsLimit < 0) {
+                if (ent.futureFeaturesIncluded && license.isLifetimeValidity()) {
+                    "MAX (Lifetime): Unlimited Voice • All 21 Tools & Current + Upcoming New Features INCLUDED"
+                } else if (ent.futureFeaturesIncluded) {
                     "MAX (1 Year): Unlimited Voice • All 21 Tools & Current + Upcoming New Features INCLUDED"
                 } else {
                     "PRO (1 Month): Unlimited Voice • All 21 Tools & All Current Features UNLOCKED"
@@ -174,9 +182,14 @@ fun PlansLicenseScreen(
                 color = VenomColors.TextMuted
             )
             if (license.licenseKeyId.isNotBlank()) {
+                val maxDevicesLabel = if (license.isAdminLicense() || license.maxDevices >= 999) {
+                    "Unlimited"
+                } else {
+                    license.maxDevices.toString()
+                }
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Key: ${license.maskedKeyPreview()} • Validity: ${license.formattedExpiry()} • Max Devices: ${license.maxDevices}",
+                    text = "Key: ${license.maskedKeyPreview()} • Validity: ${license.formattedExpiry()} • Max Devices: $maxDevicesLabel",
                     style = MaterialTheme.typography.bodySmall,
                     color = VenomColors.TextMuted
                 )

@@ -547,12 +547,22 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     } else {
                         state.girlfriendMode
                     }
-                    state.copy(rtdbState = remoteState, girlfriendMode = nextGirlfriend)
+                    val maint = remoteState.snapshot.maintenance
+                    val nextBypassTs = if (!maint.enabled || state.bypassedMaintenanceUpdatedAtMs != maint.updatedAtMs) {
+                        null
+                    } else {
+                        state.bypassedMaintenanceUpdatedAtMs
+                    }
+                    state.copy(
+                        rtdbState = remoteState,
+                        girlfriendMode = nextGirlfriend,
+                        bypassedMaintenanceUpdatedAtMs = nextBypassTs
+                    )
                 }
                 syncAudioEngineOwnerGate()
                 val snapshot = remoteState.snapshot
                 val current = _uiState.value
-                if (snapshot.maintenance.enabled && !current.licenseState.isOwnerMasterBypass() && isLiveSessionActive(current.connectionState)) {
+                if (snapshot.maintenance.enabled && !current.isMaintenanceBypassed() && isLiveSessionActive(current.connectionState)) {
                     stopLiveSession()
                     _uiState.update { it.copy(snackbarMessage = "Live session paused: Maintenance Mode is active.") }
                 }
@@ -728,8 +738,9 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun startLiveSession() {
-        val snap = _uiState.value.rtdbState.snapshot
-        if (snap.maintenance.enabled && !_uiState.value.licenseState.isOwnerMasterBypass()) {
+        val currentState = _uiState.value
+        val snap = currentState.rtdbState.snapshot
+        if (snap.maintenance.enabled && !currentState.isMaintenanceBypassed()) {
             _uiState.update {
                 it.copy(
                     statusMessage = "Maintenance",
@@ -1738,6 +1749,21 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(dismissedAnnouncementKeys = it.dismissedAnnouncementKeys + key) }
     }
 
+    fun bypassMaintenanceForSession() {
+        val state = _uiState.value
+        if (!state.licenseState.isOwnerMasterBypass()) {
+            _uiState.update { it.copy(snackbarMessage = "Owner Master Key required to bypass maintenance.") }
+            return
+        }
+        val ts = state.rtdbState.snapshot.maintenance.updatedAtMs
+        _uiState.update {
+            it.copy(
+                bypassedMaintenanceUpdatedAtMs = ts,
+                snackbarMessage = "Owner maintenance bypass enabled for this maintenance window."
+            )
+        }
+    }
+
     fun activateLicenseKey(rawKey: String) {
         val cleanKey = LicenseEvaluator.sanitizeKey(rawKey)
         if (cleanKey.length < 6) {
@@ -1845,6 +1871,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             it.copy(
                 licenseState = fresh,
+                bypassedMaintenanceUpdatedAtMs = null,
                 snackbarMessage = "Switched back to Free tier."
             )
         }

@@ -89,11 +89,11 @@ fun MenuHubScreen(
             accent = VenomColors.EmeraldAccent,
             title = "Plans & License",
             subtitle = if (flags.plansScreenEnabled) {
-                "Current: ${uiState.licenseState.planTier.label} (${uiState.licenseState.status.name}) • Free/Pro/Max & key activation."
+                "Current: ${uiState.licenseState.formattedPlanTitle()} (${uiState.licenseState.status.name}) • ${uiState.licenseState.formattedExpiry()}."
             } else {
                 "Currently disabled by owner config."
             },
-            badge = if (flags.plansScreenEnabled) uiState.licenseState.planTier.name else "OFFLINE",
+            badge = if (!flags.plansScreenEnabled) "OFFLINE" else if (uiState.licenseState.isAdminLicense()) "ADMIN" else uiState.licenseState.planTier.name,
             onClick = { onNavigateSection(AppScreen.PlansLicenseSection) }
         )
 

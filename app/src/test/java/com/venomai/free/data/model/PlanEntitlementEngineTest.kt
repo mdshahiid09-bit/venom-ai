@@ -156,4 +156,23 @@ class PlanEntitlementEngineTest {
         )
         assertFalse(maxEntDisabled.girlfriendModeAllowed)
     }
+
+    @Test
+    fun adminMasterKeyGrantsUnlimitedLifetimeCapacity() {
+        val adminEnt = PlanEntitlementEngine.resolve(
+            licenseState = CustomerLicenseState(
+                planTier = PlanTier.MAX,
+                status = LicenseStatus.ACTIVE,
+                licenseKeyId = "VNM-ADMIN-TEST-0001",
+                expiresAtMs = 0L,
+                maxDevices = 999,
+                entitlements = listOf("owner_master", "admin_lifetime", "unlimited_lifetime")
+            )
+        )
+        assertTrue(adminEnt.isAdminUnlimited)
+        assertEquals(-1, adminEnt.dailyVoiceSecondsLimit)
+        assertEquals(-1, adminEnt.defaultValidityDays)
+        assertTrue(adminEnt.allToolsAllowed)
+        assertTrue(adminEnt.futureFeaturesIncluded)
+    }
 }

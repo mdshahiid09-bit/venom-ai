@@ -80,9 +80,32 @@ data class CustomerLicenseState(
             planTier != PlanTier.FREE
     }
 
+    fun isAdminLicense(): Boolean {
+        return hasActivePaidOrEvalAccess() && (
+            licenseKeyId.trim().startsWith("VNM-ADMIN-", ignoreCase = true) ||
+                entitlements.any {
+                    it.equals("owner_master", ignoreCase = true) ||
+                        it.equals("admin_lifetime", ignoreCase = true) ||
+                        it.equals("unlimited_lifetime", ignoreCase = true)
+                }
+            )
+    }
+
+    fun isLifetimeValidity(): Boolean {
+        return expiresAtMs <= 0L && planTier != PlanTier.FREE
+    }
+
     fun isOwnerMasterBypass(): Boolean {
-        return (status == LicenseStatus.ACTIVE || status == LicenseStatus.EVALUATION) &&
-            entitlements.any { it.equals("owner_master", ignoreCase = true) }
+        return isAdminLicense()
+    }
+
+    fun formattedPlanTitle(): String {
+        return when {
+            isAdminLicense() && isLifetimeValidity() -> "Admin Unlimited (Lifetime)"
+            isAdminLicense() -> "Admin Unlimited"
+            planTier == PlanTier.MAX && isLifetimeValidity() -> "Max (Lifetime)"
+            else -> planTier.label
+        }
     }
 
     fun maskedKeyPreview(): String {
@@ -92,7 +115,13 @@ data class CustomerLicenseState(
     }
 
     fun formattedExpiry(): String {
-        if (expiresAtMs <= 0L) return if (planTier == PlanTier.FREE) "No Expiry (Free Tier)" else "No Expiry"
+        if (expiresAtMs <= 0L) {
+            return when {
+                planTier == PlanTier.FREE -> "No Expiry (Free Tier)"
+                isAdminLicense() -> "Lifetime (Never Expires)"
+                else -> "Lifetime / No Expiry"
+            }
+        }
         return SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.ENGLISH).format(Date(expiresAtMs))
     }
 
@@ -112,11 +141,15 @@ data class CustomerLicenseState(
         if (status == LicenseStatus.REVOKED || status == LicenseStatus.SUSPENDED || status == LicenseStatus.EXPIRED) {
             sb.append("Access Notice: The previous license is ${status.label}; the user currently falls back to FREE tier capabilities. Explain honestly without falsely claiming premium access.\n")
         }
-        if (planTier == PlanTier.PRO && hasActivePaidOrEvalAccess()) {
-            sb.append("PRO Plan Rule: 1-Month (30 days) full access — ALL 21 tools, ALL current features, and unlimited daily voice chat are UNLOCKED.\n")
-        }
-        if (planTier == PlanTier.MAX && hasActivePaidOrEvalAccess()) {
-            sb.append("MAX Plan Rule: 1-Year (365 days) full access — includes ALL PRO benefits PLUS all upcoming new Venom AI features free to use.\n")
+        if (isAdminLicense()) {
+            sb.append("ADMIN UNLIMITED PLAN (${formattedExpiry()}): Full unrestricted Owner access — Unlimited voice, ALL 21 tools, unlimited capacity, and ALL future Venom AI features unlocked forever.\n")
+        } else {
+            if (planTier == PlanTier.PRO && hasActivePaidOrEvalAccess()) {
+                sb.append("PRO Plan Rule: 1-Month (30 days) full access — ALL 21 tools, ALL current features, and unlimited daily voice chat are UNLOCKED.\n")
+            }
+            if (planTier == PlanTier.MAX && hasActivePaidOrEvalAccess()) {
+                sb.append("MAX Plan Rule: 1-Year (365 days) full access — includes ALL PRO benefits PLUS all upcoming new Venom AI features free to use.\n")
+            }
         }
         if (planTier == PlanTier.FREE && !hasActivePaidOrEvalAccess()) {
             val mins = freePolicy.dailyVoiceMinutes.coerceIn(1, 1440)
@@ -227,8 +260,22 @@ object LicenseEvaluator {
             else -> emptyList()
         }
 
+        val isAdminKey = cleanKey.startsWith("VNM-ADMIN-", ignoreCase = true) ||
+            activeEntitlements.any {
+                it.equals("owner_master", ignoreCase = true) ||
+                    it.equals("admin_lifetime", ignoreCase = true) ||
+                    it.equals("unlimited_lifetime", ignoreCase = true)
+            }
+
         val statusMessage = when {
             isDeviceMismatch -> "License is bound to another device. Ask the owner to approve Device Transfer in Admin Panel."
+            effectiveStatus == LicenseStatus.ACTIVE && isAdminKey -> {
+                if (remote.expiresAtMs <= 0L) {
+                    "Admin Unlimited (Lifetime) license verified & active."
+                } else {
+                    "Admin Unlimited license verified & active."
+                }
+            }
             effectiveStatus == LicenseStatus.ACTIVE -> "${effectivePlan.label} license verified & active."
             effectiveStatus == LicenseStatus.EVALUATION -> "${effectivePlan.label} ${evalType.label} active."
             effectiveStatus == LicenseStatus.EXPIRED -> "This license has expired. Reverted to Free tier."

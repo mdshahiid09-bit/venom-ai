@@ -29,6 +29,7 @@ data class PlanEntitlements(
     val girlfriendModeAllowed: Boolean,
     val ownerVoiceIdAllowed: Boolean = false,
     val futureFeaturesIncluded: Boolean,
+    val isAdminUnlimited: Boolean = false,
     val freeLockMessage: String = DEFAULT_LOCK_MESSAGE
 ) {
     val blockedTools: Set<String>
@@ -110,6 +111,28 @@ object PlanEntitlementEngine {
             licenseState.planTier
         } else {
             PlanTier.FREE
+        }
+        if (licenseState.isAdminLicense()) {
+            return PlanEntitlements(
+                effectivePlan = PlanTier.MAX,
+                isEvaluation = false,
+                requiresUserOwnApiKey = true,
+                dailyVoiceSecondsLimit = -1,
+                defaultValidityDays = if (licenseState.expiresAtMs <= 0L) -1 else PlanEntitlements.MAX_VALIDITY_DAYS,
+                allToolsAllowed = true,
+                maxContextTurns = 100,
+                maxMemories = 500,
+                maxToolsPerTurn = 15,
+                maxCustomInstructionChars = 10_000,
+                allowedModelIds = ALL_MODELS,
+                allowedVoiceIds = ALL_VOICES,
+                allowedOrbIds = ALL_ORBS,
+                customInstructionsAllowed = true,
+                girlfriendModeAllowed = featureFlags.girlfriendModeEnabled,
+                ownerVoiceIdAllowed = true,
+                futureFeaturesIncluded = true,
+                isAdminUnlimited = true
+            )
         }
         val isEval = licenseState.isEvaluation && licenseState.status == LicenseStatus.EVALUATION
 

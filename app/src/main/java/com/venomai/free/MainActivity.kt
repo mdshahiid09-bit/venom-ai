@@ -208,15 +208,17 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
     }
 
     val maintenance = uiState.rtdbState.snapshot.maintenance
-    if (maintenance.enabled && !uiState.licenseState.isOwnerMasterBypass() && uiState.currentScreen != AppScreen.Splash) {
+    if (maintenance.enabled && !uiState.isMaintenanceBypassed() && uiState.currentScreen != AppScreen.Splash) {
         BackHandler(enabled = true) { }
         MaintenanceScreen(
             maintenance = maintenance,
             supportLinks = uiState.rtdbState.snapshot.supportLinks,
+            hasActiveOwnerBypass = uiState.licenseState.isOwnerMasterBypass(),
             isVerifyingKey = uiState.licenseState.isVerifying,
             errorMessage = uiState.licenseState.errorMessage,
             onRefreshStatus = { viewModel.refreshRemoteConfig(force = true) },
-            onActivateOwnerKey = { viewModel.activateLicenseKey(it) }
+            onActivateOwnerKey = { viewModel.activateLicenseKey(it) },
+            onContinueAsOwner = { viewModel.bypassMaintenanceForSession() }
         )
         return
     }

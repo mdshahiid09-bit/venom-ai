@@ -147,12 +147,20 @@ class CustomerLicenseTest {
         val activeMaster = CustomerLicenseState(
             planTier = PlanTier.MAX,
             status = LicenseStatus.ACTIVE,
-            entitlements = listOf("owner_master", "all_tools")
+            licenseKeyId = "VNM-ADMIN-VJPN-UAFP-LWKY",
+            expiresAtMs = 0L,
+            maxDevices = 999,
+            entitlements = listOf("owner_master", "admin_lifetime", "unlimited_lifetime", "all_tools")
         )
         assertTrue(activeMaster.isOwnerMasterBypass())
+        assertTrue(activeMaster.isAdminLicense())
+        assertTrue(activeMaster.isLifetimeValidity())
+        assertEquals("Admin Unlimited (Lifetime)", activeMaster.formattedPlanTitle())
+        assertEquals("Lifetime (Never Expires)", activeMaster.formattedExpiry())
 
         val revokedMaster = activeMaster.copy(status = LicenseStatus.REVOKED)
         assertFalse(revokedMaster.isOwnerMasterBypass())
+        assertFalse(revokedMaster.isAdminLicense())
     }
 
     @Test

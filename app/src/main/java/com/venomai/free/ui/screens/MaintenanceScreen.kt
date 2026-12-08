@@ -2,6 +2,7 @@ package com.venomai.free.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -52,10 +54,12 @@ import com.venomai.free.ui.theme.VenomColors
 fun MaintenanceScreen(
     maintenance: RemoteMaintenanceState,
     supportLinks: RemoteSupportLinks,
+    hasActiveOwnerBypass: Boolean,
     isVerifyingKey: Boolean,
     errorMessage: String?,
     onRefreshStatus: () -> Unit,
-    onActivateOwnerKey: (String) -> Unit
+    onActivateOwnerKey: (String) -> Unit,
+    onContinueAsOwner: () -> Unit
 ) {
     val context = LocalContext.current
     var showOwnerBypass by remember { mutableStateOf(false) }
@@ -86,38 +90,54 @@ fun MaintenanceScreen(
         ) {
             Box(
                 modifier = Modifier
-                    .size(72.dp)
+                    .size(76.dp)
                     .claySurface(
                         color = ClayColors.ChipRunningYellow,
-                        cornerRadius = 24.dp,
+                        cornerRadius = 26.dp,
                         depth = 8.dp
                     ),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     painter = painterResource(id = R.drawable.ic_shield),
-                    contentDescription = "Maintenance",
+                    contentDescription = "Maintenance Lock",
                     tint = Color(0xFFB45309),
-                    modifier = Modifier.size(34.dp)
+                    modifier = Modifier.size(36.dp)
                 )
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(Color(0x26F59E0B))
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = "MAINTENANCE LOCK ACTIVE",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFFB45309),
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
 
             Text(
-                text = maintenance.title.ifBlank { "${DeveloperIdentity.APP_NAME} Maintenance" },
+                text = maintenance.title.ifBlank { "${DeveloperIdentity.APP_NAME} Scheduled Maintenance" },
                 style = MaterialTheme.typography.headlineSmall,
                 color = ClayColors.TextDark,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center
             )
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Text(
                     text = maintenance.message.ifBlank {
-                        "Services are temporarily paused by the owner for maintenance or upgrades. Please check back shortly."
+                        "${DeveloperIdentity.APP_NAME} is temporarily locked by ${DeveloperIdentity.DEVELOPER_NAME} for maintenance or system upgrades. Services will automatically resume once maintenance ends."
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = ClayColors.TextDark
@@ -141,7 +161,23 @@ fun MaintenanceScreen(
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = ClayColors.AccentBlue)
                 ) {
-                    Text("Check Again Now", fontWeight = FontWeight.SemiBold)
+                    Text("Check Live Status Now", fontWeight = FontWeight.SemiBold)
+                }
+
+                if (hasActiveOwnerBypass) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Button(
+                        onClick = onContinueAsOwner,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = VenomColors.EmeraldAccent)
+                    ) {
+                        Text(
+                            "Enter App Anyway (Admin Lifetime)",
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                    }
                 }
             }
 
@@ -197,45 +233,47 @@ fun MaintenanceScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            if (!hasActiveOwnerBypass) {
+                Spacer(modifier = Modifier.height(14.dp))
 
-            OutlinedButton(
-                onClick = { showOwnerBypass = !showOwnerBypass },
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Text(if (showOwnerBypass) "Hide Owner Bypass" else "Owner Master Key Bypass")
-            }
+                OutlinedButton(
+                    onClick = { showOwnerBypass = !showOwnerBypass },
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text(if (showOwnerBypass) "Hide Owner Bypass" else "Owner Master Key Bypass")
+                }
 
-            if (showOwnerBypass) {
-                Spacer(modifier = Modifier.height(10.dp))
-                GlassCard(modifier = Modifier.fillMaxWidth()) {
-                    OutlinedTextField(
-                        value = ownerKeyDraft,
-                        onValueChange = { ownerKeyDraft = it.uppercase() },
-                        label = { Text("Enter VNM-ADMIN-* Master Key") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = ClayColors.TextDark,
-                            unfocusedTextColor = ClayColors.TextDark
-                        )
-                    )
-                    if (!errorMessage.isNullOrBlank()) {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = errorMessage,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = VenomColors.CrimsonAccent
-                        )
-                    }
+                if (showOwnerBypass) {
                     Spacer(modifier = Modifier.height(10.dp))
-                    Button(
-                        onClick = { onActivateOwnerKey(ownerKeyDraft) },
-                        enabled = !isVerifyingKey && ownerKeyDraft.trim().length >= 6,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Text(if (isVerifyingKey) "Verifying..." else "Unlock With Master Key")
+                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                        OutlinedTextField(
+                            value = ownerKeyDraft,
+                            onValueChange = { ownerKeyDraft = it.uppercase() },
+                            label = { Text("Enter VNM-ADMIN-* Master Key") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = ClayColors.TextDark,
+                                unfocusedTextColor = ClayColors.TextDark
+                            )
+                        )
+                        if (!errorMessage.isNullOrBlank()) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = errorMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = VenomColors.CrimsonAccent
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Button(
+                            onClick = { onActivateOwnerKey(ownerKeyDraft) },
+                            enabled = !isVerifyingKey && ownerKeyDraft.trim().length >= 6,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Text(if (isVerifyingKey) "Verifying..." else "Unlock With Master Key")
+                        }
                     }
                 }
             }
