@@ -131,7 +131,7 @@ class PlanEntitlementEngineTest {
             CustomerLicenseState(
                 planTier = PlanTier.PRO,
                 status = LicenseStatus.ACTIVE,
-                expiresAtEpochMs = System.currentTimeMillis() + 86_400_000L
+                expiresAtMs = System.currentTimeMillis() + 86_400_000L
             )
         )
         assertTrue(proEnt.ownerVoiceIdAllowed)
@@ -140,7 +140,7 @@ class PlanEntitlementEngineTest {
             CustomerLicenseState(
                 planTier = PlanTier.MAX,
                 status = LicenseStatus.ACTIVE,
-                expiresAtEpochMs = System.currentTimeMillis() + 86_400_000L
+                expiresAtMs = System.currentTimeMillis() + 86_400_000L
             )
         )
         assertTrue(maxEnt.ownerVoiceIdAllowed)
