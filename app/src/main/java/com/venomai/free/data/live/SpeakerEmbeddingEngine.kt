@@ -69,7 +69,7 @@ object SpeakerEmbeddingEngine {
     fun extractEmbedding(pcm16Le: ByteArray, length: Int = pcm16Le.size): FloatArray? {
         val samples = pcm16LeToFloat(pcm16Le, length)
         if (samples.size < FRAME_SAMPLES * 2) return null
-        return extractEmbeddingFromFloat(samples)?.first
+        return extractEmbeddingFromFloat(samples)?.embedding
     }
 
     fun analyzeEnrollmentSample(

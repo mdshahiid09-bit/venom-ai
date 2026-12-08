@@ -173,7 +173,7 @@ fun OwnerVoiceIdScreen(
                                 color = VenomColors.TextPrimary
                             )
                             Text(
-                                text = "Current Plan: ${entitlements.effectivePlan.displayName}",
+                                text = "Current Plan: ${entitlements.effectivePlan.label}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = VenomColors.TextSecondary
                             )
@@ -373,7 +373,7 @@ fun OwnerVoiceIdScreen(
                         LiveWaveformBar(
                             amplitude = if (isRecordingStep) liveAmplitude else 0f,
                             isActive = isRecordingStep,
-                            borderAccent = ClayColors.AccentBlue
+                            accentColor = ClayColors.AccentBlue
                         )
 
                         Text(
@@ -782,7 +782,7 @@ fun OwnerVoiceIdScreen(
                     LiveWaveformBar(
                         amplitude = if (isTestingVoice) testAmplitude else 0f,
                         isActive = isTestingVoice,
-                        borderAccent = Color(0xFF10B981)
+                        accentColor = Color(0xFF10B981)
                     )
                     Button(
                         onClick = {
