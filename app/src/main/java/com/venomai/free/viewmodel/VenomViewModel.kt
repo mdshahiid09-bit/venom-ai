@@ -48,6 +48,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
+import java.time.LocalDate
 import java.util.UUID
 
 class VenomViewModel(application: Application) : AndroidViewModel(application) {
@@ -449,6 +450,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
         addLog("INIT", "Venom Ai initialized (${loadedMemories.size} memories loaded)")
         analytics.logSafeEvent("venom_app_started")
+        syncFreeVoiceUsageFromCloud()
         viewModelScope.launch {
             rtdbRepository.state.collect { remoteState ->
                 _uiState.update { it.copy(rtdbState = remoteState) }
@@ -646,6 +648,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     fun stopLiveSession() {
         freeVoiceTimerJob?.cancel()
         freeVoiceTimerJob = null
+        val used = storage.loadDailyVoiceSecondsUsed()
+        if (used > 0) pushFreeVoiceUsageToCloud(used)
         userRequestedStop = true
         retryJob?.cancel()
         toolExecutionJob?.cancel()
@@ -1531,9 +1535,27 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         private const val MAX_AUTO_RETRIES = 2
     }
 
+    private fun syncFreeVoiceUsageFromCloud() {
+        viewModelScope.launch {
+            val today = LocalDate.now().toString()
+            val deviceHash = storage.getPermanentDeviceQuotaHash()
+            val local = storage.loadDailyVoiceSecondsUsed()
+            val merged = rtdbRepository.syncFreeVoiceUsage(deviceHash, today, local)
+            val saved = storage.setDailyVoiceSecondsUsed(merged)
+            _uiState.update { it.copy(dailyVoiceSecondsUsed = saved) }
+        }
+    }
+
+    private fun pushFreeVoiceUsageToCloud(secondsUsed: Int) {
+        val today = LocalDate.now().toString()
+        val deviceHash = storage.getPermanentDeviceQuotaHash()
+        rtdbRepository.pushFreeVoiceUsage(deviceHash, today, secondsUsed)
+    }
+
     private fun startFreeVoiceUsageTickerIfNeeded() {
         freeVoiceTimerJob?.cancel()
         freeVoiceTimerJob = viewModelScope.launch {
+            var tickCount = 0
             while (true) {
                 kotlinx.coroutines.delay(1000L)
                 val state = _uiState.value
@@ -1548,7 +1570,12 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 if (ent.dailyVoiceSecondsLimit < 0) continue
                 val nextSeconds = storage.addDailyVoiceSecondsUsed(1)
                 _uiState.update { it.copy(dailyVoiceSecondsUsed = nextSeconds) }
+                tickCount++
+                if (tickCount % 10 == 0) {
+                    pushFreeVoiceUsageToCloud(nextSeconds)
+                }
                 if (ent.isDailyVoiceTimeExceeded(nextSeconds)) {
+                    pushFreeVoiceUsageToCloud(nextSeconds)
                     val mins = (ent.dailyVoiceSecondsLimit / 60).coerceAtLeast(1)
                     addLog("LICENSE", "Daily Free voice limit ($mins min) reached; ending live session.")
                     stopLiveSession()

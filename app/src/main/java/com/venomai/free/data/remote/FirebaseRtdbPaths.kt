@@ -28,6 +28,7 @@ object FirebaseRtdbPaths {
      * so unauthenticated clients cannot enumerate keys.
      */
     const val LICENSES_PUBLIC_STATUS_ROOT: String = "licenses_public_status"
+    const val FREE_VOICE_USAGE_ROOT: String = "free_voice_usage"
 
     /** Admin-only paths — NEVER readable or writable by Venom AI end-user app. */
     const val ADMIN_RECORDS_ROOT: String = "admin_records"
@@ -37,5 +38,10 @@ object FirebaseRtdbPaths {
     fun licenseStatusPath(sanitizedKeyId: String): String {
         val clean = sanitizedKeyId.trim().replace(Regex("[^A-Za-z0-9_-]"), "")
         return "$LICENSES_PUBLIC_STATUS_ROOT/$clean"
+    }
+
+    fun freeVoiceUsagePath(deviceHash: String): String {
+        val clean = deviceHash.trim().replace(Regex("[^A-Za-z0-9_-]"), "")
+        return "$FREE_VOICE_USAGE_ROOT/$clean"
     }
 }

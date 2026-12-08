@@ -1,6 +1,7 @@
 package com.venomai.free.data.storage
 
 import android.content.Context
+import android.provider.Settings
 import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
@@ -16,6 +17,7 @@ import com.venomai.free.data.model.VenomSettings
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.security.MessageDigest
 import java.time.LocalDate
 import java.util.UUID
 
@@ -204,6 +206,25 @@ class SecurePreferences(context: Context) {
             .apply()
     }
 
+    /**
+     * Returns a privacy-safe SHA-256 hash of Settings.Secure.ANDROID_ID.
+     * On Android 8+, ANDROID_ID survives APK updates, uninstalls, and Clear All Data.
+     */
+    fun getPermanentDeviceQuotaHash(): String {
+        val rawId = try {
+            Settings.Secure.getString(appContext.contentResolver, Settings.Secure.ANDROID_ID)
+        } catch (_: Exception) {
+            null
+        }?.trim().orEmpty()
+        val seed = if (rawId.isNotEmpty() && rawId != "9774d56d682e549c") {
+            "venom_quota_$rawId"
+        } else {
+            "venom_quota_${getOrCreateDeviceInstallId()}"
+        }
+        val digest = MessageDigest.getInstance("SHA-256").digest(seed.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }.take(32)
+    }
+
     fun getOrCreateDeviceInstallId(): String {
         val existing = encryptedPrefs.getString(KEY_DEVICE_INSTALL_ID, null)?.trim()
         if (!existing.isNullOrEmpty()) return existing
@@ -266,6 +287,16 @@ class SecurePreferences(context: Context) {
         }
     }
 
+    fun setDailyVoiceSecondsUsed(seconds: Int): Int {
+        val today = LocalDate.now().toString()
+        val safe = maxOf(loadDailyVoiceSecondsUsed(), seconds.coerceAtLeast(0))
+        configPrefs.edit()
+            .putString(KEY_DAILY_VOICE_DATE, today)
+            .putInt(KEY_DAILY_VOICE_SECONDS, safe)
+            .apply()
+        return safe
+    }
+
     fun addDailyVoiceSecondsUsed(deltaSeconds: Int): Int {
         if (deltaSeconds <= 0) return loadDailyVoiceSecondsUsed()
         val today = LocalDate.now().toString()
@@ -278,8 +309,16 @@ class SecurePreferences(context: Context) {
     }
 
     fun clearAll() {
+        val preservedVoiceSeconds = loadDailyVoiceSecondsUsed()
+        val today = LocalDate.now().toString()
         encryptedPrefs.edit().clear().apply()
         configPrefs.edit().clear().apply()
+        if (preservedVoiceSeconds > 0) {
+            configPrefs.edit()
+                .putString(KEY_DAILY_VOICE_DATE, today)
+                .putInt(KEY_DAILY_VOICE_SECONDS, preservedVoiceSeconds)
+                .apply()
+        }
         if (transcriptFile.exists()) {
             transcriptFile.delete()
         }

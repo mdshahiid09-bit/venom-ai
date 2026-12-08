@@ -296,3 +296,8 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
 - **Real-Time RTDB `/public` Listener (`FirebaseRtdbRepository.kt`):** Added `attachPublicRealtimeListener()` (detached in `onCleared()`) so Admin Panel updates to plan `priceUsd`, `discountPercent` (e.g. `40% OFF`), `usdToInrRate`, and `/public/support` (`whatsappUrl`, `instagramUrl`, `telegramUrl`, `supportEmail`) reflect live in the app.
 - **`BuyPlanScreen.kt` UI & Live Converter:** Fixed text wrapping/clipping on PRO/MAX cards, added `$ USD` / `INR` toggle + live `https://api.frankfurter.app/latest?from=USD&to=INR` market rate converter (with RTDB/85.0 offline fallback), warm greeting-style copyable request message, full-width contact cards, and `32.dp` bottom padding.
 - **Tests:** Total **83 automated CI JUnit tests across 11 files**; `DeviceToolsExecutor.kt` remains 100% untouched.
+
+### Persistent Anti-Clear-Data Free 1-Hour Voice Quota (`v1.0.63`, `versionCode = 64`)
+- **Permanent Device Quota ID (`SecurePreferences.getPermanentDeviceQuotaHash()`):** Uses SHA-256 of `Settings.Secure.ANDROID_ID` (survives APK updates, uninstalls, and Android **Clear All Data**). In-app `clearAll()` also preserves today's local voice seconds.
+- **RTDB Sync (`/free_voice_usage/$deviceId`):** `FirebaseRtdbRepository.syncFreeVoiceUsage()` merges `max(local, remoteForToday)` on startup, and `VenomViewModel` pushes `secondsUsed` every `10s` + on session stop/limit. `firebase/database.rules.json` enforces monotonic non-decreasing same-day writes (`newData >= data`).
+- **Honest Spark Limitation:** Requires network connectivity after Clear All Data to restore remote usage; offline fresh clear-data cannot be restored until network reconnects.

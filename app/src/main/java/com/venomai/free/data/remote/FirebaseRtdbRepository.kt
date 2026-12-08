@@ -168,6 +168,46 @@ class FirebaseRtdbRepository(
     }
 
     /**
+     * Syncs daily Free voice usage against `/free_voice_usage/<deviceHash>` so
+     * clearing app data or updating the app cannot reset today's used voice seconds.
+     */
+    suspend fun syncFreeVoiceUsage(
+        deviceHash: String,
+        todayDate: String,
+        localSeconds: Int
+    ): Int {
+        val cleanHash = deviceHash.trim().replace(Regex("[^A-Za-z0-9_-]"), "")
+        if (cleanHash.isEmpty()) return localSeconds.coerceAtLeast(0)
+        val db = getDatabaseOrNull() ?: return localSeconds.coerceAtLeast(0)
+        val ref = db.getReference(FirebaseRtdbPaths.freeVoiceUsagePath(cleanHash))
+        val raw = withTimeoutOrNull(FETCH_TIMEOUT_MS) { fetchSingleValue(ref) }
+        val map = raw?.getOrNull() as? Map<*, *>
+        val remoteDate = (map?.get("date") as? String)?.trim().orEmpty()
+        val remoteSeconds = (map?.get("secondsUsed") as? Number)?.toInt()?.coerceAtLeast(0) ?: 0
+        return mergeDailyVoiceUsage(todayDate, localSeconds, remoteDate, remoteSeconds)
+    }
+
+    fun pushFreeVoiceUsage(
+        deviceHash: String,
+        todayDate: String,
+        secondsUsed: Int
+    ) {
+        val cleanHash = deviceHash.trim().replace(Regex("[^A-Za-z0-9_-]"), "")
+        if (cleanHash.isEmpty()) return
+        val db = getDatabaseOrNull() ?: return
+        try {
+            val payload = mapOf(
+                "date" to todayDate,
+                "secondsUsed" to secondsUsed.coerceIn(0, 86400),
+                "updatedAtMs" to System.currentTimeMillis()
+            )
+            db.getReference(FirebaseRtdbPaths.freeVoiceUsagePath(cleanHash)).setValue(payload)
+        } catch (_: Exception) {
+            // Non-fatal Spark RTDB write failure
+        }
+    }
+
+    /**
      * Attaches a single lightweight listener on `/public/maintenance` so urgent maintenance
      * notices reflect cleanly without downloading the entire `/public` tree repeatedly.
      */
@@ -308,6 +348,20 @@ class FirebaseRtdbRepository(
         }
 
     companion object {
+        fun mergeDailyVoiceUsage(
+            todayDate: String,
+            localSeconds: Int,
+            remoteDate: String,
+            remoteSeconds: Int
+        ): Int {
+            val safeLocal = localSeconds.coerceAtLeast(0)
+            return if (remoteDate == todayDate) {
+                maxOf(safeLocal, remoteSeconds.coerceAtLeast(0))
+            } else {
+                safeLocal
+            }
+        }
+
         private const val CACHE_PREFS_NAME = "venom_rtdb_cache"
         private const val KEY_PUBLIC_CACHE = "public_snapshot_json"
         const val MIN_REFRESH_INTERVAL_MS = 60_000L

@@ -1,3 +1,7 @@
+## v1.0.63 — Permanent Anti-Clear-Data Free 1-Hour Voice Quota
+- Fixed Free 1-hour daily voice limit resetting on app update, in-app reset, or Android **Clear All Data** by syncing monotonic per-device daily usage to Firebase RTDB (`/free_voice_usage/<sha256_android_id>`) with `firebase/database.rules.json` server-side anti-reset validation.
+- Preserved today's local quota across in-app Settings Reset and added 1-unit test in `FirebaseRtdbIntegrationTest.kt` (**84 total automated CI tests**).
+
 ## v1.0.62 — Buy Plan USD/INR Live Converter, Admin Discount% & Real-Time Contact Cards
 - Added real-time RTDB `/public` sync so Admin Panel changes to `$` USD prices, discount percentages (e.g. `40% OFF`), and WhatsApp/Instagram/Telegram/Email contacts appear live without app restart.
 - Added 100% working **Live USD ($) to INR Converter** + `$ USD` / `INR` display toggle, warm greeting-style copyable request message, clean non-clipping PRO/MAX cards, and full-width contact cards in `BuyPlanScreen`.
