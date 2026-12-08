@@ -178,7 +178,8 @@ class FirebaseRtdbRepository(
         deviceHash: String,
         todayDate: String,
         localSeconds: Int,
-        localGfSeconds: Int = 0
+        localGfSeconds: Int = 0,
+        activeEpoch: Long = 0L
     ): Pair<Int, Int> {
         val cleanHash = deviceHash.trim().replace(Regex("[^A-Za-z0-9_-]"), "")
         if (cleanHash.isEmpty()) return localSeconds.coerceAtLeast(0) to localGfSeconds.coerceAtLeast(0)
@@ -189,15 +190,17 @@ class FirebaseRtdbRepository(
         val remoteDate = (map?.get("date") as? String)?.trim().orEmpty()
         val remoteSeconds = (map?.get("secondsUsed") as? Number)?.toInt()?.coerceAtLeast(0) ?: 0
         val remoteGfSeconds = (map?.get("gfSecondsUsed") as? Number)?.toInt()?.coerceAtLeast(0) ?: 0
-        return mergeDailyVoiceUsage(todayDate, localSeconds, remoteDate, remoteSeconds) to
-            mergeDailyVoiceUsage(todayDate, localGfSeconds, remoteDate, remoteGfSeconds)
+        val remoteEpoch = (map?.get("epoch") as? Number)?.toLong()?.coerceAtLeast(0L) ?: 0L
+        return mergeDailyVoiceUsage(todayDate, localSeconds, remoteDate, remoteSeconds, activeEpoch, remoteEpoch) to
+            mergeDailyVoiceUsage(todayDate, localGfSeconds, remoteDate, remoteGfSeconds, activeEpoch, remoteEpoch)
     }
 
     fun pushFreeVoiceUsage(
         deviceHash: String,
         todayDate: String,
         secondsUsed: Int,
-        gfSecondsUsed: Int = 0
+        gfSecondsUsed: Int = 0,
+        epoch: Long = 0L
     ) {
         val cleanHash = deviceHash.trim().replace(Regex("[^A-Za-z0-9_-]"), "")
         if (cleanHash.isEmpty()) return
@@ -207,6 +210,7 @@ class FirebaseRtdbRepository(
                 "date" to todayDate,
                 "secondsUsed" to secondsUsed.coerceIn(0, 86400),
                 "gfSecondsUsed" to gfSecondsUsed.coerceIn(0, 86400),
+                "epoch" to epoch.coerceAtLeast(0L),
                 "updatedAtMs" to System.currentTimeMillis()
             )
             db.getReference(FirebaseRtdbPaths.freeVoiceUsagePath(cleanHash)).setValue(payload)
@@ -405,10 +409,12 @@ class FirebaseRtdbRepository(
             todayDate: String,
             localSeconds: Int,
             remoteDate: String,
-            remoteSeconds: Int
+            remoteSeconds: Int,
+            activeEpoch: Long = 0L,
+            remoteEpoch: Long = 0L
         ): Int {
             val safeLocal = localSeconds.coerceAtLeast(0)
-            return if (remoteDate == todayDate) {
+            return if (remoteDate == todayDate && remoteEpoch == activeEpoch) {
                 maxOf(safeLocal, remoteSeconds.coerceAtLeast(0))
             } else {
                 safeLocal

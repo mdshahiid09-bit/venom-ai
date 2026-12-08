@@ -14,6 +14,7 @@ import com.venomai.free.data.model.GlobalCustomInstructionsConfig
 import com.venomai.free.data.model.UserPersonalProfile
 import com.venomai.free.data.model.VoiceCatalog
 import com.venomai.free.data.model.VenomSettings
+import com.venomai.free.data.remote.RemoteFreePlanPolicy
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -339,24 +340,123 @@ class SecurePreferences(context: Context) {
         return next
     }
 
+    data class QuotaSyncOutcome(
+        val actionTaken: String, // "NONE", "RESET", "REWIND"
+        val voiceSeconds: Int,
+        val gfSeconds: Int,
+        val activeEpoch: Long
+    )
+
+    fun loadAppliedQuotaEpoch(): Long =
+        configPrefs.getLong(KEY_QUOTA_APPLIED_EPOCH, 0L).coerceAtLeast(0L)
+
+    /**
+     * Applies Admin-initiated global Free quota RESET or UNDO/REWIND safely and idempotently.
+     * Always backs up current day's usage before resetting so Undo/Rewind restores pre-reset state.
+     */
+    fun applyRemoteQuotaControl(todayDate: String, policy: RemoteFreePlanPolicy): QuotaSyncOutcome {
+        val curEpoch = loadAppliedQuotaEpoch()
+        val curRev = configPrefs.getLong(KEY_QUOTA_APPLIED_REVISION, 0L).coerceAtLeast(0L)
+        val curVoice = loadDailyVoiceSecondsUsed()
+        val curGf = loadDailyGirlfriendSecondsUsed()
+
+        if (policy.quotaResetRevision <= curRev) {
+            return QuotaSyncOutcome("NONE", curVoice, curGf, curEpoch)
+        }
+
+        return when (policy.quotaActionType) {
+            "RESET" -> {
+                if (policy.activeQuotaEpoch != curEpoch) {
+                    configPrefs.edit()
+                        .putString(KEY_QUOTA_BACKUP_DATE, todayDate)
+                        .putLong(KEY_QUOTA_BACKUP_EPOCH, curEpoch)
+                        .putInt(KEY_QUOTA_BACKUP_VOICE_SEC, curVoice)
+                        .putInt(KEY_QUOTA_BACKUP_GF_SEC, curGf)
+                        .putString(KEY_DAILY_VOICE_DATE, todayDate)
+                        .putInt(KEY_DAILY_VOICE_SECONDS, 0)
+                        .putString(KEY_DAILY_GF_DATE, todayDate)
+                        .putInt(KEY_DAILY_GF_SECONDS, 0)
+                        .putLong(KEY_QUOTA_APPLIED_EPOCH, policy.activeQuotaEpoch)
+                        .putLong(KEY_QUOTA_APPLIED_REVISION, policy.quotaResetRevision)
+                        .apply()
+                    QuotaSyncOutcome("RESET", 0, 0, policy.activeQuotaEpoch)
+                } else {
+                    configPrefs.edit()
+                        .putLong(KEY_QUOTA_APPLIED_REVISION, policy.quotaResetRevision)
+                        .apply()
+                    QuotaSyncOutcome("NONE", curVoice, curGf, curEpoch)
+                }
+            }
+            "REWIND" -> {
+                val backupDate = configPrefs.getString(KEY_QUOTA_BACKUP_DATE, "") ?: ""
+                val backupEpoch = configPrefs.getLong(KEY_QUOTA_BACKUP_EPOCH, -1L)
+                if (backupDate == todayDate && backupEpoch == policy.activeQuotaEpoch) {
+                    val backupVoice = configPrefs.getInt(KEY_QUOTA_BACKUP_VOICE_SEC, 0).coerceAtLeast(0)
+                    val backupGf = configPrefs.getInt(KEY_QUOTA_BACKUP_GF_SEC, 0).coerceAtLeast(0)
+                    val restoredVoice = (backupVoice + curVoice).coerceIn(0, 86400)
+                    val restoredGf = (backupGf + curGf).coerceIn(0, 86400)
+                    configPrefs.edit()
+                        .putString(KEY_DAILY_VOICE_DATE, todayDate)
+                        .putInt(KEY_DAILY_VOICE_SECONDS, restoredVoice)
+                        .putString(KEY_DAILY_GF_DATE, todayDate)
+                        .putInt(KEY_DAILY_GF_SECONDS, restoredGf)
+                        .putLong(KEY_QUOTA_APPLIED_EPOCH, policy.activeQuotaEpoch)
+                        .putLong(KEY_QUOTA_APPLIED_REVISION, policy.quotaResetRevision)
+                        .remove(KEY_QUOTA_BACKUP_DATE)
+                        .remove(KEY_QUOTA_BACKUP_EPOCH)
+                        .remove(KEY_QUOTA_BACKUP_VOICE_SEC)
+                        .remove(KEY_QUOTA_BACKUP_GF_SEC)
+                        .apply()
+                    QuotaSyncOutcome("REWIND", restoredVoice, restoredGf, policy.activeQuotaEpoch)
+                } else {
+                    configPrefs.edit()
+                        .putLong(KEY_QUOTA_APPLIED_EPOCH, policy.activeQuotaEpoch)
+                        .putLong(KEY_QUOTA_APPLIED_REVISION, policy.quotaResetRevision)
+                        .apply()
+                    QuotaSyncOutcome("NONE", curVoice, curGf, policy.activeQuotaEpoch)
+                }
+            }
+            else -> {
+                configPrefs.edit()
+                    .putLong(KEY_QUOTA_APPLIED_REVISION, policy.quotaResetRevision)
+                    .apply()
+                QuotaSyncOutcome("NONE", curVoice, curGf, curEpoch)
+            }
+        }
+    }
+
     fun clearAll() {
         val preservedVoiceSeconds = loadDailyVoiceSecondsUsed()
         val preservedGfSeconds = loadDailyGirlfriendSecondsUsed()
+        val preservedEpoch = loadAppliedQuotaEpoch()
+        val preservedRevision = configPrefs.getLong(KEY_QUOTA_APPLIED_REVISION, 0L)
+        val preservedBackupDate = configPrefs.getString(KEY_QUOTA_BACKUP_DATE, null)
+        val preservedBackupEpoch = configPrefs.getLong(KEY_QUOTA_BACKUP_EPOCH, -1L)
+        val preservedBackupVoice = configPrefs.getInt(KEY_QUOTA_BACKUP_VOICE_SEC, 0)
+        val preservedBackupGf = configPrefs.getInt(KEY_QUOTA_BACKUP_GF_SEC, 0)
         val today = LocalDate.now().toString()
         encryptedPrefs.edit().clear().apply()
         configPrefs.edit().clear().apply()
+        val restoreEdit = configPrefs.edit()
         if (preservedVoiceSeconds > 0) {
-            configPrefs.edit()
-                .putString(KEY_DAILY_VOICE_DATE, today)
+            restoreEdit.putString(KEY_DAILY_VOICE_DATE, today)
                 .putInt(KEY_DAILY_VOICE_SECONDS, preservedVoiceSeconds)
-                .apply()
         }
         if (preservedGfSeconds > 0) {
-            configPrefs.edit()
-                .putString(KEY_DAILY_GF_DATE, today)
+            restoreEdit.putString(KEY_DAILY_GF_DATE, today)
                 .putInt(KEY_DAILY_GF_SECONDS, preservedGfSeconds)
-                .apply()
         }
+        if (preservedEpoch > 0L || preservedRevision > 0L) {
+            restoreEdit.putLong(KEY_QUOTA_APPLIED_EPOCH, preservedEpoch)
+                .putLong(KEY_QUOTA_APPLIED_REVISION, preservedRevision)
+        }
+        if (preservedBackupDate != null && preservedBackupEpoch >= 0L) {
+            restoreEdit.putString(KEY_QUOTA_BACKUP_DATE, preservedBackupDate)
+                .putLong(KEY_QUOTA_BACKUP_EPOCH, preservedBackupEpoch)
+                .putInt(KEY_QUOTA_BACKUP_VOICE_SEC, preservedBackupVoice)
+                .putInt(KEY_QUOTA_BACKUP_GF_SEC, preservedBackupGf)
+        }
+        restoreEdit.apply()
         if (transcriptFile.exists()) {
             transcriptFile.delete()
         }
@@ -424,6 +524,12 @@ class SecurePreferences(context: Context) {
         private const val KEY_DAILY_VOICE_SECONDS = "venom_daily_voice_seconds"
         private const val KEY_DAILY_GF_DATE = "venom_daily_gf_date"
         private const val KEY_DAILY_GF_SECONDS = "venom_daily_gf_seconds"
+        private const val KEY_QUOTA_APPLIED_EPOCH = "venom_quota_applied_epoch"
+        private const val KEY_QUOTA_APPLIED_REVISION = "venom_quota_applied_revision"
+        private const val KEY_QUOTA_BACKUP_DATE = "venom_quota_backup_date"
+        private const val KEY_QUOTA_BACKUP_EPOCH = "venom_quota_backup_epoch"
+        private const val KEY_QUOTA_BACKUP_VOICE_SEC = "venom_quota_backup_voice_sec"
+        private const val KEY_QUOTA_BACKUP_GF_SEC = "venom_quota_backup_gf_sec"
 
         private const val MAX_STORED_MESSAGES = 250
     }

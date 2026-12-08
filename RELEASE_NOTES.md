@@ -1,3 +1,8 @@
+## v1.0.80 (Build 81) — Admin Global Free Quota Reset (60m) & Undo / Rewind Sync
+- **Global Free Quota Reset (`RESET`) & Undo/Rewind (`REWIND`) (`FirebaseRtdbModels.kt`, `SecurePreferences.kt`, `FirebaseRtdbRepository.kt`, `VenomViewModel.kt`):**
+  - When Admin clicks **Reset All Free Users -> 60m** in the Admin Panel, every Free user's device backs up its current day's voice/GF usage, resets daily consumption to `00:00`, syncs `epoch` cleanly to `/free_voice_usage/<deviceHash>` (so old RTDB counts never overwrite the reset), and grants a fresh **60 mins/day**.
+  - When Admin clicks **Undo / Rewind Last Reset**, every device restores its pre-reset daily usage + any post-reset seconds along with the previous daily limit, immediately re-applying quota enforcement for users whose limit was already reached.
+
 ## v1.0.79 (Build 80) — Release Build & Unit Test Verification
 - Aligned `CustomerLicenseTest` prompt assertion with `formattedPlanTitle()` (`Pro (Active)`) so all 105 unit tests + Debug & Signed Release APK builds pass cleanly on CI alongside v1.0.76–v1.0.78 features (Real-Time Free Premium Toggle, Talk-Only Free Timer, Custom Free Daily Limits, and Admin-Controlled Free Limited-Time Girlfriend Mode).
 

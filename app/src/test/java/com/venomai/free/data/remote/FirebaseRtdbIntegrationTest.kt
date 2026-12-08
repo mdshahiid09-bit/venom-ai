@@ -184,9 +184,39 @@ class FirebaseRtdbIntegrationTest {
     @Test
     fun freeVoiceUsageMergeSurvivesClearDataAndResetsNextDay() {
         assertEquals("free_voice_usage/devhash123x", FirebaseRtdbPaths.freeVoiceUsagePath("devhash123../x"))
-        // After Clear All Data, local=0 but remote has 1800s on same date -> restores 1800s
-        assertEquals(1800, FirebaseRtdbRepository.mergeDailyVoiceUsage("2026-12-08", 0, "2026-12-08", 1800))
+        // After Clear All Data in same epoch, local=0 but remote has 1800s -> restores 1800s
+        assertEquals(1800, FirebaseRtdbRepository.mergeDailyVoiceUsage("2026-12-08", 0, "2026-12-08", 1800, 100L, 100L))
+        // After Admin global quota reset (epoch bumped), old epoch remote usage is ignored -> stays at 0
+        assertEquals(0, FirebaseRtdbRepository.mergeDailyVoiceUsage("2026-12-08", 0, "2026-12-08", 3600, 200L, 100L))
         // New day -> old remote count ignored, starts fresh from local
         assertEquals(0, FirebaseRtdbRepository.mergeDailyVoiceUsage("2026-12-09", 0, "2026-12-08", 3600))
+    }
+
+    @Test
+    fun freePlanPolicyParsesQuotaResetAndRewindMetadata() {
+        val raw = mapOf(
+            "free_plan_policy" to mapOf(
+                "dailyVoiceMinutes" to 60,
+                "allowToolsOnFree" to false,
+                "allowPremiumFeaturesOnFree" to false,
+                "allowGirlfriendModeOnFree" to true,
+                "freeGirlfriendDailyMinutes" to 15,
+                "activeQuotaEpoch" to 1796745000000L,
+                "previousQuotaResetEpoch" to 0L,
+                "quotaResetRevision" to 3L,
+                "quotaActionType" to "RESET",
+                "previousDailyVoiceMinutes" to 10,
+                "lastQuotaResetAtMs" to 1796745000123L
+            )
+        )
+        val snap = RtdbPayloadMapper.parsePublicRootMap(raw)
+        assertTrue(snap.freePlanPolicy.allowGirlfriendModeOnFree)
+        assertEquals(15, snap.freePlanPolicy.freeGirlfriendDailyMinutes)
+        assertEquals(1796745000000L, snap.freePlanPolicy.activeQuotaEpoch)
+        assertEquals(0L, snap.freePlanPolicy.previousQuotaResetEpoch)
+        assertEquals(3L, snap.freePlanPolicy.quotaResetRevision)
+        assertEquals("RESET", snap.freePlanPolicy.quotaActionType)
+        assertEquals(10, snap.freePlanPolicy.previousDailyVoiceMinutes)
+        assertEquals(1796745000123L, snap.freePlanPolicy.lastQuotaResetAtMs)
     }
 }

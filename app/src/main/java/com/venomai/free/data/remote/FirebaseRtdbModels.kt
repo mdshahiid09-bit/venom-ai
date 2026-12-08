@@ -93,7 +93,13 @@ data class RemoteFreePlanPolicy(
     val allowPremiumFeaturesOnFree: Boolean = false,
     val allowGirlfriendModeOnFree: Boolean = false,
     val freeGirlfriendDailyMinutes: Int = 15,
-    val lockMessage: String = "Pehle license key activate karo — tools aur advanced features unlock karne ke liye Plans & License mein apni key daalein."
+    val lockMessage: String = "Pehle license key activate karo — tools aur advanced features unlock karne ke liye Plans & License mein apni key daalein.",
+    val activeQuotaEpoch: Long = 0L,
+    val previousQuotaResetEpoch: Long = -1L,
+    val quotaResetRevision: Long = 0L,
+    val quotaActionType: String = "NONE",
+    val previousDailyVoiceMinutes: Int = 0,
+    val lastQuotaResetAtMs: Long = 0L
 )
 
 @Serializable
@@ -248,7 +254,15 @@ object RtdbPayloadMapper {
             freeGirlfriendDailyMinutes = asInt(freePolicyMap?.get("freeGirlfriendDailyMinutes"), 15).coerceIn(1, 1440),
             lockMessage = asString(freePolicyMap?.get("lockMessage")).ifBlank {
                 "Pehle license key activate karo — tools aur advanced features unlock karne ke liye Plans & License mein apni key daalein."
-            }
+            },
+            activeQuotaEpoch = asLong(freePolicyMap?.get("activeQuotaEpoch"), 0L).coerceAtLeast(0L),
+            previousQuotaResetEpoch = asLong(freePolicyMap?.get("previousQuotaResetEpoch"), -1L),
+            quotaResetRevision = asLong(freePolicyMap?.get("quotaResetRevision"), 0L).coerceAtLeast(0L),
+            quotaActionType = asString(freePolicyMap?.get("quotaActionType")).uppercase().let {
+                if (it == "RESET" || it == "REWIND") it else "NONE"
+            },
+            previousDailyVoiceMinutes = asInt(freePolicyMap?.get("previousDailyVoiceMinutes"), 0).coerceIn(0, 1440),
+            lastQuotaResetAtMs = asLong(freePolicyMap?.get("lastQuotaResetAtMs"), 0L).coerceAtLeast(0L)
         )
 
         val supMap = root["support"] as? Map<*, *>

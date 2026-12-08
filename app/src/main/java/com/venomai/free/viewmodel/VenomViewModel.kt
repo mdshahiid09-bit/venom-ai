@@ -543,6 +543,13 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             rtdbRepository.state.collect { remoteState ->
                 val snapshot = remoteState.snapshot
+                val quotaOutcome = storage.applyRemoteQuotaControl(
+                    todayDate = LocalDate.now().toString(),
+                    policy = snapshot.freePlanPolicy
+                )
+                if (quotaOutcome.actionTaken != "NONE") {
+                    pushFreeVoiceUsageToCloud(quotaOutcome.voiceSeconds, quotaOutcome.gfSeconds)
+                }
                 var settingsChangedByPolicy = false
                 var gfAutoDisabledReason: String? = null
                 _uiState.update { state ->
@@ -552,7 +559,16 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                         freePolicy = snapshot.freePlanPolicy,
                         featureFlags = flags
                     )
-                    val curGfUsed = storage.loadDailyGirlfriendSecondsUsed()
+                    val curVoiceUsed = if (quotaOutcome.actionTaken != "NONE") {
+                        quotaOutcome.voiceSeconds
+                    } else {
+                        storage.loadDailyVoiceSecondsUsed()
+                    }
+                    val curGfUsed = if (quotaOutcome.actionTaken != "NONE") {
+                        quotaOutcome.gfSeconds
+                    } else {
+                        storage.loadDailyGirlfriendSecondsUsed()
+                    }
                     val gfLockedOrQuotaDone = !nextEnt.girlfriendModeAllowed ||
                         (nextEnt.dailyGirlfriendSecondsLimit >= 0 && nextEnt.isDailyGirlfriendTimeExceeded(curGfUsed))
                     val nextGirlfriend = if (gfLockedOrQuotaDone && state.girlfriendMode.enabled) {
@@ -597,12 +613,28 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                         rtdbState = remoteState,
                         settings = nextSettings,
                         girlfriendMode = nextGirlfriend,
+                        dailyVoiceSecondsUsed = curVoiceUsed,
+                        dailyGirlfriendSecondsUsed = curGfUsed,
                         bypassedMaintenanceUpdatedAtMs = nextBypassTs
                     )
                 }
                 syncAudioEngineOwnerGate()
                 val current = _uiState.value
                 val currentEnt = current.currentEntitlements()
+                val quotaNotice = when (quotaOutcome.actionTaken) {
+                    "RESET" -> if (!current.licenseState.hasActivePaidOrEvalAccess()) {
+                        val limitTxt = PlanEntitlementEngine.formatMinutesShort((currentEnt.dailyVoiceSecondsLimit / 60).coerceAtLeast(1))
+                        "Admin ne sabhi Free users ka daily quota reset kar diya hai! Aapko naya $limitTxt limit mil gaya hai."
+                    } else null
+                    "REWIND" -> if (!current.licenseState.hasActivePaidOrEvalAccess()) {
+                        val restoredTxt = PlanEntitlementEngine.formatSecondsShort(quotaOutcome.voiceSeconds)
+                        "Admin ne pichhla quota reset undo/rewind kar diya hai ($restoredTxt used restored)."
+                    } else null
+                    else -> null
+                }
+                if (quotaOutcome.actionTaken != "NONE") {
+                    addLog("QUOTA", "Remote quota ${quotaOutcome.actionTaken} applied (epoch=${quotaOutcome.activeEpoch}, voice=${quotaOutcome.voiceSeconds}s, gf=${quotaOutcome.gfSeconds}s)")
+                }
                 if (snapshot.maintenance.enabled && !current.isMaintenanceBypassed() && isLiveSessionActive(current.connectionState)) {
                     stopLiveSession()
                     _uiState.update { it.copy(snackbarMessage = "Live session paused: Maintenance Mode is active.") }
@@ -614,25 +646,26 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     stopLiveSession()
                     _uiState.update {
                         it.copy(
-                            snackbarMessage = "Aaj ka $limitTxt Free talk limit poora ho gaya hai. License key activate karo."
+                            snackbarMessage = quotaNotice ?: "Aaj ka $limitTxt Free talk limit poora ho gaya hai. License key activate karo."
                         )
                     }
                 } else {
                     val policySig = "${snapshot.freePlanPolicy}|${snapshot.featureFlags}|${snapshot.plans.hashCode()}"
                     val prevSig = lastRtdbPolicySignature
                     lastRtdbPolicySignature = policySig
+                    val combinedNotice = gfAutoDisabledReason ?: quotaNotice
                     if (prevSig != null && prevSig != policySig && (isLiveSessionActive(current.connectionState) || settingsChangedByPolicy || gfAutoDisabledReason != null)) {
                         addLog("RTDB", "Live plan/policy update detected; syncing session")
                         if (isLiveSessionActive(current.connectionState)) {
                             _uiState.update {
-                                it.copy(snackbarMessage = gfAutoDisabledReason ?: "Plan policy updated by owner — syncing live session...")
+                                it.copy(snackbarMessage = combinedNotice ?: "Plan policy updated by owner — syncing live session...")
                             }
                             reconnectLiveWithCurrentState("Plan policy updated by owner")
-                        } else if (gfAutoDisabledReason != null) {
-                            _uiState.update { it.copy(snackbarMessage = gfAutoDisabledReason) }
+                        } else if (combinedNotice != null) {
+                            _uiState.update { it.copy(snackbarMessage = combinedNotice) }
                         }
-                    } else if (gfAutoDisabledReason != null) {
-                        _uiState.update { it.copy(snackbarMessage = gfAutoDisabledReason) }
+                    } else if (combinedNotice != null) {
+                        _uiState.update { it.copy(snackbarMessage = combinedNotice) }
                     }
                 }
                 val vp = snapshot.versionPolicy
@@ -1862,7 +1895,10 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             val deviceHash = storage.getPermanentDeviceQuotaHash()
             val localVoice = storage.loadDailyVoiceSecondsUsed()
             val localGf = storage.loadDailyGirlfriendSecondsUsed()
-            val (mergedVoice, mergedGf) = rtdbRepository.syncFreeVoiceUsage(deviceHash, today, localVoice, localGf)
+            val activeEpoch = storage.loadAppliedQuotaEpoch()
+            val (mergedVoice, mergedGf) = rtdbRepository.syncFreeVoiceUsage(
+                deviceHash, today, localVoice, localGf, activeEpoch
+            )
             val savedVoice = storage.setDailyVoiceSecondsUsed(mergedVoice)
             val savedGf = storage.setDailyGirlfriendSecondsUsed(mergedGf)
             _uiState.update {
@@ -1880,7 +1916,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         val today = LocalDate.now().toString()
         val deviceHash = storage.getPermanentDeviceQuotaHash()
-        rtdbRepository.pushFreeVoiceUsage(deviceHash, today, secondsUsed, gfSecondsUsed)
+        val activeEpoch = storage.loadAppliedQuotaEpoch()
+        rtdbRepository.pushFreeVoiceUsage(deviceHash, today, secondsUsed, gfSecondsUsed, activeEpoch)
     }
 
     private fun startFreeVoiceUsageTickerIfNeeded() {
