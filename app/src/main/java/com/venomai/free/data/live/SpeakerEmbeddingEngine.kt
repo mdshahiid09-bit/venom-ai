@@ -473,11 +473,19 @@ object SpeakerEmbeddingEngine {
         }
 
         val embedding = FloatArray(EMBEDDING_DIM)
-        // First 26 dims: raw mean shifted by log-spectral shape (pre-CMVN mean scaled)
-        // Note: We keep pre-CMVN spectral shape in dims 0..25 (scaled) and delta dynamics in 26..51
-        for (c in 0 until NUM_MEL_BANDS) {
-            embedding[c] = mean[c] / 12f
+        // Dims 0..24: Exclude MFCC[0] (overall loudness/DC offset) and L2-normalize MFCC[1..25]
+        // so speakers at the same volume are never confused and vocal-tract formant shape dominates
+        var formantNormSq = 0f
+        for (c in 1 until NUM_MEL_BANDS) {
+            val v = mean[c]
+            formantNormSq += v * v
         }
+        val formantNorm = sqrt(formantNormSq).coerceAtLeast(1e-4f)
+        for (c in 1 until NUM_MEL_BANDS) {
+            embedding[c - 1] = mean[c] / formantNorm
+        }
+        // Dim 25: Low-band spectral tilt
+        embedding[25] = ((mean[1] - mean[2]) / formantNorm) * 0.6f
 
         // Dims 26..51: Delta-MFCC absolute mean (captures speaker articulation speed & transitions)
         for (t in 0 until nFrames) {
@@ -487,16 +495,25 @@ object SpeakerEmbeddingEngine {
                 embedding[NUM_MEL_BANDS + c] += abs(next[c] - prev[c]) * 0.5f
             }
         }
+        var deltaNormSq = 0f
         for (c in 0 until NUM_MEL_BANDS) {
             embedding[NUM_MEL_BANDS + c] /= nFrames.toFloat()
+            val d = embedding[NUM_MEL_BANDS + c]
+            deltaNormSq += d * d
+        }
+        val deltaNorm = sqrt(deltaNormSq).coerceAtLeast(1e-4f)
+        for (c in 0 until NUM_MEL_BANDS) {
+            embedding[NUM_MEL_BANDS + c] = (embedding[NUM_MEL_BANDS + c] / deltaNorm) * 0.45f
         }
 
-        // Dims 52..55: Prosodic & spectral descriptors
-        val normPitch = if (avgPitchHz > 0f) ((avgPitchHz - 75f) / 265f).coerceIn(0f, 1f) else 0.35f
-        embedding[52] = normPitch * 1.6f
-        embedding[53] = voicedRatio.coerceIn(0f, 1f)
-        embedding[54] = (centroidSum / nFrames.toFloat()).coerceIn(0f, 1f) * 1.4f
-        embedding[55] = (rolloffSum / nFrames.toFloat()).coerceIn(0f, 1f) * 1.2f
+        // Dims 52..55: Centered prosodic & spectral descriptors (opposite pitch/timbre reduces similarity)
+        val normPitch = if (avgPitchHz > 0f) ((avgPitchHz - 75f) / 265f).coerceIn(0f, 1f) else 0.45f
+        val avgCentroid = (centroidSum / nFrames.toFloat()).coerceIn(0f, 1f)
+        val avgRolloff = (rolloffSum / nFrames.toFloat()).coerceIn(0f, 1f)
+        embedding[52] = (normPitch - 0.45f) * 2.2f
+        embedding[53] = (voicedRatio.coerceIn(0f, 1f) - 0.5f) * 0.6f
+        embedding[54] = (avgCentroid - 0.25f) * 2.0f
+        embedding[55] = (avgRolloff - 0.40f) * 1.6f
 
         l2NormalizeInPlace(embedding)
         return ExtractionStats(
