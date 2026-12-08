@@ -26,6 +26,7 @@ import com.venomai.free.data.model.VenomSettings
 import com.venomai.free.data.model.CustomerLicenseState
 import com.venomai.free.data.model.GirlfriendModeConfig
 import com.venomai.free.data.model.LicenseEvaluator
+import com.venomai.free.data.model.PlanEntitlementEngine
 import com.venomai.free.data.model.GlobalCustomInstructionsConfig
 import com.venomai.free.data.model.UserPersonalProfile
 import com.venomai.free.data.model.VenomUiState
@@ -81,6 +82,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private var userRequestedStop = false
     private var retryJob: kotlinx.coroutines.Job? = null
     private var toolExecutionJob: kotlinx.coroutines.Job? = null
+    private var freeVoiceTimerJob: kotlinx.coroutines.Job? = null
     private var brainAnalysisJob: kotlinx.coroutines.Job? = null
     private var lastSentText: String = ""
     private var lastSentAtMs: Long = 0L
