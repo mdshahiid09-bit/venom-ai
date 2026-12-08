@@ -94,22 +94,51 @@ object SpeakerEmbeddingEngine {
             )
         }
 
-        var sumSq = 0.0
         var clippedCount = 0
+        var peakAbs = 0f
         for (s in samples) {
-            sumSq += (s * s).toDouble()
-            if (abs(s) >= 0.96f) clippedCount++
+            val a = abs(s)
+            if (a > peakAbs) peakAbs = a
+            if (a >= 0.96f) clippedCount++
         }
-        val rms = sqrt(sumSq / samples.size).toFloat()
         val clippingRatio = clippedCount.toFloat() / samples.size.toFloat()
-        val safeFloor = max(roomBaselineRms, 0.008f)
-        val snrDb = (20.0 * log10(max(rms, 1e-5f) / safeFloor)).toFloat().coerceIn(-10f, 60f)
 
-        val stats = extractEmbeddingFromFloat(samples)
+        // Compute active-speech RMS from top 40% energetic 25ms frames (ignores tap-to-stop silence)
+        val frameRmsList = ArrayList<Float>()
+        var fPos = 0
+        while (fPos + FRAME_SAMPLES <= samples.size) {
+            var fSum = 0.0
+            for (n in 0 until FRAME_SAMPLES) {
+                val v = samples[fPos + n]
+                fSum += (v * v).toDouble()
+            }
+            frameRmsList.add(sqrt(fSum / FRAME_SAMPLES).toFloat())
+            fPos += HOP_SAMPLES
+        }
+        frameRmsList.sortDescending()
+        val topCount = max(1, (frameRmsList.size * 0.40f).toInt())
+        val activeRms = if (frameRmsList.isNotEmpty()) {
+            var s = 0f
+            for (i in 0 until topCount) s += frameRmsList[i]
+            s / topCount.toFloat()
+        } else 0f
+
+        val safeFloor = max(roomBaselineRms, 0.0025f)
+        val snrDb = (20.0 * log10(max(activeRms, 1e-5f) / safeFloor)).toFloat().coerceIn(-10f, 60f)
+
+        // Normalize gain on a copy so distance from mic never starves voiced frame detection
+        val normGain = if (peakAbs in 0.02f..0.45f) (0.55f / peakAbs).coerceAtMost(4.0f) else 1.0f
+        val normalizedSamples = if (normGain != 1.0f) {
+            FloatArray(samples.size) { i -> (samples[i] * normGain).coerceIn(-1f, 1f) }
+        } else {
+            samples
+        }
+
+        val stats = extractEmbeddingFromFloat(normalizedSamples)
         if (stats == null) {
             return SampleQualityMetrics(
                 durationSec = durationSec,
-                rmsNormalized = rms,
+                rmsNormalized = activeRms,
                 snrDb = snrDb,
                 voicedRatio = 0f,
                 clippingRatio = clippingRatio,
@@ -124,11 +153,11 @@ object SpeakerEmbeddingEngine {
         val (embedding, voicedRatio, avgPitchHz, impulseRatio) = stats
 
         val rejection = when {
-            rms < 0.018f -> "Voice too quiet. Please speak a bit louder and closer to the mic."
-            clippingRatio > 0.035f -> "Audio clipped/distorted. Hold the phone slightly further away."
-            snrDb < 6.5f -> "Background noise is too high (${snrDb.toInt()} dB SNR). Try in a quieter spot."
-            voicedRatio < 0.28f -> "Unclear speech or too many pauses. Speak the sentence smoothly."
-            impulseRatio > 0.35f -> "Sudden cough, tap, or noise burst detected. Please re-record cleanly."
+            activeRms < 0.007f -> "Voice too quiet. Please speak a bit louder and closer to the mic."
+            clippingRatio > 0.04f -> "Audio clipped/distorted. Hold the phone slightly further away."
+            snrDb < 5.0f -> "Background noise is too high (${snrDb.toInt()} dB SNR). Try in a quieter spot."
+            voicedRatio < 0.20f -> "Unclear speech or too many pauses. Speak the sentence smoothly."
+            impulseRatio > 0.40f -> "Sudden cough, tap, or noise burst detected. Please re-record cleanly."
             else -> null
         }
 
@@ -190,13 +219,18 @@ object SpeakerEmbeddingEngine {
         }
 
         var sumSq = 0.0
-        for (s in samples) sumSq += (s * s).toDouble()
+        var peakAbs = 0f
+        for (s in samples) {
+            sumSq += (s * s).toDouble()
+            val a = abs(s)
+            if (a > peakAbs) peakAbs = a
+        }
         val rms = sqrt(sumSq / samples.size).toFloat()
 
-        // Far-field / TV / background chatter SNR gate
+        // Far-field / TV / background chatter SNR gate (both on unified 1/32768f scale)
         if (config.rejectFarFieldTvChatter) {
-            val minRatio = if (isAiSpeaking) 2.1f else 1.45f
-            if (rms < max(0.015f, ambientNoiseFloor * minRatio)) {
+            val minRatio = if (isAiSpeaking) 2.0f else 1.35f
+            if (rms < max(0.006f, ambientNoiseFloor * minRatio)) {
                 return VoiceVerificationDecision(
                     allowed = false,
                     similarity = 0f,
@@ -206,7 +240,14 @@ object SpeakerEmbeddingEngine {
             }
         }
 
-        val stats = extractEmbeddingFromFloat(samples)
+        val normGain = if (peakAbs in 0.02f..0.45f) (0.55f / peakAbs).coerceAtMost(4.0f) else 1.0f
+        val normSamples = if (normGain != 1.0f) {
+            FloatArray(samples.size) { i -> (samples[i] * normGain).coerceIn(-1f, 1f) }
+        } else {
+            samples
+        }
+
+        val stats = extractEmbeddingFromFloat(normSamples)
         if (stats == null) {
             return VoiceVerificationDecision(
                 allowed = false,

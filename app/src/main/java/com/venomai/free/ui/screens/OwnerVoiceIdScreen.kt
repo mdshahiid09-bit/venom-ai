@@ -94,7 +94,7 @@ fun OwnerVoiceIdScreen(
     var wizardOwnerName by remember { mutableStateOf("") }
     var wizardLanguage by remember { mutableStateOf(EnrollmentLanguage.HINGLISH) }
     var wizardStepIndex by remember { mutableIntStateOf(-1) } // -1 = Setup + Room Calibration, 0..9 = 10 sentences
-    var roomNoiseFloor by remember { mutableFloatStateOf(0.02f) }
+    var roomNoiseFloor by remember { mutableFloatStateOf(0.005f) }
     var isCalibratingNoise by remember { mutableStateOf(false) }
     var isRecordingStep by remember { mutableStateOf(false) }
     var isVerifyingStep by remember { mutableStateOf(false) }
@@ -377,9 +377,9 @@ fun OwnerVoiceIdScreen(
                         )
 
                         Text(
-                            text = "Room Noise Floor: ${(roomNoiseFloor * 100).toInt()}% • ${if (roomNoiseFloor > 0.09f) "Noisy room detected" else "Good acoustic environment"}",
+                            text = "Room Noise Floor: ${(roomNoiseFloor * 400f).toInt().coerceIn(1, 100)}% • ${if (roomNoiseFloor > 0.025f) "Noisy room detected" else "Good acoustic environment"}",
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (roomNoiseFloor > 0.09f) Color(0xFFF59E0B) else VenomColors.TextSecondary
+                            color = if (roomNoiseFloor > 0.025f) Color(0xFFF59E0B) else VenomColors.TextSecondary
                         )
 
                         stepFeedback?.let { fb ->
@@ -596,7 +596,7 @@ fun OwnerVoiceIdScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "${level.label} (${level.threshold})",
+                                        text = "${level.label} (${String.format(Locale.US, "%.2f", level.threshold)})",
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.SemiBold,
                                         color = if (selected) ClayColors.AccentBlue else VenomColors.TextPrimary

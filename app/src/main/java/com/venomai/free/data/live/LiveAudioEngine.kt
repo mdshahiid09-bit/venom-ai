@@ -628,7 +628,7 @@ class LiveAudioEngine(
             config = config,
             isAiSpeaking = isAiSpeaking,
             isBluetoothMic = isBluetoothMic,
-            ambientNoiseFloor = ambientFloor
+            ambientNoiseFloor = ambientFloor * (8000f / 32768f)
         )
     }
 

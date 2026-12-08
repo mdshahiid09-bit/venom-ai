@@ -314,3 +314,7 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
   - AES256-GCM `EncryptedSharedPreferences` storage; auto-disables lock if last owner is deleted; 15-minute temporary pause option.
   - 10 unique sentences per language (`Hinglish`, `Hindi`, `English`, `Urdu`) with `1.4s` room noise calibration, live waveform visualizer, DSP SNR/clarity/clipping checks, and Android 13+ `SpeechRecognizer` pipe word verification.
 - **Tests:** Added 6 JUnit tests in `SpeakerEmbeddingEngineTest.kt` + 1 test in `PlanEntitlementEngineTest.kt` (**91 total automated CI tests across 12 files**). `DeviceToolsExecutor.kt` remains 100% locked/untouched.
+
+### Real-World Mic SNR & Active-Speech Calibration Fix (`v1.0.66`, `versionCode = 67`)
+- **Unified PCM Scale (`1/32768f`):** Aligned `OwnerVoiceEnrollmentRecorder`, `SpeakerEmbeddingEngine`, and `LiveAudioEngine` (`ambientFloor * (8000f / 32768f)`) so `VAD` (`1/8000f`) and `SpeakerEmbeddingEngine` (`1/32768f`) never mismatch by 4x.
+- **Active-Speech SNR & Auto-Gain (`SpeakerEmbeddingEngine.kt`):** Enrollment SNR uses the top 40% energetic frames (ignoring leading/trailing tap silence) and normalizes soft mic gain (`up to 4x`) before MFCC/pitch extraction.

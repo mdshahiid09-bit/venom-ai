@@ -55,12 +55,12 @@ class OwnerVoiceEnrollmentRecorder(context: Context) {
                 minBuf
             )
         } catch (_: Exception) {
-            return@withContext 0.02f
+            return@withContext 0.005f
         }
 
         if (record.state != AudioRecord.STATE_INITIALIZED) {
             record.release()
-            return@withContext 0.02f
+            return@withContext 0.005f
         }
 
         val buf = ByteArray(1280)
@@ -83,7 +83,7 @@ class OwnerVoiceEnrollmentRecorder(context: Context) {
             try { record.release() } catch (_: Exception) {}
         }
 
-        if (frames == 0) 0.02f else (rmsSum / frames).coerceIn(0.008f, 0.25f)
+        if (frames == 0) 0.005f else (rmsSum / frames).coerceIn(0.002f, 0.15f)
     }
 
     @SuppressLint("MissingPermission")
@@ -133,7 +133,7 @@ class OwnerVoiceEnrollmentRecorder(context: Context) {
                     synchronized(recordedBuffer) {
                         recordedBuffer.write(chunk, 0, read)
                     }
-                    onAmplitude(computeNormalizedRms(chunk, read))
+                    onAmplitude((computeNormalizedRms(chunk, read) * 4.5f).coerceIn(0f, 1f))
                 }
             }
         } catch (e: Exception) {
@@ -332,10 +332,10 @@ class OwnerVoiceEnrollmentRecorder(context: Context) {
         var offset = 0
         while (offset + windowBytes <= pcm16Le.size) {
             val rms = computeNormalizedRms(pcm16Le, windowBytes, offset)
-            if (rms >= 0.032f && !inSyllable) {
+            if (rms >= 0.009f && !inSyllable) {
                 peaks++
                 inSyllable = true
-            } else if (rms < 0.018f) {
+            } else if (rms < 0.005f) {
                 inSyllable = false
             }
             offset += windowBytes
@@ -359,7 +359,7 @@ class OwnerVoiceEnrollmentRecorder(context: Context) {
         }
         if (count == 0) return 0f
         val rms = sqrt(sumSq / count)
-        return (rms / 8000.0).toFloat().coerceIn(0f, 1f)
+        return (rms / 32768.0).toFloat().coerceIn(0f, 1f)
     }
 
     companion object {

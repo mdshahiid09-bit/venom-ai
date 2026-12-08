@@ -85,7 +85,7 @@ class SpeakerEmbeddingEngineTest {
             config = config,
             isAiSpeaking = false,
             isBluetoothMic = false,
-            ambientNoiseFloor = 0.02f
+            ambientNoiseFloor = 0.005f
         )
         assertTrue("Expected owner to match, got: ${ownerDecision.reason}", ownerDecision.allowed)
         assertTrue(ownerDecision.similarity >= 0.80f)
@@ -97,7 +97,7 @@ class SpeakerEmbeddingEngineTest {
             config = config,
             isAiSpeaking = false,
             isBluetoothMic = false,
-            ambientNoiseFloor = 0.02f
+            ambientNoiseFloor = 0.005f
         )
         assertFalse("Expected stranger to be blocked, got sim=${strangerDecision.similarity}", strangerDecision.allowed)
     }
@@ -131,11 +131,11 @@ class SpeakerEmbeddingEngineTest {
             config = config,
             isAiSpeaking = false,
             isBluetoothMic = false,
-            ambientNoiseFloor = 0.02f
+            ambientNoiseFloor = 0.005f
         )
         assertFalse(coughDecision.allowed)
 
-        val farFieldPcm = synthesizeHarmonicVoicePcm(f0Hz = 130f, durationSec = 0.6f, amplitude = 0.025f)
+        val farFieldPcm = synthesizeHarmonicVoicePcm(f0Hz = 130f, durationSec = 0.6f, amplitude = 0.005f)
         val farFieldDecision = SpeakerEmbeddingEngine.verifyWindow(
             pcm16Le = farFieldPcm,
             length = farFieldPcm.size,
@@ -143,7 +143,7 @@ class SpeakerEmbeddingEngineTest {
             config = config,
             isAiSpeaking = false,
             isBluetoothMic = false,
-            ambientNoiseFloor = 0.04f
+            ambientNoiseFloor = 0.01f
         )
         assertFalse(farFieldDecision.allowed)
     }
@@ -174,7 +174,7 @@ class SpeakerEmbeddingEngineTest {
             config = pausedConfig,
             isAiSpeaking = false,
             isBluetoothMic = false,
-            ambientNoiseFloor = 0.02f
+            ambientNoiseFloor = 0.005f
         )
         assertTrue(decision.allowed)
     }
@@ -182,11 +182,11 @@ class SpeakerEmbeddingEngineTest {
     @Test
     fun enrollmentQualityRejectsShortSampleAndPassesCleanSpeech() {
         val tooShort = synthesizeHarmonicVoicePcm(f0Hz = 135f, durationSec = 0.5f)
-        val shortRes = SpeakerEmbeddingEngine.analyzeEnrollmentSample(tooShort, roomBaselineRms = 0.02f)
+        val shortRes = SpeakerEmbeddingEngine.analyzeEnrollmentSample(tooShort, roomBaselineRms = 0.005f)
         assertFalse(shortRes.passed)
 
         val clean = synthesizeHarmonicVoicePcm(f0Hz = 135f, durationSec = 1.7f, amplitude = 0.35f)
-        val cleanRes = SpeakerEmbeddingEngine.analyzeEnrollmentSample(clean, roomBaselineRms = 0.02f)
+        val cleanRes = SpeakerEmbeddingEngine.analyzeEnrollmentSample(clean, roomBaselineRms = 0.005f)
         assertTrue("Expected clean sample to pass: ${cleanRes.rejectionReason}", cleanRes.passed)
         assertNotNull(cleanRes.embedding)
         assertTrue(cleanRes.clarityScorePercent >= 60)

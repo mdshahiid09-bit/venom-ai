@@ -1,3 +1,8 @@
+## v1.0.66 (Build 67) — Real-World Mic SNR & Active-Speech Calibration Fix
+- **Fixed False `3 dB SNR` Rejection:** Unified `1/32768f` PCM RMS scale across `OwnerVoiceEnrollmentRecorder`, `SpeakerEmbeddingEngine`, and `LiveAudioEngine` (previously `1/8000f` vs `1/32768f` caused a 4x mismatch).
+- **Active-Speech-Frame SNR & Auto-Gain:** Enrollment now measures SNR from the top 40% energetic speech frames (ignoring tap-to-stop silence) and applies safe peak normalization so normal speaking distance works reliably.
+- **Live Call Speaker Gate Fix:** Fixed `LiveAudioEngine` passing `VAD` noise floor to `SpeakerEmbeddingEngine` on the unified scale so verified Owners pass cleanly in live calls.
+
 ## v1.0.65 (Build 66) — Owner Voice ID Unlocked for Free Plan
 - **Free Plan Owner Voice ID:** Unlocked **Owner Voice ID & Anti-Interruption System** across ALL plans (**FREE**, **PRO**, and **MAX**), so Free users can also enroll their voiceprint and block non-owners, TV/media voices, and background noise.
 
