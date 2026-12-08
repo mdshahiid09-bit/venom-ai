@@ -243,7 +243,7 @@ class AppToolRegistryTest {
     }
 
     @Test
-    fun girlfriendToggleSupportsBooleanStringAndActionAliasesAndPromptBlocksUnsolicitedIntro() {
+    fun girlfriendToggleSupportsBooleanStringAndActionAliasesAndPromptBlocksUnsolicitedIntro() = runBlocking {
         assertEquals(true, AppToolRegistry.resolveGirlfriendToggleEnabled(buildJsonObject { put("enabled", true) }))
         assertEquals(false, AppToolRegistry.resolveGirlfriendToggleEnabled(buildJsonObject { put("enabled", "false") }))
         assertEquals(true, AppToolRegistry.resolveGirlfriendToggleEnabled(buildJsonObject { put("enabled", "on") }))
