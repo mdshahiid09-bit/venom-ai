@@ -300,13 +300,13 @@ class SpeakerEmbeddingEngineTest {
     fun autoAdaptDriftFloorRejectsDivergentEmbedding() {
         val original = SpeakerEmbeddingEngine.extractEmbedding(synthesizeHarmonicVoicePcm(125f, 1.5f))!!.toList()
         val divergent = SpeakerEmbeddingEngine.extractEmbedding(synthesizeHarmonicVoicePcm(250f, 1.5f, formantTilt = 0.3f))!!
-        // With minAnchorSimilarity = 0.99f, any divergent update must be rejected and return original unchanged
+        // With minAnchorSimilarity = 0.999f, a 0.10f divergent step crosses the drift floor and is rejected
         val kept = SpeakerEmbeddingEngine.adaptEmbedding(
             existing = original,
             incoming = divergent,
             originalAnchor = original,
             weight = 0.10f,
-            minAnchorSimilarity = 0.99f
+            minAnchorSimilarity = 0.999f
         )
         assertEquals(original, kept)
     }

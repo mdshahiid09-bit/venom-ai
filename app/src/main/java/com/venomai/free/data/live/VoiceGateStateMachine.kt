@@ -32,7 +32,7 @@ class VoiceGateStateMachine(
         private set
     private var hangoverRemaining: Int = 0
     private var unvoicedGapInOnset: Int = 0
-    private var lastRejectAtMs: Long = 0L
+    private var lastRejectAtMs: Long = -1L
 
     sealed interface FrameOutcome {
         data class PassAudio(val chunks: List<ByteArray>, val acceptedNow: Boolean, val requestId: String?, val decision: VoiceVerificationDecision?) : FrameOutcome
@@ -46,7 +46,7 @@ class VoiceGateStateMachine(
         activeRequestId = null
         hangoverRemaining = 0
         unvoicedGapInOnset = 0
-        lastRejectAtMs = 0L
+        lastRejectAtMs = -1L
     }
 
     fun markAcceptedFromBargeIn(requestId: String) {
@@ -109,7 +109,7 @@ class VoiceGateStateMachine(
         // Unverified onset state
         if (isSpeechCandidate || (verifyBuffer.isNotEmpty() && isVoicedOrSpeechEnergy)) {
             unvoicedGapInOnset = 0
-            if (nowMs - lastRejectAtMs < rejectCooldownMs) {
+            if (lastRejectAtMs >= 0L && (nowMs - lastRejectAtMs) < rejectCooldownMs) {
                 pushPreBuffer(frame)
                 return FrameOutcome.DropSilence()
             }
