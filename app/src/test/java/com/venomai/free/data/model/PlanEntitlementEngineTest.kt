@@ -1,5 +1,6 @@
 package com.venomai.free.data.model
 
+import com.venomai.free.data.remote.RemoteFeatureFlags
 import com.venomai.free.data.remote.RemoteFreePlanPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -144,5 +145,15 @@ class PlanEntitlementEngineTest {
             )
         )
         assertTrue(maxEnt.ownerVoiceIdAllowed)
+    }
+
+    @Test
+    fun featureFlagsCanDisableGirlfriendModeEvenOnMaxPlan() {
+        val maxEntDisabled = PlanEntitlementEngine.resolve(
+            licenseState = CustomerLicenseState(planTier = PlanTier.MAX, status = LicenseStatus.ACTIVE),
+            freePolicy = RemoteFreePlanPolicy(),
+            featureFlags = RemoteFeatureFlags(girlfriendModeEnabled = false)
+        )
+        assertFalse(maxEntDisabled.girlfriendModeAllowed)
     }
 }

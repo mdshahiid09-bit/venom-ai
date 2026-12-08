@@ -141,4 +141,37 @@ class CustomerLicenseTest {
         assertTrue(masked.startsWith("VNM-"))
         assertTrue(masked.endsWith("EY99"))
     }
+
+    @Test
+    fun ownerMasterEntitlementGrantsMaintenanceBypassOnlyWhenActive() {
+        val activeMaster = CustomerLicenseState(
+            planTier = PlanTier.MAX,
+            status = LicenseStatus.ACTIVE,
+            entitlements = listOf("owner_master", "all_tools")
+        )
+        assertTrue(activeMaster.isOwnerMasterBypass())
+
+        val revokedMaster = activeMaster.copy(status = LicenseStatus.REVOKED)
+        assertFalse(revokedMaster.isOwnerMasterBypass())
+    }
+
+    @Test
+    fun boundDeviceIdMismatchSuspendsSingleDeviceLicense() {
+        val snap = RemoteLicenseStatusSnapshot(
+            keyId = "VNM-PRO-BOUND1",
+            plan = "PRO",
+            status = "ACTIVE",
+            maxDevices = 1,
+            boundDeviceId = "device_owner_A"
+        )
+        val mismatch = LicenseEvaluator.evaluate("VNM-PRO-BOUND1", snap, "device_other_B", CustomerLicenseState(), 1000L)
+        assertFalse(mismatch.isSuccess)
+        assertEquals(LicenseStatus.SUSPENDED, mismatch.nextState.status)
+        assertEquals(PlanTier.FREE, mismatch.nextState.planTier)
+
+        val matched = LicenseEvaluator.evaluate("VNM-PRO-BOUND1", snap, "device_owner_A", CustomerLicenseState(), 1000L)
+        assertTrue(matched.isSuccess)
+        assertEquals(LicenseStatus.ACTIVE, matched.nextState.status)
+        assertEquals(PlanTier.PRO, matched.nextState.planTier)
+    }
 }

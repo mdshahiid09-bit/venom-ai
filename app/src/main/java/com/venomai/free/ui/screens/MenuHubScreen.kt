@@ -32,12 +32,18 @@ fun MenuHubScreen(
             onClick = { onNavigateSection(AppScreen.CustomizationSection) }
         )
 
+        val flags = uiState.rtdbState.snapshot.featureFlags
+
         SectionNavCard(
             iconRes = R.drawable.ic_speaker,
             accent = VenomColors.CyanAccent,
             title = "Voice Studio",
-            subtitle = "Verified Gemini Live Male & Female HD voices (${uiState.settings.voiceName} active).",
-            badge = "8 VOICES",
+            subtitle = if (flags.voiceStudioEnabled) {
+                "Verified Gemini Live Male & Female HD voices (${uiState.settings.voiceName} active)."
+            } else {
+                "Currently disabled by owner config."
+            },
+            badge = if (flags.voiceStudioEnabled) "8 VOICES" else "OFFLINE",
             onClick = { onNavigateSection(AppScreen.VoiceStudioSection) }
         )
 
@@ -67,12 +73,14 @@ fun MenuHubScreen(
             iconRes = R.drawable.ic_spark,
             accent = if (uiState.girlfriendMode.enabled) VenomColors.CrimsonAccent else VenomColors.VioletAccent,
             title = "Girlfriend Mode",
-            subtitle = if (uiState.girlfriendMode.enabled) {
+            subtitle = if (!flags.girlfriendModeEnabled) {
+                "Currently disabled by owner config."
+            } else if (uiState.girlfriendMode.enabled) {
                 "Active: ${uiState.girlfriendMode.companionName} • ${uiState.girlfriendMode.femaleVoiceId} (Female) • ${uiState.girlfriendMode.conversationLanguage}."
             } else {
                 "Optional warm AI companion mode with verified female-only voices & Hinglish."
             },
-            badge = if (uiState.girlfriendMode.enabled) "ON" else "OFF",
+            badge = if (!flags.girlfriendModeEnabled) "OFFLINE" else if (uiState.girlfriendMode.enabled) "ON" else "OFF",
             onClick = { onNavigateSection(AppScreen.GirlfriendModeSection) }
         )
 
@@ -80,8 +88,12 @@ fun MenuHubScreen(
             iconRes = R.drawable.ic_key,
             accent = VenomColors.EmeraldAccent,
             title = "Plans & License",
-            subtitle = "Current: ${uiState.licenseState.planTier.label} (${uiState.licenseState.status.name}) • Free/Pro/Max & key activation.",
-            badge = uiState.licenseState.planTier.name,
+            subtitle = if (flags.plansScreenEnabled) {
+                "Current: ${uiState.licenseState.planTier.label} (${uiState.licenseState.status.name}) • Free/Pro/Max & key activation."
+            } else {
+                "Currently disabled by owner config."
+            },
+            badge = if (flags.plansScreenEnabled) uiState.licenseState.planTier.name else "OFFLINE",
             onClick = { onNavigateSection(AppScreen.PlansLicenseSection) }
         )
 

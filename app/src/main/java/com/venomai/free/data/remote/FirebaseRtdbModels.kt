@@ -112,6 +112,7 @@ data class RemoteLicenseStatusSnapshot(
     val evaluationType: String = "",
     val expiresAtMs: Long = 0L,
     val maxDevices: Int = 1,
+    val boundDeviceId: String = "",
     val entitlements: List<String> = emptyList(),
     val updatedAtMs: Long = 0L
 )
@@ -279,6 +280,7 @@ object RtdbPayloadMapper {
             evaluationType = asString(m["evaluationType"]),
             expiresAtMs = asLong(m["expiresAtMs"]),
             maxDevices = asInt(m["maxDevices"], 1).coerceAtLeast(1),
+            boundDeviceId = asString(m["boundDeviceId"]),
             entitlements = asStringList(m["entitlements"]),
             updatedAtMs = asLong(m["updatedAtMs"])
         )

@@ -44,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -70,8 +71,10 @@ fun HomeScreen(
     onToggleMute: () -> Unit,
     onMinimizeApp: () -> Unit,
     onDismissError: () -> Unit,
+    onDismissAnnouncement: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val screenWidthDp = LocalConfiguration.current.screenWidthDp
     val orbDp = (screenWidthDp * 0.60f).coerceIn(200f, 268f).dp
     val assistantTitle = DeveloperIdentity.ASSISTANT_NAME.uppercase()
@@ -238,6 +241,94 @@ fun HomeScreen(
                     color = Color(0xFFDB2777),
                     fontWeight = FontWeight.Bold
                 )
+            }
+        }
+
+        // Live Owner Announcement Banner (from RTDB /public/announcements)
+        val flags = uiState.rtdbState.snapshot.featureFlags
+        val activeAnnouncement = if (flags.announcementsEnabled) {
+            uiState.rtdbState.snapshot.announcements.firstOrNull { ann ->
+                ann.active &&
+                    (ann.title.isNotBlank() || ann.message.isNotBlank()) &&
+                    "${ann.id}:${ann.updatedAtMs}" !in uiState.dismissedAnnouncementKeys
+            }
+        } else {
+            null
+        }
+        AnimatedVisibility(
+            visible = activeAnnouncement != null,
+            enter = fadeIn(),
+            exit = fadeOut()
+        ) {
+            activeAnnouncement?.let { ann ->
+                val annKey = "${ann.id}:${ann.updatedAtMs}"
+                Column {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .claySurface(
+                                color = ClayColors.UserBubbleSky,
+                                cornerRadius = 24.dp,
+                                depth = 6.dp
+                            )
+                            .clickable(enabled = ann.actionUrl.startsWith("https://")) {
+                                try {
+                                    context.startActivity(
+                                        android.content.Intent(
+                                            android.content.Intent.ACTION_VIEW,
+                                            android.net.Uri.parse(ann.actionUrl.trim())
+                                        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    )
+                                } catch (_: Exception) {
+                                    // No browser handler
+                                }
+                            }
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_info),
+                            contentDescription = "Announcement",
+                            tint = ClayColors.AccentBlue,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            if (ann.title.isNotBlank()) {
+                                Text(
+                                    text = ann.title,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = ClayColors.TextDark,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            if (ann.message.isNotBlank()) {
+                                Text(
+                                    text = ann.message,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ClayColors.TextMuted
+                                )
+                            }
+                            if (ann.actionUrl.startsWith("https://")) {
+                                Text(
+                                    text = "Tap to open link",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ClayColors.AccentBlue,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_close),
+                            contentDescription = "Dismiss announcement",
+                            tint = ClayColors.TextMuted,
+                            modifier = Modifier
+                                .size(18.dp)
+                                .clickable { onDismissAnnouncement(annKey) }
+                        )
+                    }
+                }
             }
         }
 

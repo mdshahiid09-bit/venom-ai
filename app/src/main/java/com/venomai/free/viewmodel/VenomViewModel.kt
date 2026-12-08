@@ -38,6 +38,7 @@ import com.venomai.free.data.model.UserPersonalProfile
 import com.venomai.free.data.model.VenomUiState
 import com.venomai.free.data.model.VoiceCatalog
 import com.venomai.free.data.remote.FirebaseRtdbRepository
+import com.venomai.free.data.remote.RemoteLicenseStatusSnapshot
 import com.venomai.free.data.remote.RtdbConnectionState
 import com.venomai.free.data.remote.VenomAnalytics
 import com.venomai.free.data.storage.MemoryStore
@@ -99,6 +100,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     @Volatile private var pendingVoicePreviewPrompt: String? = null
     @Volatile private var activeVoiceTurnRequestId: String? = null
     @Volatile private var lastAudioDropWarnMs: Long = 0L
+    private var rtdbTriggeredUpdateCheck: Boolean = false
 
     private val liveClient: GeminiLiveClient = GeminiLiveClient(object : GeminiLiveClient.Listener {
         override fun onSetupComplete(sessionId: Long, handshakeLatencyMs: Long) {
@@ -530,9 +532,41 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         addLog("INIT", "Venom Ai initialized (${loadedMemories.size} memories loaded)")
         analytics.logSafeEvent("venom_app_started")
         syncFreeVoiceUsageFromCloud()
+        val savedLicenseKey = _uiState.value.licenseState.licenseKeyId
+        if (savedLicenseKey.isNotBlank()) {
+            attachActiveLicenseListener(savedLicenseKey)
+        }
         viewModelScope.launch {
             rtdbRepository.state.collect { remoteState ->
-                _uiState.update { it.copy(rtdbState = remoteState) }
+                _uiState.update { state ->
+                    val flags = remoteState.snapshot.featureFlags
+                    val nextGirlfriend = if (!flags.girlfriendModeEnabled && state.girlfriendMode.enabled) {
+                        val disabled = state.girlfriendMode.copy(enabled = false)
+                        storage.saveGirlfriendMode(disabled)
+                        disabled
+                    } else {
+                        state.girlfriendMode
+                    }
+                    state.copy(rtdbState = remoteState, girlfriendMode = nextGirlfriend)
+                }
+                syncAudioEngineOwnerGate()
+                val snapshot = remoteState.snapshot
+                val current = _uiState.value
+                if (snapshot.maintenance.enabled && !current.licenseState.isOwnerMasterBypass() && isLiveSessionActive(current.connectionState)) {
+                    stopLiveSession()
+                    _uiState.update { it.copy(snackbarMessage = "Live session paused: Maintenance Mode is active.") }
+                }
+                val vp = snapshot.versionPolicy
+                val cleanCurrent = updateManager.currentCleanVersion()
+                val policyNeedsUpdate = (vp.minVersionCode > BuildConfig.VERSION_CODE) ||
+                    (vp.forceUpdate && vp.latestVersionName.isNotBlank() &&
+                        GitHubUpdateManager.isNewerVersion(vp.latestVersionName, cleanCurrent))
+                if (policyNeedsUpdate && !rtdbTriggeredUpdateCheck && _uiState.value.updateState !is UpdateUiState.UpdateRequired) {
+                    rtdbTriggeredUpdateCheck = true
+                    checkForUpdates(silent = true)
+                } else if (!policyNeedsUpdate) {
+                    rtdbTriggeredUpdateCheck = false
+                }
             }
         }
         viewModelScope.launch {
@@ -629,6 +663,19 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun navigateTo(screen: AppScreen) {
+        val flags = _uiState.value.rtdbState.snapshot.featureFlags
+        if (screen == AppScreen.GirlfriendModeSection && !flags.girlfriendModeEnabled) {
+            _uiState.update { it.copy(snackbarMessage = "Girlfriend Mode is currently disabled by owner config.") }
+            return
+        }
+        if (screen == AppScreen.VoiceStudioSection && !flags.voiceStudioEnabled) {
+            _uiState.update { it.copy(snackbarMessage = "Voice Studio is currently disabled by owner config.") }
+            return
+        }
+        if ((screen == AppScreen.PlansLicenseSection || screen == AppScreen.BuyPlanSection) && !flags.plansScreenEnabled) {
+            _uiState.update { it.copy(snackbarMessage = "Plans & License screen is currently disabled by owner config.") }
+            return
+        }
         _uiState.update { state ->
             val parent = when (screen) {
                 AppScreen.SettingsHub, AppScreen.MenuHub, AppScreen.Main -> AppScreen.Main
@@ -681,6 +728,16 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun startLiveSession() {
+        val snap = _uiState.value.rtdbState.snapshot
+        if (snap.maintenance.enabled && !_uiState.value.licenseState.isOwnerMasterBypass()) {
+            _uiState.update {
+                it.copy(
+                    statusMessage = "Maintenance",
+                    snackbarMessage = snap.maintenance.message.ifBlank { "App is in Maintenance Mode." }
+                )
+            }
+            return
+        }
         val rawSettings = _uiState.value.settings
         if (!rawSettings.hasApiKey) {
             _uiState.update { it.copy(showApiKeyMissingDialog = true, statusMessage = "Offline") }
@@ -1574,6 +1631,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     fun dismissResetSettingsDialog() = _uiState.update { it.copy(showResetSettingsDialog = false) }
     fun confirmResetSettings() {
         stopLiveSession()
+        rtdbRepository.detachLicenseListener()
         storage.clearAll()
         storage.clearUserProfile()
         storage.clearGirlfriendMode()
@@ -1676,6 +1734,10 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun dismissAnnouncement(key: String) {
+        _uiState.update { it.copy(dismissedAnnouncementKeys = it.dismissedAnnouncementKeys + key) }
+    }
+
     fun activateLicenseKey(rawKey: String) {
         val cleanKey = LicenseEvaluator.sanitizeKey(rawKey)
         if (cleanKey.length < 6) {
@@ -1722,6 +1784,45 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             syncAudioEngineOwnerGate()
+            if (remoteResult.getOrNull() != null) {
+                attachActiveLicenseListener(cleanKey)
+            }
+        }
+    }
+
+    private fun attachActiveLicenseListener(rawKey: String) {
+        val cleanKey = LicenseEvaluator.sanitizeKey(rawKey)
+        if (cleanKey.length < 6) return
+        val deviceId = storage.getOrCreateDeviceInstallId()
+        rtdbRepository.attachLicenseListener(cleanKey) { remote: RemoteLicenseStatusSnapshot? ->
+            val prev = _uiState.value.licenseState
+            if (prev.licenseKeyId != cleanKey) return@attachLicenseListener
+            val outcome = LicenseEvaluator.evaluate(
+                rawKey = cleanKey,
+                remote = remote,
+                deviceId = deviceId,
+                previousState = prev
+            )
+            val next = outcome.nextState
+            val changed = next.planTier != prev.planTier ||
+                next.status != prev.status ||
+                next.expiresAtMs != prev.expiresAtMs ||
+                next.isEvaluation != prev.isEvaluation ||
+                next.evaluationType != prev.evaluationType ||
+                next.maxDevices != prev.maxDevices ||
+                next.entitlements != prev.entitlements ||
+                next.errorMessage != prev.errorMessage
+            if (changed) {
+                storage.saveCustomerLicenseState(next)
+                addLog("LICENSE", "Live RTDB update: ${next.planTier.name} (${next.status.name})", isError = !outcome.isSuccess)
+                _uiState.update {
+                    it.copy(
+                        licenseState = next,
+                        snackbarMessage = outcome.userMessage
+                    )
+                }
+                syncAudioEngineOwnerGate()
+            }
         }
     }
 
@@ -1733,6 +1834,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun clearActiveLicense() {
+        rtdbRepository.detachLicenseListener()
         storage.clearCustomerLicenseState()
         val fresh = CustomerLicenseState(
             authorizedDeviceId = storage.getOrCreateDeviceInstallId(),

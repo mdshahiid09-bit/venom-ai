@@ -373,9 +373,14 @@ data class VenomUiState(
     val showResetSettingsDialog: Boolean = false,
     val showInstallPermissionDialog: Boolean = false,
     val previewingVoiceId: String? = null,
-    val snackbarMessage: String? = null
+    val snackbarMessage: String? = null,
+    val dismissedAnnouncementKeys: Set<String> = emptySet()
 ) {
     fun currentEntitlements(): PlanEntitlements {
-        return PlanEntitlementEngine.resolve(licenseState, rtdbState.snapshot.freePlanPolicy)
+        return PlanEntitlementEngine.resolve(
+            licenseState = licenseState,
+            freePolicy = rtdbState.snapshot.freePlanPolicy,
+            featureFlags = rtdbState.snapshot.featureFlags
+        )
     }
 }

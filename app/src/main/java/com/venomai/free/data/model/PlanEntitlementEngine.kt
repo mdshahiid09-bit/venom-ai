@@ -1,5 +1,6 @@
 package com.venomai.free.data.model
 
+import com.venomai.free.data.remote.RemoteFeatureFlags
 import com.venomai.free.data.remote.RemoteFreePlanPolicy
 
 /**
@@ -102,7 +103,8 @@ object PlanEntitlementEngine {
 
     fun resolve(
         licenseState: CustomerLicenseState,
-        freePolicy: RemoteFreePlanPolicy = RemoteFreePlanPolicy()
+        freePolicy: RemoteFreePlanPolicy = RemoteFreePlanPolicy(),
+        featureFlags: RemoteFeatureFlags = RemoteFeatureFlags()
     ): PlanEntitlements {
         val effectiveTier = if (licenseState.hasActivePaidOrEvalAccess()) {
             licenseState.planTier
@@ -127,7 +129,7 @@ object PlanEntitlementEngine {
                 allowedVoiceIds = ALL_VOICES,
                 allowedOrbIds = ALL_ORBS,
                 customInstructionsAllowed = true,
-                girlfriendModeAllowed = effectiveTier == PlanTier.MAX,
+                girlfriendModeAllowed = (effectiveTier == PlanTier.MAX) && featureFlags.girlfriendModeEnabled,
                 ownerVoiceIdAllowed = true,
                 futureFeaturesIncluded = false
             )
@@ -174,7 +176,7 @@ object PlanEntitlementEngine {
                 allowedVoiceIds = ALL_VOICES,
                 allowedOrbIds = ALL_ORBS,
                 customInstructionsAllowed = true,
-                girlfriendModeAllowed = true,
+                girlfriendModeAllowed = featureFlags.girlfriendModeEnabled,
                 ownerVoiceIdAllowed = true,
                 futureFeaturesIncluded = false
             )
@@ -193,7 +195,7 @@ object PlanEntitlementEngine {
                 allowedVoiceIds = ALL_VOICES,
                 allowedOrbIds = ALL_ORBS,
                 customInstructionsAllowed = true,
-                girlfriendModeAllowed = true,
+                girlfriendModeAllowed = featureFlags.girlfriendModeEnabled,
                 ownerVoiceIdAllowed = true,
                 futureFeaturesIncluded = true
             )

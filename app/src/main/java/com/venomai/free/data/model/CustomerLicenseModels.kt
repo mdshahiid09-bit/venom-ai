@@ -80,6 +80,11 @@ data class CustomerLicenseState(
             planTier != PlanTier.FREE
     }
 
+    fun isOwnerMasterBypass(): Boolean {
+        return (status == LicenseStatus.ACTIVE || status == LicenseStatus.EVALUATION) &&
+            entitlements.any { it.equals("owner_master", ignoreCase = true) }
+    }
+
     fun maskedKeyPreview(): String {
         val k = licenseKeyId.trim()
         if (k.length <= 6) return k
@@ -191,10 +196,14 @@ object LicenseEvaluator {
         val resolvedPlan = PlanTier.fromString(remote.plan)
         val isExpiredByTime = remote.expiresAtMs > 0L && nowMs >= remote.expiresAtMs
         val rawStatus = remote.status.trim().uppercase()
+        val isDeviceMismatch = remote.boundDeviceId.isNotBlank() &&
+            remote.maxDevices <= 1 &&
+            deviceId.isNotBlank() &&
+            remote.boundDeviceId != deviceId
 
         val effectiveStatus = when {
             rawStatus == "REVOKED" -> LicenseStatus.REVOKED
-            rawStatus == "SUSPENDED" -> LicenseStatus.SUSPENDED
+            rawStatus == "SUSPENDED" || isDeviceMismatch -> LicenseStatus.SUSPENDED
             rawStatus == "EXPIRED" || isExpiredByTime -> LicenseStatus.EXPIRED
             remote.isEvaluation || rawStatus == "EVALUATION" -> LicenseStatus.EVALUATION
             rawStatus == "ACTIVE" -> LicenseStatus.ACTIVE
@@ -218,13 +227,14 @@ object LicenseEvaluator {
             else -> emptyList()
         }
 
-        val statusMessage = when (effectiveStatus) {
-            LicenseStatus.ACTIVE -> "${effectivePlan.label} license verified & active."
-            LicenseStatus.EVALUATION -> "${effectivePlan.label} ${evalType.label} active."
-            LicenseStatus.EXPIRED -> "This license has expired. Reverted to Free tier."
-            LicenseStatus.SUSPENDED -> "This license is suspended by the owner. Reverted to Free tier."
-            LicenseStatus.REVOKED -> "This license has been revoked. Reverted to Free tier."
-            LicenseStatus.INVALID, LicenseStatus.FREE -> "License status is invalid."
+        val statusMessage = when {
+            isDeviceMismatch -> "License is bound to another device. Ask the owner to approve Device Transfer in Admin Panel."
+            effectiveStatus == LicenseStatus.ACTIVE -> "${effectivePlan.label} license verified & active."
+            effectiveStatus == LicenseStatus.EVALUATION -> "${effectivePlan.label} ${evalType.label} active."
+            effectiveStatus == LicenseStatus.EXPIRED -> "This license has expired. Reverted to Free tier."
+            effectiveStatus == LicenseStatus.SUSPENDED -> "This license is suspended by the owner. Reverted to Free tier."
+            effectiveStatus == LicenseStatus.REVOKED -> "This license has been revoked. Reverted to Free tier."
+            else -> "License status is invalid."
         }
 
         val isOk = effectiveStatus == LicenseStatus.ACTIVE || effectiveStatus == LicenseStatus.EVALUATION

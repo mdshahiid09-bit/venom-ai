@@ -42,6 +42,9 @@ class FirebaseRtdbRepository(
     private var maintenanceListener: ValueEventListener? = null
     private var publicRootRef: DatabaseReference? = null
     private var publicRootListener: ValueEventListener? = null
+    private var licenseRef: DatabaseReference? = null
+    private var licenseListener: ValueEventListener? = null
+    private var trackedLicenseKeyId: String? = null
 
     private fun loadInitialState(): RtdbUiState {
         val cached = RtdbPayloadMapper.decodeSnapshot(cachePrefs.getString(KEY_PUBLIC_CACHE, null))
@@ -287,6 +290,50 @@ class FirebaseRtdbRepository(
         ref.addValueEventListener(listener)
     }
 
+    /**
+     * Real-time listener on `/licenses_public_status/<keyId>` so Admin Panel changes
+     * (Suspend, Revoke, Renew, Plan Change, Device Transfer) sync live immediately.
+     */
+    fun attachLicenseListener(
+        sanitizedKeyId: String,
+        onUpdate: (RemoteLicenseStatusSnapshot?) -> Unit
+    ) {
+        val clean = sanitizedKeyId.trim().replace(Regex("[^A-Za-z0-9_-]"), "")
+        if (clean.isEmpty()) return
+        if (trackedLicenseKeyId == clean && licenseListener != null) return
+        detachLicenseListener()
+        val db = getDatabaseOrNull() ?: return
+        val ref = db.getReference(FirebaseRtdbPaths.licenseStatusPath(clean))
+        val listener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                onUpdate(RtdbPayloadMapper.parseLicenseStatusMap(clean, snapshot.value))
+            }
+
+            override fun onCancelled(error: DatabaseError) {
+                // Non-fatal: retain cached local license state on transient error
+            }
+        }
+        licenseRef = ref
+        licenseListener = listener
+        trackedLicenseKeyId = clean
+        ref.addValueEventListener(listener)
+    }
+
+    fun detachLicenseListener() {
+        val lRef = licenseRef
+        val lListener = licenseListener
+        if (lRef != null && lListener != null) {
+            try {
+                lRef.removeEventListener(lListener)
+            } catch (_: Exception) {
+                // Ignore cleanup error
+            }
+        }
+        licenseRef = null
+        licenseListener = null
+        trackedLicenseKeyId = null
+    }
+
     fun detachListeners() {
         val pRef = publicRootRef
         val pListener = publicRootListener
@@ -310,6 +357,7 @@ class FirebaseRtdbRepository(
         }
         maintenanceRef = null
         maintenanceListener = null
+        detachLicenseListener()
     }
 
     private fun saveCache(snapshot: RtdbPublicSnapshot) {

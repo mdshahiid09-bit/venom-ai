@@ -50,6 +50,7 @@ import com.venomai.free.ui.screens.ChatScreen
 import com.venomai.free.ui.screens.CustomizationScreen
 import com.venomai.free.ui.screens.ForcedUpdateScreen
 import com.venomai.free.ui.screens.HomeScreen
+import com.venomai.free.ui.screens.MaintenanceScreen
 import com.venomai.free.ui.screens.LogsSectionScreen
 import com.venomai.free.ui.screens.MemoriesSectionScreen
 import com.venomai.free.ui.screens.MenuHubScreen
@@ -203,6 +204,20 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                 onDismiss = { viewModel.dismissInstallPermissionDialog() }
             )
         }
+        return
+    }
+
+    val maintenance = uiState.rtdbState.snapshot.maintenance
+    if (maintenance.enabled && !uiState.licenseState.isOwnerMasterBypass() && uiState.currentScreen != AppScreen.Splash) {
+        BackHandler(enabled = true) { }
+        MaintenanceScreen(
+            maintenance = maintenance,
+            supportLinks = uiState.rtdbState.snapshot.supportLinks,
+            isVerifyingKey = uiState.licenseState.isVerifying,
+            errorMessage = uiState.licenseState.errorMessage,
+            onRefreshStatus = { viewModel.refreshRemoteConfig(force = true) },
+            onActivateOwnerKey = { viewModel.activateLicenseKey(it) }
+        )
         return
     }
 
@@ -384,7 +399,8 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                                     onOrbTap = { requestMicAndToggle() },
                                     onToggleMute = { viewModel.toggleMute() },
                                     onMinimizeApp = { (context as? Activity)?.moveTaskToBack(true) },
-                                    onDismissError = { viewModel.dismissErrorBanner() }
+                                    onDismissError = { viewModel.dismissErrorBanner() },
+                                    onDismissAnnouncement = { viewModel.dismissAnnouncement(it) }
                                 )
 
                                 MainTab.CHAT -> ChatScreen(
