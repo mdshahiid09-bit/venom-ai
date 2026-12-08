@@ -293,7 +293,7 @@ private fun ThemeAppearanceCard(
                 modes.forEachIndexed { index, mode ->
                     SegmentedButton(
                         selected = selectedMode == mode,
-                        onClick = { onSelectThemeMode(mode) },
+                        onClick = { onSelectMode(mode) },
                         shape = SegmentedButtonDefaults.itemShape(
                             index = index,
                             count = modes.size
