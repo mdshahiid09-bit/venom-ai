@@ -1,3 +1,7 @@
+## v1.0.67 (Build 68) — Connected-Speech Enrollment & Waveform Fix
+- **Fixed False `"Sentence sounded incomplete"` Error:** Replaced rigid syllable-valley counting (which merged connected speech into 1–2 peaks) with active voiced duration verification (`durationSec * voicedRatio >= 0.35s`).
+- **Hinglish SpeechRecognizer Tolerance & Waveform Gain:** Adjusted word-match tolerance to `35%` for Hinglish phonetic variance and boosted live waveform visual responsiveness (`7.5x`).
+
 ## v1.0.66 (Build 67) — Real-World Mic SNR & Active-Speech Calibration Fix
 - **Fixed False `3 dB SNR` Rejection:** Unified `1/32768f` PCM RMS scale across `OwnerVoiceEnrollmentRecorder`, `SpeakerEmbeddingEngine`, and `LiveAudioEngine` (previously `1/8000f` vs `1/32768f` caused a 4x mismatch).
 - **Active-Speech-Frame SNR & Auto-Gain:** Enrollment now measures SNR from the top 40% energetic speech frames (ignoring tap-to-stop silence) and applies safe peak normalization so normal speaking distance works reliably.

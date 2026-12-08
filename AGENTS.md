@@ -318,3 +318,6 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
 ### Real-World Mic SNR & Active-Speech Calibration Fix (`v1.0.66`, `versionCode = 67`)
 - **Unified PCM Scale (`1/32768f`):** Aligned `OwnerVoiceEnrollmentRecorder`, `SpeakerEmbeddingEngine`, and `LiveAudioEngine` (`ambientFloor * (8000f / 32768f)`) so `VAD` (`1/8000f`) and `SpeakerEmbeddingEngine` (`1/32768f`) never mismatch by 4x.
 - **Active-Speech SNR & Auto-Gain (`SpeakerEmbeddingEngine.kt`):** Enrollment SNR uses the top 40% energetic frames (ignoring leading/trailing tap silence) and normalizes soft mic gain (`up to 4x`) before MFCC/pitch extraction.
+
+### Connected-Speech Enrollment Fix (`v1.0.67`, `versionCode = 68`)
+- **Active Voiced Duration (`OwnerVoiceEnrollmentRecorder.kt`):** Replaced `syllablePeaks < 4` (which falsely rejected smooth connected speech) with `durationSec * voicedRatio >= 0.35f`, tuned Hinglish `SpeechRecognizer` threshold to `35%`, and boosted waveform responsiveness (`7.5x`).

@@ -133,7 +133,7 @@ class OwnerVoiceEnrollmentRecorder(context: Context) {
                     synchronized(recordedBuffer) {
                         recordedBuffer.write(chunk, 0, read)
                     }
-                    onAmplitude((computeNormalizedRms(chunk, read) * 4.5f).coerceIn(0f, 1f))
+                    onAmplitude((computeNormalizedRms(chunk, read) * 7.5f).coerceIn(0f, 1f))
                 }
             }
         } catch (e: Exception) {
@@ -185,9 +185,9 @@ class OwnerVoiceEnrollmentRecorder(context: Context) {
             )
         }
 
-        // Check speech syllable/word cadence so single-word or hummed audio is rejected even offline
-        val syllablePeaks = countSpeechSyllablePeaks(pcm16Le)
-        if (syllablePeaks < 4) {
+        // Verify sufficient active voiced speech duration (rejects brief clicks/single syllables while passing connected sentences)
+        val activeSpeechSec = quality.durationSec * quality.voicedRatio
+        if (activeSpeechSec < 0.35f) {
             return@withContext EnrollmentStepCheckResult(
                 passed = false,
                 clarityScore = quality.clarityScorePercent,
@@ -196,7 +196,7 @@ class OwnerVoiceEnrollmentRecorder(context: Context) {
                 clippingRatio = quality.clippingRatio,
                 wordMatchPercent = 0,
                 recognizedText = "",
-                rejectionReason = "Sentence sounded incomplete. Please speak the full sentence clearly.",
+                rejectionReason = "Speech was too brief. Please read the complete sentence clearly.",
                 embedding = null,
                 pitchHz = quality.avgPitchHz
             )
@@ -209,7 +209,7 @@ class OwnerVoiceEnrollmentRecorder(context: Context) {
                 expectedSentence = expectedSentence,
                 recognizedTranscript = transcript
             )
-            if (matchPercent < 55) {
+            if (matchPercent < 35) {
                 return@withContext EnrollmentStepCheckResult(
                     passed = false,
                     clarityScore = quality.clarityScorePercent,
