@@ -325,3 +325,7 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
 ### Strict Speaker Separation & Echo-Tail Gate Fix (`v1.0.68`, `versionCode = 69`)
 - **`LiveAudioEngine.kt`:** Scoped `isInEchoTail` bypass to `!ownerGateActive` so post-playback speech is always verified by Stage 4 Owner Voice Gate.
 - **`SpeakerEmbeddingEngine.kt`:** Mean-centered `MFCC[1..25]` + mean-centered `std[1..25]` (zero all-positive bias) + Pitch F0 guard (`relPitchDiff > 0.20f` penalty) so different voices / impersonations are strictly rejected.
+
+### Unified Acoustic Pipeline & Short-Window Matching (`v1.0.69`, `versionCode = 70`)
+- **`OwnerVoiceEnrollmentRecorder.kt`:** Switched to `VOICE_COMMUNICATION` + `NoiseSuppressor` to match `LiveAudioEngine.kt` 1:1.
+- **`SpeakerEmbeddingEngine.kt` & `LiveAudioEngine.kt`:** Time-scale-invariant `MFCC[1..16]` (no short-window `std` variance mismatch), `280ms` (`7` frames) onset window with `120ms` sliding re-evaluation on borderline opening consonants, and `>30%` Pitch F0 guard.

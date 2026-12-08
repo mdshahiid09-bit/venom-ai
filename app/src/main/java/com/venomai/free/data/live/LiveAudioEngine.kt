@@ -494,6 +494,11 @@ class LiveAudioEngine(
                                                 while (ownerVerifyBuffer.isNotEmpty()) {
                                                     onPcmCaptured(ownerVerifyBuffer.removeFirst())
                                                 }
+                                            } else if (decision.similarity >= (decision.usedThreshold - 0.14f) && ownerVerifyBuffer.size == OWNER_VERIFY_WINDOW_FRAMES) {
+                                                // Borderline onset (e.g. breathy consonant 'Hey'/'Sun'): slide 3 frames (120ms) and re-check vowel body
+                                                repeat(3) { if (ownerVerifyBuffer.isNotEmpty()) ownerVerifyBuffer.removeFirst() }
+                                                onInputAmplitude(0f)
+                                                onPcmCaptured(if (read == CAPTURE_CHUNK_BYTES) silenceChunk else ByteArray(read))
                                             } else {
                                                 // Silently drop non-owner / TV / noise
                                                 ownerVerifyBuffer.clear()
@@ -752,7 +757,7 @@ class LiveAudioEngine(
         // 10 * 40ms = 400ms rolling pre-buffer so opening syllables are never clipped
         private const val IDLE_PRE_BUFFER_FRAMES = 10
         // 5 * 40ms = 200ms voiced onset window for instant <15ms speaker verification
-        private const val OWNER_VERIFY_WINDOW_FRAMES = 5
+        private const val OWNER_VERIFY_WINDOW_FRAMES = 7
         // 20 * 40ms = 800ms utterance grace hangover so Owner speech never cuts off mid-sentence
         private const val OWNER_UTTERANCE_HANGOVER_FRAMES = 20
         private const val REJECT_COOLDOWN_MS = 320L

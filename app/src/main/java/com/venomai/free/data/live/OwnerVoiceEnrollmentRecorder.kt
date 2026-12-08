@@ -6,6 +6,7 @@ import android.content.Intent
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.media.audiofx.NoiseSuppressor
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -48,7 +49,7 @@ class OwnerVoiceEnrollmentRecorder(context: Context) {
 
         val record = try {
             AudioRecord(
-                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                MediaRecorder.AudioSource.VOICE_COMMUNICATION,
                 SAMPLE_RATE,
                 AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT,
@@ -104,7 +105,7 @@ class OwnerVoiceEnrollmentRecorder(context: Context) {
 
         val record = try {
             AudioRecord(
-                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                MediaRecorder.AudioSource.VOICE_COMMUNICATION,
                 SAMPLE_RATE,
                 AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT,
@@ -122,6 +123,13 @@ class OwnerVoiceEnrollmentRecorder(context: Context) {
             onError("Microphone failed to initialize for enrollment.")
             return@withContext
         }
+
+        var ns: NoiseSuppressor? = null
+        try {
+            if (NoiseSuppressor.isAvailable()) {
+                ns = NoiseSuppressor.create(record.audioSessionId)?.apply { enabled = true }
+            }
+        } catch (_: Exception) {}
 
         val chunk = ByteArray(1280)
         try {
@@ -141,6 +149,7 @@ class OwnerVoiceEnrollmentRecorder(context: Context) {
         } finally {
             isRecordingFlag.set(false)
             onAmplitude(0f)
+            try { ns?.release() } catch (_: Exception) {}
             try { record.stop() } catch (_: Exception) {}
             try { record.release() } catch (_: Exception) {}
         }

@@ -275,8 +275,8 @@ object SpeakerEmbeddingEngine {
             // Explicit vocal-cord Pitch F0 guard: different voice/pitch impersonation drops similarity
             if (owner.avgPitchHz > 0f && candidatePitchHz > 0f) {
                 val relPitchDiff = abs(candidatePitchHz - owner.avgPitchHz) / owner.avgPitchHz
-                if (relPitchDiff > 0.20f) {
-                    sim -= (relPitchDiff - 0.20f) * 0.65f
+                if (relPitchDiff > 0.30f) {
+                    sim -= (relPitchDiff - 0.30f) * 0.65f
                 }
             }
             if (sim > bestSim) {
@@ -521,45 +521,32 @@ object SpeakerEmbeddingEngine {
         }
 
         val embedding = FloatArray(EMBEDDING_DIM)
-        // Dims 0..24: Mean-centered & L2-normalized MFCC[1..25] (removes loudness & shared room EQ bias)
+        // Dims 0..15: Time-scale-invariant MFCC[1..16] (stable across both 280ms live windows & 2.5s sentences)
         var formantAvg = 0f
-        for (c in 1 until NUM_MEL_BANDS) formantAvg += mean[c]
-        formantAvg /= (NUM_MEL_BANDS - 1).toFloat()
+        for (c in 1..16) formantAvg += mean[c]
+        formantAvg /= 16f
 
         var formantNormSq = 0f
-        for (c in 1 until NUM_MEL_BANDS) {
+        for (c in 1..16) {
             val v = mean[c] - formantAvg
             formantNormSq += v * v
         }
         val formantNorm = sqrt(formantNormSq).coerceAtLeast(1e-4f)
-        for (c in 1 until NUM_MEL_BANDS) {
+        for (c in 1..16) {
             embedding[c - 1] = (mean[c] - formantAvg) / formantNorm
         }
-        embedding[25] = ((mean[1] - mean[2]) / formantNorm) * 0.55f
-
-        // Dims 26..50: Mean-centered spectral variance std[1..25] (zero all-positive bias!)
-        var stdAvg = 0f
-        for (c in 1 until NUM_MEL_BANDS) stdAvg += std[c]
-        stdAvg /= (NUM_MEL_BANDS - 1).toFloat()
-        var stdNormSq = 0f
-        for (c in 1 until NUM_MEL_BANDS) {
-            val v = std[c] - stdAvg
-            stdNormSq += v * v
+        // Dims 16..24: Mild higher-quefrency formants MFCC[17..25] (weighted 0.20f)
+        for (c in 17 until NUM_MEL_BANDS) {
+            embedding[c - 1] = ((mean[c] - formantAvg) / formantNorm) * 0.20f
         }
-        val stdNorm = sqrt(stdNormSq).coerceAtLeast(1e-4f)
-        for (c in 1 until NUM_MEL_BANDS) {
-            embedding[25 + c] = ((std[c] - stdAvg) / stdNorm) * 0.45f
-        }
-        embedding[51] = 0f
 
-        // Dims 52..55: Centered prosodic & spectral descriptors
+        // Dims 52..55: Centered prosodic & spectral descriptors (no short-window std variance mismatch)
         val normPitch = if (avgPitchHz > 0f) ((avgPitchHz - 75f) / 265f).coerceIn(0f, 1f) else 0.45f
         val avgCentroid = (centroidSum / nFrames.toFloat()).coerceIn(0f, 1f)
-        val avgRolloff = (rolloffSum / nFrames.toFloat()).coerceIn(0f, 1f)
-        embedding[52] = (normPitch - 0.45f) * 2.4f
-        embedding[53] = (voicedRatio.coerceIn(0f, 1f) - 0.5f) * 0.5f
-        embedding[54] = (avgCentroid - 0.25f) * 2.0f
-        embedding[55] = (avgRolloff - 0.40f) * 1.6f
+        embedding[52] = (normPitch - 0.45f) * 1.45f
+        embedding[53] = 0f
+        embedding[54] = (avgCentroid - 0.25f) * 0.40f
+        embedding[55] = 0f
 
         l2NormalizeInPlace(embedding)
         return ExtractionStats(

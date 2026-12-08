@@ -1,3 +1,8 @@
+## v1.0.69 (Build 70) — Unified Acoustic Pipeline & Short-Window Owner Matching Fix
+- **Matched Enrollment & Live AudioSource (`OwnerVoiceEnrollmentRecorder.kt`):** Enrollment now records via `VOICE_COMMUNICATION` + `NoiseSuppressor` (matching `LiveAudioEngine.kt`) so hardware mic EQ and frequency curves match 1:1.
+- **Time-Scale-Invariant Speaker Vector (`SpeakerEmbeddingEngine.kt`):** Removed short-window `std` variance mismatch and focused on `MFCC[1..16]` vocal-tract formants + balanced pitch F0 (`>30%` shift guard), so `280ms` live onset windows match `2.5s` enrolled centroids reliably.
+- **Sliding Vowel Re-Evaluation (`LiveAudioEngine.kt`):** Upgraded onset window to `280ms` (`7` frames) with automatic `120ms` slide retry on breathy opening consonants so the Owner's voice is never falsely dropped.
+
 ## v1.0.68 (Build 69) — Strict Real-World Speaker Separation & Echo-Tail Gate Fix
 - **Closed `isInEchoTail` Gate Bypass (`LiveAudioEngine.kt`):** Previously speech within `780ms` after AI stopped speaking bypassed the Owner gate. Now EVERY speech frame must pass Owner verification when Owner Lock is ON.
 - **Eliminated All-Positive Delta Bias (`SpeakerEmbeddingEngine.kt`):** Replaced all-positive `abs(Delta-MFCC)` (which inflated stranger cosine similarity) with mean-centered `MFCC[1..25]` formants + mean-centered spectral variance + explicit Pitch F0 guard (`>20%` pitch shift penalty).
