@@ -401,9 +401,17 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
   - Strictly locked both Website Builder and Android ZIP Builder on `FREE`, expired/revoked/suspended licenses, and `RESTRICTED_TRIAL` (even when `allowPremiumFeaturesOnFree` is toggled), while unlocking all eligible paid plans (`PRO`, `MAX`, `AdminUnlimited`).
 - **Tests Added:** Updated `PlanEntitlementEngineTest.kt` and added `app/src/test/java/com/venomai/free/buildstudio/BuildStudioAccessTest.kt`.
 
-#### Pending (Parts 2/10 – 10/10 — Not Yet Implemented; No Dead Controls Rendered)
+#### Implemented (Part 2/10 — AI Providers & Fallback, `v1.0.86`, `versionCode = 87`)
+- **Separate Coding Pipelines (`BuildStudioProviderModels.kt`, `BuildStudioAiProvidersScreen.kt`, `VenomViewModel.kt`, `MainActivity.kt`):**
+  - Independent configurations for **Website Builder** vs **Android App Builder** supporting **Google Gemini**, **OpenRouter**, **Groq**, **NVIDIA NIM**, and **Custom Provider** (configurable endpoint, `CustomAuthType`, custom headers, manual model ID, optional custom model name, real HTTP **Fetch Models**, **Apply Model**, config validation, real **Test Connection**, and **Run Real Inference Test**).
+- **Fallback & Retry Engine (`BuildStudioFallbackExecutor.kt`, `BuildStudioProviderClient.kt`):**
+  - Priority-ordered fallback list (`Move Up/Down`), `automaticFallbackEnabled` toggle, manual primary switch, same-provider retry on temporary errors (`408`/`429`/`5xx`/timeouts), optional user confirmation dialog (`PendingFallbackSwitchPrompt`), and per-project provider override support (`projectProviderOverrides`).
+- **Strict Key Isolation (`SecurePreferences.kt`, `AIResponseValidator.kt`, `AIBrain.kt`):**
+  - Dedicated encrypted coding key/header slots (`bs_provider_key_*`, `bs_provider_headers_*`) in `EncryptedSharedPreferences`; **never** falls back to or uses Gemini Live voice `KEY_API_KEY`; all keys scrubbed by `AIResponseValidator.sanitizeLogMessage()`.
+- **Tests Added:** 5 unit tests in `app/src/test/java/com/venomai/free/buildstudio/BuildStudioProvidersTest.kt` covering Website vs Android separation, validation/custom headers, Live voice key isolation, real local HTTP model fetch/test/inference, temporary retry + priority fallback + user switch confirmation + per-project override, and log redaction.
+
+#### Pending (Parts 3/10 – 10/10 — Not Yet Implemented; No Dead Controls Rendered)
 - Website Builder (planned in upcoming parts)
 - Android App Builder / ZIP Builder (planned in upcoming parts)
-- AI Providers hub for Build Studio (planned in upcoming parts)
 - My Projects workspace manager (planned in upcoming parts)
 - Backup & Restore workspace archives (planned in upcoming parts)

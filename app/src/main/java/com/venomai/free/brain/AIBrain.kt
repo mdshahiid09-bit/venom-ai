@@ -113,8 +113,8 @@ class AIBrain(
         return if (check.isValid) check.value else null
     }
 
-    fun sanitizeLog(raw: String, apiKey: String): String {
-        return validator.sanitizeLogMessage(raw, apiKey)
+    fun sanitizeLog(raw: String, apiKey: String, extraSecrets: Collection<String> = emptyList()): String {
+        return validator.sanitizeLogMessage(raw, apiKey, extraSecrets)
     }
 
     fun handleFailure(rawError: String, apiKey: String): String {

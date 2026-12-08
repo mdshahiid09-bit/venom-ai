@@ -10,6 +10,14 @@ import com.venomai.free.brain.OrchestratedToolRun
 import com.venomai.free.brain.PromptMode
 import com.venomai.free.brain.tools.AppToolRegistry
 import com.venomai.free.brain.tools.CustomInstructionMutationResult
+import com.venomai.free.buildstudio.providers.BuildProviderType
+import com.venomai.free.buildstudio.providers.BuildStudioFallbackExecutor
+import com.venomai.free.buildstudio.providers.BuildStudioProviderClient
+import com.venomai.free.buildstudio.providers.BuildTargetType
+import com.venomai.free.buildstudio.providers.ProviderHealthStatus
+import com.venomai.free.buildstudio.providers.ProviderSlotConfig
+import com.venomai.free.buildstudio.providers.TargetAiPipelineSettings
+import kotlinx.coroutines.CompletableDeferred
 import com.venomai.free.data.chat.GeminiChatClient
 import com.venomai.free.data.live.GeminiLiveClient
 import com.venomai.free.data.live.LiveAudioEngine
@@ -105,6 +113,9 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private var retryAttempts = 0
     private var userRequestedStop = false
     private val chatClient = GeminiChatClient()
+    private val buildStudioProviderClient = BuildStudioProviderClient(aiBrain.validator)
+    private val buildStudioFallbackExecutor = BuildStudioFallbackExecutor(buildStudioProviderClient, storage)
+    @Volatile private var pendingFallbackSwitchDeferred: CompletableDeferred<Boolean>? = null
     private var retryJob: kotlinx.coroutines.Job? = null
     private var toolExecutionJob: kotlinx.coroutines.Job? = null
     private var chatRequestJob: kotlinx.coroutines.Job? = null
@@ -525,6 +536,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             it.copy(
                 settings = loadedSettings,
+                buildStudioAiConfig = storage.loadBuildStudioAiConfig(),
+                buildStudioSecretPreviews = storage.loadAllBuildStudioSecretPreviews(),
                 userProfile = storage.loadUserProfile(),
                 customInstructions = storage.loadCustomInstructions(),
                 girlfriendMode = storage.loadGirlfriendMode(),
@@ -722,8 +735,12 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun addLog(tag: String, rawMessage: String, isError: Boolean = false) {
-        // Never allow API keys to appear in logs
-        val sanitized = aiBrain.sanitizeLog(rawMessage, _uiState.value.settings.apiKey)
+        // Never allow Live or Build Studio API keys to appear in logs
+        val sanitized = aiBrain.sanitizeLog(
+            raw = rawMessage,
+            apiKey = _uiState.value.settings.apiKey,
+            extraSecrets = storage.allStoredSecrets()
+        )
         val entry = AppLogEntry(System.currentTimeMillis(), tag, sanitized, isError)
         _uiState.update { state ->
             state.copy(logs = (state.logs + entry).takeLast(120))
@@ -872,6 +889,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 AppScreen.BuyPlanSection,
                 AppScreen.OwnerVoiceIdSection,
                 AppScreen.BuildStudioSection,
+                AppScreen.BuildStudioAiProvidersSection,
                 AppScreen.PermissionsSection,
                 AppScreen.MemoriesSection,
                 AppScreen.LogsSection,
@@ -2980,10 +2998,15 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         storage.clearUserProfile()
         storage.clearGirlfriendMode()
         storage.clearCustomerLicenseState()
+        storage.clearBuildStudioAiConfig()
         memoryStore.clearAll()
         _uiState.update {
             it.copy(
                 settings = VenomSettings(),
+                buildStudioAiConfig = storage.loadBuildStudioAiConfig(),
+                buildStudioSecretPreviews = storage.loadAllBuildStudioSecretPreviews(),
+                buildStudioInferenceOutput = "",
+                buildStudioInferenceStatus = "",
                 userProfile = UserPersonalProfile(),
                 customInstructions = GlobalCustomInstructionsConfig(),
                 girlfriendMode = GirlfriendModeConfig.defaultConfig(),
@@ -3407,9 +3430,344 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        pendingFallbackSwitchDeferred?.complete(false)
+        pendingFallbackSwitchDeferred = null
         rtdbRepository.detachListeners()
         liveClient.disconnect()
         stopAudioAndService()
         super.onCleared()
+    }
+
+    // --- Build Studio Part 2/10: AI Providers & Fallback Controls (Strictly Isolated from Live Voice Key) ---
+
+    fun selectBuildStudioTarget(target: BuildTargetType) {
+        _uiState.update {
+            it.copy(
+                buildStudioSelectedTarget = target,
+                buildStudioInferenceOutput = "",
+                buildStudioInferenceStatus = ""
+            )
+        }
+    }
+
+    fun selectBuildStudioEditingProvider(provider: BuildProviderType) {
+        _uiState.update { it.copy(buildStudioEditingProvider = provider) }
+    }
+
+    fun loadBuildStudioProviderSecrets(target: BuildTargetType, provider: BuildProviderType): Pair<String, String> {
+        return storage.loadProviderApiKey(target, provider) to storage.loadCustomHeaders(target, provider)
+    }
+
+    fun saveBuildStudioProviderConfig(
+        slot: ProviderSlotConfig,
+        apiKey: String,
+        customHeadersRaw: String,
+        setAsPrimary: Boolean = false
+    ): Boolean {
+        val cleanSlot = slot.sanitizedForStorage()
+        val validation = buildStudioProviderClient.validateConfig(
+            slot = cleanSlot,
+            apiKey = apiKey,
+            customHeadersRaw = customHeadersRaw,
+            requireModel = cleanSlot.enabled
+        )
+        if (!validation.isValid) {
+            val err = validation.errorMessage ?: "Invalid provider configuration."
+            val errSlot = cleanSlot.copy(
+                status = ProviderHealthStatus.ERROR,
+                statusMessage = err
+            )
+            persistBuildStudioSlot(errSlot, apiKey, customHeadersRaw)
+            _uiState.update { it.copy(snackbarMessage = err) }
+            return false
+        }
+
+        val readySlot = cleanSlot.copy(
+            status = if (cleanSlot.status == ProviderHealthStatus.VERIFIED) {
+                ProviderHealthStatus.VERIFIED
+            } else {
+                ProviderHealthStatus.READY
+            },
+            statusMessage = "Configuration saved & validated"
+        )
+        persistBuildStudioSlot(readySlot, apiKey, customHeadersRaw, setAsPrimary = setAsPrimary)
+        addLog("BUILD_STUDIO", "Saved ${readySlot.target.shortLabel} provider ${readySlot.provider.displayName} (model=${readySlot.modelId})")
+        _uiState.update {
+            it.copy(snackbarMessage = "${readySlot.provider.displayName} saved for ${readySlot.target.shortLabel}.")
+        }
+        return true
+    }
+
+    private fun persistBuildStudioSlot(
+        slot: ProviderSlotConfig,
+        apiKey: String,
+        customHeadersRaw: String,
+        setAsPrimary: Boolean = false
+    ) {
+        storage.saveProviderApiKey(slot.target, slot.provider, apiKey)
+        storage.saveCustomHeaders(slot.target, slot.provider, customHeadersRaw)
+        val current = _uiState.value.buildStudioAiConfig
+        var updated = current.withUpdatedSlot(slot)
+        if (setAsPrimary) {
+            val prevSettings = updated.settingsFor(slot.target)
+            updated = updated.withUpdatedSettings(
+                slot.target,
+                prevSettings.copy(primaryProvider = slot.provider)
+            )
+        }
+        storage.saveBuildStudioAiConfig(updated)
+        _uiState.update {
+            it.copy(
+                buildStudioAiConfig = updated.normalized(),
+                buildStudioSecretPreviews = storage.loadAllBuildStudioSecretPreviews()
+            )
+        }
+    }
+
+    fun fetchBuildStudioProviderModels(
+        slot: ProviderSlotConfig,
+        apiKey: String,
+        customHeadersRaw: String
+    ) {
+        val cleanSlot = slot.sanitizedForStorage()
+        persistBuildStudioSlot(
+            cleanSlot.copy(status = ProviderHealthStatus.TESTING, statusMessage = "Fetching models..."),
+            apiKey,
+            customHeadersRaw
+        )
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBuildStudioProviderBusy = true) }
+            val outcome = buildStudioProviderClient.fetchModels(cleanSlot, apiKey, customHeadersRaw)
+            val nextSlot = if (outcome.success) {
+                val nextModelId = if (cleanSlot.modelId.isBlank() && outcome.models.isNotEmpty()) {
+                    outcome.models.first()
+                } else {
+                    cleanSlot.modelId
+                }
+                cleanSlot.copy(
+                    modelId = nextModelId,
+                    fetchedModels = outcome.models,
+                    status = ProviderHealthStatus.VERIFIED,
+                    statusMessage = "Fetched ${outcome.models.size} models (${outcome.latencyMs}ms)",
+                    lastLatencyMs = outcome.latencyMs,
+                    lastVerifiedAtMs = System.currentTimeMillis()
+                )
+            } else {
+                cleanSlot.copy(
+                    status = if (outcome.isTemporaryFailure) ProviderHealthStatus.DEGRADED else ProviderHealthStatus.ERROR,
+                    statusMessage = outcome.errorMessage ?: "Model fetch failed",
+                    lastLatencyMs = outcome.latencyMs
+                )
+            }
+            persistBuildStudioSlot(nextSlot, apiKey, customHeadersRaw)
+            _uiState.update {
+                it.copy(
+                    isBuildStudioProviderBusy = false,
+                    snackbarMessage = nextSlot.statusMessage
+                )
+            }
+        }
+    }
+
+    fun testBuildStudioProviderConnection(
+        slot: ProviderSlotConfig,
+        apiKey: String,
+        customHeadersRaw: String
+    ) {
+        val cleanSlot = slot.sanitizedForStorage()
+        persistBuildStudioSlot(
+            cleanSlot.copy(status = ProviderHealthStatus.TESTING, statusMessage = "Testing connection..."),
+            apiKey,
+            customHeadersRaw
+        )
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBuildStudioProviderBusy = true) }
+            val outcome = buildStudioProviderClient.testConnection(cleanSlot, apiKey, customHeadersRaw)
+            val nextSlot = cleanSlot.copy(
+                status = when {
+                    outcome.success -> ProviderHealthStatus.VERIFIED
+                    outcome.isTemporaryFailure -> ProviderHealthStatus.DEGRADED
+                    else -> ProviderHealthStatus.ERROR
+                },
+                statusMessage = outcome.summary,
+                lastLatencyMs = outcome.latencyMs,
+                lastVerifiedAtMs = if (outcome.success) System.currentTimeMillis() else cleanSlot.lastVerifiedAtMs
+            )
+            persistBuildStudioSlot(nextSlot, apiKey, customHeadersRaw)
+            addLog("BUILD_STUDIO", "${cleanSlot.provider.displayName} connection test -> ${outcome.summary}", isError = !outcome.success)
+            _uiState.update {
+                it.copy(
+                    isBuildStudioProviderBusy = false,
+                    snackbarMessage = outcome.summary
+                )
+            }
+        }
+    }
+
+    fun applyBuildStudioProviderModel(
+        target: BuildTargetType,
+        provider: BuildProviderType,
+        modelId: String,
+        customModelName: String
+    ) {
+        val cleanModel = modelId.trim()
+        if (cleanModel.isEmpty()) {
+            _uiState.update { it.copy(snackbarMessage = "Enter or select a valid Model ID first.") }
+            return
+        }
+        val current = _uiState.value.buildStudioAiConfig
+        val nextSlot = current.slotFor(target, provider).copy(
+            modelId = cleanModel,
+            customModelName = customModelName.trim(),
+            status = ProviderHealthStatus.READY,
+            statusMessage = "Applied model: $cleanModel"
+        )
+        val updated = current.withUpdatedSlot(nextSlot).normalized()
+        storage.saveBuildStudioAiConfig(updated)
+        _uiState.update {
+            it.copy(
+                buildStudioAiConfig = updated,
+                snackbarMessage = "Applied ${nextSlot.effectiveModelLabel()} to ${provider.displayName}."
+            )
+        }
+    }
+
+    fun setBuildStudioPrimaryProvider(target: BuildTargetType, provider: BuildProviderType) {
+        updateBuildStudioTargetSettings(target, "${provider.displayName} set as primary for ${target.shortLabel}.") {
+            it.copy(primaryProvider = provider)
+        }
+    }
+
+    fun updateBuildStudioTargetSettings(
+        target: BuildTargetType,
+        feedback: String = "${target.shortLabel} pipeline updated.",
+        transform: (TargetAiPipelineSettings) -> TargetAiPipelineSettings
+    ) {
+        val current = _uiState.value.buildStudioAiConfig
+        val nextTargetSettings = transform(current.settingsFor(target))
+        val updated = current.withUpdatedSettings(target, nextTargetSettings).normalized()
+        storage.saveBuildStudioAiConfig(updated)
+        _uiState.update {
+            it.copy(
+                buildStudioAiConfig = updated,
+                snackbarMessage = feedback
+            )
+        }
+    }
+
+    fun moveBuildStudioPriority(target: BuildTargetType, provider: BuildProviderType, moveUp: Boolean) {
+        val currentOrder = _uiState.value.buildStudioAiConfig.settingsFor(target).priorityOrder.toMutableList()
+        val idx = currentOrder.indexOf(provider)
+        if (idx < 0) return
+        val swapIdx = if (moveUp) idx - 1 else idx + 1
+        if (swapIdx !in currentOrder.indices) return
+        currentOrder[idx] = currentOrder[swapIdx]
+        currentOrder[swapIdx] = provider
+        updateBuildStudioTargetSettings(target, "${provider.displayName} priority updated.") {
+            it.copy(priorityOrder = currentOrder)
+        }
+    }
+
+    fun setBuildStudioProjectProviderOverride(
+        target: BuildTargetType,
+        projectId: String,
+        provider: BuildProviderType?
+    ) {
+        val pid = projectId.trim()
+        if (pid.isEmpty()) return
+        updateBuildStudioTargetSettings(target, "Project provider preference updated.") { settings ->
+            val nextOverrides = if (provider == null) {
+                settings.projectProviderOverrides - pid
+            } else {
+                settings.projectProviderOverrides + (pid to provider)
+            }
+            settings.copy(projectProviderOverrides = nextOverrides)
+        }
+    }
+
+    fun runBuildStudioInferenceTest(
+        target: BuildTargetType,
+        prompt: String,
+        projectId: String? = null
+    ) {
+        val cleanPrompt = prompt.trim().ifBlank { "Reply strictly with READY and your model name." }
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isBuildStudioProviderBusy = true,
+                    buildStudioInferenceOutput = "",
+                    buildStudioInferenceStatus = "Running inference test on ${target.shortLabel} pipeline..."
+                )
+            }
+            val config = _uiState.value.buildStudioAiConfig
+            val outcome = buildStudioFallbackExecutor.executeInference(
+                config = config,
+                target = target,
+                prompt = cleanPrompt,
+                projectId = projectId,
+                onConfirmFallbackSwitch = { promptInfo ->
+                    val deferred = CompletableDeferred<Boolean>()
+                    pendingFallbackSwitchDeferred = deferred
+                    _uiState.update { it.copy(pendingFallbackSwitchPrompt = promptInfo) }
+                    try {
+                        deferred.await()
+                    } finally {
+                        pendingFallbackSwitchDeferred = null
+                        _uiState.update { it.copy(pendingFallbackSwitchPrompt = null) }
+                    }
+                }
+            )
+
+            val trace = outcome.attempts.joinToString("\n") { a ->
+                val stateLabel = if (a.success) "OK" else if (a.isTemporaryFailure) "TEMP_ERR" else "ERR"
+                "${a.provider.displayName} #${a.attemptNumber} [$stateLabel]: ${a.message}"
+            }
+
+            if (outcome.success) {
+                val finalProv = outcome.finalProvider
+                if (finalProv != null) {
+                    val slot = _uiState.value.buildStudioAiConfig.slotFor(target, finalProv).copy(
+                        status = ProviderHealthStatus.VERIFIED,
+                        statusMessage = "Inference verified (${outcome.attempts.lastOrNull()?.latencyMs ?: 0}ms)",
+                        lastLatencyMs = outcome.attempts.lastOrNull()?.latencyMs ?: 0L,
+                        lastVerifiedAtMs = System.currentTimeMillis()
+                    )
+                    val updatedCfg = _uiState.value.buildStudioAiConfig.withUpdatedSlot(slot).normalized()
+                    storage.saveBuildStudioAiConfig(updatedCfg)
+                    _uiState.update { it.copy(buildStudioAiConfig = updatedCfg) }
+                }
+                val summary = buildString {
+                    append("Success via ${outcome.finalProvider?.displayName} (${outcome.finalModelId})")
+                    if (outcome.wasFallbackUsed) append(" • FALLBACK USED")
+                    if (outcome.totalRetries > 0) append(" • Retries: ${outcome.totalRetries}")
+                }
+                addLog("BUILD_STUDIO", "$summary | Attempts: ${outcome.attempts.size}")
+                _uiState.update {
+                    it.copy(
+                        isBuildStudioProviderBusy = false,
+                        buildStudioInferenceStatus = summary,
+                        buildStudioInferenceOutput = "${outcome.responseText}\n\n--- Execution Trace ---\n$trace",
+                        snackbarMessage = summary
+                    )
+                }
+            } else {
+                val errSummary = outcome.errorSummary ?: "Inference test failed."
+                addLog("BUILD_STUDIO", "Inference failed: $errSummary", isError = true)
+                _uiState.update {
+                    it.copy(
+                        isBuildStudioProviderBusy = false,
+                        buildStudioInferenceStatus = errSummary,
+                        buildStudioInferenceOutput = if (trace.isNotBlank()) "--- Execution Trace ---\n$trace" else errSummary,
+                        snackbarMessage = errSummary
+                    )
+                }
+            }
+        }
+    }
+
+    fun resolvePendingFallbackSwitch(approved: Boolean) {
+        pendingFallbackSwitchDeferred?.complete(approved)
+        pendingFallbackSwitchDeferred = null
+        _uiState.update { it.copy(pendingFallbackSwitchPrompt = null) }
     }
 }

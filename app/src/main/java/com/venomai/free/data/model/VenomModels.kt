@@ -1,5 +1,10 @@
 package com.venomai.free.data.model
 
+import com.venomai.free.buildstudio.providers.BuildProviderType
+import com.venomai.free.buildstudio.providers.BuildStudioAiConfigStorage
+import com.venomai.free.buildstudio.providers.BuildTargetType
+import com.venomai.free.buildstudio.providers.PendingFallbackSwitchPrompt
+import com.venomai.free.buildstudio.providers.ProviderSecretPreview
 import com.venomai.free.data.remote.RtdbUiState
 import kotlinx.serialization.Serializable
 
@@ -355,6 +360,7 @@ sealed interface AppScreen {
     data object VoicePersonalitySection : AppScreen
     data object OwnerVoiceIdSection : AppScreen
     data object BuildStudioSection : AppScreen
+    data object BuildStudioAiProvidersSection : AppScreen
 }
 
 data class VenomUiState(
@@ -362,6 +368,14 @@ data class VenomUiState(
     val previousScreen: AppScreen = AppScreen.Main,
     val activeTab: MainTab = MainTab.HOME,
     val settings: VenomSettings = VenomSettings(),
+    val buildStudioAiConfig: BuildStudioAiConfigStorage = BuildStudioAiConfigStorage(),
+    val buildStudioSelectedTarget: BuildTargetType = BuildTargetType.WEBSITE,
+    val buildStudioEditingProvider: BuildProviderType = BuildProviderType.GEMINI,
+    val buildStudioSecretPreviews: Map<Pair<BuildTargetType, BuildProviderType>, ProviderSecretPreview> = emptyMap(),
+    val buildStudioInferenceOutput: String = "",
+    val buildStudioInferenceStatus: String = "",
+    val isBuildStudioProviderBusy: Boolean = false,
+    val pendingFallbackSwitchPrompt: PendingFallbackSwitchPrompt? = null,
     val userProfile: UserPersonalProfile = UserPersonalProfile(),
     val customInstructions: GlobalCustomInstructionsConfig = GlobalCustomInstructionsConfig(),
     val girlfriendMode: GirlfriendModeConfig = GirlfriendModeConfig(),

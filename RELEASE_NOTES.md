@@ -1,3 +1,11 @@
+## v1.0.86 (Build 87) — Venom AI Build Studio (Part 2/10: AI Providers & Fallback)
+- **Independent Website & Android Provider Pipelines (`BuildStudioProviderModels.kt`, `BuildStudioAiProvidersScreen.kt`):**
+  - Configured **Gemini**, **OpenRouter**, **Groq**, **NVIDIA NIM**, and **Custom Provider** (custom endpoint, auth mode, headers, manual model ID, optional model alias) completely separately for Website Builder vs Android App Builder.
+- **Real Network Fetch, Test & Inference (`BuildStudioProviderClient.kt`, `BuildStudioFallbackExecutor.kt`, `SecurePreferences.kt`):**
+  - Implemented real HTTP `/models` fetch + selection + Apply, real connection health tests, real coding inference tests, same-provider retries on temporary HTTP/network failures, priority-ordered fallback ON/OFF, optional user switch confirmation dialog, and per-project provider override support.
+- **Strict Gemini Live Key Isolation & Security (`SecurePreferences.kt`, `AIResponseValidator.kt`):**
+  - Coding keys are encrypted in isolated `EncryptedSharedPreferences` slots and NEVER fall back to or reuse Gemini Live voice `KEY_API_KEY`; all log sanitization scrubs Build Studio keys.
+
 ## v1.0.85 (Build 86) — Venom AI Build Studio (Part 1/10: Shell, Themes & Paid Access)
 - **Build Studio Menu Section & Responsive Shell (`BuildStudioScreen.kt`, `MenuHubScreen.kt`, `VenomViewModel.kt`, `MainActivity.kt`):**
   - Added dedicated **Build Studio** section to Command Modules with smooth animations, responsive compact/tablet layouts, real workspace readiness telemetry, and persisted theme preferences (without exposing unbuilt Part 2–10 controls).

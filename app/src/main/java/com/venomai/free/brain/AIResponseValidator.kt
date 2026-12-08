@@ -54,14 +54,18 @@ class AIResponseValidator {
     /**
      * Redacts API keys, query parameters, long phone numbers, and OTP-like codes from logs.
      */
-    fun sanitizeLogMessage(raw: String, apiKey: String): String {
+    fun sanitizeLogMessage(raw: String, apiKey: String, extraSecrets: Collection<String> = emptyList()): String {
         var out = raw
-        val key = apiKey.trim()
-        if (key.length >= 6) {
-            out = out.replace(key, "[REDACTED_KEY]")
+        val secrets = (listOf(apiKey) + extraSecrets)
+            .map { it.trim() }
+            .filter { it.length >= 6 }
+            .distinct()
+        secrets.forEach { secret ->
+            out = out.replace(secret, "[REDACTED_KEY]")
         }
         out = out.replace(Regex("key=[^&\\s]+", RegexOption.IGNORE_CASE), "key=[REDACTED]")
         out = out.replace(Regex("AIza[0-9A-Za-z_-]{10,}"), "[REDACTED_KEY]")
+        out = out.replace(Regex("(sk|gsk|nvapi|or)[-_][A-Za-z0-9_-]{10,}"), "[REDACTED_KEY]")
         // Mask raw 10+ digit phone numbers down to last 4 digits
         out = out.replace(Regex("\\b\\d{6,}(\\d{4})\\b")) { m -> "••••${m.groupValues[1]}" }
         return out

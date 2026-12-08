@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.venomai.free.buildstudio.ui.BuildStudioAiProvidersScreen
 import com.venomai.free.buildstudio.ui.BuildStudioScreen
 import com.venomai.free.data.model.AppScreen
 import com.venomai.free.data.model.BuildStudioThemeMode
@@ -125,7 +126,9 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
     }
 
     val systemDark = isSystemInDarkTheme()
-    val useDarkStatusBar = uiState.currentScreen == AppScreen.BuildStudioSection && when (uiState.settings.buildStudioThemeMode) {
+    val isBuildStudioScreen = uiState.currentScreen == AppScreen.BuildStudioSection ||
+        uiState.currentScreen == AppScreen.BuildStudioAiProvidersSection
+    val useDarkStatusBar = isBuildStudioScreen && when (uiState.settings.buildStudioThemeMode) {
         BuildStudioThemeMode.DARK -> true
         BuildStudioThemeMode.LIGHT -> false
         BuildStudioThemeMode.SYSTEM -> systemDark
@@ -424,7 +427,43 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     },
                     onOpenPlansLicense = { viewModel.navigateTo(AppScreen.PlansLicenseSection) },
                     onOpenBuyPlan = { viewModel.navigateTo(AppScreen.BuyPlanSection) },
-                    onOpenApiKey = { viewModel.navigateTo(AppScreen.ApiKeySection) }
+                    onOpenApiKey = { viewModel.navigateTo(AppScreen.ApiKeySection) },
+                    onOpenAiProviders = { viewModel.navigateTo(AppScreen.BuildStudioAiProvidersSection) }
+                )
+
+                AppScreen.BuildStudioAiProvidersSection -> BuildStudioAiProvidersScreen(
+                    uiState = uiState,
+                    loadSecrets = { target, provider -> viewModel.loadBuildStudioProviderSecrets(target, provider) },
+                    onBack = { viewModel.navigateBack() },
+                    onSelectTarget = { viewModel.selectBuildStudioTarget(it) },
+                    onSelectProvider = { viewModel.selectBuildStudioEditingProvider(it) },
+                    onSaveConfig = { slot, key, headers, setPrimary ->
+                        viewModel.saveBuildStudioProviderConfig(slot, key, headers, setPrimary)
+                    },
+                    onFetchModels = { slot, key, headers ->
+                        viewModel.fetchBuildStudioProviderModels(slot, key, headers)
+                    },
+                    onTestConnection = { slot, key, headers ->
+                        viewModel.testBuildStudioProviderConnection(slot, key, headers)
+                    },
+                    onApplyModel = { target, provider, modelId, alias ->
+                        viewModel.applyBuildStudioProviderModel(target, provider, modelId, alias)
+                    },
+                    onSetPrimary = { target, provider ->
+                        viewModel.setBuildStudioPrimaryProvider(target, provider)
+                    },
+                    onUpdateTargetSettings = { target, msg, fn ->
+                        viewModel.updateBuildStudioTargetSettings(target, msg, fn)
+                    },
+                    onMovePriority = { target, provider, moveUp ->
+                        viewModel.moveBuildStudioPriority(target, provider, moveUp)
+                    },
+                    onRunInferenceTest = { target, prompt ->
+                        viewModel.runBuildStudioInferenceTest(target, prompt)
+                    },
+                    onResolveFallbackPrompt = { approved ->
+                        viewModel.resolvePendingFallbackSwitch(approved)
+                    }
                 )
 
                 AppScreen.Main -> {

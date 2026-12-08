@@ -6,6 +6,11 @@ import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.venomai.free.BuildConfig
+import com.venomai.free.buildstudio.providers.BuildProviderType
+import com.venomai.free.buildstudio.providers.BuildStudioAiConfigStorage
+import com.venomai.free.buildstudio.providers.BuildStudioProviderVault
+import com.venomai.free.buildstudio.providers.BuildTargetType
+import com.venomai.free.buildstudio.providers.ProviderSecretPreview
 import com.venomai.free.data.model.BuildStudioThemeMode
 import com.venomai.free.data.model.TranscriptMessage
 import com.venomai.free.data.model.OrbStyle
@@ -23,7 +28,7 @@ import java.security.MessageDigest
 import java.time.LocalDate
 import java.util.UUID
 
-class SecurePreferences(context: Context) {
+class SecurePreferences(context: Context) : BuildStudioProviderVault {
 
     private val appContext = context.applicationContext
     private val json = Json {
@@ -535,6 +540,92 @@ class SecurePreferences(context: Context) {
         }
     }
 
+    // --- Build Studio AI Providers (Part 2/10) — Strictly isolated from KEY_API_KEY (Live Voice) ---
+
+    fun loadBuildStudioAiConfig(): BuildStudioAiConfigStorage {
+        val raw = configPrefs.getString(KEY_BUILD_STUDIO_AI_CONFIG_JSON, null)
+            ?: return BuildStudioAiConfigStorage().normalized()
+        return try {
+            json.decodeFromString<BuildStudioAiConfigStorage>(raw).normalized()
+        } catch (_: Exception) {
+            BuildStudioAiConfigStorage().normalized()
+        }
+    }
+
+    fun saveBuildStudioAiConfig(config: BuildStudioAiConfigStorage) {
+        configPrefs.edit()
+            .putString(KEY_BUILD_STUDIO_AI_CONFIG_JSON, json.encodeToString(config.normalized()))
+            .apply()
+    }
+
+    fun clearBuildStudioAiConfig() {
+        configPrefs.edit().remove(KEY_BUILD_STUDIO_AI_CONFIG_JSON).apply()
+        val edit = encryptedPrefs.edit()
+        BuildTargetType.entries.forEach { target ->
+            BuildProviderType.entries.forEach { provider ->
+                edit.remove(bsKeyPref(target, provider))
+                edit.remove(bsHeadersPref(target, provider))
+            }
+        }
+        edit.apply()
+    }
+
+    override fun loadProviderApiKey(target: BuildTargetType, provider: BuildProviderType): String {
+        // NEVER falls back to KEY_API_KEY (Gemini Live voice key).
+        return encryptedPrefs.getString(bsKeyPref(target, provider), "")?.trim().orEmpty()
+    }
+
+    override fun saveProviderApiKey(
+        target: BuildTargetType,
+        provider: BuildProviderType,
+        apiKey: String
+    ) {
+        encryptedPrefs.edit()
+            .putString(bsKeyPref(target, provider), apiKey.trim())
+            .apply()
+    }
+
+    override fun loadCustomHeaders(target: BuildTargetType, provider: BuildProviderType): String {
+        return encryptedPrefs.getString(bsHeadersPref(target, provider), "")?.trim().orEmpty()
+    }
+
+    override fun saveCustomHeaders(
+        target: BuildTargetType,
+        provider: BuildProviderType,
+        headersRaw: String
+    ) {
+        encryptedPrefs.edit()
+            .putString(bsHeadersPref(target, provider), headersRaw.trim())
+            .apply()
+    }
+
+    override fun allStoredSecrets(): List<String> {
+        val out = mutableListOf<String>()
+        BuildTargetType.entries.forEach { target ->
+            BuildProviderType.entries.forEach { provider ->
+                val k = loadProviderApiKey(target, provider)
+                if (k.length >= 6) out.add(k)
+            }
+        }
+        return out.distinct()
+    }
+
+    fun loadAllBuildStudioSecretPreviews(): Map<Pair<BuildTargetType, BuildProviderType>, ProviderSecretPreview> {
+        val map = mutableMapOf<Pair<BuildTargetType, BuildProviderType>, ProviderSecretPreview>()
+        BuildTargetType.entries.forEach { target ->
+            BuildProviderType.entries.forEach { provider ->
+                map[target to provider] = secretPreview(target, provider)
+            }
+        }
+        return map
+    }
+
+    private fun bsKeyPref(target: BuildTargetType, provider: BuildProviderType): String =
+        "bs_provider_key_${target.id}_${provider.id}"
+
+    private fun bsHeadersPref(target: BuildTargetType, provider: BuildProviderType): String =
+        "bs_provider_headers_${target.id}_${provider.id}"
+
     companion object {
         private const val SECURE_PREFS_NAME = "venom_ai_secure_vault"
         private const val SECURE_PREFS_FALLBACK = "venom_ai_secure_vault_fb"
@@ -560,6 +651,7 @@ class SecurePreferences(context: Context) {
         private const val KEY_PREVIOUS_VOICE_PERSONALITY = "venom_previous_voice_personality"
         private const val KEY_GIRLFRIEND_VOICE = "venom_girlfriend_voice"
         private const val KEY_BUILD_STUDIO_THEME = "venom_build_studio_theme"
+        private const val KEY_BUILD_STUDIO_AI_CONFIG_JSON = "venom_build_studio_ai_config_json"
         private const val KEY_USER_PROFILE = "venom_user_profile_json"
         private const val KEY_GLOBAL_CUSTOM_INSTRUCTIONS = "venom_global_custom_instructions_json"
         private const val KEY_GIRLFRIEND_MODE = "venom_girlfriend_mode_json"

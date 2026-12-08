@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import com.venomai.free.R
 import com.venomai.free.buildstudio.BuildStudioAccessResolver
 import com.venomai.free.buildstudio.BuildStudioAccessSummary
+import com.venomai.free.buildstudio.providers.BuildTargetType
 import com.venomai.free.data.model.BuildStudioThemeMode
 import com.venomai.free.data.model.VenomUiState
 import com.venomai.free.ui.theme.LocalBuildStudioPalette
@@ -73,7 +74,8 @@ fun BuildStudioScreen(
     onSelectThemeMode: (BuildStudioThemeMode) -> Unit,
     onOpenPlansLicense: () -> Unit,
     onOpenBuyPlan: () -> Unit,
-    onOpenApiKey: () -> Unit
+    onOpenApiKey: () -> Unit,
+    onOpenAiProviders: () -> Unit
 ) {
     VenomBuildStudioTheme(themeMode = uiState.settings.buildStudioThemeMode) {
         val palette = LocalBuildStudioPalette.current
@@ -133,6 +135,10 @@ fun BuildStudioScreen(
                                         selectedMode = uiState.settings.buildStudioThemeMode,
                                         onSelectMode = onSelectThemeMode
                                     )
+                                    AiProvidersHubCard(
+                                        uiState = uiState,
+                                        onOpenAiProviders = onOpenAiProviders
+                                    )
                                     EnvironmentStatusCard(
                                         uiState = uiState,
                                         access = access,
@@ -155,6 +161,10 @@ fun BuildStudioScreen(
                             ThemeAppearanceCard(
                                 selectedMode = uiState.settings.buildStudioThemeMode,
                                 onSelectMode = onSelectThemeMode
+                            )
+                            AiProvidersHubCard(
+                                uiState = uiState,
+                                onOpenAiProviders = onOpenAiProviders
                             )
                             BuilderEntitlementCard(
                                 access = access,
@@ -605,6 +615,70 @@ private fun ReadinessLine(
 }
 
 @Composable
+private fun AiProvidersHubCard(
+    uiState: VenomUiState,
+    onOpenAiProviders: () -> Unit
+) {
+    val palette = LocalBuildStudioPalette.current
+    val webPrimary = uiState.buildStudioAiConfig.settingsFor(BuildTargetType.WEBSITE).primaryProvider
+    val androidPrimary = uiState.buildStudioAiConfig.settingsFor(BuildTargetType.ANDROID).primaryProvider
+    ElevatedCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpenAiProviders)
+            .animateContentSize(),
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.elevatedCardColors(
+            containerColor = palette.surface,
+            contentColor = palette.textPrimary
+        ),
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 3.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(palette.secondary.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_bolt),
+                    contentDescription = null,
+                    tint = palette.secondary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "AI Providers & Fallback",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = palette.textPrimary,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "Website: ${webPrimary.displayName} • Android: ${androidPrimary.displayName}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.textSecondary
+                )
+            }
+            Icon(
+                painter = painterResource(R.drawable.ic_chevron_right),
+                contentDescription = "Open AI Providers",
+                tint = palette.textSecondary,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
+@Composable
 private fun BuildStudioShellScopeCard() {
     val palette = LocalBuildStudioPalette.current
     ElevatedCard(
@@ -621,13 +695,13 @@ private fun BuildStudioShellScopeCard() {
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = "Module Rollout (Part 1 of 10 Active)",
+                text = "Module Rollout (Part 2 of 10 Active)",
                 style = MaterialTheme.typography.titleMedium,
                 color = palette.textPrimary,
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                text = "This foundation release enables the Material 3 Dark/Light/System shell and authoritative plan access gates. Dedicated tools (Website Builder, Android App Builder, AI Providers, My Projects, and Backup & Restore) open in their upcoming parts.",
+                text = "Studio Shell and AI Providers & Fallback are active. Upcoming parts will unlock Website Builder, Android App Builder, My Projects, and Backup & Restore.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = palette.textSecondary
             )
