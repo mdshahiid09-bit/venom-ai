@@ -299,7 +299,7 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
 
 ### Persistent Anti-Clear-Data Free 1-Hour Voice Quota (`v1.0.63`, `versionCode = 64`)
 - **Permanent Device Quota ID (`SecurePreferences.getPermanentDeviceQuotaHash()`):** Uses SHA-256 of `Settings.Secure.ANDROID_ID` (survives APK updates, uninstalls, and Android **Clear All Data**). In-app `clearAll()` also preserves today's local voice seconds.
-- **RTDB Sync (`/free_voice_usage/$deviceId`):** `FirebaseRtdbRepository.syncFreeVoiceUsage()` merges `max(local, remoteForToday)` on startup, and `VenomViewModel` pushes `secondsUsed` every `10s` + on session stop/limit. `firebase/database.rules.json` enforces monotonic non-decreasing same-day writes (`newData >= data`).
+- **RTDB Sync (`/free_voice_usage/$deviceId`):** `FirebaseRtdbRepository.syncFreeVoiceUsage()` merges `max(local, remoteForToday)` on startup, and `VenomViewModel` pushes `secondsUsed` every `10s` + on session stop/limit. RTDB rules deployed directly on Firebase Console (`venom-ai-pro`) enforce monotonic non-decreasing same-day writes (`newData >= data`).
 - **Honest Spark Limitation:** Requires network connectivity after Clear All Data to restore remote usage; offline fresh clear-data cannot be restored until network reconnects.
 
 ### Owner Voice ID & Anti-Interruption System (`v1.0.64`, `versionCode = 65`)
@@ -336,3 +336,6 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
 
 ### Owner Voice ID Production Fix (`v1.0.71`, `versionCode = 72`)
 - **Diagnosis & Architecture (`DIAGNOSIS.md`, `VoiceGateStateMachine.kt`):** Separated enrollment quality (`qualityScorePercent`) from live pure-cosine verification (`SpeakerEmbeddingEngine.verifyWindow`), stored per-sentence templates (`sentenceEmbeddings`) + `originalEmbedding` + `embeddingVersion = 2` (`featureConfig = "mfcc16_centered_v2"`), aligned live onset to `480 ms` (`12` frames) with `3`-frame unvoiced tolerance and `250 ms` bounded cooldown, unified `Live Voice Test` via `verifyRecordedSampleThroughGate()`, added `[VOICE_TURN:<requestId>]` reply-path logging, and added `VoiceGateStateMachineTest.kt` (**97 total automated CI tests across 13 files**).
+
+### Firebase RTDB Security Rules Deployment Policy
+- Live Realtime Database rules for `venom-ai-pro` (`https://venom-ai-pro-default-rtdb.asia-southeast1.firebasedatabase.app`) are validated and deployed directly to Firebase Console (`venom-ai-pro`) rather than stored inside the Android app repository.
