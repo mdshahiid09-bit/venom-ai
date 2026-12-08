@@ -42,6 +42,7 @@ import com.venomai.free.data.remote.FirebaseRtdbRepository
 import com.venomai.free.data.remote.RemoteLicenseStatusSnapshot
 import com.venomai.free.data.remote.RtdbConnectionState
 import com.venomai.free.data.remote.VenomAnalytics
+import com.venomai.free.data.storage.MemoryAddOutcome
 import com.venomai.free.data.storage.MemoryStore
 import com.venomai.free.data.storage.SecurePreferences
 import com.venomai.free.data.tools.DeviceToolsExecutor
@@ -736,11 +737,51 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(memories = memoryStore.all()) }
     }
 
+    fun addManualMemory(text: String, category: String): MemoryAddOutcome {
+        val cleaned = text.trim()
+        if (cleaned.isEmpty()) {
+            _uiState.update { it.copy(snackbarMessage = "Memory content cannot be empty.") }
+            return MemoryAddOutcome(entry = null)
+        }
+        val outcome = memoryStore.add(cleaned, category, isManual = true)
+        if (outcome.limitReached) {
+            addLog("MEMORY", "Manual memory blocked: ${MemoryStore.MAX_MEMORIES}/${MemoryStore.MAX_MEMORIES} limit reached", isError = true)
+            _uiState.update {
+                it.copy(
+                    snackbarMessage = "Memory limit reached (${MemoryStore.MAX_MEMORIES} / ${MemoryStore.MAX_MEMORIES}). Delete an existing memory first."
+                )
+            }
+            return outcome
+        }
+        val saved = outcome.entry ?: return outcome
+        reloadMemories()
+        val msg = if (outcome.wasDuplicateUpdated) {
+            addLog("MEMORY", "Updated duplicate manual memory [${saved.category}]")
+            "Duplicate memory updated [${saved.category}]."
+        } else {
+            addLog("MEMORY", "Saved manual memory [${saved.category}]")
+            "Memory saved permanently [${saved.category}]."
+        }
+        _uiState.update { it.copy(snackbarMessage = msg) }
+        refreshLiveSessionAfterMemoryChange("Memories updated")
+        return outcome
+    }
+
     fun editMemory(id: String, newText: String, newCategory: String) {
-        if (memoryStore.update(id, newText, newCategory)) {
+        val cleaned = newText.trim()
+        if (cleaned.isEmpty()) {
+            _uiState.update { it.copy(snackbarMessage = "Memory content cannot be empty.") }
+            return
+        }
+        if (memoryStore.containsNormalized(cleaned, excludeId = id)) {
+            _uiState.update { it.copy(snackbarMessage = "A matching memory already exists.") }
+            return
+        }
+        if (memoryStore.update(id, cleaned, newCategory)) {
             reloadMemories()
             addLog("MEMORY", "Updated memory [$newCategory]")
             _uiState.update { it.copy(snackbarMessage = "Memory updated.") }
+            refreshLiveSessionAfterMemoryChange("Memory edited")
         }
     }
 
@@ -751,10 +792,19 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun deleteMemory(id: String) {
-        memoryStore.removeById(id)
-        reloadMemories()
-        addLog("MEMORY", "Deleted a saved memory")
-        _uiState.update { it.copy(snackbarMessage = "Memory removed.") }
+        if (memoryStore.removeById(id)) {
+            reloadMemories()
+            addLog("MEMORY", "Deleted a saved memory")
+            _uiState.update { it.copy(snackbarMessage = "Memory deleted.") }
+            refreshLiveSessionAfterMemoryChange("Memory deleted")
+        }
+    }
+
+    private fun refreshLiveSessionAfterMemoryChange(reason: String) {
+        val current = _uiState.value
+        if (current.settings.hasApiKey && isLiveSessionActive(current.connectionState)) {
+            reconnectLiveWithCurrentState(reason)
+        }
     }
 
     fun toggleMute() {

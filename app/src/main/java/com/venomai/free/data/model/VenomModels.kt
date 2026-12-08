@@ -59,7 +59,8 @@ data class MemoryEntry(
     val category: String = MemoryCategories.GENERAL,
     val createdAt: Long = 0L,
     val updatedAt: Long = 0L,
-    val timestampMs: Long = 0L
+    val timestampMs: Long = 0L,
+    val isManual: Boolean = false
 ) {
     val effectiveUpdatedAt: Long
         get() = when {

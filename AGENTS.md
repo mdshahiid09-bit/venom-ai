@@ -339,3 +339,16 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
 
 ### Firebase RTDB Security Rules Deployment Policy
 - Live Realtime Database rules for `venom-ai-pro` (`https://venom-ai-pro-default-rtdb.asia-southeast1.firebasedatabase.app`) are validated and deployed directly to Firebase Console (`venom-ai-pro`) rather than stored inside the Android app repository.
+
+---
+
+### Manual Smart Memories Add Feature (`v1.0.82`, `versionCode = 83`)
+- **UI (`SectionScreens.kt`, `MainActivity.kt`):** Added a `+ Add Memory` action card & empty-state CTA in `MemoriesSectionScreen`, a full **Add Memory** dialog (content field, empty validation, category chips `Personal`/`Preferences`/`Work`/`Important`/`General`, duplicate hint, 200-fact limit guard, Save/Cancel), a **Delete Memory?** confirmation dialog, duplicate/empty checks in Edit dialog, and a `MANUAL` badge on manually saved entries.
+- **Persistent Storage & AI Protection (`VenomModels.kt`, `MemoryStore.kt`, `DeviceToolsExecutor.kt`):**
+  - Added `MemoryEntry.isManual` (defaults `false` for existing `memory.json` compatibility).
+  - Enforced the `200` saved facts cap (`MemoryStore.MAX_MEMORIES = 200`) without silently evicting older memories (`limitReached = true`).
+  - Protected `isManual == true` memories from automatic AI `remember` overwrites (`blockedManualOverwrite = true`) and automatic AI `forget` deletion (`includeManual = false`), while preserving voice-command save/edit/delete for voice memories.
+- **AI Context & Live Recall (`VenomViewModel.kt`, `SystemPromptEngine.kt`, `AIContextProvider.kt`):**
+  - Added `VenomViewModel.addManualMemory()` and `refreshLiveSessionAfterMemoryChange()` so adding, editing, or deleting a memory immediately updates active Text Chat & Gemini Live `systemInstruction`.
+  - Annotated manual memories as `[Category | Manual]` in `SystemPromptEngine.buildMemoryUsageSection()` and lowered `AIContextProvider.tokenize()` minimum token length to `2`.
+- **Tests:** Added 4 JUnit tests in `app/src/test/java/com/venomai/free/data/storage/MemoryStoreManualFeatureTest.kt` verifying persistence across restart, search/category filters, edit/delete AI context removal, duplicate/AI protection, and the 200-fact limit.

@@ -1,3 +1,16 @@
+## v1.0.82 (Build 83) — Manual Smart Memories Add, AI Protection & Live Context Sync
+- **Manual Memory Add UI (`SectionScreens.kt`, `MainActivity.kt`):**
+  - Added a clearly visible **`+ Add Memory`** primary action card & empty-state button inside **Smart Memories** while preserving the 3D Claymorphism UI, colors, search bar, category chips (`Personal`, `Preferences`, `Work`, `Important`, `General`), and bottom navigation.
+  - Added a **Add Memory** dialog with multiline **Memory Content**, category selector chips, empty-content validation, duplicate hint, 200-fact limit warning, and Save/Cancel controls.
+  - Added a **Delete Memory?** confirmation dialog and live duplicate/empty validation in the Edit Memory dialog, plus a subtle `MANUAL` badge on user-created facts.
+- **Permanent Storage & AI Protection (`VenomModels.kt`, `MemoryStore.kt`, `DeviceToolsExecutor.kt`):**
+  - Added `isManual` flag on `MemoryEntry` (backwards-compatible with existing `memory.json`).
+  - Removed silent oldest-memory eviction in `MemoryStore.add()`; hitting the `200 / 200` limit returns `limitReached = true` and prompts the user cleanly without deleting existing facts.
+  - Protected manually saved memories from automatic AI overwrite (`remember`) and automatic AI deletion (`forget`) while preserving voice-command memory save/edit/delete for voice-saved facts.
+- **Text Chat & Gemini Live Recall (`VenomViewModel.kt`, `SystemPromptEngine.kt`, `AIContextProvider.kt`):**
+  - Refreshes active Gemini Live sessions immediately whenever a memory is added, edited, or deleted so both Text Chat and Gemini Live Voice reflect changes in real time.
+  - Added `MemoryStoreManualFeatureTest.kt` (4 JUnit tests) covering persistence across restart, search/category filters, edit/delete removal from AI context, duplicate/AI protection, and the 200-memory limit.
+
 ## v1.0.81 (Build 82) — Anti-Noise Sustained-Speech Gate for Free Talk-Only Timer
 - **Fix Background Noise False Counting (`LiveAudioEngine.kt`, `VenomViewModel.kt`, `HomeScreen.kt`):**
   - Added a `750ms` mic-startup calibration warmup + strict `isSustainedTalkSpeechFrame()` detector requiring **5 consecutive voiced frames (`200ms+`)** with vocal-cord periodicity (`voicingScore >= 0.36f`), `speechConfidence >= 0.56f`, voice-band ratio `>= 0.44f`, and energy `>= max(0.052f, noiseFloor * 2.2f)` before marking user speech active.

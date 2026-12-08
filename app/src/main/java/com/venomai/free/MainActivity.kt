@@ -289,6 +289,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                 AppScreen.MemoriesSection -> MemoriesSectionScreen(
                     uiState = uiState,
                     onBack = { viewModel.navigateBack() },
+                    onAddMemory = { txt, cat -> viewModel.addManualMemory(txt, cat) },
                     onDeleteMemory = { viewModel.deleteMemory(it) },
                     onEditMemory = { id, txt, cat -> viewModel.editMemory(id, txt, cat) },
                     onToggleMemoryPaused = { viewModel.toggleMemoryPaused(it) }
@@ -419,6 +420,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                                 MainTab.MEMORIES -> MemoriesSectionScreen(
                                     uiState = uiState,
                                     onBack = null,
+                                    onAddMemory = { txt, cat -> viewModel.addManualMemory(txt, cat) },
                                     onDeleteMemory = { viewModel.deleteMemory(it) },
                                     onEditMemory = { id, txt, cat -> viewModel.editMemory(id, txt, cat) },
                                     onToggleMemoryPaused = { viewModel.toggleMemoryPaused(it) },

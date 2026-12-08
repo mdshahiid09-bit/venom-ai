@@ -140,7 +140,7 @@ class AIContextProvider(
         private fun tokenize(text: String): Set<String> {
             return text.lowercase(Locale.ENGLISH)
                 .split(Regex("[^a-z0-9]+"))
-                .filter { it.length >= 3 }
+                .filter { it.length >= 2 }
                 .toSet()
         }
     }

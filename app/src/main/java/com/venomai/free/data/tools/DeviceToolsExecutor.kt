@@ -750,17 +750,37 @@ class DeviceToolsExecutor(
                 isError = true
             )
         }
-        val outcome = memoryStore.add(fact, category)
+        val outcome = memoryStore.add(fact, category, isManual = false)
+        if (outcome.blockedManualOverwrite) {
+            return ToolExecutionResult(
+                responseText = "A manually saved memory already exists for this fact ([${outcome.entry?.category}]: ${outcome.entry?.text}) and cannot be overwritten automatically.",
+                chatNotice = "manual memory protected",
+                isError = false
+            )
+        }
+        if (outcome.limitReached) {
+            return ToolExecutionResult(
+                responseText = "Memory limit reached (${MemoryStore.MAX_MEMORIES} / ${MemoryStore.MAX_MEMORIES}). Ask the user to delete an existing memory in Smart Memories first.",
+                chatNotice = "memory limit full (${MemoryStore.MAX_MEMORIES}/${MemoryStore.MAX_MEMORIES})",
+                isError = true
+            )
+        }
+        val savedEntry = outcome.entry
+            ?: return ToolExecutionResult(
+                responseText = "remember failed: unable to save memory",
+                chatNotice = "save failed",
+                isError = true
+            )
         onMemoriesChanged()
         return if (outcome.wasDuplicateUpdated) {
             ToolExecutionResult(
-                responseText = "updated existing memory [${outcome.entry.category}]: ${outcome.entry.text}",
-                chatNotice = "updated [${outcome.entry.category}]"
+                responseText = "updated existing memory [${savedEntry.category}]: ${savedEntry.text}",
+                chatNotice = "updated [${savedEntry.category}]"
             )
         } else {
             ToolExecutionResult(
-                responseText = "remembered [${outcome.entry.category}]: ${outcome.entry.text}",
-                chatNotice = "saved [${outcome.entry.category}]"
+                responseText = "remembered [${savedEntry.category}]: ${savedEntry.text}",
+                chatNotice = "saved [${savedEntry.category}]"
             )
         }
     }
@@ -774,12 +794,19 @@ class DeviceToolsExecutor(
                 isError = true
             )
         }
-        val removed = memoryStore.remove(about)
-        onMemoriesChanged()
-        return if (removed.isNotEmpty()) {
-            ToolExecutionResult(
+        val removed = memoryStore.remove(about, includeManual = false)
+        if (removed.isNotEmpty()) {
+            onMemoriesChanged()
+            return ToolExecutionResult(
                 responseText = "forgot ${removed.size} memory entry(s) matching '$about'",
                 chatNotice = "forgot ${removed.size} item(s)"
+            )
+        }
+        val manualProtected = memoryStore.findMatching(about).filter { it.isManual }
+        return if (manualProtected.isNotEmpty()) {
+            ToolExecutionResult(
+                responseText = "Found ${manualProtected.size} manually saved memory entry(s) matching '$about'. Manually saved memories are protected and can only be deleted by the user in Smart Memories.",
+                chatNotice = "manual memory protected"
             )
         } else {
             ToolExecutionResult(

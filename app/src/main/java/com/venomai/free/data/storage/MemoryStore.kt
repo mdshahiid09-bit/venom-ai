@@ -9,13 +9,18 @@ import java.io.File
 import java.util.UUID
 
 data class MemoryAddOutcome(
-    val entry: MemoryEntry,
-    val wasDuplicateUpdated: Boolean
+    val entry: MemoryEntry?,
+    val wasDuplicateUpdated: Boolean = false,
+    val limitReached: Boolean = false,
+    val blockedManualOverwrite: Boolean = false
 )
 
-class MemoryStore(context: Context) {
+class MemoryStore internal constructor(
+    private val filesDir: File
+) {
 
-    private val filesDir = context.applicationContext.filesDir
+    constructor(context: Context) : this(context.applicationContext.filesDir)
+
     private val memoryFile = File(filesDir, "memory.json")
     private val tempFile = File(filesDir, "memory.json.tmp")
 
@@ -46,8 +51,38 @@ class MemoryStore(context: Context) {
         }
     }
 
-    fun add(text: String, category: String? = null): MemoryAddOutcome = synchronized(lock) {
+    fun containsNormalized(text: String, excludeId: String? = null): Boolean = synchronized(lock) {
+        val normalizedKey = normalizeForDedup(text)
+        if (normalizedKey.isEmpty()) return false
+        readAndMigrateIfNeeded().any {
+            (excludeId == null || it.id != excludeId) && normalizeForDedup(it.text) == normalizedKey
+        }
+    }
+
+    fun findMatching(about: String): List<MemoryEntry> = synchronized(lock) {
+        val needle = about.trim()
+        if (needle.isEmpty()) return emptyList()
+        val current = readAndMigrateIfNeeded()
+        val exact = current.filter { it.text.equals(needle, ignoreCase = true) }
+        if (exact.isNotEmpty()) {
+            exact
+        } else {
+            current.filter {
+                it.text.contains(needle, ignoreCase = true) ||
+                    it.category.equals(needle, ignoreCase = true)
+            }
+        }
+    }
+
+    fun add(
+        text: String,
+        category: String? = null,
+        isManual: Boolean = false
+    ): MemoryAddOutcome = synchronized(lock) {
         val cleaned = text.trim()
+        if (cleaned.isEmpty()) {
+            return MemoryAddOutcome(entry = null)
+        }
         val normCategory = MemoryCategories.normalize(category)
         val now = System.currentTimeMillis()
         val current = readAndMigrateIfNeeded().toMutableList()
@@ -57,15 +92,29 @@ class MemoryStore(context: Context) {
 
         if (existingIndex >= 0) {
             val existing = current[existingIndex]
+            if (!isManual && existing.isManual) {
+                return MemoryAddOutcome(
+                    entry = existing,
+                    blockedManualOverwrite = true
+                )
+            }
             val updated = existing.copy(
                 text = cleaned,
                 category = if (!category.isNullOrBlank()) normCategory else existing.category,
                 updatedAt = now,
-                timestampMs = now
+                timestampMs = now,
+                isManual = existing.isManual || isManual
             )
             current[existingIndex] = updated
             writeAtomic(current)
             return MemoryAddOutcome(updated, wasDuplicateUpdated = true)
+        }
+
+        if (current.size >= MAX_MEMORIES) {
+            return MemoryAddOutcome(
+                entry = null,
+                limitReached = true
+            )
         }
 
         val entry = MemoryEntry(
@@ -74,12 +123,10 @@ class MemoryStore(context: Context) {
             category = normCategory,
             createdAt = now,
             updatedAt = now,
-            timestampMs = now
+            timestampMs = now,
+            isManual = isManual
         )
         current.add(entry)
-        while (current.size > MAX_MEMORIES) {
-            current.removeAt(0)
-        }
         writeAtomic(current)
         MemoryAddOutcome(entry, wasDuplicateUpdated = false)
     }
@@ -93,6 +140,11 @@ class MemoryStore(context: Context) {
         val idx = current.indexOfFirst { it.id == id }
         if (idx < 0) return false
 
+        val normalizedKey = normalizeForDedup(cleaned)
+        if (current.any { it.id != id && normalizeForDedup(it.text) == normalizedKey }) {
+            return false
+        }
+
         val old = current[idx]
         current[idx] = old.copy(
             text = cleaned,
@@ -104,17 +156,18 @@ class MemoryStore(context: Context) {
         true
     }
 
-    fun remove(about: String): List<MemoryEntry> = synchronized(lock) {
+    fun remove(about: String, includeManual: Boolean = false): List<MemoryEntry> = synchronized(lock) {
         val needle = about.trim()
         if (needle.isEmpty()) return emptyList()
         val current = readAndMigrateIfNeeded().toMutableList()
+        val candidates = if (includeManual) current else current.filter { !it.isManual }
 
         // Exact match first, then partial case-insensitive match
-        val exact = current.filter { it.text.equals(needle, ignoreCase = true) }
+        val exact = candidates.filter { it.text.equals(needle, ignoreCase = true) }
         val toRemove = if (exact.isNotEmpty()) {
             exact
         } else {
-            current.filter {
+            candidates.filter {
                 it.text.contains(needle, ignoreCase = true) ||
                     it.category.equals(needle, ignoreCase = true)
             }
@@ -174,10 +227,6 @@ class MemoryStore(context: Context) {
         }
     }
 
-    private fun normalizeForDedup(text: String): String {
-        return text.lowercase().replace(Regex("\\s+"), " ").trim().trimEnd('.', '!', '?')
-    }
-
     private fun writeAtomic(entries: List<MemoryEntry>) {
         try {
             val encoded = json.encodeToString(entries)
@@ -193,6 +242,10 @@ class MemoryStore(context: Context) {
     }
 
     companion object {
-        private const val MAX_MEMORIES = 200
+        const val MAX_MEMORIES = 200
+
+        fun normalizeForDedup(text: String): String {
+            return text.lowercase().replace(Regex("\\s+"), " ").trim().trimEnd('.', '!', '?')
+        }
     }
 }

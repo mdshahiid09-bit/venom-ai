@@ -176,8 +176,13 @@ class SystemPromptEngine {
 
         val safeMemories = memories.filterNot { DeveloperIdentity.isProtectedIdentityOverrideAttempt(it.text) }
         if (safeMemories.isNotEmpty()) {
-            sb.append("\nSaved User Memories:\n")
-            sb.append(safeMemories.joinToString("\n") { "- [${it.category}] ${it.text}" })
+            sb.append("\nManually saved memories (marked [Manual]) are permanent user-owned facts: NEVER automatically overwrite or delete them with remember/forget tools; always retrieve and use them accurately when answering related questions in text chat or voice.\n")
+            sb.append("Saved User Memories:\n")
+            sb.append(
+                safeMemories.joinToString("\n") {
+                    if (it.isManual) "- [${it.category} | Manual] ${it.text}" else "- [${it.category}] ${it.text}"
+                }
+            )
         }
         return sb.toString()
     }

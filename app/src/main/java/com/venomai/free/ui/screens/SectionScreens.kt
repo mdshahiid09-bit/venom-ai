@@ -60,6 +60,8 @@ import com.venomai.free.data.model.UpdateUiState
 import com.venomai.free.data.model.VenomPresets
 import com.venomai.free.data.model.VenomSettings
 import com.venomai.free.data.model.VenomUiState
+import com.venomai.free.data.storage.MemoryAddOutcome
+import com.venomai.free.data.storage.MemoryStore
 import com.venomai.free.ui.components.GlassCard
 import com.venomai.free.ui.components.GlassIconButton
 import com.venomai.free.ui.theme.VenomColors
@@ -893,11 +895,12 @@ fun UpdatesSectionScreen(
 }
 
 
-// 7. Dedicated Smart Memories Screen (Pause/Resume, Search, 5 Categories, Edit & Delete)
+// 7. Dedicated Smart Memories Screen (Manual Add, Pause/Resume, Search, 5 Categories, Edit & Delete Confirmation)
 @Composable
 fun MemoriesSectionScreen(
     uiState: VenomUiState,
     onBack: (() -> Unit)?,
+    onAddMemory: (text: String, category: String) -> MemoryAddOutcome,
     onDeleteMemory: (String) -> Unit,
     onEditMemory: (id: String, newText: String, newCategory: String) -> Unit,
     onToggleMemoryPaused: (Boolean) -> Unit,
@@ -905,9 +908,12 @@ fun MemoriesSectionScreen(
 ) {
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("All") }
+    var showAddDialog by remember { mutableStateOf(false) }
     var editingEntry by remember { mutableStateOf<MemoryEntry?>(null) }
+    var deletingEntry by remember { mutableStateOf<MemoryEntry?>(null) }
 
     val categories = remember { listOf("All") + MemoryCategories.all }
+    val isAtMemoryLimit = uiState.memories.size >= MemoryStore.MAX_MEMORIES
     val filtered = remember(uiState.memories, searchQuery, selectedCategory) {
         uiState.memories.filter { entry ->
             val catOk = selectedCategory == "All" || entry.category.equals(selectedCategory, ignoreCase = true)
@@ -920,10 +926,55 @@ fun MemoriesSectionScreen(
 
     SectionScaffold(
         title = "Smart Memories",
-        subtitle = "${uiState.memories.size} / 200 saved facts • ${if (uiState.settings.memoryPaused) "PAUSED" else "ACTIVE"}",
+        subtitle = "${uiState.memories.size} / ${MemoryStore.MAX_MEMORIES} saved facts • ${if (uiState.settings.memoryPaused) "PAUSED" else "ACTIVE"}",
         onBack = onBack,
         extraBottomPadding = extraBottomPadding
     ) {
+        // Primary Add Memory Action Card
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            borderAccent = if (isAtMemoryLimit) VenomColors.AmberAccent else VenomColors.VioletAccent
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (isAtMemoryLimit) "Memory Limit Reached" else "Personal Knowledge Vault",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = VenomColors.TextPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = if (isAtMemoryLimit) {
+                            "200 / 200 facts saved. Delete a memory before adding a new one."
+                        } else {
+                            "Save permanent facts manually for Text Chat & Gemini Live."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (isAtMemoryLimit) VenomColors.AmberAccent else VenomColors.TextSecondary
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Button(
+                    onClick = { showAddDialog = true },
+                    shape = RoundedCornerShape(18.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isAtMemoryLimit) VenomColors.AmberAccent else VenomColors.VioletAccent,
+                        contentColor = Color.White
+                    )
+                ) {
+                    Text(
+                        text = "+ Add Memory",
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
         // Memory Pause / Resume Control Card
         GlassCard(
             modifier = Modifier.fillMaxWidth(),
@@ -932,9 +983,9 @@ fun MemoriesSectionScreen(
             ToggleRow(
                 title = if (uiState.settings.memoryPaused) "Memory Recording Paused" else "Memory Recording Active",
                 subtitle = if (uiState.settings.memoryPaused) {
-                    "New facts will not be saved until you resume memory."
+                    "New voice facts will not be auto-saved until you resume."
                 } else {
-                    "Venom Ai can save approved facts into categories (max 200)."
+                    "Venom Ai can save approved facts into categories (max ${MemoryStore.MAX_MEMORIES})."
                 },
                 checked = !uiState.settings.memoryPaused,
                 onCheckedChange = { active -> onToggleMemoryPaused(!active) }
@@ -1001,13 +1052,26 @@ fun MemoriesSectionScreen(
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = if (uiState.memories.isEmpty()) {
-                        "Tell Venom Ai to remember a fact (e.g. 'Remember I work as an Android developer') and it will be organized here by category."
+                        "Tap '+ Add Memory' above or tell Venom Ai to remember a fact (e.g. 'Remember I work as an Android developer')."
                     } else {
                         "Try clearing your search or choosing another category."
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = VenomColors.TextSecondary
                 )
+                if (uiState.memories.isEmpty()) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Button(
+                        onClick = { showAddDialog = true },
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = VenomColors.VioletAccent,
+                            contentColor = Color.White
+                        )
+                    ) {
+                        Text("+ Add Memory", fontWeight = FontWeight.Bold)
+                    }
+                }
             }
         } else {
             filtered.forEach { entry ->
@@ -1021,12 +1085,33 @@ fun MemoriesSectionScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = entry.category.uppercase(),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = VenomColors.VioletAccent,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = entry.category.uppercase(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = VenomColors.VioletAccent,
+                                fontWeight = FontWeight.Bold
+                            )
+                            if (entry.isManual) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(VenomColors.CyanAccent.copy(alpha = 0.14f))
+                                        .border(1.dp, VenomColors.CyanAccent.copy(alpha = 0.45f), CircleShape)
+                                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = "MANUAL",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = VenomColors.CyanAccent,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
                         Text(
                             text = dateLabel,
                             style = MaterialTheme.typography.labelSmall,
@@ -1053,7 +1138,7 @@ fun MemoriesSectionScreen(
                             Text("Edit", color = VenomColors.TextPrimary, fontWeight = FontWeight.SemiBold)
                         }
                         OutlinedButton(
-                            onClick = { onDeleteMemory(entry.id) },
+                            onClick = { deletingEntry = entry },
                             modifier = Modifier.weight(1f),
                             border = BorderStroke(1.dp, VenomColors.CrimsonAccent.copy(alpha = 0.65f)),
                             shape = RoundedCornerShape(14.dp)
@@ -1066,9 +1151,167 @@ fun MemoriesSectionScreen(
         }
     }
 
+    if (showAddDialog) {
+        val defaultCategory = remember(selectedCategory) {
+            if (selectedCategory != "All") selectedCategory else MemoryCategories.PERSONAL
+        }
+        var newText by remember { mutableStateOf("") }
+        var newCat by remember { mutableStateOf(defaultCategory) }
+        var attemptedSave by remember { mutableStateOf(false) }
+
+        val cleanedText = newText.trim()
+        val isDuplicate = remember(cleanedText, uiState.memories) {
+            cleanedText.isNotEmpty() && uiState.memories.any {
+                MemoryStore.normalizeForDedup(it.text) == MemoryStore.normalizeForDedup(cleanedText)
+            }
+        }
+        val blockedByLimit = isAtMemoryLimit && !isDuplicate
+
+        androidx.compose.ui.window.Dialog(onDismissRequest = { showAddDialog = false }) {
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                borderAccent = if (blockedByLimit) VenomColors.AmberAccent else VenomColors.VioletAccent
+            ) {
+                Text(
+                    text = "Add Memory",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = VenomColors.TextPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Saved permanently until you delete it (${uiState.memories.size} / ${MemoryStore.MAX_MEMORIES}).",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = VenomColors.TextSecondary
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = newText,
+                    onValueChange = {
+                        newText = it
+                        attemptedSave = false
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 3,
+                    maxLines = 5,
+                    isError = attemptedSave && cleanedText.isEmpty(),
+                    label = { Text("Memory Content") },
+                    placeholder = { Text("e.g. My project deadline is Friday, or I prefer black coffee.") },
+                    shape = RoundedCornerShape(16.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = VenomColors.VioletAccent,
+                        unfocusedBorderColor = VenomColors.GlassBorderSubtle,
+                        focusedTextColor = VenomColors.TextPrimary,
+                        unfocusedTextColor = VenomColors.TextPrimary
+                    )
+                )
+                if (attemptedSave && cleanedText.isEmpty()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Memory content cannot be empty.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = VenomColors.CrimsonAccent
+                    )
+                } else if (blockedByLimit) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "200 / 200 limit reached. Delete an existing memory first to add a new one.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = VenomColors.AmberAccent,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                } else if (isDuplicate) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Matching memory already exists — saving will update its category instead of creating a duplicate.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = VenomColors.CyanAccent
+                    )
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = "Category",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = VenomColors.TextSecondary
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    MemoryCategories.all.forEach { cat ->
+                        val active = newCat.equals(cat, ignoreCase = true)
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (active) VenomColors.VioletAccent else Color(0xFFEEF3FD))
+                                .border(
+                                    1.dp,
+                                    if (active) VenomColors.VioletAccent else VenomColors.GlassBorderSubtle,
+                                    CircleShape
+                                )
+                                .clickable { newCat = cat }
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = cat,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (active) Color.White else VenomColors.TextPrimary,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { showAddDialog = false },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text("Cancel", color = VenomColors.TextSecondary)
+                    }
+                    Button(
+                        onClick = {
+                            if (cleanedText.isEmpty()) {
+                                attemptedSave = true
+                                return@Button
+                            }
+                            val outcome = onAddMemory(cleanedText, newCat)
+                            if (!outcome.limitReached && outcome.entry != null) {
+                                showAddDialog = false
+                            }
+                        },
+                        enabled = cleanedText.isNotEmpty() && !blockedByLimit,
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = VenomColors.VioletAccent,
+                            contentColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text("Save", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+
     editingEntry?.let { entry ->
         var editText by remember(entry.id) { mutableStateOf(entry.text) }
         var editCat by remember(entry.id) { mutableStateOf(entry.category) }
+        val cleanedEdit = editText.trim()
+        val isDuplicateOther = remember(cleanedEdit, uiState.memories, entry.id) {
+            cleanedEdit.isNotEmpty() && uiState.memories.any {
+                it.id != entry.id &&
+                    MemoryStore.normalizeForDedup(it.text) == MemoryStore.normalizeForDedup(cleanedEdit)
+            }
+        }
         androidx.compose.ui.window.Dialog(onDismissRequest = { editingEntry = null }) {
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Text(
@@ -1084,8 +1327,24 @@ fun MemoriesSectionScreen(
                     modifier = Modifier.fillMaxWidth(),
                     minLines = 2,
                     maxLines = 4,
+                    isError = cleanedEdit.isEmpty() || isDuplicateOther,
                     shape = RoundedCornerShape(16.dp)
                 )
+                if (cleanedEdit.isEmpty()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Memory content cannot be empty.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = VenomColors.CrimsonAccent
+                    )
+                } else if (isDuplicateOther) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Another saved memory already has the same content.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = VenomColors.AmberAccent
+                    )
+                }
                 Spacer(modifier = Modifier.height(10.dp))
                 Row(
                     modifier = Modifier
@@ -1124,9 +1383,10 @@ fun MemoriesSectionScreen(
                     }
                     Button(
                         onClick = {
-                            onEditMemory(entry.id, editText, editCat)
+                            onEditMemory(entry.id, cleanedEdit, editCat)
                             editingEntry = null
                         },
+                        enabled = cleanedEdit.isNotEmpty() && !isDuplicateOther,
                         modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = VenomColors.VioletAccent,
@@ -1135,6 +1395,70 @@ fun MemoriesSectionScreen(
                         shape = RoundedCornerShape(14.dp)
                     ) {
                         Text("Save", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+
+    deletingEntry?.let { entry ->
+        androidx.compose.ui.window.Dialog(onDismissRequest = { deletingEntry = null }) {
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                borderAccent = VenomColors.CrimsonAccent
+            ) {
+                Text(
+                    text = "Delete Memory?",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = VenomColors.TextPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "This will permanently delete the saved memory and remove it from Venom AI's future conversations:",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = VenomColors.TextSecondary
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFFEEF3FD))
+                        .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(14.dp))
+                        .padding(12.dp)
+                ) {
+                    Text(
+                        text = entry.text,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = VenomColors.TextPrimary
+                    )
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { deletingEntry = null },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text("Cancel", color = VenomColors.TextSecondary)
+                    }
+                    Button(
+                        onClick = {
+                            onDeleteMemory(entry.id)
+                            deletingEntry = null
+                        },
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = VenomColors.CrimsonAccent,
+                            contentColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text("Delete", fontWeight = FontWeight.Bold)
                     }
                 }
             }
