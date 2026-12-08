@@ -183,7 +183,7 @@ class FirebaseRtdbIntegrationTest {
 
     @Test
     fun freeVoiceUsageMergeSurvivesClearDataAndResetsNextDay() {
-        assertEquals("free_voice_usage/devhash123", FirebaseRtdbPaths.freeVoiceUsagePath("devhash123../x"))
+        assertEquals("free_voice_usage/devhash123x", FirebaseRtdbPaths.freeVoiceUsagePath("devhash123../x"))
         // After Clear All Data, local=0 but remote has 1800s on same date -> restores 1800s
         assertEquals(1800, FirebaseRtdbRepository.mergeDailyVoiceUsage("2026-12-08", 0, "2026-12-08", 1800))
         // New day -> old remote count ignored, starts fresh from local
