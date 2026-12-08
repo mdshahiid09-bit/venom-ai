@@ -355,6 +355,7 @@ data class VenomUiState(
     val licenseState: CustomerLicenseState = CustomerLicenseState(),
     val dailyTurnsUsed: Int = 0,
     val dailyVoiceSecondsUsed: Int = 0,
+    val isFreeVoiceMeterActive: Boolean = false,
     val connectionState: LiveConnectionState = LiveConnectionState.IDLE,
     val isMuted: Boolean = false,
     val statusMessage: String = "Offline",

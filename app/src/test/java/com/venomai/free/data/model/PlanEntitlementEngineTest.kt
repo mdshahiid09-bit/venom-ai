@@ -193,4 +193,22 @@ class PlanEntitlementEngineTest {
         assertTrue(adminEnt.allToolsAllowed)
         assertTrue(adminEnt.futureFeaturesIncluded)
     }
+
+    @Test
+    fun formatMinutesAndSecondsSupportCustomLimitsCleanly() {
+        assertEquals("10m", PlanEntitlementEngine.formatMinutesShort(10))
+        assertEquals("1h", PlanEntitlementEngine.formatMinutesShort(60))
+        assertEquals("1h 30m", PlanEntitlementEngine.formatMinutesShort(90))
+        assertEquals("2h", PlanEntitlementEngine.formatMinutesShort(120))
+        assertEquals("02:15", PlanEntitlementEngine.formatSecondsShort(135))
+        assertEquals("1h 05m 10s", PlanEntitlementEngine.formatSecondsShort(3910))
+
+        val twoHoursFree = PlanEntitlementEngine.resolve(
+            licenseState = CustomerLicenseState(),
+            freePolicy = RemoteFreePlanPolicy(dailyVoiceMinutes = 120)
+        )
+        assertEquals(7200, twoHoursFree.dailyVoiceSecondsLimit)
+        assertFalse(twoHoursFree.isDailyVoiceTimeExceeded(7199))
+        assertTrue(twoHoursFree.isDailyVoiceTimeExceeded(7200))
+    }
 }

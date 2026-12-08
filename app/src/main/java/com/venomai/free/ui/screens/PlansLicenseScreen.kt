@@ -160,12 +160,11 @@ fun PlansLicenseScreen(
                     "PRO (1 Month): Unlimited Voice • All 21 Tools & All Current Features UNLOCKED"
                 }
             } else {
-                val usedMin = uiState.dailyVoiceSecondsUsed / 60
-                val usedSec = uiState.dailyVoiceSecondsUsed % 60
-                val limitMin = ent.dailyVoiceSecondsLimit / 60
+                val usedTxt = PlanEntitlementEngine.formatSecondsShort(uiState.dailyVoiceSecondsUsed)
+                val limitTxt = PlanEntitlementEngine.formatMinutesShort(ent.dailyVoiceSecondsLimit / 60)
                 val toolsTxt = if (ent.allToolsAllowed) "UNLOCKED" else "LOCKED"
                 val premiumTxt = if (rtdb.snapshot.freePlanPolicy.allowPremiumFeaturesOnFree) "UNLOCKED" else "LOCKED"
-                "Today's Voice: ${usedMin}m ${usedSec}s / ${limitMin}m • Tools: $toolsTxt • Premium: $premiumTxt"
+                "Today's Talk Time: $usedTxt / $limitTxt (Live Talk Only) • Tools: $toolsTxt • Premium: $premiumTxt"
             }
             Spacer(modifier = Modifier.height(8.dp))
             Text(
@@ -440,10 +439,19 @@ fun PlansLicenseScreen(
                                     fontWeight = FontWeight.Bold
                                 )
                             }
-                            if (plan.dailyLimitNote.isNotBlank()) {
+                            val displayLimitNote = if (plan.id.equals("FREE", ignoreCase = true)) {
+                                val fp = rtdb.snapshot.freePlanPolicy
+                                val fpLimit = PlanEntitlementEngine.formatMinutesShort(fp.dailyVoiceMinutes.coerceIn(1, 1440))
+                                val tStatus = if (fp.allowToolsOnFree) "Tools UNLOCKED" else "Tools LOCKED"
+                                val pStatus = if (fp.allowPremiumFeaturesOnFree) "Premium UNLOCKED" else "Premium LOCKED"
+                                "$fpLimit/day live talk time (Talk-Only) • $tStatus • $pStatus"
+                            } else {
+                                plan.dailyLimitNote
+                            }
+                            if (displayLimitNote.isNotBlank()) {
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = plan.dailyLimitNote,
+                                    text = displayLimitNote,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = VenomColors.TextMuted
                                 )

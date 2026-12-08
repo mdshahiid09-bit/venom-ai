@@ -184,7 +184,7 @@ class SystemPromptEngine {
 
     private fun buildGlobalCustomInstructionsSection(
         config: GlobalCustomInstructionsConfig,
-        maxChars: Int = GlobalCustomInstructionsConfig.MAX_LENGTH
+        maxChars: Int = GlobalCustomInstructionsConfig.MAX_CHARS
     ): String {
         val sanitized = config.sanitizedForPrompt().let {
             if (maxChars > 0) it.take(maxChars) else ""

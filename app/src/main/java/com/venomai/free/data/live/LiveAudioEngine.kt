@@ -64,6 +64,7 @@ class LiveAudioEngine(
     private val aecActiveFlag = AtomicBoolean(false)
     private val bargeInEnabledFlag = AtomicBoolean(true)
     private val lastPlaybackActiveMs = AtomicLong(0L)
+    private val lastUserSpeechAtMs = AtomicLong(0L)
     private val bargeInHoldUntilMs = AtomicLong(0L)
     private val bargeInCooldownUntilMs = AtomicLong(0L)
     private val playbackGeneration = AtomicLong(0L)
@@ -79,6 +80,7 @@ class LiveAudioEngine(
     ) {
         if (!isRunning.compareAndSet(false, true)) return
         bargeInEnabledFlag.set(bargeInEnabled)
+        lastUserSpeechAtMs.set(0L)
         bargeInHoldUntilMs.set(0L)
         vad.reset()
         voiceGate.reset()
@@ -330,6 +332,9 @@ class LiveAudioEngine(
                             bargeInConfirmFrames = 0
                             bargeInVoicedFrames = 0
                             bargePreBuffer.clear()
+                            if (analysis.isSpeechCandidate) {
+                                lastUserSpeechAtMs.set(now)
+                            }
                             onInputAmplitude(analysis.rms)
                             onPcmCaptured(data)
                         }
@@ -373,6 +378,7 @@ class LiveAudioEngine(
                                     if (gateAllowed) {
                                         val reqId = voiceGate.activeRequestId ?: ("vt_" + UUID.randomUUID().toString().replace("-", "").take(8))
                                         voiceGate.markAcceptedFromBargeIn(reqId)
+                                        lastUserSpeechAtMs.set(now)
                                         bargeInHoldUntilMs.set(now + BARGE_IN_DROP_HOLD_MS)
                                         bargeInCooldownUntilMs.set(now + BARGE_IN_COOLDOWN_MS)
                                         flushPlayback()
@@ -411,6 +417,7 @@ class LiveAudioEngine(
                             bargePreBuffer.clear()
                             if (analysis.isSpeechCandidate && analysis.isVoicedSpeech) {
                                 lastPlaybackActiveMs.set(0L)
+                                lastUserSpeechAtMs.set(now)
                                     onInputAmplitude(analysis.rms)
                                 onPcmCaptured(data)
                             } else {
@@ -448,6 +455,9 @@ class LiveAudioEngine(
 
                             when (outcome) {
                                 is VoiceGateStateMachine.FrameOutcome.PassAudio -> {
+                                    if (analysis.isSpeechCandidate || outcome.acceptedNow) {
+                                        lastUserSpeechAtMs.set(now)
+                                    }
                                     if (outcome.acceptedNow && outcome.decision != null) {
                                         onVoiceGateDecision(outcome.decision, analysis.noiseFloor, true, outcome.requestId)
                                         val dq = ArrayDeque<ByteArray>(outcome.chunks.size)
@@ -523,6 +533,18 @@ class LiveAudioEngine(
     }
 
     fun isMuted(): Boolean = isMutedFlag.get()
+
+    /**
+     * Returns true ONLY while an active live conversation is occurring (either user speaking
+     * into unmuted mic or AI actively playing audio, within a short inter-word grace window).
+     */
+    fun isConversationActivelyOngoing(hangoverMs: Long = 1800L): Boolean {
+        if (!isRunning.get()) return false
+        val now = System.currentTimeMillis()
+        val aiActive = playbackQueue.isNotEmpty() || (now - lastPlaybackActiveMs.get()) <= hangoverMs
+        val userActive = !isMutedFlag.get() && (now - lastUserSpeechAtMs.get()) <= hangoverMs
+        return aiActive || userActive
+    }
 
     fun clearBargeInGate() {
         bargeInHoldUntilMs.set(0L)
@@ -618,6 +640,7 @@ class LiveAudioEngine(
         playbackGeneration.incrementAndGet()
         playbackQueue.clear()
         lastPlaybackActiveMs.set(0L)
+        lastUserSpeechAtMs.set(0L)
         bargeInHoldUntilMs.set(0L)
         vad.reset()
         voiceGate.reset()

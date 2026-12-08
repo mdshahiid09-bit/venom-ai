@@ -101,6 +101,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     @Volatile private var pendingVoicePreviewPrompt: String? = null
     @Volatile private var activeVoiceTurnRequestId: String? = null
     @Volatile private var lastAudioDropWarnMs: Long = 0L
+    @Volatile private var lastLiveTextExchangeAtMs: Long = 0L
     private var rtdbTriggeredUpdateCheck: Boolean = false
     private var lastRtdbPolicySignature: String? = null
 
@@ -589,9 +590,21 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 syncAudioEngineOwnerGate()
                 val current = _uiState.value
+                val currentEnt = current.currentEntitlements()
                 if (snapshot.maintenance.enabled && !current.isMaintenanceBypassed() && isLiveSessionActive(current.connectionState)) {
                     stopLiveSession()
                     _uiState.update { it.copy(snackbarMessage = "Live session paused: Maintenance Mode is active.") }
+                } else if (currentEnt.dailyVoiceSecondsLimit >= 0 &&
+                    currentEnt.isDailyVoiceTimeExceeded(current.dailyVoiceSecondsUsed) &&
+                    isLiveSessionActive(current.connectionState)
+                ) {
+                    val limitTxt = PlanEntitlementEngine.formatMinutesShort(currentEnt.dailyVoiceSecondsLimit / 60)
+                    stopLiveSession()
+                    _uiState.update {
+                        it.copy(
+                            snackbarMessage = "Aaj ka $limitTxt Free talk limit poora ho gaya hai. License key activate karo."
+                        )
+                    }
                 } else {
                     val policySig = "${snapshot.freePlanPolicy}|${snapshot.featureFlags}|${snapshot.plans.hashCode()}"
                     val prevSig = lastRtdbPolicySignature
@@ -618,6 +631,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         viewModelScope.launch {
+            rtdbRepository.attachMaintenanceListener()
             val synced = rtdbRepository.syncPublicSnapshot(force = false)
             if (synced.connectionState == RtdbConnectionState.ONLINE_SYNCED) {
                 analytics.logSafeEvent("venom_rtdb_sync_ok")
@@ -626,7 +640,6 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 analytics.logSafeEvent("venom_rtdb_sync_fallback")
                 addLog("RTDB", "RTDB state=${synced.connectionState.name} (cached=${synced.isFromCache})")
             }
-            rtdbRepository.attachMaintenanceListener()
         }
 
         viewModelScope.launch {
@@ -792,15 +805,20 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(showApiKeyMissingDialog = true, statusMessage = "Offline") }
             return
         }
-        val ent = PlanEntitlementEngine.resolve(_uiState.value.licenseState, _uiState.value.rtdbState.snapshot.freePlanPolicy)
+        val ent = PlanEntitlementEngine.resolve(
+            _uiState.value.licenseState,
+            _uiState.value.rtdbState.snapshot.freePlanPolicy,
+            _uiState.value.rtdbState.snapshot.featureFlags
+        )
         val usedSeconds = storage.loadDailyVoiceSecondsUsed()
         if (ent.isDailyVoiceTimeExceeded(usedSeconds)) {
-            val mins = (ent.dailyVoiceSecondsLimit / 60).coerceAtLeast(1)
+            val limitTxt = PlanEntitlementEngine.formatMinutesShort(ent.dailyVoiceSecondsLimit / 60)
             _uiState.update {
                 it.copy(
                     dailyVoiceSecondsUsed = usedSeconds,
+                    isFreeVoiceMeterActive = false,
                     statusMessage = "Offline",
-                    snackbarMessage = "Aaj ka $mins min Free voice chat limit poora ho gaya hai. Pehle license key activate karo."
+                    snackbarMessage = "Aaj ka $limitTxt Free talk limit poora ho gaya hai. Pehle license key activate karo."
                 )
             }
             return
@@ -860,6 +878,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 connectionState = LiveConnectionState.IDLE,
                 statusMessage = "Offline",
+                isFreeVoiceMeterActive = false,
                 inputAmplitude = 0f,
                 outputAmplitude = 0f
             )
@@ -884,14 +903,19 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(snackbarMessage = "Start the live session first.") }
             return
         }
-        val ent = PlanEntitlementEngine.resolve(state.licenseState, state.rtdbState.snapshot.freePlanPolicy)
+        val ent = PlanEntitlementEngine.resolve(
+            state.licenseState,
+            state.rtdbState.snapshot.freePlanPolicy,
+            state.rtdbState.snapshot.featureFlags
+        )
         val usedSeconds = storage.loadDailyVoiceSecondsUsed()
         if (ent.isDailyVoiceTimeExceeded(usedSeconds)) {
-            val mins = (ent.dailyVoiceSecondsLimit / 60).coerceAtLeast(1)
+            val limitTxt = PlanEntitlementEngine.formatMinutesShort(ent.dailyVoiceSecondsLimit / 60)
             _uiState.update {
                 it.copy(
                     dailyVoiceSecondsUsed = usedSeconds,
-                    snackbarMessage = "Aaj ka $mins min Free voice chat limit poora ho gaya hai. Pehle license key activate karo."
+                    isFreeVoiceMeterActive = false,
+                    snackbarMessage = "Aaj ka $limitTxt Free talk limit poora ho gaya hai. Pehle license key activate karo."
                 )
             }
             return
@@ -911,6 +935,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         if (liveClient.sendTextMessage(cleaned)) {
+            lastLiveTextExchangeAtMs = System.currentTimeMillis()
             val nextUsed = storage.incrementDailyTurnsUsed()
             _uiState.update { it.copy(dailyTurnsUsed = nextUsed) }
             appendTranscriptMessage(TranscriptRole.USER, cleaned)
@@ -1806,13 +1831,55 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 val state = _uiState.value
                 val isLive = isLiveSessionActive(state.connectionState)
                 if (!isLive) {
+                    if (state.isFreeVoiceMeterActive) {
+                        _uiState.update { it.copy(isFreeVoiceMeterActive = false) }
+                    }
                     if (state.connectionState == LiveConnectionState.IDLE || state.connectionState == LiveConnectionState.ERROR) {
                         break
                     }
                     continue
                 }
-                val ent = PlanEntitlementEngine.resolve(state.licenseState, state.rtdbState.snapshot.freePlanPolicy)
-                if (ent.dailyVoiceSecondsLimit < 0) continue
+                val ent = PlanEntitlementEngine.resolve(
+                    state.licenseState,
+                    state.rtdbState.snapshot.freePlanPolicy,
+                    state.rtdbState.snapshot.featureFlags
+                )
+                if (ent.dailyVoiceSecondsLimit < 0) {
+                    if (state.isFreeVoiceMeterActive) {
+                        _uiState.update { it.copy(isFreeVoiceMeterActive = false) }
+                    }
+                    continue
+                }
+                val currentUsed = storage.loadDailyVoiceSecondsUsed()
+                if (ent.isDailyVoiceTimeExceeded(currentUsed)) {
+                    pushFreeVoiceUsageToCloud(currentUsed)
+                    val limitTxt = PlanEntitlementEngine.formatMinutesShort(ent.dailyVoiceSecondsLimit / 60)
+                    addLog("LICENSE", "Daily Free talk limit ($limitTxt) reached; ending live session.")
+                    stopLiveSession()
+                    _uiState.update {
+                        it.copy(
+                            dailyVoiceSecondsUsed = currentUsed,
+                            isFreeVoiceMeterActive = false,
+                            snackbarMessage = "Aaj ka $limitTxt Free talk limit poora ho gaya hai. Unlimited access & tools ke liye license key activate karo."
+                        )
+                    }
+                    break
+                }
+                val nowMs = System.currentTimeMillis()
+                val aiActive = state.connectionState == LiveConnectionState.SPEAKING ||
+                    state.connectionState == LiveConnectionState.THINKING ||
+                    state.connectionState == LiveConnectionState.INTERRUPTED
+                val recentTextTurn = (nowMs - lastLiveTextExchangeAtMs) <= 2500L
+                val isTalkingNow = aiActive ||
+                    recentTextTurn ||
+                    audioEngine.isConversationActivelyOngoing(hangoverMs = 1800L)
+                if (state.isFreeVoiceMeterActive != isTalkingNow) {
+                    _uiState.update { it.copy(isFreeVoiceMeterActive = isTalkingNow) }
+                }
+                if (!isTalkingNow) {
+                    // Mic open/idle or muted in silence: keep Free quota paused until real conversation resumes
+                    continue
+                }
                 val nextSeconds = storage.addDailyVoiceSecondsUsed(1)
                 _uiState.update { it.copy(dailyVoiceSecondsUsed = nextSeconds) }
                 tickCount++
@@ -1821,12 +1888,12 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 if (ent.isDailyVoiceTimeExceeded(nextSeconds)) {
                     pushFreeVoiceUsageToCloud(nextSeconds)
-                    val mins = (ent.dailyVoiceSecondsLimit / 60).coerceAtLeast(1)
-                    addLog("LICENSE", "Daily Free voice limit ($mins min) reached; ending live session.")
+                    val limitTxt = PlanEntitlementEngine.formatMinutesShort(ent.dailyVoiceSecondsLimit / 60)
+                    addLog("LICENSE", "Daily Free talk limit ($limitTxt) reached; ending live session.")
                     stopLiveSession()
                     _uiState.update {
                         it.copy(
-                            snackbarMessage = "Aaj ka $mins min Free voice chat limit poora ho gaya hai. Unlimited access & tools ke liye license key activate karo."
+                            snackbarMessage = "Aaj ka $limitTxt Free talk limit poora ho gaya hai. Unlimited access & tools ke liye license key activate karo."
                         )
                     }
                     break

@@ -248,4 +248,27 @@ object PlanEntitlementEngine {
             OrbStyle.DEFAULT.id
         }
     }
+
+    fun formatMinutesShort(minutes: Int): String {
+        val safe = minutes.coerceAtLeast(1)
+        val hrs = safe / 60
+        val rem = safe % 60
+        return when {
+            hrs > 0 && rem > 0 -> "${hrs}h ${rem}m"
+            hrs > 0 -> "${hrs}h"
+            else -> "${rem}m"
+        }
+    }
+
+    fun formatSecondsShort(seconds: Int): String {
+        val safe = seconds.coerceAtLeast(0)
+        val hrs = safe / 3600
+        val mins = (safe % 3600) / 60
+        val secs = safe % 60
+        return if (hrs > 0) {
+            String.format(java.util.Locale.US, "%dh %02dm %02ds", hrs, mins, secs)
+        } else {
+            String.format(java.util.Locale.US, "%02d:%02d", mins, secs)
+        }
+    }
 }

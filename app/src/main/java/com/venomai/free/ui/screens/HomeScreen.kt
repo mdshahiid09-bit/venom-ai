@@ -199,6 +199,43 @@ fun HomeScreen(
             }
         }
 
+        val freeEnt = uiState.currentEntitlements()
+        if (freeEnt.dailyVoiceSecondsLimit > 0) {
+            Spacer(modifier = Modifier.height(6.dp))
+            val usedTxt = com.venomai.free.data.model.PlanEntitlementEngine.formatSecondsShort(uiState.dailyVoiceSecondsUsed)
+            val limitTxt = com.venomai.free.data.model.PlanEntitlementEngine.formatMinutesShort(freeEnt.dailyVoiceSecondsLimit / 60)
+            val (badgeBg, badgeFg, badgeText) = when {
+                isLive && uiState.isFreeVoiceMeterActive -> Triple(
+                    Color(0x2210B981),
+                    Color(0xFF059669),
+                    "TALKING • $usedTxt / $limitTxt"
+                )
+                isLive -> Triple(
+                    Color(0x2264748B),
+                    ClayColors.TextMuted,
+                    "MIC IDLE (TIMER PAUSED) • $usedTxt / $limitTxt"
+                )
+                else -> Triple(
+                    Color(0x1E5B7CFA),
+                    ClayColors.AccentBlue,
+                    "FREE TALK QUOTA • $usedTxt / $limitTxt (Talk-Only)"
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(badgeBg)
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = badgeText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = badgeFg,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
         if (uiState.currentEntitlements().ownerVoiceIdAllowed && uiState.ownerVoiceConfig.ownerLockEnabled) {
             Spacer(modifier = Modifier.height(6.dp))
             val isPaused = uiState.ownerVoiceConfig.isTemporarilyPaused()

@@ -160,7 +160,8 @@ data class CustomerLicenseState(
         }
         if (planTier == PlanTier.FREE && !hasActivePaidOrEvalAccess()) {
             val mins = freePolicy.dailyVoiceMinutes.coerceIn(1, 1440)
-            sb.append("Free Tier Rule (Controlled Real-Time by Owner Admin Panel /public/free_plan_policy): Daily Voice limit = $mins minutes/day, zero login/key required, BYOK Gemini API key applies.\n")
+            val humanLimit = PlanEntitlementEngine.formatMinutesShort(mins)
+            sb.append("Free Tier Rule (Controlled Real-Time by Owner Admin Panel /public/free_plan_policy — AUTHORITATIVE over any older catalog note): Daily Free Talk Limit = $mins minutes/day ($humanLimit/day). IMPORTANT: This timer counts ONLY active live conversation time (when the user is speaking or AI is replying) and automatically PAUSES when the mic is open in silence or muted. Zero login/key required; BYOK Gemini API key applies.\n")
             if (freePolicy.allowToolsOnFree) {
                 sb.append("FREE PLAN TOOLS UNLOCKED BY OWNER: All 21 device, app, memory, WhatsApp, YouTube, call, and notification tools ARE ENABLED for Free users right now.\n")
             } else {
