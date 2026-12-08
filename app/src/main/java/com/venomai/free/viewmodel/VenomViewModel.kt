@@ -102,6 +102,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     @Volatile private var activeVoiceTurnRequestId: String? = null
     @Volatile private var lastAudioDropWarnMs: Long = 0L
     @Volatile private var lastLiveTextExchangeAtMs: Long = 0L
+    @Volatile private var lastConfirmedInputTranscriptAtMs: Long = 0L
     private var rtdbTriggeredUpdateCheck: Boolean = false
     private var lastRtdbPolicySignature: String? = null
 
@@ -157,6 +158,9 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         override fun onInputTranscription(text: String) {
+            if (text.trim().length >= 2) {
+                lastConfirmedInputTranscriptAtMs = System.currentTimeMillis()
+            }
             activeVoiceTurnRequestId?.let { reqId ->
                 android.util.Log.i("VenomVoiceTurn", "[$reqId] INPUT_TRANSCRIPT chars=${text.length}")
             }
@@ -892,6 +896,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         userRequestedStop = false
+        lastLiveTextExchangeAtMs = 0L
+        lastConfirmedInputTranscriptAtMs = 0L
         retryAttempts = 0
         retryJob?.cancel()
         toolExecutionJob?.cancel()
@@ -919,6 +925,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         val usedGf = storage.loadDailyGirlfriendSecondsUsed()
         if (used > 0 || usedGf > 0) pushFreeVoiceUsageToCloud(used, usedGf)
         userRequestedStop = true
+        lastLiveTextExchangeAtMs = 0L
+        lastConfirmedInputTranscriptAtMs = 0L
         retryJob?.cancel()
         toolExecutionJob?.cancel()
         brainAnalysisJob?.cancel()
@@ -1178,6 +1186,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         userRequestedStop = false
+        lastLiveTextExchangeAtMs = 0L
+        lastConfirmedInputTranscriptAtMs = 0L
         retryAttempts = 0
         retryJob?.cancel()
         stopAudioAndService()
@@ -1986,9 +1996,11 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     state.connectionState == LiveConnectionState.THINKING ||
                     state.connectionState == LiveConnectionState.INTERRUPTED
                 val recentTextTurn = (nowMs - lastLiveTextExchangeAtMs) <= 2500L
+                val recentSpeechTranscript = (nowMs - lastConfirmedInputTranscriptAtMs) <= 1200L
                 val isTalkingNow = aiActive ||
                     recentTextTurn ||
-                    audioEngine.isConversationActivelyOngoing(hangoverMs = 1800L)
+                    recentSpeechTranscript ||
+                    audioEngine.isConversationActivelyOngoing(hangoverMs = 950L)
                 if (state.isFreeVoiceMeterActive != isTalkingNow) {
                     _uiState.update { it.copy(isFreeVoiceMeterActive = isTalkingNow) }
                 }

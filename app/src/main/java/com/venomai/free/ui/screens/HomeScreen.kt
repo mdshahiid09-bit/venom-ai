@@ -208,12 +208,12 @@ fun HomeScreen(
                 isLive && uiState.isFreeVoiceMeterActive -> Triple(
                     Color(0x2210B981),
                     Color(0xFF059669),
-                    "TALKING • $usedTxt / $limitTxt"
+                    "TALKING (COUNTING) • $usedTxt / $limitTxt"
                 )
                 isLive -> Triple(
                     Color(0x2264748B),
                     ClayColors.TextMuted,
-                    "MIC IDLE (TIMER PAUSED) • $usedTxt / $limitTxt"
+                    "SILENT (QUOTA PAUSED) • $usedTxt / $limitTxt"
                 )
                 else -> Triple(
                     Color(0x1E5B7CFA),

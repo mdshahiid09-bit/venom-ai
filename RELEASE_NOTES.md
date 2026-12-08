@@ -1,3 +1,9 @@
+## v1.0.81 (Build 82) — Anti-Noise Sustained-Speech Gate for Free Talk-Only Timer
+- **Fix Background Noise False Counting (`LiveAudioEngine.kt`, `VenomViewModel.kt`, `HomeScreen.kt`):**
+  - Added a `750ms` mic-startup calibration warmup + strict `isSustainedTalkSpeechFrame()` detector requiring **5 consecutive voiced frames (`200ms+`)** with vocal-cord periodicity (`voicingScore >= 0.36f`), `speechConfidence >= 0.56f`, voice-band ratio `>= 0.44f`, and energy `>= max(0.052f, noiseFloor * 2.2f)` before marking user speech active.
+  - Raised idle noise-gate speech energy bar (`max(0.032f, noiseFloor * 1.70f)`) and tightened Free talk hangover to `950ms`, eliminating continuous timer drain from room fans, AC hum, distant sounds, and mic noise while idle/silent.
+  - Updated `HomeScreen` status pill (`TALKING (COUNTING)` vs `SILENT (QUOTA PAUSED)`), and added `test11_backgroundFanNoiseAndImpulsesNeverCountTowardsTalkTimeMeter`.
+
 ## v1.0.80 (Build 81) — Admin Global Free Quota Reset (60m) & Undo / Rewind Sync
 - **Global Free Quota Reset (`RESET`) & Undo/Rewind (`REWIND`) (`FirebaseRtdbModels.kt`, `SecurePreferences.kt`, `FirebaseRtdbRepository.kt`, `VenomViewModel.kt`):**
   - When Admin clicks **Reset All Free Users -> 60m** in the Admin Panel, every Free user's device backs up its current day's voice/GF usage, resets daily consumption to `00:00`, syncs `epoch` cleanly to `/free_voice_usage/<deviceHash>` (so old RTDB counts never overwrite the reset), and grants a fresh **60 mins/day**.

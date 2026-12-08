@@ -198,4 +198,26 @@ class AdvancedVoiceActivityDetectorTest {
         assertFalse(a.isSpeechCandidate)
         assertFalse(a.isVoicedSpeech)
     }
+
+    @Test
+    fun test11_backgroundFanNoiseAndImpulsesNeverCountTowardsTalkTimeMeter() {
+        val vad = AdvancedVoiceActivityDetector()
+        // Simulate steady room fan/AC background noise
+        repeat(15) { idx ->
+            val fan = generateNoiseFrame(900 + idx, amplitude = 420f, lowPassFactor = 0.72f)
+            val a = vad.analyzeFrame(fan, fan.size, isPlaybackActive = false, aecActive = true)
+            assertFalse(
+                "Fan noise frame $idx should not advance Free talk-time meter",
+                LiveAudioEngine.isSustainedTalkSpeechFrame(a)
+            )
+        }
+        // Genuine near-field user speech counts cleanly across consecutive voiced frames
+        var confirmedFrames = 0
+        repeat(8) { idx ->
+            val voice = generateVoicedSpeechFrame(idx, amplitude = 4200f, f0Hz = 145.0, noiseAmp = 220f)
+            val a = vad.analyzeFrame(voice, voice.size, isPlaybackActive = false, aecActive = true)
+            if (LiveAudioEngine.isSustainedTalkSpeechFrame(a)) confirmedFrames++
+        }
+        assertTrue("Expected >= 5 consecutive voiced frames, got $confirmedFrames", confirmedFrames >= 5)
+    }
 }

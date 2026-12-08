@@ -65,6 +65,7 @@ class LiveAudioEngine(
     private val bargeInEnabledFlag = AtomicBoolean(true)
     private val lastPlaybackActiveMs = AtomicLong(0L)
     private val lastUserSpeechAtMs = AtomicLong(0L)
+    private val engineStartedAtMs = AtomicLong(0L)
     private val bargeInHoldUntilMs = AtomicLong(0L)
     private val bargeInCooldownUntilMs = AtomicLong(0L)
     private val playbackGeneration = AtomicLong(0L)
@@ -80,6 +81,7 @@ class LiveAudioEngine(
     ) {
         if (!isRunning.compareAndSet(false, true)) return
         bargeInEnabledFlag.set(bargeInEnabled)
+        engineStartedAtMs.set(System.currentTimeMillis())
         lastUserSpeechAtMs.set(0L)
         bargeInHoldUntilMs.set(0L)
         vad.reset()
@@ -280,6 +282,7 @@ class LiveAudioEngine(
             val bargePreBuffer = ArrayDeque<ByteArray>(6)
             var bargeInConfirmFrames = 0
             var bargeInVoicedFrames = 0
+            var talkConfirmStreak = 0
             voiceGate.reset()
 
             while (isActive && isRunning.get()) {
@@ -309,6 +312,7 @@ class LiveAudioEngine(
                     if (isMutedFlag.get()) {
                         bargeInConfirmFrames = 0
                         bargeInVoicedFrames = 0
+                        talkConfirmStreak = 0
                         bargePreBuffer.clear()
                         voiceGate.reset()
                         onInputAmplitude(0f)
@@ -325,6 +329,8 @@ class LiveAudioEngine(
                         isPlaybackActive = isActivelyPlaying || isInEchoTail,
                         aecActive = aecActiveFlag.get()
                     )
+                    val warmupDone = (now - engineStartedAtMs.get()) >= TALK_METER_WARMUP_MS
+                    val sustainedTalkFrame = warmupDone && isSustainedTalkSpeechFrame(analysis)
 
                     when {
                         isInBargeInHold -> {
@@ -332,8 +338,13 @@ class LiveAudioEngine(
                             bargeInConfirmFrames = 0
                             bargeInVoicedFrames = 0
                             bargePreBuffer.clear()
-                            if (analysis.isSpeechCandidate) {
-                                lastUserSpeechAtMs.set(now)
+                            if (sustainedTalkFrame) {
+                                talkConfirmStreak++
+                                if (talkConfirmStreak >= TALK_CONFIRM_CONSECUTIVE_FRAMES) {
+                                    lastUserSpeechAtMs.set(now)
+                                }
+                            } else {
+                                talkConfirmStreak = 0
                             }
                             onInputAmplitude(analysis.rms)
                             onPcmCaptured(data)
@@ -378,6 +389,7 @@ class LiveAudioEngine(
                                     if (gateAllowed) {
                                         val reqId = voiceGate.activeRequestId ?: ("vt_" + UUID.randomUUID().toString().replace("-", "").take(8))
                                         voiceGate.markAcceptedFromBargeIn(reqId)
+                                        talkConfirmStreak = TALK_CONFIRM_CONSECUTIVE_FRAMES
                                         lastUserSpeechAtMs.set(now)
                                         bargeInHoldUntilMs.set(now + BARGE_IN_DROP_HOLD_MS)
                                         bargeInCooldownUntilMs.set(now + BARGE_IN_COOLDOWN_MS)
@@ -393,18 +405,21 @@ class LiveAudioEngine(
                                         // Non-owner / TV / noise: silently drop without interrupting AI playback
                                         bargeInConfirmFrames = 0
                                         bargeInVoicedFrames = 0
+                                        talkConfirmStreak = 0
                                         bargePreBuffer.clear()
                                         onInputAmplitude(0f)
                                         onPcmCaptured(if (read == CAPTURE_CHUNK_BYTES) silenceChunk else ByteArray(read))
                                     }
                                 } else {
                                     // Still confirming — do NOT interrupt playback on short cough/sneeze/noise
+                                    talkConfirmStreak = 0
                                     onInputAmplitude(0f)
                                     onPcmCaptured(if (read == CAPTURE_CHUNK_BYTES) silenceChunk else ByteArray(read))
                                 }
                             } else {
                                 bargeInConfirmFrames = 0
                                 bargeInVoicedFrames = 0
+                                talkConfirmStreak = 0
                                 bargePreBuffer.clear()
                                 onInputAmplitude(0f)
                                 onPcmCaptured(if (read == CAPTURE_CHUNK_BYTES) silenceChunk else ByteArray(read))
@@ -417,10 +432,18 @@ class LiveAudioEngine(
                             bargePreBuffer.clear()
                             if (analysis.isSpeechCandidate && analysis.isVoicedSpeech) {
                                 lastPlaybackActiveMs.set(0L)
-                                lastUserSpeechAtMs.set(now)
+                                if (sustainedTalkFrame) {
+                                    talkConfirmStreak++
+                                    if (talkConfirmStreak >= TALK_CONFIRM_CONSECUTIVE_FRAMES) {
+                                        lastUserSpeechAtMs.set(now)
+                                    }
+                                } else {
+                                    talkConfirmStreak = 0
+                                }
                                     onInputAmplitude(analysis.rms)
                                 onPcmCaptured(data)
                             } else {
+                                talkConfirmStreak = 0
                                 onInputAmplitude(0f)
                                 onPcmCaptured(if (read == CAPTURE_CHUNK_BYTES) silenceChunk else ByteArray(read))
                             }
@@ -431,8 +454,8 @@ class LiveAudioEngine(
                             bargeInVoicedFrames = 0
                             bargePreBuffer.clear()
 
-                            val isSpeechEnergy = analysis.rms >= analysis.noiseFloor * 1.45f &&
-                                !analysis.isTransientImpulse && analysis.voiceBandRatio >= 0.35f
+                            val isSpeechEnergy = analysis.rms >= maxOf(0.032f, analysis.noiseFloor * 1.70f) &&
+                                !analysis.isTransientImpulse && analysis.voiceBandRatio >= 0.42f
 
                             val outcome = voiceGate.processIdleFrame(
                                 frame = data,
@@ -455,10 +478,18 @@ class LiveAudioEngine(
 
                             when (outcome) {
                                 is VoiceGateStateMachine.FrameOutcome.PassAudio -> {
-                                    if (analysis.isSpeechCandidate || outcome.acceptedNow) {
-                                        lastUserSpeechAtMs.set(now)
+                                    if (sustainedTalkFrame) {
+                                        talkConfirmStreak++
+                                        if (talkConfirmStreak >= TALK_CONFIRM_CONSECUTIVE_FRAMES) {
+                                            lastUserSpeechAtMs.set(now)
+                                        }
+                                    } else {
+                                        talkConfirmStreak = 0
                                     }
                                     if (outcome.acceptedNow && outcome.decision != null) {
+                                        if (outcome.decision.allowed) {
+                                            lastUserSpeechAtMs.set(now)
+                                        }
                                         onVoiceGateDecision(outcome.decision, analysis.noiseFloor, true, outcome.requestId)
                                         val dq = ArrayDeque<ByteArray>(outcome.chunks.size)
                                         dq.addAll(outcome.chunks)
@@ -470,6 +501,7 @@ class LiveAudioEngine(
                                     }
                                 }
                                 is VoiceGateStateMachine.FrameOutcome.DropSilence -> {
+                                    talkConfirmStreak = 0
                                     outcome.decision?.let { d ->
                                         onVoiceGateDecision(d, analysis.noiseFloor, false, null)
                                     }
@@ -535,10 +567,10 @@ class LiveAudioEngine(
     fun isMuted(): Boolean = isMutedFlag.get()
 
     /**
-     * Returns true ONLY while an active live conversation is occurring (either user speaking
-     * into unmuted mic or AI actively playing audio, within a short inter-word grace window).
+     * Returns true ONLY while an active live conversation is occurring (sustained voiced
+     * user speech into unmuted mic or AI actively playing audio, within a brief turn grace window).
      */
-    fun isConversationActivelyOngoing(hangoverMs: Long = 1800L): Boolean {
+    fun isConversationActivelyOngoing(hangoverMs: Long = 950L): Boolean {
         if (!isRunning.get()) return false
         val now = System.currentTimeMillis()
         val aiActive = playbackQueue.isNotEmpty() || (now - lastPlaybackActiveMs.get()) <= hangoverMs
@@ -709,5 +741,21 @@ class LiveAudioEngine(
         // 20 * 40ms = 800ms utterance grace hangover so Owner speech never cuts off mid-sentence
         private const val OWNER_UTTERANCE_HANGOVER_FRAMES = 20
         private const val REJECT_COOLDOWN_MS = 900L
+        // Talk-time quota guard: ignore mic-startup ambient transient + require 5 voiced frames (200ms)
+        private const val TALK_METER_WARMUP_MS = 750L
+        private const val TALK_CONFIRM_CONSECUTIVE_FRAMES = 5
+
+        /**
+         * Strict sustained voiced-speech gate used for Free Talk-Time metering so room fans,
+         * AC hum, traffic noise, wind, claps, and mic hiss never advance the Free quota timer.
+         */
+        fun isSustainedTalkSpeechFrame(analysis: VadFrameAnalysis): Boolean {
+            return !analysis.isTransientImpulse &&
+                analysis.isSpeechCandidate &&
+                analysis.voicingScore >= 0.36f &&
+                analysis.voiceBandRatio >= 0.44f &&
+                analysis.speechConfidence >= 0.56f &&
+                analysis.rms >= maxOf(0.052f, analysis.noiseFloor * 2.2f)
+        }
     }
 }
