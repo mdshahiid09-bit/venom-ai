@@ -417,7 +417,7 @@ class LiveAudioEngine(
                             }
                         }
 
-                        isInEchoTail -> {
+                        isInEchoTail && !ownerGateActive -> {
                             bargeInConfirmFrames = 0
                             bargeInVoicedFrames = 0
                             bargePreBuffer.clear()

@@ -321,3 +321,7 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
 
 ### Connected-Speech Enrollment Fix (`v1.0.67`, `versionCode = 68`)
 - **Active Voiced Duration (`OwnerVoiceEnrollmentRecorder.kt`):** Replaced `syllablePeaks < 4` (which falsely rejected smooth connected speech) with `durationSec * voicedRatio >= 0.35f`, tuned Hinglish `SpeechRecognizer` threshold to `35%`, and boosted waveform responsiveness (`7.5x`).
+
+### Strict Speaker Separation & Echo-Tail Gate Fix (`v1.0.68`, `versionCode = 69`)
+- **`LiveAudioEngine.kt`:** Scoped `isInEchoTail` bypass to `!ownerGateActive` so post-playback speech is always verified by Stage 4 Owner Voice Gate.
+- **`SpeakerEmbeddingEngine.kt`:** Mean-centered `MFCC[1..25]` + mean-centered `std[1..25]` (zero all-positive bias) + Pitch F0 guard (`relPitchDiff > 0.20f` penalty) so different voices / impersonations are strictly rejected.

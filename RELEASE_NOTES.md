@@ -1,3 +1,8 @@
+## v1.0.68 (Build 69) — Strict Real-World Speaker Separation & Echo-Tail Gate Fix
+- **Closed `isInEchoTail` Gate Bypass (`LiveAudioEngine.kt`):** Previously speech within `780ms` after AI stopped speaking bypassed the Owner gate. Now EVERY speech frame must pass Owner verification when Owner Lock is ON.
+- **Eliminated All-Positive Delta Bias (`SpeakerEmbeddingEngine.kt`):** Replaced all-positive `abs(Delta-MFCC)` (which inflated stranger cosine similarity) with mean-centered `MFCC[1..25]` formants + mean-centered spectral variance + explicit Pitch F0 guard (`>20%` pitch shift penalty).
+- **Note for Enrolled Owners:** Tap **Re-enroll** once on your Owner profile if needed so your saved voiceprint uses the new zero-bias centered embedding.
+
 ## v1.0.67 (Build 68) — Connected-Speech Enrollment & Waveform Fix
 - **Fixed False `"Sentence sounded incomplete"` Error:** Replaced rigid syllable-valley counting (which merged connected speech into 1–2 peaks) with active voiced duration verification (`durationSec * voicedRatio >= 0.35s`).
 - **Hinglish SpeechRecognizer Tolerance & Waveform Gain:** Adjusted word-match tolerance to `35%` for Hinglish phonetic variance and boosted live waveform visual responsiveness (`7.5x`).
