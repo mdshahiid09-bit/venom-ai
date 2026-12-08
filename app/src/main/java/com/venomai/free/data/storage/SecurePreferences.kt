@@ -107,8 +107,32 @@ class SecurePreferences(context: Context) {
     }
 
     fun saveSettings(settings: VenomSettings) {
+        val prevModel = configPrefs.getString(KEY_MODEL_ID, BuildConfig.DEFAULT_LIVE_MODEL)
+            ?: BuildConfig.DEFAULT_LIVE_MODEL
+        val prevOrb = configPrefs.getString(KEY_ORB_STYLE, OrbStyle.DEFAULT.id) ?: OrbStyle.DEFAULT.id
+        val prevSystemInstruction = configPrefs.getString(
+            KEY_SYSTEM_INSTRUCTION,
+            VenomSettings.DEFAULT_SYSTEM_INSTRUCTION
+        ) ?: VenomSettings.DEFAULT_SYSTEM_INSTRUCTION
+        val prevPersonality = configPrefs.getString(KEY_VOICE_PERSONALITY, "Professional Jarvis")
+            ?: "Professional Jarvis"
+
         encryptedPrefs.edit().putString(KEY_API_KEY, settings.apiKey.trim()).apply()
-        configPrefs.edit()
+        val edit = configPrefs.edit()
+        if (prevModel != settings.modelId) {
+            edit.putString(KEY_PREVIOUS_MODEL_ID, prevModel)
+        }
+        val nextOrb = OrbStyle.fromId(settings.orbStyleId).id
+        if (prevOrb != nextOrb) {
+            edit.putString(KEY_PREVIOUS_ORB_STYLE, prevOrb)
+        }
+        if (prevSystemInstruction != settings.systemInstruction) {
+            edit.putString(KEY_PREVIOUS_SYSTEM_INSTRUCTION, prevSystemInstruction)
+        }
+        if (prevPersonality != settings.voicePersonality) {
+            edit.putString(KEY_PREVIOUS_VOICE_PERSONALITY, prevPersonality)
+        }
+        edit
             .putString(KEY_MODEL_ID, settings.modelId)
             .putString(KEY_VOICE_NAME, settings.voiceName)
             .putString(KEY_LANGUAGE_CODE, settings.languageCode)
@@ -120,10 +144,22 @@ class SecurePreferences(context: Context) {
             .putBoolean(KEY_MIC_GAIN_BOOST, settings.micGainBoostEnabled)
             .putBoolean(KEY_MEMORY_PAUSED, settings.memoryPaused)
             .putString(KEY_VOICE_PERSONALITY, settings.voicePersonality)
-            .putString(KEY_ORB_STYLE, OrbStyle.fromId(settings.orbStyleId).id)
+            .putString(KEY_ORB_STYLE, nextOrb)
             .putString(KEY_GIRLFRIEND_VOICE, if (VoiceCatalog.isAllowedForGirlfriendMode(settings.girlfriendVoiceName)) settings.girlfriendVoiceName else VoiceCatalog.DEFAULT_GIRLFRIEND_VOICE_ID)
             .apply()
     }
+
+    fun loadPreviousOrbStyleId(): String? =
+        configPrefs.getString(KEY_PREVIOUS_ORB_STYLE, null)?.takeIf { it.isNotBlank() }
+
+    fun loadPreviousModelId(): String? =
+        configPrefs.getString(KEY_PREVIOUS_MODEL_ID, null)?.takeIf { it.isNotBlank() }
+
+    fun loadPreviousPersonaPrompt(): String? =
+        configPrefs.getString(KEY_PREVIOUS_SYSTEM_INSTRUCTION, null)?.takeIf { it.isNotBlank() }
+
+    fun loadPreviousVoicePersonality(): String? =
+        configPrefs.getString(KEY_PREVIOUS_VOICE_PERSONALITY, null)?.takeIf { it.isNotBlank() }
 
 
     fun loadUserProfile(): UserPersonalProfile {
@@ -512,6 +548,10 @@ class SecurePreferences(context: Context) {
         private const val KEY_MEMORY_PAUSED = "venom_memory_paused"
         private const val KEY_VOICE_PERSONALITY = "venom_voice_personality"
         private const val KEY_ORB_STYLE = "venom_orb_style"
+        private const val KEY_PREVIOUS_ORB_STYLE = "venom_previous_orb_style"
+        private const val KEY_PREVIOUS_MODEL_ID = "venom_previous_model_id"
+        private const val KEY_PREVIOUS_SYSTEM_INSTRUCTION = "venom_previous_system_instruction"
+        private const val KEY_PREVIOUS_VOICE_PERSONALITY = "venom_previous_voice_personality"
         private const val KEY_GIRLFRIEND_VOICE = "venom_girlfriend_voice"
         private const val KEY_USER_PROFILE = "venom_user_profile_json"
         private const val KEY_GLOBAL_CUSTOM_INSTRUCTIONS = "venom_global_custom_instructions_json"

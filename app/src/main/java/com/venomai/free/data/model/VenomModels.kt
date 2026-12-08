@@ -303,7 +303,8 @@ sealed interface UpdateUiState {
         val totalBytes: Long = release.apkSizeBytes,
         val speedBytesPerSec: Long = 0L,
         val downloadedApkPath: String? = null,
-        val errorMessage: String? = null
+        val errorMessage: String? = null,
+        val isBackgroundMode: Boolean = false
     ) : UpdateUiState
     data class CheckError(val message: String) : UpdateUiState
 }

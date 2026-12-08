@@ -217,8 +217,14 @@ class SystemPromptEngine {
             "12) Contact lookup: call search_contact. " +
             "13) Phone calls: ALWAYS ask user confirmation before calling call_contact with confirm=true, and NEVER claim a call connected or completed. " +
             "14) Notifications: never guess — always call get_recent_notifications; set include_messaging_content=true ONLY when user explicitly asks to read messaging app text. " +
-            "15) Girlfriend Mode voice control: call control_girlfriend_mode (action: enable, disable, set_name, set_voice, or set_language; optional value) whenever the user asks to turn Girlfriend Mode on/off, change companion name, switch female voice (Aoede, Kore, Leda, Zephyr only), or switch Girlfriend Mode language (Hinglish, Hindi, English). NEVER falsely claim a setting changed if the tool returns an error. " +
-            "16) MULTI-TASK 1-COMMAND EXECUTION: When the user asks for multiple actions in a single command (up to 6 tasks, e.g. 'Torch on karo, brightness 70% karo, volume 80% karo aur Chrome kholo'), emit ALL required tool calls together in one turn so every requested action executes cleanly in sequence, then report the exact honest result of EACH task."
+            "15) Orb design: call change_orb (action: set, restore_previous, list) to switch, list, or restore the Orb style. Never invent unsupported Orb styles. " +
+            "16) Language change: call change_language (action: set, get_current, list) to change assistant speech/response language. Never silently select an unsupported language. " +
+            "17) Custom Instructions: call manage_custom_instructions (action: add, view, edit, delete, enable, disable). NEVER overwrite existing instructions on add; ask clarification if ambiguous; ALWAYS ask user confirmation and wait for confirm=true before action='delete'. " +
+            "18) Live model switch: call switch_live_model (action: set, list, get_current, restore_previous) to switch or inspect the Gemini Live voice model. " +
+            "19) App updates: call manage_app_update (action: check, download, status, install) to check GitHub Releases, download updates in background, report download progress, or open Android installer after confirmation. " +
+            "20) Persona Studio: call manage_persona_studio (action: open, set, restore_previous, list, get_current) to open Persona Studio or switch/restore a supported persona. " +
+            "21) Girlfriend Mode & Name: call toggle_girlfriend_mode (enabled: true/false) to turn Girlfriend Mode ON or OFF; call manage_gf_name (action: get, set, reset) to read, update, or reset the companion name. " +
+            "22) MULTI-TASK 1-COMMAND EXECUTION: When the user asks for multiple actions in a single command (up to 6 tasks, e.g. 'Torch on karo, brightness 70% karo, volume 80% karo aur Chrome kholo'), emit ALL required tool calls together in one turn so every requested action executes cleanly in sequence, then report the exact honest result of EACH task."
     }
 
     private fun buildResponseFormattingSection(mode: PromptMode): String {

@@ -1,5 +1,6 @@
 package com.venomai.free.brain
 
+import com.venomai.free.brain.tools.AppToolRegistry
 import com.venomai.free.config.DeveloperIdentity
 import com.venomai.free.data.live.LiveFunctionCall
 import com.venomai.free.data.tools.DeviceToolsExecutor
@@ -48,7 +49,8 @@ class AIToolOrchestrator(
         maxToolsOverride: Int = MAX_TOOLS_PER_TURN,
         blockedTools: Set<String> = emptySet(),
         planLabel: String = "FREE",
-        lockMessageOverride: String = ""
+        lockMessageOverride: String = "",
+        customAppToolExecutor: (suspend (LiveFunctionCall) -> ToolExecutionResult?)? = null
     ): List<OrchestratedToolRun> {
         val ordered = calls.sortedBy { if (it.name in launchTools) 1 else 0 }
         val outputs = mutableListOf<OrchestratedToolRun>()
@@ -128,7 +130,15 @@ class AIToolOrchestrator(
             val rawResult = withContext(Dispatchers.IO) {
                 try {
                     withTimeout(TOOL_TIMEOUT_MS) {
-                        executor.execute(call.name, call.args)
+                        if (AppToolRegistry.isApprovedAppTool(call.name) && customAppToolExecutor != null) {
+                            customAppToolExecutor(call) ?: ToolExecutionResult(
+                                responseText = "${call.name} failed: no handler registered",
+                                chatNotice = "handler missing",
+                                isError = true
+                            )
+                        } else {
+                            executor.execute(call.name, call.args)
+                        }
                     }
                 } catch (e: TimeoutCancellationException) {
                     ToolExecutionResult(
@@ -175,6 +185,9 @@ class AIToolOrchestrator(
                     p.contentOrNull?.trim()?.removeSuffix("%")?.toDoubleOrNull() != null
             }
 
+            if (AppToolRegistry.isApprovedAppTool(name)) {
+                return AppToolRegistry.validateArgs(name, args)
+            }
             return when (name) {
                 "open_app" -> if (str("name").isEmpty()) "app 'name' is required" else null
                 "play_youtube" -> if (str("query").isEmpty()) "search 'query' is required" else null

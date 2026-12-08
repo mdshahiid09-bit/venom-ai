@@ -269,7 +269,8 @@ class GitHubUpdateManager(private val context: Context) {
 
     data class ApkArchiveVersion(
         val versionName: String,
-        val versionCode: Long
+        val versionCode: Long,
+        val packageName: String = ""
     )
 
     fun inspectDownloadedApk(apkFile: File): ApkArchiveVersion? {
@@ -292,7 +293,11 @@ class GitHubUpdateManager(private val context: Context) {
                 @Suppress("DEPRECATION")
                 pkgInfo.versionCode.toLong()
             }
-            ApkArchiveVersion(versionName = vName, versionCode = vCode)
+            ApkArchiveVersion(
+                versionName = vName,
+                versionCode = vCode,
+                packageName = pkgInfo.packageName.orEmpty()
+            )
         } catch (_: Exception) {
             null
         }

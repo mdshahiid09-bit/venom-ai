@@ -3,6 +3,7 @@ package com.venomai.free.data.live
 import android.util.Base64
 import com.venomai.free.brain.PromptMode
 import com.venomai.free.brain.SystemPromptEngine
+import com.venomai.free.brain.tools.AppToolRegistry
 import com.venomai.free.data.model.MemoryEntry
 import com.venomai.free.data.model.CustomerLicenseState
 import com.venomai.free.data.model.GirlfriendModeConfig
@@ -157,306 +158,7 @@ class GeminiLiveClient(
         })
     }
 
-    private fun buildTools(): JsonArray {
-        return buildJsonArray {
-            add(buildJsonObject {
-                put("functionDeclarations", buildJsonArray {
-                    add(buildJsonObject {
-                        put("name", "set_torch")
-                        put("description", "Turn the phone rear camera torch / flashlight / light on or off whenever the user asks.")
-                        put("parameters", buildJsonObject {
-                            put("type", "OBJECT")
-                            put("properties", buildJsonObject {
-                                put("on", buildJsonObject {
-                                    put("type", "BOOLEAN")
-                                    put("description", "true to turn torch on, false to turn it off")
-                                })
-                            })
-                            put("required", buildJsonArray { add(JsonPrimitive("on")) })
-                        })
-                    })
-
-                    add(buildJsonObject {
-                        put("name", "get_time")
-                        put("description", "Get the exact real-time current device clock (hours, minutes, seconds, timezone, and date). MUST be called fresh every single time the user asks for the time or date; never reuse earlier times from history.")
-                    })
-
-                    add(buildJsonObject {
-                        put("name", "get_battery")
-                        put("description", "Get the phone's exact battery percentage, charging state, and charger type (AC/USB/wireless). Always call this when asked about battery.")
-                    })
-
-                    add(buildJsonObject {
-                        put("name", "open_app")
-                        put("description", "Open any installed app on the user's phone by name (WhatsApp, Camera, Chrome, etc.).")
-                        put("parameters", buildJsonObject {
-                            put("type", "OBJECT")
-                            put("properties", buildJsonObject {
-                                put("name", buildJsonObject {
-                                    put("type", "STRING")
-                                    put("description", "Name of the app to open")
-                                })
-                            })
-                            put("required", buildJsonArray { add(JsonPrimitive("name")) })
-                        })
-                    })
-
-                    add(buildJsonObject {
-                        put("name", "set_volume")
-                        put("description", "Set the phone's volume from 0 to 100 percent whenever the user asks to increase, decrease, mute, or set volume.")
-                        put("parameters", buildJsonObject {
-                            put("type", "OBJECT")
-                            put("properties", buildJsonObject {
-                                put("percent", buildJsonObject {
-                                    put("type", "NUMBER")
-                                    put("description", "Target volume percentage from 0 to 100")
-                                })
-                            })
-                            put("required", buildJsonArray { add(JsonPrimitive("percent")) })
-                        })
-                    })
-
-                    add(buildJsonObject {
-                        put("name", "play_youtube")
-                        put("description", "Search YouTube for a song or video and automatically play the first real non-ad video.")
-                        put("parameters", buildJsonObject {
-                            put("type", "OBJECT")
-                            put("properties", buildJsonObject {
-                                put("query", buildJsonObject {
-                                    put("type", "STRING")
-                                    put("description", "Song or video name to play on YouTube")
-                                })
-                            })
-                            put("required", buildJsonArray { add(JsonPrimitive("query")) })
-                        })
-                    })
-
-                    add(buildJsonObject {
-                        put("name", "send_whatsapp_message")
-                        put("description", "Send a WhatsApp message automatically via Android Accessibility to a contact or phone number.")
-                        put("parameters", buildJsonObject {
-                            put("type", "OBJECT")
-                            put("properties", buildJsonObject {
-                                put("recipient", buildJsonObject {
-                                    put("type", "STRING")
-                                    put("description", "Contact name or phone number")
-                                })
-                                put("message", buildJsonObject {
-                                    put("type", "STRING")
-                                    put("description", "Exact message text to send")
-                                })
-                            })
-                            put("required", buildJsonArray {
-                                add(JsonPrimitive("recipient"))
-                                add(JsonPrimitive("message"))
-                            })
-                        })
-                    })
-
-                    add(buildJsonObject {
-                        put("name", "remember")
-                        put("description", "Save a lasting fact about the user into categorized long-term memory only with user consent or explicit request.")
-                        put("parameters", buildJsonObject {
-                            put("type", "OBJECT")
-                            put("properties", buildJsonObject {
-                                put("fact", buildJsonObject {
-                                    put("type", "STRING")
-                                    put("description", "One clear sentence describing the fact to remember")
-                                })
-                                put("category", buildJsonObject {
-                                    put("type", "STRING")
-                                    put("description", "Optional category: Personal, Preferences, Work, Important, or General")
-                                })
-                            })
-                            put("required", buildJsonArray { add(JsonPrimitive("fact")) })
-                        })
-                    })
-
-                    add(buildJsonObject {
-                        put("name", "forget")
-                        put("description", "Remove saved memories matching a topic or fact when the user asks to forget something.")
-                        put("parameters", buildJsonObject {
-                            put("type", "OBJECT")
-                            put("properties", buildJsonObject {
-                                put("about", buildJsonObject {
-                                    put("type", "STRING")
-                                    put("description", "Topic or keyword to forget")
-                                })
-                            })
-                            put("required", buildJsonArray { add(JsonPrimitive("about")) })
-                        })
-                    })
-
-                    add(buildJsonObject {
-                        put("name", "list_memories")
-                        put("description", "List saved facts remembered about the user, optionally filtered by category (Personal, Preferences, Work, Important, General).")
-                        put("parameters", buildJsonObject {
-                            put("type", "OBJECT")
-                            put("properties", buildJsonObject {
-                                put("category", buildJsonObject {
-                                    put("type", "STRING")
-                                    put("description", "Optional category filter: Personal, Preferences, Work, Important, or General")
-                                })
-                            })
-                        })
-                    })
-
-                    add(buildJsonObject {
-                        put("name", "set_wifi")
-                        put("description", "Turn Wi-Fi on or off, or open the Wi-Fi system panel on Android 10+ where direct toggling is restricted.")
-                        put("parameters", buildJsonObject {
-                            put("type", "OBJECT")
-                            put("properties", buildJsonObject {
-                                put("on", buildJsonObject {
-                                    put("type", "BOOLEAN")
-                                    put("description", "true to turn Wi-Fi on, false to turn Wi-Fi off")
-                                })
-                            })
-                            put("required", buildJsonArray { add(JsonPrimitive("on")) })
-                        })
-                    })
-
-                    add(buildJsonObject {
-                        put("name", "get_wifi_status")
-                        put("description", "Check whether Wi-Fi is ON or OFF and return the connected Wi-Fi network name if available.")
-                    })
-
-                    add(buildJsonObject {
-                        put("name", "set_bluetooth")
-                        put("description", "Turn Bluetooth on or off, or open the system Bluetooth prompt/settings when restricted by Android.")
-                        put("parameters", buildJsonObject {
-                            put("type", "OBJECT")
-                            put("properties", buildJsonObject {
-                                put("on", buildJsonObject {
-                                    put("type", "BOOLEAN")
-                                    put("description", "true to turn Bluetooth on, false to turn Bluetooth off")
-                                })
-                            })
-                            put("required", buildJsonArray { add(JsonPrimitive("on")) })
-                        })
-                    })
-
-                    add(buildJsonObject {
-                        put("name", "get_bluetooth_status")
-                        put("description", "Check whether Bluetooth is ON or OFF and return connected device names if available.")
-                    })
-
-                    add(buildJsonObject {
-                        put("name", "set_brightness")
-                        put("description", "Set the phone's screen brightness to a percentage from 0 to 100.")
-                        put("parameters", buildJsonObject {
-                            put("type", "OBJECT")
-                            put("properties", buildJsonObject {
-                                put("percent", buildJsonObject {
-                                    put("type", "NUMBER")
-                                    put("description", "Target screen brightness percentage from 0 to 100")
-                                })
-                            })
-                            put("required", buildJsonArray { add(JsonPrimitive("percent")) })
-                        })
-                    })
-
-                    add(buildJsonObject {
-                        put("name", "get_brightness")
-                        put("description", "Get the phone's current screen brightness percentage and auto/manual mode.")
-                    })
-
-                    add(buildJsonObject {
-                        put("name", "set_dnd")
-                        put("description", "Enable or disable Do Not Disturb (DND) or Silent mode on the phone.")
-                        put("parameters", buildJsonObject {
-                            put("type", "OBJECT")
-                            put("properties", buildJsonObject {
-                                put("enabled", buildJsonObject {
-                                    put("type", "BOOLEAN")
-                                    put("description", "true to turn DND on, false to turn DND off")
-                                })
-                                put("mode", buildJsonObject {
-                                    put("type", "STRING")
-                                    put("description", "DND mode: priority, total_silence, or alarms_only")
-                                })
-                            })
-                            put("required", buildJsonArray { add(JsonPrimitive("enabled")) })
-                        })
-                    })
-
-                    add(buildJsonObject {
-                        put("name", "get_dnd_status")
-                        put("description", "Check the actual current Do Not Disturb (DND) mode on the phone.")
-                    })
-
-                    add(buildJsonObject {
-                        put("name", "search_contact")
-                        put("description", "Search the user's phone contacts by name (case-insensitive, partial/fuzzy matching) and return matching full names with last 4 digits.")
-                        put("parameters", buildJsonObject {
-                            put("type", "OBJECT")
-                            put("properties", buildJsonObject {
-                                put("name", buildJsonObject {
-                                    put("type", "STRING")
-                                    put("description", "Contact name to search for")
-                                })
-                            })
-                            put("required", buildJsonArray { add(JsonPrimitive("name")) })
-                        })
-                    })
-
-                    add(buildJsonObject {
-                        put("name", "call_contact")
-                        put("description", "Place a phone call to a contact or phone number. Always require explicit user confirmation (confirm=true) before calling.")
-                        put("parameters", buildJsonObject {
-                            put("type", "OBJECT")
-                            put("properties", buildJsonObject {
-                                put("name", buildJsonObject {
-                                    put("type", "STRING")
-                                    put("description", "Contact full name or phone number to call")
-                                })
-                                put("confirm", buildJsonObject {
-                                    put("type", "BOOLEAN")
-                                    put("description", "true ONLY after the user explicitly confirmed calling this contact; false to look up and ask confirmation first")
-                                })
-                            })
-                            put("required", buildJsonArray {
-                                add(JsonPrimitive("name"))
-                                add(JsonPrimitive("confirm"))
-                            })
-                        })
-                    })
-
-                    add(buildJsonObject {
-                        put("name", "get_recent_notifications")
-                        put("description", "Read up to 10 recent phone notifications (app name, title, and safe text). Always call this when asked about notifications.")
-                        put("parameters", buildJsonObject {
-                            put("type", "OBJECT")
-                            put("properties", buildJsonObject {
-                                put("include_messaging_content", buildJsonObject {
-                                    put("type", "BOOLEAN")
-                                    put("description", "Set true ONLY when the user explicitly asks to read message text from WhatsApp or other messaging apps; otherwise false")
-                                })
-                            })
-                        })
-                    })
-                    add(buildJsonObject {
-                        put("name", "control_girlfriend_mode")
-                        put("description", "Control Venom AI Advanced Girlfriend Mode settings by voice: enable or disable Girlfriend Mode, change the companion name, switch between verified female Gemini Live voices (Aoede, Kore, Leda, Zephyr only), or change Girlfriend Mode language (Hinglish, Hindi, English).")
-                        put("parameters", buildJsonObject {
-                            put("type", "OBJECT")
-                            put("properties", buildJsonObject {
-                                put("action", buildJsonObject {
-                                    put("type", "STRING")
-                                    put("description", "One of: enable, disable, set_name, set_voice, set_language")
-                                })
-                                put("value", buildJsonObject {
-                                    put("type", "STRING")
-                                    put("description", "New companion name (for set_name), female voice ID Aoede/Kore/Leda/Zephyr (for set_voice), or Hinglish/Hindi/English (for set_language)")
-                                })
-                            })
-                            put("required", buildJsonArray { add(JsonPrimitive("action")) })
-                        })
-                    })
-                })
-            })
-        }
-    }
+    private fun buildTools(): JsonArray = buildAllToolsJsonArray()
 
     private fun buildSetupPayload(settings: VenomSettings, memories: List<MemoryEntry>, recentContext: List<String>, userProfile: UserPersonalProfile, customInstructions: GlobalCustomInstructionsConfig, girlfriendMode: GirlfriendModeConfig, licenseState: CustomerLicenseState, supportLinks: RemoteSupportLinks, freePlanPolicy: RemoteFreePlanPolicy, adminDiagnosticContext: String, plans: List<com.venomai.free.data.remote.RemotePlanCatalogItem>, featureFlags: com.venomai.free.data.remote.RemoteFeatureFlags): String {
         val modelMeta = VenomPresets.modelById(settings.modelId)
@@ -694,6 +396,272 @@ class GeminiLiveClient(
     }
 
     companion object {
+        fun buildDeviceAndMemoryDeclarations(): List<JsonObject> = listOf(
+            buildJsonObject {
+                put("name", "set_torch")
+                put("description", "Turn the phone rear camera torch / flashlight / light on or off whenever the user asks.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("on", buildJsonObject {
+                            put("type", "BOOLEAN")
+                            put("description", "true to turn torch on, false to turn it off")
+                        })
+                    })
+                    put("required", buildJsonArray { add(JsonPrimitive("on")) })
+                })
+            },
+            buildJsonObject {
+                put("name", "get_time")
+                put("description", "Get the exact real-time current device clock (hours, minutes, seconds, timezone, and date). MUST be called fresh every single time the user asks for the time or date; never reuse earlier times from history.")
+            },
+            buildJsonObject {
+                put("name", "get_battery")
+                put("description", "Get the phone's exact battery percentage, charging state, and charger type (AC/USB/wireless). Always call this when asked about battery.")
+            },
+            buildJsonObject {
+                put("name", "open_app")
+                put("description", "Open any installed app on the user's phone by name (WhatsApp, Camera, Chrome, etc.).")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("name", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Name of the app to open")
+                        })
+                    })
+                    put("required", buildJsonArray { add(JsonPrimitive("name")) })
+                })
+            },
+            buildJsonObject {
+                put("name", "set_volume")
+                put("description", "Set the phone's volume from 0 to 100 percent whenever the user asks to increase, decrease, mute, or set volume.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("percent", buildJsonObject {
+                            put("type", "NUMBER")
+                            put("description", "Target volume percentage from 0 to 100")
+                        })
+                    })
+                    put("required", buildJsonArray { add(JsonPrimitive("percent")) })
+                })
+            },
+            buildJsonObject {
+                put("name", "play_youtube")
+                put("description", "Search YouTube for a song or video and automatically play the first real non-ad video.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("query", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Song or video name to play on YouTube")
+                        })
+                    })
+                    put("required", buildJsonArray { add(JsonPrimitive("query")) })
+                })
+            },
+            buildJsonObject {
+                put("name", "send_whatsapp_message")
+                put("description", "Send a WhatsApp message automatically via Android Accessibility to a contact or phone number.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("recipient", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Contact name or phone number")
+                        })
+                        put("message", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Exact message text to send")
+                        })
+                    })
+                    put("required", buildJsonArray {
+                        add(JsonPrimitive("recipient"))
+                        add(JsonPrimitive("message"))
+                    })
+                })
+            },
+            buildJsonObject {
+                put("name", "remember")
+                put("description", "Save a lasting fact about the user into categorized long-term memory only with user consent or explicit request.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("fact", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "One clear sentence describing the fact to remember")
+                        })
+                        put("category", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Optional category: Personal, Preferences, Work, Important, or General")
+                        })
+                    })
+                    put("required", buildJsonArray { add(JsonPrimitive("fact")) })
+                })
+            },
+            buildJsonObject {
+                put("name", "forget")
+                put("description", "Remove saved memories matching a topic or fact when the user asks to forget something.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("about", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Topic or keyword to forget")
+                        })
+                    })
+                    put("required", buildJsonArray { add(JsonPrimitive("about")) })
+                })
+            },
+            buildJsonObject {
+                put("name", "list_memories")
+                put("description", "List saved facts remembered about the user, optionally filtered by category (Personal, Preferences, Work, Important, General).")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("category", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Optional category filter: Personal, Preferences, Work, Important, or General")
+                        })
+                    })
+                })
+            },
+            buildJsonObject {
+                put("name", "set_wifi")
+                put("description", "Turn Wi-Fi on or off, or open the Wi-Fi system panel on Android 10+ where direct toggling is restricted.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("on", buildJsonObject {
+                            put("type", "BOOLEAN")
+                            put("description", "true to turn Wi-Fi on, false to turn Wi-Fi off")
+                        })
+                    })
+                    put("required", buildJsonArray { add(JsonPrimitive("on")) })
+                })
+            },
+            buildJsonObject {
+                put("name", "get_wifi_status")
+                put("description", "Check whether Wi-Fi is ON or OFF and return the connected Wi-Fi network name if available.")
+            },
+            buildJsonObject {
+                put("name", "set_bluetooth")
+                put("description", "Turn Bluetooth on or off, or open the system Bluetooth prompt/settings when restricted by Android.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("on", buildJsonObject {
+                            put("type", "BOOLEAN")
+                            put("description", "true to turn Bluetooth on, false to turn Bluetooth off")
+                        })
+                    })
+                    put("required", buildJsonArray { add(JsonPrimitive("on")) })
+                })
+            },
+            buildJsonObject {
+                put("name", "get_bluetooth_status")
+                put("description", "Check whether Bluetooth is ON or OFF and return connected device names if available.")
+            },
+            buildJsonObject {
+                put("name", "set_brightness")
+                put("description", "Set the phone's screen brightness to a percentage from 0 to 100.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("percent", buildJsonObject {
+                            put("type", "NUMBER")
+                            put("description", "Target screen brightness percentage from 0 to 100")
+                        })
+                    })
+                    put("required", buildJsonArray { add(JsonPrimitive("percent")) })
+                })
+            },
+            buildJsonObject {
+                put("name", "get_brightness")
+                put("description", "Get the phone's current screen brightness percentage and auto/manual mode.")
+            },
+            buildJsonObject {
+                put("name", "set_dnd")
+                put("description", "Enable or disable Do Not Disturb (DND) or Silent mode on the phone.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("enabled", buildJsonObject {
+                            put("type", "BOOLEAN")
+                            put("description", "true to turn DND on, false to turn DND off")
+                        })
+                        put("mode", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "DND mode: priority, total_silence, or alarms_only")
+                        })
+                    })
+                    put("required", buildJsonArray { add(JsonPrimitive("enabled")) })
+                })
+            },
+            buildJsonObject {
+                put("name", "get_dnd_status")
+                put("description", "Check the actual current Do Not Disturb (DND) mode on the phone.")
+            },
+            buildJsonObject {
+                put("name", "search_contact")
+                put("description", "Search the user's phone contacts by name (case-insensitive, partial/fuzzy matching) and return matching full names with last 4 digits.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("name", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Contact name to search for")
+                        })
+                    })
+                    put("required", buildJsonArray { add(JsonPrimitive("name")) })
+                })
+            },
+            buildJsonObject {
+                put("name", "call_contact")
+                put("description", "Place a phone call to a contact or phone number. Always require explicit user confirmation (confirm=true) before calling.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("name", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Contact full name or phone number to call")
+                        })
+                        put("confirm", buildJsonObject {
+                            put("type", "BOOLEAN")
+                            put("description", "true ONLY after the user explicitly confirmed calling this contact; false to look up and ask confirmation first")
+                        })
+                    })
+                    put("required", buildJsonArray {
+                        add(JsonPrimitive("name"))
+                        add(JsonPrimitive("confirm"))
+                    })
+                })
+            },
+            buildJsonObject {
+                put("name", "get_recent_notifications")
+                put("description", "Read up to 10 recent phone notifications (app name, title, and safe text). Always call this when asked about notifications.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("include_messaging_content", buildJsonObject {
+                            put("type", "BOOLEAN")
+                            put("description", "Set true ONLY when the user explicitly asks to read message text from WhatsApp or other messaging apps; otherwise false")
+                        })
+                    })
+                })
+            }
+        )
+
+        fun buildAllToolsJsonArray(): JsonArray = buildJsonArray {
+            add(buildJsonObject {
+                put("functionDeclarations", buildJsonArray {
+                    buildDeviceAndMemoryDeclarations().forEach { add(it) }
+                    AppToolRegistry.buildFunctionDeclarationsList().forEach { add(it) }
+                })
+            })
+        }
+
         private const val CONVERSATION_AND_STYLE_RULES =
             "STRICT Conversation & Language Rules: " +
             "1) MANDATORY LANGUAGE MIRRORING: Always reply in the EXACT language the user speaks. If the user speaks Hindi or Hinglish (such as 'kya haal hai', 'time batao', 'bhai', 'battery kitni hai'), you MUST speak back in natural everyday Hinglish/Hindi — NEVER reply in pure English when spoken to in Hinglish or Hindi. If the user speaks pure English, reply in English. " +

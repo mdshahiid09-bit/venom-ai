@@ -90,7 +90,7 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          gradle testDebugUnitTest assembleDebug assembleRelease \
+          gradle testDebugUnitTest lintDebug assembleDebug assembleRelease \
             -PVENOM_GITHUB_OWNER="${{ github.repository_owner }}" \
             -PVENOM_GITHUB_REPO="${{ github.event.repository.name }}" \
             --stacktrace --no-daemon

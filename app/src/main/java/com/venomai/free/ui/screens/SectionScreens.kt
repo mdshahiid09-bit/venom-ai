@@ -831,6 +831,20 @@ fun UpdatesSectionScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = VenomColors.EmeraldAccent
                 )
+            } else if (uiState.updateState is UpdateUiState.UpdateRequired) {
+                val upd = uiState.updateState
+                Spacer(modifier = Modifier.height(10.dp))
+                val statusTxt = when {
+                    upd.isDownloading -> "Background download: ${upd.progressPercent}% (${com.venomai.free.data.update.GitHubUpdateManager.formatFileSize(upd.downloadedBytes)} / ${com.venomai.free.data.update.GitHubUpdateManager.formatFileSize(upd.totalBytes)})"
+                    !upd.downloadedApkPath.isNullOrBlank() -> "v${upd.release.versionName} downloaded & ready to install."
+                    !upd.errorMessage.isNullOrBlank() -> "Download error: ${upd.errorMessage}"
+                    else -> "Update v${upd.release.versionName} available."
+                }
+                Text(
+                    text = statusTxt,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (!upd.errorMessage.isNullOrBlank()) VenomColors.CrimsonAccent else VenomColors.CyanAccent
+                )
             }
 
             Spacer(modifier = Modifier.height(14.dp))

@@ -6,6 +6,11 @@ import androidx.lifecycle.viewModelScope
 import com.venomai.free.brain.AIBrain
 import com.venomai.free.brain.AIRequest
 import com.venomai.free.brain.AdminSystemAdvisor
+import com.venomai.free.brain.OrchestratedToolRun
+import com.venomai.free.brain.PromptMode
+import com.venomai.free.brain.tools.AppToolRegistry
+import com.venomai.free.brain.tools.CustomInstructionMutationResult
+import com.venomai.free.data.chat.GeminiChatClient
 import com.venomai.free.data.live.GeminiLiveClient
 import com.venomai.free.data.live.LiveAudioEngine
 import com.venomai.free.data.live.OwnerVoiceEnrollmentRecorder
@@ -35,7 +40,9 @@ import com.venomai.free.data.model.GirlfriendModeConfig
 import com.venomai.free.data.model.LicenseEvaluator
 import com.venomai.free.data.model.PlanEntitlementEngine
 import com.venomai.free.data.model.GlobalCustomInstructionsConfig
+import com.venomai.free.data.model.OrbStyle
 import com.venomai.free.data.model.UserPersonalProfile
+import com.venomai.free.data.model.VenomPresets
 import com.venomai.free.data.model.VenomUiState
 import com.venomai.free.data.model.VoiceCatalog
 import com.venomai.free.data.remote.FirebaseRtdbRepository
@@ -46,14 +53,19 @@ import com.venomai.free.data.storage.MemoryAddOutcome
 import com.venomai.free.data.storage.MemoryStore
 import com.venomai.free.data.storage.SecurePreferences
 import com.venomai.free.data.tools.DeviceToolsExecutor
+import com.venomai.free.data.tools.ToolExecutionResult
 import com.venomai.free.BuildConfig
 import com.venomai.free.data.update.GitHubUpdateManager
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
@@ -92,14 +104,19 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private val conversationContext = ArrayDeque<String>(MAX_CONTEXT_MESSAGES)
     private var retryAttempts = 0
     private var userRequestedStop = false
+    private val chatClient = GeminiChatClient()
     private var retryJob: kotlinx.coroutines.Job? = null
     private var toolExecutionJob: kotlinx.coroutines.Job? = null
+    private var chatRequestJob: kotlinx.coroutines.Job? = null
+    private var backgroundUpdateJob: kotlinx.coroutines.Job? = null
     private var freeVoiceTimerJob: kotlinx.coroutines.Job? = null
     private var brainAnalysisJob: kotlinx.coroutines.Job? = null
     private var lastSentText: String = ""
     private var lastSentAtMs: Long = 0L
     private var lastInterruptHandledMs: Long = 0L
     @Volatile private var pendingVoicePreviewPrompt: String? = null
+    @Volatile private var pendingLiveReconnectAfterTurnReason: String? = null
+    @Volatile private var pendingModelSwitchRollbackId: String? = null
     @Volatile private var activeVoiceTurnRequestId: String? = null
     @Volatile private var lastAudioDropWarnMs: Long = 0L
     @Volatile private var lastLiveTextExchangeAtMs: Long = 0L
@@ -110,6 +127,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private val liveClient: GeminiLiveClient = GeminiLiveClient(object : GeminiLiveClient.Listener {
         override fun onSetupComplete(sessionId: Long, handshakeLatencyMs: Long) {
             val currentSettings = _uiState.value.settings
+            pendingModelSwitchRollbackId = null
             playbackController.beginSession(sessionId)
             audioEngine.setMuted(_uiState.value.isMuted)
             audioEngine.start(
@@ -234,62 +252,18 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
 
-                val gfCalls = calls.filter { it.name == "control_girlfriend_mode" }
-                val standardCalls = calls.filter { it.name != "control_girlfriend_mode" }
-                val wireBatch = mutableListOf<Triple<String, String, String>>()
-                var gfConfigChangedForReconnect = false
-
-                if (standardCalls.isNotEmpty()) {
-                    val ent = PlanEntitlementEngine.resolve(_uiState.value.licenseState, _uiState.value.rtdbState.snapshot.freePlanPolicy, _uiState.value.rtdbState.snapshot.featureFlags)
-                    val results = aiBrain.toolOrchestrator.executeBatch(
-                        calls = standardCalls,
-                        maxToolsOverride = ent.maxToolsPerTurn,
-                        blockedTools = ent.blockedTools,
-                        planLabel = ent.effectivePlan.name,
-                        lockMessageOverride = ent.freeLockMessage,
-                        onToolStarted = { call ->
-                            val chipId = UUID.randomUUID().toString()
-                            appendToolChip(chipId, call.name, "running...", ToolChipStatus.RUNNING)
-                            addLog("TOOL", "Executing ${call.name}")
-                            chipId
-                        },
-                        onToolFinished = { chipId, call, res ->
-                            updateToolChip(
-                                chipId = chipId,
-                                text = res.chatNotice,
-                                status = if (res.isError) ToolChipStatus.ERROR else ToolChipStatus.SUCCESS
-                            )
-                            addLog("TOOL", "${call.name} -> ${res.chatNotice}", isError = res.isError)
-                        }
-                    )
-                    results.forEach { run ->
-                        if (run.call.name != "get_time") {
-                            pushConversationContext("Tool(${run.call.name}): ${run.wireResponse}")
-                        }
-                        wireBatch.add(Triple(run.call.id, run.call.name, run.wireResponse))
-                    }
+                val executedRuns = executeUnifiedToolBatch(calls, isLiveSession = true)
+                val wireBatch = executedRuns.map { run ->
+                    Triple(run.call.id, run.call.name, run.wireResponse)
                 }
 
-                gfCalls.forEach { call ->
-                    val chipId = UUID.randomUUID().toString()
-                    appendToolChip(chipId, call.name, "updating...", ToolChipStatus.RUNNING)
-                    val (wireResp, notice, isErr, shouldReconnect) = handleGirlfriendModeVoiceCommand(call)
-                    updateToolChip(
-                        chipId = chipId,
-                        text = notice,
-                        status = if (isErr) ToolChipStatus.ERROR else ToolChipStatus.SUCCESS
-                    )
-                    addLog("GIRLFRIEND_MODE", "${call.name} -> $notice", isError = isErr)
-                    pushConversationContext("Tool(${call.name}): $wireResp")
-                    wireBatch.add(Triple(call.id, call.name, wireResp))
-                    if (shouldReconnect) gfConfigChangedForReconnect = true
-                }
-
-                liveClient.sendToolResponses(wireBatch)
-                if (gfConfigChangedForReconnect) {
-                    viewModelScope.launch {
-                        delay(1800L)
-                        reconnectLiveWithCurrentState("Girlfriend Mode updated")
+                val sent = liveClient.sendToolResponses(wireBatch)
+                if (!sent) {
+                    addLog("LIVE", "Failed to send tool responses over WebSocket", isError = true)
+                    val pendingReason = pendingLiveReconnectAfterTurnReason
+                    if (pendingReason != null) {
+                        pendingLiveReconnectAfterTurnReason = null
+                        reconnectLiveWithCurrentState(pendingReason)
                     }
                 }
             }
@@ -339,6 +313,14 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     state
                 }
             }
+            val pendingReconnect = pendingLiveReconnectAfterTurnReason
+            if (pendingReconnect != null) {
+                pendingLiveReconnectAfterTurnReason = null
+                viewModelScope.launch {
+                    delay(1000L)
+                    reconnectLiveWithCurrentState(pendingReconnect)
+                }
+            }
         }
 
         override fun onDisconnected(code: Int, reason: String) {
@@ -361,6 +343,25 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             commitPendingUserTurnIfNeeded()
             commitPendingModelTurnIfNeeded()
             addLog("ERROR", message, isError = true)
+
+            val rollbackModelId = pendingModelSwitchRollbackId
+            if (rollbackModelId != null) {
+                pendingModelSwitchRollbackId = null
+                val restoredSettings = _uiState.value.settings.copy(modelId = rollbackModelId)
+                storage.saveSettings(restoredSettings)
+                addLog("MODEL_SWITCH", "Rolled back Live model to previous working model: $rollbackModelId", isError = true)
+                _uiState.update {
+                    it.copy(
+                        settings = restoredSettings,
+                        previewingVoiceId = null,
+                        connectionState = LiveConnectionState.IDLE,
+                        statusMessage = "Offline",
+                        errorBanner = "Switched model failed ($message). Restored previous working model: $rollbackModelId.",
+                        snackbarMessage = "Model switch failed — restored $rollbackModelId."
+                    )
+                }
+                return
+            }
 
             val isAuthError = message.contains("401") ||
                 message.contains("403") ||
@@ -1009,10 +1010,12 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(showApiKeyMissingDialog = true) }
             return
         }
-        if (state.connectionState == LiveConnectionState.IDLE || state.connectionState == LiveConnectionState.ERROR) {
-            _uiState.update { it.copy(snackbarMessage = "Start the live session first.") }
+
+        if (!isLiveSessionActive(state.connectionState)) {
+            sendStandaloneChatText(cleaned)
             return
         }
+
         val ent = PlanEntitlementEngine.resolve(
             state.licenseState,
             state.rtdbState.snapshot.freePlanPolicy,
@@ -1051,6 +1054,1029 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             appendTranscriptMessage(TranscriptRole.USER, cleaned)
         } else {
             _uiState.update { it.copy(errorBanner = "Failed to send message over live socket.") }
+        }
+    }
+
+    private fun sendStandaloneChatText(cleaned: String) {
+        if (chatRequestJob?.isActive == true) {
+            _uiState.update { it.copy(snackbarMessage = "Waiting for previous AI Chat reply...") }
+            return
+        }
+        val state = _uiState.value
+        val nextUsed = storage.incrementDailyTurnsUsed()
+        _uiState.update {
+            it.copy(
+                dailyTurnsUsed = nextUsed,
+                errorBanner = null,
+                liveOutputPreview = "Thinking..."
+            )
+        }
+        appendTranscriptMessage(TranscriptRole.USER, cleaned)
+        val historySnapshot = conversationContext.toList()
+
+        chatRequestJob = viewModelScope.launch {
+            try {
+                val res = aiBrain.processInput(
+                    AIRequest(
+                        rawInput = cleaned,
+                        isVoiceTurn = false,
+                        recentContext = historySnapshot,
+                        settings = _uiState.value.settings
+                    )
+                )
+                addLog(
+                    "CHAT",
+                    "Intent=${res.intent.type.name} (${String.format(java.util.Locale.US, "%.2f", res.intent.confidence)})"
+                )
+                val current = _uiState.value
+                val systemPrompt = aiBrain.assembleSystemPrompt(
+                    settings = current.settings,
+                    memories = memoryStore.all(),
+                    recentContext = historySnapshot,
+                    mode = PromptMode.TEXT_CHAT,
+                    userProfile = current.userProfile,
+                    customInstructions = current.customInstructions,
+                    girlfriendMode = current.girlfriendMode,
+                    licenseState = current.licenseState,
+                    supportLinks = current.rtdbState.snapshot.supportLinks,
+                    freePlanPolicy = current.rtdbState.snapshot.freePlanPolicy,
+                    adminDiagnosticContext = AdminSystemAdvisor.buildDiagnostics(current),
+                    plans = current.rtdbState.snapshot.plans,
+                    featureFlags = current.rtdbState.snapshot.featureFlags
+                )
+                val outcome = chatClient.sendMessage(
+                    apiKey = current.settings.apiKey,
+                    systemInstruction = systemPrompt,
+                    recentContext = historySnapshot,
+                    userText = cleaned,
+                    onExecuteTools = { calls -> executeUnifiedToolBatch(calls, isLiveSession = false) }
+                )
+                _uiState.update { it.copy(liveOutputPreview = "") }
+                if (outcome.replyText != null) {
+                    val formatted = aiBrain.formatAndValidateAssistantText(outcome.replyText)
+                        ?: outcome.replyText.trim()
+                    appendTranscriptMessage(TranscriptRole.VENOM, formatted)
+                } else {
+                    val errMsg = aiBrain.handleFailure(
+                        outcome.errorMessage ?: "AI Chat request failed.",
+                        current.settings.apiKey
+                    )
+                    addLog("CHAT", errMsg, isError = true)
+                    _uiState.update { it.copy(errorBanner = errMsg) }
+                }
+            } catch (e: CancellationException) {
+                _uiState.update { it.copy(liveOutputPreview = "") }
+                throw e
+            } catch (e: Exception) {
+                val errMsg = aiBrain.handleFailure(
+                    e.localizedMessage ?: "AI Chat error.",
+                    _uiState.value.settings.apiKey
+                )
+                addLog("CHAT", errMsg, isError = true)
+                _uiState.update { it.copy(liveOutputPreview = "", errorBanner = errMsg) }
+            }
+        }
+    }
+
+    private suspend fun executeUnifiedToolBatch(
+        calls: List<LiveFunctionCall>,
+        isLiveSession: Boolean
+    ): List<OrchestratedToolRun> {
+        val standardAndAppCalls = calls.filter { it.name != "control_girlfriend_mode" }
+        val legacyGfCalls = calls.filter { it.name == "control_girlfriend_mode" }
+        val allRuns = mutableListOf<OrchestratedToolRun>()
+
+        if (standardAndAppCalls.isNotEmpty()) {
+            val state = _uiState.value
+            val ent = PlanEntitlementEngine.resolve(
+                state.licenseState,
+                state.rtdbState.snapshot.freePlanPolicy,
+                state.rtdbState.snapshot.featureFlags
+            )
+            val runs = aiBrain.toolOrchestrator.executeBatch(
+                calls = standardAndAppCalls,
+                maxToolsOverride = ent.maxToolsPerTurn,
+                blockedTools = ent.blockedTools,
+                planLabel = ent.effectivePlan.name,
+                lockMessageOverride = ent.freeLockMessage,
+                onToolStarted = { call ->
+                    val chipId = UUID.randomUUID().toString()
+                    appendToolChip(chipId, call.name, "running...", ToolChipStatus.RUNNING)
+                    addLog("TOOL", "Executing ${call.name}")
+                    chipId
+                },
+                onToolFinished = { chipId, call, res ->
+                    updateToolChip(
+                        chipId = chipId,
+                        text = res.chatNotice,
+                        status = if (res.isError) ToolChipStatus.ERROR else ToolChipStatus.SUCCESS
+                    )
+                    addLog("TOOL", "${call.name} -> ${res.chatNotice}", isError = res.isError)
+                },
+                customAppToolExecutor = { call ->
+                    executeApprovedAppTool(call, isLiveSession)
+                }
+            )
+            runs.forEach { run ->
+                if (run.call.name != "get_time") {
+                    pushConversationContext("Tool(${run.call.name}): ${run.wireResponse}")
+                }
+            }
+            allRuns.addAll(runs)
+        }
+
+        legacyGfCalls.forEach { call ->
+            val chipId = UUID.randomUUID().toString()
+            appendToolChip(chipId, call.name, "updating...", ToolChipStatus.RUNNING)
+            val (wireResp, notice, isErr, shouldReconnect) = handleGirlfriendModeVoiceCommand(call)
+            updateToolChip(
+                chipId = chipId,
+                text = notice,
+                status = if (isErr) ToolChipStatus.ERROR else ToolChipStatus.SUCCESS
+            )
+            addLog("GIRLFRIEND_MODE", "${call.name} -> $notice", isError = isErr)
+            pushConversationContext("Tool(${call.name}): $wireResp")
+            if (shouldReconnect && isLiveSession) {
+                pendingLiveReconnectAfterTurnReason = "Girlfriend Mode updated"
+            }
+            allRuns.add(
+                OrchestratedToolRun(
+                    call = call,
+                    result = ToolExecutionResult(wireResp, notice, isError = isErr),
+                    wireResponse = wireResp
+                )
+            )
+        }
+
+        return allRuns
+    }
+
+    private suspend fun executeApprovedAppTool(
+        call: LiveFunctionCall,
+        isLiveSession: Boolean
+    ): ToolExecutionResult {
+        return when (call.name) {
+            AppToolRegistry.TOOL_CHANGE_ORB -> executeChangeOrbTool(call)
+            AppToolRegistry.TOOL_CHANGE_LANGUAGE -> executeChangeLanguageTool(call, isLiveSession)
+            AppToolRegistry.TOOL_MANAGE_CUSTOM_INSTRUCTIONS -> executeManageCustomInstructionsTool(call, isLiveSession)
+            AppToolRegistry.TOOL_SWITCH_LIVE_MODEL -> executeSwitchLiveModelTool(call, isLiveSession)
+            AppToolRegistry.TOOL_MANAGE_APP_UPDATE -> executeManageAppUpdateTool(call)
+            AppToolRegistry.TOOL_MANAGE_PERSONA_STUDIO -> executeManagePersonaStudioTool(call, isLiveSession)
+            AppToolRegistry.TOOL_TOGGLE_GIRLFRIEND_MODE -> executeToggleGirlfriendModeTool(call, isLiveSession)
+            AppToolRegistry.TOOL_MANAGE_GF_NAME -> executeManageGfNameTool(call, isLiveSession)
+            else -> ToolExecutionResult(
+                responseText = "Unknown app tool: ${call.name}",
+                chatNotice = "unknown tool",
+                isError = true
+            )
+        }
+    }
+
+    // TOOL 1: ORB CHANGE
+    private fun executeChangeOrbTool(call: LiveFunctionCall): ToolExecutionResult {
+        val action = call.args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+        val rawStyle = call.args["style"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val state = _uiState.value
+        val currentStyle = OrbStyle.fromId(state.settings.orbStyleId)
+        val ent = state.currentEntitlements()
+
+        if (action == "list") {
+            val styles = OrbStyle.entries.joinToString(", ") { "${it.displayName} (${it.id})" }
+            return ToolExecutionResult(
+                responseText = "Current Orb: ${currentStyle.displayName}. Supported Orb styles: $styles",
+                chatNotice = "${OrbStyle.entries.size} Orb styles"
+            )
+        }
+
+        val targetStyle: OrbStyle = if (action == "restore_previous") {
+            val prevId = storage.loadPreviousOrbStyleId()
+                ?: return ToolExecutionResult(
+                    responseText = "No previous Orb design saved yet. Current Orb is ${currentStyle.displayName}.",
+                    chatNotice = "no previous Orb",
+                    isError = true
+                )
+            OrbStyle.fromId(prevId)
+        } else {
+            AppToolRegistry.resolveOrbStyle(rawStyle)
+                ?: return ToolExecutionResult(
+                    responseText = "Unsupported Orb style '$rawStyle'. Supported styles are: ${
+                        OrbStyle.entries.joinToString(", ") { it.displayName }
+                    }.",
+                    chatNotice = "unsupported Orb style",
+                    isError = true
+                )
+        }
+
+        if (!ent.isOrbAllowed(targetStyle.id)) {
+            return ToolExecutionResult(
+                responseText = "Orb style '${targetStyle.displayName}' requires PRO or MAX plan (Current: ${ent.effectivePlan.label}).",
+                chatNotice = "Orb locked on ${ent.effectivePlan.label}",
+                isError = true
+            )
+        }
+
+        if (targetStyle == currentStyle) {
+            return ToolExecutionResult(
+                responseText = "Orb style is already set to ${targetStyle.displayName}.",
+                chatNotice = "${targetStyle.displayName} active"
+            )
+        }
+
+        val updated = state.settings.copy(orbStyleId = targetStyle.id)
+        storage.saveSettings(updated)
+        _uiState.update {
+            it.copy(
+                settings = updated,
+                snackbarMessage = "ORB style set to ${targetStyle.displayName}."
+            )
+        }
+        return ToolExecutionResult(
+            responseText = "Orb style changed from ${currentStyle.displayName} to ${targetStyle.displayName} (${targetStyle.id}) and saved permanently.",
+            chatNotice = "Orb -> ${targetStyle.displayName}"
+        )
+    }
+
+    // TOOL 2: LANGUAGE CHANGE
+    private fun executeChangeLanguageTool(call: LiveFunctionCall, isLiveSession: Boolean): ToolExecutionResult {
+        val action = call.args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+        val rawLang = call.args["language"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val state = _uiState.value
+
+        if (action == "list") {
+            val supported = VenomPresets.locales.joinToString(", ") { "${it.label} [${it.code}]" }
+            return ToolExecutionResult(
+                responseText = "Supported assistant speech/response locales: $supported. Note: app UI labels remain English while assistant speech, STT, and response style adapt to your selected locale.",
+                chatNotice = "${VenomPresets.locales.size} locales"
+            )
+        }
+        if (action == "get_current") {
+            val cur = VenomPresets.locales.firstOrNull { it.code == state.settings.languageCode }
+            return ToolExecutionResult(
+                responseText = "Current assistant speech/response locale is ${cur?.label ?: state.settings.languageCode} (${state.settings.languageCode}). App UI remains English.",
+                chatNotice = state.settings.languageCode
+            )
+        }
+
+        val selection = AppToolRegistry.resolveLanguageSelection(rawLang)
+            ?: return ToolExecutionResult(
+                responseText = "Unsupported language '$rawLang'. Supported options: Hinglish (hi-IN), Hindi (hi-IN), English India (en-IN), English US (en-US), English UK (en-GB), English Australia (en-AU).",
+                chatNotice = "unsupported language",
+                isError = true
+            )
+
+        val updatedSettings = state.settings.copy(languageCode = selection.locale.code)
+        storage.saveSettings(updatedSettings)
+        val updatedGf = if (state.girlfriendMode.conversationLanguage != selection.companionLanguageLabel) {
+            val nextGf = state.girlfriendMode.copy(conversationLanguage = selection.companionLanguageLabel)
+            storage.saveGirlfriendMode(nextGf).getOrNull() ?: state.girlfriendMode
+        } else {
+            state.girlfriendMode
+        }
+
+        _uiState.update {
+            it.copy(
+                settings = updatedSettings,
+                girlfriendMode = updatedGf,
+                snackbarMessage = "Assistant language set to ${selection.displayLabel}."
+            )
+        }
+        if (isLiveSession) {
+            pendingLiveReconnectAfterTurnReason = "Language switched to ${selection.displayLabel}"
+        }
+        return ToolExecutionResult(
+            responseText = "Assistant response and speech locale switched to ${selection.displayLabel} [${selection.locale.code}] and persisted. Note: App UI buttons/labels remain English, while Venom AI STT/TTS and replies now use ${selection.displayLabel}.",
+            chatNotice = "Lang -> ${selection.locale.code}"
+        )
+    }
+
+    // TOOL 3: CUSTOM INSTRUCTIONS MANAGER
+    private fun executeManageCustomInstructionsTool(
+        call: LiveFunctionCall,
+        isLiveSession: Boolean
+    ): ToolExecutionResult {
+        val action = call.args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+        val content = call.args["content"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val target = call.args["target"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val confirm = call.args["confirm"]?.jsonPrimitive?.booleanOrNull ?: false
+
+        val state = _uiState.value
+        val ent = state.currentEntitlements()
+        if (action in setOf("add", "edit", "enable") && !ent.customInstructionsAllowed) {
+            return ToolExecutionResult(
+                responseText = "Global Custom Instructions require PRO or MAX plan (Current: ${ent.effectivePlan.label}).",
+                chatNotice = "PRO/MAX required",
+                isError = true
+            )
+        }
+        val maxChars = if (ent.maxCustomInstructionChars > 0) {
+            ent.maxCustomInstructionChars
+        } else {
+            GlobalCustomInstructionsConfig.MAX_CHARS
+        }
+
+        return when (val outcome = AppToolRegistry.applyCustomInstructionMutation(
+            current = state.customInstructions,
+            action = action,
+            content = content,
+            target = target,
+            confirm = confirm,
+            maxChars = maxChars
+        )) {
+            is CustomInstructionMutationResult.Success -> {
+                if (outcome.updatedConfig != state.customInstructions) {
+                    val clean = outcome.updatedConfig
+                    storage.saveCustomInstructions(clean)
+                    _uiState.update {
+                        it.copy(
+                            customInstructions = clean,
+                            snackbarMessage = "Custom Instructions updated."
+                        )
+                    }
+                    if (isLiveSession) {
+                        pendingLiveReconnectAfterTurnReason = "Custom instructions updated"
+                    }
+                }
+                ToolExecutionResult(
+                    responseText = outcome.summary,
+                    chatNotice = "instructions: $action"
+                )
+            }
+            is CustomInstructionMutationResult.NeedsConfirmation -> {
+                ToolExecutionResult(
+                    responseText = outcome.promptMessage,
+                    chatNotice = "confirm delete?",
+                    isError = false
+                )
+            }
+            is CustomInstructionMutationResult.NeedsClarification -> {
+                ToolExecutionResult(
+                    responseText = outcome.message,
+                    chatNotice = "clarification needed",
+                    isError = false
+                )
+            }
+            is CustomInstructionMutationResult.Error -> {
+                ToolExecutionResult(
+                    responseText = "Custom Instructions error: ${outcome.message}",
+                    chatNotice = "instruction rejected",
+                    isError = true
+                )
+            }
+        }
+    }
+
+    // TOOL 4: GEMINI LIVE MODEL SWITCH
+    private fun executeSwitchLiveModelTool(
+        call: LiveFunctionCall,
+        isLiveSession: Boolean
+    ): ToolExecutionResult {
+        val action = call.args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+        val rawModel = call.args["model"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val state = _uiState.value
+        val ent = state.currentEntitlements()
+        val currentModel = VenomPresets.modelById(state.settings.modelId)
+
+        if (action == "list") {
+            val available = VenomPresets.models.filter { ent.isModelAllowed(it.id) }
+            val locked = VenomPresets.models.filterNot { ent.isModelAllowed(it.id) }
+            val availText = available.joinToString(", ") { "${it.label} (${it.id})" }
+            val lockedText = if (locked.isEmpty()) "" else " | Locked on ${ent.effectivePlan.label}: ${locked.joinToString(", ") { it.label }}"
+            return ToolExecutionResult(
+                responseText = "Current Gemini Live model: ${currentModel.label} (${currentModel.id}). Available models: $availText$lockedText. Standalone AI Chat model remains unchanged.",
+                chatNotice = "${available.size} live models"
+            )
+        }
+
+        if (action == "get_current") {
+            return ToolExecutionResult(
+                responseText = "Active Gemini Live model is ${currentModel.label} (${currentModel.id}). Default model is gemini-3.8-live.",
+                chatNotice = currentModel.id
+            )
+        }
+
+        val targetModel = if (action == "restore_previous") {
+            val prevId = storage.loadPreviousModelId()
+                ?: return ToolExecutionResult(
+                    responseText = "No previous Gemini Live model saved. Current model is ${currentModel.label} (${currentModel.id}).",
+                    chatNotice = "no previous model",
+                    isError = true
+                )
+            VenomPresets.models.firstOrNull { it.id == prevId }
+                ?: return ToolExecutionResult(
+                    responseText = "Saved previous model '$prevId' is no longer compatible.",
+                    chatNotice = "incompatible model",
+                    isError = true
+                )
+        } else {
+            AppToolRegistry.resolveLiveModel(rawModel)
+                ?: return ToolExecutionResult(
+                    responseText = "Unsupported Gemini Live model '$rawModel'. Available models: ${
+                        VenomPresets.models.joinToString(", ") { "${it.label} (${it.id})" }
+                    }.",
+                    chatNotice = "unsupported model",
+                    isError = true
+                )
+        }
+
+        if (!ent.isModelAllowed(targetModel.id)) {
+            return ToolExecutionResult(
+                responseText = "Gemini Live model '${targetModel.label}' (${targetModel.id}) is locked on ${ent.effectivePlan.label} plan.",
+                chatNotice = "model locked on ${ent.effectivePlan.label}",
+                isError = true
+            )
+        }
+
+        if (targetModel.id == currentModel.id) {
+            return ToolExecutionResult(
+                responseText = "Gemini Live model is already set to ${targetModel.label} (${targetModel.id}).",
+                chatNotice = targetModel.id
+            )
+        }
+
+        val updatedSettings = state.settings.copy(modelId = targetModel.id)
+        storage.saveSettings(updatedSettings)
+        _uiState.update {
+            it.copy(
+                settings = updatedSettings,
+                snackbarMessage = "Switched Gemini Live model to ${targetModel.label}."
+            )
+        }
+        if (isLiveSession) {
+            pendingModelSwitchRollbackId = currentModel.id
+            pendingLiveReconnectAfterTurnReason = "Live model switched to ${targetModel.id}"
+        }
+        return ToolExecutionResult(
+            responseText = "Gemini Live model switched from ${currentModel.label} (${currentModel.id}) to ${targetModel.label} (${targetModel.id}). ${
+                if (isLiveSession) "Reconnecting Live session to ${targetModel.id} after this reply (auto-restores ${currentModel.id} if handshake fails)." else "Next Live session will use ${targetModel.id}."
+            } Chat AI provider configuration remains untouched.",
+            chatNotice = "Model -> ${targetModel.id}"
+        )
+    }
+
+    // TOOL 5: BACKGROUND APP UPDATE
+    private suspend fun executeManageAppUpdateTool(call: LiveFunctionCall): ToolExecutionResult {
+        val action = call.args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+        val currentVersion = updateManager.currentCleanVersion()
+
+        return when (action) {
+            "check" -> {
+                _uiState.update { it.copy(updateState = UpdateUiState.Checking) }
+                val res = updateManager.checkLatestRelease()
+                res.fold(
+                    onSuccess = { release ->
+                        if (release != null) {
+                            _uiState.update {
+                                it.copy(
+                                    updateState = UpdateUiState.UpdateRequired(
+                                        currentVersion = currentVersion,
+                                        release = release,
+                                        isBackgroundMode = true
+                                    )
+                                )
+                            }
+                            ToolExecutionResult(
+                                responseText = "Update available: Venom AI v${release.versionName} (${GitHubUpdateManager.formatFileSize(release.apkSizeBytes)}). Current version is v$currentVersion. Ask to download in background when ready.",
+                                chatNotice = "v${release.versionName} available"
+                            )
+                        } else {
+                            _uiState.update {
+                                it.copy(updateState = UpdateUiState.UpToDate(currentVersion))
+                            }
+                            ToolExecutionResult(
+                                responseText = "Venom AI v$currentVersion is already up to date with the latest GitHub release.",
+                                chatNotice = "up to date (v$currentVersion)"
+                            )
+                        }
+                    },
+                    onFailure = { err ->
+                        val msg = err.localizedMessage ?: "Unable to reach GitHub Releases."
+                        _uiState.update { it.copy(updateState = UpdateUiState.CheckError(msg)) }
+                        ToolExecutionResult(
+                            responseText = "Update check failed: $msg",
+                            chatNotice = "check failed",
+                            isError = true
+                        )
+                    }
+                )
+            }
+
+            "download" -> {
+                val existingState = _uiState.value.updateState
+                if (existingState is UpdateUiState.UpdateRequired && existingState.isDownloading) {
+                    return ToolExecutionResult(
+                        responseText = "Background download is already running for v${existingState.release.versionName}: ${existingState.progressPercent}% (${GitHubUpdateManager.formatFileSize(existingState.downloadedBytes)} / ${GitHubUpdateManager.formatFileSize(existingState.totalBytes)}).",
+                        chatNotice = "downloading ${existingState.progressPercent}%"
+                    )
+                }
+                if (existingState is UpdateUiState.UpdateRequired && !existingState.downloadedApkPath.isNullOrBlank()) {
+                    val file = File(existingState.downloadedApkPath)
+                    if (file.exists()) {
+                        return ToolExecutionResult(
+                            responseText = "Venom AI v${existingState.release.versionName} APK is already downloaded and ready to install.",
+                            chatNotice = "v${existingState.release.versionName} ready"
+                        )
+                    }
+                }
+
+                val targetRelease = if (existingState is UpdateUiState.UpdateRequired) {
+                    existingState.release
+                } else {
+                    val checkRes = updateManager.checkLatestRelease()
+                    if (checkRes.isFailure) {
+                        val msg = checkRes.exceptionOrNull()?.localizedMessage ?: "Unable to check GitHub Releases."
+                        _uiState.update { it.copy(updateState = UpdateUiState.CheckError(msg)) }
+                        return ToolExecutionResult(
+                            responseText = "Cannot start update download — GitHub check failed: $msg",
+                            chatNotice = "update check failed",
+                            isError = true
+                        )
+                    }
+                    checkRes.getOrNull() ?: run {
+                        _uiState.update { it.copy(updateState = UpdateUiState.UpToDate(currentVersion)) }
+                        return ToolExecutionResult(
+                            responseText = "Venom AI v$currentVersion is already the latest release — no download needed.",
+                            chatNotice = "already up to date"
+                        )
+                    }
+                }
+
+                startBackgroundApkDownload(targetRelease, currentVersion)
+                val notifPermOk = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                    androidx.core.content.ContextCompat.checkSelfPermission(
+                        appContext,
+                        android.Manifest.permission.POST_NOTIFICATIONS
+                    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                } else {
+                    true
+                }
+                val permNote = if (!notifPermOk) {
+                    " Note: Notification permission is disabled, so progress is tracked inside Venom AI rather than the status bar."
+                } else {
+                    " Progress notification is visible in the notification bar."
+                }
+                ToolExecutionResult(
+                    responseText = "Started background download for Venom AI v${targetRelease.versionName} (${GitHubUpdateManager.formatFileSize(targetRelease.apkSizeBytes)}).$permNote Ask for download progress anytime.",
+                    chatNotice = "downloading v${targetRelease.versionName}"
+                )
+            }
+
+            "status" -> {
+                when (val st = _uiState.value.updateState) {
+                    UpdateUiState.Idle -> ToolExecutionResult(
+                        responseText = "No update check or download running right now. Current version is v$currentVersion.",
+                        chatNotice = "idle (v$currentVersion)"
+                    )
+                    UpdateUiState.Checking -> ToolExecutionResult(
+                        responseText = "Checking GitHub Releases for updates...",
+                        chatNotice = "checking..."
+                    )
+                    is UpdateUiState.UpToDate -> ToolExecutionResult(
+                        responseText = "Venom AI v${st.currentVersion} is up to date.",
+                        chatNotice = "up to date"
+                    )
+                    is UpdateUiState.CheckError -> ToolExecutionResult(
+                        responseText = "Last update check failed: ${st.message}",
+                        chatNotice = "check error",
+                        isError = true
+                    )
+                    is UpdateUiState.UpdateRequired -> when {
+                        st.isDownloading -> ToolExecutionResult(
+                            responseText = "Downloading Venom AI v${st.release.versionName}: ${st.progressPercent}% (${GitHubUpdateManager.formatFileSize(st.downloadedBytes)} / ${GitHubUpdateManager.formatFileSize(st.totalBytes)}, ${GitHubUpdateManager.formatSpeed(st.speedBytesPerSec)}).",
+                            chatNotice = "${st.progressPercent}% downloaded"
+                        )
+                        !st.downloadedApkPath.isNullOrBlank() && File(st.downloadedApkPath).exists() -> ToolExecutionResult(
+                            responseText = "Venom AI v${st.release.versionName} APK download is 100% complete (${GitHubUpdateManager.formatFileSize(st.downloadedBytes)}) and verified. Say 'install update' to open the Android installer.",
+                            chatNotice = "100% ready to install"
+                        )
+                        !st.errorMessage.isNullOrBlank() -> ToolExecutionResult(
+                            responseText = "Background update download failed for v${st.release.versionName}: ${st.errorMessage}",
+                            chatNotice = "download failed",
+                            isError = true
+                        )
+                        else -> ToolExecutionResult(
+                            responseText = "Update v${st.release.versionName} is available and waiting to download.",
+                            chatNotice = "v${st.release.versionName} pending"
+                        )
+                    }
+                }
+            }
+
+            "install" -> {
+                val st = _uiState.value.updateState as? UpdateUiState.UpdateRequired
+                val apkPath = st?.downloadedApkPath
+                if (st == null || apkPath.isNullOrBlank() || !File(apkPath).exists()) {
+                    return ToolExecutionResult(
+                        responseText = "No downloaded update APK is ready to install. Check and download the update first.",
+                        chatNotice = "no APK downloaded",
+                        isError = true
+                    )
+                }
+                val apkFile = File(apkPath)
+                val info = updateManager.inspectDownloadedApk(apkFile)
+                if (info == null || (info.packageName.isNotBlank() && info.packageName != appContext.packageName)) {
+                    apkFile.delete()
+                    return ToolExecutionResult(
+                        responseText = "Downloaded APK failed package compatibility verification (${info?.packageName ?: "corrupt archive"}) and was removed.",
+                        chatNotice = "incompatible APK",
+                        isError = true
+                    )
+                }
+                if (!updateManager.canInstallPackages()) {
+                    _uiState.update { it.copy(showInstallPermissionDialog = true) }
+                    return ToolExecutionResult(
+                        responseText = "Android 'Install unknown apps' permission is required before Venom AI can open the package installer. Prompted permission settings dialog — please allow it and tap/say install again.",
+                        chatNotice = "install permission needed",
+                        isError = true
+                    )
+                }
+                val launched = withContext(Dispatchers.Main) {
+                    updateManager.launchApkInstaller(apkFile)
+                }
+                if (launched) {
+                    ToolExecutionResult(
+                        responseText = "Opened Android system package installer for Venom AI v${st.release.versionName}. Please confirm installation on screen.",
+                        chatNotice = "installer opened"
+                    )
+                } else {
+                    ToolExecutionResult(
+                        responseText = "Failed to launch Android package installer for v${st.release.versionName}.",
+                        chatNotice = "installer launch failed",
+                        isError = true
+                    )
+                }
+            }
+
+            else -> ToolExecutionResult(
+                responseText = "Unsupported app update action '$action'.",
+                chatNotice = "invalid update action",
+                isError = true
+            )
+        }
+    }
+
+    private fun startBackgroundApkDownload(release: com.venomai.free.data.model.GitHubReleaseInfo, currentVersion: String) {
+        backgroundUpdateJob?.cancel()
+        backgroundUpdateJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    updateState = UpdateUiState.UpdateRequired(
+                        currentVersion = currentVersion,
+                        release = release,
+                        isDownloading = true,
+                        progressPercent = 0,
+                        downloadedBytes = 0L,
+                        totalBytes = release.apkSizeBytes,
+                        errorMessage = null,
+                        isBackgroundMode = true
+                    )
+                )
+            }
+            val result = updateManager.downloadApk(release) { pct, downloaded, total, speed ->
+                _uiState.update { state ->
+                    val upd = state.updateState as? UpdateUiState.UpdateRequired ?: return@update state
+                    state.copy(
+                        updateState = upd.copy(
+                            isDownloading = pct < 100,
+                            progressPercent = pct,
+                            downloadedBytes = downloaded,
+                            totalBytes = total,
+                            speedBytesPerSec = speed,
+                            isBackgroundMode = true
+                        )
+                    )
+                }
+            }
+            result.onSuccess { apkFile ->
+                val info = updateManager.inspectDownloadedApk(apkFile)
+                val packageMismatch = info == null || (info.packageName.isNotBlank() && info.packageName != appContext.packageName)
+                if (packageMismatch) {
+                    apkFile.delete()
+                    val errMsg = "Downloaded APK failed package verification and was discarded."
+                    addLog("UPDATE", errMsg, isError = true)
+                    _uiState.update { state ->
+                        val upd = state.updateState as? UpdateUiState.UpdateRequired ?: return@update state
+                        state.copy(
+                            updateState = upd.copy(
+                                isDownloading = false,
+                                downloadedApkPath = null,
+                                errorMessage = errMsg,
+                                isBackgroundMode = true
+                            ),
+                            snackbarMessage = errMsg
+                        )
+                    }
+                    return@onSuccess
+                }
+                val isNewer = GitHubUpdateManager.isNewerVersion(info!!.versionName, currentVersion) ||
+                    info.versionCode > BuildConfig.VERSION_CODE.toLong()
+                if (!isNewer) {
+                    apkFile.delete()
+                    _uiState.update {
+                        it.copy(
+                            updateState = UpdateUiState.UpToDate(currentVersion),
+                            snackbarMessage = "Already on latest v$currentVersion."
+                        )
+                    }
+                    return@onSuccess
+                }
+                val actualBytes = apkFile.length()
+                addLog("UPDATE", "Background download verified: ${apkFile.name} ($actualBytes bytes)")
+                _uiState.update { state ->
+                    val upd = state.updateState as? UpdateUiState.UpdateRequired ?: return@update state
+                    state.copy(
+                        updateState = upd.copy(
+                            isDownloading = false,
+                            progressPercent = 100,
+                            downloadedBytes = actualBytes,
+                            totalBytes = actualBytes.takeIf { it > 0L } ?: upd.totalBytes,
+                            downloadedApkPath = apkFile.absolutePath,
+                            errorMessage = null,
+                            isBackgroundMode = true
+                        ),
+                        snackbarMessage = "Update v${release.versionName} downloaded! Ask Venom to install or check Updates."
+                    )
+                }
+            }.onFailure { err ->
+                val errMsg = err.localizedMessage ?: "Background APK download failed."
+                addLog("UPDATE", errMsg, isError = true)
+                _uiState.update { state ->
+                    val upd = state.updateState as? UpdateUiState.UpdateRequired ?: return@update state
+                    state.copy(
+                        updateState = upd.copy(
+                            isDownloading = false,
+                            errorMessage = errMsg,
+                            isBackgroundMode = true
+                        ),
+                        snackbarMessage = errMsg
+                    )
+                }
+            }
+        }
+    }
+
+    // TOOL 6: PERSONA STUDIO SWITCH
+    private suspend fun executeManagePersonaStudioTool(
+        call: LiveFunctionCall,
+        isLiveSession: Boolean
+    ): ToolExecutionResult {
+        val action = call.args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+        val rawPersona = call.args["persona"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val state = _uiState.value
+
+        val currentPreset = VenomPresets.personaPresets.firstOrNull {
+            it.prompt.trim() == state.settings.systemInstruction.trim()
+        }
+        val currentLabel = currentPreset?.name ?: "Custom (${state.settings.voicePersonality})"
+
+        return when (action) {
+            "open" -> {
+                withContext(Dispatchers.Main) {
+                    navigateTo(AppScreen.PersonaSection)
+                }
+                ToolExecutionResult(
+                    responseText = "Opened Persona Studio screen. Current active persona: $currentLabel.",
+                    chatNotice = "opened Persona Studio"
+                )
+            }
+            "list" -> {
+                val presets = VenomPresets.personaPresets.joinToString(", ") { "${it.name} (${it.summary})" }
+                val styles = VenomPresets.voicePersonalities.joinToString(", ") { it.label }
+                ToolExecutionResult(
+                    responseText = "Current persona: $currentLabel. Supported Persona Studio presets: $presets. Speaking styles: $styles.",
+                    chatNotice = "${VenomPresets.personaPresets.size} persona presets"
+                )
+            }
+            "get_current" -> {
+                ToolExecutionResult(
+                    responseText = "Current active Persona Studio preset is $currentLabel (speaking tone: ${state.settings.voicePersonality}).",
+                    chatNotice = currentLabel
+                )
+            }
+            "restore_previous" -> {
+                val prevPrompt = storage.loadPreviousPersonaPrompt()
+                val prevStyle = storage.loadPreviousVoicePersonality()
+                if (prevPrompt == null && prevStyle == null) {
+                    return ToolExecutionResult(
+                        responseText = "No previous persona is saved yet. Current persona is $currentLabel.",
+                        chatNotice = "no previous persona",
+                        isError = true
+                    )
+                }
+                val updated = state.settings.copy(
+                    systemInstruction = prevPrompt ?: state.settings.systemInstruction,
+                    voicePersonality = prevStyle ?: state.settings.voicePersonality
+                )
+                storage.saveSettings(updated)
+                val restoredPreset = VenomPresets.personaPresets.firstOrNull {
+                    it.prompt.trim() == updated.systemInstruction.trim()
+                }
+                val restoredName = restoredPreset?.name ?: updated.voicePersonality
+                _uiState.update {
+                    it.copy(
+                        settings = updated,
+                        snackbarMessage = "Restored previous persona: $restoredName."
+                    )
+                }
+                if (isLiveSession) {
+                    pendingLiveReconnectAfterTurnReason = "Persona restored to $restoredName"
+                }
+                ToolExecutionResult(
+                    responseText = "Restored previous persona ($restoredName) and persisted settings.",
+                    chatNotice = "Persona -> $restoredName"
+                )
+            }
+            "set" -> {
+                val resolved = AppToolRegistry.resolvePersona(rawPersona)
+                    ?: return ToolExecutionResult(
+                        responseText = "Unsupported persona '$rawPersona'. Supported personas: ${
+                            VenomPresets.personaPresets.joinToString(", ") { it.name }
+                        } (or styles: ${VenomPresets.voicePersonalities.joinToString(", ") { it.label }}).",
+                        chatNotice = "unsupported persona",
+                        isError = true
+                    )
+
+                val updated = when {
+                    resolved.personaPreset != null -> state.settings.copy(systemInstruction = resolved.personaPreset.prompt)
+                    resolved.voicePersonality != null -> state.settings.copy(voicePersonality = resolved.voicePersonality.id)
+                    else -> state.settings
+                }
+                storage.saveSettings(updated)
+                _uiState.update {
+                    it.copy(
+                        settings = updated,
+                        snackbarMessage = "Applied ${resolved.label} persona."
+                    )
+                }
+                if (isLiveSession) {
+                    pendingLiveReconnectAfterTurnReason = "Persona switched to ${resolved.label}"
+                }
+                ToolExecutionResult(
+                    responseText = "Switched Persona Studio to '${resolved.label}' and persisted it. Active AI responses now use ${resolved.label}.",
+                    chatNotice = "Persona -> ${resolved.label}"
+                )
+            }
+            else -> ToolExecutionResult(
+                responseText = "Unsupported Persona Studio action '$action'.",
+                chatNotice = "invalid persona action",
+                isError = true
+            )
+        }
+    }
+
+    // TOOL 7: GIRLFRIEND MODE ON/OFF
+    private fun executeToggleGirlfriendModeTool(
+        call: LiveFunctionCall,
+        isLiveSession: Boolean
+    ): ToolExecutionResult {
+        val enabled = call.args["enabled"]?.jsonPrimitive?.booleanOrNull
+            ?: return ToolExecutionResult(
+                responseText = "Invalid argument: 'enabled' boolean (true or false) is required.",
+                chatNotice = "missing enabled flag",
+                isError = true
+            )
+
+        val state = _uiState.value
+        val current = state.girlfriendMode
+        val ent = state.currentEntitlements()
+
+        if (enabled && !ent.girlfriendModeAllowed) {
+            return ToolExecutionResult(
+                responseText = "Girlfriend Mode is currently locked on the ${ent.effectivePlan.label} plan by Admin. Upgrade to PRO/MAX or enable it in Admin config.",
+                chatNotice = "Girlfriend Mode locked",
+                isError = true
+            )
+        }
+        val gfUsed = storage.loadDailyGirlfriendSecondsUsed()
+        if (enabled && ent.dailyGirlfriendSecondsLimit >= 0 && ent.isDailyGirlfriendTimeExceeded(gfUsed)) {
+            val gfLimitTxt = PlanEntitlementEngine.formatMinutesShort(ent.dailyGirlfriendSecondsLimit / 60)
+            return ToolExecutionResult(
+                responseText = "Today's $gfLimitTxt Free Girlfriend Mode limited time is finished. Upgrade to PRO/MAX for unlimited Girlfriend Mode.",
+                chatNotice = "GF daily limit reached",
+                isError = true
+            )
+        }
+
+        if (current.enabled == enabled) {
+            return ToolExecutionResult(
+                responseText = if (enabled) {
+                    "Girlfriend Mode is already ON (${current.companionName})."
+                } else {
+                    "Girlfriend Mode is already OFF; normal Venom AI mode is active."
+                },
+                chatNotice = if (enabled) "GF Mode already ON" else "Normal mode active"
+            )
+        }
+
+        val saved = storage.saveGirlfriendMode(current.copy(enabled = enabled))
+        val clean = saved.getOrElse { err ->
+            return ToolExecutionResult(
+                responseText = "Unable to update Girlfriend Mode: ${err.message ?: "invalid configuration"}",
+                chatNotice = "GF update failed",
+                isError = true
+            )
+        }
+
+        _uiState.update {
+            it.copy(
+                girlfriendMode = clean,
+                settings = it.settings.copy(girlfriendVoiceName = clean.femaleVoiceId),
+                snackbarMessage = if (enabled) {
+                    "Girlfriend Mode ON (${clean.companionName})."
+                } else {
+                    "Girlfriend Mode OFF. Normal Venom AI mode restored."
+                }
+            )
+        }
+        if (isLiveSession) {
+            pendingLiveReconnectAfterTurnReason = if (enabled) "Girlfriend Mode enabled" else "Normal assistant mode restored"
+        }
+        return ToolExecutionResult(
+            responseText = if (enabled) {
+                "Girlfriend Mode turned ON (${clean.companionName}, female voice ${clean.femaleVoiceId}, language ${clean.conversationLanguage}) and persisted."
+            } else {
+                "Girlfriend Mode turned OFF and normal Venom AI mode restored (${state.settings.voiceName}, ${state.settings.voicePersonality})."
+            },
+            chatNotice = if (enabled) "GF Mode ON (${clean.companionName})" else "GF Mode OFF"
+        )
+    }
+
+    // TOOL 8: GF NAME MANAGER
+    private fun executeManageGfNameTool(
+        call: LiveFunctionCall,
+        isLiveSession: Boolean
+    ): ToolExecutionResult {
+        val action = call.args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+        val rawName = call.args["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val state = _uiState.value
+        val current = state.girlfriendMode
+
+        return when (action) {
+            "get" -> ToolExecutionResult(
+                responseText = "Current Girlfriend Mode companion name is '${current.companionName}' (Girlfriend Mode is currently ${if (current.enabled) "ON" else "OFF"}).",
+                chatNotice = "GF name: ${current.companionName}"
+            )
+            "reset" -> {
+                val updated = current.copy(companionName = GirlfriendModeConfig.DEFAULT_NAME)
+                val saved = storage.saveGirlfriendMode(updated).getOrElse { err ->
+                    return ToolExecutionResult(
+                        responseText = "Failed to reset companion name: ${err.message}",
+                        chatNotice = "reset failed",
+                        isError = true
+                    )
+                }
+                _uiState.update {
+                    it.copy(
+                        girlfriendMode = saved,
+                        snackbarMessage = "Companion name reset to ${saved.companionName}."
+                    )
+                }
+                if (isLiveSession && saved.enabled) {
+                    pendingLiveReconnectAfterTurnReason = "Companion name reset to ${saved.companionName}"
+                }
+                ToolExecutionResult(
+                    responseText = "Girlfriend Mode companion name reset to default '${saved.companionName}' and saved.",
+                    chatNotice = "GF name -> ${saved.companionName}"
+                )
+            }
+            "set" -> {
+                val check = GirlfriendModeConfig.validateCompanionName(rawName)
+                if (check.isFailure) {
+                    val errMsg = check.exceptionOrNull()?.message ?: "Invalid companion name."
+                    return ToolExecutionResult(
+                        responseText = "Invalid companion name '$rawName': $errMsg",
+                        chatNotice = "invalid GF name",
+                        isError = true
+                    )
+                }
+                val validName = check.getOrThrow()
+                val saved = storage.saveGirlfriendMode(current.copy(companionName = validName)).getOrElse { err ->
+                    return ToolExecutionResult(
+                        responseText = "Failed to save companion name: ${err.message}",
+                        chatNotice = "save failed",
+                        isError = true
+                    )
+                }
+                _uiState.update {
+                    it.copy(
+                        girlfriendMode = saved,
+                        snackbarMessage = "Girlfriend Mode name updated to ${saved.companionName}."
+                    )
+                }
+                if (isLiveSession && saved.enabled) {
+                    pendingLiveReconnectAfterTurnReason = "Companion name set to ${saved.companionName}"
+                }
+                ToolExecutionResult(
+                    responseText = "Girlfriend Mode companion name updated to '${saved.companionName}' and persisted.${
+                        if (!saved.enabled) " Note: Girlfriend Mode is currently OFF, so this name will apply as soon as Girlfriend Mode is enabled." else ""
+                    }",
+                    chatNotice = "GF name -> ${saved.companionName}"
+                )
+            }
+            else -> ToolExecutionResult(
+                responseText = "Unsupported GF name action '$action'. Use get, set, or reset.",
+                chatNotice = "invalid GF name action",
+                isError = true
+            )
         }
     }
 

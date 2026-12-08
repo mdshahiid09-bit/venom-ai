@@ -1,3 +1,20 @@
+## v1.0.83 (Build 84) — Professional AI Agent Tool-Calling System (8 Approved App Tools | AI Chat + Gemini Live)
+- **Centralized Tool Registry (`AppToolRegistry.kt`):**
+  - Implemented **exactly 8 approved tools** shared identically between AI Chat and Gemini Live:
+    1. `change_orb` — Switch, list, or restore previous Orb style (`OrbStyle` presets + persistence)
+    2. `change_language` — Switch, inspect, or list assistant speech/response locales (`hi-IN`, `en-IN`, `en-US`, `en-GB`, `en-AU`) while preserving English app UI distinction
+    3. `manage_custom_instructions` — Add (non-destructive), view, edit, delete (requires `confirm=true` + ambiguity check), enable, and disable Global Custom Instructions
+    4. `switch_live_model` — Switch, list, inspect, or restore previous Gemini Live model (`gemini-3.8-live` default preserved) with automatic handshake-failure rollback without altering Chat AI model
+    5. `manage_app_update` — Check GitHub Releases, download APK in background with notification progress (without hijacking active chat/voice screen), report download progress/status, and open Android installer after permission/package checks
+    6. `manage_persona_studio` — Open Persona Studio screen and switch/restore/list supported personas
+    7. `toggle_girlfriend_mode` — Turn Girlfriend Mode ON or OFF cleanly with entitlement & quota checks
+    8. `manage_gf_name` — Read, update (validated), or reset the Girlfriend Mode companion name
+- **Unified Dual-Protocol Function Calling (`GeminiChatClient.kt`, `GeminiLiveClient.kt`, `AIToolOrchestrator.kt`, `VenomViewModel.kt`):**
+  - Enabled standalone **AI Chat** Function Calling via Gemini REST (`gemini-2.5-flash:generateContent`) when Gemini Live Voice is idle, executing multi-round `functionCall` → `functionResponse` loops through the shared `AIToolOrchestrator` + `AppToolRegistry` execution layer.
+  - Upgraded **Gemini Live** WebSocket tool execution to share the exact same declarations & execution handlers, deferring Live session reconnects until `onTurnComplete` so spoken confirmations complete naturally.
+  - Added previous Orb, previous Model, and previous Persona persistence in `SecurePreferences.kt`, plus `isBackgroundMode` support in `UpdateUiState.UpdateRequired` & `MainActivity.kt`.
+  - Added 9 JUnit tests in `AppToolRegistryTest.kt` covering tool count, schemas, argument validation, custom instruction mutations/confirmations, resolvers, intent matching, and lifecycle states.
+
 ## v1.0.82 (Build 83) — Manual Smart Memories Add, AI Protection & Live Context Sync
 - **Manual Memory Add UI (`SectionScreens.kt`, `MainActivity.kt`):**
   - Added a clearly visible **`+ Add Memory`** primary action card & empty-state button inside **Smart Memories** while preserving the 3D Claymorphism UI, colors, search bar, category chips (`Personal`, `Preferences`, `Work`, `Important`, `General`), and bottom navigation.

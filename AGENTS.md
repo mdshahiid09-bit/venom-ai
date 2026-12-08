@@ -352,3 +352,23 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
   - Added `VenomViewModel.addManualMemory()` and `refreshLiveSessionAfterMemoryChange()` so adding, editing, or deleting a memory immediately updates active Text Chat & Gemini Live `systemInstruction`.
   - Annotated manual memories as `[Category | Manual]` in `SystemPromptEngine.buildMemoryUsageSection()` and lowered `AIContextProvider.tokenize()` minimum token length to `2`.
 - **Tests:** Added 4 JUnit tests in `app/src/test/java/com/venomai/free/data/storage/MemoryStoreManualFeatureTest.kt` verifying persistence across restart, search/category filters, edit/delete AI context removal, duplicate/AI protection, and the 200-fact limit.
+
+---
+
+### Professional AI Agent Tool-Calling System (`v1.0.83`, `versionCode = 84`)
+- **Architecture (`AppToolRegistry.kt`, `GeminiChatClient.kt`, `GeminiLiveClient.kt`, `AIToolOrchestrator.kt`, `VenomViewModel.kt`):**
+  - Centralized **8 approved app-control tools** in `AppToolRegistry.approvedTools` with validated schemas, `ToolExecutionStatus` (`PENDING`, `RUNNING`, `SUCCESS`, `FAILED`), duplicate/loop guards, and honest failure reporting (`AIResponseValidator`).
+  - **AI Chat (`GeminiChatClient.kt`):** Uses Gemini REST `generateContent` (`gemini-2.5-flash`) with multi-round `functionCall` → `functionResponse` tool execution when Live Voice is idle, sharing `executeUnifiedToolBatch()` with Gemini Live.
+  - **Gemini Live (`GeminiLiveClient.kt`):** Registers `AppToolRegistry` declarations alongside the 21 preserved device/memory declarations (`buildAllToolsJsonArray()`), routes `onToolCalls` through `executeUnifiedToolBatch()`, and defers live reconnects until `onTurnComplete` (`pendingLiveReconnectAfterTurnReason`) + rolls back failed Live model handshakes (`pendingModelSwitchRollbackId`).
+- **The 8 Approved Tools & Schemas:**
+  1. `change_orb(action: set|restore_previous|list, style?)` → `VenomViewModel.executeChangeOrbTool()` (`OrbStyle`, `KEY_PREVIOUS_ORB_STYLE`, plan orb check).
+  2. `change_language(action: set|get_current|list, language?)` → `VenomViewModel.executeChangeLanguageTool()` (`VenomPresets.locales` + `GirlfriendModeConfig.conversationLanguage`, honest UI-vs-assistant distinction, rejects unsupported languages).
+  3. `manage_custom_instructions(action: add|view|edit|delete|enable|disable, content?, target?, confirm?)` → `VenomViewModel.executeManageCustomInstructionsTool()` + `AppToolRegistry.applyCustomInstructionMutation()` (non-destructive add, ambiguity check, `confirm=true` guard before delete, `2500`-char/plan cap).
+  4. `switch_live_model(action: set|list|get_current|restore_previous, model?)` → `VenomViewModel.executeSwitchLiveModelTool()` (`VenomPresets.models`, preserves `gemini-3.8-live` default, auto-rollback on failed handshake, never modifies Chat REST model).
+  5. `manage_app_update(action: check|download|status|install)` → `VenomViewModel.executeManageAppUpdateTool()` + `startBackgroundApkDownload()` (`GitHubUpdateManager`, background `isBackgroundMode = true` progress + notification, APK package/version check, `REQUEST_INSTALL_PACKAGES` + user confirmation dialog).
+  6. `manage_persona_studio(action: open|set|restore_previous|list|get_current, persona?)` → `VenomViewModel.executeManagePersonaStudioTool()` (opens `AppScreen.PersonaSection`, switches/restores `VenomPresets.personaPresets` & `voicePersonalities`).
+  7. `toggle_girlfriend_mode(enabled: Boolean)` → `VenomViewModel.executeToggleGirlfriendModeTool()` (checks `girlfriendModeAllowed` + `dailyGirlfriendSecondsLimit`, restores normal Venom AI when OFF).
+  8. `manage_gf_name(action: get|set|reset, name?)` → `VenomViewModel.executeManageGfNameTool()` (`GirlfriendModeConfig.validateCompanionName`, persists in `SecurePreferences`, updates UI & active Live session).
+- **Testing & Verification:**
+  - Unit tests in `app/src/test/java/com/venomai/free/brain/tools/AppToolRegistryTest.kt` (9 `@Test` methods).
+  - Test both **AI Chat** (Live Voice OFF via REST function calling) and **Gemini Live** (Live Voice ON via WebSocket tool calls) for all 8 tools, plus unsupported arguments, permission denials, duplicate call skipping, and app-restart persistence.

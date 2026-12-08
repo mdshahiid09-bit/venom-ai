@@ -311,7 +311,7 @@ fun ChatScreen(
                     value = inputText,
                     onValueChange = { inputText = it },
                     modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("Send live text...", color = ClayColors.TextMuted) },
+                    placeholder = { Text("Ask Venom AI or send command...", color = ClayColors.TextMuted) },
                     singleLine = true,
                     shape = RoundedCornerShape(28.dp),
                     colors = OutlinedTextFieldDefaults.colors(

@@ -1,0 +1,213 @@
+package com.venomai.free.data.chat
+
+import com.venomai.free.brain.OrchestratedToolRun
+import com.venomai.free.data.live.GeminiLiveClient
+import com.venomai.free.data.live.LiveFunctionCall
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+
+data class GeminiChatOutcome(
+    val replyText: String?,
+    val errorMessage: String? = null
+)
+
+/**
+ * Standalone Gemini REST Function-Calling client for AI Text Chat (`ChatScreen`)
+ * when Gemini Live WebSocket voice is idle. Never alters Live model settings.
+ */
+class GeminiChatClient {
+
+    private val json = Json { ignoreUnknownKeys = true }
+    private val httpClient = OkHttpClient.Builder()
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .writeTimeout(15, TimeUnit.SECONDS)
+        .build()
+
+    suspend fun sendMessage(
+        apiKey: String,
+        systemInstruction: String,
+        recentContext: List<String>,
+        userText: String,
+        chatModelId: String = DEFAULT_CHAT_MODEL,
+        toolsArray: JsonArray = GeminiLiveClient.buildAllToolsJsonArray(),
+        onExecuteTools: suspend (List<LiveFunctionCall>) -> List<OrchestratedToolRun>
+    ): GeminiChatOutcome = withContext(Dispatchers.IO) {
+        val cleanKey = apiKey.trim()
+        if (cleanKey.isEmpty()) {
+            return@withContext GeminiChatOutcome(
+                replyText = null,
+                errorMessage = "Gemini API key is missing."
+            )
+        }
+
+        val endpoint =
+            "https://generativelanguage.googleapis.com/v1beta/models/$chatModelId:generateContent?key=$cleanKey"
+        val contents = buildInitialContents(recentContext, userText).toMutableList()
+
+        try {
+            repeat(MAX_TOOL_ROUNDS) {
+                val payload = buildJsonObject {
+                    put("systemInstruction", buildJsonObject {
+                        put("parts", buildJsonArray {
+                            add(buildJsonObject { put("text", systemInstruction) })
+                        })
+                    })
+                    put("contents", buildJsonArray {
+                        contents.forEach { add(it) }
+                    })
+                    put("tools", toolsArray)
+                    put("generationConfig", buildJsonObject {
+                        put("temperature", 0.45)
+                    })
+                }.toString()
+
+                val request = Request.Builder()
+                    .url(endpoint)
+                    .post(payload.toRequestBody("application/json".toMediaType()))
+                    .build()
+
+                val rawBody = httpClient.newCall(request).execute().use { resp ->
+                    val bodyStr = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) {
+                        val err = when (resp.code) {
+                            401, 403 -> "Authentication failed (${resp.code}). Verify your Gemini API key."
+                            429 -> "Gemini API rate limit exceeded (429). Please retry in a moment."
+                            else -> "Chat API error (HTTP ${resp.code})."
+                        }
+                        return@withContext GeminiChatOutcome(replyText = null, errorMessage = err)
+                    }
+                    bodyStr
+                }
+
+                if (rawBody.isBlank()) {
+                    return@withContext GeminiChatOutcome(
+                        replyText = null,
+                        errorMessage = "Empty response from Gemini Chat API."
+                    )
+                }
+
+                val root = json.parseToJsonElement(rawBody).jsonObject
+                val candidateContent = root["candidates"]?.jsonArray?.firstOrNull()
+                    ?.jsonObject?.get("content")?.jsonObject
+                    ?: return@withContext GeminiChatOutcome(
+                        replyText = null,
+                        errorMessage = "Gemini Chat API returned no response candidate."
+                    )
+
+                val parts = candidateContent["parts"]?.jsonArray ?: JsonArray(emptyList())
+                val functionCalls = parts.mapNotNull { elem ->
+                    val fc = elem.jsonObject["functionCall"]?.jsonObject ?: return@mapNotNull null
+                    val fnName = fc["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                    if (fnName.isEmpty()) return@mapNotNull null
+                    val fnArgs = fc["args"]?.jsonObject ?: JsonObject(emptyMap())
+                    LiveFunctionCall(
+                        id = UUID.randomUUID().toString(),
+                        name = fnName,
+                        args = fnArgs
+                    )
+                }
+
+                if (functionCalls.isEmpty()) {
+                    val reply = parts.mapNotNull {
+                        it.jsonObject["text"]?.jsonPrimitive?.contentOrNull
+                    }.joinToString("\n").trim()
+
+                    return@withContext if (reply.isNotEmpty()) {
+                        GeminiChatOutcome(replyText = reply)
+                    } else {
+                        GeminiChatOutcome(
+                            replyText = null,
+                            errorMessage = "Gemini Chat returned an empty text response."
+                        )
+                    }
+                }
+
+                // Append the model's functionCall turn before sending tool responses
+                contents.add(buildJsonObject {
+                    put("role", "model")
+                    put("parts", parts)
+                })
+
+                val toolRuns = onExecuteTools(functionCalls)
+                val responseParts = buildJsonArray {
+                    toolRuns.forEach { run ->
+                        add(buildJsonObject {
+                            put("functionResponse", buildJsonObject {
+                                put("name", run.call.name)
+                                put("response", buildJsonObject {
+                                    put("result", run.wireResponse)
+                                })
+                            })
+                        })
+                    }
+                }
+                contents.add(buildJsonObject {
+                    put("role", "user")
+                    put("parts", responseParts)
+                })
+            }
+
+            GeminiChatOutcome(
+                replyText = null,
+                errorMessage = "Tool-calling limit ($MAX_TOOL_ROUNDS rounds) reached without a final reply."
+            )
+        } catch (e: Exception) {
+            GeminiChatOutcome(
+                replyText = null,
+                errorMessage = e.localizedMessage ?: "Network error during AI Chat request."
+            )
+        }
+    }
+
+    private fun buildInitialContents(recentContext: List<String>, userText: String): List<JsonObject> {
+        val list = mutableListOf<JsonObject>()
+        recentContext.takeLast(12).forEach { line ->
+            val trimmed = line.trim()
+            when {
+                trimmed.startsWith("User:", ignoreCase = true) -> {
+                    val msg = trimmed.substringAfter(":").trim()
+                    if (msg.isNotEmpty()) {
+                        list.add(buildTextTurn("user", msg))
+                    }
+                }
+                trimmed.startsWith("Assistant:", ignoreCase = true) -> {
+                    val msg = trimmed.substringAfter(":").trim()
+                    if (msg.isNotEmpty()) {
+                        list.add(buildTextTurn("model", msg))
+                    }
+                }
+            }
+        }
+        list.add(buildTextTurn("user", userText.trim()))
+        return list
+    }
+
+    private fun buildTextTurn(role: String, text: String): JsonObject = buildJsonObject {
+        put("role", role)
+        put("parts", buildJsonArray {
+            add(buildJsonObject { put("text", text) })
+        })
+    }
+
+    companion object {
+        const val DEFAULT_CHAT_MODEL = "gemini-2.5-flash"
+        const val MAX_TOOL_ROUNDS = 4
+    }
+}

@@ -314,6 +314,33 @@ class AIReasoningEngine {
 
     private fun detectToolMatch(lower: String): Pair<String, Map<String, String>>? {
         return when {
+            lower.contains("orb") ->
+                "change_orb" to emptyMap()
+            (lower.contains("custom instruction") || lower.contains("instructions")) &&
+                (lower.contains("add") || lower.contains("show") || lower.contains("dikhao") ||
+                    lower.contains("view") || lower.contains("edit") || lower.contains("remove") ||
+                    lower.contains("delete") || lower.contains("enable") || lower.contains("disable") ||
+                    lower.contains("band") || lower.contains("on") || lower.contains("off")) ->
+                "manage_custom_instructions" to emptyMap()
+            lower.contains("persona") ->
+                "manage_persona_studio" to emptyMap()
+            (lower.contains("girlfriend") || lower.contains("gf")) &&
+                (lower.contains("name") || lower.contains("naam")) ->
+                "manage_gf_name" to emptyMap()
+            lower.contains("girlfriend mode") || lower.contains("gf mode") ||
+                lower.contains("normal assistant mode") ->
+                "toggle_girlfriend_mode" to emptyMap()
+            lower.contains("live model") ||
+                (lower.contains("model") && (lower.contains("switch") || lower.contains("change") || lower.contains("list") || lower.contains("dikhao") || lower.contains("gemini"))) ->
+                "switch_live_model" to emptyMap()
+            lower.contains("app update") || lower.contains("update check") ||
+                lower.contains("download progress") || lower.contains("latest update") ||
+                (lower.contains("update") && (lower.contains("download") || lower.contains("install") || lower.contains("check"))) ->
+                "manage_app_update" to emptyMap()
+            lower.contains("language") || lower.contains("bhasha") ||
+                lower.contains("switch to hinglish") || lower.contains("switch to english") ||
+                lower.contains("hindi mein baat") ->
+                "change_language" to emptyMap()
             lower.contains("torch") || lower.contains("flashlight") || lower.contains("flash light") ->
                 "set_torch" to mapOf("action" to if (lower.contains("off") || lower.contains("band") || lower.contains("bujha")) "off" else "on")
             lower.contains("battery") || lower.contains("charging") ->

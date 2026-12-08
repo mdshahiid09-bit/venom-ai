@@ -181,7 +181,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
     }
 
     val forcedUpdate = uiState.updateState as? UpdateUiState.UpdateRequired
-    if (forcedUpdate != null && uiState.currentScreen != AppScreen.Splash) {
+    if (forcedUpdate != null && !forcedUpdate.isBackgroundMode && uiState.currentScreen != AppScreen.Splash) {
         // Block back exit during mandatory forced update
         BackHandler(enabled = true) { }
 
@@ -230,6 +230,21 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
             uiState.activeTab != MainTab.HOME -> viewModel.selectTab(MainTab.HOME)
             else -> showExitConfirmDialog = true
         }
+    }
+
+    val bgUpdate = forcedUpdate?.takeIf { it.isBackgroundMode }
+    if (uiState.showInstallPermissionDialog && bgUpdate != null) {
+        GlassConfirmationDialog(
+            iconRes = R.drawable.ic_install,
+            title = "Allow App Installs",
+            message = "Android requires 'Install unknown apps' permission for Venom Ai to install v${bgUpdate.release.versionName}. Open Settings to allow it, then confirm installation.",
+            confirmText = "Open Settings",
+            onConfirm = {
+                viewModel.dismissInstallPermissionDialog()
+                context.startActivity(viewModel.updateManager.createUnknownSourcesSettingsIntent())
+            },
+            onDismiss = { viewModel.dismissInstallPermissionDialog() }
+        )
     }
 
     val rootContent: @Composable () -> Unit = {
