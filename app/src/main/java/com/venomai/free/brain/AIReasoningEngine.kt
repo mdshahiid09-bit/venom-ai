@@ -245,9 +245,9 @@ class AIReasoningEngine {
             )
         }
 
-        // 5. Technical query
+        // 5. Technical query (use word boundaries so substrings like "capital" never match "api")
         val techKeywords = listOf("kotlin", "android", "code", "bug", "error", "api", "gradle", "python", "json", "websocket", "server", "database", "algorithm", "function", "compile")
-        if (techKeywords.any { lower.contains(it) }) {
+        if (techKeywords.any { kw -> Regex("\\b" + Regex.escape(kw) + "\\b").containsMatchIn(lower) }) {
             return AIIntent(
                 type = IntentType.TECHNICAL_QUERY,
                 confidence = 0.86f,
@@ -256,9 +256,9 @@ class AIReasoningEngine {
             )
         }
 
-        // 6. Reasoning / planning / comparison task
+        // 6. Reasoning / planning / comparison task (word boundaries prevent false substring matches)
         val reasoningKeywords = listOf("compare", "versus", "vs", "plan", "strategy", "decide", "pros and cons", "calculate", "why does", "explain how", "best way to")
-        if (reasoningKeywords.any { lower.contains(it) }) {
+        if (reasoningKeywords.any { kw -> Regex("\\b" + Regex.escape(kw) + "\\b").containsMatchIn(lower) }) {
             return AIIntent(
                 type = IntentType.REASONING_TASK,
                 confidence = 0.83f,
