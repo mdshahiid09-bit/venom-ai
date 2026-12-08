@@ -1,10 +1,13 @@
 package com.venomai.free.brain
 
+import com.venomai.free.data.model.CustomerLicenseState
 import com.venomai.free.data.model.GirlfriendModeConfig
 import com.venomai.free.data.model.GlobalCustomInstructionsConfig
 import com.venomai.free.data.model.MemoryEntry
 import com.venomai.free.data.model.UserPersonalProfile
 import com.venomai.free.data.model.VenomSettings
+import com.venomai.free.data.remote.RemoteFreePlanPolicy
+import com.venomai.free.data.remote.RemoteSupportLinks
 import com.venomai.free.data.storage.MemoryStore
 import com.venomai.free.data.tools.DeviceToolsExecutor
 import com.venomai.free.data.tools.ToolExecutionResult
@@ -70,7 +73,11 @@ class AIBrain(
         mode: PromptMode = PromptMode.LIVE_VOICE,
         userProfile: UserPersonalProfile = UserPersonalProfile(),
         customInstructions: GlobalCustomInstructionsConfig = GlobalCustomInstructionsConfig(),
-        girlfriendMode: GirlfriendModeConfig = GirlfriendModeConfig()
+        girlfriendMode: GirlfriendModeConfig = GirlfriendModeConfig(),
+        licenseState: CustomerLicenseState = CustomerLicenseState(),
+        supportLinks: RemoteSupportLinks = RemoteSupportLinks(),
+        freePlanPolicy: RemoteFreePlanPolicy = RemoteFreePlanPolicy(),
+        adminDiagnosticContext: String = ""
     ): String {
         val boundedHistory = AIContextProvider.assembleBoundedContext(recentContext)
         val safeMemories = if (settings.memoryPaused) emptyList() else memories
@@ -81,7 +88,11 @@ class AIBrain(
             mode = mode,
             userProfile = userProfile,
             customInstructions = customInstructions,
-            girlfriendMode = girlfriendMode
+            girlfriendMode = girlfriendMode,
+            licenseState = licenseState,
+            supportLinks = supportLinks,
+            freePlanPolicy = freePlanPolicy,
+            adminDiagnosticContext = adminDiagnosticContext
         )
     }
 

@@ -32,7 +32,8 @@ class SystemPromptEngine {
         girlfriendMode: GirlfriendModeConfig = GirlfriendModeConfig(),
         licenseState: CustomerLicenseState = CustomerLicenseState(),
         supportLinks: RemoteSupportLinks = RemoteSupportLinks(),
-        freePlanPolicy: RemoteFreePlanPolicy = RemoteFreePlanPolicy()
+        freePlanPolicy: RemoteFreePlanPolicy = RemoteFreePlanPolicy(),
+        adminDiagnosticContext: String = ""
     ): String {
         val sanitizedCustom = DeveloperIdentity.sanitizeCustomInstruction(settings.systemInstruction)
         val customBase = sanitizedCustom.ifEmpty { VenomSettings.DEFAULT_SYSTEM_INSTRUCTION }
@@ -61,6 +62,9 @@ class SystemPromptEngine {
             append(buildMemoryUsageSection(memories, userProfile)).append("\n\n")
             // 6C. Verified Plan & License Status
             append(licenseState.toPromptContextSection(supportLinks, freePlanPolicy)).append("\n\n")
+            if (adminDiagnosticContext.isNotBlank() && licenseState.isAdminLicense()) {
+                append(adminDiagnosticContext).append("\n\n")
+            }
 
             // 7. Tool Calling Instructions (All 21 tools preserved intact)
             append(buildToolCallingSection()).append("\n\n")
