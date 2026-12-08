@@ -169,7 +169,7 @@ object SpeakerEmbeddingEngine {
 
         return SampleQualityMetrics(
             durationSec = durationSec,
-            rmsNormalized = rms,
+            rmsNormalized = activeRms,
             snrDb = snrDb,
             voicedRatio = voicedRatio,
             clippingRatio = clippingRatio,
