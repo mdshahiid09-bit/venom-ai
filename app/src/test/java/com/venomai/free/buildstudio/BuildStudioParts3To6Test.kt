@@ -248,11 +248,13 @@ class BuildStudioParts3To6Test {
 
     @Test
     fun androidZipGeneratorPackagesVerifiedWrapperJarAndMarksOutputUnverified() = runBlocking {
-        // Create valid dummy binary jar (> 10 KB) mimicking official gradle-wrapper.jar asset
+        // Create valid incompressible binary jar (> 10 KB) mimicking official gradle-wrapper.jar asset
         val jarBaos = ByteArrayOutputStream()
         ZipOutputStream(jarBaos).use { zos ->
             zos.putNextEntry(ZipEntry("META-INF/MANIFEST.MF"))
-            zos.write(ByteArray(12_000) { 0x41 })
+            val randomBytes = ByteArray(14_000)
+            java.util.Random(42).nextBytes(randomBytes)
+            zos.write(randomBytes)
             zos.closeEntry()
         }
         val fakeOfficialWrapperJar = jarBaos.toByteArray()

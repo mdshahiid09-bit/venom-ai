@@ -50,8 +50,8 @@ object WebsitePatchEngine {
      * Parses semantic & interactive HTML elements for Visual Element Selection without requiring external DOM libs.
      */
     fun extractEditableElements(html: String): List<EditableHtmlElement> {
-        val tagRegex = Regex(
-            "<(header|nav|h1|h2|h3|section|article|main|button|form|footer|a|div)([^>]*)>([\\s\\S]*?)</\\1>",
+        val openTagRegex = Regex(
+            "<(header|nav|h1|h2|h3|section|article|main|button|form|footer|a|div)\\b([^>]*)>",
             RegexOption.IGNORE_CASE
         )
         val idRegex = Regex("""\bid\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
@@ -61,20 +61,25 @@ object WebsitePatchEngine {
         val seenSnippets = mutableSetOf<String>()
         var idx = 0
 
-        for (match in tagRegex.findAll(html)) {
-            val tag = match.groupValues[1].lowercase()
-            val attrs = match.groupValues[2]
-            val inner = match.groupValues[3]
+        for (openMatch in openTagRegex.findAll(html)) {
+            val tag = openMatch.groupValues[1].lowercase()
+            val attrs = openMatch.groupValues[2]
             val id = idRegex.find(attrs)?.groupValues?.getOrNull(1)?.trim().orEmpty()
             val cls = classRegex.find(attrs)?.groupValues?.getOrNull(1)?.trim().orEmpty()
             if (tag == "div" && id.isEmpty() && cls.isEmpty()) continue
+
+            val closeTag = "</$tag>"
+            val closeIdx = html.indexOf(closeTag, startIndex = openMatch.range.last + 1, ignoreCase = true)
+            if (closeIdx < 0) continue
+
+            val inner = html.substring(openMatch.range.last + 1, closeIdx)
+            val outer = html.substring(openMatch.range.first, closeIdx + closeTag.length).trim()
+            if (outer.length > 3500 || !seenSnippets.add(outer.take(180))) continue
 
             val text = inner.replace(Regex("<[^>]+>"), " ")
                 .replace(Regex("\\s+"), " ")
                 .trim()
                 .take(80)
-            val outer = match.value.trim()
-            if (outer.length > 3500 || !seenSnippets.add(outer.take(180))) continue
 
             results.add(
                 EditableHtmlElement(
