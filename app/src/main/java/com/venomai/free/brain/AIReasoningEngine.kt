@@ -196,7 +196,17 @@ class AIReasoningEngine {
             )
         }
 
-        // 2. Memory save / recall
+        // 2. Memory recall (check before MEMORY_SAVE so "what do you remember" is never misclassified as save)
+        if (lower.contains("what do you remember") || lower.contains("do you remember") || lower.contains("kya yaad hai") || lower.contains("my memories") || lower.contains("mera naam kya")) {
+            return AIIntent(
+                type = IntentType.MEMORY_RECALL,
+                confidence = 0.90f,
+                requiredContext = listOf("memory_store"),
+                strategy = ProcessingStrategy.MEMORY_AUGMENTED,
+                suggestedTool = "list_memories"
+            )
+        }
+
         if (lower.contains("remember") || lower.contains("yaad rakh") || lower.contains("save this") || lower.contains("bhool ja") || lower.contains("forget")) {
             val isForget = lower.contains("forget") || lower.contains("bhool")
             return AIIntent(
@@ -206,16 +216,6 @@ class AIReasoningEngine {
                 requiredContext = listOf("memory_store"),
                 strategy = ProcessingStrategy.TOOL_EXECUTION,
                 suggestedTool = if (isForget) "forget" else "remember"
-            )
-        }
-
-        if (lower.contains("what do you remember") || lower.contains("kya yaad hai") || lower.contains("my memories") || lower.contains("mera naam kya")) {
-            return AIIntent(
-                type = IntentType.MEMORY_RECALL,
-                confidence = 0.90f,
-                requiredContext = listOf("memory_store"),
-                strategy = ProcessingStrategy.MEMORY_AUGMENTED,
-                suggestedTool = "list_memories"
             )
         }
 

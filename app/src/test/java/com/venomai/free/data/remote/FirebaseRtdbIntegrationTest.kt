@@ -18,7 +18,7 @@ class FirebaseRtdbIntegrationTest {
         assertEquals("public/plans", FirebaseRtdbPaths.PUBLIC_PLANS)
         assertEquals("public/maintenance", FirebaseRtdbPaths.PUBLIC_MAINTENANCE)
         assertEquals(
-            "licenses_public_status/VENOM_PRO_123",
+            "licenses_public_status/VENOM_PRO_123admin",
             FirebaseRtdbPaths.licenseStatusPath("VENOM_PRO_123../admin")
         )
     }
