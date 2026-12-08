@@ -154,9 +154,7 @@ fun PlansLicenseScreen(
             val usageLabel = if (ent.isAdminUnlimited) {
                 "ADMIN UNLIMITED (${license.formattedExpiry()}): Unlimited Voice • All 21 Tools, Capacity & Future Features Included Forever"
             } else if (ent.dailyVoiceSecondsLimit < 0) {
-                if (ent.futureFeaturesIncluded && license.isLifetimeValidity()) {
-                    "MAX (Lifetime): Unlimited Voice • All 21 Tools & Current + Upcoming New Features INCLUDED"
-                } else if (ent.futureFeaturesIncluded) {
+                if (ent.futureFeaturesIncluded) {
                     "MAX (1 Year): Unlimited Voice • All 21 Tools & Current + Upcoming New Features INCLUDED"
                 } else {
                     "PRO (1 Month): Unlimited Voice • All 21 Tools & All Current Features UNLOCKED"

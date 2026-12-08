@@ -92,7 +92,7 @@ data class CustomerLicenseState(
     }
 
     fun isLifetimeValidity(): Boolean {
-        return expiresAtMs <= 0L && planTier != PlanTier.FREE
+        return isAdminLicense() && expiresAtMs <= 0L
     }
 
     fun isOwnerMasterBypass(): Boolean {
@@ -103,7 +103,6 @@ data class CustomerLicenseState(
         return when {
             isAdminLicense() && isLifetimeValidity() -> "Admin Unlimited (Lifetime)"
             isAdminLicense() -> "Admin Unlimited"
-            planTier == PlanTier.MAX && isLifetimeValidity() -> "Max (Lifetime)"
             else -> planTier.label
         }
     }
@@ -119,7 +118,9 @@ data class CustomerLicenseState(
             return when {
                 planTier == PlanTier.FREE -> "No Expiry (Free Tier)"
                 isAdminLicense() -> "Lifetime (Never Expires)"
-                else -> "Lifetime / No Expiry"
+                planTier == PlanTier.MAX -> "1-Year Plan (Standard Validity)"
+                planTier == PlanTier.PRO -> "1-Month Plan (Standard Validity)"
+                else -> "Standard Plan Validity"
             }
         }
         return SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.ENGLISH).format(Date(expiresAtMs))

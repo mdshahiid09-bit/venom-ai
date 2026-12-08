@@ -161,6 +161,17 @@ class CustomerLicenseTest {
         val revokedMaster = activeMaster.copy(status = LicenseStatus.REVOKED)
         assertFalse(revokedMaster.isOwnerMasterBypass())
         assertFalse(revokedMaster.isAdminLicense())
+
+        val customerMaxZeroExpiry = CustomerLicenseState(
+            planTier = PlanTier.MAX,
+            status = LicenseStatus.ACTIVE,
+            licenseKeyId = "VNM-MAX-CUST-0001",
+            expiresAtMs = 0L
+        )
+        assertFalse(customerMaxZeroExpiry.isAdminLicense())
+        assertFalse(customerMaxZeroExpiry.isLifetimeValidity())
+        assertEquals("Max", customerMaxZeroExpiry.formattedPlanTitle())
+        assertEquals("1-Year Plan (Standard Validity)", customerMaxZeroExpiry.formattedExpiry())
     }
 
     @Test
