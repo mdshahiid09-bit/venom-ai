@@ -27,7 +27,7 @@ class PlanEntitlementEngineTest {
         assertEquals(3600, free.dailyVoiceSecondsLimit)
         assertEquals(0, free.defaultValidityDays)
         assertFalse(free.allToolsAllowed)
-        assertEquals(21, free.blockedTools.size)
+        assertEquals(23, free.blockedTools.size)
         assertTrue("set_torch" in free.blockedTools)
         assertTrue("get_time" in free.blockedTools)
         assertTrue("send_whatsapp_message" in free.blockedTools)
