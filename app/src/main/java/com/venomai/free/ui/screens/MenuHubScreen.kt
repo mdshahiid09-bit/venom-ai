@@ -62,7 +62,7 @@ fun MenuHubScreen(
         )
 
         SectionNavCard(
-            iconRes = R.drawable.ic_mic_on,
+            iconRes = R.drawable.ic_speaker,
             accent = VenomColors.EmeraldAccent,
             title = "Interrupt & Barge-In",
             subtitle = if (uiState.settings.bargeInEnabled) {

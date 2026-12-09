@@ -13,8 +13,10 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -55,7 +57,7 @@ fun InterruptBargeInScreen(
                 color = VenomColors.TextPrimary
             )
             Spacer(modifier = Modifier.height(10.dp))
-            ToggleRow(
+            InterruptToggleRow(
                 title = "Voice Barge-In (Speak to Interrupt)",
                 subtitle = if (s.bargeInEnabled) {
                     "ON: Speaking mid-sentence interrupts AI playback immediately after confirmation."
@@ -66,7 +68,7 @@ fun InterruptBargeInScreen(
                 onCheckedChange = onToggleBargeIn
             )
             Spacer(modifier = Modifier.height(14.dp))
-            ToggleRow(
+            InterruptToggleRow(
                 title = "Anti-Self-Interrupt Echo Guard",
                 subtitle = "Prevents Venom AI's loudspeaker voice & room echo tail from falsely interrupting itself.",
                 checked = s.antiSelfInterruptGuardEnabled,
@@ -183,5 +185,34 @@ fun InterruptBargeInScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun InterruptToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = VenomColors.TextPrimary,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = VenomColors.TextSecondary
+            )
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
