@@ -3888,7 +3888,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         existing[cleanPath] = content
         projectRepository.commitEditedVersion(
             projectId = projectId,
-            updatedFiles = existing,
+            newFiles = existing,
             label = "Edited $cleanPath",
             promptSummary = "Manual Explorer Edit",
             providerUsed = "Local Explorer",
@@ -3908,7 +3908,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             projectRepository.createAutoBackupBeforeEdit(projectId, "Auto-backup before deleting $filePath")
             projectRepository.commitEditedVersion(
                 projectId = projectId,
-                updatedFiles = existing,
+                newFiles = existing,
                 label = "Deleted $filePath",
                 promptSummary = "Manual Explorer Delete",
                 providerUsed = "Local Explorer",
@@ -3928,7 +3928,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         projectRepository.createAutoBackupBeforeEdit(projectId, "Auto-backup before renaming $oldPath")
         projectRepository.commitEditedVersion(
             projectId = projectId,
-            updatedFiles = existing,
+            newFiles = existing,
             label = "Renamed $oldPath -> $cleanNew",
             promptSummary = "Manual Explorer Rename",
             providerUsed = "Local Explorer",
