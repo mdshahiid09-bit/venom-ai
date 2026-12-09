@@ -152,7 +152,7 @@ object SpeechConfidenceFilter {
         return hasRecentConfirmedTranscript && hasRecentLocalSpeech
     }
 
-    private val NON_WORD_CHAR_REGEX = Regex("[^\p{L}\p{N}\s]")
+    private val NON_WORD_CHAR_REGEX = Regex("""[^\p{L}\p{N}\s]""")
 
     /**
      * Detects when Gemini Live's input transcription is actually the AI's own loudspeaker
@@ -167,10 +167,10 @@ object SpeechConfidenceFilter {
     ): Boolean {
         if (!isAiActivelyPlaying && msSinceAiAudio > windowMs) return false
         val normModel = NON_WORD_CHAR_REGEX.replace(recentModelText.lowercase(), " ")
-            .replace(Regex("\s+"), " ")
+            .replace(Regex("""\s+"""), " ")
             .trim()
         val normIncoming = NON_WORD_CHAR_REGEX.replace(incomingText.lowercase(), " ")
-            .replace(Regex("\s+"), " ")
+            .replace(Regex("""\s+"""), " ")
             .trim()
         if (normModel.isEmpty() || normIncoming.isEmpty()) return false
 

@@ -424,7 +424,7 @@ class GeminiLiveClient(
     }
 
     companion object {
-        private val KEY_QUERY_REGEX = Regex("([?&]key=)[^&\s]+", RegexOption.IGNORE_CASE)
+        private val KEY_QUERY_REGEX = Regex("""([?&]key=)[^&\s]+""", RegexOption.IGNORE_CASE)
 
         fun sanitizeErrorText(raw: String, apiKey: String = ""): String {
             var cleaned = raw.trim()
