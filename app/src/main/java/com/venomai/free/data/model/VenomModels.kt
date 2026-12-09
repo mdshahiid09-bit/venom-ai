@@ -509,6 +509,16 @@ data class VenomUiState(
     val dismissedAnnouncementKeys: Set<String> = emptySet(),
     val bypassedMaintenanceUpdatedAtMs: Long? = null
 ) {
+    fun effectiveAppName(): String =
+        rtdbState.snapshot.appConfig.displayAppName.trim().ifBlank {
+            com.venomai.free.config.DeveloperIdentity.APP_NAME
+        }
+
+    fun effectiveDeveloperName(): String =
+        rtdbState.snapshot.appConfig.displayDeveloperName.trim().ifBlank {
+            com.venomai.free.config.DeveloperIdentity.DEVELOPER_NAME
+        }
+
     fun currentEntitlements(): PlanEntitlements {
         return PlanEntitlementEngine.resolve(
             licenseState = licenseState,

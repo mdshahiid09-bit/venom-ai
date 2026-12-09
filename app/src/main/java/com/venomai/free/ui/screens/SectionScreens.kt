@@ -800,13 +800,13 @@ fun UpdatesSectionScreen(
             borderAccent = VenomColors.EmeraldAccent.copy(alpha = 0.55f)
         ) {
             Text(
-                text = "${DeveloperIdentity.APP_NAME} v${BuildConfig.VERSION_NAME}",
+                text = "${uiState.effectiveAppName()} v${BuildConfig.VERSION_NAME}",
                 style = MaterialTheme.typography.headlineSmall,
                 color = VenomColors.TextPrimary
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Build Code ${BuildConfig.VERSION_CODE} • Created & Developed by ${DeveloperIdentity.DEVELOPER_NAME}",
+                text = "Build Code ${BuildConfig.VERSION_CODE} • Created & Developed by ${uiState.effectiveDeveloperName()}",
                 style = MaterialTheme.typography.bodyMedium,
                 color = VenomColors.TextSecondary
             )
@@ -1596,10 +1596,12 @@ fun VoicePersonalitySectionScreen(
 // 11. Dedicated About & Permanent Developer Profile Screen (Read-Only)
 @Composable
 fun AboutSectionScreen(
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    appName: String = DeveloperIdentity.APP_NAME,
+    developerName: String = DeveloperIdentity.DEVELOPER_NAME
 ) {
     SectionScaffold(
-        title = "About ${DeveloperIdentity.APP_NAME}",
+        title = "About $appName",
         subtitle = "Application identity & creator profile",
         onBack = onBack
     ) {
@@ -1614,13 +1616,13 @@ fun AboutSectionScreen(
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.venom_official_logo),
-                    contentDescription = DeveloperIdentity.APP_NAME,
+                    contentDescription = appName,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.size(62.dp)
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = DeveloperIdentity.APP_NAME,
+                        text = appName,
                         style = MaterialTheme.typography.headlineSmall,
                         color = VenomColors.TextPrimary,
                         fontWeight = FontWeight.Bold
@@ -1646,14 +1648,14 @@ fun AboutSectionScreen(
                 fontWeight = FontWeight.Bold
             )
             Spacer(modifier = Modifier.height(10.dp))
-            AboutInfoRow(label = "App", value = DeveloperIdentity.APP_NAME)
+            AboutInfoRow(label = "App", value = appName)
             Spacer(modifier = Modifier.height(8.dp))
-            AboutInfoRow(label = "Created & Developed by", value = DeveloperIdentity.DEVELOPER_NAME)
+            AboutInfoRow(label = "Created & Developed by", value = developerName)
             Spacer(modifier = Modifier.height(8.dp))
             AboutInfoRow(label = "Role", value = DeveloperIdentity.DEVELOPER_ROLE)
             Spacer(modifier = Modifier.height(12.dp))
             Text(
-                text = "${DeveloperIdentity.APP_NAME} is an advanced personal AI voice & device assistant designed and engineered by ${DeveloperIdentity.DEVELOPER_NAME}. Real-time voice intelligence is powered by Google's Gemini Live API.",
+                text = "$appName is an advanced personal AI voice & device assistant designed and engineered by $developerName. Real-time voice intelligence is powered by Google's Gemini Live API.",
                 style = MaterialTheme.typography.bodySmall,
                 color = VenomColors.TextSecondary
             )

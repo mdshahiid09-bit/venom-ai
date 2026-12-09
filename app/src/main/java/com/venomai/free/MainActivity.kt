@@ -362,7 +362,9 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                 )
 
                 AppScreen.AboutSection -> AboutSectionScreen(
-                    onBack = { viewModel.navigateBack() }
+                    onBack = { viewModel.navigateBack() },
+                    appName = uiState.effectiveAppName(),
+                    developerName = uiState.effectiveDeveloperName()
                 )
 
                 AppScreen.CustomizationSection -> CustomizationScreen(

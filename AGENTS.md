@@ -515,6 +515,9 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
 #### Implemented (Real-Time Admin Lock Message Sync — `v1.0.102`, `versionCode = 103`)
 - Updated `CustomerLicenseModels.kt`, `AIToolOrchestrator.kt`, `VenomViewModel.kt`, and `venom-ai-admin/src/pages/PlansTab.tsx` so Free-plan locked tool replies always speak the exact Admin-configured `/public/free_plan_policy/lockMessage` in real time.
 
+#### Implemented (Real-Time App & Developer Identity Override — `v1.0.103`, `versionCode = 104`)
+- Wired `/public/app_config/displayAppName` & `displayDeveloperName` via `VenomUiState.effectiveAppName()` / `effectiveDeveloperName()` into `HomeScreen.kt`, `SectionScreens.kt` (Settings + About), `SystemPromptEngine.kt`, `GeminiLiveClient.kt`, and `VenomViewModel.kt` (`policySig` includes `snapshot.appConfig`).
+
 #### Pending (Part 10/10 & Unverified On-Device Checks)
 - Part 10/10 final polish/release automation items (not yet requested).
 - Real Android device UI/WebView/voice microphone manual verification (Termux build environment runs Gradle builds & unit tests via GitHub Actions CI).

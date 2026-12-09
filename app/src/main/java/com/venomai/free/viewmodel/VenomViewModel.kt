@@ -810,7 +810,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     }
                 } else {
-                    val policySig = "${snapshot.freePlanPolicy}|${snapshot.featureFlags}|${snapshot.supportLinks}|${snapshot.plans.hashCode()}"
+                    val policySig = "${snapshot.appConfig}|${snapshot.freePlanPolicy}|${snapshot.featureFlags}|${snapshot.supportLinks}|${snapshot.plans.hashCode()}"
                     val prevSig = lastRtdbPolicySignature
                     lastRtdbPolicySignature = policySig
                     val combinedNotice = gfAutoDisabledReason ?: quotaNotice
@@ -1135,7 +1135,9 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             freePlanPolicy = _uiState.value.rtdbState.snapshot.freePlanPolicy,
             adminDiagnosticContext = buildCombinedAiContext(_uiState.value),
             plans = _uiState.value.rtdbState.snapshot.plans,
-            featureFlags = _uiState.value.rtdbState.snapshot.featureFlags
+            featureFlags = _uiState.value.rtdbState.snapshot.featureFlags,
+            appName = _uiState.value.effectiveAppName(),
+            developerName = _uiState.value.effectiveDeveloperName()
         )
     }
 
@@ -1433,7 +1435,9 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             freePlanPolicy = current.rtdbState.snapshot.freePlanPolicy,
             adminDiagnosticContext = buildCombinedAiContext(current, studioSummary),
             plans = current.rtdbState.snapshot.plans,
-            featureFlags = current.rtdbState.snapshot.featureFlags
+            featureFlags = current.rtdbState.snapshot.featureFlags,
+            appName = current.effectiveAppName(),
+            developerName = current.effectiveDeveloperName()
         )
     }
 
@@ -2958,7 +2962,9 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             freePlanPolicy = current.rtdbState.snapshot.freePlanPolicy,
             adminDiagnosticContext = buildCombinedAiContext(current),
             plans = current.rtdbState.snapshot.plans,
-            featureFlags = current.rtdbState.snapshot.featureFlags
+            featureFlags = current.rtdbState.snapshot.featureFlags,
+            appName = current.effectiveAppName(),
+            developerName = current.effectiveDeveloperName()
         )
     }
 

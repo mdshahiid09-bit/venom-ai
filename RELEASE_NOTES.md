@@ -1,3 +1,8 @@
+## v1.0.103 (Build 104) — Real-Time App & Developer Identity Override Sync
+- **Real-Time Identity Override (`VenomModels.kt`, `HomeScreen.kt`, `SectionScreens.kt`, `MainActivity.kt`, `SystemPromptEngine.kt`, `GeminiLiveClient.kt`, `VenomViewModel.kt`):**
+  - Connected `/public/app_config/displayAppName` and `/public/app_config/displayDeveloperName` from Admin Panel directly to `HomeScreen`, `Settings`, `About`, AI Chat, and Gemini Live `systemInstruction`.
+  - Included `snapshot.appConfig` in `policySig` so Admin changes to App Name or Developer Name update UI screens and active Gemini Live sessions in real time.
+
 ## v1.0.102 (Build 103) — Real-Time Admin Lock / Greeting Message Sync
 - **Real-Time Admin Lock Message (`CustomerLicenseModels.kt`, `AIToolOrchestrator.kt`, `VenomViewModel.kt`, `PlansTab.tsx`):**
   - Enforced speaking the exact Admin-configured `/public/free_plan_policy/lockMessage` when any locked tool is requested on the Free plan (never hardcoded), and included `supportLinks` in `policySig` so real-time Admin Panel edits sync immediately to active Gemini Live sessions.

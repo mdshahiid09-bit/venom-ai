@@ -77,7 +77,7 @@ fun HomeScreen(
     val context = LocalContext.current
     val screenWidthDp = LocalConfiguration.current.screenWidthDp
     val orbDp = (screenWidthDp * 0.60f).coerceIn(200f, 268f).dp
-    val assistantTitle = DeveloperIdentity.ASSISTANT_NAME.uppercase()
+    val assistantTitle = uiState.effectiveAppName().uppercase()
 
     val isLive = uiState.connectionState == LiveConnectionState.CONNECTING ||
         uiState.connectionState == LiveConnectionState.RECONNECTING ||
