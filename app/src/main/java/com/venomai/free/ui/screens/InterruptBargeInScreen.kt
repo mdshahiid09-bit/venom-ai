@@ -59,12 +59,12 @@ fun InterruptBargeInScreen(
             Spacer(modifier = Modifier.height(10.dp))
             InterruptToggleRow(
                 title = "Voice Barge-In (Speak to Interrupt)",
-                subtitle = if (s.bargeInEnabled) {
+                subtitle = if (uiState.isBargeInEnabled) {
                     "ON: Speaking mid-sentence interrupts AI playback immediately after confirmation."
                 } else {
                     "OFF: AI finishes speaking uninterrupted; server echo interrupts are suppressed."
                 },
-                checked = s.bargeInEnabled,
+                checked = uiState.isBargeInEnabled,
                 onCheckedChange = onToggleBargeIn
             )
             Spacer(modifier = Modifier.height(14.dp))

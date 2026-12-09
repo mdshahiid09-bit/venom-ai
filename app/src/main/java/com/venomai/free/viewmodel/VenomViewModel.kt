@@ -3049,7 +3049,13 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
         val updated = rawUpdated
         storage.saveSettings(updated)
-        _uiState.update { it.copy(settings = updated, snackbarMessage = feedback) }
+        _uiState.update {
+            it.copy(
+                settings = updated,
+                isBargeInEnabled = updated.bargeInEnabled,
+                snackbarMessage = feedback
+            )
+        }
     }
 
     fun checkForUpdates(silent: Boolean = false) {
@@ -5375,11 +5381,16 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun toggleBargeIn() {
+        toggleBargeInEnabled(!_uiState.value.isBargeInEnabled)
+    }
+
     fun toggleBargeInEnabled(enabled: Boolean) {
         audioEngine.setBargeInEnabled(enabled)
         updateSettings(if (enabled) "Voice Barge-In enabled." else "Voice Barge-In disabled (no accidental voice interrupts).") {
             it.copy(bargeInEnabled = enabled)
         }
+        _uiState.update { it.copy(isBargeInEnabled = enabled) }
     }
 
     fun toggleAntiSelfInterruptGuard(enabled: Boolean) {

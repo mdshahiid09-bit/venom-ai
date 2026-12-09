@@ -168,6 +168,14 @@ fun HomeScreen(
                             color = ClayColors.TextMuted,
                             fontWeight = FontWeight.SemiBold
                         )
+                        if (uiState.isBargeInEnabled) {
+                            Text(
+                                text = "• Barge-In",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFF10B981),
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
             }

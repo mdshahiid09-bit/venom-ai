@@ -1,3 +1,7 @@
+## v1.0.96 (Build 97) — `isBargeInEnabled` State Variable & Visual Indicator Toggle
+- **Barge-In Visual Indicator State (`VenomModels.kt`, `VenomViewModel.kt`, `HomeScreen.kt`, `InterruptBargeInScreen.kt`):**
+  - Added `isBargeInEnabled: Boolean` to `VenomUiState` synced with `VenomSettings.bargeInEnabled`, plus `toggleBargeIn()` / `toggleBargeInEnabled(Boolean)` in `VenomViewModel` controlling the visibility of the `• Barge-In` live indicator on `HomeScreen`.
+
 ## v1.0.95 (Build 96) — YouTube Voice Integration Timeout & Playback Control Fix
 - **Root-Cause Timeout Fix (`AIToolOrchestrator.kt`, `DeviceToolsExecutor.kt`):**
   - Fixed `play_youtube` timing out at `12_000ms` while `executePlayYouTube` waited up to `15_500ms`: added dedicated `YOUTUBE_TIMEOUT_MS = 28_000L` and separate stage timeouts (Search Launch `4s`, Accessibility Video Selection `14.5s`, Playback Audio Verification `3.5s`).

@@ -472,6 +472,7 @@ data class VenomUiState(
     val ownerVoiceConfig: OwnerVoiceConfig = OwnerVoiceConfig(),
     val enrolledOwners: List<OwnerVoiceProfile> = emptyList(),
     val voiceGateTelemetry: LiveVoiceGateTelemetry = LiveVoiceGateTelemetry(),
+    val isBargeInEnabled: Boolean = true,
     val interruptTelemetry: InterruptGateTelemetry = InterruptGateTelemetry(),
     val rtdbState: RtdbUiState = RtdbUiState(),
     val licenseState: CustomerLicenseState = CustomerLicenseState(),

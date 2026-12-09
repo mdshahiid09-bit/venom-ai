@@ -481,6 +481,9 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
   - Added `YOUTUBE_TIMEOUT_MS = 28_000L`, separate Search (`4s`) / Video Selection (`14.5s`) / Playback Verification (`3.5s`) timeouts, `3.5s` duplicate-request guard, `performAction(ACTION_CLICK)` verification, and `action` (`play`, `pause`, `resume`, `next`, `previous`, `stop`) via `AudioManager` media keys + Accessibility player controls (preserving `allDeclared.size == 29`).
 - **Tests Added:** `app/src/test/java/com/venomai/free/voice/YouTubeIntegrationTest.kt` (3 JUnit tests verifying `YOUTUBE_TIMEOUT_MS > TOOL_TIMEOUT_MS`, `play_youtube` action/query arg validation, and 29 tool declarations).
 
+#### Implemented (`isBargeInEnabled` State & Visual Indicator — `v1.0.96`, `versionCode = 97`)
+- Added `isBargeInEnabled` to `VenomUiState` (`VenomModels.kt`), `toggleBargeIn()` + `toggleBargeInEnabled()` in `VenomViewModel.kt`, and conditional `• Barge-In` visual indicator on `HomeScreen.kt` + `InterruptBargeInScreen.kt`.
+
 #### Pending (Part 10/10 & Unverified On-Device Checks)
 - Part 10/10 final polish/release automation items (not yet requested).
 - Real Android device UI/WebView/voice microphone manual verification (Termux build environment runs Gradle builds & unit tests via GitHub Actions CI).
