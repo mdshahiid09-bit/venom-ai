@@ -360,7 +360,7 @@ fun BuildStudioScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${activeProjectObj?.name ?: "New Workspace"} • ${activeSlot.selectedModel.ifBlank { selectedProvider.displayName }}",
+                            text = "${activeProjectObj?.name ?: "New Workspace"} • ${activeSlot.modelId.ifBlank { selectedProvider.displayName }}",
                             style = MaterialTheme.typography.labelSmall,
                             color = palette.secondary,
                             maxLines = 1,
@@ -825,7 +825,7 @@ fun BuildStudioScreen(
                                                     color = palette.primary.copy(alpha = 0.16f),
                                                     border = BorderStroke(1.dp, palette.primary.copy(alpha = 0.45f)),
                                                     modifier = Modifier.clickable {
-                                                        onSelectChatTarget(if (isWeb) BuildTargetType.ANDROID_APP else BuildTargetType.WEBSITE)
+                                                        onSelectChatTarget(if (isWeb) BuildTargetType.ANDROID else BuildTargetType.WEBSITE)
                                                     }
                                                 ) {
                                                     Text(
