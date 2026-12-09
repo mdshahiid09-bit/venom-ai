@@ -29,6 +29,7 @@ object VoskModelManager {
 
     const val MODEL_DIR_NAME = "vosk-model-small-en-in-0.4"
     const val MODEL_ZIP_ASSET_NAME = "vosk-model-small-en-in-0.4.zip"
+    const val OFFICIAL_MODEL_URL = "https://alphacephei.com/vosk/models/vosk-model-small-en-in-0.4.zip"
     private const val INTERNAL_PARENT_DIR = "vosk-models"
     private const val READY_MARKER = ".venom_vosk_ready"
     private const val MIN_FINAL_MDL_BYTES = 100_000L // Real Vosk final.mdl is multi-MB; reject empty/stub files
@@ -141,13 +142,113 @@ object VoskModelManager {
 
         VoskModelValidationResult(
             health = VoskModelHealth.MISSING,
-            message = "Built-in offline wake word engine not initialized yet. Tap 'Repair Engine' to initialize."
+            message = "Offline voice engine (36 MB) will auto-download once when you enable 'Hey Venom' (100% offline after setup)."
         )
     }
 
     /**
      * Imports extracted model folder via Android Storage Access Framework (OpenDocumentTree).
      */
+
+    /**
+     * One-tap in-app auto-download of the official vosk-model-small-en-in-0.4.zip (36 MB)
+     * directly into app internal storage. After this one-time setup, wake word is 100% offline.
+     */
+    suspend fun downloadAndInstallOfficialModel(
+        context: Context,
+        onProgress: (percent: Int, statusText: String) -> Unit
+    ): VoskModelValidationResult = withContext(Dispatchers.IO) {
+        val internalDir = getInternalModelDir(context)
+        val tmpZip = File(context.cacheDir, "vosk_official_download.zip")
+        val stagingDir = File(internalDir.parentFile, "${MODEL_DIR_NAME}_dl_zip_staging")
+
+        runCatching {
+            tmpZip.delete()
+            stagingDir.deleteRecursively()
+            stagingDir.mkdirs()
+
+            onProgress(1, "Connecting to download offline voice engine (36 MB)...")
+            val client = okhttp3.OkHttpClient.Builder()
+                .connectTimeout(25, java.util.concurrent.TimeUnit.SECONDS)
+                .readTimeout(90, java.util.concurrent.TimeUnit.SECONDS)
+                .followRedirects(true)
+                .followSslRedirects(true)
+                .build()
+
+            val request = okhttp3.Request.Builder()
+                .url(OFFICIAL_MODEL_URL)
+                .header("User-Agent", "VenomAI-Android/1.0")
+                .build()
+
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    throw java.io.IOException("Server returned HTTP ${response.code}")
+                }
+                val body = response.body ?: throw java.io.IOException("Empty download response")
+                val totalBytes = body.contentLength().takeIf { it > 0L } ?: (36L * 1024L * 1024L)
+                var downloaded = 0L
+                var lastPct = -1
+
+                body.byteStream().use { input ->
+                    FileOutputStream(tmpZip).use { output ->
+                        val buffer = ByteArray(16 * 1024)
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read <= 0) break
+                            output.write(buffer, 0, read)
+                            downloaded += read
+                            val pct = ((downloaded * 90L) / totalBytes).toInt().coerceIn(1, 90)
+                            if (pct != lastPct) {
+                                lastPct = pct
+                                val dlMb = String.format(java.util.Locale.US, "%.1f", downloaded / (1024.0 * 1024.0))
+                                val totMb = String.format(java.util.Locale.US, "%.1f", totalBytes / (1024.0 * 1024.0))
+                                onProgress(pct, "Downloading offline voice engine ($dlMb / $totMb MB)...")
+                            }
+                        }
+                    }
+                }
+            }
+
+            onProgress(94, "Extracting & verifying offline voice engine...")
+            val canonicalStaging = stagingDir.canonicalPath
+            tmpZip.inputStream().buffered().use { raw ->
+                ZipInputStream(raw).use { zis ->
+                    var entry = zis.nextEntry
+                    while (entry != null) {
+                        val outFile = File(stagingDir, entry.name)
+                        if (!outFile.canonicalPath.startsWith(canonicalStaging + File.separator)) {
+                            throw SecurityException("Blocked unsafe ZIP entry path: ${entry.name}")
+                        }
+                        if (entry.isDirectory) {
+                            outFile.mkdirs()
+                        } else {
+                            outFile.parentFile?.mkdirs()
+                            FileOutputStream(outFile).use { fos -> zis.copyTo(fos) }
+                        }
+                        zis.closeEntry()
+                        entry = zis.nextEntry
+                    }
+                }
+            }
+            tmpZip.delete()
+
+            val check = validateModelDir(stagingDir, "Offline Voice Engine")
+            if (check.health != VoskModelHealth.READY || check.modelDir == null) {
+                stagingDir.deleteRecursively()
+                return@withContext check
+            }
+            onProgress(100, "Offline voice engine ready!")
+            promoteStagingToInternal(check.modelDir, internalDir, stagingDir, "Offline Voice Engine")
+        }.getOrElse { err ->
+            tmpZip.delete()
+            stagingDir.deleteRecursively()
+            VoskModelValidationResult(
+                health = VoskModelHealth.MISSING,
+                message = "Download failed (${err.localizedMessage ?: "no internet"}). Connect to internet once to download the 36 MB offline voice engine."
+            )
+        }
+    }
+
     suspend fun importModelFromTreeUri(context: Context, treeUri: Uri): VoskModelValidationResult = withContext(Dispatchers.IO) {
         val internalDir = getInternalModelDir(context)
         val stagingDir = File(internalDir.parentFile, "${MODEL_DIR_NAME}_staging")

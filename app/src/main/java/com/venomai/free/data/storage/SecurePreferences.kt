@@ -104,6 +104,12 @@ class SecurePreferences(context: Context) : BuildStudioProviderVault {
         val autoRunWebsite = configPrefs.getBoolean(KEY_AUTO_RUN_WEBSITE, false)
         val wakeWordEnabled = configPrefs.getBoolean(KEY_WAKE_WORD_ENABLED, false)
         val wakeWordBackgroundEnabled = configPrefs.getBoolean(KEY_WAKE_WORD_BG_ENABLED, true)
+        val wakeActivationSoundEnabled = configPrefs.getBoolean(KEY_WAKE_ACTIVATION_SOUND, true)
+        val wakeSensitivity = configPrefs.getString(KEY_WAKE_SENSITIVITY, "MEDIUM") ?: "MEDIUM"
+        val wakePopupAnimationEnabled = configPrefs.getBoolean(KEY_WAKE_POPUP_ANIM, true)
+        val wakePopupSilenceTimeoutSec = configPrefs.getInt(KEY_WAKE_SILENCE_TIMEOUT, 8).let {
+            if (it in setOf(5, 8, 15)) it else 8
+        }
 
         return VenomSettings(
             apiKey = apiKey.trim(),
@@ -127,7 +133,11 @@ class SecurePreferences(context: Context) : BuildStudioProviderVault {
             buildStudioThemeMode = buildStudioThemeMode,
             autoRunWebsite = autoRunWebsite,
             wakeWordEnabled = wakeWordEnabled,
-            wakeWordBackgroundEnabled = wakeWordBackgroundEnabled
+            wakeWordBackgroundEnabled = wakeWordBackgroundEnabled,
+            wakeActivationSoundEnabled = wakeActivationSoundEnabled,
+            wakeSensitivity = wakeSensitivity,
+            wakePopupAnimationEnabled = wakePopupAnimationEnabled,
+            wakePopupSilenceTimeoutSec = wakePopupSilenceTimeoutSec
         )
     }
 
@@ -183,6 +193,10 @@ class SecurePreferences(context: Context) : BuildStudioProviderVault {
             .putBoolean(KEY_AUTO_RUN_WEBSITE, settings.autoRunWebsite)
             .putBoolean(KEY_WAKE_WORD_ENABLED, settings.wakeWordEnabled)
             .putBoolean(KEY_WAKE_WORD_BG_ENABLED, settings.wakeWordBackgroundEnabled)
+            .putBoolean(KEY_WAKE_ACTIVATION_SOUND, settings.wakeActivationSoundEnabled)
+            .putString(KEY_WAKE_SENSITIVITY, settings.wakeSensitivity)
+            .putBoolean(KEY_WAKE_POPUP_ANIM, settings.wakePopupAnimationEnabled)
+            .putInt(KEY_WAKE_SILENCE_TIMEOUT, settings.wakePopupSilenceTimeoutSec)
             .apply()
     }
 
@@ -771,6 +785,10 @@ class SecurePreferences(context: Context) : BuildStudioProviderVault {
         private const val KEY_AUTO_RUN_WEBSITE = "venom_auto_run_website"
         private const val KEY_WAKE_WORD_ENABLED = "venom_wake_word_enabled"
         private const val KEY_WAKE_WORD_BG_ENABLED = "venom_wake_word_bg_enabled"
+        private const val KEY_WAKE_ACTIVATION_SOUND = "venom_wake_activation_sound"
+        private const val KEY_WAKE_SENSITIVITY = "venom_wake_sensitivity"
+        private const val KEY_WAKE_POPUP_ANIM = "venom_wake_popup_anim"
+        private const val KEY_WAKE_SILENCE_TIMEOUT = "venom_wake_silence_timeout_sec"
         private const val KEY_BUILD_STUDIO_AI_CONFIG_JSON = "venom_build_studio_ai_config_json"
         private const val KEY_BACKUP_SCHEDULE_FREQ = "venom_backup_schedule_freq"
         private const val KEY_LAST_SCHEDULED_BACKUP_MS = "venom_last_scheduled_backup_ms"

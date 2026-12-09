@@ -38,6 +38,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -575,6 +577,7 @@ fun VoiceAudioSectionScreen(
         val modelReady = ww.modelHealth == com.venomai.free.data.wakeword.VoskModelHealth.READY
         val modelColor = when (ww.modelHealth) {
             com.venomai.free.data.wakeword.VoskModelHealth.READY -> VenomColors.EmeraldAccent
+            com.venomai.free.data.wakeword.VoskModelHealth.DOWNLOADING,
             com.venomai.free.data.wakeword.VoskModelHealth.EXTRACTING -> VenomColors.CyanAccent
             com.venomai.free.data.wakeword.VoskModelHealth.MISSING,
             com.venomai.free.data.wakeword.VoskModelHealth.CORRUPT -> VenomColors.CrimsonAccent
@@ -649,7 +652,7 @@ fun VoiceAudioSectionScreen(
                 ) {
                     Column {
                         Text(
-                            text = "BUILT-IN ENGINE",
+                            text = "OFFLINE ENGINE",
                             style = MaterialTheme.typography.labelSmall,
                             color = VenomColors.TextMuted
                         )
@@ -664,11 +667,29 @@ fun VoiceAudioSectionScreen(
             }
 
             Spacer(modifier = Modifier.height(8.dp))
+            val isBusy = ww.modelHealth == com.venomai.free.data.wakeword.VoskModelHealth.DOWNLOADING ||
+                ww.modelHealth == com.venomai.free.data.wakeword.VoskModelHealth.EXTRACTING
             Text(
                 text = ww.modelMessage,
                 style = MaterialTheme.typography.bodySmall,
-                color = if (modelReady) VenomColors.TextSecondary else VenomColors.CrimsonAccent
+                color = when {
+                    modelReady -> VenomColors.TextSecondary
+                    isBusy -> VenomColors.CyanAccent
+                    else -> VenomColors.AmberAccent
+                }
             )
+            if (ww.downloadProgress != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                androidx.compose.material3.LinearProgressIndicator(
+                    progress = { (ww.downloadProgress.coerceIn(0, 100)) / 100f },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(999.dp)),
+                    color = VenomColors.CyanAccent,
+                    trackColor = VenomColors.GlassFillStrong
+                )
+            }
             if (ww.lastDetectedPhrase.isNotBlank()) {
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
@@ -709,6 +730,207 @@ fun VoiceAudioSectionScreen(
                 checked = uiState.settings.wakeWordBackgroundEnabled,
                 onCheckedChange = onToggleWakeWordBackground
             )
+            Spacer(modifier = Modifier.height(10.dp))
+            ToggleRow(
+                title = "Activation Beep Sound",
+                subtitle = "Play a subtle confirmation chime when 'Hey Venom' wakes up.",
+                checked = uiState.settings.wakeActivationSoundEnabled,
+                onCheckedChange = { enabled ->
+                    onUpdateSettings("Activation sound updated.") { it.copy(wakeActivationSoundEnabled = enabled) }
+                }
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            ToggleRow(
+                title = "Gemini-Style Wake Popup Animation",
+                subtitle = "Smooth pulse & slide animation for the floating bottom wake card.",
+                checked = uiState.settings.wakePopupAnimationEnabled,
+                onCheckedChange = { enabled ->
+                    onUpdateSettings("Popup animation updated.") { it.copy(wakePopupAnimationEnabled = enabled) }
+                }
+            )
+
+            // Wake Sensitivity (Kam 600 / Medium 300 / Zyada 120)
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = "Wake Sensitivity (VAD Threshold)",
+                style = MaterialTheme.typography.labelMedium,
+                color = VenomColors.TextPrimary,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                com.venomai.free.data.wakeword.WakeSensitivity.entries.forEach { sens ->
+                    val selected = uiState.settings.wakeSensitivity.equals(sens.id, ignoreCase = true)
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (selected) VenomColors.VioletAccent else VenomColors.GlassFillStrong)
+                            .border(
+                                1.dp,
+                                if (selected) VenomColors.VioletAccent else VenomColors.GlassBorder,
+                                RoundedCornerShape(12.dp)
+                            )
+                            .clickable {
+                                onUpdateSettings("Wake sensitivity set to ${sens.label} (RMS ${sens.rmsThreshold}).") {
+                                    it.copy(wakeSensitivity = sens.id)
+                                }
+                            }
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "${sens.label} (${sens.rmsThreshold})",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (selected) VenomColors.onAccent(VenomColors.VioletAccent) else VenomColors.TextPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
+            // Popup Silence Timeout (5s / 8s / 15s)
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = "Popup Silence Auto-Close Timeout",
+                style = MaterialTheme.typography.labelMedium,
+                color = VenomColors.TextPrimary,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(5, 8, 15).forEach { secVal ->
+                    val selected = uiState.settings.wakePopupSilenceTimeoutSec == secVal
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (selected) VenomColors.CyanAccent else VenomColors.GlassFillStrong)
+                            .border(
+                                1.dp,
+                                if (selected) VenomColors.CyanAccent else VenomColors.GlassBorder,
+                                RoundedCornerShape(12.dp)
+                            )
+                            .clickable {
+                                onUpdateSettings("Popup silence timeout set to ${secVal}s.") {
+                                    it.copy(wakePopupSilenceTimeoutSec = secVal)
+                                }
+                            }
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "${secVal}s${if (secVal == 8) " (Default)" else ""}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (selected) VenomColors.onAccent(VenomColors.CyanAccent) else VenomColors.TextPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
+            // Auto-refreshing System & Permission Shortcuts (Overlay, Default Assistant, Battery)
+            Spacer(modifier = Modifier.height(14.dp))
+            val wakeCtx = androidx.compose.ui.platform.LocalContext.current
+            val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+            var permRefreshTick by remember { mutableIntStateOf(0) }
+            DisposableEffect(lifecycleOwner) {
+                val obs = androidx.lifecycle.LifecycleEventObserver { _, ev ->
+                    if (ev == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                        permRefreshTick++
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(obs)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+            }
+            val overlayGranted = remember(permRefreshTick) {
+                com.venomai.free.data.wakeword.VenomOverlayController.canShowOverlay(wakeCtx)
+            }
+            val batteryIgnored = remember(permRefreshTick) {
+                val pm = wakeCtx.getSystemService(android.content.Context.POWER_SERVICE) as? android.os.PowerManager
+                pm?.isIgnoringBatteryOptimizations(wakeCtx.packageName) == true
+            }
+            val micGranted = remember(permRefreshTick) {
+                androidx.core.content.ContextCompat.checkSelfPermission(
+                    wakeCtx,
+                    android.Manifest.permission.RECORD_AUDIO
+                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            }
+            Text(
+                text = "Overlay: ${if (overlayGranted) "Granted" else "Off"} • Mic: ${if (micGranted) "Granted" else "Denied"} • Battery: ${if (batteryIgnored) "Unrestricted" else "Optimized"}",
+                style = MaterialTheme.typography.labelSmall,
+                color = VenomColors.TextSecondary
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        runCatching {
+                            wakeCtx.startActivity(
+                                android.content.Intent(
+                                    android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                    android.net.Uri.parse("package:${wakeCtx.packageName}")
+                                ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    border = BorderStroke(1.dp, VenomColors.GlassBorder),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text(if (overlayGranted) "Overlay ✓" else "Overlay Setup", color = VenomColors.TextPrimary, style = MaterialTheme.typography.labelSmall)
+                }
+                OutlinedButton(
+                    onClick = {
+                        runCatching {
+                            wakeCtx.startActivity(
+                                android.content.Intent(android.provider.Settings.ACTION_VOICE_INPUT_SETTINGS)
+                                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    border = BorderStroke(1.dp, VenomColors.GlassBorder),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("Default Assistant", color = VenomColors.TextPrimary, style = MaterialTheme.typography.labelSmall)
+                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            OutlinedButton(
+                onClick = {
+                    runCatching {
+                        wakeCtx.startActivity(
+                            android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                border = BorderStroke(1.dp, VenomColors.GlassBorder),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text(
+                    if (batteryIgnored) "Battery Optimization: Unrestricted ✓" else "Battery Optimization Settings",
+                    color = VenomColors.TextPrimary,
+                    style = MaterialTheme.typography.labelSmall
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "Voice close commands: 'sleep', 'so jao', 'band ho jao', 'chale jao', 'band karo', 'bye', 'good night'. Note: Android 14+ & OEM lock-screen policies may restrict background mic listening.",
+                style = MaterialTheme.typography.labelSmall,
+                color = VenomColors.TextMuted
+            )
 
             Spacer(modifier = Modifier.height(12.dp))
             Row(
@@ -732,13 +954,13 @@ fun VoiceAudioSectionScreen(
                         fontWeight = FontWeight.Bold
                     )
                 }
-                if (!modelReady && ww.modelHealth != com.venomai.free.data.wakeword.VoskModelHealth.EXTRACTING) {
+                if (!modelReady && !isBusy) {
                     OutlinedButton(
                         onClick = onScanVoskModel,
-                        border = BorderStroke(1.dp, VenomColors.GlassBorder),
+                        border = BorderStroke(1.dp, VenomColors.CyanAccent.copy(alpha = 0.65f)),
                         shape = RoundedCornerShape(14.dp)
                     ) {
-                        Text("Repair Engine", color = VenomColors.TextPrimary)
+                        Text("Download Engine (36 MB)", color = VenomColors.CyanAccent)
                     }
                 }
             }

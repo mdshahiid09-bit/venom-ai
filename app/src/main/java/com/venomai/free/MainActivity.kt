@@ -109,6 +109,7 @@ class MainActivity : ComponentActivity() {
         super.onStop()
         if (!isChangingConfigurations) {
             wasStopped = true
+            viewModel.closeLiveCamera(silent = true)
         }
     }
 
@@ -120,6 +121,12 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
         )
         viewModel.handleBuildStudioNotificationIntent(intent)
+        if (intent?.getBooleanExtra("venom_auto_start_live", false) == true) {
+            intent.removeExtra("venom_auto_start_live")
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                viewModel.startLiveSession()
+            }
+        }
 
         setContent {
             val rootState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -394,7 +401,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                         }
                     },
                     onToggleWakeWordBackground = { enabled -> viewModel.setWakeWordBackgroundEnabled(enabled) },
-                    onScanVoskModel = { viewModel.refreshVoskModelStatus(autoStartIfEnabled = true) },
+                    onScanVoskModel = { viewModel.downloadOfflineWakeWordModel(autoEnableAfter = false) },
                     onImportVoskFolder = { uri -> viewModel.importVoskModelFromFolder(uri) },
                     onImportVoskZip = { uri -> viewModel.importVoskModelFromZip(uri) },
                     onStartWakeWordTest = {

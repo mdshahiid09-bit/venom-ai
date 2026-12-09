@@ -182,7 +182,11 @@ data class VenomSettings(
     val buildStudioThemeMode: BuildStudioThemeMode = BuildStudioThemeMode.SYSTEM,
     val autoRunWebsite: Boolean = false,
     val wakeWordEnabled: Boolean = false,
-    val wakeWordBackgroundEnabled: Boolean = true
+    val wakeWordBackgroundEnabled: Boolean = true,
+    val wakeActivationSoundEnabled: Boolean = true,
+    val wakeSensitivity: String = "MEDIUM",
+    val wakePopupAnimationEnabled: Boolean = true,
+    val wakePopupSilenceTimeoutSec: Int = 8
 ) {
     val hasApiKey: Boolean
         get() = apiKey.isNotBlank()

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:sessionService="com.venomai.free.data.assistant.VenomVoiceInteractionSessionService"
+    android:recognitionService="com.venomai.free.data.assistant.VenomRecognitionService"
+    android:settingsActivity="com.venomai.free.MainActivity"
+    android:supportsAssist="true"
+    android:supportsLaunchVoiceAssistFromKeyguard="false" />

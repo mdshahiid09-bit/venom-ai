@@ -157,7 +157,10 @@ fun BuildStudioScreen(
     onToggleAutoVerify: (Boolean) -> Unit,
     onToggleAutoCheckpoint: (Boolean) -> Unit,
     onToggleAutoExportZip: (Boolean) -> Unit,
-    onToggleAutoRunWebsite: (Boolean) -> Unit = {}
+    onToggleAutoRunWebsite: (Boolean) -> Unit = {},
+    onRenameProjectFile: (String, String, String) -> Unit = { _, _, _ -> },
+    onDeleteProjectFile: (String, String) -> Unit = { _, _ -> },
+    onClearTerminal: () -> Unit = {}
 ) {
     VenomBuildStudioTheme(themeMode = uiState.settings.buildStudioThemeMode) {
         val palette = LocalBuildStudioPalette.current
@@ -184,6 +187,8 @@ fun BuildStudioScreen(
         var showLiveSummaryDialog by remember { mutableStateOf(false) }
         var commandDraft by remember { mutableStateOf("python3 --version || ls -la") }
         var activeDrawerSection by remember { mutableStateOf(StudioDrawerSection.AI_CHAT) }
+        var activeWorkspaceTab by remember { mutableStateOf(StudioWorkspaceTab.CHAT) }
+        var selectedCodeFilePath by remember { mutableStateOf<String?>(null) }
         val drawerState = rememberDrawerState(DrawerValue.Closed)
         val drawerScope = rememberCoroutineScope()
 
@@ -297,25 +302,43 @@ fun BuildStudioScreen(
                     .navigationBarsPadding()
                     .imePadding()
             ) {
-                // Header with Back + Hamburger Menu + Actions
+                // Clean Gemini / Claude-Style Header (zero truncated text)
+                val activeProjectObj = uiState.buildStudioProjects.firstOrNull {
+                    it.id == uiState.activeStudioWorkspaceProjectId
+                }
+                val activeProjectFiles = remember(
+                    uiState.activeStudioWorkspaceProjectId,
+                    uiState.buildStudioProjects,
+                    uiState.studioChatMessages.size,
+                    uiState.studioTerminalHistory.size
+                ) {
+                    val pid = uiState.activeStudioWorkspaceProjectId
+                    if (pid != null) onGetProjectFiles(pid) else emptyMap()
+                }
+                val hasPreviewableHtml = remember(activeProjectFiles) {
+                    activeProjectFiles.keys.any { it.endsWith(".html", ignoreCase = true) }
+                }
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     FilledTonalIconButton(
                         onClick = { drawerScope.launch { drawerState.open() } },
+                        modifier = Modifier.size(38.dp),
                         colors = IconButtonDefaults.filledTonalIconButtonColors(
                             containerColor = palette.primary.copy(alpha = 0.14f),
                             contentColor = palette.primary
                         )
                     ) {
-                        Text("☰", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text("☰", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     }
                     FilledTonalIconButton(
                         onClick = onBack,
+                        modifier = Modifier.size(38.dp),
                         colors = IconButtonDefaults.filledTonalIconButtonColors(
                             containerColor = palette.surfaceElevated,
                             contentColor = palette.textPrimary
@@ -324,12 +347,12 @@ fun BuildStudioScreen(
                         Icon(
                             painter = painterResource(R.drawable.ic_arrow_back),
                             contentDescription = "Back",
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Venom Build Studio",
+                            text = "Build Studio",
                             style = MaterialTheme.typography.titleMedium,
                             color = palette.textPrimary,
                             fontWeight = FontWeight.Bold,
@@ -337,164 +360,49 @@ fun BuildStudioScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${access.planTitle} • ${selectedProvider.displayName}",
+                            text = "${activeProjectObj?.name ?: "New Workspace"} • ${activeSlot.selectedModel.ifBlank { selectedProvider.displayName }}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (access.hasAnyBuilderAccess) palette.secondary else palette.warning,
+                            color = palette.secondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = palette.surfaceElevated,
-                        border = BorderStroke(1.dp, palette.border),
-                        modifier = Modifier.clickable { showSessionsDialog = true }
-                    ) {
-                        Text(
-                            text = "Chats (${uiState.studioConversations.size})",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = palette.textPrimary,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
+                    FilledTonalIconButton(
+                        onClick = {
+                            onNewConversation()
+                            activeDrawerSection = StudioDrawerSection.AI_CHAT
+                            activeWorkspaceTab = StudioWorkspaceTab.CHAT
+                        },
+                        modifier = Modifier.size(36.dp),
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = palette.surfaceElevated,
+                            contentColor = palette.textPrimary
                         )
+                    ) {
+                        Text("+", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     }
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = palette.surfaceElevated,
-                        border = BorderStroke(1.dp, palette.border),
-                        modifier = Modifier.clickable { showTasksDialog = true }
-                    ) {
-                        Text(
-                            text = "Tasks",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = palette.textPrimary,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
+                    FilledTonalIconButton(
+                        onClick = { showSettingsDialog = true },
+                        modifier = Modifier.size(36.dp),
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = palette.surfaceElevated,
+                            contentColor = palette.textPrimary
                         )
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = palette.primary.copy(alpha = 0.14f),
-                        border = BorderStroke(1.dp, palette.primary.copy(alpha = 0.4f)),
-                        modifier = Modifier.clickable { showSettingsDialog = true }
                     ) {
-                        Text(
-                            text = "Settings",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = palette.primary,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
-                        )
+                        Text("⚙", style = MaterialTheme.typography.titleSmall)
                     }
                 }
 
-                // Target & Provider Status Card
-                ElevatedCard(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.elevatedCardColors(containerColor = palette.surfaceElevated),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 6.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                            listOf(BuildTargetType.WEBSITE, BuildTargetType.ANDROID).forEachIndexed { idx, t ->
-                                SegmentedButton(
-                                    selected = uiState.studioChatTarget == t,
-                                    onClick = { onSelectChatTarget(t) },
-                                    shape = SegmentedButtonDefaults.itemShape(index = idx, count = 2),
-                                    label = {
-                                        Text(
-                                            text = if (t == BuildTargetType.WEBSITE) "Web AI" else "Android AI",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            maxLines = 1
-                                        )
-                                    }
-                                )
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "${selectedProvider.displayName} • ${activeSlot.effectiveModelLabel()}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (hasProviderKey) palette.textPrimary else palette.warning,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Text(
-                                text = if (hasProviderKey) "Coding Key Ready" else "Configure Key",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (hasProviderKey) palette.secondary else palette.warning,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.clickable { onOpenAiProviders() }
-                            )
-                        }
-
-                        // Persistent Workspace Action Strip
-                        val activeWsProj = uiState.buildStudioProjects.firstOrNull {
-                            it.id == uiState.activeStudioWorkspaceProjectId
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            FilterChip(
-                                selected = activeWsProj != null,
-                                onClick = { showWorkspacePickerDialog = true },
-                                label = {
-                                    Text(
-                                        text = if (activeWsProj != null) "WS: ${activeWsProj.name} (v${activeWsProj.currentVersionNumber})" else "WS: Standalone",
-                                        style = MaterialTheme.typography.labelSmall
-                                    )
-                                }
-                            )
-                            FilterChip(
-                                selected = false,
-                                onClick = { zipImportLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "*/*")) },
-                                label = { Text("Import ZIP", style = MaterialTheme.typography.labelSmall) }
-                            )
-                            if (activeWsProj != null) {
-                                FilterChip(
-                                    selected = false,
-                                    onClick = onRollbackWorkspace,
-                                    label = { Text("Rollback", style = MaterialTheme.typography.labelSmall) }
-                                )
-                                FilterChip(
-                                    selected = false,
-                                    onClick = onExportWorkspaceZip,
-                                    label = { Text("Export ZIP", style = MaterialTheme.typography.labelSmall) }
-                                )
-                            }
-                            FilterChip(
-                                selected = false,
-                                onClick = { showRunCommandDialog = true },
-                                label = { Text("Run Cmd/Py", style = MaterialTheme.typography.labelSmall) }
-                            )
-                            FilterChip(
-                                selected = uiState.localServerState.isRunning,
-                                onClick = { showLiveSummaryDialog = true },
-                                label = {
-                                    Text(
-                                        text = if (uiState.localServerState.isRunning) "Live: :${uiState.localServerState.port}" else "Live Summary",
-                                        style = MaterialTheme.typography.labelSmall
-                                    )
-                                }
-                            )
-                        }
-                    }
+                // 4-Tab Coding Workspace Bar (Chat | Code | Preview | Terminal)
+                if (activeDrawerSection == StudioDrawerSection.AI_CHAT) {
+                    StudioWorkspaceTabBar(
+                        activeTab = activeWorkspaceTab,
+                        fileCount = activeProjectFiles.size,
+                        hasPreviewableHtml = hasPreviewableHtml,
+                        terminalCount = uiState.studioTerminalHistory.size,
+                        palette = palette,
+                        onSelectTab = { activeWorkspaceTab = it }
+                    )
                 }
 
                 // Live Agent Execution Dashboard (real timeline + progress + Stop button)
@@ -595,155 +503,436 @@ fun BuildStudioScreen(
                             onOpenPlans = onOpenPlansLicense
                         )
                         else -> Column(modifier = Modifier.fillMaxSize()) {
-                            // Chat Stream
-                            LazyColumn(
-                                state = listState,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                    if (uiState.studioChatMessages.isEmpty()) {
-                        item {
-                            StudioChatEmptyHero(
-                                isPaid = access.hasAnyBuilderAccess,
-                                onQuickPrompt = { prompt ->
-                                    if (!uiState.isStudioChatBusy) onSendChatMessage(prompt)
-                                },
-                                onOpenBuyPlan = onOpenBuyPlan,
-                                onOpenApiKey = onOpenApiKey
-                            )
-                        }
-                    } else {
-                        items(uiState.studioChatMessages, key = { it.id }) { msg ->
-                            val isLastAssistant = msg.role == StudioChatRole.ASSISTANT &&
-                                msg.id == uiState.studioChatMessages.lastOrNull { it.role == StudioChatRole.ASSISTANT }?.id
-                            StudioChatBubble(
-                                message = msg,
-                                showRegenerateContinue = isLastAssistant && !uiState.isStudioChatBusy,
-                                onCopyFullText = { clipboard.setText(AnnotatedString(msg.text)) },
-                                onEditUserPrompt = {
-                                    editingMessageTarget = msg
-                                    editPromptDraft = msg.text
-                                },
-                                onRegenerate = onRegenerateLast,
-                                onContinue = onContinueLast,
-                                onPreviewArtifact = { art -> viewingArtifact = art },
-                                onDownloadArtifact = { art ->
-                                    onExportDownloads(art.fileName, art.format.mimeType, art.bytes)
-                                },
-                                onSafArtifact = { art ->
-                                    pendingSafArtifact = art
-                                    safLauncher.launch(art.fileName)
-                                },
-                                onShareArtifact = { art ->
-                                    val shareIntent = onCreateShareIntent(art.fileName, art.format.mimeType, art.bytes)
-                                    context.startActivity(Intent.createChooser(shareIntent, "Share ${art.fileName}"))
-                                },
-                                onRenameArtifact = { art ->
-                                    renamingArtifact = art
-                                    renameArtifactDraft = art.fileName
-                                },
-                                onDeleteArtifact = { art -> onDeleteArtifact(art.id) }
-                            )
-                        }
-                    }
-                }
-
-                // Responsive Non-Clipped Bottom Composer
-                Surface(
-                    color = palette.surfaceElevated,
-                    border = BorderStroke(1.dp, palette.border.copy(alpha = 0.5f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            listOf(
-                                "MD Docs" to "Create a complete, production-ready technical documentation Markdown file (ARCHITECTURE.md) with headings, tables, setup commands, code examples, and troubleshooting.",
-                                "Multi-Page PDF" to "Generate a detailed technical specification PDF (specification.pdf) with architecture, API endpoints, security checklist, and deployment plan.",
-                                "ZIP Package" to "Create a multi-file starter package bundled as starter-kit.zip including README.md, config.json, and source files.",
-                                "TXT Checklist" to "Create a comprehensive release & QA checklist text file (release-checklist.txt)."
-                            ).forEach { (chipLabel, promptText) ->
-                                FilterChip(
-                                    selected = false,
-                                    onClick = { draftPrompt = promptText },
-                                    label = { Text(chipLabel, style = MaterialTheme.typography.labelSmall) }
-                                )
-                            }
-                        }
-
-                        OutlinedTextField(
-                            value = draftPrompt,
-                            onValueChange = { draftPrompt = it },
-                            placeholder = {
-                                Text("Ask Studio AI to build code, docs, .md, .pdf, .zip, or .txt...")
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            maxLines = 4,
-                            shape = RoundedCornerShape(14.dp)
-                        )
-
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            if (uiState.isStudioChatBusy) {
-                                Button(
-                                    onClick = onStopChatGeneration,
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = palette.danger, contentColor = Color.White)
-                                ) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(14.dp),
-                                        strokeWidth = 2.dp,
-                                        color = Color.White
+                            when (activeWorkspaceTab) {
+                                StudioWorkspaceTab.CODE -> {
+                                    StudioCodeWorkspaceTab(
+                                        projectId = uiState.activeStudioWorkspaceProjectId,
+                                        projectName = activeProjectObj?.name ?: "No Project",
+                                        files = activeProjectFiles,
+                                        initialSelectedPath = selectedCodeFilePath,
+                                        palette = palette,
+                                        onPickWorkspace = { showWorkspacePickerDialog = true },
+                                        onSaveFile = onSaveProjectFile,
+                                        onRenameFile = onRenameProjectFile,
+                                        onDeleteFile = onDeleteProjectFile,
+                                        onExportZip = onExportWorkspaceZip,
+                                        onRunPreview = { activeWorkspaceTab = StudioWorkspaceTab.PREVIEW }
                                     )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Stop")
                                 }
-                            } else {
-                                Button(
-                                    onClick = {
-                                        val clean = draftPrompt.trim()
-                                        if (clean.isNotEmpty()) {
-                                            draftPrompt = ""
-                                            onSendChatMessage(clean)
+                                StudioWorkspaceTab.PREVIEW -> {
+                                    StudioLivePreviewTab(
+                                        projectName = activeProjectObj?.name ?: "Workspace",
+                                        files = activeProjectFiles,
+                                        palette = palette,
+                                        onOpenInChrome = onStartLocalhost,
+                                        onEditCode = { activeWorkspaceTab = StudioWorkspaceTab.CODE },
+                                        onAskAiToBuildSite = {
+                                            activeWorkspaceTab = StudioWorkspaceTab.CHAT
+                                            draftPrompt = "Build a modern, responsive interactive portfolio website with dark mode toggle, smooth animations, and clean layout in index.html, styles.css, and app.js."
                                         }
-                                    },
-                                    enabled = draftPrompt.isNotBlank(),
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = palette.primary, contentColor = Color.White)
-                                ) {
-                                    Text("Run Task")
+                                    )
+                                }
+                                StudioWorkspaceTab.TERMINAL -> {
+                                    StudioTerminalTab(
+                                        projectName = activeProjectObj?.name ?: "scratch",
+                                        history = uiState.studioTerminalHistory,
+                                        palette = palette,
+                                        onExecuteCommand = onExecuteWorkspaceCommand,
+                                        onClearTerminal = onClearTerminal
+                                    )
+                                }
+                                StudioWorkspaceTab.CHAT -> {
+                                    LazyColumn(
+                                        state = listState,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        if (uiState.studioChatMessages.isEmpty()) {
+                                            item {
+                                                Column(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(top = 24.dp, bottom = 12.dp),
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                                ) {
+                                                    Surface(
+                                                        shape = CircleShape,
+                                                        color = palette.primary.copy(alpha = 0.16f),
+                                                        border = BorderStroke(1.dp, palette.primary.copy(alpha = 0.5f))
+                                                    ) {
+                                                        Text(
+                                                            text = "✦",
+                                                            style = MaterialTheme.typography.headlineMedium,
+                                                            color = palette.primary,
+                                                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
+                                                        )
+                                                    }
+                                                    Text(
+                                                        text = "What shall we build?",
+                                                        style = MaterialTheme.typography.headlineSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = palette.textPrimary
+                                                    )
+                                                    Text(
+                                                        text = "Chat with Build Studio AI to create websites, edit & rename files, run live previews, and execute terminal commands.",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = palette.textSecondary,
+                                                        modifier = Modifier.padding(horizontal = 12.dp)
+                                                    )
+                                                    Spacer(Modifier.height(4.dp))
+                                                    listOf(
+                                                        "🌐 Build a modern SaaS landing page with interactive pricing & dark mode" to "Build a modern SaaS landing page with interactive pricing toggle, hero section, features grid, and smooth animations in index.html, styles.css, and app.js.",
+                                                        "⚡ Create a sleek interactive calculator / dashboard web app" to "Build a sleek interactive scientific calculator & unit converter web app with glassmorphism UI in index.html, styles.css, and app.js.",
+                                                        "📱 Generate a Jetpack Compose screen + README.md" to "Create a clean Jetpack Compose Profile screen in ProfileScreen.kt with README.md documentation."
+                                                    ).forEach { (title, prompt) ->
+                                                        Surface(
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .clickable {
+                                                                    if (!uiState.isStudioChatBusy) onSendChatMessage(prompt)
+                                                                },
+                                                            shape = RoundedCornerShape(14.dp),
+                                                            color = palette.surfaceElevated,
+                                                            border = BorderStroke(1.dp, palette.border)
+                                                        ) {
+                                                            Text(
+                                                                text = title,
+                                                                style = MaterialTheme.typography.bodyMedium,
+                                                                fontWeight = FontWeight.Medium,
+                                                                color = palette.textPrimary,
+                                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        items(uiState.studioChatMessages, key = { it.id }) { msg ->
+                                            val isUser = msg.role == StudioChatRole.USER
+                                            Column(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalAlignment = if (isUser) Alignment.End else Alignment.Start
+                                            ) {
+                                                Surface(
+                                                    modifier = Modifier.fillMaxWidth(if (isUser) 0.88f else 1f),
+                                                    shape = RoundedCornerShape(
+                                                        topStart = 18.dp,
+                                                        topEnd = 18.dp,
+                                                        bottomStart = if (isUser) 18.dp else 6.dp,
+                                                        bottomEnd = if (isUser) 6.dp else 18.dp
+                                                    ),
+                                                    color = if (isUser) palette.primary.copy(alpha = 0.18f) else palette.surfaceElevated,
+                                                    border = BorderStroke(
+                                                        1.dp,
+                                                        if (isUser) palette.primary.copy(alpha = 0.45f) else palette.border.copy(alpha = 0.8f)
+                                                    )
+                                                ) {
+                                                    Column(
+                                                        modifier = Modifier.padding(14.dp),
+                                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                                            verticalAlignment = Alignment.CenterVertically
+                                                        ) {
+                                                            Text(
+                                                                text = if (isUser) "You" else "✦ Venom Studio AI",
+                                                                style = MaterialTheme.typography.labelMedium,
+                                                                fontWeight = FontWeight.Bold,
+                                                                color = if (isUser) palette.primary else palette.secondary
+                                                            )
+                                                            if (!isUser && msg.modelUsed.isNotBlank()) {
+                                                                Text(
+                                                                    text = msg.modelUsed,
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    color = palette.textSecondary
+                                                                )
+                                                            }
+                                                        }
+
+                                                        RichStudioMessageBody(
+                                                            text = msg.text,
+                                                            palette = palette
+                                                        )
+
+                                                        // Inline Live Website Preview & Code Workspace Card right inside the AI reply!
+                                                        val msgHasHtml = msg.fileChanges.any { it.path.endsWith(".html", ignoreCase = true) } ||
+                                                            (msg.targetProjectId != null && msg.targetProjectId == uiState.activeStudioWorkspaceProjectId && hasPreviewableHtml)
+                                                        if (!isUser && (msg.fileChanges.isNotEmpty() || msgHasHtml)) {
+                                                            InlineWorkspaceResultCard(
+                                                                projectName = msg.targetProjectName ?: activeProjectObj?.name,
+                                                                fileChanges = msg.fileChanges,
+                                                                hasHtml = msgHasHtml,
+                                                                palette = palette,
+                                                                onRunPreview = {
+                                                                    msg.targetProjectId?.let { onSelectWorkspaceProject(it) }
+                                                                    activeWorkspaceTab = StudioWorkspaceTab.PREVIEW
+                                                                },
+                                                                onOpenCode = { path ->
+                                                                    msg.targetProjectId?.let { onSelectWorkspaceProject(it) }
+                                                                    selectedCodeFilePath = path
+                                                                    activeWorkspaceTab = StudioWorkspaceTab.CODE
+                                                                }
+                                                            )
+                                                        }
+
+                                                        // Generated Artifact Chips (.pdf, .md, .zip, .txt)
+                                                        if (msg.artifacts.isNotEmpty()) {
+                                                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                                msg.artifacts.forEach { art ->
+                                                                    Surface(
+                                                                        shape = RoundedCornerShape(12.dp),
+                                                                        color = palette.surface,
+                                                                        border = BorderStroke(1.dp, palette.border),
+                                                                        modifier = Modifier
+                                                                            .fillMaxWidth()
+                                                                            .clickable { viewingArtifact = art }
+                                                                    ) {
+                                                                        Row(
+                                                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                                                            verticalAlignment = Alignment.CenterVertically
+                                                                        ) {
+                                                                            Column(modifier = Modifier.weight(1f)) {
+                                                                                Text(
+                                                                                    text = "📄 ${art.fileName}",
+                                                                                    style = MaterialTheme.typography.labelLarge,
+                                                                                    color = palette.textPrimary,
+                                                                                    fontWeight = FontWeight.SemiBold,
+                                                                                    maxLines = 1,
+                                                                                    overflow = TextOverflow.Ellipsis
+                                                                                )
+                                                                                Text(
+                                                                                    text = "${art.format.name} • Tap to preview / export",
+                                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                                    color = palette.textSecondary
+                                                                                )
+                                                                            }
+                                                                            TextButton(onClick = {
+                                                                                renamingArtifact = art
+                                                                                renameArtifactDraft = art.fileName
+                                                                            }) { Text("Rename", style = MaterialTheme.typography.labelSmall) }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+
+                                                        // Clean compact message actions
+                                                        Row(
+                                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                                            verticalAlignment = Alignment.CenterVertically
+                                                        ) {
+                                                            Text(
+                                                                text = "Copy",
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = palette.textSecondary,
+                                                                modifier = Modifier.clickable {
+                                                                    clipboard.setText(AnnotatedString(msg.text))
+                                                                }
+                                                            )
+                                                            if (isUser) {
+                                                                Text(
+                                                                    text = "Edit",
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    color = palette.primary,
+                                                                    modifier = Modifier.clickable {
+                                                                        editingMessageTarget = msg
+                                                                        editPromptDraft = msg.text
+                                                                    }
+                                                                )
+                                                            } else if (msg.id == uiState.studioChatMessages.lastOrNull()?.id && !uiState.isStudioChatBusy) {
+                                                                Text(
+                                                                    text = "Regenerate",
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    color = palette.primary,
+                                                                    modifier = Modifier.clickable { onRegenerateLast() }
+                                                                )
+                                                                Text(
+                                                                    text = "Continue",
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    color = palette.secondary,
+                                                                    modifier = Modifier.clickable { onContinueLast() }
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        if (uiState.isStudioChatBusy) {
+                                            item {
+                                                Surface(
+                                                    shape = RoundedCornerShape(14.dp),
+                                                    color = palette.surfaceElevated,
+                                                    border = BorderStroke(1.dp, palette.primary.copy(alpha = 0.4f)),
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.padding(12.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                                    ) {
+                                                        CircularProgressIndicator(
+                                                            modifier = Modifier.size(18.dp),
+                                                            strokeWidth = 2.dp,
+                                                            color = palette.primary
+                                                        )
+                                                        Text(
+                                                            text = uiState.studioLiveExecutionSteps.lastOrNull()?.detail
+                                                                ?: "Venom Studio AI is building...",
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = palette.textPrimary,
+                                                            modifier = Modifier.weight(1f)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        item { Spacer(Modifier.height(6.dp)) }
+                                    }
+
+                                    // Sleek Gemini / Claude Bottom Pill Composer
+                                    Surface(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        color = palette.surface,
+                                        border = BorderStroke(1.dp, palette.border.copy(alpha = 0.7f))
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            // Compact context row: Mode toggle + Workspace picker + Import ZIP + History
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .horizontalScroll(rememberScrollState()),
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                val isWeb = uiState.studioChatTarget == BuildTargetType.WEBSITE
+                                                Surface(
+                                                    shape = RoundedCornerShape(999.dp),
+                                                    color = palette.primary.copy(alpha = 0.16f),
+                                                    border = BorderStroke(1.dp, palette.primary.copy(alpha = 0.45f)),
+                                                    modifier = Modifier.clickable {
+                                                        onSelectChatTarget(if (isWeb) BuildTargetType.ANDROID_APP else BuildTargetType.WEBSITE)
+                                                    }
+                                                ) {
+                                                    Text(
+                                                        text = if (isWeb) "🌐 Web AI ⇄" else "🤖 Android AI ⇄",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = palette.primary,
+                                                        fontWeight = FontWeight.Bold,
+                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                                    )
+                                                }
+                                                Surface(
+                                                    shape = RoundedCornerShape(999.dp),
+                                                    color = palette.surfaceElevated,
+                                                    border = BorderStroke(1.dp, palette.border),
+                                                    modifier = Modifier.clickable { showWorkspacePickerDialog = true }
+                                                ) {
+                                                    Text(
+                                                        text = "📁 ${activeProjectObj?.name ?: "Workspace"} ▾",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = palette.textPrimary,
+                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                                    )
+                                                }
+                                                Surface(
+                                                    shape = RoundedCornerShape(999.dp),
+                                                    color = palette.surfaceElevated,
+                                                    border = BorderStroke(1.dp, palette.border),
+                                                    modifier = Modifier.clickable { showSessionsDialog = true }
+                                                ) {
+                                                    Text(
+                                                        text = "💬 Chats (${uiState.studioConversations.size})",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = palette.textSecondary,
+                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                                    )
+                                                }
+                                                Surface(
+                                                    shape = RoundedCornerShape(999.dp),
+                                                    color = palette.surfaceElevated,
+                                                    border = BorderStroke(1.dp, palette.border),
+                                                    modifier = Modifier.clickable {
+                                                        zipImportLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
+                                                    }
+                                                ) {
+                                                    Text(
+                                                        text = "+ Import ZIP",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = palette.secondary,
+                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                                    )
+                                                }
+                                            }
+
+                                            // Sleek Rounded Prompt Input Pill
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.Bottom,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                OutlinedTextField(
+                                                    value = draftPrompt,
+                                                    onValueChange = { draftPrompt = it },
+                                                    placeholder = {
+                                                        Text(
+                                                            text = "Ask Build Studio AI to build, edit, or rename...",
+                                                            style = MaterialTheme.typography.bodySmall
+                                                        )
+                                                    },
+                                                    modifier = Modifier.weight(1f),
+                                                    maxLines = 4,
+                                                    shape = RoundedCornerShape(22.dp)
+                                                )
+                                                if (uiState.isStudioChatBusy) {
+                                                    Button(
+                                                        onClick = onStopChatGeneration,
+                                                        shape = CircleShape,
+                                                        colors = ButtonDefaults.buttonColors(
+                                                            containerColor = palette.danger,
+                                                            contentColor = Color.White
+                                                        )
+                                                    ) {
+                                                        Text("■", fontWeight = FontWeight.Bold)
+                                                    }
+                                                } else {
+                                                    Button(
+                                                        onClick = {
+                                                            val clean = draftPrompt.trim()
+                                                            if (clean.isNotEmpty()) {
+                                                                draftPrompt = ""
+                                                                onSendChatMessage(clean)
+                                                            }
+                                                        },
+                                                        enabled = draftPrompt.isNotBlank(),
+                                                        shape = CircleShape,
+                                                        colors = ButtonDefaults.buttonColors(
+                                                            containerColor = palette.primary,
+                                                            contentColor = com.venomai.free.ui.theme.VenomColors.onAccent(palette.primary)
+                                                        )
+                                                    ) {
+                                                        Text("↑", fontWeight = FontWeight.Bold)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
-                            OutlinedButton(
-                                onClick = onNewConversation,
-                                enabled = !uiState.isStudioChatBusy,
-                                shape = RoundedCornerShape(12.dp)
-                            ) { Text("New Chat") }
-                            if (uiState.studioChatMessages.isNotEmpty()) {
-                                OutlinedButton(
-                                    onClick = onClearChat,
-                                    enabled = !uiState.isStudioChatBusy,
-                                    shape = RoundedCornerShape(12.dp)
-                                ) { Text("Clear") }
-                            }
-                        }
-                    }
-                }
                         } // End AI_CHAT Column
                     } // End when(section)
                 } // End AnimatedContent

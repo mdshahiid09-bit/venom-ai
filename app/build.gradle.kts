@@ -19,10 +19,14 @@ android {
         applicationId = "com.venomai.free"
         minSdk = 26
         targetSdk = 35
-        versionCode = 120
-        versionName = "1.0.119"
+        versionCode = 123
+        versionName = "1.0.122"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
         vectorDrawables {
             useSupportLibrary = true
         }
@@ -85,7 +89,7 @@ android {
     }
 
     androidResources {
-        noCompress += listOf("zip")
+        localeFilters += listOf("en", "hi")
     }
 
     packaging {

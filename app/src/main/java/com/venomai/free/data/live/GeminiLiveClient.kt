@@ -294,7 +294,11 @@ class GeminiLiveClient(
      * Signals end of user speech burst to Gemini Live API so server VAD flushes cached
      * audio immediately instead of waiting for an idle silence timeout.
      */
-    fun sendVideoFrame(jpegBytes: ByteArray): Boolean {
+    @Volatile
+    var isVideoStreamingAllowed: Boolean = false
+
+    fun sendVideoFrame(jpegBytes: ByteArray, bypassCameraGate: Boolean = false): Boolean {
+        if (!bypassCameraGate && !isVideoStreamingAllowed) return false
         val ws = webSocket ?: return false
         if (!isSetupCompleted.get() || jpegBytes.isEmpty()) return false
         val b64 = Base64.encodeToString(jpegBytes, Base64.NO_WRAP)

@@ -358,37 +358,81 @@ fun VenomBuildStudioTheme(
     systemInDarkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit
 ) {
-    val useDark = when (themeMode) {
-        BuildStudioThemeMode.DARK -> true
-        BuildStudioThemeMode.LIGHT -> false
-        BuildStudioThemeMode.SYSTEM -> systemInDarkTheme
+    // Always honor the active Venom AI UI Design Theme (VenomColors) so Build Studio matches the whole app seamlessly!
+    val hasCustomAppDesign = VenomColors.activeDesignTheme != UiDesignTheme.DEFAULT
+    val useDark = if (hasCustomAppDesign) {
+        VenomColors.activeDesignTheme.spec.isDark
+    } else {
+        when (themeMode) {
+            BuildStudioThemeMode.DARK -> true
+            BuildStudioThemeMode.LIGHT -> false
+            BuildStudioThemeMode.SYSTEM -> VenomColors.isDarkMode || systemInDarkTheme
+        }
     }
-    val target = if (useDark) BuildStudioDarkPalette else BuildStudioLightPalette
-    val animSpec = tween<Color>(durationMillis = 280)
 
-    val bgTop by animateColorAsState(target.bgTop, animSpec, label = "bsBgTop")
-    val bgBottom by animateColorAsState(target.bgBottom, animSpec, label = "bsBgBottom")
-    val surface by animateColorAsState(target.surface, animSpec, label = "bsSurface")
-    val surfaceElevated by animateColorAsState(target.surfaceElevated, animSpec, label = "bsSurfaceElevated")
-    val surfaceSubtle by animateColorAsState(target.surfaceSubtle, animSpec, label = "bsSurfaceSubtle")
-    val border by animateColorAsState(target.border, animSpec, label = "bsBorder")
-    val textPrimary by animateColorAsState(target.textPrimary, animSpec, label = "bsTextPrimary")
-    val textSecondary by animateColorAsState(target.textSecondary, animSpec, label = "bsTextSecondary")
+    val palette = if (hasCustomAppDesign) {
+        val spec = VenomColors.activeDesignTheme.spec
+        BuildStudioPalette(
+            isDark = spec.isDark,
+            bgTop = spec.bgTop,
+            bgBottom = spec.bgBottom,
+            surface = spec.surface,
+            surfaceElevated = spec.surfaceSoft,
+            surfaceSubtle = spec.bgBottom,
+            border = spec.borderColor,
+            textPrimary = spec.textPrimary,
+            textSecondary = spec.textSecondary,
+            primary = spec.accentPrimary,
+            secondary = spec.accentSecondary,
+            success = if (spec.isDark) Color(0xFF34D399) else Color(0xFF059669),
+            warning = if (spec.isDark) Color(0xFFFBBF24) else Color(0xFFD97706),
+            danger = if (spec.isDark) Color(0xFFFB7185) else Color(0xFFDC2626)
+        )
+    } else if (useDark) {
+        BuildStudioDarkPalette
+    } else {
+        BuildStudioLightPalette
+    }
 
-    val animatedPalette = target.copy(
-        bgTop = bgTop,
-        bgBottom = bgBottom,
-        surface = surface,
-        surfaceElevated = surfaceElevated,
-        surfaceSubtle = surfaceSubtle,
-        border = border,
-        textPrimary = textPrimary,
-        textSecondary = textSecondary
-    )
+    val colorScheme = if (palette.isDark) {
+        darkColorScheme(
+            primary = palette.primary,
+            onPrimary = VenomColors.onAccent(palette.primary),
+            secondary = palette.secondary,
+            onSecondary = VenomColors.onAccent(palette.secondary),
+            tertiary = palette.success,
+            background = palette.bgTop,
+            onBackground = palette.textPrimary,
+            surface = palette.surface,
+            onSurface = palette.textPrimary,
+            surfaceVariant = palette.surfaceElevated,
+            onSurfaceVariant = palette.textSecondary,
+            outline = palette.border,
+            error = palette.danger,
+            onError = Color.White
+        )
+    } else {
+        lightColorScheme(
+            primary = palette.primary,
+            onPrimary = VenomColors.onAccent(palette.primary),
+            secondary = palette.secondary,
+            onSecondary = VenomColors.onAccent(palette.secondary),
+            tertiary = palette.success,
+            background = palette.bgTop,
+            onBackground = palette.textPrimary,
+            surface = palette.surface,
+            onSurface = palette.textPrimary,
+            surfaceVariant = palette.surfaceElevated,
+            onSurfaceVariant = palette.textSecondary,
+            outline = palette.border,
+            error = palette.danger,
+            onError = Color.White
+        )
+    }
 
-    CompositionLocalProvider(LocalBuildStudioPalette provides animatedPalette) {
+    CompositionLocalProvider(LocalBuildStudioPalette provides palette) {
         MaterialTheme(
-            colorScheme = if (useDark) BuildStudioDarkColorScheme else BuildStudioLightColorScheme,
+            colorScheme = colorScheme,
             typography = VenomTypography,
             content = content
         )

@@ -139,9 +139,15 @@ fun FullScreenLiveCameraOverlay(
     DisposableEffect(useFrontCamera, lifecycleOwner) {
         val providerFuture = ProcessCameraProvider.getInstance(context)
         var boundProvider: ProcessCameraProvider? = null
+        var boundAnalysis: ImageAnalysis? = null
+        val activeGuard = AtomicBoolean(true)
         val listener = Runnable {
             runCatching {
                 val provider = providerFuture.get()
+                if (!activeGuard.get()) {
+                    runCatching { provider.unbindAll() }
+                    return@Runnable
+                }
                 boundProvider = provider
                 provider.unbindAll()
 
@@ -151,8 +157,10 @@ fun FullScreenLiveCameraOverlay(
                 val analysis = ImageAnalysis.Builder()
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .build()
+                boundAnalysis = analysis
                 analysis.setAnalyzer(analysisExecutor) { imageProxy ->
                     try {
+                        if (!activeGuard.get()) return@setAnalyzer
                         val now = System.currentTimeMillis()
                         val forced = forceNextFrame.getAndSet(false)
                         if (forced || now - lastSentAtMs.get() >= 950L) {
@@ -162,7 +170,7 @@ fun FullScreenLiveCameraOverlay(
                                 quality = if (forced) 78 else 64,
                                 maxDim = if (forced) 768 else 512
                             )
-                            if (jpeg != null) {
+                            if (jpeg != null && activeGuard.get()) {
                                 onFrameCaptured(jpeg)
                             }
                         }
@@ -175,6 +183,11 @@ fun FullScreenLiveCameraOverlay(
                 } else {
                     CameraSelector.DEFAULT_BACK_CAMERA
                 }
+                if (!activeGuard.get()) {
+                    runCatching { analysis.clearAnalyzer() }
+                    runCatching { provider.unbindAll() }
+                    return@Runnable
+                }
                 val cam = provider.bindToLifecycle(lifecycleOwner, selector, preview, analysis)
                 boundCamera = cam
                 if (useFrontCamera) {
@@ -185,9 +198,13 @@ fun FullScreenLiveCameraOverlay(
         providerFuture.addListener(listener, ContextCompat.getMainExecutor(context))
 
         onDispose {
+            activeGuard.set(false)
+            runCatching { boundAnalysis?.clearAnalyzer() }
+            boundAnalysis = null
             runCatching { boundCamera?.cameraControl?.enableTorch(false) }
             boundCamera = null
             runCatching { boundProvider?.unbindAll() }
+            boundProvider = null
             runCatching {
                 if (providerFuture.isDone) providerFuture.get().unbindAll()
             }

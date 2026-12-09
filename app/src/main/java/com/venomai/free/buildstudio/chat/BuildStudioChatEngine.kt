@@ -457,7 +457,8 @@ class BuildStudioChatEngine(
             "\nACTIVE WORKSPACE PROJECT: '${activeProject.name}' (${activeProject.type.label}, v${activeProject.currentVersionNumber})\n" +
                 "Purpose: ${activeProject.intelligence.purpose.ifBlank { "Unspecified" }}\n" +
                 "Existing Files (${projectFiles.size}): ${projectFiles.keys.sorted().joinToString(", ")}\n" +
-                "INCREMENTAL EDITING RULE: Inspect existing files below and ONLY emit \"operations\" for the exact files/sections that need changes. NEVER regenerate untouched files!\n" +
+                "CLAUDE/GEMINI OUTPUT QUALITY RULE: Write clear, structured, helpful explanations in \"reply\" with clean Markdown headings, bullet points, and concise summaries of what you built or changed. For websites, ALWAYS output complete, visually polished, responsive, interactive HTML/CSS/JS with zero placeholders or broken links.\n" +
+            "INCREMENTAL EDITING & RENAME RULE: Inspect existing files below and emit \"operations\" with action \"create\", \"update\", \"rename\" (include \"path\" and \"newPath\"), or \"delete\" for ONLY the files that need changes. NEVER regenerate untouched files!\n" +
                 "Files:\n$fileList\n"
         } else {
             "\nNO WORKSPACE SELECTED: If the user asks to create a new project/app/website, emit \"projectAction\": {\"action\":\"create_project\",\"name\":\"Project Name\",\"type\":\"WEBSITE|ANDROID_APP\",\"folder\":\"General\"} and put all project files inside \"files\" (or \"operations\"). If the user refers to one of ALL EXISTING STUDIO PROJECTS above, set \"targetProjectName\" to its exact name and emit incremental \"operations\".\n"

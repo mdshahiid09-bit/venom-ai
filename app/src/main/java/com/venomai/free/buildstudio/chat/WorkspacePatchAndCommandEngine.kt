@@ -239,6 +239,10 @@ object WorkspacePatchAndCommandEngine {
         if (!workspaceDir.exists()) workspaceDir.mkdirs()
 
         val start = System.currentTimeMillis()
+        // Built-in pure-Kotlin workspace terminal commands so basic file ops & tree work 100% reliably on every Android OEM
+        val builtIn = tryBuiltInWorkspaceCommand(workspaceDir, clean, start)
+        if (builtIn != null) return builtIn
+
         return try {
             val pb = ProcessBuilder("sh", "-c", clean)
                 .directory(workspaceDir)
@@ -271,6 +275,97 @@ object WorkspacePatchAndCommandEngine {
                 stderr = e.message ?: "Command execution unavailable in this runtime.",
                 durationMs = System.currentTimeMillis() - start
             )
+        }
+    }
+
+
+    private fun tryBuiltInWorkspaceCommand(
+        workspaceDir: File,
+        clean: String,
+        start: Long
+    ): WorkspaceCommandRun? {
+        val parts = clean.split(Regex("\\s+")).filter { it.isNotBlank() }
+        if (parts.isEmpty()) return null
+        val cmd = parts[0].lowercase()
+        val elapsed = { System.currentTimeMillis() - start }
+
+        return when (cmd) {
+            "help" -> WorkspaceCommandRun(
+                command = clean,
+                exitCode = 0,
+                stdout = buildString {
+                    appendLine("Venom Build Studio Terminal — Available Commands:")
+                    appendLine("  ls / ls -la        List workspace files & sizes")
+                    appendLine("  tree               Show full project directory tree")
+                    appendLine("  pwd                Print active workspace path")
+                    appendLine("  cat <file>         Display file contents")
+                    appendLine("  touch <file>       Create an empty file")
+                    appendLine("  mkdir <dir>        Create a directory")
+                    appendLine("  mv <old> <new>     Rename or move a file")
+                    appendLine("  rm <file>          Delete a file inside workspace")
+                    appendLine("  clear              Clear terminal output")
+                    appendLine("  <any sh cmd>       Execute shell command in workspace")
+                }.trimEnd(),
+                stderr = "",
+                durationMs = elapsed()
+            )
+            "pwd" -> WorkspaceCommandRun(clean, 0, workspaceDir.absolutePath, "", elapsed())
+            "tree" -> {
+                val sb = StringBuilder()
+                sb.appendLine(workspaceDir.name + "/")
+                fun walk(dir: File, prefix: String) {
+                    val items = dir.listFiles()?.sortedWith(compareBy({ !it.isDirectory }, { it.name.lowercase() })) ?: return
+                    items.forEachIndexed { idx, f ->
+                        val isLast = idx == items.lastIndex
+                        val branch = if (isLast) "└── " else "├── "
+                        val sizeTag = if (f.isFile) " (${f.length()} B)" else "/"
+                        sb.appendLine("$prefix$branch${f.name}$sizeTag")
+                        if (f.isDirectory) walk(f, prefix + if (isLast) "    " else "│   ")
+                    }
+                }
+                walk(workspaceDir, "")
+                WorkspaceCommandRun(clean, 0, sb.toString().trimEnd(), "", elapsed())
+            }
+            "mv" -> {
+                if (parts.size < 3) {
+                    WorkspaceCommandRun(clean, 1, "", "Usage: mv <old_path> <new_path>", elapsed())
+                } else {
+                    val src = File(workspaceDir, sanitizeRelPath(parts[1]))
+                    val dst = File(workspaceDir, sanitizeRelPath(parts[2]))
+                    if (!src.exists()) {
+                        WorkspaceCommandRun(clean, 1, "", "mv: '${parts[1]}' not found", elapsed())
+                    } else {
+                        dst.parentFile?.mkdirs()
+                        val ok = src.renameTo(dst) || run {
+                            src.copyRecursively(dst, overwrite = true)
+                            src.deleteRecursively()
+                        }
+                        if (ok) WorkspaceCommandRun(clean, 0, "Renamed '${parts[1]}' -> '${parts[2]}'", "", elapsed())
+                        else WorkspaceCommandRun(clean, 1, "", "mv: failed to rename '${parts[1]}'", elapsed())
+                    }
+                }
+            }
+            "touch" -> {
+                if (parts.size < 2) {
+                    WorkspaceCommandRun(clean, 1, "", "Usage: touch <file_path>", elapsed())
+                } else {
+                    val f = File(workspaceDir, sanitizeRelPath(parts[1]))
+                    f.parentFile?.mkdirs()
+                    if (!f.exists()) f.writeText("")
+                    WorkspaceCommandRun(clean, 0, "Created '${parts[1]}'", "", elapsed())
+                }
+            }
+            "mkdir" -> {
+                val target = parts.lastOrNull { !it.startsWith("-") }
+                if (target.isNullOrBlank()) {
+                    WorkspaceCommandRun(clean, 1, "", "Usage: mkdir <dir_path>", elapsed())
+                } else {
+                    val d = File(workspaceDir, sanitizeRelPath(target))
+                    d.mkdirs()
+                    WorkspaceCommandRun(clean, 0, "Created directory '$target/'", "", elapsed())
+                }
+            }
+            else -> null
         }
     }
 

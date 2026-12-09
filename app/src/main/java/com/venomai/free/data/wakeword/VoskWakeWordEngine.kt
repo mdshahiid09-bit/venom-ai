@@ -29,7 +29,8 @@ import java.util.concurrent.atomic.AtomicLong
 class VoskWakeWordEngine(
     private val onWakeDetected: (phrase: String, isTestMode: Boolean) -> Unit,
     private val onStatusChanged: (WakeWordListeningStatus) -> Unit,
-    private val onError: (String) -> Unit
+    private val onError: (String) -> Unit,
+    private val rmsThresholdProvider: () -> Int = { WakeSensitivity.MEDIUM.rmsThreshold }
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Any()
@@ -41,6 +42,21 @@ class VoskWakeWordEngine(
     private val running = AtomicBoolean(false)
     private val testMode = AtomicBoolean(false)
     private val lastTriggerAtMs = AtomicLong(0L)
+    private val suppressWakeUntilMs = AtomicLong(0L)
+
+    fun suppressWakeFor(durationMs: Long = WakeWordMatcher.POST_CLOSE_SUPPRESS_MS) {
+        suppressWakeUntilMs.set(System.currentTimeMillis() + durationMs)
+    }
+
+    private fun computeRms(pcm: ShortArray, count: Int): Double {
+        if (count <= 0) return 0.0
+        var sum = 0.0
+        for (i in 0 until count) {
+            val s = pcm[i].toDouble()
+            sum += s * s
+        }
+        return kotlin.math.sqrt(sum / count)
+    }
 
     fun isListening(): Boolean = running.get()
 
@@ -116,25 +132,55 @@ class VoskWakeWordEngine(
 
         activeJob = scope.launch {
             val pcm = ShortArray(2048)
+            var activeRecord = record
             try {
-                record.startRecording()
+                activeRecord.startRecording()
+                var consecutiveReadErrors = 0
                 while (isActive && running.get()) {
-                    val nRead = record.read(pcm, 0, pcm.size)
-                    if (nRead <= 0) continue
+                    val nRead = activeRecord.read(pcm, 0, pcm.size)
+                    if (nRead <= 0) {
+                        consecutiveReadErrors++
+                        if (consecutiveReadErrors >= 8) {
+                            stopListeningInternal(activeRecord)
+                            Thread.sleep(250L)
+                            val recreated = runCatching {
+                                AudioRecord(
+                                    MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                                    SAMPLE_RATE,
+                                    AudioFormat.CHANNEL_IN_MONO,
+                                    AudioFormat.ENCODING_PCM_16BIT,
+                                    bufferBytes
+                                )
+                            }.getOrNull()
+                            if (recreated == null || recreated.state != AudioRecord.STATE_INITIALIZED) {
+                                runCatching { recreated?.release() }
+                                onError("Microphone read failed repeatedly — wake word paused.")
+                                break
+                            }
+                            audioRecord = recreated
+                            activeRecord = recreated
+                            runCatching { activeRecord.startRecording() }
+                            consecutiveReadErrors = 0
+                        }
+                        continue
+                    }
+                    consecutiveReadErrors = 0
 
+                    val rmsThreshold = rmsThresholdProvider().coerceIn(50, 2000)
+                    val rms = computeRms(pcm, nRead)
                     val isFinal = recognizer.acceptWaveForm(pcm, nRead)
                     val jsonOut = if (isFinal) recognizer.result else recognizer.partialResult
                     val text = WakeWordMatcher.extractTextFromVoskJson(jsonOut, isPartial = !isFinal)
 
                     if (text.isNotEmpty()) {
                         val now = System.currentTimeMillis()
+                        if (now < suppressWakeUntilMs.get()) continue
+                        val wasTest = testMode.get()
+                        if (!wasTest && rms < rmsThreshold) continue
                         if (WakeWordMatcher.shouldTriggerWake(text, now, lastTriggerAtMs.get())) {
                             lastTriggerAtMs.set(now)
-                            val wasTest = testMode.get()
-                            // Reset recognizer buffer immediately to avoid stale repeat triggers
                             runCatching { recognizer.reset() }
-                            // Release mic synchronously BEFORE invoking wake callback so Gemini Live gets clean mic ownership
-                            stopListeningInternal(record)
+                            stopListeningInternal(activeRecord)
                             onWakeDetected(text, wasTest)
                             return@launch
                         }
@@ -146,7 +192,7 @@ class VoskWakeWordEngine(
                 }
             } finally {
                 runCatching { recognizer.close() }
-                stopListeningInternal(record)
+                stopListeningInternal(activeRecord)
             }
         }
         return true

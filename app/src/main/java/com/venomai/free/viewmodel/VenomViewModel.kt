@@ -342,6 +342,11 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 pendingUserTranscript.toString().trim()
             }
             _uiState.update { it.copy(liveInputPreview = preview) }
+            com.venomai.free.data.wakeword.VenomOverlayController.resetSilenceTimer()
+            if (com.venomai.free.data.wakeword.WakeWordMatcher.isVoiceCloseCommand(preview)) {
+                addLog("WAKE", "Voice close command matched: '$preview'")
+                dismissWakeOverlayAndSuppress(stopSession = true, reason = "voice_close_command")
+            }
         }
 
         override fun onOutputTranscription(text: String) {
@@ -1060,6 +1065,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
         // Phase 9: Check Vosk offline wake-word model status & auto-resume if user enabled wake word
         refreshVoskModelStatus(autoStartIfEnabled = true)
+        setupAssistantAndOverlayBridge()
 
         viewModelScope.launch {
             launch { checkForUpdates(silent = true) }
@@ -1415,7 +1421,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 att.base64Data?.let { b64 ->
                     runCatching {
                         val bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
-                        if (bytes.isNotEmpty()) liveClient.sendVideoFrame(bytes)
+                        if (bytes.isNotEmpty()) liveClient.sendVideoFrame(bytes, bypassCameraGate = true)
                     }
                 }
             }
@@ -1743,7 +1749,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                         phaseToolRegistry.handles(call.name) -> phaseToolRegistry.execute(
                             toolName = call.name,
                             args = call.args,
-                            latestCameraJpegProvider = { latestCameraFrameJpeg }
+                            latestCameraJpegProvider = { if (_uiState.value.isLiveCameraEnabled) latestCameraFrameJpeg else null }
                         )
                         else -> executeApprovedAppTool(call, isLiveSession)
                     }
@@ -1864,25 +1870,31 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val nextCount = storage.incrementDailyVisionSessionsUsed()
+        liveClient.isVideoStreamingAllowed = true
         _uiState.update {
             it.copy(
                 isLiveCameraEnabled = true,
                 dailyVisionSessionsUsed = nextCount,
-                snackbarMessage = "Live Camera Vision ON (streams only while PiP is open)."
+                snackbarMessage = "Live Camera Vision ON (streams only while Camera is open)."
             )
         }
         addLog("VISION", "Live Camera Vision ON (session #$nextCount today)")
     }
 
-    fun closeLiveCamera() {
+    fun closeLiveCamera(silent: Boolean = false) {
+        val wasOpen = _uiState.value.isLiveCameraEnabled
+        liveClient.isVideoStreamingAllowed = false
         latestCameraFrameJpeg = null
         _uiState.update {
             it.copy(
                 isLiveCameraEnabled = false,
-                snackbarMessage = "Live Camera Vision OFF (camera released)."
+                snackbarMessage = if (silent || !wasOpen) it.snackbarMessage else "Live Camera Vision OFF (camera released)."
             )
         }
-        addLog("VISION", "Live Camera Vision OFF")
+        if (wasOpen && isLiveSessionActive(_uiState.value.connectionState)) {
+            liveClient.sendTextMessage("[SYSTEM: Live Camera is now OFF. You can no longer see anything through the camera. Do not describe or pretend to see the user until Live Camera is opened again.]")
+        }
+        if (wasOpen) addLog("VISION", "Live Camera Vision OFF (hard gate closed)")
     }
 
     fun flipLiveCameraLens() {
@@ -1890,12 +1902,15 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onCameraFrameCaptured(jpegBytes: ByteArray) {
-        if (!_uiState.value.isLiveCameraEnabled) {
+        val st = _uiState.value
+        if (!st.isLiveCameraEnabled || !liveClient.isVideoStreamingAllowed) {
             latestCameraFrameJpeg = null
             return
         }
         latestCameraFrameJpeg = jpegBytes
-        liveClient.sendVideoFrame(jpegBytes)
+        if (isLiveSessionActive(st.connectionState)) {
+            liveClient.sendVideoFrame(jpegBytes)
+        }
     }
 
     fun captureCameraFrameAndAsk() {
@@ -3723,6 +3738,11 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     fun notifyPermissionDenied(message: String) = _uiState.update { it.copy(errorBanner = aiBrain.handleFailure(message, _uiState.value.settings.apiKey)) }
 
     private fun stopAudioAndService() {
+        liveClient.isVideoStreamingAllowed = false
+        latestCameraFrameJpeg = null
+        if (_uiState.value.isLiveCameraEnabled) {
+            _uiState.update { it.copy(isLiveCameraEnabled = false) }
+        }
         playbackController.endSession()
         audioEngine.stop()
         val shouldKeepWakeWord = _uiState.value.settings.wakeWordEnabled && !isClearingViewModel
@@ -4326,6 +4346,9 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                         snackbarMessage = err
                     )
                 }
+            },
+            rmsThresholdProvider = {
+                com.venomai.free.data.wakeword.WakeSensitivity.fromId(_uiState.value.settings.wakeSensitivity).rmsThreshold
             }
         )
     }
@@ -4454,6 +4477,90 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    @Volatile private var isDownloadingVoskModel = false
+
+    fun downloadOfflineWakeWordModel(autoEnableAfter: Boolean = false) {
+        if (isDownloadingVoskModel) return
+        if (!isInternetConnected()) {
+            val msg = "Connect to internet once to download the 36 MB offline voice engine."
+            _uiState.update {
+                it.copy(
+                    wakeWord = it.wakeWord.copy(
+                        modelHealth = com.venomai.free.data.wakeword.VoskModelHealth.MISSING,
+                        modelMessage = msg,
+                        downloadProgress = null
+                    ),
+                    snackbarMessage = msg
+                )
+            }
+            if (autoEnableAfter) {
+                updateSettings(msg) { it.copy(wakeWordEnabled = false) }
+            }
+            return
+        }
+
+        isDownloadingVoskModel = true
+        viewModelScope.launch {
+            try {
+                _uiState.update {
+                    it.copy(
+                        wakeWord = it.wakeWord.copy(
+                            modelHealth = com.venomai.free.data.wakeword.VoskModelHealth.DOWNLOADING,
+                            modelMessage = "Starting one-time 36 MB offline voice engine download...",
+                            downloadProgress = 1
+                        )
+                    )
+                }
+                val res = com.venomai.free.data.wakeword.VoskModelManager.downloadAndInstallOfficialModel(
+                    context = appContext,
+                    onProgress = { pct, statusText ->
+                        _uiState.update {
+                            it.copy(
+                                wakeWord = it.wakeWord.copy(
+                                    modelHealth = if (pct >= 92) {
+                                        com.venomai.free.data.wakeword.VoskModelHealth.EXTRACTING
+                                    } else {
+                                        com.venomai.free.data.wakeword.VoskModelHealth.DOWNLOADING
+                                    },
+                                    modelMessage = statusText,
+                                    downloadProgress = pct
+                                )
+                            )
+                        }
+                    }
+                )
+                cachedVoskModelDir = res.modelDir
+                _uiState.update {
+                    it.copy(
+                        wakeWord = it.wakeWord.copy(
+                            modelHealth = res.health,
+                            modelPath = res.modelDir?.absolutePath.orEmpty(),
+                            modelSource = res.source,
+                            modelSizeMb = res.sizeMb,
+                            modelMessage = res.message,
+                            downloadProgress = null
+                        ),
+                        snackbarMessage = if (res.health == com.venomai.free.data.wakeword.VoskModelHealth.READY) {
+                            "Offline voice engine ready! 'Hey Venom' now works 100% offline."
+                        } else {
+                            res.message
+                        }
+                    )
+                }
+                if (res.health == com.venomai.free.data.wakeword.VoskModelHealth.READY && (autoEnableAfter || _uiState.value.settings.wakeWordEnabled)) {
+                    if (!_uiState.value.settings.wakeWordEnabled) {
+                        updateSettings("Offline Wake Word ('Hey Venom') enabled.") { it.copy(wakeWordEnabled = true) }
+                    }
+                    resumeWakeWordIfEligible()
+                } else if (autoEnableAfter) {
+                    updateSettings(res.message) { it.copy(wakeWordEnabled = false) }
+                }
+            } finally {
+                isDownloadingVoskModel = false
+            }
+        }
+    }
+
     fun setWakeWordEnabled(enabled: Boolean) {
         if (!enabled) {
             updateSettings("Offline Wake Word ('Hey Venom') turned OFF.") { it.copy(wakeWordEnabled = false) }
@@ -4495,7 +4602,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             }.modelDir
 
             if (dir == null) {
-                updateSettings("Vosk model missing — import vosk-model-small-en-in-0.4 first.") { it.copy(wakeWordEnabled = false) }
+                downloadOfflineWakeWordModel(autoEnableAfter = true)
                 return@launch
             }
             resumeWakeWordIfEligible()
@@ -4567,6 +4674,87 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         resumeWakeWordIfEligible()
+    }
+
+    private fun playWakeActivationBeep() {
+        if (!_uiState.value.settings.wakeActivationSoundEnabled) return
+        runCatching {
+            val tg = android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION, 75)
+            tg.startTone(android.media.ToneGenerator.TONE_PROP_BEEP, 130)
+            viewModelScope.launch {
+                delay(220L)
+                runCatching { tg.release() }
+            }
+        }
+    }
+
+    private fun dismissWakeOverlayAndSuppress(stopSession: Boolean, reason: String) {
+        wakeWordEngine.suppressWakeFor(com.venomai.free.data.wakeword.WakeWordMatcher.POST_CLOSE_SUPPRESS_MS)
+        com.venomai.free.data.wakeword.VenomOverlayController.dismiss(reason)
+        if (stopSession && isLiveSessionActive(_uiState.value.connectionState)) {
+            stopLiveSession()
+        }
+    }
+
+    private fun showWakePopupOverlay(initialStatus: String) {
+        val settings = _uiState.value.settings
+        com.venomai.free.data.wakeword.VenomOverlayController.show(
+            context = appContext,
+            initialStatus = initialStatus,
+            animate = settings.wakePopupAnimationEnabled,
+            silenceTimeoutSec = settings.wakePopupSilenceTimeoutSec,
+            onDismissed = { reason ->
+                wakeWordEngine.suppressWakeFor(com.venomai.free.data.wakeword.WakeWordMatcher.POST_CLOSE_SUPPRESS_MS)
+                if ((reason == "manual_close" || reason == "silence_timeout") &&
+                    isLiveSessionActive(_uiState.value.connectionState)
+                ) {
+                    stopLiveSession()
+                }
+            }
+        )
+    }
+
+    private fun setupAssistantAndOverlayBridge() {
+        com.venomai.free.data.assistant.VenomAssistantBridge.onStartAssistantSession = { showOverlay, source ->
+            viewModelScope.launch {
+                addLog("ASSISTANT", "Triggered via $source (overlay=$showOverlay)")
+                if (showOverlay) {
+                    showWakePopupOverlay("I'm listening...")
+                }
+                if (!isLiveSessionActive(_uiState.value.connectionState)) {
+                    startLiveSession()
+                }
+            }
+        }
+        com.venomai.free.data.assistant.VenomAssistantBridge.onStopAssistantSession = { reason ->
+            viewModelScope.launch {
+                addLog("ASSISTANT", "Stopped via $reason")
+                dismissWakeOverlayAndSuppress(stopSession = true, reason = reason)
+            }
+        }
+        viewModelScope.launch {
+            var lastLabel = ""
+            uiState.collect { st ->
+                val active = isLiveSessionActive(st.connectionState)
+                com.venomai.free.data.assistant.VenomAssistantBridge.sessionActiveFlag.set(active)
+                val label = when (st.connectionState) {
+                    LiveConnectionState.SPEAKING -> "Venom is speaking..."
+                    LiveConnectionState.THINKING, LiveConnectionState.CONNECTING -> "Thinking..."
+                    LiveConnectionState.LISTENING, LiveConnectionState.INTERRUPTED -> "I'm listening..."
+                    else -> ""
+                }
+                if (label.isNotEmpty() && label != lastLabel) {
+                    lastLabel = label
+                    com.venomai.free.data.wakeword.VenomOverlayController.updateStatus(label)
+                    com.venomai.free.data.assistant.VenomAssistantBridge.notifyStatus(label)
+                }
+                if (active) {
+                    val level = maxOf(st.inputAmplitude, st.outputAmplitude)
+                    com.venomai.free.data.wakeword.VenomOverlayController.updateAudioLevel(level)
+                    com.venomai.free.data.assistant.VenomAssistantBridge.notifyLevel(level)
+                }
+            }
+        }
     }
 
     private fun pauseWakeWordForLiveSession() {
@@ -4700,6 +4888,10 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         isClearingViewModel = true
+        com.venomai.free.data.wakeword.VenomOverlayController.dismiss("viewmodel_cleared")
+        com.venomai.free.data.assistant.VenomAssistantBridge.onStartAssistantSession = null
+        com.venomai.free.data.assistant.VenomAssistantBridge.onStopAssistantSession = null
+        com.venomai.free.data.assistant.VenomAssistantBridge.sessionActiveFlag.set(false)
         wakeWordEngine.shutdown()
         runCatching { offlineTts?.stop(); offlineTts?.shutdown() }
         offlineTts = null
@@ -6060,6 +6252,28 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 commandRuns = listOf(runResult)
             )
             val updatedMsgs = _uiState.value.studioChatMessages + msg
+            if (wsId != null && runResult.exitCode == 0) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val synced = linkedMapOf<String, String>()
+                    wsDir.walkTopDown().filter { it.isFile && it.length() <= 512 * 1024 }.forEach { f ->
+                        val rel = f.relativeTo(wsDir).path.replace('\\', '/')
+                        if (!rel.startsWith(".")) {
+                            runCatching { synced[rel] = f.readText(Charsets.UTF_8) }
+                        }
+                    }
+                    if (synced.isNotEmpty()) {
+                        projectRepository.commitEditedVersion(
+                            projectId = wsId,
+                            newFiles = synced,
+                            label = "Terminal: ${clean.take(40)}",
+                            promptSummary = clean,
+                            providerUsed = "Workspace Terminal",
+                            modelUsed = ""
+                        )
+                    }
+                }
+                refreshBuildStudioProjects()
+            }
             _uiState.update {
                 it.copy(
                     studioChatMessages = updatedMsgs,

@@ -111,4 +111,37 @@ class VoskWakeWordTest {
         assertNull(OfflineWakeCommandParser.parse("[unk]"))
         assertNull(OfflineWakeCommandParser.parse("tell me a long story about quantum physics"))
     }
+
+    @Test
+    fun voiceCloseCommandsMatchEnglishHinglishAndDevanagari() {
+        assertTrue(WakeWordMatcher.isVoiceCloseCommand("sleep"))
+        assertTrue(WakeWordMatcher.isVoiceCloseCommand("So jao please"))
+        assertTrue(WakeWordMatcher.isVoiceCloseCommand("ok band ho jao"))
+        assertTrue(WakeWordMatcher.isVoiceCloseCommand("sleep mode"))
+        assertTrue(WakeWordMatcher.isVoiceCloseCommand("chale jao"))
+        assertTrue(WakeWordMatcher.isVoiceCloseCommand("band karo!"))
+        assertTrue(WakeWordMatcher.isVoiceCloseCommand("bye"))
+        assertTrue(WakeWordMatcher.isVoiceCloseCommand("good night."))
+        assertTrue(WakeWordMatcher.isVoiceCloseCommand("सो जाओ"))
+        assertTrue(WakeWordMatcher.isVoiceCloseCommand("बंद हो जाओ"))
+        assertTrue(WakeWordMatcher.isVoiceCloseCommand("चले जाओ"))
+        assertTrue(WakeWordMatcher.isVoiceCloseCommand("बंद करो"))
+        assertTrue(WakeWordMatcher.isVoiceCloseCommand("गुड नाइट"))
+    }
+
+    @Test
+    fun voiceCloseCommandsRejectSubstringsInsideUnrelatedWords() {
+        assertFalse(WakeWordMatcher.isVoiceCloseCommand("I am asleep right now"))
+        assertFalse(WakeWordMatcher.isVoiceCloseCommand("sleeping beauty"))
+        assertFalse(WakeWordMatcher.isVoiceCloseCommand("goodbye party"))
+        assertFalse(WakeWordMatcher.isVoiceCloseCommand("play music"))
+    }
+
+    @Test
+    fun wakeSensitivityMapsExactVadRmsThresholds() {
+        assertEquals(600, WakeSensitivity.fromId("LOW").rmsThreshold)
+        assertEquals(300, WakeSensitivity.fromId("MEDIUM").rmsThreshold)
+        assertEquals(120, WakeSensitivity.fromId("HIGH").rmsThreshold)
+        assertEquals(WakeSensitivity.MEDIUM, WakeSensitivity.fromId("unknown"))
+    }
 }

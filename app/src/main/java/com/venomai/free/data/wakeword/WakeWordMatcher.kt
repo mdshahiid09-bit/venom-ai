@@ -5,6 +5,17 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
+enum class WakeSensitivity(val id: String, val label: String, val rmsThreshold: Int) {
+    LOW("LOW", "Kam", 600),
+    MEDIUM("MEDIUM", "Medium", 300),
+    HIGH("HIGH", "Zyada", 120);
+
+    companion object {
+        fun fromId(id: String?): WakeSensitivity =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: MEDIUM
+    }
+}
+
 enum class WakeWordListeningStatus(val label: String) {
     OFF("Off"),
     LOADING_MODEL("Loading Model"),
@@ -17,7 +28,8 @@ enum class WakeWordListeningStatus(val label: String) {
 
 enum class VoskModelHealth(val label: String) {
     UNCHECKED("Not Checked"),
-    EXTRACTING("Copying Model..."),
+    DOWNLOADING("Downloading..."),
+    EXTRACTING("Setting Up..."),
     READY("Model Ready"),
     MISSING("Model Missing"),
     CORRUPT("Model Corrupt / Incomplete")
@@ -29,13 +41,14 @@ data class WakeWordUiState(
     val modelPath: String = "",
     val modelSource: String = "",
     val modelSizeMb: Double = 0.0,
-    val modelMessage: String = "Tap 'Scan Downloads' or 'Import Folder' to load vosk-model-small-en-in-0.4.",
+    val modelMessage: String = "One-time 36 MB offline voice pack auto-downloads when you enable 'Hey Venom'.",
     val lastDetectedPhrase: String = "",
     val lastWakeAtMs: Long = 0L,
     val lastWakeMode: String = "",
     val lastOfflineCommandResult: String = "",
     val isTestingWakeWord: Boolean = false,
-    val testStatusMessage: String = ""
+    val testStatusMessage: String = "",
+    val downloadProgress: Int? = null
 )
 
 data class OfflineWakeCommand(
@@ -52,7 +65,8 @@ data class OfflineWakeCommand(
 object WakeWordMatcher {
 
     const val WAKE_PHRASE = "Hey Venom"
-    const val DEFAULT_COOLDOWN_MS = 2500L
+    const val DEFAULT_COOLDOWN_MS = 3000L
+    const val POST_CLOSE_SUPPRESS_MS = 4000L
 
     /**
      * Constrained Vosk grammar JSON: limits decoder search space to wake phrase + close Indian-English
@@ -70,6 +84,61 @@ object WakeWordMatcher {
     )
 
     private val json = Json { ignoreUnknownKeys = true }
+
+
+    private val LATIN_CLOSE_PHRASES = setOf(
+        "sleep",
+        "so jao",
+        "band ho jao",
+        "sleep mode",
+        "chale jao",
+        "band karo",
+        "bye",
+        "good night"
+    )
+
+    private val DEVANAGARI_CLOSE_PHRASES = setOf(
+        "सो जाओ",
+        "बंद हो जाओ",
+        "चले जाओ",
+        "बंद करो",
+        "गुड नाइट"
+    )
+
+    /**
+     * Matches explicit English, Hinglish, and Devanagari voice-close commands with
+     * whole-word/phrase boundary normalization (never matches substrings inside unrelated words).
+     */
+    fun isVoiceCloseCommand(rawTranscript: String?): Boolean {
+        if (rawTranscript.isNullOrBlank()) return false
+        val cleanedDev = rawTranscript
+            .replace(Regex("[.,!?;:\"'()\\-।]+"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+
+        for (phrase in DEVANAGARI_CLOSE_PHRASES) {
+            if (cleanedDev == phrase ||
+                cleanedDev.startsWith("$phrase ") ||
+                cleanedDev.endsWith(" $phrase") ||
+                cleanedDev.contains(" $phrase ")
+            ) {
+                return true
+            }
+        }
+
+        val norm = normalize(rawTranscript)
+        if (norm.isBlank()) return false
+        for (phrase in LATIN_CLOSE_PHRASES) {
+            if (norm == phrase ||
+                norm.startsWith("$phrase ") ||
+                norm.endsWith(" $phrase") ||
+                norm.contains(" $phrase ")
+            ) {
+                return true
+            }
+        }
+        return false
+    }
 
     fun extractTextFromVoskJson(voskJson: String, isPartial: Boolean): String {
         if (voskJson.isBlank()) return ""
