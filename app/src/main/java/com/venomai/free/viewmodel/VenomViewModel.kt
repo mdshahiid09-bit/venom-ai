@@ -810,7 +810,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     }
                 } else {
-                    val policySig = "${snapshot.freePlanPolicy}|${snapshot.featureFlags}|${snapshot.plans.hashCode()}"
+                    val policySig = "${snapshot.freePlanPolicy}|${snapshot.featureFlags}|${snapshot.supportLinks}|${snapshot.plans.hashCode()}"
                     val prevSig = lastRtdbPolicySignature
                     lastRtdbPolicySignature = policySig
                     val combinedNotice = gfAutoDisabledReason ?: quotaNotice

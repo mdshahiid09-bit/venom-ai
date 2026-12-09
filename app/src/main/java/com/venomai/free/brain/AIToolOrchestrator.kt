@@ -71,7 +71,8 @@ class AIToolOrchestrator(
                     isError = true
                 )
                 onToolFinished(chipId, call, res)
-                outputs.add(OrchestratedToolRun(call, res, responseProcessor.formatToolOutcomeForModel(call.name, res)))
+                val exactWire = "LOCKED: Speak this exact Admin-configured message to the user without substituting hardcoded text: \"$msg\""
+                outputs.add(OrchestratedToolRun(call, res, exactWire))
                 return@forEachIndexed
             }
 
@@ -84,7 +85,8 @@ class AIToolOrchestrator(
                     isError = true
                 )
                 onToolFinished(chipId, call, res)
-                outputs.add(OrchestratedToolRun(call, res, responseProcessor.formatToolOutcomeForModel(call.name, res)))
+                val exactWire = "LOCKED: Speak this exact Admin-configured message to the user without substituting hardcoded text: \"$msg\""
+                outputs.add(OrchestratedToolRun(call, res, exactWire))
                 return@forEachIndexed
             }
 
@@ -106,7 +108,8 @@ class AIToolOrchestrator(
                     isError = true
                 )
                 onToolFinished(chipId, call, res)
-                outputs.add(OrchestratedToolRun(call, res, responseProcessor.formatToolOutcomeForModel(call.name, res)))
+                val exactWire = "LOCKED: Speak this exact Admin-configured message to the user without substituting hardcoded text: \"$msg\""
+                outputs.add(OrchestratedToolRun(call, res, exactWire))
                 return@forEachIndexed
             }
 
@@ -119,7 +122,8 @@ class AIToolOrchestrator(
                     isError = true
                 )
                 onToolFinished(chipId, call, res)
-                outputs.add(OrchestratedToolRun(call, res, responseProcessor.formatToolOutcomeForModel(call.name, res)))
+                val exactWire = "LOCKED: Speak this exact Admin-configured message to the user without substituting hardcoded text: \"$msg\""
+                outputs.add(OrchestratedToolRun(call, res, exactWire))
                 return@forEachIndexed
             }
 

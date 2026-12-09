@@ -1,3 +1,7 @@
+## v1.0.102 (Build 103) — Real-Time Admin Lock / Greeting Message Sync
+- **Real-Time Admin Lock Message (`CustomerLicenseModels.kt`, `AIToolOrchestrator.kt`, `VenomViewModel.kt`, `PlansTab.tsx`):**
+  - Enforced speaking the exact Admin-configured `/public/free_plan_policy/lockMessage` when any locked tool is requested on the Free plan (never hardcoded), and included `supportLinks` in `policySig` so real-time Admin Panel edits sync immediately to active Gemini Live sessions.
+
 ## v1.0.101 (Build 102) — Real-Time Invalid/Deleted License Key Deactivation
 - **Real-Time Key Deletion & Deactivation (`CustomerLicenseModels.kt`, `VenomViewModel.kt`):**
   - When an active customer license or Admin Super Key is deleted from Admin Panel (`/licenses_public_status/<keyId>` becomes `null`), `LicenseEvaluator.evaluate()` and `attachActiveLicenseListener()` now immediately clear the stored key, revert the app to `FREE` (`LicenseStatus.INVALID`), strip paid entitlements, detach the listener, and show real-time error feedback (`errorBanner` + `snackbarMessage`).

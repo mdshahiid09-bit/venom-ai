@@ -166,7 +166,7 @@ data class CustomerLicenseState(
             if (freePolicy.allowToolsOnFree) {
                 sb.append("FREE PLAN TOOLS UNLOCKED BY OWNER: All 21 device, app, memory, WhatsApp, YouTube, call, and notification tools ARE ENABLED for Free users right now.\n")
             } else {
-                sb.append("FREE PLAN TOOL LOCK: All 21 device, app, memory, WhatsApp, YouTube, call, and notification tools are LOCKED on the Free plan. If the user asks to execute any device command or locked feature, do NOT pretend to run it — politely reply in the user's language: '${freePolicy.lockMessage}'\n")
+                sb.append("FREE PLAN TOOL LOCK: All device, app, memory, WhatsApp, YouTube, call, contact, and notification tools are LOCKED on the Free plan. If the user asks to execute any device command or locked feature, do NOT pretend to run it — speak this exact Admin-configured message: '${freePolicy.lockMessage}'\n")
             }
             if (freePolicy.allowGirlfriendModeOnFree) {
                 val gfMins = freePolicy.freeGirlfriendDailyMinutes.coerceIn(1, 1440)
