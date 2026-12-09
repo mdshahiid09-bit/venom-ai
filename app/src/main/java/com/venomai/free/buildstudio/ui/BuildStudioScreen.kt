@@ -72,6 +72,7 @@ import com.venomai.free.buildstudio.chat.StudioChatRole
 import com.venomai.free.buildstudio.chat.StudioGeneratedArtifact
 import com.venomai.free.buildstudio.chat.StudioTaskItem
 import com.venomai.free.buildstudio.chat.StudioTaskStatus
+import com.venomai.free.buildstudio.providers.BuildProviderType
 import com.venomai.free.buildstudio.providers.BuildTargetType
 import com.venomai.free.buildstudio.storage.BuildStudioStorageUsage
 import com.venomai.free.data.model.BuildStudioThemeMode
@@ -104,8 +105,9 @@ fun BuildStudioScreen(
     VenomBuildStudioTheme(themeMode = uiState.settings.buildStudioThemeMode) {
         val palette = LocalBuildStudioPalette.current
         val context = LocalContext.current
-        val access = remember(uiState.entitlementState) {
-            BuildStudioAccessResolver.resolve(uiState.entitlementState)
+        val entitlements = uiState.currentEntitlements()
+        val access = remember(uiState.customerLicenseState, entitlements) {
+            BuildStudioAccessResolver.resolve(uiState.customerLicenseState, entitlements)
         }
 
         var draftPrompt by remember { mutableStateOf("") }
@@ -128,23 +130,23 @@ fun BuildStudioScreen(
             }
         }
 
-        val activePipeline = if (uiState.studioChatTarget == BuildTargetType.WEBSITE) {
-            uiState.buildStudioConfig.websitePipeline
+        val activeTargetSettings = if (uiState.studioChatTarget == BuildTargetType.WEBSITE) {
+            uiState.buildStudioAiConfig.websiteSettings
         } else {
-            uiState.buildStudioConfig.androidPipeline
+            uiState.buildStudioAiConfig.androidSettings
         }
-        val activeProviderConfig = activePipeline.providers.firstOrNull {
-            it.type == activePipeline.selectedProvider
-        }
-        val hasProviderKey = activeProviderConfig?.apiKey?.isNotBlank() == true ||
-            (activeProviderConfig?.type?.name == "CUSTOM" && activeProviderConfig.baseUrl.isNotBlank())
+        val selectedProvider = activeTargetSettings.primaryProvider
+        val activeSlot = uiState.buildStudioAiConfig.slotFor(uiState.studioChatTarget, selectedProvider)
+        val secretPreview = uiState.buildStudioSecretPreviews[uiState.studioChatTarget to selectedProvider]
+        val hasProviderKey = secretPreview?.hasApiKey == true ||
+            (selectedProvider == BuildProviderType.CUSTOM && activeSlot.baseUrl.isNotBlank())
 
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        listOf(palette.backgroundTop, palette.backgroundBottom)
+                        listOf(palette.bgTop, palette.bgBottom)
                     )
                 )
         ) {
@@ -186,27 +188,27 @@ fun BuildStudioScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${access.planName} • Dedicated AI Workspace",
+                            text = "${access.planTitle} • Dedicated AI Workspace",
                             style = MaterialTheme.typography.labelMedium,
-                            color = if (access.isPaidUnlocked) palette.secondary else palette.warning
+                            color = if (access.hasAnyBuilderAccess) palette.secondary else palette.warning
                         )
                     }
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = if (access.isPaidUnlocked) palette.secondary.copy(alpha = 0.14f) else palette.warning.copy(alpha = 0.14f),
+                        color = if (access.hasAnyBuilderAccess) palette.secondary.copy(alpha = 0.14f) else palette.warning.copy(alpha = 0.14f),
                         border = BorderStroke(
                             1.dp,
-                            if (access.isPaidUnlocked) palette.secondary.copy(alpha = 0.4f) else palette.warning.copy(alpha = 0.4f)
+                            if (access.hasAnyBuilderAccess) palette.secondary.copy(alpha = 0.4f) else palette.warning.copy(alpha = 0.4f)
                         ),
                         modifier = Modifier.clickable {
-                            if (access.isPaidUnlocked) onOpenPlansLicense() else onOpenBuyPlan()
+                            if (access.hasAnyBuilderAccess) onOpenPlansLicense() else onOpenBuyPlan()
                         }
                     ) {
                         Text(
-                            text = if (access.isPaidUnlocked) "PAID" else "FREE",
+                            text = if (access.hasAnyBuilderAccess) "PAID" else "FREE",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = if (access.isPaidUnlocked) palette.secondary else palette.warning,
+                            color = if (access.hasAnyBuilderAccess) palette.secondary else palette.warning,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                         )
                     }
@@ -241,13 +243,13 @@ fun BuildStudioScreen(
                     StudioSectionChip(
                         label = "Website",
                         selected = false,
-                        locked = !access.websiteBuilderAllowed,
+                        locked = !access.websiteBuilderUnlocked,
                         onClick = onOpenWebsiteBuilder
                     )
                     StudioSectionChip(
                         label = "Android ZIP",
                         selected = false,
-                        locked = !access.androidZipBuilderAllowed,
+                        locked = !access.androidZipBuilderUnlocked,
                         onClick = onOpenAndroidBuilder
                     )
                     StudioSectionChip(
@@ -259,7 +261,7 @@ fun BuildStudioScreen(
                     StudioSectionChip(
                         label = "Backup & Restore",
                         selected = false,
-                        locked = !access.backupRestoreAllowed,
+                        locked = !entitlements.buildStudioBackupRestoreAllowed,
                         onClick = onOpenBackup
                     )
                 }
@@ -324,9 +326,9 @@ fun BuildStudioScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                val modelLabel = activeProviderConfig?.effectiveModelId()?.ifBlank { "No model set" } ?: "Not configured"
+                                val modelLabel = activeSlot.formattedModelLabel()
                                 Text(
-                                    text = "${activePipeline.selectedProvider.label} • $modelLabel",
+                                    text = "${selectedProvider.displayName} • $modelLabel",
                                     style = MaterialTheme.typography.labelLarge,
                                     color = if (hasProviderKey) palette.textPrimary else palette.warning,
                                     fontWeight = FontWeight.SemiBold,
@@ -365,7 +367,7 @@ fun BuildStudioScreen(
                     if (uiState.studioChatMessages.isEmpty()) {
                         item {
                             StudioChatEmptyHero(
-                                isPaid = access.isPaidUnlocked,
+                                isPaid = access.hasAnyBuilderAccess,
                                 onQuickPrompt = { prompt ->
                                     if (!uiState.isStudioChatBusy) {
                                         onSendChatMessage(prompt)
@@ -398,7 +400,7 @@ fun BuildStudioScreen(
                 // Quick File Task Bar + Composer
                 Surface(
                     color = palette.surfaceElevated,
-                    border = BorderStroke(1.dp, palette.outline.copy(alpha = 0.45f)),
+                    border = BorderStroke(1.dp, palette.border.copy(alpha = 0.45f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -490,7 +492,7 @@ fun BuildStudioScreen(
                 title = { Text("Switch AI Provider?") },
                 text = {
                     Text(
-                        "${fallbackPrompt.fromProvider.label} failed (${fallbackPrompt.reason}). Switch to ${fallbackPrompt.toProvider.label}?"
+                        "${fallbackPrompt.fromProvider.displayName} failed (${fallbackPrompt.failureReason}). Switch to ${fallbackPrompt.toProvider.displayName}?"
                     )
                 },
                 confirmButton = {
@@ -524,7 +526,7 @@ private fun StudioSectionChip(
         },
         border = BorderStroke(
             1.dp,
-            if (selected) palette.primary else palette.outline.copy(alpha = 0.55f)
+            if (selected) palette.primary else palette.border.copy(alpha = 0.55f)
         ),
         modifier = Modifier
             .clip(RoundedCornerShape(14.dp))
@@ -594,7 +596,7 @@ private fun StudioChatEmptyHero(
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = palette.surfaceSubtle,
-                        border = BorderStroke(1.dp, palette.outline.copy(alpha = 0.4f)),
+                        border = BorderStroke(1.dp, palette.border.copy(alpha = 0.4f)),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { onQuickPrompt(starter) }
@@ -650,7 +652,7 @@ private fun StudioChatBubble(
         Surface(
             shape = RoundedCornerShape(18.dp),
             color = if (isUser) palette.primary else palette.surfaceElevated,
-            border = if (isUser) null else BorderStroke(1.dp, palette.outline.copy(alpha = 0.45f)),
+            border = if (isUser) null else BorderStroke(1.dp, palette.border.copy(alpha = 0.45f)),
             modifier = Modifier.fillMaxWidth(if (isUser) 0.88f else 0.98f)
         ) {
             Column(

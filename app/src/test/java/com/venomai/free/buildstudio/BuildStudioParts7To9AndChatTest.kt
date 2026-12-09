@@ -12,23 +12,26 @@ import com.venomai.free.buildstudio.deploy.WebsiteDeploymentAssistant
 import com.venomai.free.buildstudio.intelligence.BuildStudioProjectIntelligenceEngine
 import com.venomai.free.buildstudio.intelligence.BuildStudioVoiceCoordinator
 import com.venomai.free.buildstudio.intelligence.BuildStudioVoiceIntentType
-import com.venomai.free.buildstudio.providers.BuildAiProviderConfig
-import com.venomai.free.buildstudio.providers.BuildProviderPipelineConfig
 import com.venomai.free.buildstudio.providers.BuildProviderType
 import com.venomai.free.buildstudio.providers.BuildStudioAiConfigStorage
 import com.venomai.free.buildstudio.providers.BuildStudioFallbackExecutor
 import com.venomai.free.buildstudio.providers.BuildStudioProviderClient
+import com.venomai.free.buildstudio.providers.BuildStudioProviderVault
 import com.venomai.free.buildstudio.providers.BuildTargetType
+import com.venomai.free.buildstudio.providers.CustomAuthType
+import com.venomai.free.buildstudio.providers.ProviderSlotConfig
+import com.venomai.free.buildstudio.providers.TargetAiPipelineSettings
 import com.venomai.free.buildstudio.storage.BuildProjectType
 import com.venomai.free.buildstudio.storage.BuildStudioProjectRepository
 import com.venomai.free.buildstudio.storage.ProjectSaveResult
-import com.venomai.free.data.model.EntitlementState
+import com.venomai.free.data.model.CustomerLicenseState
 import com.venomai.free.data.model.GirlfriendModeConfig
 import com.venomai.free.data.model.GlobalCustomInstructionsConfig
+import com.venomai.free.data.model.LicenseStatus
 import com.venomai.free.data.model.MemoryCategory
 import com.venomai.free.data.model.MemoryEntry
 import com.venomai.free.data.model.PlanEntitlementEngine
-import com.venomai.free.data.model.PlanId
+import com.venomai.free.data.model.PlanTier
 import com.venomai.free.data.model.TranscriptMessage
 import com.venomai.free.data.model.VenomSettings
 import kotlinx.coroutines.runBlocking
@@ -51,28 +54,22 @@ class BuildStudioParts7To9AndChatTest {
 
     @Test
     fun backupAndRestoreEntitlement_lockedOnFree_unlockedOnProAndMax() {
-        val free = PlanEntitlementEngine.resolve(EntitlementState(planId = PlanId.FREE))
+        val free = PlanEntitlementEngine.resolve(
+            CustomerLicenseState(planTier = PlanTier.FREE, status = LicenseStatus.FREE)
+        )
         assertFalse(free.buildStudioBackupRestoreAllowed)
         assertFalse(free.buildStudioWebsiteBuilderAllowed)
         assertFalse(free.buildStudioAndroidZipBuilderAllowed)
 
         val pro = PlanEntitlementEngine.resolve(
-            EntitlementState(
-                planId = PlanId.PRO,
-                licenseStatus = EntitlementState.STATUS_ACTIVE,
-                licenseValid = true
-            )
+            CustomerLicenseState(planTier = PlanTier.PRO, status = LicenseStatus.ACTIVE)
         )
         assertTrue(pro.buildStudioBackupRestoreAllowed)
         assertTrue(pro.buildStudioWebsiteBuilderAllowed)
         assertTrue(pro.buildStudioAndroidZipBuilderAllowed)
 
         val max = PlanEntitlementEngine.resolve(
-            EntitlementState(
-                planId = PlanId.MAX,
-                licenseStatus = EntitlementState.STATUS_ACTIVE,
-                licenseValid = true
-            )
+            CustomerLicenseState(planTier = PlanTier.MAX, status = LicenseStatus.ACTIVE)
         )
         assertTrue(max.buildStudioBackupRestoreAllowed)
     }
@@ -131,7 +128,6 @@ class BuildStudioParts7To9AndChatTest {
         assertTrue(guide.termuxFirebaseSteps.any { it.contains("firebase deploy", ignoreCase = true) })
         assertTrue(guide.quotaInfo.freeTierLimits.contains("Spark Free Plan"))
 
-        // Local HTTP server to test real HTTP 200 vs 404 verification
         val server = ServerSocket(0)
         val port = server.localPort
         val worker = thread(isDaemon = true) {
@@ -183,14 +179,15 @@ class BuildStudioParts7To9AndChatTest {
 
         val secretKey = "SUPER-SECRET-API-KEY-DO-NOT-EXPORT"
         val aiConfig = BuildStudioAiConfigStorage(
-            websitePipeline = BuildProviderPipelineConfig(
-                selectedProvider = BuildProviderType.OPENROUTER,
-                providers = listOf(
-                    BuildAiProviderConfig(
-                        type = BuildProviderType.OPENROUTER,
-                        apiKey = secretKey,
-                        selectedModelId = "openrouter/auto"
-                    )
+            websiteSettings = TargetAiPipelineSettings(
+                target = BuildTargetType.WEBSITE,
+                primaryProvider = BuildProviderType.OPENROUTER
+            ),
+            websiteSlots = mapOf(
+                BuildProviderType.OPENROUTER to ProviderSlotConfig(
+                    target = BuildTargetType.WEBSITE,
+                    provider = BuildProviderType.OPENROUTER,
+                    modelId = "openrouter/auto"
                 )
             )
         )
@@ -199,7 +196,7 @@ class BuildStudioParts7To9AndChatTest {
             password = "StrongPass#2026",
             sections = BackupSection.entries.toSet(),
             appVersionName = "1.0.88",
-            settings = VenomSettings(voiceName = "Fenrir"),
+            settings = VenomSettings(voiceName = "Fenrir", apiKey = secretKey),
             customInstructions = GlobalCustomInstructionsConfig(enabled = true, instructions = listOf("Be concise")),
             girlfriendMode = GirlfriendModeConfig.defaultConfig().copy(name = "Aria"),
             memories = listOf(MemoryEntry(category = MemoryCategory.PERSONAL, content = "Likes Kotlin")),
@@ -210,7 +207,7 @@ class BuildStudioParts7To9AndChatTest {
         assertTrue(createResult.success)
         val bytes = createResult.archiveBytes!!
 
-        // Verify raw ZIP contains manifest.json + payload.enc and NEVER leaks raw secretKey
+        // Verify raw ZIP contains encrypted payload and NEVER leaks raw secretKey
         val rawZipAsText = String(bytes, Charsets.UTF_8)
         assertFalse(rawZipAsText.contains(secretKey))
 
@@ -221,9 +218,6 @@ class BuildStudioParts7To9AndChatTest {
         assertTrue(validPreview.valid)
         assertEquals(1, validPreview.payload?.memories?.size)
         assertEquals(1, validPreview.payload?.websiteProjects?.size)
-        // Decrypted AI config also strips API keys
-        val restoredKey = validPreview.payload?.aiProvidersConfig?.websitePipeline?.providers?.firstOrNull()?.apiKey.orEmpty()
-        assertEquals("", restoredKey)
 
         // Tamper payload check
         val tampered = bytes.copyOf()
@@ -279,17 +273,29 @@ class BuildStudioParts7To9AndChatTest {
             }
         }
 
+        val vault = object : BuildStudioProviderVault {
+            override fun loadProviderApiKey(target: BuildTargetType, provider: BuildProviderType) = ""
+            override fun saveProviderApiKey(target: BuildTargetType, provider: BuildProviderType, apiKey: String) {}
+            override fun loadCustomHeaders(target: BuildTargetType, provider: BuildProviderType) = ""
+            override fun saveCustomHeaders(target: BuildTargetType, provider: BuildProviderType, headersRaw: String) {}
+            override fun allStoredSecrets(): List<String> = emptyList()
+        }
         val providerClient = BuildStudioProviderClient()
-        val chatEngine = BuildStudioChatEngine(BuildStudioFallbackExecutor(providerClient))
+        val chatEngine = BuildStudioChatEngine(BuildStudioFallbackExecutor(providerClient, vault))
         val cfg = BuildStudioAiConfigStorage(
-            websitePipeline = BuildProviderPipelineConfig(
-                selectedProvider = BuildProviderType.CUSTOM,
-                providers = listOf(
-                    BuildAiProviderConfig(
-                        type = BuildProviderType.CUSTOM,
-                        baseUrl = "http://127.0.0.1:$port/v1/chat/completions",
-                        selectedModelId = "local-coder"
-                    )
+            websiteSettings = TargetAiPipelineSettings(
+                target = BuildTargetType.WEBSITE,
+                primaryProvider = BuildProviderType.CUSTOM,
+                automaticFallbackEnabled = false
+            ),
+            websiteSlots = mapOf(
+                BuildProviderType.CUSTOM to ProviderSlotConfig(
+                    target = BuildTargetType.WEBSITE,
+                    provider = BuildProviderType.CUSTOM,
+                    baseUrl = "http://127.0.0.1:$port/v1",
+                    customInferenceEndpoint = "http://127.0.0.1:$port/v1/chat/completions",
+                    modelId = "local-coder",
+                    customAuthType = CustomAuthType.NONE
                 )
             )
         )
@@ -324,16 +330,15 @@ class BuildStudioParts7To9AndChatTest {
 
     @Test
     fun systemPromptEngine_includesPlanEntitlementsMatrix() {
-        val prompt = SystemPromptEngine.build(
+        val prompt = SystemPromptEngine().assemble(
             settings = VenomSettings(),
             memories = emptyList(),
-            customInstructions = GlobalCustomInstructionsConfig(),
-            girlfriendMode = GirlfriendModeConfig.defaultConfig()
+            recentContext = emptyList()
         )
         assertTrue(prompt.contains("[6D. PLAN ENTITLEMENTS MATRIX & BUILD STUDIO CAPABILITIES]"))
-        assertTrue(prompt.contains("FREE PLAN"))
-        assertTrue(prompt.contains("PRO PLAN"))
-        assertTrue(prompt.contains("MAX PLAN"))
-        assertTrue(prompt.contains("Backup & Restore Center"))
+        assertTrue(prompt.contains("FREE"))
+        assertTrue(prompt.contains("PRO"))
+        assertTrue(prompt.contains("MAX"))
+        assertTrue(prompt.contains("Encrypted Backup & Restore"))
     }
 }

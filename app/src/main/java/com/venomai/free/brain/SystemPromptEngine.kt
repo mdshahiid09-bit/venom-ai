@@ -5,6 +5,7 @@ import com.venomai.free.data.model.MemoryEntry
 import com.venomai.free.data.model.CustomerLicenseState
 import com.venomai.free.data.model.GirlfriendModeConfig
 import com.venomai.free.data.model.PlanEntitlementEngine
+import com.venomai.free.data.model.PlanEntitlements
 import com.venomai.free.data.remote.RemoteFeatureFlags
 import com.venomai.free.data.remote.RemoteFreePlanPolicy
 import com.venomai.free.data.remote.RemotePlanCatalogItem

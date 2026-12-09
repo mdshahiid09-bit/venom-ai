@@ -423,7 +423,7 @@ fun BuildStudioProjectsScreen(
                                 intelligenceTarget = project
                                 intelligenceReport = report
                                 purposeDraft = report?.purpose ?: project.intelligence.purpose
-                                pendingDraft = (report?.pendingWork ?: project.intelligence.pendingWork).joinToString(", ")
+                                pendingDraft = (report?.pendingItems ?: project.intelligence.pendingFeatures).joinToString(", ")
                             },
                             onDelete = { deleteTarget = project }
                         )
@@ -556,12 +556,12 @@ fun BuildStudioProjectsScreen(
                         val rep = intelligenceReport
                         if (rep != null) {
                             Text(
-                                text = "Files (${rep.inspectedFiles.size}): ${rep.inspectedFiles.take(8).joinToString(", ")}",
+                                text = "Files (${rep.fileReferences.size}): ${rep.fileReferences.take(8).joinToString(", ")}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = palette.textSecondary
                             )
                             Text(
-                                text = "Implemented: ${rep.implementedSections.ifEmpty { listOf("None") }.joinToString(", ")}",
+                                text = "Implemented: ${rep.implementedItems.ifEmpty { listOf("None") }.joinToString(", ")}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = palette.secondary
                             )
@@ -572,9 +572,9 @@ fun BuildStudioProjectsScreen(
                                     color = palette.danger
                                 )
                             }
-                            if (intelProj.hosting.deployedUrl.isNotBlank()) {
+                            if (intelProj.hosting.siteUrl.isNotBlank()) {
                                 Text(
-                                    text = "Live URL (${if (intelProj.hosting.isVerifiedLive) "Verified" else "Unverified"}): ${intelProj.hosting.deployedUrl}",
+                                    text = "Live URL (${if (intelProj.hosting.isVerifiedLive) "Verified" else "Unverified"}): ${intelProj.hosting.siteUrl}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = palette.primary
                                 )
