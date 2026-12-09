@@ -3,6 +3,9 @@ package com.venomai.free.voice
 import com.venomai.free.brain.AIToolOrchestrator
 import com.venomai.free.data.live.GeminiLiveClient
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -52,6 +55,9 @@ class YouTubeIntegrationTest {
 
     @Test
     fun toolDeclarations_preserveExact29ToolCount() {
-        assertEquals(29, GeminiLiveClient.buildAllToolsJsonArray().size)
+        val declarations = GeminiLiveClient.buildAllToolsJsonArray()
+            .first().jsonObject["functionDeclarations"]!!.jsonArray
+        assertEquals(29, declarations.size)
+        assertTrue(declarations.any { it.jsonObject["name"]?.jsonPrimitive?.content == "play_youtube" })
     }
 }
