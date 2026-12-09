@@ -11,7 +11,7 @@ import com.venomai.free.buildstudio.deploy.HostingProviderOption
 import com.venomai.free.buildstudio.deploy.WebsiteDeploymentAssistant
 import com.venomai.free.buildstudio.intelligence.BuildStudioProjectIntelligenceEngine
 import com.venomai.free.buildstudio.intelligence.BuildStudioVoiceCoordinator
-import com.venomai.free.buildstudio.intelligence.BuildStudioVoiceIntentType
+import com.venomai.free.buildstudio.intelligence.BuildStudioVoiceIntent
 import com.venomai.free.buildstudio.providers.BuildProviderType
 import com.venomai.free.buildstudio.providers.BuildStudioAiConfigStorage
 import com.venomai.free.buildstudio.providers.BuildStudioFallbackExecutor
@@ -21,6 +21,7 @@ import com.venomai.free.buildstudio.providers.BuildTargetType
 import com.venomai.free.buildstudio.providers.CustomAuthType
 import com.venomai.free.buildstudio.providers.ProviderSlotConfig
 import com.venomai.free.buildstudio.providers.TargetAiPipelineSettings
+import com.venomai.free.buildstudio.storage.BuildProjectIntelligence
 import com.venomai.free.buildstudio.storage.BuildProjectType
 import com.venomai.free.buildstudio.storage.BuildStudioProjectRepository
 import com.venomai.free.buildstudio.storage.ProjectSaveResult
@@ -77,16 +78,22 @@ class BuildStudioParts7To9AndChatTest {
     @Test
     fun projectIntelligence_inspectsRealFilesAndDetectsIssuesAndVoiceIntent() {
         val repo = BuildStudioProjectRepository(tempFolder.newFolder("projects_intel"))
-        val saved = repo.saveNewProject(
+        val saved = repo.saveProject(
             name = "Portfolio Pro",
             type = BuildProjectType.WEBSITE,
             files = mapOf(
                 "index.html" to "<html><body><header><nav>Nav</nav></header><main><form></form></main></body></html>"
             ),
-            summary = "Initial portfolio"
+            promptSummary = "Initial portfolio"
         ) as ProjectSaveResult.Success
 
-        repo.updateProjectIntelligence(saved.project.id, "Personal portfolio showcase", listOf("Add dark mode"))
+        repo.updateProjectIntelligence(
+            saved.project.id,
+            BuildProjectIntelligence(
+                purpose = "Personal portfolio showcase",
+                pendingFeatures = listOf("Add dark mode")
+            )
+        )
         val updated = repo.listProjects().first { it.id == saved.project.id }
         val matched = BuildStudioProjectIntelligenceEngine.findMatchingProject(
             "Meri portfolio website ka status batao",
@@ -105,17 +112,17 @@ class BuildStudioParts7To9AndChatTest {
         assertTrue(report.pendingItems.contains("Add dark mode"))
 
         val voiceIntent = BuildStudioVoiceCoordinator.detectVoiceIntent("Meri portfolio website ka status batao")
-        assertEquals(BuildStudioVoiceIntentType.INSPECT_PROJECT_STATUS, voiceIntent.type)
+        assertTrue(voiceIntent is BuildStudioVoiceIntent.InspectProject)
     }
 
     @Test
     fun deploymentAssistant_generatesTermuxFirebaseGuideAndVerifiesLiveUrl() {
         val repo = BuildStudioProjectRepository(tempFolder.newFolder("projects_deploy"))
-        val saved = repo.saveNewProject(
+        val saved = repo.saveProject(
             name = "Landing Page",
             type = BuildProjectType.WEBSITE,
             files = mapOf("index.html" to "<html><body><h1>Hello</h1></body></html>"),
-            summary = "v1"
+            promptSummary = "v1"
         ) as ProjectSaveResult.Success
 
         val guide = WebsiteDeploymentAssistant.generateGuide(
@@ -170,11 +177,11 @@ class BuildStudioParts7To9AndChatTest {
         val projDir = tempFolder.newFolder("projects_backup")
         val backupMgr = BuildStudioBackupManager(backupDir)
         val repo = BuildStudioProjectRepository(projDir)
-        repo.saveNewProject(
+        repo.saveProject(
             name = "Backup Test Site",
             type = BuildProjectType.WEBSITE,
             files = mapOf("index.html" to "<html><body>Safe</body></html>"),
-            summary = "v1"
+            promptSummary = "v1"
         )
 
         val secretKey = "SUPER-SECRET-API-KEY-DO-NOT-EXPORT"
