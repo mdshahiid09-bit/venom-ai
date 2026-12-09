@@ -23,7 +23,7 @@ class AnnouncementEvaluatorTest {
                 )
             )
         )
-        val snap = RtdbPayloadMapper.parsePublicRootMap(raw, nowMs = 1_700_000_000_000L)
+        val snap = RtdbPayloadMapper.parsePublicRootMap(raw, syncedAtMs = 1_700_000_000_000L)
         assertEquals(1, snap.announcements.size)
         val ann = snap.announcements.first()
         assertEquals("ann_legacy", ann.id)
