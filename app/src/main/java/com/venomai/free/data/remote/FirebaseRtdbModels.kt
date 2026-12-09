@@ -66,6 +66,7 @@ data class RemoteAnnouncement(
     val startAt: Long = 0L,
     val endAt: Long = 0L,
     val dismissPolicy: String = "once",
+    val reshowOnEveryOpen: Boolean = false,
     val reshowVersion: Int = 1
 )
 
@@ -330,6 +331,7 @@ object RtdbPayloadMapper {
             startAt = asLong(map["startAt"]),
             endAt = asLong(map["endAt"]),
             dismissPolicy = asString(map["dismissPolicy"]).ifBlank { "once" },
+            reshowOnEveryOpen = asBoolean(map["reshowOnEveryOpen"], false),
             reshowVersion = asInt(map["reshowVersion"], 1).coerceAtLeast(1)
         )
     }

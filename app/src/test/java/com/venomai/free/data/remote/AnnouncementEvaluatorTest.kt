@@ -246,4 +246,41 @@ class AnnouncementEvaluatorTest {
             )
         )
     }
+
+    @Test
+    fun reshowOnEveryOpenToggleOverridesDismissPolicyAndIgnoresOldOnceRecord() {
+        val ann = RemoteAnnouncement(
+            id = "toggle1",
+            title = "Every Reopen",
+            active = true,
+            dismissPolicy = "once",
+            reshowOnEveryOpen = true,
+            reshowVersion = 1
+        )
+        val oldOnceRecord = mapOf(
+            "toggle1" to DismissedAnnouncementRecord(id = "toggle1", dismissPolicy = "once", reshowVersion = 1)
+        )
+        // Even if previously dismissed as 'once', turning on reshowOnEveryOpen shows it on open/reopen
+        assertNotNull(
+            AnnouncementEvaluator.selectActiveAnnouncement(
+                announcements = listOf(ann),
+                announcementsEnabled = true,
+                hasPaidAccess = false,
+                serverTimeOffsetMs = 0L,
+                persistedRecords = oldOnceRecord,
+                sessionDismissedKeys = emptySet()
+            )
+        )
+        // Dismissed in current foreground session -> hidden until app reopens
+        assertNull(
+            AnnouncementEvaluator.selectActiveAnnouncement(
+                announcements = listOf(ann),
+                announcementsEnabled = true,
+                hasPaidAccess = false,
+                serverTimeOffsetMs = 0L,
+                persistedRecords = oldOnceRecord,
+                sessionDismissedKeys = setOf(AnnouncementEvaluator.sessionKey(ann))
+            )
+        )
+    }
 }

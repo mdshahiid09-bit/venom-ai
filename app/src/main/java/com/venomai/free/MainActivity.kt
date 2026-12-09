@@ -90,6 +90,22 @@ import com.venomai.free.viewmodel.VenomViewModel
 class MainActivity : ComponentActivity() {
 
     private val viewModel: VenomViewModel by viewModels()
+    private var wasStopped: Boolean = false
+
+    override fun onStart() {
+        super.onStart()
+        if (wasStopped) {
+            wasStopped = false
+            viewModel.onAppReopenedFromBackground()
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) {
+            wasStopped = true
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()

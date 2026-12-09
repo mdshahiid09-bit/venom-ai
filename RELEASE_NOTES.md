@@ -1,3 +1,9 @@
+## v1.0.105 (Build 106) — Warm App Re-Open Support for Announcement Toggle
+- **App Re-Open Trigger (`MainActivity.kt`, `VenomViewModel.kt`):**
+  - Added foreground re-open detection (`onStop` / `onStart` ignoring configuration changes) calling `VenomViewModel.onAppReopenedFromBackground()` so `every_open` announcements reappear whenever the user closes/minimizes and re-opens the app (not only on cold start).
+- **Admin Toggle Compatibility (`FirebaseRtdbModels.kt`, `AnnouncementEvaluator.kt`, `AnnouncementEvaluatorTest.kt`):**
+  - Added optional `reshowOnEveryOpen: Boolean = false` field alongside `dismissPolicy = "every_open"`, ensuring Admin Panel toggle control overrides persisted `once` state cleanly.
+
 ## v1.0.104 (Build 105) — Announcement Upgrade Part 1/3 (User App Full-Screen Popup)
 - **Full-Screen Announcement Popup (`AnnouncementPopupModal.kt`, `HomeScreen.kt`):**
   - Replaced the small top Home banner with a full-screen animated popup overlay featuring a rounded card, `X` close button, Android `BackHandler` dismissal, Dark/Light theme support, scrollable long message text, type-styled accent & badge (`general`, `important`, `warning`, `update`), aspect-ratio-preserving optional `https://` image loading (graceful text-only fallback on blank/invalid/failed URL), and `https://`-only action button (`actionLabel` / `actionUrl`).

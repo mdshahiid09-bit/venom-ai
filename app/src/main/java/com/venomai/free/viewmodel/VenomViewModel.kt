@@ -3494,8 +3494,14 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun onAppReopenedFromBackground() {
+        if (_uiState.value.dismissedAnnouncementKeys.isNotEmpty()) {
+            _uiState.update { it.copy(dismissedAnnouncementKeys = emptySet()) }
+        }
+    }
+
     fun dismissAnnouncement(ann: com.venomai.free.data.remote.RemoteAnnouncement) {
-        val policy = ann.dismissPolicy.trim().lowercase().ifBlank { "once" }
+        val policy = com.venomai.free.data.remote.AnnouncementEvaluator.effectiveDismissPolicy(ann)
         if (policy == "every_open") {
             val sessionKey = com.venomai.free.data.remote.AnnouncementEvaluator.sessionKey(ann)
             _uiState.update { it.copy(dismissedAnnouncementKeys = it.dismissedAnnouncementKeys + sessionKey) }

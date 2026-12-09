@@ -75,13 +75,18 @@ object AnnouncementEvaluator {
 
     fun sessionKey(ann: RemoteAnnouncement): String = "${ann.id}:${ann.reshowVersion}"
 
+    fun effectiveDismissPolicy(ann: RemoteAnnouncement): String {
+        if (ann.reshowOnEveryOpen) return "every_open"
+        return ann.dismissPolicy.trim().lowercase().ifBlank { "once" }
+    }
+
     fun isDismissed(
         ann: RemoteAnnouncement,
         persistedRecords: Map<String, DismissedAnnouncementRecord>,
         sessionDismissedKeys: Set<String>,
         serverTodayDate: String
     ): Boolean {
-        val policy = ann.dismissPolicy.trim().lowercase().ifBlank { "once" }
+        val policy = effectiveDismissPolicy(ann)
         val record = persistedRecords[ann.id]
         if (policy == "every_open") {
             return sessionKey(ann) in sessionDismissedKeys
