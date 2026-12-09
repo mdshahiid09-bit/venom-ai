@@ -467,6 +467,15 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
 #### Implemented (Chat-to-Workspace Auto-Project Bridge — `v1.0.93`, `versionCode = 94`)
 - **Unified Chat Coding Connection (`BuildStudioChatEngine.kt`, `VenomViewModel.kt`):** Passed full `allProjects` workspace inventory to AI, enabled `projectAction: create_project` + auto-matching existing projects by name (`targetProjectName`) + auto-binding `activeStudioWorkspaceProjectId`, and bridged Main Chat coding commands (`handleBuildStudioTextBridge`) into `BuildStudioProjectRepository`.
 
+#### Implemented (Animated Navigation Drawer, 13 Dedicated Studio Screens & Timeout Fixes — `v1.0.94`, `versionCode = 95`)
+- **Animated Drawer & Dedicated Screens (`BuildStudioScreen.kt`, `BuildStudioDrawerViews.kt`, `MainActivity.kt`, `VenomViewModel.kt`):**
+  - Added Hamburger menu + `ModalNavigationDrawer` + `AnimatedContent` routing to **AI Chat**, **AI Config**, **Projects**, **Website Builder**, **Android Builder**, **Coding Workspace**, **File Manager**, **Terminal** (real `ProcessBuilder` runner), **Live Execution**, **Live Summary** (with Localhost `127.0.0.1:PORT`), **History**, **Downloads**, and **Settings** (Web AI, Android AI, Theme, Feature ON/OFF toggles).
+- **Timeout Fix (`BuildStudioProviderClient.kt`):** Increased HTTP timeouts (`connect=25s`, `read=150s`, `write=45s`, `call=180s`, `retryOnConnectionFailure=true`).
+- **Permanent Governance Rules:**
+  - **Architecture & Security:** Preserve `com.venomai.free`, release keystore, Firebase Spark-free rules, strict Gemini Live voice-key isolation, and EncryptedSharedPreferences storage. Never expose API keys or signing secrets.
+  - **UI/UX:** Keep Venom AI Material 3 themes (`System`/`Light`/`Dark`), responsive `imePadding`/`FlowRow` layouts with zero clipped controls, and zero dummy/placeholder buttons.
+  - **Testing & Project Management:** Always inspect existing code first, write incremental edits with automatic pre-edit checkpoints, verify output/file integrity, run Gradle build + unit tests + lint checks, and keep `AGENTS.md` + APK backups updated.
+
 #### Pending (Part 10/10 & Unverified On-Device Checks)
 - Part 10/10 final polish/release automation items (not yet requested).
 - Real Android device UI/WebView/voice microphone manual verification (Termux build environment runs Gradle builds & unit tests via GitHub Actions CI).

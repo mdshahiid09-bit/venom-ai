@@ -50,6 +50,7 @@ import com.venomai.free.buildstudio.providers.TargetAiPipelineSettings
 import com.venomai.free.buildstudio.storage.BuildProjectType
 import com.venomai.free.buildstudio.storage.BuildStudioProject
 import com.venomai.free.buildstudio.storage.BuildStudioProjectRepository
+import com.venomai.free.buildstudio.storage.BuildStudioStorageUsage
 import com.venomai.free.buildstudio.storage.BuildVerificationStatus
 import com.venomai.free.buildstudio.storage.ProjectSaveResult
 import com.venomai.free.buildstudio.web.EditableHtmlElement
@@ -4183,7 +4184,12 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     fun exportBytesToDownloads(fileName: String, mimeType: String, bytes: ByteArray) {
         viewModelScope.launch(Dispatchers.IO) {
             val res = projectRepository.exportToDownloads(appContext, fileName, mimeType, bytes)
-            _uiState.update { it.copy(snackbarMessage = res.message) }
+            _uiState.update { state ->
+                val nextHistory = if (res.success) {
+                    (listOf("$fileName (${BuildStudioStorageUsage.formatBytes(bytes.size.toLong())})") + state.studioDownloadHistory).take(50)
+                } else state.studioDownloadHistory
+                state.copy(snackbarMessage = res.message, studioDownloadHistory = nextHistory)
+            }
         }
     }
 
@@ -4889,9 +4895,26 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 commandRuns = listOf(runResult)
             )
             val updatedMsgs = _uiState.value.studioChatMessages + msg
-            _uiState.update { it.copy(studioChatMessages = updatedMsgs) }
+            _uiState.update {
+                it.copy(
+                    studioChatMessages = updatedMsgs,
+                    studioTerminalHistory = (listOf(runResult) + it.studioTerminalHistory).take(40)
+                )
+            }
             persistActiveConversation(updatedMsgs, clean)
         }
+    }
+
+    fun toggleStudioAutoVerify(enabled: Boolean) {
+        _uiState.update { it.copy(studioAutoVerifyFiles = enabled) }
+    }
+
+    fun toggleStudioAutoCheckpoint(enabled: Boolean) {
+        _uiState.update { it.copy(studioAutoCheckpoint = enabled) }
+    }
+
+    fun toggleStudioAutoExportZip(enabled: Boolean) {
+        _uiState.update { it.copy(studioAutoExportZip = enabled) }
     }
 
     private fun persistActiveConversation(messages: List<StudioChatMessage>, titleHint: String? = null) {

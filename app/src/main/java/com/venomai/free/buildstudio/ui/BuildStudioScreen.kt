@@ -4,8 +4,12 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -38,6 +42,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
@@ -46,6 +51,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
@@ -54,12 +62,15 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -140,7 +151,12 @@ fun BuildStudioScreen(
     onOpenWebsiteBuilder: () -> Unit,
     onOpenAndroidBuilder: () -> Unit,
     onOpenDeploy: () -> Unit,
-    onOpenBackup: () -> Unit
+    onOpenBackup: () -> Unit,
+    onGetProjectFiles: (String) -> Map<String, String>,
+    onSaveProjectFile: (String, String, String) -> Unit,
+    onToggleAutoVerify: (Boolean) -> Unit,
+    onToggleAutoCheckpoint: (Boolean) -> Unit,
+    onToggleAutoExportZip: (Boolean) -> Unit
 ) {
     VenomBuildStudioTheme(themeMode = uiState.settings.buildStudioThemeMode) {
         val palette = LocalBuildStudioPalette.current
@@ -166,6 +182,9 @@ fun BuildStudioScreen(
         var showRunCommandDialog by remember { mutableStateOf(false) }
         var showLiveSummaryDialog by remember { mutableStateOf(false) }
         var commandDraft by remember { mutableStateOf("python3 --version || ls -la") }
+        var activeDrawerSection by remember { mutableStateOf(StudioDrawerSection.AI_CHAT) }
+        val drawerState = rememberDrawerState(DrawerValue.Closed)
+        val drawerScope = rememberCoroutineScope()
 
         val zipImportLauncher = rememberLauncherForActivityResult(
             contract = ActivityResultContracts.OpenDocument()
@@ -209,6 +228,62 @@ fun BuildStudioScreen(
         val hasProviderKey = secretPreview?.hasApiKey == true ||
             (selectedProvider == BuildProviderType.CUSTOM && activeSlot.baseUrl.isNotBlank())
 
+        ModalNavigationDrawer(
+            drawerState = drawerState,
+            drawerContent = {
+                ModalDrawerSheet(
+                    drawerContainerColor = palette.surfaceElevated,
+                    drawerContentColor = palette.textPrimary
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .verticalScroll(rememberScrollState())
+                            .padding(vertical = 14.dp, horizontal = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "Venom Build Studio",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.textPrimary,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                        Text(
+                            text = "${access.planTitle} • ${selectedProvider.displayName}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.secondary,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
+                        )
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                        StudioDrawerSection.entries.forEach { sec ->
+                            NavigationDrawerItem(
+                                label = {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(sec.label, fontWeight = FontWeight.SemiBold)
+                                        Text(sec.badge, style = MaterialTheme.typography.labelSmall, color = palette.primary)
+                                    }
+                                },
+                                selected = activeDrawerSection == sec,
+                                onClick = {
+                                    drawerScope.launch { drawerState.close() }
+                                    when (sec) {
+                                        StudioDrawerSection.AI_CONFIG -> onOpenAiProviders()
+                                        StudioDrawerSection.PROJECTS -> onOpenProjects()
+                                        StudioDrawerSection.WEBSITE_BUILDER -> onOpenWebsiteBuilder()
+                                        StudioDrawerSection.ANDROID_BUILDER -> onOpenAndroidBuilder()
+                                        else -> activeDrawerSection = sec
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -221,7 +296,7 @@ fun BuildStudioScreen(
                     .navigationBarsPadding()
                     .imePadding()
             ) {
-                // Header
+                // Header with Back + Hamburger Menu + Actions
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -229,6 +304,15 @@ fun BuildStudioScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    FilledTonalIconButton(
+                        onClick = { drawerScope.launch { drawerState.open() } },
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = palette.primary.copy(alpha = 0.14f),
+                            contentColor = palette.primary
+                        )
+                    ) {
+                        Text("☰", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    }
                     FilledTonalIconButton(
                         onClick = onBack,
                         colors = IconButtonDefaults.filledTonalIconButtonColors(
@@ -462,15 +546,103 @@ fun BuildStudioScreen(
                     )
                 }
 
-                // Chat Stream
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
+                // Animated Content Area across all Dedicated Drawer Screens
+                AnimatedContent(
+                    targetState = activeDrawerSection,
+                    transitionSpec = { fadeIn() togetherWith fadeOut() },
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    label = "StudioDrawerContent"
+                ) { section ->
+                    when (section) {
+                        StudioDrawerSection.CODING_WORKSPACE -> StudioCodingWorkspacePane(
+                            uiState = uiState,
+                            onPickWorkspace = { showWorkspacePickerDialog = true },
+                            onImportZip = { zipImportLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "*/*")) },
+                            onExportZip = onExportWorkspaceZip,
+                            onRollback = onRollbackWorkspace,
+                            onGetProjectFiles = onGetProjectFiles,
+                            onSaveProjectFile = onSaveProjectFile
+                        )
+                        StudioDrawerSection.FILE_MANAGER -> StudioFileManagerPane(
+                            uiState = uiState,
+                            onPreviewArtifact = { art -> viewingArtifact = art },
+                            onDownloadArtifact = { art -> onExportDownloads(art.fileName, art.format.mimeType, art.bytes) },
+                            onSafArtifact = { art ->
+                                pendingSafArtifact = art
+                                safLauncher.launch(art.fileName)
+                            },
+                            onShareArtifact = { art ->
+                                val shareIntent = onCreateShareIntent(art.fileName, art.format.mimeType, art.bytes)
+                                context.startActivity(Intent.createChooser(shareIntent, "Share ${art.fileName}"))
+                            },
+                            onRenameArtifact = { art ->
+                                renamingArtifact = art
+                                renameArtifactDraft = art.fileName
+                            },
+                            onDeleteArtifact = { art -> onDeleteArtifact(art.id) }
+                        )
+                        StudioDrawerSection.TERMINAL -> StudioTerminalPane(
+                            uiState = uiState,
+                            onExecuteCommand = onExecuteWorkspaceCommand
+                        )
+                        StudioDrawerSection.LIVE_EXECUTION -> StudioLiveExecutionPane(
+                            uiState = uiState,
+                            onStopActive = onStopChatGeneration,
+                            onPauseResumeTask = onPauseOrResumeTask,
+                            onCancelTask = onCancelTask,
+                            onRetryTask = onRetryTask,
+                            onClearFinished = onClearFinishedTasks
+                        )
+                        StudioDrawerSection.LIVE_SUMMARY -> StudioLiveSummaryPane(
+                            uiState = uiState,
+                            onStartLocalhost = onStartLocalhost,
+                            onRestartLocalhost = onRestartLocalhost,
+                            onStopLocalhost = onStopLocalhost,
+                            onOpenLocalhostChrome = onOpenLocalhostChrome
+                        )
+                        StudioDrawerSection.HISTORY -> StudioHistoryPane(
+                            uiState = uiState,
+                            onNewConversation = {
+                                onNewConversation()
+                                activeDrawerSection = StudioDrawerSection.AI_CHAT
+                            },
+                            onSelectConversation = { id ->
+                                onSelectConversation(id)
+                                activeDrawerSection = StudioDrawerSection.AI_CHAT
+                            },
+                            onRenameConversation = onRenameConversation,
+                            onDeleteConversation = onDeleteConversation
+                        )
+                        StudioDrawerSection.DOWNLOADS -> StudioDownloadsPane(
+                            uiState = uiState,
+                            onDownloadArtifact = { art -> onExportDownloads(art.fileName, art.format.mimeType, art.bytes) },
+                            onShareArtifact = { art ->
+                                val shareIntent = onCreateShareIntent(art.fileName, art.format.mimeType, art.bytes)
+                                context.startActivity(Intent.createChooser(shareIntent, "Share ${art.fileName}"))
+                            }
+                        )
+                        StudioDrawerSection.SETTINGS -> StudioDedicatedSettingsPane(
+                            uiState = uiState,
+                            isPaidUnlocked = access.hasAnyBuilderAccess,
+                            onSelectThemeMode = onSelectThemeMode,
+                            onToggleAutoVerify = onToggleAutoVerify,
+                            onToggleAutoCheckpoint = onToggleAutoCheckpoint,
+                            onToggleAutoExportZip = onToggleAutoExportZip,
+                            onOpenAiProviders = onOpenAiProviders,
+                            onOpenApiKey = onOpenApiKey,
+                            onOpenBackup = onOpenBackup,
+                            onOpenPlans = onOpenPlansLicense
+                        )
+                        else -> Column(modifier = Modifier.fillMaxSize()) {
+                            // Chat Stream
+                            LazyColumn(
+                                state = listState,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
                     if (uiState.studioChatMessages.isEmpty()) {
                         item {
                             StudioChatEmptyHero(
@@ -611,8 +783,12 @@ fun BuildStudioScreen(
                         }
                     }
                 }
+                        } // End AI_CHAT Column
+                    } // End when(section)
+                } // End AnimatedContent
             }
         }
+        } // End ModalNavigationDrawer
 
         // Studio Artifact Preview / Editor Dialog (Markdown / PDF / ZIP / TXT / Code)
         val activeArt = viewingArtifact

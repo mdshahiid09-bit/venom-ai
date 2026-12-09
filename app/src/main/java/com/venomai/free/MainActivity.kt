@@ -507,7 +507,14 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onOpenWebsiteBuilder = { viewModel.navigateTo(AppScreen.BuildStudioWebsiteBuilderSection) },
                     onOpenAndroidBuilder = { viewModel.navigateTo(AppScreen.BuildStudioAndroidBuilderSection) },
                     onOpenDeploy = { viewModel.navigateTo(AppScreen.BuildStudioDeploySection) },
-                    onOpenBackup = { viewModel.navigateTo(AppScreen.BuildStudioBackupSection) }
+                    onOpenBackup = { viewModel.navigateTo(AppScreen.BuildStudioBackupSection) },
+                    onGetProjectFiles = { id -> viewModel.getBuildStudioProjectFiles(id) },
+                    onSaveProjectFile = { id, path, content ->
+                        viewModel.saveProjectFileInExplorer(id, path, content)
+                    },
+                    onToggleAutoVerify = { viewModel.toggleStudioAutoVerify(it) },
+                    onToggleAutoCheckpoint = { viewModel.toggleStudioAutoCheckpoint(it) },
+                    onToggleAutoExportZip = { viewModel.toggleStudioAutoExportZip(it) }
                 )
 
                 AppScreen.BuildStudioProjectsSection -> BuildStudioProjectsScreen(

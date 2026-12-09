@@ -9,6 +9,7 @@ import com.venomai.free.buildstudio.chat.PersistedStudioTask
 import com.venomai.free.buildstudio.chat.StudioChatMessage
 import com.venomai.free.buildstudio.chat.StudioConversation
 import com.venomai.free.buildstudio.chat.StudioExecutionStep
+import com.venomai.free.buildstudio.chat.WorkspaceCommandRun
 import com.venomai.free.buildstudio.deploy.HostingProviderOption
 import com.venomai.free.buildstudio.deploy.LiveUrlVerificationResult
 import com.venomai.free.buildstudio.providers.BuildProviderType
@@ -448,6 +449,11 @@ data class VenomUiState(
     val activeStudioConversationId: String = "",
     val studioLiveExecutionSteps: List<StudioExecutionStep> = emptyList(),
     val studioTaskQueue: List<PersistedStudioTask> = emptyList(),
+    val studioTerminalHistory: List<WorkspaceCommandRun> = emptyList(),
+    val studioDownloadHistory: List<String> = emptyList(),
+    val studioAutoVerifyFiles: Boolean = true,
+    val studioAutoCheckpoint: Boolean = true,
+    val studioAutoExportZip: Boolean = true,
     val isStudioChatBusy: Boolean = false,
     val localServerState: LocalServerState = LocalServerState(),
     val awaitingLocalhostRunConfirmation: Boolean = false,

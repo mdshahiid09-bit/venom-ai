@@ -1,3 +1,9 @@
+## v1.0.94 (Build 95) — Animated Navigation Drawer, 13 Dedicated Studio Screens & Timeout Fixes
+- **Hamburger Menu & Animated Navigation Drawer (`BuildStudioScreen.kt`, `BuildStudioDrawerViews.kt`):**
+  - Added a Material 3 `ModalNavigationDrawer` + `AnimatedContent` with dedicated functional screens: **AI Chat**, **AI Config**, **Projects**, **Website Builder**, **Android Builder**, **Coding Workspace** (active project IDE + incremental auto-checkpoint save), **File Manager**, **Terminal** (real `ProcessBuilder` command & Python execution), **Live Execution**, **Live Summary** (with Localhost `127.0.0.1:PORT` controls), **History**, **Downloads**, and **Settings** (Web AI, Android AI, Dark/Light/System Theme, Feature ON/OFF toggles).
+- **Provider Timeout Fixes (`BuildStudioProviderClient.kt`):**
+  - Increased coding provider HTTP timeouts (`connect=25s`, `read=150s`, `write=45s`, `call=180s`) with `retryOnConnectionFailure(true)` to prevent timeouts during large website/code generation.
+
 ## v1.0.93 (Build 94) — Full Chat-to-Workspace & Auto-Project Connection
 - **Build Studio Chat & Main Chat Coding Bridge (`BuildStudioChatEngine.kt`, `VenomViewModel.kt`):**
   - Connected both Build Studio Chat and Main Chat (`sendStandaloneChatText`) directly to `BuildStudioProjectRepository`: AI always receives the full list of existing Build Studio projects (`allProjects`), can auto-create new projects (`projectAction: create_project`), write & incrementally edit files inside existing projects by name, and bind the created/updated project as the active workspace immediately.
