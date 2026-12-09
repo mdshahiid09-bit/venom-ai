@@ -85,8 +85,7 @@ class AIToolOrchestrator(
                     isError = true
                 )
                 onToolFinished(chipId, call, res)
-                val exactWire = "LOCKED: Speak this exact Admin-configured message to the user without substituting hardcoded text: \"$msg\""
-                outputs.add(OrchestratedToolRun(call, res, exactWire))
+                outputs.add(OrchestratedToolRun(call, res, responseProcessor.formatToolOutcomeForModel(call.name, res)))
                 return@forEachIndexed
             }
 
@@ -108,8 +107,7 @@ class AIToolOrchestrator(
                     isError = true
                 )
                 onToolFinished(chipId, call, res)
-                val exactWire = "LOCKED: Speak this exact Admin-configured message to the user without substituting hardcoded text: \"$msg\""
-                outputs.add(OrchestratedToolRun(call, res, exactWire))
+                outputs.add(OrchestratedToolRun(call, res, responseProcessor.formatToolOutcomeForModel(call.name, res)))
                 return@forEachIndexed
             }
 
@@ -122,8 +120,7 @@ class AIToolOrchestrator(
                     isError = true
                 )
                 onToolFinished(chipId, call, res)
-                val exactWire = "LOCKED: Speak this exact Admin-configured message to the user without substituting hardcoded text: \"$msg\""
-                outputs.add(OrchestratedToolRun(call, res, exactWire))
+                outputs.add(OrchestratedToolRun(call, res, responseProcessor.formatToolOutcomeForModel(call.name, res)))
                 return@forEachIndexed
             }
 
