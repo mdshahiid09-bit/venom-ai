@@ -518,6 +518,11 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
 #### Implemented (Real-Time App & Developer Identity Override — `v1.0.103`, `versionCode = 104`)
 - Wired `/public/app_config/displayAppName` & `displayDeveloperName` via `VenomUiState.effectiveAppName()` / `effectiveDeveloperName()` into `HomeScreen.kt`, `SectionScreens.kt` (Settings + About), `SystemPromptEngine.kt`, `GeminiLiveClient.kt`, and `VenomViewModel.kt` (`policySig` includes `snapshot.appConfig`).
 
+#### Implemented (Quota Error Fix Across Free-Tier Keys — `v1.0.108`, `versionCode = 109`)
+- **Chat & Live Quota Hardening (`GeminiChatClient.kt`, `GeminiLiveClient.kt`, `VenomViewModel.kt`):**
+  - `GeminiChatClient` now sends function declarations without `googleSearch` by default (`buildFunctionDeclarationsOnlyJsonArray()`) and falls back across `gemini-2.5-flash` → `gemini-2.5-flash-lite` → `gemini-2.0-flash` while parsing exact JSON `error.message`.
+  - `GeminiLiveClient` + `VenomViewModel` automatically fall back once to `gemini-2.5-flash-native-audio-preview-12-2025` without `googleSearch` on `quota`/`429`/`1008`, and do not spam retries on hard quota errors.
+
 #### Implemented (Phase 1 System & Utility Tools + Ultra Battery Saver + Transcript Search — `v1.0.107`, `versionCode = 108`)
 - **10 New Utility Tools (`Phase1UtilityToolsExecutor.kt`, `DeviceToolsExecutor.kt`, `GeminiLiveClient.kt`, `VenomAccessibilityService.kt`):** `screenshot_capture_tool`, `battery_saver_mode_tool`, `dark_mode_tool`, `mute_on_off_tool`, `lock_screen_tool`, `reading_mode_tool`, `vibrate_mode_tool`, `ultra_battery_saver_mode_tool`, `lock_orientation_mode_tool`, `web_search_tool` (total `41` unique function declarations + native `googleSearch` grounding for ALL plans).
 - **UI & Live Monitor (`UltraBatterySaverScreen.kt`, `Theme.kt`, `ChatScreen.kt`, `MenuHubScreen.kt`, `MainActivity.kt`, `VenomViewModel.kt`):** Added `VenomAiTheme(darkMode)`, Reading Mode warm amber overlay, `UltraBatterySaverScreen` (`5%–50%` custom threshold + presets + toggles), `ACTION_BATTERY_CHANGED` auto-trigger + proactive charger voice/snackbar alert, and `"Searched: <query>"` pill + clickable source chips in `ChatScreen.kt`.

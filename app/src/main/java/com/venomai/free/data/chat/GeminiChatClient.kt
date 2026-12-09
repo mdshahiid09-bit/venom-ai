@@ -46,7 +46,7 @@ class GeminiChatClient {
         recentContext: List<String>,
         userText: String,
         chatModelId: String = DEFAULT_CHAT_MODEL,
-        toolsArray: JsonArray = GeminiLiveClient.buildAllToolsJsonArray(),
+        toolsArray: JsonArray = GeminiLiveClient.buildFunctionDeclarationsOnlyJsonArray(),
         systemInstructionProvider: (() -> String)? = null,
         onExecuteTools: suspend (List<LiveFunctionCall>) -> List<OrchestratedToolRun>
     ): GeminiChatOutcome = withContext(Dispatchers.IO) {
@@ -58,6 +58,42 @@ class GeminiChatClient {
             )
         }
 
+        val candidateModels = (listOf(chatModelId) + FALLBACK_CHAT_MODELS).distinct()
+        var lastError: String? = null
+        for (activeModel in candidateModels) {
+            val outcome = sendMessageWithModel(
+                cleanKey = cleanKey,
+                chatModelId = activeModel,
+                systemInstruction = systemInstruction,
+                recentContext = recentContext,
+                userText = userText,
+                toolsArray = toolsArray,
+                systemInstructionProvider = systemInstructionProvider,
+                onExecuteTools = onExecuteTools
+            )
+            if (outcome.replyText != null) return@withContext outcome
+            lastError = outcome.errorMessage
+            val retryAnotherModel = lastError?.contains("429") == true ||
+                lastError?.contains("quota", ignoreCase = true) == true ||
+                lastError?.contains("404") == true
+            if (!retryAnotherModel) return@withContext outcome
+        }
+        return@withContext GeminiChatOutcome(
+            replyText = null,
+            errorMessage = lastError ?: "Gemini API quota limit reached."
+        )
+    }
+
+    private suspend fun sendMessageWithModel(
+        cleanKey: String,
+        chatModelId: String,
+        systemInstruction: String,
+        recentContext: List<String>,
+        userText: String,
+        toolsArray: JsonArray,
+        systemInstructionProvider: (() -> String)?,
+        onExecuteTools: suspend (List<LiveFunctionCall>) -> List<OrchestratedToolRun>
+    ): GeminiChatOutcome = withContext(Dispatchers.IO) {
         val endpoint =
             "https://generativelanguage.googleapis.com/v1beta/models/$chatModelId:generateContent?key=$cleanKey"
         val contents = buildInitialContents(recentContext, userText).toMutableList()
@@ -88,10 +124,14 @@ class GeminiChatClient {
                 val rawBody = httpClient.newCall(request).execute().use { resp ->
                     val bodyStr = resp.body?.string().orEmpty()
                     if (!resp.isSuccessful) {
+                        val apiMsg = runCatching {
+                            json.parseToJsonElement(bodyStr).jsonObject["error"]
+                                ?.jsonObject?.get("message")?.jsonPrimitive?.contentOrNull?.trim()
+                        }.getOrNull().orEmpty().replace(cleanKey, "[REDACTED]")
                         val err = when (resp.code) {
                             401, 403 -> "Authentication failed (${resp.code}). Verify your Gemini API key."
-                            429 -> "Gemini API rate limit exceeded (429). Please retry in a moment."
-                            else -> "Chat API error (HTTP ${resp.code})."
+                            429 -> if (apiMsg.isNotEmpty()) "Gemini API quota/rate limit (429): $apiMsg" else "Gemini API rate limit exceeded (429)."
+                            else -> if (apiMsg.isNotEmpty()) "Chat API error (${resp.code}): $apiMsg" else "Chat API error (HTTP ${resp.code})."
                         }
                         return@withContext GeminiChatOutcome(replyText = null, errorMessage = err)
                     }
@@ -210,6 +250,7 @@ class GeminiChatClient {
 
     companion object {
         const val DEFAULT_CHAT_MODEL = "gemini-2.5-flash"
+        val FALLBACK_CHAT_MODELS = listOf("gemini-2.5-flash-lite", "gemini-2.0-flash")
         const val MAX_TOOL_ROUNDS = 4
     }
 }

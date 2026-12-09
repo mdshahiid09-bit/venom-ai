@@ -200,6 +200,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     @Volatile private var lastConfirmedInputTranscriptAtMs: Long = 0L
     @Volatile private var lastLocalSpeechConfirmedAtMs: Long = 0L
     @Volatile private var recentPeakSpeechConfidence: Float = 0f
+    @Volatile private var liveDisableGoogleSearchForSession: Boolean = false
+    @Volatile private var liveFallbackModelOverride: String? = null
     private var rtdbTriggeredUpdateCheck: Boolean = false
     private var lastRtdbPolicySignature: String? = null
 
@@ -493,6 +495,33 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             commitPendingUserTurnIfNeeded()
             commitPendingModelTurnIfNeeded()
             addLog("LIVE", "Disconnected ($code): $reason", isError = code != 1000)
+            val isQuotaOrUnsupported = code == 1008 ||
+                reason.contains("quota", ignoreCase = true) ||
+                reason.contains("exceeded", ignoreCase = true) ||
+                reason.contains("RESOURCE_EXHAUSTED", ignoreCase = true) ||
+                reason.contains("not found", ignoreCase = true) ||
+                reason.contains("not supported", ignoreCase = true)
+            val curModel = liveFallbackModelOverride ?: _uiState.value.settings.modelId
+            if (!userRequestedStop && isQuotaOrUnsupported &&
+                (!liveDisableGoogleSearchForSession || curModel != COMPAT_LIVE_FALLBACK_MODEL)
+            ) {
+                liveDisableGoogleSearchForSession = true
+                liveFallbackModelOverride = COMPAT_LIVE_FALLBACK_MODEL
+                addLog("LIVE", "Quota/model error ($reason) — switching to $COMPAT_LIVE_FALLBACK_MODEL (without googleSearch).")
+                _uiState.update {
+                    it.copy(
+                        connectionState = LiveConnectionState.RECONNECTING,
+                        statusMessage = "Switching to compatible Live model...",
+                        errorBanner = null
+                    )
+                }
+                retryJob?.cancel()
+                retryJob = viewModelScope.launch {
+                    delay(500L)
+                    if (!userRequestedStop) connectLiveWithState()
+                }
+                return
+            }
             _uiState.update {
                 it.copy(
                     previewingVoiceId = null,
@@ -528,9 +557,37 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 return
             }
 
+            val isQuotaOrUnsupported = message.contains("429") ||
+                message.contains("quota", ignoreCase = true) ||
+                message.contains("exceeded", ignoreCase = true) ||
+                message.contains("RESOURCE_EXHAUSTED", ignoreCase = true) ||
+                message.contains("1008")
+            val curModel = liveFallbackModelOverride ?: _uiState.value.settings.modelId
+            if (!userRequestedStop && isQuotaOrUnsupported &&
+                (!liveDisableGoogleSearchForSession || curModel != COMPAT_LIVE_FALLBACK_MODEL)
+            ) {
+                liveDisableGoogleSearchForSession = true
+                liveFallbackModelOverride = COMPAT_LIVE_FALLBACK_MODEL
+                addLog("LIVE", "Quota/rate error ($message) — retrying once on $COMPAT_LIVE_FALLBACK_MODEL without googleSearch.")
+                _uiState.update {
+                    it.copy(
+                        connectionState = LiveConnectionState.RECONNECTING,
+                        statusMessage = "Switching to compatible Live model...",
+                        errorBanner = null
+                    )
+                }
+                retryJob?.cancel()
+                retryJob = viewModelScope.launch {
+                    delay(600L)
+                    if (!userRequestedStop) connectLiveWithState()
+                }
+                return
+            }
+
             val isAuthError = message.contains("401") ||
                 message.contains("403") ||
-                message.contains("API key", ignoreCase = true)
+                message.contains("API key", ignoreCase = true) ||
+                isQuotaOrUnsupported
 
             if (!userRequestedStop && !isAuthError && retryAttempts < MAX_AUTO_RETRIES) {
                 retryAttempts++
@@ -1211,6 +1268,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         userRequestedStop = false
+        liveDisableGoogleSearchForSession = false
+        liveFallbackModelOverride = null
         lastLiveTextExchangeAtMs = 0L
         lastConfirmedInputTranscriptAtMs = 0L
         lastLocalSpeechConfirmedAtMs = 0L
@@ -2689,6 +2748,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         userRequestedStop = false
+        liveDisableGoogleSearchForSession = false
+        liveFallbackModelOverride = null
         lastLiveTextExchangeAtMs = 0L
         lastConfirmedInputTranscriptAtMs = 0L
         lastLocalSpeechConfirmedAtMs = 0L
@@ -3046,8 +3107,9 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         girlfriendMode: GirlfriendModeConfig = _uiState.value.girlfriendMode
     ) {
         val current = _uiState.value
+        val effectiveSettings = liveFallbackModelOverride?.let { settings.copy(modelId = it) } ?: settings
         liveClient.connect(
-            settings = settings,
+            settings = effectiveSettings,
             memories = memoryStore.all(),
             recentContext = recentContext,
             userProfile = userProfile,
@@ -3060,7 +3122,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             plans = current.rtdbState.snapshot.plans,
             featureFlags = current.rtdbState.snapshot.featureFlags,
             appName = current.effectiveAppName(),
-            developerName = current.effectiveDeveloperName()
+            developerName = current.effectiveDeveloperName(),
+            includeGoogleSearch = !liveDisableGoogleSearchForSession
         )
     }
 
@@ -3422,6 +3485,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     companion object {
         private const val MAX_CONTEXT_MESSAGES = 20
         private const val MAX_AUTO_RETRIES = 2
+        private const val COMPAT_LIVE_FALLBACK_MODEL = "gemini-2.5-flash-native-audio-preview-12-2025"
         private const val NOTIF_WEBSITE_ID = 4101
         private const val NOTIF_ANDROID_ID = 4102
     }

@@ -1,3 +1,8 @@
+## v1.0.108 (Build 109) — Fix Gemini API Quota Errors Across Free-Tier Keys
+- **Root Cause Fix (`GeminiChatClient.kt`, `GeminiLiveClient.kt`, `VenomViewModel.kt`):**
+  - Removed forced `googleSearch` grounding from default Text Chat (`GeminiChatClient.kt` now uses `buildFunctionDeclarationsOnlyJsonArray()`) and added automatic fallback across `gemini-2.5-flash` → `gemini-2.5-flash-lite` → `gemini-2.0-flash` + real JSON `error.message` parsing.
+  - Added automatic 1-time Live fallback in `VenomViewModel.kt` (`googleSearch` disabled + `gemini-2.5-flash-native-audio-preview-12-2025`) when a Free-tier API key hits `quota`/`429`/`1008` on `gemini-3.8-live` or `googleSearch`, and stopped repeated auto-retry loops on hard quota errors.
+
 ## v1.0.107 (Build 108) — Phase 1: 10 System & Utility Tools + Ultra Battery Saver + Transcript Search
 - **10 New Phase 1 Gemini Live Utility Tools (`Phase1UtilityToolsExecutor.kt`, `GeminiLiveClient.kt`, `VenomAccessibilityService.kt`):**
   - `screenshot_capture_tool` (Accessibility `GLOBAL_ACTION_TAKE_SCREENSHOT` + Settings fallback)
