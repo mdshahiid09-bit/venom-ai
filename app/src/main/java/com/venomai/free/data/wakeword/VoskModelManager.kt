@@ -28,6 +28,7 @@ data class VoskModelValidationResult(
 object VoskModelManager {
 
     const val MODEL_DIR_NAME = "vosk-model-small-en-in-0.4"
+    const val MODEL_ZIP_ASSET_NAME = "vosk-model-small-en-in-0.4.zip"
     private const val INTERNAL_PARENT_DIR = "vosk-models"
     private const val READY_MARKER = ".venom_vosk_ready"
     private const val MIN_FINAL_MDL_BYTES = 100_000L // Real Vosk final.mdl is multi-MB; reject empty/stub files
@@ -104,10 +105,16 @@ object VoskModelManager {
             if (existing.health == VoskModelHealth.READY) return@withContext existing
         }
 
-        // 1. Try copying from bundled APK assets (app/src/main/assets/vosk-model-small-en-in-0.4)
+        // 1A. Primary: Extract built-in APK asset ZIP (app/src/main/assets/vosk-model-small-en-in-0.4.zip)
+        if (hasBundledZipAsset(context)) {
+            val zipRes = extractBundledZipAssetToInternal(context, internalDir)
+            return@withContext zipRes
+        }
+
+        // 1B. Secondary: Copy from bundled APK asset folder (app/src/main/assets/vosk-model-small-en-in-0.4)
         if (hasBundledAssetModel(context)) {
             val assetRes = copyFromAssetsToInternal(context, internalDir)
-            if (assetRes.health == VoskModelHealth.READY) return@withContext assetRes
+            return@withContext assetRes
         }
 
         // 2. Try copying from Phone Downloads folder (/storage/emulated/0/Download/vosk-model-small-en-in-0.4)
@@ -134,7 +141,7 @@ object VoskModelManager {
 
         VoskModelValidationResult(
             health = VoskModelHealth.MISSING,
-            message = "Model '$MODEL_DIR_NAME' not loaded yet. Tap 'Import Folder' (select Downloads/$MODEL_DIR_NAME) or 'Import ZIP'."
+            message = "Built-in offline wake word engine not initialized yet. Tap 'Repair Engine' to initialize."
         )
     }
 
@@ -234,6 +241,50 @@ object VoskModelManager {
         return dir
     }
 
+    private fun hasBundledZipAsset(context: Context): Boolean = runCatching {
+        context.assets.open(MODEL_ZIP_ASSET_NAME).use { true }
+    }.getOrDefault(false)
+
+    private fun extractBundledZipAssetToInternal(context: Context, internalDir: File): VoskModelValidationResult {
+        val stagingDir = File(internalDir.parentFile, "${MODEL_DIR_NAME}_asset_zip_staging")
+        return runCatching {
+            stagingDir.deleteRecursively()
+            stagingDir.mkdirs()
+            val canonicalStaging = stagingDir.canonicalPath
+            context.assets.open(MODEL_ZIP_ASSET_NAME).use { raw ->
+                ZipInputStream(raw.buffered()).use { zis ->
+                    var entry = zis.nextEntry
+                    while (entry != null) {
+                        val outFile = File(stagingDir, entry.name)
+                        if (!outFile.canonicalPath.startsWith(canonicalStaging + File.separator)) {
+                            throw SecurityException("Blocked unsafe ZIP entry path: ${entry.name}")
+                        }
+                        if (entry.isDirectory) {
+                            outFile.mkdirs()
+                        } else {
+                            outFile.parentFile?.mkdirs()
+                            FileOutputStream(outFile).use { fos -> zis.copyTo(fos) }
+                        }
+                        zis.closeEntry()
+                        entry = zis.nextEntry
+                    }
+                }
+            }
+            val check = validateModelDir(stagingDir, "Built-In Engine")
+            if (check.health != VoskModelHealth.READY || check.modelDir == null) {
+                stagingDir.deleteRecursively()
+                return check
+            }
+            promoteStagingToInternal(check.modelDir, internalDir, stagingDir, "Built-In Engine")
+        }.getOrElse { err ->
+            stagingDir.deleteRecursively()
+            VoskModelValidationResult(
+                health = VoskModelHealth.CORRUPT,
+                message = "Built-in engine extraction failed: ${err.localizedMessage ?: "storage error"}"
+            )
+        }
+    }
+
     private fun hasBundledAssetModel(context: Context): Boolean = runCatching {
         val list = context.assets.list(MODEL_DIR_NAME)
         !list.isNullOrEmpty()
@@ -263,9 +314,11 @@ object VoskModelManager {
     private fun copyAssetPathRecursively(context: Context, assetPath: String, destDir: File) {
         val children = context.assets.list(assetPath) ?: emptyArray()
         if (children.isEmpty()) {
-            destDir.parentFile?.mkdirs()
-            context.assets.open(assetPath).use { input ->
-                FileOutputStream(destDir).use { output -> input.copyTo(output) }
+            runCatching {
+                context.assets.open(assetPath).use { input ->
+                    destDir.parentFile?.mkdirs()
+                    FileOutputStream(destDir).use { output -> input.copyTo(output) }
+                }
             }
         } else {
             destDir.mkdirs()
