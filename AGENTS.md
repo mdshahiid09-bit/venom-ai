@@ -505,6 +505,9 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
   - Added `run_website` (`31` declared tools), `autoRunWebsite` persistence, and auto-run vs `"Your website is ready. Would you like me to run it?"` voice flow.
 - **Tests Added:** `WebsitePreviewRunTest.kt` (3 JUnit tests verifying real `127.0.0.1` HTTP server, error handling, and `run_website` arg validation).
 
+#### Implemented (Strict 1-Device / N-Device License Binding — `v1.0.100`, `versionCode = 101`)
+- Enforced `maxDevices` (`1` or exact `N` configured in Admin Panel) via `/license_device_bindings/<keyId>` in `FirebaseRtdbPaths.kt`, `FirebaseRtdbRepository.claimOrVerifyDeviceBinding()`, `VenomViewModel.activateLicenseKey()`, and `venom-ai-admin/firebase/database.rules.json`. Admin Transfer & Permanent Delete clear `/license_device_bindings/<keyId>`.
+
 #### Pending (Part 10/10 & Unverified On-Device Checks)
 - Part 10/10 final polish/release automation items (not yet requested).
 - Real Android device UI/WebView/voice microphone manual verification (Termux build environment runs Gradle builds & unit tests via GitHub Actions CI).

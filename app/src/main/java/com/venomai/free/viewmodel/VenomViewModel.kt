@@ -3538,6 +3538,24 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 deviceId = deviceId,
                 previousState = _uiState.value.licenseState
             )
+            if (outcome.isSuccess && !outcome.nextState.isAdminLicense() && outcome.nextState.maxDevices < 999) {
+                val claim = rtdbRepository.claimOrVerifyDeviceBinding(
+                    sanitizedKeyId = cleanKey,
+                    deviceId = deviceId,
+                    maxDevices = outcome.nextState.maxDevices,
+                    modelName = android.os.Build.MODEL ?: "Android"
+                )
+                if (!claim.allowed) {
+                    addLog("LICENSE", "Device binding rejected for $cleanKey: ${claim.message}", isError = true)
+                    _uiState.update {
+                        it.copy(
+                            licenseState = it.licenseState.copy(isVerifying = false, errorMessage = claim.message),
+                            snackbarMessage = claim.message
+                        )
+                    }
+                    return@launch
+                }
+            }
             storage.saveCustomerLicenseState(outcome.nextState)
             addLog("LICENSE", "${outcome.nextState.planTier.name} (${outcome.nextState.status.name})", isError = !outcome.isSuccess)
             _uiState.update {

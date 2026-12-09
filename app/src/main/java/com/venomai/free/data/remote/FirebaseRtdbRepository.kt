@@ -170,6 +170,117 @@ class FirebaseRtdbRepository(
         return raw.map { value -> RtdbPayloadMapper.parseLicenseStatusMap(clean, value) }
     }
 
+    data class DeviceBindingClaimResult(
+        val allowed: Boolean,
+        val boundCount: Int,
+        val maxDevices: Int,
+        val alreadyBound: Boolean = false,
+        val message: String = ""
+    )
+
+    /**
+     * Enforces 1-device / N-device license limits against `/license_device_bindings/<keyId>`
+     * backed by Firebase RTDB server rules. Admin Super Keys (maxDevices >= 999) bypass device cap.
+     */
+    suspend fun claimOrVerifyDeviceBinding(
+        sanitizedKeyId: String,
+        deviceId: String,
+        maxDevices: Int,
+        modelName: String
+    ): DeviceBindingClaimResult {
+        val cleanKey = sanitizedKeyId.trim().replace(Regex("[^A-Za-z0-9_-]"), "")
+        val cleanDevice = deviceId.trim().replace(Regex("[^A-Za-z0-9_-]"), "")
+        val safeMax = maxDevices.coerceAtLeast(1)
+        if (cleanKey.isEmpty() || cleanDevice.isEmpty()) {
+            return DeviceBindingClaimResult(false, 0, safeMax, message = "Invalid license key or device ID.")
+        }
+        if (safeMax >= 999) {
+            return DeviceBindingClaimResult(true, 1, safeMax, alreadyBound = true, message = "Admin key multi-device enabled.")
+        }
+        val db = getDatabaseOrNull()
+            ?: return DeviceBindingClaimResult(false, 0, safeMax, message = "Firebase RTDB is unavailable for device binding.")
+
+        val bindingRef = db.getReference(FirebaseRtdbPaths.licenseDeviceBindingsPath(cleanKey))
+        val initialRaw = withTimeoutOrNull(FETCH_TIMEOUT_MS) { fetchSingleValue(bindingRef) }
+            ?: return DeviceBindingClaimResult(false, 0, safeMax, message = "Device binding check timed out. Check internet.")
+
+        val rootMap = initialRaw.getOrNull() as? Map<*, *>
+        val devicesMap = rootMap?.get("devices") as? Map<*, *> ?: emptyMap<Any, Any>()
+        val activeCount = (rootMap?.get("activeCount") as? Number)?.toInt() ?: devicesMap.size
+        val currentBoundCount = maxOf(activeCount, devicesMap.size)
+
+        if (devicesMap.containsKey(cleanDevice)) {
+            return DeviceBindingClaimResult(
+                allowed = true,
+                boundCount = currentBoundCount.coerceAtLeast(1),
+                maxDevices = safeMax,
+                alreadyBound = true,
+                message = "Device verified ($currentBoundCount/$safeMax)."
+            )
+        }
+
+        if (currentBoundCount >= safeMax) {
+            return DeviceBindingClaimResult(
+                allowed = false,
+                boundCount = currentBoundCount,
+                maxDevices = safeMax,
+                message = "Device limit reached ($currentBoundCount/$safeMax device(s) already active on this key). Request a device transfer from Admin."
+            )
+        }
+
+        val nextCount = currentBoundCount + 1
+        val updates = mapOf<String, Any>(
+            "activeCount" to nextCount,
+            "devices/$cleanDevice" to mapOf(
+                "deviceId" to cleanDevice,
+                "model" to modelName.take(64),
+                "boundAtMs" to System.currentTimeMillis()
+            )
+        )
+
+        val writeOk = try {
+            withTimeoutOrNull(FETCH_TIMEOUT_MS) {
+                kotlinx.coroutines.suspendCancellableCoroutine<Boolean> { cont ->
+                    bindingRef.updateChildren(updates) { error, _ ->
+                        if (cont.isActive) cont.resume(error == null) {}
+                    }
+                }
+            } ?: false
+        } catch (_: Exception) {
+            false
+        }
+
+        if (!writeOk) {
+            return DeviceBindingClaimResult(
+                allowed = false,
+                boundCount = currentBoundCount,
+                maxDevices = safeMax,
+                message = "Device limit reached ($safeMax/$safeMax device(s) allowed on this key)."
+            )
+        }
+
+        // Re-read to confirm this device owns the claimed slot
+        val verifyRaw = withTimeoutOrNull(FETCH_TIMEOUT_MS) { fetchSingleValue(bindingRef) }
+        val verifyMap = verifyRaw?.getOrNull() as? Map<*, *>
+        val verifyDevices = verifyMap?.get("devices") as? Map<*, *> ?: emptyMap<Any, Any>()
+        val verifyCount = maxOf((verifyMap?.get("activeCount") as? Number)?.toInt() ?: verifyDevices.size, verifyDevices.size)
+        return if (verifyDevices.containsKey(cleanDevice)) {
+            DeviceBindingClaimResult(
+                allowed = true,
+                boundCount = verifyCount,
+                maxDevices = safeMax,
+                message = "Activated on device $verifyCount/$safeMax."
+            )
+        } else {
+            DeviceBindingClaimResult(
+                allowed = false,
+                boundCount = verifyCount,
+                maxDevices = safeMax,
+                message = "Device limit reached ($verifyCount/$safeMax device(s) allowed)."
+            )
+        }
+    }
+
     /**
      * Syncs daily Free voice & Girlfriend usage against `/free_voice_usage/<deviceHash>` so
      * clearing app data or updating the app cannot reset today's used seconds.

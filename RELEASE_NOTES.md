@@ -1,3 +1,8 @@
+## v1.0.100 (Build 101) — Strict 1-Device / N-Device License Binding Enforcement
+- **Server-Enforced Device Binding (`FirebaseRtdbPaths.kt`, `FirebaseRtdbRepository.kt`, `VenomViewModel.kt`, `database.rules.json`):**
+  - Enforced `maxDevices` (`1` device default, or exact `N` devices chosen in Admin Panel) via `/license_device_bindings/<keyId>/devices/<deviceId>` + `activeCount` atomic slot claiming and server-side RTDB validation rules.
+  - Prevents activating the same customer license key on more than `maxDevices` phones, while allowing the same device to re-verify seamlessly and freeing slots when Admin approves a Device Transfer or deletes the key.
+
 ## v1.0.99 (Build 100) — Website Preview, Localhost HTTP Server & Voice Run Upgrade
 - **In-App WebView & Top Toolbar Controls (`BuildStudioWebsiteBuilderScreen.kt`):**
   - Fixed WebView CSS/JS rendering, responsive viewport, `WebChromeClient` JS execution, `MIXED_CONTENT_COMPATIBILITY_MODE`, and recomposition reload bugs; loads directly from `http://127.0.0.1:PORT` when localhost server is active.
