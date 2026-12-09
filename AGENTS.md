@@ -526,7 +526,7 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
   - Attached `.info/serverTimeOffset` listener alongside `attachPublicRealtimeListener()` (detached cleanly in `detachListeners()`) for tamper-resistant schedule and daily reset checks.
   - Persisted `DismissedAnnouncementRecord` map in `SecurePreferences` (`once`/`daily`/`reshowVersion`) and session keys for `every_open`, with `priority` descending single-popup queuing.
 - **Tests Added:** `AnnouncementEvaluatorTest.kt` (6 JUnit tests).
-- **Pending (Subsequent Parts):** Admin Panel Announcement Upgrade (Part 2/3) & FCM Push Notifications (Part 3/3); real-device UI/image/network manual checks.
+- **Pending (Subsequent Parts):** Admin Panel Announcement Upgrade (Part 2/3); FCM Push Notifications (Part 3/3) intentionally **skipped** per user instruction to keep Firebase 100% Free Spark plan only. Real-device UI/image/network manual checks pending.
 
 #### Pending (Part 10/10 & Unverified On-Device Checks)
 - Part 10/10 final polish/release automation items (not yet requested).

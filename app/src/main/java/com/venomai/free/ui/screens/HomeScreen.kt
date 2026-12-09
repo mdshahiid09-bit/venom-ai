@@ -131,7 +131,7 @@ fun HomeScreen(
         com.venomai.free.data.remote.AnnouncementEvaluator.selectActiveAnnouncement(
             announcements = uiState.rtdbState.snapshot.announcements,
             announcementsEnabled = uiState.rtdbState.snapshot.featureFlags.announcementsEnabled,
-            hasPaidAccess = uiState.currentEntitlements().hasPaidAccess,
+            hasPaidAccess = uiState.currentEntitlements().effectivePlan != com.venomai.free.data.model.PlanTier.FREE,
             serverTimeOffsetMs = uiState.serverTimeOffsetMs,
             persistedRecords = uiState.dismissedAnnouncements,
             sessionDismissedKeys = uiState.dismissedAnnouncementKeys
