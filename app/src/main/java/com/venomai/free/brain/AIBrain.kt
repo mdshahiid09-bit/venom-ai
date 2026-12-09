@@ -81,7 +81,9 @@ class AIBrain(
         freePlanPolicy: RemoteFreePlanPolicy = RemoteFreePlanPolicy(),
         adminDiagnosticContext: String = "",
         plans: List<RemotePlanCatalogItem> = emptyList(),
-        featureFlags: RemoteFeatureFlags = RemoteFeatureFlags()
+        featureFlags: RemoteFeatureFlags = RemoteFeatureFlags(),
+        appName: String = com.venomai.free.config.DeveloperIdentity.APP_NAME,
+        developerName: String = com.venomai.free.config.DeveloperIdentity.DEVELOPER_NAME
     ): String {
         val boundedHistory = AIContextProvider.assembleBoundedContext(recentContext)
         val safeMemories = if (settings.memoryPaused) emptyList() else memories
@@ -98,7 +100,9 @@ class AIBrain(
             freePlanPolicy = freePlanPolicy,
             adminDiagnosticContext = adminDiagnosticContext,
             plans = plans,
-            featureFlags = featureFlags
+            featureFlags = featureFlags,
+            appName = appName,
+            developerName = developerName
         )
     }
 
