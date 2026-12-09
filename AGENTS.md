@@ -426,6 +426,17 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
   - Generates Kotlin + Jetpack Compose + Material 3 + Gradle Kotlin DSL ZIPs bundling verified official `gradle/wrapper/gradle-wrapper.jar` (`assets/buildstudio/gradle-wrapper.jar`), `AGENTS.md`, `BUILD_INSTRUCTIONS.md`, unit test scaffold, ZIP integrity + SHA-256 verification, Download/SAF/Share ZIP, and honest **Unverified** badge until Gradle runs in a supported environment.
 - **Tests Added:** `app/src/test/java/com/venomai/free/buildstudio/BuildStudioParts3To6Test.kt` (4 JUnit tests covering My Projects CRUD/overwrite, single-file Website generation/validation, targeted patching/diff/undo-redo/backup, and Android ZIP bundling/wrapper verification).
 
-#### Pending (Parts 7/10 – 10/10 — Not Yet Implemented; No Dead Controls Rendered)
-- Voice-driven Build Studio commands & live iteration (Part 7)
-- GitHub Hosting / Deploy & Custom Domain / Backup & Restore (Parts 8–10)
+#### Implemented (Chat UI + Parts 7–9/10 — `v1.0.88`, `versionCode = 89`)
+- **Dedicated Build Studio Chat UI & Multi-Format File Agent (`BuildStudioScreen.kt`, `BuildStudioChatEngine.kt`):**
+  - Upgraded `BuildStudioScreen` into a multi-section Studio workspace (`Chat`, `AI Config`, `Projects`, `Website`, `Android ZIP`, `Deploy`, `Backup & Restore`) with real task execution tracking and downloadable `.pdf` (`PurePdfDocumentBuilder`), `.zip`, `.md`, `.txt`, `.html`, `.json`, `.kt` artifacts powered strictly by Part 2 `BuildStudioFallbackExecutor` (never using Gemini Live voice keys).
+- **Part 7 — Gemini Live Voice & Project Intelligence (`BuildStudioProjectIntelligence.kt`, `BuildStudioProjectsScreen.kt`, `VenomViewModel.kt`):**
+  - Added `BuildStudioProjectIntelligenceEngine` (project matching, real local file inspection, implemented/pending/issues detection), `BuildStudioVoiceCoordinator` wired into Gemini Live voice turns (`maybeHandleBuildStudioVoiceCommand`) enforcing Paid gates and Part 2 coding providers, plus Project Intelligence view/edit/clear controls in `BuildStudioProjectsScreen`.
+- **Part 8 — Website Deployment Assistant (`WebsiteDeploymentAssistant.kt`, `BuildStudioDeployScreen.kt`):**
+  - Added Mobile & Desktop guides tailored to active website projects for Firebase Hosting (plus compulsory 10-step Mobile + Termux Firebase guide & common errors), GitHub Pages, Netlify, Cloudflare Pages, official Spark/Starter/Pro quota disclosures, My Projects hosting persistence, and real OkHttp live URL HTTP verification.
+- **Part 9 — Backup & Restore Center (Paid Only) (`BuildStudioBackupManager.kt`, `BuildStudioBackupScreen.kt`, `PlanEntitlementEngine.kt`, `SystemPromptEngine.kt`):**
+  - Locked `buildStudioBackupRestoreAllowed` for Free/expired/revoked plans and unlocked for `PRO`/`MAX`/`AdminUnlimited`; implemented AES-256-GCM + PBKDF2 password-encrypted complete/selective ZIP backups (never exporting API keys unencrypted), Restore Preview, SHA-256/schema/tamper checks, backup history, scheduled frequency preference (`OFF`/`DAILY`/`WEEKLY`), automatic pre-restore rollback, and `[6D]` Plan Entitlements Matrix in `SystemPromptEngine`.
+- **Tests Added:** `app/src/test/java/com/venomai/free/buildstudio/BuildStudioParts7To9AndChatTest.kt` (6 JUnit tests covering Free/Pro/Max Backup entitlements, Project Intelligence inspection & voice intent detection, Deployment guides & real `ServerSocket` HTTP 200/404 live URL verification, AES-256-GCM backup key exclusion + tamper/password rejection, `BuildStudioChatEngine` `.pdf`/`.zip`/`.md`/`.txt` generation, and `[6D]` prompt matrix).
+
+#### Pending (Part 10/10 & Unverified On-Device Checks)
+- Part 10/10 final polish/release automation items (not yet requested).
+- Real Android device UI/WebView/voice microphone manual verification (Termux build environment runs Gradle builds & unit tests via GitHub Actions CI).

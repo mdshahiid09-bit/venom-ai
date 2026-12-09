@@ -59,6 +59,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.venomai.free.R
+import com.venomai.free.buildstudio.intelligence.ProjectInspectionReport
 import com.venomai.free.buildstudio.storage.BuildProjectType
 import com.venomai.free.buildstudio.storage.BuildStudioProject
 import com.venomai.free.buildstudio.storage.BuildStudioStoragePermissions
@@ -88,7 +89,10 @@ fun BuildStudioProjectsScreen(
     onDuplicateProject: (String) -> Unit,
     onDeleteProject: (String) -> Unit,
     onToggleFavorite: (String) -> Unit,
-    onUpdateFolderTags: (String, String, String) -> Unit
+    onUpdateFolderTags: (String, String, String) -> Unit,
+    onInspectIntelligence: (String) -> ProjectInspectionReport?,
+    onSaveIntelligenceNotes: (String, String, String) -> Unit,
+    onClearIntelligence: (String) -> Unit
 ) {
     VenomBuildStudioTheme(themeMode = uiState.settings.buildStudioThemeMode) {
         val palette = LocalBuildStudioPalette.current
@@ -121,6 +125,10 @@ fun BuildStudioProjectsScreen(
         var metaTarget by remember { mutableStateOf<BuildStudioProject?>(null) }
         var folderDraft by remember { mutableStateOf("") }
         var tagsDraft by remember { mutableStateOf("") }
+        var intelligenceTarget by remember { mutableStateOf<BuildStudioProject?>(null) }
+        var intelligenceReport by remember { mutableStateOf<ProjectInspectionReport?>(null) }
+        var purposeDraft by remember { mutableStateOf("") }
+        var pendingDraft by remember { mutableStateOf("") }
 
         val folders = remember(uiState.buildStudioProjects) {
             listOf("All Folders") + uiState.buildStudioProjects.map { it.folder }.distinct().sorted()
@@ -410,6 +418,13 @@ fun BuildStudioProjectsScreen(
                                 folderDraft = project.folder
                                 tagsDraft = project.tags.joinToString(", ")
                             },
+                            onInspect = {
+                                val report = onInspectIntelligence(project.id)
+                                intelligenceTarget = project
+                                intelligenceReport = report
+                                purposeDraft = report?.purpose ?: project.intelligence.purpose
+                                pendingDraft = (report?.pendingWork ?: project.intelligence.pendingWork).joinToString(", ")
+                            },
                             onDelete = { deleteTarget = project }
                         )
                     }
@@ -525,6 +540,83 @@ fun BuildStudioProjectsScreen(
                 }
             )
         }
+
+        val intelProj = intelligenceTarget
+        if (intelProj != null) {
+            AlertDialog(
+                onDismissRequest = { intelligenceTarget = null },
+                title = { Text("Project Intelligence: ${intelProj.name}") },
+                text = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val rep = intelligenceReport
+                        if (rep != null) {
+                            Text(
+                                text = "Files (${rep.inspectedFiles.size}): ${rep.inspectedFiles.take(8).joinToString(", ")}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.textSecondary
+                            )
+                            Text(
+                                text = "Implemented: ${rep.implementedSections.ifEmpty { listOf("None") }.joinToString(", ")}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.secondary
+                            )
+                            if (rep.detectedIssues.isNotEmpty()) {
+                                Text(
+                                    text = "Issues: ${rep.detectedIssues.joinToString("; ")}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.danger
+                                )
+                            }
+                            if (intelProj.hosting.deployedUrl.isNotBlank()) {
+                                Text(
+                                    text = "Live URL (${if (intelProj.hosting.isVerifiedLive) "Verified" else "Unverified"}): ${intelProj.hosting.deployedUrl}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.primary
+                                )
+                            }
+                        }
+                        OutlinedTextField(
+                            value = purposeDraft,
+                            onValueChange = { purposeDraft = it },
+                            label = { Text("Project Purpose") },
+                            maxLines = 3,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = pendingDraft,
+                            onValueChange = { pendingDraft = it },
+                            label = { Text("Pending Features (comma separated)") },
+                            maxLines = 3,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        TextButton(
+                            onClick = {
+                                onClearIntelligence(intelProj.id)
+                                intelligenceTarget = null
+                            }
+                        ) {
+                            Text("Clear Project Memory", color = palette.danger)
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            onSaveIntelligenceNotes(intelProj.id, purposeDraft, pendingDraft)
+                            intelligenceTarget = null
+                        }
+                    ) { Text("Save Memory") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { intelligenceTarget = null }) { Text("Close") }
+                }
+            )
+        }
     }
 }
 
@@ -536,6 +628,7 @@ private fun ProjectItemCard(
     onRename: () -> Unit,
     onDuplicate: () -> Unit,
     onEditMeta: () -> Unit,
+    onInspect: () -> Unit,
     onDelete: () -> Unit
 ) {
     val palette = LocalBuildStudioPalette.current
@@ -632,6 +725,7 @@ private fun ProjectItemCard(
                 OutlinedButton(onClick = onRename, shape = RoundedCornerShape(12.dp)) { Text("Rename") }
                 OutlinedButton(onClick = onDuplicate, shape = RoundedCornerShape(12.dp)) { Text("Duplicate") }
                 OutlinedButton(onClick = onEditMeta, shape = RoundedCornerShape(12.dp)) { Text("Folder/Tags") }
+                OutlinedButton(onClick = onInspect, shape = RoundedCornerShape(12.dp)) { Text("Intelligence") }
                 OutlinedButton(
                     onClick = onDelete,
                     shape = RoundedCornerShape(12.dp),

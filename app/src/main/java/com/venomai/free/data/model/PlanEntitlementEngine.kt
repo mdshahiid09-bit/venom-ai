@@ -32,6 +32,7 @@ data class PlanEntitlements(
     val futureFeaturesIncluded: Boolean,
     val buildStudioWebsiteBuilderAllowed: Boolean = false,
     val buildStudioAndroidZipBuilderAllowed: Boolean = false,
+    val buildStudioBackupRestoreAllowed: Boolean = false,
     val isAdminUnlimited: Boolean = false,
     val freeLockMessage: String = DEFAULT_LOCK_MESSAGE
 ) {
@@ -147,6 +148,7 @@ object PlanEntitlementEngine {
                 futureFeaturesIncluded = true,
                 buildStudioWebsiteBuilderAllowed = true,
                 buildStudioAndroidZipBuilderAllowed = true,
+                buildStudioBackupRestoreAllowed = true,
                 isAdminUnlimited = true
             )
         }
@@ -172,7 +174,8 @@ object PlanEntitlementEngine {
                 ownerVoiceIdAllowed = true,
                 futureFeaturesIncluded = false,
                 buildStudioWebsiteBuilderAllowed = false,
-                buildStudioAndroidZipBuilderAllowed = false
+                buildStudioAndroidZipBuilderAllowed = false,
+                buildStudioBackupRestoreAllowed = false
             )
         }
 
@@ -204,6 +207,7 @@ object PlanEntitlementEngine {
                     futureFeaturesIncluded = false,
                     buildStudioWebsiteBuilderAllowed = false,
                     buildStudioAndroidZipBuilderAllowed = false,
+                    buildStudioBackupRestoreAllowed = false,
                     freeLockMessage = freePolicy.lockMessage.ifBlank { PlanEntitlements.DEFAULT_LOCK_MESSAGE }
                 )
             }
@@ -226,7 +230,8 @@ object PlanEntitlementEngine {
                 ownerVoiceIdAllowed = true,
                 futureFeaturesIncluded = false,
                 buildStudioWebsiteBuilderAllowed = true,
-                buildStudioAndroidZipBuilderAllowed = true
+                buildStudioAndroidZipBuilderAllowed = true,
+                buildStudioBackupRestoreAllowed = true
             )
             PlanTier.MAX -> PlanEntitlements(
                 effectivePlan = PlanTier.MAX,
@@ -247,7 +252,8 @@ object PlanEntitlementEngine {
                 ownerVoiceIdAllowed = true,
                 futureFeaturesIncluded = true,
                 buildStudioWebsiteBuilderAllowed = true,
-                buildStudioAndroidZipBuilderAllowed = true
+                buildStudioAndroidZipBuilderAllowed = true,
+                buildStudioBackupRestoreAllowed = true
             )
         }
     }

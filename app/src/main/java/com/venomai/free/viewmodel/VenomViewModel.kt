@@ -22,6 +22,19 @@ import com.venomai.free.brain.tools.AppToolRegistry
 import com.venomai.free.brain.tools.CustomInstructionMutationResult
 import com.venomai.free.buildstudio.androidbuilder.AndroidBuildStage
 import com.venomai.free.buildstudio.androidbuilder.AndroidZipGenerator
+import com.venomai.free.buildstudio.backup.BackupScheduleFrequency
+import com.venomai.free.buildstudio.backup.BackupSection
+import com.venomai.free.buildstudio.backup.BuildStudioBackupManager
+import com.venomai.free.buildstudio.backup.RestoreExecuteResult
+import com.venomai.free.buildstudio.chat.BuildStudioChatEngine
+import com.venomai.free.buildstudio.chat.StudioChatMessage
+import com.venomai.free.buildstudio.chat.StudioChatRole
+import com.venomai.free.buildstudio.deploy.HostingProviderOption
+import com.venomai.free.buildstudio.deploy.WebsiteDeploymentAssistant
+import com.venomai.free.buildstudio.intelligence.BuildStudioProjectIntelligenceEngine
+import com.venomai.free.buildstudio.intelligence.BuildStudioVoiceCoordinator
+import com.venomai.free.buildstudio.intelligence.BuildStudioVoiceIntent
+import com.venomai.free.buildstudio.intelligence.ProjectInspectionReport
 import com.venomai.free.buildstudio.providers.BuildProviderType
 import com.venomai.free.buildstudio.providers.BuildStudioFallbackExecutor
 import com.venomai.free.buildstudio.providers.BuildStudioProviderClient
@@ -139,6 +152,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private val projectRepository = BuildStudioProjectRepository(File(appContext.filesDir, "buildstudio"))
     private val websiteGenerator = WebsiteGeneratorEngine(buildStudioFallbackExecutor)
     private val androidZipGenerator = AndroidZipGenerator(buildStudioFallbackExecutor)
+    private val studioChatEngine = BuildStudioChatEngine(buildStudioFallbackExecutor)
+    private val backupManager = BuildStudioBackupManager(File(appContext.filesDir, "buildstudio/backups"))
     @Volatile private var pendingFallbackSwitchDeferred: CompletableDeferred<Boolean>? = null
     private var websiteBuildJob: kotlinx.coroutines.Job? = null
     private var androidBuildJob: kotlinx.coroutines.Job? = null
@@ -568,6 +583,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 buildStudioSecretPreviews = storage.loadAllBuildStudioSecretPreviews(),
                 buildStudioProjects = projectRepository.listProjects(),
                 buildStudioStorageUsage = projectRepository.calculateStorageUsage(),
+                backupHistory = backupManager.listBackupHistory(),
+                backupScheduleFrequency = storage.loadBackupScheduleFrequency(),
                 userProfile = storage.loadUserProfile(),
                 customInstructions = storage.loadCustomInstructions(),
                 girlfriendMode = storage.loadGirlfriendMode(),
@@ -923,6 +940,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 AppScreen.BuildStudioProjectsSection,
                 AppScreen.BuildStudioWebsiteBuilderSection,
                 AppScreen.BuildStudioAndroidBuilderSection,
+                AppScreen.BuildStudioDeploySection,
+                AppScreen.BuildStudioBackupSection,
                 AppScreen.PermissionsSection,
                 AppScreen.MemoriesSection,
                 AppScreen.LogsSection,
@@ -2180,6 +2199,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             }
             val nextUsed = storage.incrementDailyTurnsUsed()
             _uiState.update { it.copy(dailyTurnsUsed = nextUsed) }
+            maybeHandleBuildStudioVoiceCommand(text)
             viewModelScope.launch {
                 val res = aiBrain.processInput(
                     AIRequest(
@@ -4396,4 +4416,478 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             // Ignored gracefully
         }
     }
+
+    // --- Build Studio Dedicated Chat UI (Multi-Format Tasks: PDF, ZIP, MD, TXT, HTML, JSON, KT) ---
+
+    fun selectStudioChatTarget(target: BuildTargetType) {
+        _uiState.update { it.copy(studioChatTarget = target) }
+    }
+
+    fun clearBuildStudioChat() {
+        _uiState.update { it.copy(studioChatMessages = emptyList(), snackbarMessage = "Build Studio chat cleared.") }
+    }
+
+    fun sendBuildStudioChatMessage(rawPrompt: String) {
+        val clean = rawPrompt.trim()
+        if (clean.isEmpty() || _uiState.value.isStudioChatBusy) return
+        val target = _uiState.value.studioChatTarget
+        val userMsg = StudioChatMessage(role = StudioChatRole.USER, text = clean)
+
+        _uiState.update {
+            it.copy(
+                studioChatMessages = it.studioChatMessages + userMsg,
+                isStudioChatBusy = true
+            )
+        }
+
+        viewModelScope.launch {
+            val activeProjectId = when (target) {
+                BuildTargetType.WEBSITE -> _uiState.value.activeWebsiteProjectId
+                BuildTargetType.ANDROID -> _uiState.value.activeAndroidProjectId
+            }
+            val reply = studioChatEngine.sendStudioChat(
+                config = _uiState.value.buildStudioAiConfig,
+                target = target,
+                userPrompt = clean,
+                projectId = activeProjectId,
+                onConfirmFallbackSwitch = { promptInfo -> confirmFallbackPromptFromUi(promptInfo) }
+            )
+            addLog("BUILD_STUDIO_CHAT", "Reply via ${reply.providerUsed.ifBlank { "Pipeline" }} (${reply.artifacts.size} artifact(s))")
+            _uiState.update {
+                it.copy(
+                    studioChatMessages = it.studioChatMessages + reply,
+                    isStudioChatBusy = false
+                )
+            }
+        }
+    }
+
+    // --- Part 7: Gemini Live Voice <-> Project Intelligence & Coding Bridge ---
+
+    private fun maybeHandleBuildStudioVoiceCommand(transcript: String) {
+        val intent = BuildStudioVoiceCoordinator.detectVoiceIntent(transcript) ?: return
+        val ent = _uiState.value.currentEntitlements()
+        viewModelScope.launch {
+            when (intent) {
+                is BuildStudioVoiceIntent.InspectProject -> {
+                    val projects = projectRepository.listProjects()
+                    val match = BuildStudioProjectIntelligenceEngine.findMatchingProject(intent.query, projects)
+                    if (match == null) {
+                        liveClient.sendTextMessage(
+                            "[BUILD STUDIO RESULT] No projects exist in My Projects yet. Inform the user honestly."
+                        )
+                        return@launch
+                    }
+                    val files = projectRepository.getProjectFiles(match.id)
+                    val report = BuildStudioProjectIntelligenceEngine.inspectProject(match, files)
+                    liveClient.sendTextMessage(
+                        "[BUILD STUDIO PROJECT INSPECTION]\n${report.summaryText}\nSummarize completed sections, pending items, and any issues clearly for the user."
+                    )
+                }
+                is BuildStudioVoiceIntent.CreateWebsite -> {
+                    if (!ent.buildStudioWebsiteBuilderAllowed) {
+                        liveClient.sendTextMessage(
+                            "[BUILD STUDIO ACCESS LOCKED] Website Builder requires a PRO or MAX paid plan (currently ${ent.effectivePlan.label}). Inform the user honestly without claiming success."
+                        )
+                        return@launch
+                    }
+                    val outcome = websiteGenerator.generateWebsite(
+                        config = _uiState.value.buildStudioAiConfig,
+                        masterPrompt = intent.prompt
+                    )
+                    if (outcome.success) {
+                        val saveRes = projectRepository.saveProject(
+                            name = "Voice Website ${System.currentTimeMillis() % 1000}",
+                            type = BuildProjectType.WEBSITE,
+                            files = mapOf("index.html" to outcome.html),
+                            preferredProvider = outcome.providerUsed,
+                            verificationStatus = BuildVerificationStatus.VALIDATED,
+                            promptSummary = intent.prompt,
+                            providerUsed = outcome.providerUsed?.displayName.orEmpty(),
+                            modelUsed = outcome.modelUsed.orEmpty()
+                        )
+                        refreshBuildStudioProjects()
+                        val proj = (saveRes as? ProjectSaveResult.Success)?.project
+                        if (proj != null) {
+                            _uiState.update {
+                                it.copy(
+                                    activeWebsiteProjectId = proj.id,
+                                    activeWebsiteHtml = outcome.html,
+                                    websiteEditableElements = WebsitePatchEngine.extractEditableElements(outcome.html)
+                                )
+                            }
+                        }
+                        liveClient.sendTextMessage(
+                            "[BUILD STUDIO RESULT] Website '${proj?.name ?: "Generated"}' created via ${outcome.providerUsed?.displayName} (${outcome.detectedSections.joinToString(", ")}). Saved in My Projects."
+                        )
+                    } else {
+                        liveClient.sendTextMessage(
+                            "[BUILD STUDIO ERROR] Website build failed: ${outcome.errorMessage}. Report this failure honestly."
+                        )
+                    }
+                }
+                is BuildStudioVoiceIntent.EditWebsite -> {
+                    if (!ent.buildStudioWebsiteBuilderAllowed) {
+                        liveClient.sendTextMessage(
+                            "[BUILD STUDIO ACCESS LOCKED] AI Website Editing requires a PRO or MAX paid plan."
+                        )
+                        return@launch
+                    }
+                    val projects = projectRepository.listProjects().filter { it.type == BuildProjectType.WEBSITE }
+                    val targetProj = _uiState.value.activeWebsiteProjectId?.let { id -> projects.firstOrNull { it.id == id } }
+                        ?: BuildStudioProjectIntelligenceEngine.findMatchingProject(intent.instruction, projects)
+                    if (targetProj == null) {
+                        liveClient.sendTextMessage("[BUILD STUDIO RESULT] No saved website project found to edit.")
+                        return@launch
+                    }
+                    val html = projectRepository.getPrimaryHtml(targetProj.id).orEmpty()
+                    val backup = projectRepository.createAutoBackupBeforeEdit(targetProj.id)
+                    val patch = WebsitePatchEngine.requestAndApplyTargetedEdit(
+                        fallbackExecutor = buildStudioFallbackExecutor,
+                        config = _uiState.value.buildStudioAiConfig,
+                        projectId = targetProj.id,
+                        currentHtml = html,
+                        editInstruction = intent.instruction
+                    )
+                    if (patch.success) {
+                        projectRepository.commitEditedVersion(
+                            projectId = targetProj.id,
+                            newFiles = mapOf("index.html" to patch.patchedHtml),
+                            label = "Voice Patch",
+                            promptSummary = intent.instruction,
+                            providerUsed = patch.providerUsed?.displayName.orEmpty(),
+                            modelUsed = patch.modelUsed.orEmpty()
+                        )
+                        refreshBuildStudioProjects()
+                        _uiState.update {
+                            it.copy(
+                                activeWebsiteProjectId = targetProj.id,
+                                activeWebsiteHtml = patch.patchedHtml,
+                                websiteEditableElements = WebsitePatchEngine.extractEditableElements(patch.patchedHtml),
+                                lastPatchDiffLines = patch.diffLines
+                            )
+                        }
+                        liveClient.sendTextMessage(
+                            "[BUILD STUDIO RESULT] Applied ${patch.patchesApplied} targeted patch(es) to '${targetProj.name}' via ${patch.providerUsed?.displayName} with automatic backup."
+                        )
+                    } else {
+                        if (backup != null) projectRepository.restoreVersion(targetProj.id, backup.versionNumber)
+                        liveClient.sendTextMessage(
+                            "[BUILD STUDIO ERROR] Website edit failed and rolled back safely: ${patch.errorMessage}"
+                        )
+                    }
+                }
+                is BuildStudioVoiceIntent.CreateAndroidApp -> {
+                    if (!ent.buildStudioAndroidZipBuilderAllowed) {
+                        liveClient.sendTextMessage(
+                            "[BUILD STUDIO ACCESS LOCKED] Android ZIP Builder requires a PRO or MAX paid plan."
+                        )
+                        return@launch
+                    }
+                    val outcome = androidZipGenerator.generateAndroidZip(
+                        context = appContext,
+                        config = _uiState.value.buildStudioAiConfig,
+                        masterPrompt = intent.prompt
+                    )
+                    if (outcome.success) {
+                        projectRepository.saveProject(
+                            name = outcome.appName,
+                            type = BuildProjectType.ANDROID_APP,
+                            files = outcome.textFiles,
+                            packageName = outcome.packageName,
+                            preferredProvider = outcome.providerUsed,
+                            verificationStatus = BuildVerificationStatus.UNVERIFIED,
+                            promptSummary = intent.prompt,
+                            providerUsed = outcome.providerUsed?.displayName.orEmpty(),
+                            modelUsed = outcome.modelUsed.orEmpty(),
+                            binaryArtifacts = mapOf("exports/${outcome.zipFileName}" to outcome.zipBytes),
+                            zipArtifactFileName = outcome.zipFileName,
+                            zipArtifactSizeBytes = outcome.zipBytes.size.toLong(),
+                            zipArtifactSha256 = outcome.integrity?.sha256.orEmpty()
+                        )
+                        refreshBuildStudioProjects()
+                        liveClient.sendTextMessage(
+                            "[BUILD STUDIO RESULT] Android Studio project ZIP '${outcome.zipFileName}' created via ${outcome.providerUsed?.displayName} and saved in My Projects (Status: Unverified until compiled in supported Gradle environment)."
+                        )
+                    } else {
+                        liveClient.sendTextMessage(
+                            "[BUILD STUDIO ERROR] Android ZIP generation failed: ${outcome.errorMessage}"
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun inspectProjectIntelligence(projectId: String): ProjectInspectionReport? {
+        val project = projectRepository.getProject(projectId) ?: return null
+        val files = projectRepository.getProjectFiles(projectId)
+        return BuildStudioProjectIntelligenceEngine.inspectProject(project, files)
+    }
+
+    fun updateProjectIntelligenceNotes(projectId: String, purpose: String, pendingCsv: String) {
+        val project = projectRepository.getProject(projectId) ?: return
+        val updated = project.intelligence.copy(
+            purpose = purpose.trim(),
+            pendingFeatures = pendingCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        )
+        projectRepository.updateProjectIntelligence(projectId, updated)
+        refreshBuildStudioProjects()
+        _uiState.update { it.copy(snackbarMessage = "Updated Project Intelligence memory.") }
+    }
+
+    fun clearProjectIntelligenceMemory(projectId: String) {
+        projectRepository.clearProjectIntelligence(projectId)
+        refreshBuildStudioProjects()
+        _uiState.update { it.copy(snackbarMessage = "Cleared Project Intelligence memory.") }
+    }
+
+    // --- Part 8: Website Deployment Assistant ---
+
+    fun selectDeployProvider(provider: HostingProviderOption) {
+        _uiState.update { it.copy(selectedDeployProvider = provider) }
+    }
+
+    fun saveAndVerifyHostingUrl(
+        projectId: String,
+        provider: HostingProviderOption,
+        siteUrl: String,
+        customDomain: String
+    ) {
+        val cleanUrl = siteUrl.trim()
+        if (cleanUrl.isEmpty()) {
+            _uiState.update { it.copy(snackbarMessage = "Enter a live URL to save & verify.") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isVerifyingLiveUrl = true, liveUrlVerificationResult = null) }
+            val result = WebsiteDeploymentAssistant.verifyLiveUrl(cleanUrl)
+            val meta = com.venomai.free.buildstudio.storage.BuildHostingMetadata(
+                providerLabel = provider.displayName,
+                siteUrl = cleanUrl,
+                customDomain = customDomain.trim(),
+                lastDeployedAtMs = System.currentTimeMillis(),
+                isVerifiedLive = result.isLive,
+                lastVerificationStatus = result.message
+            )
+            projectRepository.updateHostingMetadata(projectId, meta)
+            refreshBuildStudioProjects()
+            _uiState.update {
+                it.copy(
+                    isVerifyingLiveUrl = false,
+                    liveUrlVerificationResult = result,
+                    snackbarMessage = result.message
+                )
+            }
+        }
+    }
+
+    // --- Part 9: Encrypted Backup & Restore Center (Paid Only) ---
+
+    fun setBackupScheduleFrequency(freq: BackupScheduleFrequency) {
+        storage.saveBackupScheduleFrequency(freq)
+        _uiState.update {
+            it.copy(
+                backupScheduleFrequency = freq,
+                snackbarMessage = "Backup schedule set to ${freq.label}."
+            )
+        }
+    }
+
+    fun createEncryptedBackup(
+        password: String,
+        sections: Set<BackupSection>
+    ) {
+        val ent = _uiState.value.currentEntitlements()
+        if (!ent.buildStudioBackupRestoreAllowed) {
+            _uiState.update { it.copy(snackbarMessage = "Encrypted Backup & Restore requires a PRO or MAX paid plan.") }
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(isBackupBusy = true, backupStatusMessage = "Encrypting backup archive...") }
+            val current = _uiState.value
+            val result = backupManager.createEncryptedBackup(
+                password = password,
+                sections = sections,
+                appVersionName = BuildConfig.VERSION_NAME,
+                settings = current.settings,
+                customInstructions = current.customInstructions,
+                girlfriendMode = current.girlfriendMode,
+                memories = memoryStore.all(),
+                transcripts = current.transcripts,
+                aiConfig = current.buildStudioAiConfig,
+                projectRepository = projectRepository,
+                isScheduled = false
+            )
+            if (result.success) {
+                storage.saveLastScheduledBackupAtMs(System.currentTimeMillis())
+                addLog("BACKUP", "Created encrypted backup ${result.fileName} (${result.archiveBytes.size} bytes)")
+                _uiState.update {
+                    it.copy(
+                        isBackupBusy = false,
+                        backupHistory = backupManager.listBackupHistory(),
+                        backupStatusMessage = "Encrypted backup created: ${result.fileName}",
+                        snackbarMessage = "Backup encrypted & saved (${result.fileName})."
+                    )
+                }
+            } else {
+                _uiState.update {
+                    it.copy(
+                        isBackupBusy = false,
+                        backupStatusMessage = result.errorMessage ?: "Backup failed.",
+                        snackbarMessage = result.errorMessage
+                    )
+                }
+            }
+        }
+    }
+
+    fun previewEncryptedBackup(archiveBytes: ByteArray, password: String) {
+        val ent = _uiState.value.currentEntitlements()
+        if (!ent.buildStudioBackupRestoreAllowed) {
+            _uiState.update { it.copy(snackbarMessage = "Encrypted Backup & Restore requires a PRO or MAX paid plan.") }
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val preview = backupManager.inspectAndDecryptBackup(archiveBytes, password)
+            _uiState.update {
+                it.copy(
+                    restorePreview = preview,
+                    backupStatusMessage = preview.errorMessage ?: "Backup decrypted & verified — ready to preview/restore."
+                )
+            }
+        }
+    }
+
+    fun previewBackupHistoryItem(fileName: String, password: String) {
+        val bytes = backupManager.getBackupArchiveBytes(fileName)
+        if (bytes == null) {
+            _uiState.update { it.copy(snackbarMessage = "Backup file not found on disk.") }
+            return
+        }
+        previewEncryptedBackup(bytes, password)
+    }
+
+    fun executeRestoreFromPreview(selectedSections: Set<BackupSection>) {
+        val ent = _uiState.value.currentEntitlements()
+        if (!ent.buildStudioBackupRestoreAllowed) {
+            _uiState.update { it.copy(snackbarMessage = "Restore requires a PRO or MAX paid plan.") }
+            return
+        }
+        val preview = _uiState.value.restorePreview
+        val payload = preview?.payload
+        if (preview == null || !preview.isValid || payload == null) {
+            _uiState.update { it.copy(snackbarMessage = "Decrypt a valid backup archive first.") }
+            return
+        }
+
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(isBackupBusy = true, backupStatusMessage = "Creating pre-restore safety snapshot...") }
+            val current = _uiState.value
+            val prevSettings = current.settings
+            val prevInstructions = current.customInstructions
+            val prevGf = current.girlfriendMode
+            val prevMemories = memoryStore.all()
+            val prevTranscripts = current.transcripts
+            val prevAiConfig = current.buildStudioAiConfig
+            val prevProjectsSnapshot = projectRepository.snapshotAllProjectsForRollback()
+
+            try {
+                if (BackupSection.SETTINGS_CUSTOMIZATION in selectedSections && payload.safeSettings != null) {
+                    val s = payload.safeSettings
+                    val mergedSettings = prevSettings.copy(
+                        modelId = s.modelId,
+                        voiceName = s.voiceName,
+                        languageCode = s.languageCode,
+                        systemInstruction = s.systemInstruction,
+                        bargeInEnabled = s.bargeInEnabled,
+                        loudspeakerEnabled = s.loudspeakerEnabled,
+                        vadSilenceMs = s.vadSilenceMs,
+                        highSpeechSensitivity = s.highSpeechSensitivity,
+                        micGainBoostEnabled = s.micGainBoostEnabled,
+                        memoryPaused = s.memoryPaused,
+                        voicePersonality = s.voicePersonality,
+                        orbStyleId = s.orbStyleId,
+                        girlfriendVoiceName = s.girlfriendVoiceName,
+                        buildStudioThemeMode = com.venomai.free.data.model.BuildStudioThemeMode.fromId(s.buildStudioThemeId)
+                    )
+                    storage.saveSettings(mergedSettings)
+                    storage.saveCustomInstructions(s.customInstructions)
+                    storage.saveGirlfriendMode(s.girlfriendMode)
+                }
+                if (BackupSection.MEMORIES in selectedSections) {
+                    memoryStore.clearAll()
+                    payload.memories.forEach { m -> memoryStore.add(m.text, m.category, m.isManual) }
+                }
+                if (BackupSection.TRANSCRIPTS in selectedSections) {
+                    storage.saveTranscripts(payload.transcripts)
+                }
+                if (BackupSection.AI_PROVIDERS in selectedSections && payload.aiProvidersConfig != null) {
+                    storage.saveBuildStudioAiConfig(payload.aiProvidersConfig)
+                }
+                if (BackupSection.WEBSITE_PROJECTS in selectedSections) {
+                    projectRepository.restoreProjectsBundle(
+                        payload.websiteProjects.map { it.project to it.files },
+                        replaceMatchingType = BuildProjectType.WEBSITE
+                    )
+                }
+                if (BackupSection.ANDROID_PROJECTS in selectedSections) {
+                    projectRepository.restoreProjectsBundle(
+                        payload.androidProjects.map { it.project to it.files },
+                        replaceMatchingType = BuildProjectType.ANDROID_APP
+                    )
+                }
+
+                _uiState.update {
+                    it.copy(
+                        isBackupBusy = false,
+                        settings = storage.loadSettings(),
+                        customInstructions = storage.loadCustomInstructions(),
+                        girlfriendMode = storage.loadGirlfriendMode(),
+                        memories = memoryStore.all(),
+                        transcripts = storage.loadTranscripts(),
+                        buildStudioAiConfig = storage.loadBuildStudioAiConfig(),
+                        buildStudioProjects = projectRepository.listProjects(),
+                        buildStudioStorageUsage = projectRepository.calculateStorageUsage(),
+                        restorePreview = null,
+                        backupStatusMessage = "Restored ${selectedSections.size} section(s) cleanly.",
+                        snackbarMessage = "Backup restored cleanly."
+                    )
+                }
+            } catch (e: Exception) {
+                // Automatic rollback on restore failure
+                storage.saveSettings(prevSettings)
+                storage.saveCustomInstructions(prevInstructions)
+                storage.saveGirlfriendMode(prevGf)
+                memoryStore.clearAll()
+                prevMemories.forEach { m -> memoryStore.add(m.text, m.category, m.isManual) }
+                storage.saveTranscripts(prevTranscripts)
+                storage.saveBuildStudioAiConfig(prevAiConfig)
+                projectRepository.restoreProjectsBundle(prevProjectsSnapshot, replaceMatchingType = null)
+
+                val msg = "Restore failed (${e.localizedMessage}) — rolled back automatically."
+                addLog("BACKUP", msg, isError = true)
+                _uiState.update {
+                    it.copy(
+                        isBackupBusy = false,
+                        backupStatusMessage = msg,
+                        snackbarMessage = msg
+                    )
+                }
+            }
+        }
+    }
+
+    fun deleteBackupHistoryEntry(id: String) {
+        backupManager.deleteBackupHistoryEntry(id)
+        _uiState.update {
+            it.copy(
+                backupHistory = backupManager.listBackupHistory(),
+                snackbarMessage = "Backup entry deleted."
+            )
+        }
+    }
+
+    fun getBackupBytesForExport(fileName: String): ByteArray? =
+        backupManager.getBackupArchiveBytes(fileName)
 }

@@ -6,6 +6,7 @@ import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.venomai.free.BuildConfig
+import com.venomai.free.buildstudio.backup.BackupScheduleFrequency
 import com.venomai.free.buildstudio.providers.BuildProviderType
 import com.venomai.free.buildstudio.providers.BuildStudioAiConfigStorage
 import com.venomai.free.buildstudio.providers.BuildStudioProviderVault
@@ -620,6 +621,23 @@ class SecurePreferences(context: Context) : BuildStudioProviderVault {
         return map
     }
 
+    fun loadBackupScheduleFrequency(): BackupScheduleFrequency {
+        return BackupScheduleFrequency.fromId(
+            configPrefs.getString(KEY_BACKUP_SCHEDULE_FREQ, BackupScheduleFrequency.OFF.id)
+        )
+    }
+
+    fun saveBackupScheduleFrequency(freq: BackupScheduleFrequency) {
+        configPrefs.edit().putString(KEY_BACKUP_SCHEDULE_FREQ, freq.id).apply()
+    }
+
+    fun loadLastScheduledBackupAtMs(): Long =
+        configPrefs.getLong(KEY_LAST_SCHEDULED_BACKUP_MS, 0L)
+
+    fun saveLastScheduledBackupAtMs(ts: Long) {
+        configPrefs.edit().putLong(KEY_LAST_SCHEDULED_BACKUP_MS, ts).apply()
+    }
+
     private fun bsKeyPref(target: BuildTargetType, provider: BuildProviderType): String =
         "bs_provider_key_${target.id}_${provider.id}"
 
@@ -652,6 +670,8 @@ class SecurePreferences(context: Context) : BuildStudioProviderVault {
         private const val KEY_GIRLFRIEND_VOICE = "venom_girlfriend_voice"
         private const val KEY_BUILD_STUDIO_THEME = "venom_build_studio_theme"
         private const val KEY_BUILD_STUDIO_AI_CONFIG_JSON = "venom_build_studio_ai_config_json"
+        private const val KEY_BACKUP_SCHEDULE_FREQ = "venom_backup_schedule_freq"
+        private const val KEY_LAST_SCHEDULED_BACKUP_MS = "venom_last_scheduled_backup_ms"
         private const val KEY_USER_PROFILE = "venom_user_profile_json"
         private const val KEY_GLOBAL_CUSTOM_INSTRUCTIONS = "venom_global_custom_instructions_json"
         private const val KEY_GIRLFRIEND_MODE = "venom_girlfriend_mode_json"

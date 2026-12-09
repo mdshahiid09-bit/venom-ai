@@ -2,6 +2,12 @@ package com.venomai.free.data.model
 
 import com.venomai.free.buildstudio.androidbuilder.AndroidBuildStage
 import com.venomai.free.buildstudio.androidbuilder.AndroidZipGenerationOutcome
+import com.venomai.free.buildstudio.backup.BackupHistoryEntry
+import com.venomai.free.buildstudio.backup.BackupScheduleFrequency
+import com.venomai.free.buildstudio.backup.RestorePreviewResult
+import com.venomai.free.buildstudio.chat.StudioChatMessage
+import com.venomai.free.buildstudio.deploy.HostingProviderOption
+import com.venomai.free.buildstudio.deploy.LiveUrlVerificationResult
 import com.venomai.free.buildstudio.providers.BuildProviderType
 import com.venomai.free.buildstudio.providers.BuildStudioAiConfigStorage
 import com.venomai.free.buildstudio.providers.BuildTargetType
@@ -371,6 +377,8 @@ sealed interface AppScreen {
     data object BuildStudioProjectsSection : AppScreen
     data object BuildStudioWebsiteBuilderSection : AppScreen
     data object BuildStudioAndroidBuilderSection : AppScreen
+    data object BuildStudioDeploySection : AppScreen
+    data object BuildStudioBackupSection : AppScreen
 }
 
 data class VenomUiState(
@@ -400,6 +408,17 @@ data class VenomUiState(
     val androidBuildStage: AndroidBuildStage = AndroidBuildStage.IDLE,
     val androidLastOutcome: AndroidZipGenerationOutcome? = null,
     val androidBuildError: String? = null,
+    val studioChatTarget: BuildTargetType = BuildTargetType.WEBSITE,
+    val studioChatMessages: List<StudioChatMessage> = emptyList(),
+    val isStudioChatBusy: Boolean = false,
+    val selectedDeployProvider: HostingProviderOption = HostingProviderOption.FIREBASE_HOSTING,
+    val liveUrlVerificationResult: LiveUrlVerificationResult? = null,
+    val isVerifyingLiveUrl: Boolean = false,
+    val backupHistory: List<BackupHistoryEntry> = emptyList(),
+    val backupScheduleFrequency: BackupScheduleFrequency = BackupScheduleFrequency.OFF,
+    val restorePreview: RestorePreviewResult? = null,
+    val backupStatusMessage: String = "",
+    val isBackupBusy: Boolean = false,
     val userProfile: UserPersonalProfile = UserPersonalProfile(),
     val customInstructions: GlobalCustomInstructionsConfig = GlobalCustomInstructionsConfig(),
     val girlfriendMode: GirlfriendModeConfig = GirlfriendModeConfig(),

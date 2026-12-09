@@ -25,7 +25,23 @@ data class BuildHostingMetadata(
     val providerLabel: String = "",
     val siteUrl: String = "",
     val customDomain: String = "",
-    val lastDeployedAtMs: Long = 0L
+    val lastDeployedAtMs: Long = 0L,
+    val isVerifiedLive: Boolean = false,
+    val lastVerificationStatus: String = ""
+)
+
+@Serializable
+data class BuildProjectIntelligence(
+    val purpose: String = "",
+    val originalRequirements: String = "",
+    val decisions: List<String> = emptyList(),
+    val structureSummary: String = "",
+    val implementedFeatures: List<String> = emptyList(),
+    val pendingFeatures: List<String> = emptyList(),
+    val plannedFeatures: List<String> = emptyList(),
+    val modifications: List<String> = emptyList(),
+    val lastBuildTestResult: String = "Unverified",
+    val conversationHistory: List<String> = emptyList()
 )
 
 @Serializable
@@ -53,6 +69,7 @@ data class BuildStudioProject(
     val preferredProvider: BuildProviderType? = null,
     val verificationStatus: BuildVerificationStatus = BuildVerificationStatus.UNVERIFIED,
     val hosting: BuildHostingMetadata = BuildHostingMetadata(),
+    val intelligence: BuildProjectIntelligence = BuildProjectIntelligence(),
     val versions: List<BuildProjectVersion> = emptyList(),
     val currentVersionNumber: Int = 1,
     val undoCursorIndex: Int = -1,

@@ -39,6 +39,8 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.venomai.free.buildstudio.ui.BuildStudioAiProvidersScreen
 import com.venomai.free.buildstudio.ui.BuildStudioAndroidBuilderScreen
+import com.venomai.free.buildstudio.ui.BuildStudioBackupScreen
+import com.venomai.free.buildstudio.ui.BuildStudioDeployScreen
 import com.venomai.free.buildstudio.ui.BuildStudioProjectsScreen
 import com.venomai.free.buildstudio.ui.BuildStudioScreen
 import com.venomai.free.buildstudio.ui.BuildStudioWebsiteBuilderScreen
@@ -133,7 +135,9 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
         uiState.currentScreen == AppScreen.BuildStudioAiProvidersSection ||
         uiState.currentScreen == AppScreen.BuildStudioProjectsSection ||
         uiState.currentScreen == AppScreen.BuildStudioWebsiteBuilderSection ||
-        uiState.currentScreen == AppScreen.BuildStudioAndroidBuilderSection
+        uiState.currentScreen == AppScreen.BuildStudioAndroidBuilderSection ||
+        uiState.currentScreen == AppScreen.BuildStudioDeploySection ||
+        uiState.currentScreen == AppScreen.BuildStudioBackupSection
     val useDarkStatusBar = isBuildStudioScreen && when (uiState.settings.buildStudioThemeMode) {
         BuildStudioThemeMode.DARK -> true
         BuildStudioThemeMode.LIGHT -> false
@@ -431,6 +435,21 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                             it.copy(buildStudioThemeMode = mode)
                         }
                     },
+                    onSelectChatTarget = { target -> viewModel.selectStudioChatTarget(target) },
+                    onSendChatMessage = { prompt -> viewModel.sendBuildStudioChatMessage(prompt) },
+                    onClearChat = { viewModel.clearBuildStudioChat() },
+                    onExportDownloads = { fileName, mimeType, bytes ->
+                        viewModel.exportBytesToDownloads(fileName, mimeType, bytes)
+                    },
+                    onExportSafUri = { uri, bytes ->
+                        viewModel.exportBytesToSafUri(uri, bytes)
+                    },
+                    onCreateShareIntent = { fileName, mimeType, bytes ->
+                        viewModel.createProjectShareIntent(fileName, mimeType, bytes)
+                    },
+                    onResolveFallbackPrompt = { approved ->
+                        viewModel.resolvePendingFallbackSwitch(approved)
+                    },
                     onOpenPlansLicense = { viewModel.navigateTo(AppScreen.PlansLicenseSection) },
                     onOpenBuyPlan = { viewModel.navigateTo(AppScreen.BuyPlanSection) },
                     onOpenApiKey = { viewModel.navigateTo(AppScreen.ApiKeySection) },
@@ -440,7 +459,9 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                         viewModel.navigateTo(AppScreen.BuildStudioProjectsSection)
                     },
                     onOpenWebsiteBuilder = { viewModel.navigateTo(AppScreen.BuildStudioWebsiteBuilderSection) },
-                    onOpenAndroidBuilder = { viewModel.navigateTo(AppScreen.BuildStudioAndroidBuilderSection) }
+                    onOpenAndroidBuilder = { viewModel.navigateTo(AppScreen.BuildStudioAndroidBuilderSection) },
+                    onOpenDeploy = { viewModel.navigateTo(AppScreen.BuildStudioDeploySection) },
+                    onOpenBackup = { viewModel.navigateTo(AppScreen.BuildStudioBackupSection) }
                 )
 
                 AppScreen.BuildStudioProjectsSection -> BuildStudioProjectsScreen(
@@ -455,7 +476,49 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onToggleFavorite = { viewModel.toggleBuildStudioProjectFavorite(it) },
                     onUpdateFolderTags = { id, folder, tags ->
                         viewModel.updateBuildStudioProjectMeta(id, folder, tags)
+                    },
+                    onInspectIntelligence = { id -> viewModel.inspectProjectIntelligence(id) },
+                    onSaveIntelligenceNotes = { id, purpose, pendingCsv ->
+                        viewModel.updateProjectIntelligenceNotes(id, purpose, pendingCsv)
+                    },
+                    onClearIntelligence = { id -> viewModel.clearProjectIntelligenceMemory(id) }
+                )
+
+                AppScreen.BuildStudioDeploySection -> BuildStudioDeployScreen(
+                    uiState = uiState,
+                    onBack = { viewModel.navigateBack() },
+                    onSelectProvider = { provider -> viewModel.selectDeployProvider(provider) },
+                    onSaveAndVerifyUrl = { projectId, provider, siteUrl, customDomain ->
+                        viewModel.saveAndVerifyHostingUrl(projectId, provider, siteUrl, customDomain)
                     }
+                )
+
+                AppScreen.BuildStudioBackupSection -> BuildStudioBackupScreen(
+                    uiState = uiState,
+                    onBack = { viewModel.navigateBack() },
+                    onCreateBackup = { password, sections ->
+                        viewModel.createEncryptedBackup(password, sections)
+                    },
+                    onSetSchedule = { freq -> viewModel.setBackupScheduleFrequency(freq) },
+                    onPreviewFromBytes = { bytes, password ->
+                        viewModel.previewEncryptedBackup(bytes, password)
+                    },
+                    onPreviewHistoryFile = { fileName, password ->
+                        viewModel.previewBackupHistoryItem(fileName, password)
+                    },
+                    onExecuteRestore = { sections ->
+                        viewModel.executeRestoreFromPreview(sections)
+                    },
+                    onDeleteBackup = { id -> viewModel.deleteBackupHistoryEntry(id) },
+                    onGetBackupBytes = { fileName -> viewModel.getBackupBytesForExport(fileName) },
+                    onExportDownloads = { fileName, bytes ->
+                        viewModel.exportBytesToDownloads(fileName, "application/zip", bytes)
+                    },
+                    onCreateShareIntent = { fileName, bytes ->
+                        viewModel.createProjectShareIntent(fileName, "application/zip", bytes)
+                    },
+                    onOpenPlansLicense = { viewModel.navigateTo(AppScreen.PlansLicenseSection) },
+                    onOpenBuyPlan = { viewModel.navigateTo(AppScreen.BuyPlanSection) }
                 )
 
                 AppScreen.BuildStudioWebsiteBuilderSection -> BuildStudioWebsiteBuilderScreen(

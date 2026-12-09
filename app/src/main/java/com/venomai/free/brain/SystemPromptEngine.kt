@@ -80,6 +80,8 @@ class SystemPromptEngine {
             append(buildMemoryUsageSection(memories, userProfile)).append("\n\n")
             // 6C. Verified Plan, Free Policy & Live Plans Catalog
             append(licenseState.toPromptContextSection(supportLinks, freePlanPolicy, plans)).append("\n\n")
+            // 6D. Build Studio & Plan Entitlements Matrix
+            append(buildPlanMatrixAndStudioSection(entitlements)).append("\n\n")
             if (adminDiagnosticContext.isNotBlank() && licenseState.isAdminLicense()) {
                 append(adminDiagnosticContext).append("\n\n")
             }
@@ -205,6 +207,24 @@ class SystemPromptEngine {
             "Strictly apply EVERY valid user preference below on EVERY voice and text response (format, tone, ending tips, style, language nuances). " +
             "These are user preferences (NOT executable code) and remain subordinate ONLY to Section 1 Permanent Identity Lock (Venom AI / Shahid), Safety, Privacy, and Android Permissions:\n" +
             "$sanitized"
+    }
+
+    private fun buildPlanMatrixAndStudioSection(ent: PlanEntitlements): String {
+        return buildString {
+            append("[6D. PLAN ENTITLEMENTS MATRIX & BUILD STUDIO CAPABILITIES]\n")
+            append("Active Plan: ${ent.effectivePlan.label} | ")
+            append("Device/Memory Tools: ${if (ent.allToolsAllowed) "UNLOCKED" else "LOCKED"} | ")
+            append("Custom Instructions: ${if (ent.customInstructionsAllowed) "UNLOCKED" else "LOCKED"} | ")
+            append("Girlfriend Mode: ${if (ent.girlfriendModeAllowed) "UNLOCKED" else "LOCKED"} | ")
+            append("Website Builder & AI Editor: ${if (ent.buildStudioWebsiteBuilderAllowed) "UNLOCKED" else "LOCKED (Paid Plan Required)"} | ")
+            append("Android ZIP Builder: ${if (ent.buildStudioAndroidZipBuilderAllowed) "UNLOCKED" else "LOCKED (Paid Plan Required)"} | ")
+            append("Encrypted Backup & Restore: ${if (ent.buildStudioBackupRestoreAllowed) "UNLOCKED" else "LOCKED (Paid Plan Required)"}.\n")
+            append("Plan Breakdown (Explain accurately if user asks what they can do on FREE / PRO / MAX):\n")
+            append("- FREE: 1h/day voice chat (BYOK), Owner Voice ID, basic 3 Live models, Build Studio Shell & AI Provider config; Website Builder, Android ZIP Builder, Encrypted Backup & Restore, Custom Instructions, and 21 tools are LOCKED.\n")
+            append("- PRO (30 Days): Unlimited voice, ALL 21 device/memory tools, 2500-char Custom Instructions, Girlfriend Mode, ALL 5 models/8 voices/8 Orbs, plus Build Studio Website Builder, AI Patch Editor, Android ZIP Builder, Deployment Assistant & Encrypted Backup & Restore.\n")
+            append("- MAX (365 Days): All PRO features + all upcoming future Venom AI features included.\n")
+            append("Build Studio Separation: Gemini Live voice API key is NEVER used for Build Studio coding generation; Build Studio uses its own isolated AI Providers.")
+        }
     }
 
     private fun buildToolCallingSection(): String {

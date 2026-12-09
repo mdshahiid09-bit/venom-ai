@@ -378,6 +378,64 @@ class BuildStudioProjectRepository(
             updated
         }
 
+    fun updateHostingMetadata(projectId: String, hosting: BuildHostingMetadata): BuildStudioProject? =
+        synchronized(lock) {
+            val index = readIndexLocked()
+            val target = index.projects.firstOrNull { it.id == projectId } ?: return null
+            val updated = target.copy(
+                hosting = hosting,
+                updatedAtMs = System.currentTimeMillis()
+            )
+            saveProjectRecordLocked(index, updated)
+            updated
+        }
+
+    fun updateProjectIntelligence(
+        projectId: String,
+        intelligence: BuildProjectIntelligence
+    ): BuildStudioProject? = synchronized(lock) {
+        val index = readIndexLocked()
+        val target = index.projects.firstOrNull { it.id == projectId } ?: return null
+        val updated = target.copy(
+            intelligence = intelligence,
+            updatedAtMs = System.currentTimeMillis()
+        )
+        saveProjectRecordLocked(index, updated)
+        updated
+    }
+
+    fun clearProjectIntelligence(projectId: String): BuildStudioProject? =
+        updateProjectIntelligence(projectId, BuildProjectIntelligence())
+
+    fun snapshotAllProjectsForRollback(): List<Pair<BuildStudioProject, Map<String, String>>> = synchronized(lock) {
+        readIndexLocked().projects.map { p -> p to getProjectFiles(p.id) }
+    }
+
+    fun restoreProjectsBundle(
+        bundles: List<Pair<BuildStudioProject, Map<String, String>>>,
+        replaceMatchingType: BuildProjectType? = null
+    ) = synchronized(lock) {
+        val currentIndex = readIndexLocked()
+        val kept = if (replaceMatchingType != null) {
+            currentIndex.projects.filterNot { it.type == replaceMatchingType }
+        } else {
+            currentIndex.projects
+        }
+        if (replaceMatchingType != null) {
+            currentIndex.projects.filter { it.type == replaceMatchingType }.forEach {
+                projectDir(it.id).deleteRecursively()
+            }
+        }
+        val restoredProjects = bundles.map { (proj, files) ->
+            val pDir = projectDir(proj.id)
+            writeProjectFilesToDisk(pDir, files, emptyMap())
+            proj.copy(sizeBytes = calculateDirectoryBytes(pDir))
+        }
+        val merged = (kept.filterNot { k -> restoredProjects.any { it.id == k.id } } + restoredProjects)
+            .sortedByDescending { it.updatedAtMs }
+        writeIndexLocked(BuildStudioProjectsIndex(projects = merged))
+    }
+
     fun calculateStorageUsage(): BuildStudioStorageUsage = synchronized(lock) {
         val projects = readIndexLocked().projects
         val used = calculateDirectoryBytes(projectsDir)
