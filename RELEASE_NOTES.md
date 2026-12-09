@@ -1,3 +1,13 @@
+## v1.0.89 (Build 90) — Venom Build Studio Advanced Workspace Upgrade
+- **Upgraded AI Chat & Task Execution Engine (`BuildStudioChatEngine.kt`, `BuildStudioTaskEngine.kt`, `StudioConversationRepository`):**
+  - Added multi-turn conversation history + active project file context injection, non-generic senior engineering system prompt, real execution stage telemetry (`Understand Request` -> `Plan Execution` -> `Verify Output`), Stop Generation, Regenerate, Continue, Edit & Resubmit, persisted Sessions (Search / New / Rename / Delete), and persisted Task Queue (`Pending`/`Planning`/`Running`/`Paused`/`Completed`/`Failed`/`Cancelled`) with duplicate-retry protection.
+- **File Generation & Preview Studios (`BuildStudioFileStudios.kt`):**
+  - **Markdown Studio:** Genuine `.md` editing & rendering with Source / Split / Preview / Full-Screen modes, headings, tables, checklists, blockquotes, links, syntax-highlighted code blocks with Copy Code, formatting toolbar, Find & Replace, Undo/Redo, Auto-Save, Download, SAF, and Share.
+  - **PDF Studio:** Multi-page `%PDF-1.4` builder & validator (`PurePdfDocumentBuilder.buildMultiPagePdf`), Android `PdfRenderer` page preview with Prev/Next navigation, Zoom controls, page count, and Download/SAF/Share.
+  - **TXT & Code Studio + ZIP Studio:** Search & Find/Replace editor for `.txt`/`.html`/`.css`/`.js`/`.json`/`.xml`/`.kt`, plus `ZipArchiveInspector` showing ZIP entry paths, file sizes, count, and integrity validation.
+- **Redesigned Build Studio UI, Project Explorer & Settings (`BuildStudioScreen.kt`, `BuildStudioProjectsScreen.kt`):**
+  - Fixed responsive bottom composer layout (using `FlowRow` + `imePadding` so no toolbar button is clipped), added Generated Files management (`Open Studio`, `Download`, `Save Folder`, `Share`, `Rename`, `Delete`), `+ New Project` + interactive **Project File Explorer** (search, create, edit with auto-backup, rename, delete files), and organized **Build Studio Settings** modal.
+
 ## v1.0.88 (Build 89) — Venom AI Build Studio (Chat UI + Parts 7–9/10: Voice & Intelligence, Deployment Assistant, Backup & Restore)
 - **Dedicated Build Studio Chat UI & Multi-Section Navigation (`BuildStudioScreen.kt`, `BuildStudioChatEngine.kt`):**
   - Replaced the plain card hub with a dedicated Material 3 Studio Chat workspace featuring quick top navigation tabs (**Chat**, **AI Config**, **Projects**, **Website**, **Android ZIP**, **Deploy**, **Backup & Restore**), Web/Android pipeline switch, active coding provider status, task execution status badges, and real multi-format file generation (`.pdf` via pure `%PDF-1.4` builder, `.zip`, `.md`, `.txt`, `.html`, `.json`, `.kt`) with Download, SAF, and Share actions.

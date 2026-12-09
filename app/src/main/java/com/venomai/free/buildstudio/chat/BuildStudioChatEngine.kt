@@ -5,42 +5,70 @@ import com.venomai.free.buildstudio.providers.BuildStudioAiConfigStorage
 import com.venomai.free.buildstudio.providers.BuildStudioFallbackExecutor
 import com.venomai.free.buildstudio.providers.BuildTargetType
 import com.venomai.free.buildstudio.providers.PendingFallbackSwitchPrompt
+import com.venomai.free.buildstudio.storage.BuildStudioProject
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.util.UUID
 import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
+@Serializable
 enum class StudioChatRole { USER, ASSISTANT }
 
-enum class StudioTaskStatus { IN_PROGRESS, COMPLETED, FAILED }
+@Serializable
+enum class StudioTaskStatus { PENDING, PLANNING, RUNNING, PAUSED, COMPLETED, FAILED, CANCELLED }
 
+@Serializable
 enum class StudioArtifactFormat(val ext: String, val mimeType: String, val label: String) {
     PDF("pdf", "application/pdf", "PDF"),
     ZIP("zip", "application/zip", "ZIP"),
     MARKDOWN("md", "text/markdown", "Markdown"),
     TXT("txt", "text/plain", "Text"),
     HTML("html", "text/html", "HTML"),
+    CSS("css", "text/css", "CSS"),
+    JS("js", "application/javascript", "JavaScript"),
     JSON("json", "application/json", "JSON"),
+    XML("xml", "application/xml", "XML"),
     KOTLIN("kt", "text/plain", "Kotlin");
 
     companion object {
         fun fromExt(raw: String): StudioArtifactFormat {
             val clean = raw.trim().lowercase().removePrefix(".")
-            return entries.firstOrNull { it.ext == clean } ?: TXT
+            return when (clean) {
+                "markdown" -> MARKDOWN
+                "htm" -> HTML
+                "kts" -> KOTLIN
+                else -> entries.firstOrNull { it.ext == clean } ?: TXT
+            }
         }
     }
 }
 
+@Serializable
 data class StudioTaskItem(
     val id: String = UUID.randomUUID().toString(),
     val title: String,
     val status: StudioTaskStatus,
-    val detail: String = ""
+    val detail: String = "",
+    val createdAtMs: Long = System.currentTimeMillis(),
+    val updatedAtMs: Long = System.currentTimeMillis()
+)
+
+@Serializable
+data class StudioExecutionStep(
+    val stage: String,
+    val detail: String,
+    val completed: Boolean = true,
+    val timestampMs: Long = System.currentTimeMillis()
 )
 
 data class StudioGeneratedArtifact(
@@ -48,9 +76,25 @@ data class StudioGeneratedArtifact(
     val fileName: String,
     val format: StudioArtifactFormat,
     val bytes: ByteArray,
-    val previewText: String
+    val previewText: String,
+    val createdAtMs: Long = System.currentTimeMillis(),
+    val pageCount: Int = 1,
+    val validationWarning: String? = null
 )
 
+@Serializable
+data class StudioArtifactMetadata(
+    val id: String,
+    val fileName: String,
+    val format: StudioArtifactFormat,
+    val sizeBytes: Int,
+    val previewText: String,
+    val createdAtMs: Long = System.currentTimeMillis(),
+    val pageCount: Int = 1,
+    val validationWarning: String? = null
+)
+
+@Serializable
 data class StudioChatMessage(
     val id: String = UUID.randomUUID().toString(),
     val role: StudioChatRole,
@@ -59,49 +103,113 @@ data class StudioChatMessage(
     val providerUsed: String = "",
     val modelUsed: String = "",
     val tasks: List<StudioTaskItem> = emptyList(),
+    val executionSteps: List<StudioExecutionStep> = emptyList(),
+    val artifactIds: List<String> = emptyList(),
+    @kotlinx.serialization.Transient
     val artifacts: List<StudioGeneratedArtifact> = emptyList()
 )
 
-object PurePdfDocumentBuilder {
-    /**
-     * Builds a valid multi-line PDF 1.4 document with zero Android framework dependency
-     * so PDF generation works identically in unit tests and on Android devices.
-     */
-    fun buildSimpleTextPdf(title: String, bodyText: String): ByteArray {
-        val lines = (listOf(title, "") + bodyText.replace("\r\n", "\n").lines())
-            .flatMap { line ->
-                if (line.length <= 82) listOf(line)
-                else line.chunked(82)
-            }
-            .take(45)
+@Serializable
+data class StudioConversation(
+    val id: String = UUID.randomUUID().toString(),
+    val title: String = "New Studio Session",
+    val target: BuildTargetType = BuildTargetType.WEBSITE,
+    val createdAtMs: Long = System.currentTimeMillis(),
+    val updatedAtMs: Long = System.currentTimeMillis(),
+    val messages: List<StudioChatMessage> = emptyList()
+)
 
-        val streamContent = buildString {
-            append("BT\n/F1 11 Tf\n48 760 Td\n15 TL\n")
-            lines.forEachIndexed { idx, l ->
-                val escaped = l
-                    .replace("\\", "\\\\")
-                    .replace("(", "\\(")
-                    .replace(")", "\\)")
-                    .replace(Regex("[^\\x20-\\x7E]"), " ")
-                if (idx == 0) {
-                    append("($escaped) Tj\n")
-                } else {
-                    append("T* ($escaped) Tj\n")
-                }
+data class ZipEntryInfo(
+    val path: String,
+    val sizeBytes: Long,
+    val compressedBytes: Long,
+    val isDirectory: Boolean
+)
+
+data class ZipInspectionResult(
+    val isValid: Boolean,
+    val entryCount: Int,
+    val totalUncompressedBytes: Long,
+    val entries: List<ZipEntryInfo>,
+    val errorMessage: String? = null
+)
+
+/**
+ * Pure multi-page PDF 1.4 generator & structural validator with zero Android framework dependency.
+ */
+object PurePdfDocumentBuilder {
+
+    data class PdfBuildResult(
+        val bytes: ByteArray,
+        val pageCount: Int
+    )
+
+    fun buildSimpleTextPdf(title: String, bodyText: String): ByteArray =
+        buildMultiPagePdf(title, bodyText).bytes
+
+    fun buildMultiPagePdf(title: String, bodyText: String): PdfBuildResult {
+        val wrappedLines = mutableListOf<String>()
+        if (title.isNotBlank()) {
+            wrappedLines.add(title.trim())
+            wrappedLines.add("=".repeat(minOf(title.trim().length, 64)))
+            wrappedLines.add("")
+        }
+        bodyText.replace("\r\n", "\n").lines().forEach { rawLine ->
+            val cleaned = rawLine.trimEnd()
+            if (cleaned.isEmpty()) {
+                wrappedLines.add("")
+            } else {
+                cleaned.chunked(84).forEach { wrappedLines.add(it) }
             }
-            append("ET\n")
+        }
+        if (wrappedLines.isEmpty()) wrappedLines.add("(Empty document)")
+
+        val linesPerPage = 44
+        val pages = wrappedLines.chunked(linesPerPage).ifEmpty { listOf(listOf("(Empty)")) }
+
+        // Object layout:
+        // 1: Catalog
+        // 2: Pages
+        // 3: Font Helvetica
+        // For each page i in 0 until pages.size:
+        //   pageObj = 4 + i * 2
+        //   contentObj = 4 + i * 2 + 1
+        val pageObjIds = pages.indices.map { 4 + it * 2 }
+        val objects = mutableListOf<String>()
+        objects.add("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n")
+        objects.add("2 0 obj\n<< /Type /Pages /Kids [${pageObjIds.joinToString(" ") { "$it 0 R" }}] /Count ${pages.size} >>\nendobj\n")
+        objects.add("3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n")
+
+        pages.forEachIndexed { pageIdx, pageLines ->
+            val pageObjId = 4 + pageIdx * 2
+            val contentObjId = pageObjId + 1
+            val streamContent = buildString {
+                append("BT\n/F1 10 Tf\n44 760 Td\n14 TL\n")
+                pageLines.forEachIndexed { idx, line ->
+                    val escaped = line
+                        .replace("\\", "\\\\")
+                        .replace("(", "\\(")
+                        .replace(")", "\\)")
+                        .replace(Regex("[^\\x20-\\x7E]"), " ")
+                    if (idx == 0) append("($escaped) Tj\n")
+                    else append("T* ($escaped) Tj\n")
+                }
+                append("T* (--- Page ${pageIdx + 1} of ${pages.size} ---) Tj\n")
+                append("ET\n")
+            }
+            val streamBytesLen = streamContent.toByteArray(Charsets.US_ASCII).size
+            objects.add(
+                "$pageObjId 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] " +
+                    "/Resources << /Font << /F1 3 0 R >> >> /Contents $contentObjId 0 R >>\nendobj\n"
+            )
+            objects.add(
+                "$contentObjId 0 obj\n<< /Length $streamBytesLen >>\nstream\n$streamContent\nendstream\nendobj\n"
+            )
         }
 
-        val objects = listOf(
-            "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
-            "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
-            "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n",
-            "4 0 obj\n<< /Length ${streamContent.toByteArray(Charsets.US_ASCII).size} >>\nstream\n${streamContent}endstream\nendobj\n",
-            "5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n"
-        )
-
         val baos = ByteArrayOutputStream()
-        baos.write("%PDF-1.4\n".toByteArray(Charsets.US_ASCII))
+        val header = "%PDF-1.4\n"
+        baos.write(header.toByteArray(Charsets.US_ASCII))
         val offsets = mutableListOf<Int>()
         objects.forEach { obj ->
             offsets.add(baos.size())
@@ -118,7 +226,203 @@ object PurePdfDocumentBuilder {
             append("startxref\n$xrefPos\n%%EOF\n")
         }
         baos.write(xref.toByteArray(Charsets.US_ASCII))
-        return baos.toByteArray()
+        return PdfBuildResult(bytes = baos.toByteArray(), pageCount = pages.size)
+    }
+
+    fun validatePdfBytes(bytes: ByteArray): Pair<Boolean, String?> {
+        if (bytes.size < 32) return false to "PDF file is empty or truncated."
+        val head = String(bytes.copyOfRange(0, minOf(16, bytes.size)), Charsets.US_ASCII)
+        val tail = String(bytes.copyOfRange(maxOf(0, bytes.size - 32), bytes.size), Charsets.US_ASCII)
+        if (!head.startsWith("%PDF-")) return false to "Missing %PDF- header."
+        if (!tail.contains("%%EOF")) return false to "Missing %%EOF trailer."
+        return true to null
+    }
+}
+
+object ZipArchiveInspector {
+    fun inspect(bytes: ByteArray): ZipInspectionResult {
+        if (bytes.isEmpty()) {
+            return ZipInspectionResult(false, 0, 0L, emptyList(), "ZIP archive is empty.")
+        }
+        return try {
+            val entries = mutableListOf<ZipEntryInfo>()
+            var totalBytes = 0L
+            ZipInputStream(ByteArrayInputStream(bytes)).use { zis ->
+                var entry = zis.nextEntry
+                while (entry != null) {
+                    val data = if (!entry.isDirectory) zis.readBytes() else ByteArray(0)
+                    val len = data.size.toLong()
+                    totalBytes += len
+                    entries.add(
+                        ZipEntryInfo(
+                            path = entry.name,
+                            sizeBytes = len,
+                            compressedBytes = maxOf(0L, entry.compressedSize),
+                            isDirectory = entry.isDirectory
+                        )
+                    )
+                    entry = zis.nextEntry
+                }
+            }
+            if (entries.isEmpty()) {
+                ZipInspectionResult(false, 0, 0L, emptyList(), "ZIP archive contains 0 entries.")
+            } else {
+                ZipInspectionResult(true, entries.size, totalBytes, entries)
+            }
+        } catch (e: Exception) {
+            ZipInspectionResult(false, 0, 0L, emptyList(), e.message ?: "Invalid ZIP archive.")
+        }
+    }
+}
+
+class StudioConversationRepository(
+    private val workspaceDir: File
+) {
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+        prettyPrint = true
+    }
+    private val conversationsFile = File(workspaceDir, "studio_conversations.json")
+    private val artifactsDir = File(workspaceDir, "studio_artifacts")
+    private val artifactsMetaFile = File(workspaceDir, "studio_artifacts_meta.json")
+
+    init {
+        if (!workspaceDir.exists()) workspaceDir.mkdirs()
+        if (!artifactsDir.exists()) artifactsDir.mkdirs()
+    }
+
+    @Synchronized
+    fun loadConversations(): List<StudioConversation> {
+        if (!conversationsFile.exists()) return emptyList()
+        return try {
+            val raw = conversationsFile.readText(Charsets.UTF_8)
+            if (raw.isBlank()) emptyList()
+            else {
+                val metaMap = loadArtifactMetaMap()
+                json.decodeFromString<List<StudioConversation>>(raw)
+                    .sortedByDescending { it.updatedAtMs }
+                    .map { conv ->
+                        conv.copy(
+                            messages = conv.messages.map { msg ->
+                                msg.copy(
+                                    artifacts = msg.artifactIds.mapNotNull { id ->
+                                        val meta = metaMap[id] ?: return@mapNotNull null
+                                        val file = File(artifactsDir, "${id}_${meta.fileName.replace('/', '_')}")
+                                        if (!file.exists()) return@mapNotNull null
+                                        StudioGeneratedArtifact(
+                                            id = meta.id,
+                                            fileName = meta.fileName,
+                                            format = meta.format,
+                                            bytes = file.readBytes(),
+                                            previewText = meta.previewText,
+                                            createdAtMs = meta.createdAtMs,
+                                            pageCount = meta.pageCount,
+                                            validationWarning = meta.validationWarning
+                                        )
+                                    }
+                                )
+                            }
+                        )
+                    }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    @Synchronized
+    fun saveConversations(conversations: List<StudioConversation>) {
+        conversationsFile.writeText(json.encodeToString(conversations.take(40)), Charsets.UTF_8)
+    }
+
+    @Synchronized
+    fun saveArtifact(artifact: StudioGeneratedArtifact) {
+        val safeFile = File(artifactsDir, "${artifact.id}_${artifact.fileName.replace('/', '_')}")
+        safeFile.writeBytes(artifact.bytes)
+        val map = loadArtifactMetaMap().toMutableMap()
+        map[artifact.id] = StudioArtifactMetadata(
+            id = artifact.id,
+            fileName = artifact.fileName,
+            format = artifact.format,
+            sizeBytes = artifact.bytes.size,
+            previewText = artifact.previewText,
+            createdAtMs = artifact.createdAtMs,
+            pageCount = artifact.pageCount,
+            validationWarning = artifact.validationWarning
+        )
+        artifactsMetaFile.writeText(json.encodeToString(map), Charsets.UTF_8)
+    }
+
+    @Synchronized
+    fun updateArtifactContent(artifactId: String, newBytes: ByteArray, newPreview: String, pageCount: Int = 1): StudioGeneratedArtifact? {
+        val map = loadArtifactMetaMap().toMutableMap()
+        val meta = map[artifactId] ?: return null
+        val safeFile = File(artifactsDir, "${meta.id}_${meta.fileName.replace('/', '_')}")
+        safeFile.writeBytes(newBytes)
+        val updatedMeta = meta.copy(
+            sizeBytes = newBytes.size,
+            previewText = newPreview.take(400),
+            pageCount = pageCount
+        )
+        map[artifactId] = updatedMeta
+        artifactsMetaFile.writeText(json.encodeToString(map), Charsets.UTF_8)
+        return StudioGeneratedArtifact(
+            id = updatedMeta.id,
+            fileName = updatedMeta.fileName,
+            format = updatedMeta.format,
+            bytes = newBytes,
+            previewText = updatedMeta.previewText,
+            createdAtMs = updatedMeta.createdAtMs,
+            pageCount = updatedMeta.pageCount,
+            validationWarning = updatedMeta.validationWarning
+        )
+    }
+
+    @Synchronized
+    fun renameArtifact(artifactId: String, newFileName: String): StudioGeneratedArtifact? {
+        val clean = newFileName.trim().replace("..", "").replace("/", "_")
+        if (clean.isEmpty()) return null
+        val map = loadArtifactMetaMap().toMutableMap()
+        val meta = map[artifactId] ?: return null
+        val oldFile = File(artifactsDir, "${meta.id}_${meta.fileName.replace('/', '_')}")
+        val newFile = File(artifactsDir, "${meta.id}_$clean")
+        val bytes = if (oldFile.exists()) oldFile.readBytes() else return null
+        newFile.writeBytes(bytes)
+        if (oldFile != newFile) oldFile.delete()
+        val fmt = StudioArtifactFormat.fromExt(clean.substringAfterLast('.', meta.format.ext))
+        val updatedMeta = meta.copy(fileName = clean, format = fmt)
+        map[artifactId] = updatedMeta
+        artifactsMetaFile.writeText(json.encodeToString(map), Charsets.UTF_8)
+        return StudioGeneratedArtifact(
+            id = updatedMeta.id,
+            fileName = updatedMeta.fileName,
+            format = updatedMeta.format,
+            bytes = bytes,
+            previewText = updatedMeta.previewText,
+            createdAtMs = updatedMeta.createdAtMs,
+            pageCount = updatedMeta.pageCount,
+            validationWarning = updatedMeta.validationWarning
+        )
+    }
+
+    @Synchronized
+    fun deleteArtifact(artifactId: String): Boolean {
+        val map = loadArtifactMetaMap().toMutableMap()
+        val meta = map.remove(artifactId) ?: return false
+        File(artifactsDir, "${meta.id}_${meta.fileName.replace('/', '_')}").delete()
+        artifactsMetaFile.writeText(json.encodeToString(map), Charsets.UTF_8)
+        return true
+    }
+
+    private fun loadArtifactMetaMap(): Map<String, StudioArtifactMetadata> {
+        if (!artifactsMetaFile.exists()) return emptyMap()
+        return try {
+            val raw = artifactsMetaFile.readText(Charsets.UTF_8)
+            if (raw.isBlank()) emptyMap() else json.decodeFromString(raw)
+        } catch (_: Exception) {
+            emptyMap()
+        }
     }
 }
 
@@ -127,21 +431,46 @@ class BuildStudioChatEngine(
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
-    fun buildChatSystemPrompt(target: BuildTargetType): String {
-        return """
-            You are Venom Build Studio's Coding & File Agent (${target.label}).
-            You generate real code, technical plans, documentation, and downloadable files (.pdf, .zip, .md, .txt, .html, .json, .kt).
-            Return a JSON object if creating files, OR concise technical text:
-            {
-              "reply": "Clear explanation of completed tasks and generated files",
-              "tasks": ["Step 1 completed", "Step 2 completed"],
-              "files": {
-                "notes.md": "# Title\n...",
-                "report.pdf": "Plain text content to render into PDF",
-                "summary.txt": "..."
-              }
+    fun buildChatSystemPrompt(
+        target: BuildTargetType,
+        activeProject: BuildStudioProject? = null,
+        projectFiles: Map<String, String> = emptyMap(),
+        conversationHistory: List<StudioChatMessage> = emptyList()
+    ): String {
+        val projectSection = if (activeProject != null) {
+            val fileList = projectFiles.entries.take(8).joinToString("\n") { (name, content) ->
+                "--- FILE: $name ---\n${content.take(900)}"
             }
-            If the user asks for a .zip bundle of multiple files, include `"packageAsZip": true` and `"zipName": "bundle.zip"`.
+            "\nACTIVE PROJECT CONTEXT: '${activeProject.name}' (${activeProject.type.label})\n" +
+                "Purpose: ${activeProject.intelligence.purpose.ifBlank { "Unspecified" }}\n" +
+                "Files:\n$fileList\n"
+        } else ""
+
+        val recentTurns = conversationHistory.takeLast(6).joinToString("\n") { m ->
+            "${m.role.name}: ${m.text.take(400)}"
+        }
+        val historySection = if (recentTurns.isNotBlank()) "\nRECENT CONVERSATION:\n$recentTurns\n" else ""
+
+        return """
+            You are Venom Build Studio's Senior Software Engineer & Autonomous Coding Agent (${target.label}).
+            CRITICAL QUALITY RULES:
+            1. NEVER return generic placeholders, stub headings, "TODO", "sample text", or superficial summaries.
+            2. Fulfill the exact user request with complete, production-grade code, real architecture, real examples, error handling, and thorough documentation.
+            3. Supported file formats: .md, .txt, .pdf, .zip, .html, .css, .js, .json, .xml, .kt.
+            4. If creating Markdown (.md), output genuine rich Markdown (headings, tables, fenced code blocks, checklists, links) — NEVER strip Markdown into plain text.
+            5. When returning generated files, return a single valid JSON object:
+            {
+              "plan": ["Understand requirements", "Design architecture & structure", "Generate verified files"],
+              "reply": "Clear technical explanation of what was built, how it satisfies every requirement, and any limitations.",
+              "tasks": ["Concrete completed step 1", "Concrete completed step 2"],
+              "files": {
+                "filename.md": "Full genuine content..."
+              },
+              "packageAsZip": false,
+              "zipName": "optional-bundle.zip"
+            }
+            If the user is only asking a technical question (not asking to generate files), you may reply directly in rich Markdown without wrapping in JSON.
+            $projectSection$historySection
         """.trimIndent()
     }
 
@@ -149,19 +478,31 @@ class BuildStudioChatEngine(
         config: BuildStudioAiConfigStorage,
         target: BuildTargetType,
         userPrompt: String,
-        projectId: String? = null,
+        activeProject: BuildStudioProject? = null,
+        projectFiles: Map<String, String> = emptyMap(),
+        history: List<StudioChatMessage> = emptyList(),
+        onStageUpdate: ((List<StudioExecutionStep>) -> Unit)? = null,
         onConfirmFallbackSwitch: (suspend (PendingFallbackSwitchPrompt) -> Boolean)? = null
     ): StudioChatMessage {
+        val steps = mutableListOf(
+            StudioExecutionStep("Understand Request", "Target: ${target.label} | Prompt: ${userPrompt.take(80)}"),
+            StudioExecutionStep("Plan Execution", if (activeProject != null) "Inspecting '${activeProject.name}' (${projectFiles.size} files)" else "Designing standalone deliverable", completed = false)
+        )
+        onStageUpdate?.invoke(steps.toList())
+
         val aiOutcome = fallbackExecutor.executeInference(
             config = config,
             target = target,
             prompt = userPrompt,
-            systemPrompt = buildChatSystemPrompt(target),
-            projectId = projectId,
+            systemPrompt = buildChatSystemPrompt(target, activeProject, projectFiles, history),
+            projectId = activeProject?.id,
             onConfirmFallbackSwitch = onConfirmFallbackSwitch
         )
 
         if (!aiOutcome.success || aiOutcome.responseText.isNullOrBlank()) {
+            steps[steps.lastIndex] = steps.last().copy(completed = false)
+            steps.add(StudioExecutionStep("Failed", aiOutcome.errorSummary ?: "Provider request failed.", completed = false))
+            onStageUpdate?.invoke(steps.toList())
             return StudioChatMessage(
                 role = StudioChatRole.ASSISTANT,
                 text = aiOutcome.errorSummary ?: "Build Studio provider failed.",
@@ -171,9 +512,14 @@ class BuildStudioChatEngine(
                         status = StudioTaskStatus.FAILED,
                         detail = aiOutcome.errorSummary.orEmpty()
                     )
-                )
+                ),
+                executionSteps = steps
             )
         }
+
+        steps[steps.lastIndex] = steps.last().copy(completed = true)
+        steps.add(StudioExecutionStep("Verify Output", "Validating generated content & file formats...", completed = false))
+        onStageUpdate?.invoke(steps.toList())
 
         val parsed = parseStructuredStudioReply(aiOutcome.responseText)
         val artifacts = mutableListOf<StudioGeneratedArtifact>()
@@ -182,9 +528,20 @@ class BuildStudioChatEngine(
         parsed.files.forEach { (rawName, content) ->
             val ext = rawName.substringAfterLast('.', "txt")
             val format = StudioArtifactFormat.fromExt(ext)
+            var pageCount = 1
+            var warning: String? = null
             val bytes = when (format) {
-                StudioArtifactFormat.PDF -> PurePdfDocumentBuilder.buildSimpleTextPdf(rawName, content)
+                StudioArtifactFormat.PDF -> {
+                    val pdf = PurePdfDocumentBuilder.buildMultiPagePdf(rawName, content)
+                    pageCount = pdf.pageCount
+                    val (validPdf, err) = PurePdfDocumentBuilder.validatePdfBytes(pdf.bytes)
+                    if (!validPdf) warning = err
+                    pdf.bytes
+                }
                 else -> content.toByteArray(Charsets.UTF_8)
+            }
+            if (content.trim().length < 25) {
+                warning = "Generated content is unusually short (${content.trim().length} chars)."
             }
             if (format != StudioArtifactFormat.ZIP) {
                 artifacts.add(
@@ -192,7 +549,9 @@ class BuildStudioChatEngine(
                         fileName = rawName,
                         format = format,
                         bytes = bytes,
-                        previewText = content.take(400)
+                        previewText = content.take(400),
+                        pageCount = pageCount,
+                        validationWarning = warning
                     )
                 )
                 zipFiles[rawName] = bytes
@@ -208,26 +567,39 @@ class BuildStudioChatEngine(
                     zos.closeEntry()
                 }
             }
+            val zipBytes = zBaos.toByteArray()
+            val inspection = ZipArchiveInspector.inspect(zipBytes)
             val zName = parsed.zipName.ifBlank { "build-studio-artifacts.zip" }
-            artifacts.add(
-                0,
-                StudioGeneratedArtifact(
-                    fileName = zName,
-                    format = StudioArtifactFormat.ZIP,
-                    bytes = zBaos.toByteArray(),
-                    previewText = "ZIP archive containing ${zipFiles.keys.joinToString(", ")}"
+            if (inspection.isValid) {
+                artifacts.add(
+                    0,
+                    StudioGeneratedArtifact(
+                        fileName = zName,
+                        format = StudioArtifactFormat.ZIP,
+                        bytes = zipBytes,
+                        previewText = "Verified ZIP (${inspection.entryCount} files): ${zipFiles.keys.joinToString(", ")}",
+                        validationWarning = null
+                    )
                 )
-            )
+            } else {
+                steps.add(StudioExecutionStep("ZIP Validation Failed", inspection.errorMessage ?: "Empty or invalid ZIP", completed = false))
+            }
         }
 
-        val tasks = parsed.tasks.map {
+        steps[steps.lastIndex] = steps.last().copy(
+            completed = true,
+            detail = "Verified ${artifacts.size} artifact(s) via ${aiOutcome.finalProvider?.displayName ?: "Provider"}"
+        )
+        onStageUpdate?.invoke(steps.toList())
+
+        val tasks = (parsed.plan + parsed.tasks).distinct().map {
             StudioTaskItem(title = it, status = StudioTaskStatus.COMPLETED)
         }.ifEmpty {
             listOf(
                 StudioTaskItem(
                     title = "Completed via ${aiOutcome.finalProvider?.displayName ?: "Provider"}",
                     status = StudioTaskStatus.COMPLETED,
-                    detail = if (artifacts.isNotEmpty()) "${artifacts.size} file(s) built" else ""
+                    detail = if (artifacts.isNotEmpty()) "${artifacts.size} verified file(s)" else "Response ready"
                 )
             )
         }
@@ -238,11 +610,14 @@ class BuildStudioChatEngine(
             providerUsed = aiOutcome.finalProvider?.displayName.orEmpty(),
             modelUsed = aiOutcome.finalModelId.orEmpty(),
             tasks = tasks,
+            executionSteps = steps,
+            artifactIds = artifacts.map { it.id },
             artifacts = artifacts
         )
     }
 
     private data class ParsedStudioReply(
+        val plan: List<String>,
         val reply: String,
         val tasks: List<String>,
         val files: Map<String, String>,
@@ -267,19 +642,16 @@ class BuildStudioChatEngine(
                         val body = v.jsonPrimitive.contentOrNull
                         if (fn.isNotEmpty() && body != null) filesMap[fn] = body
                     }
-                    val tasksList = try {
-                        obj["tasks"]?.let { el ->
-                            kotlinx.serialization.json.JsonArray(emptyList())
-                            (el as? kotlinx.serialization.json.JsonArray)?.mapNotNull {
-                                it.jsonPrimitive.contentOrNull?.trim()?.takeIf { s -> s.isNotEmpty() }
-                            }
-                        }.orEmpty()
-                    } catch (_: Exception) {
-                        emptyList()
-                    }
+                    val tasksList = (obj["tasks"] as? JsonArray)?.mapNotNull {
+                        it.jsonPrimitive.contentOrNull?.trim()?.takeIf { s -> s.isNotEmpty() }
+                    }.orEmpty()
+                    val planList = (obj["plan"] as? JsonArray)?.mapNotNull {
+                        it.jsonPrimitive.contentOrNull?.trim()?.takeIf { s -> s.isNotEmpty() }
+                    }.orEmpty()
                     val pkgZip = obj["packageAsZip"]?.jsonPrimitive?.contentOrNull?.equals("true", ignoreCase = true) == true
                     val zipName = obj["zipName"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
                     return ParsedStudioReply(
+                        plan = planList,
                         reply = reply.ifBlank { "Generated ${filesMap.size} file(s)." },
                         tasks = tasksList,
                         files = filesMap,
@@ -288,9 +660,9 @@ class BuildStudioChatEngine(
                     )
                 }
             } catch (_: Exception) {
-                // Fall back to plain text reply
+                // Fall back to rich Markdown reply
             }
         }
-        return ParsedStudioReply(raw.trim(), emptyList(), emptyMap(), false, "")
+        return ParsedStudioReply(emptyList(), raw.trim(), emptyList(), emptyMap(), false, "")
     }
 }

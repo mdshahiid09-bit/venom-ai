@@ -437,6 +437,15 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
   - Locked `buildStudioBackupRestoreAllowed` for Free/expired/revoked plans and unlocked for `PRO`/`MAX`/`AdminUnlimited`; implemented AES-256-GCM + PBKDF2 password-encrypted complete/selective ZIP backups (never exporting API keys unencrypted), Restore Preview, SHA-256/schema/tamper checks, backup history, scheduled frequency preference (`OFF`/`DAILY`/`WEEKLY`), automatic pre-restore rollback, and `[6D]` Plan Entitlements Matrix in `SystemPromptEngine`.
 - **Tests Added:** `app/src/test/java/com/venomai/free/buildstudio/BuildStudioParts7To9AndChatTest.kt` (6 JUnit tests covering Free/Pro/Max Backup entitlements, Project Intelligence inspection & voice intent detection, Deployment guides & real `ServerSocket` HTTP 200/404 live URL verification, AES-256-GCM backup key exclusion + tamper/password rejection, `BuildStudioChatEngine` `.pdf`/`.zip`/`.md`/`.txt` generation, and `[6D]` prompt matrix).
 
+#### Implemented (Advanced Build Studio Workspace Upgrade — `v1.0.89`, `versionCode = 90`)
+- **AI Chat, Conversation History & Task Engine (`BuildStudioChatEngine.kt`, `BuildStudioTaskEngine.kt`):**
+  - Multi-turn conversation persistence (`StudioConversationRepository`), active project context injection, non-generic engineering prompt + output verification, real execution stage telemetry, Stop/Regenerate/Continue/Edit & Resubmit, and persisted Task Queue (`Pending`/`Planning`/`Running`/`Paused`/`Completed`/`Failed`/`Cancelled`) with duplicate-retry prevention.
+- **File Generation & Preview Studios (`BuildStudioFileStudios.kt`):**
+  - **Markdown Studio** (Source/Split/Preview/Full-Screen, real Markdown renderer with tables/checklists/syntax-highlighted code fences + Copy Code, formatting toolbar, Find/Replace, Undo/Redo, Auto-save), **PDF Studio** (multi-page `%PDF-1.4` + `PdfRenderer` preview/zoom/page nav), **TXT & Code Studio**, and **ZIP Studio** (`ZipArchiveInspector` entries/sizes/integrity).
+- **Responsive UI, Project File Explorer & Settings (`BuildStudioScreen.kt`, `BuildStudioProjectsScreen.kt`, `VenomViewModel.kt`, `MainActivity.kt`):**
+  - Redesigned non-clipped `FlowRow` bottom composer, Generated Files actions (Open Studio / Download / SAF / Share / Rename / Delete), `+ New Project` & interactive **Project File Explorer** (with automatic pre-edit backups), and dedicated **Build Studio Settings** modal.
+- **Tests Added:** `app/src/test/java/com/venomai/free/buildstudio/BuildStudioWorkspaceUpgradeTest.kt` (5 JUnit tests covering multi-page PDF generation/validation, ZIP archive inspection, conversation & artifact persistence/rename/delete, task lifecycle + duplicate-retry block, and project context + execution stage callbacks).
+
 #### Pending (Part 10/10 & Unverified On-Device Checks)
 - Part 10/10 final polish/release automation items (not yet requested).
 - Real Android device UI/WebView/voice microphone manual verification (Termux build environment runs Gradle builds & unit tests via GitHub Actions CI).

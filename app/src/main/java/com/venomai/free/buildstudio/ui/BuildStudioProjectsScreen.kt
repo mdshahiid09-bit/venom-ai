@@ -92,7 +92,12 @@ fun BuildStudioProjectsScreen(
     onUpdateFolderTags: (String, String, String) -> Unit,
     onInspectIntelligence: (String) -> ProjectInspectionReport?,
     onSaveIntelligenceNotes: (String, String, String) -> Unit,
-    onClearIntelligence: (String) -> Unit
+    onClearIntelligence: (String) -> Unit,
+    onCreateProject: (String, BuildProjectType, String) -> Unit,
+    onGetProjectFiles: (String) -> Map<String, String>,
+    onSaveProjectFile: (String, String, String) -> Unit,
+    onDeleteProjectFile: (String, String) -> Unit,
+    onRenameProjectFile: (String, String, String) -> Unit
 ) {
     VenomBuildStudioTheme(themeMode = uiState.settings.buildStudioThemeMode) {
         val palette = LocalBuildStudioPalette.current
@@ -129,6 +134,17 @@ fun BuildStudioProjectsScreen(
         var intelligenceReport by remember { mutableStateOf<ProjectInspectionReport?>(null) }
         var purposeDraft by remember { mutableStateOf("") }
         var pendingDraft by remember { mutableStateOf("") }
+        var showCreateDialog by remember { mutableStateOf(false) }
+        var newProjName by remember { mutableStateOf("") }
+        var newProjFolder by remember { mutableStateOf("General") }
+        var newProjType by remember { mutableStateOf(BuildProjectType.WEBSITE) }
+        var explorerTarget by remember { mutableStateOf<BuildStudioProject?>(null) }
+        var explorerFiles by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+        var explorerSearch by remember { mutableStateOf("") }
+        var selectedFilePath by remember { mutableStateOf<String?>(null) }
+        var selectedFileDraft by remember { mutableStateOf("") }
+        var newFilePathDraft by remember { mutableStateOf("") }
+        var renameFileDraft by remember { mutableStateOf("") }
 
         val folders = remember(uiState.buildStudioProjects) {
             listOf("All Folders") + uiState.buildStudioProjects.map { it.folder }.distinct().sorted()
@@ -324,6 +340,11 @@ fun BuildStudioProjectsScreen(
                                     fontWeight = FontWeight.Bold
                                 )
                             }
+                            Button(
+                                onClick = { showCreateDialog = true },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = palette.primary)
+                            ) { Text("+ New Project") }
                             Text(
                                 text = "Free: ${BuildStudioStorageUsage.formatBytes(usage.availableBytesOnDevice)}",
                                 style = MaterialTheme.typography.labelLarge,
@@ -424,6 +445,16 @@ fun BuildStudioProjectsScreen(
                                 intelligenceReport = report
                                 purposeDraft = report?.purpose ?: project.intelligence.purpose
                                 pendingDraft = (report?.pendingItems ?: project.intelligence.pendingFeatures).joinToString(", ")
+                            },
+                            onExploreFiles = {
+                                val files = onGetProjectFiles(project.id)
+                                explorerTarget = project
+                                explorerFiles = files
+                                explorerSearch = ""
+                                val first = files.keys.sorted().firstOrNull()
+                                selectedFilePath = first
+                                selectedFileDraft = first?.let { files[it] }.orEmpty()
+                                renameFileDraft = first.orEmpty()
                             },
                             onDelete = { deleteTarget = project }
                         )
@@ -617,6 +648,175 @@ fun BuildStudioProjectsScreen(
                 }
             )
         }
+
+        if (showCreateDialog) {
+            AlertDialog(
+                onDismissRequest = { showCreateDialog = false },
+                title = { Text("Create New Project") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = newProjName,
+                            onValueChange = { newProjName = it },
+                            label = { Text("Project Name") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = newProjFolder,
+                            onValueChange = { newProjFolder = it },
+                            label = { Text("Folder") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = newProjType == BuildProjectType.WEBSITE,
+                                onClick = { newProjType = BuildProjectType.WEBSITE },
+                                label = { Text("Website") }
+                            )
+                            FilterChip(
+                                selected = newProjType == BuildProjectType.ANDROID_APP,
+                                onClick = { newProjType = BuildProjectType.ANDROID_APP },
+                                label = { Text("Android App") }
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            onCreateProject(newProjName, newProjType, newProjFolder)
+                            newProjName = ""
+                            showCreateDialog = false
+                        },
+                        enabled = newProjName.isNotBlank()
+                    ) { Text("Create") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showCreateDialog = false }) { Text("Cancel") }
+                }
+            )
+        }
+
+        val expProj = explorerTarget
+        if (expProj != null) {
+            AlertDialog(
+                onDismissRequest = { explorerTarget = null },
+                title = { Text("File Explorer • ${expProj.name}") },
+                text = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = explorerSearch,
+                            onValueChange = { explorerSearch = it },
+                            label = { Text("Search project files") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = newFilePathDraft,
+                                onValueChange = { newFilePathDraft = it },
+                                label = { Text("New file path") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Button(
+                                onClick = {
+                                    val p = newFilePathDraft.trim()
+                                    if (p.isNotEmpty()) {
+                                        onSaveProjectFile(expProj.id, p, "// New file: $p\n")
+                                        val updated = onGetProjectFiles(expProj.id)
+                                        explorerFiles = updated
+                                        selectedFilePath = p
+                                        selectedFileDraft = updated[p].orEmpty()
+                                        renameFileDraft = p
+                                        newFilePathDraft = ""
+                                    }
+                                },
+                                enabled = newFilePathDraft.isNotBlank()
+                            ) { Text("+ File") }
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            explorerFiles.keys.sorted()
+                                .filter { explorerSearch.isBlank() || it.contains(explorerSearch, ignoreCase = true) }
+                                .forEach { path ->
+                                    FilterChip(
+                                        selected = selectedFilePath == path,
+                                        onClick = {
+                                            selectedFilePath = path
+                                            selectedFileDraft = explorerFiles[path].orEmpty()
+                                            renameFileDraft = path
+                                        },
+                                        label = { Text(path, style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                        }
+
+                        val activePath = selectedFilePath
+                        if (activePath != null) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                OutlinedTextField(
+                                    value = renameFileDraft,
+                                    onValueChange = { renameFileDraft = it },
+                                    label = { Text("Rename file") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedButton(
+                                    onClick = {
+                                        onRenameProjectFile(expProj.id, activePath, renameFileDraft)
+                                        val updated = onGetProjectFiles(expProj.id)
+                                        explorerFiles = updated
+                                        selectedFilePath = renameFileDraft.trim()
+                                    },
+                                    enabled = renameFileDraft.isNotBlank() && renameFileDraft.trim() != activePath
+                                ) { Text("Rename") }
+                                OutlinedButton(
+                                    onClick = {
+                                        onDeleteProjectFile(expProj.id, activePath)
+                                        val updated = onGetProjectFiles(expProj.id)
+                                        explorerFiles = updated
+                                        val next = updated.keys.sorted().firstOrNull()
+                                        selectedFilePath = next
+                                        selectedFileDraft = next?.let { updated[it] }.orEmpty()
+                                    }
+                                ) { Text("Del", color = palette.danger) }
+                            }
+                            OutlinedTextField(
+                                value = selectedFileDraft,
+                                onValueChange = { selectedFileDraft = it },
+                                label = { Text("Editing: $activePath") },
+                                minLines = 6,
+                                maxLines = 12,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Button(
+                                onClick = {
+                                    onSaveProjectFile(expProj.id, activePath, selectedFileDraft)
+                                    explorerFiles = onGetProjectFiles(expProj.id)
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Save File (Auto-Backup)") }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { explorerTarget = null }) { Text("Close") }
+                }
+            )
+        }
     }
 }
 
@@ -629,6 +829,7 @@ private fun ProjectItemCard(
     onDuplicate: () -> Unit,
     onEditMeta: () -> Unit,
     onInspect: () -> Unit,
+    onExploreFiles: () -> Unit,
     onDelete: () -> Unit
 ) {
     val palette = LocalBuildStudioPalette.current
@@ -726,6 +927,7 @@ private fun ProjectItemCard(
                 OutlinedButton(onClick = onDuplicate, shape = RoundedCornerShape(12.dp)) { Text("Duplicate") }
                 OutlinedButton(onClick = onEditMeta, shape = RoundedCornerShape(12.dp)) { Text("Folder/Tags") }
                 OutlinedButton(onClick = onInspect, shape = RoundedCornerShape(12.dp)) { Text("Intelligence") }
+                OutlinedButton(onClick = onExploreFiles, shape = RoundedCornerShape(12.dp)) { Text("Files") }
                 OutlinedButton(
                     onClick = onDelete,
                     shape = RoundedCornerShape(12.dp),

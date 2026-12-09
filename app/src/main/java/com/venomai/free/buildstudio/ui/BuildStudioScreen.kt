@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -12,6 +13,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,6 +32,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -37,6 +41,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -59,16 +64,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.venomai.free.BuildConfig
 import com.venomai.free.R
 import com.venomai.free.buildstudio.BuildStudioAccessResolver
+import com.venomai.free.buildstudio.chat.PersistedStudioTask
 import com.venomai.free.buildstudio.chat.StudioChatMessage
 import com.venomai.free.buildstudio.chat.StudioChatRole
+import com.venomai.free.buildstudio.chat.StudioConversation
+import com.venomai.free.buildstudio.chat.StudioExecutionStep
 import com.venomai.free.buildstudio.chat.StudioGeneratedArtifact
 import com.venomai.free.buildstudio.chat.StudioTaskItem
 import com.venomai.free.buildstudio.chat.StudioTaskStatus
@@ -79,7 +90,11 @@ import com.venomai.free.data.model.BuildStudioThemeMode
 import com.venomai.free.data.model.VenomUiState
 import com.venomai.free.ui.theme.LocalBuildStudioPalette
 import com.venomai.free.ui.theme.VenomBuildStudioTheme
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BuildStudioScreen(
     uiState: VenomUiState,
@@ -87,7 +102,22 @@ fun BuildStudioScreen(
     onSelectThemeMode: (BuildStudioThemeMode) -> Unit,
     onSelectChatTarget: (BuildTargetType) -> Unit,
     onSendChatMessage: (String) -> Unit,
+    onStopChatGeneration: () -> Unit,
+    onRegenerateLast: () -> Unit,
+    onContinueLast: () -> Unit,
+    onEditAndResubmit: (String, String) -> Unit,
+    onNewConversation: () -> Unit,
+    onSelectConversation: (String) -> Unit,
+    onRenameConversation: (String, String) -> Unit,
+    onDeleteConversation: (String) -> Unit,
     onClearChat: () -> Unit,
+    onUpdateArtifact: (String, ByteArray, String, Int) -> Unit,
+    onRenameArtifact: (String, String) -> Unit,
+    onDeleteArtifact: (String) -> Unit,
+    onPauseOrResumeTask: (String) -> Unit,
+    onCancelTask: (String) -> Unit,
+    onRetryTask: (String) -> Unit,
+    onClearFinishedTasks: () -> Unit,
     onExportDownloads: (String, String, ByteArray) -> Unit,
     onExportSafUri: (Uri, ByteArray) -> Unit,
     onCreateShareIntent: (String, String, ByteArray) -> Intent,
@@ -105,13 +135,23 @@ fun BuildStudioScreen(
     VenomBuildStudioTheme(themeMode = uiState.settings.buildStudioThemeMode) {
         val palette = LocalBuildStudioPalette.current
         val context = LocalContext.current
+        val clipboard = LocalClipboardManager.current
         val entitlements = uiState.currentEntitlements()
         val access = remember(uiState.licenseState, entitlements) {
             BuildStudioAccessResolver.resolve(uiState.licenseState, entitlements)
         }
 
         var draftPrompt by remember { mutableStateOf("") }
+        var editingMessageTarget by remember { mutableStateOf<StudioChatMessage?>(null) }
+        var editPromptDraft by remember { mutableStateOf("") }
         var pendingSafArtifact by remember { mutableStateOf<StudioGeneratedArtifact?>(null) }
+        var viewingArtifact by remember { mutableStateOf<StudioGeneratedArtifact?>(null) }
+        var renamingArtifact by remember { mutableStateOf<StudioGeneratedArtifact?>(null) }
+        var renameArtifactDraft by remember { mutableStateOf("") }
+
+        var showSessionsDialog by remember { mutableStateOf(false) }
+        var showTasksDialog by remember { mutableStateOf(false) }
+        var showSettingsDialog by remember { mutableStateOf(false) }
 
         val safLauncher = rememberLauncherForActivityResult(
             contract = ActivityResultContracts.CreateDocument("*/*")
@@ -124,7 +164,7 @@ fun BuildStudioScreen(
         }
 
         val listState = rememberLazyListState()
-        LaunchedEffect(uiState.studioChatMessages.size) {
+        LaunchedEffect(uiState.studioChatMessages.size, uiState.studioLiveExecutionSteps.size) {
             if (uiState.studioChatMessages.isNotEmpty()) {
                 listState.animateScrollToItem(uiState.studioChatMessages.lastIndex)
             }
@@ -144,11 +184,7 @@ fun BuildStudioScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(palette.bgTop, palette.bgBottom)
-                    )
-                )
+                .background(Brush.verticalGradient(listOf(palette.bgTop, palette.bgBottom)))
         ) {
             Column(
                 modifier = Modifier
@@ -161,9 +197,9 @@ fun BuildStudioScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     FilledTonalIconButton(
                         onClick = onBack,
@@ -181,107 +217,97 @@ fun BuildStudioScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Venom Build Studio",
-                            style = MaterialTheme.typography.titleLarge,
+                            style = MaterialTheme.typography.titleMedium,
                             color = palette.textPrimary,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${access.planTitle} • Dedicated AI Workspace",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (access.hasAnyBuilderAccess) palette.secondary else palette.warning
+                            text = "${access.planTitle} • ${selectedProvider.displayName}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (access.hasAnyBuilderAccess) palette.secondary else palette.warning,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (access.hasAnyBuilderAccess) palette.secondary.copy(alpha = 0.14f) else palette.warning.copy(alpha = 0.14f),
-                        border = BorderStroke(
-                            1.dp,
-                            if (access.hasAnyBuilderAccess) palette.secondary.copy(alpha = 0.4f) else palette.warning.copy(alpha = 0.4f)
-                        ),
-                        modifier = Modifier.clickable {
-                            if (access.hasAnyBuilderAccess) onOpenPlansLicense() else onOpenBuyPlan()
-                        }
+                        shape = RoundedCornerShape(10.dp),
+                        color = palette.surfaceElevated,
+                        border = BorderStroke(1.dp, palette.border),
+                        modifier = Modifier.clickable { showSessionsDialog = true }
                     ) {
                         Text(
-                            text = if (access.hasAnyBuilderAccess) "PAID" else "FREE",
+                            text = "Chats (${uiState.studioConversations.size})",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.textPrimary,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = palette.surfaceElevated,
+                        border = BorderStroke(1.dp, palette.border),
+                        modifier = Modifier.clickable { showTasksDialog = true }
+                    ) {
+                        Text(
+                            text = "Tasks",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.textPrimary,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = palette.primary.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, palette.primary.copy(alpha = 0.4f)),
+                        modifier = Modifier.clickable { showSettingsDialog = true }
+                    ) {
+                        Text(
+                            text = "Settings",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = if (access.hasAnyBuilderAccess) palette.secondary else palette.warning,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            color = palette.primary,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
                         )
                     }
                 }
 
-                // Multi-Section Navigation Strip (Chat + Full Functional Sections)
+                // Multi-Section Navigation Strip
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                        .padding(horizontal = 14.dp, vertical = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    StudioSectionChip(
-                        label = "Chat",
-                        selected = true,
-                        locked = false,
-                        onClick = {}
-                    )
-                    StudioSectionChip(
-                        label = "AI Config",
-                        selected = false,
-                        locked = false,
-                        onClick = onOpenAiProviders
-                    )
-                    StudioSectionChip(
-                        label = "Projects (${uiState.buildStudioProjects.size})",
-                        selected = false,
-                        locked = false,
-                        onClick = onOpenProjects
-                    )
-                    StudioSectionChip(
-                        label = "Website",
-                        selected = false,
-                        locked = !access.websiteBuilderUnlocked,
-                        onClick = onOpenWebsiteBuilder
-                    )
-                    StudioSectionChip(
-                        label = "Android ZIP",
-                        selected = false,
-                        locked = !access.androidZipBuilderUnlocked,
-                        onClick = onOpenAndroidBuilder
-                    )
-                    StudioSectionChip(
-                        label = "Deploy",
-                        selected = false,
-                        locked = false,
-                        onClick = onOpenDeploy
-                    )
-                    StudioSectionChip(
-                        label = "Backup & Restore",
-                        selected = false,
-                        locked = !entitlements.buildStudioBackupRestoreAllowed,
-                        onClick = onOpenBackup
-                    )
+                    StudioSectionChip("Chat", selected = true, locked = false) {}
+                    StudioSectionChip("AI Config", selected = false, locked = false, onClick = onOpenAiProviders)
+                    StudioSectionChip("Projects (${uiState.buildStudioProjects.size})", selected = false, locked = false, onClick = onOpenProjects)
+                    StudioSectionChip("Website", selected = false, locked = !access.websiteBuilderUnlocked, onClick = onOpenWebsiteBuilder)
+                    StudioSectionChip("Android ZIP", selected = false, locked = !access.androidZipBuilderUnlocked, onClick = onOpenAndroidBuilder)
+                    StudioSectionChip("Deploy", selected = false, locked = false, onClick = onOpenDeploy)
+                    StudioSectionChip("Backup & Restore", selected = false, locked = !entitlements.buildStudioBackupRestoreAllowed, onClick = onOpenBackup)
                 }
 
-                // Pipeline + Theme + Provider Status Bar
+                // Target & Provider Status Card
                 ElevatedCard(
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.elevatedCardColors(containerColor = palette.surfaceElevated),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .padding(horizontal = 14.dp, vertical = 6.dp)
                 ) {
                     Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             SingleChoiceSegmentedButtonRow(modifier = Modifier.weight(1f)) {
                                 listOf(BuildTargetType.WEBSITE, BuildTargetType.ANDROID).forEachIndexed { idx, t ->
@@ -299,21 +325,20 @@ fun BuildStudioScreen(
                                     )
                                 }
                             }
-                            Spacer(modifier = Modifier.width(8.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 BuildStudioThemeMode.entries.forEach { mode ->
                                     val selected = uiState.settings.buildStudioThemeMode == mode
                                     Surface(
-                                        shape = RoundedCornerShape(10.dp),
+                                        shape = RoundedCornerShape(8.dp),
                                         color = if (selected) palette.primary else palette.surfaceSubtle,
                                         modifier = Modifier.clickable { onSelectThemeMode(mode) }
                                     ) {
                                         Text(
                                             text = mode.label.take(1),
-                                            style = MaterialTheme.typography.labelMedium,
+                                            style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
                                             color = if (selected) Color.White else palette.textSecondary,
-                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
                                         )
                                     }
                                 }
@@ -325,34 +350,32 @@ fun BuildStudioScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                val modelLabel = activeSlot.effectiveModelLabel()
-                                Text(
-                                    text = "${selectedProvider.displayName} • $modelLabel",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = if (hasProviderKey) palette.textPrimary else palette.warning,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = if (hasProviderKey) {
-                                        "Coding key active (Gemini Live voice key isolated)"
-                                    } else {
-                                        "Add provider key in AI Config to run real builds"
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = palette.textSecondary
-                                )
-                            }
-                            OutlinedButton(
-                                onClick = onOpenAiProviders,
-                                shape = RoundedCornerShape(10.dp)
-                            ) {
-                                Text("AI Config")
-                            }
+                            Text(
+                                text = "${selectedProvider.displayName} • ${activeSlot.effectiveModelLabel()}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (hasProviderKey) palette.textPrimary else palette.warning,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = if (hasProviderKey) "Coding Key Ready" else "Configure Key",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (hasProviderKey) palette.secondary else palette.warning,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.clickable { onOpenAiProviders() }
+                            )
                         }
                     }
+                }
+
+                // Live Agent Execution Telemetry (when busy)
+                AnimatedVisibility(visible = uiState.isStudioChatBusy && uiState.studioLiveExecutionSteps.isNotEmpty()) {
+                    StudioExecutionProgressCard(
+                        steps = uiState.studioLiveExecutionSteps,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+                    )
                 }
 
                 // Chat Stream
@@ -361,7 +384,7 @@ fun BuildStudioScreen(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
+                        .padding(horizontal = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     if (uiState.studioChatMessages.isEmpty()) {
@@ -369,9 +392,7 @@ fun BuildStudioScreen(
                             StudioChatEmptyHero(
                                 isPaid = access.hasAnyBuilderAccess,
                                 onQuickPrompt = { prompt ->
-                                    if (!uiState.isStudioChatBusy) {
-                                        onSendChatMessage(prompt)
-                                    }
+                                    if (!uiState.isStudioChatBusy) onSendChatMessage(prompt)
                                 },
                                 onOpenBuyPlan = onOpenBuyPlan,
                                 onOpenApiKey = onOpenApiKey
@@ -379,8 +400,19 @@ fun BuildStudioScreen(
                         }
                     } else {
                         items(uiState.studioChatMessages, key = { it.id }) { msg ->
+                            val isLastAssistant = msg.role == StudioChatRole.ASSISTANT &&
+                                msg.id == uiState.studioChatMessages.lastOrNull { it.role == StudioChatRole.ASSISTANT }?.id
                             StudioChatBubble(
                                 message = msg,
+                                showRegenerateContinue = isLastAssistant && !uiState.isStudioChatBusy,
+                                onCopyFullText = { clipboard.setText(AnnotatedString(msg.text)) },
+                                onEditUserPrompt = {
+                                    editingMessageTarget = msg
+                                    editPromptDraft = msg.text
+                                },
+                                onRegenerate = onRegenerateLast,
+                                onContinue = onContinueLast,
+                                onPreviewArtifact = { art -> viewingArtifact = art },
                                 onDownloadArtifact = { art ->
                                     onExportDownloads(art.fileName, art.format.mimeType, art.bytes)
                                 },
@@ -391,22 +423,27 @@ fun BuildStudioScreen(
                                 onShareArtifact = { art ->
                                     val shareIntent = onCreateShareIntent(art.fileName, art.format.mimeType, art.bytes)
                                     context.startActivity(Intent.createChooser(shareIntent, "Share ${art.fileName}"))
-                                }
+                                },
+                                onRenameArtifact = { art ->
+                                    renamingArtifact = art
+                                    renameArtifactDraft = art.fileName
+                                },
+                                onDeleteArtifact = { art -> onDeleteArtifact(art.id) }
                             )
                         }
                     }
                 }
 
-                // Quick File Task Bar + Composer
+                // Responsive Non-Clipped Bottom Composer
                 Surface(
                     color = palette.surfaceElevated,
-                    border = BorderStroke(1.dp, palette.border.copy(alpha = 0.45f)),
+                    border = BorderStroke(1.dp, palette.border.copy(alpha = 0.5f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Row(
@@ -416,10 +453,10 @@ fun BuildStudioScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             listOf(
-                                "Build PDF Spec" to "Create a detailed project specification PDF (spec.pdf) and Markdown summary (README.md).",
-                                "Generate ZIP" to "Create a complete multi-file starter package bundled as starter-bundle.zip.",
-                                "Build MD + TXT" to "Write architecture.md and release-checklist.txt files.",
-                                "Draft Web HTML" to "Build a modern responsive landing page as index.html."
+                                "MD Docs" to "Create a complete, production-ready technical documentation Markdown file (ARCHITECTURE.md) with headings, tables, setup commands, code examples, and troubleshooting.",
+                                "Multi-Page PDF" to "Generate a detailed technical specification PDF (specification.pdf) with architecture, API endpoints, security checklist, and deployment plan.",
+                                "ZIP Package" to "Create a multi-file starter package bundled as starter-kit.zip including README.md, config.json, and source files.",
+                                "TXT Checklist" to "Create a comprehensive release & QA checklist text file (release-checklist.txt)."
                             ).forEach { (chipLabel, promptText) ->
                                 FilterChip(
                                     selected = false,
@@ -429,60 +466,187 @@ fun BuildStudioScreen(
                             }
                         }
 
-                        Row(
+                        OutlinedTextField(
+                            value = draftPrompt,
+                            onValueChange = { draftPrompt = it },
+                            placeholder = {
+                                Text("Ask Studio AI to build code, docs, .md, .pdf, .zip, or .txt...")
+                            },
                             modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.Bottom,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            maxLines = 4,
+                            shape = RoundedCornerShape(14.dp)
+                        )
+
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            OutlinedTextField(
-                                value = draftPrompt,
-                                onValueChange = { draftPrompt = it },
-                                placeholder = {
-                                    Text("Ask Studio AI to code, plan tasks, or build .pdf/.zip/.md/.txt files...")
-                                },
-                                modifier = Modifier.weight(1f),
-                                maxLines = 4,
-                                shape = RoundedCornerShape(16.dp)
-                            )
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (uiState.isStudioChatBusy) {
+                                Button(
+                                    onClick = onStopChatGeneration,
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = palette.danger, contentColor = Color.White)
+                                ) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(14.dp),
+                                        strokeWidth = 2.dp,
+                                        color = Color.White
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Stop")
+                                }
+                            } else {
                                 Button(
                                     onClick = {
                                         val clean = draftPrompt.trim()
-                                        if (clean.isNotEmpty() && !uiState.isStudioChatBusy) {
+                                        if (clean.isNotEmpty()) {
                                             draftPrompt = ""
                                             onSendChatMessage(clean)
                                         }
                                     },
-                                    enabled = draftPrompt.isNotBlank() && !uiState.isStudioChatBusy,
-                                    shape = RoundedCornerShape(14.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = palette.primary,
-                                        contentColor = Color.White
-                                    )
+                                    enabled = draftPrompt.isNotBlank(),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = palette.primary, contentColor = Color.White)
                                 ) {
-                                    if (uiState.isStudioChatBusy) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(16.dp),
-                                            strokeWidth = 2.dp,
-                                            color = Color.White
-                                        )
-                                    } else {
-                                        Text("Run")
-                                    }
+                                    Text("Run Task")
                                 }
-                                if (uiState.studioChatMessages.isNotEmpty()) {
-                                    TextButton(
-                                        onClick = onClearChat,
-                                        enabled = !uiState.isStudioChatBusy
-                                    ) {
-                                        Text("Clear", style = MaterialTheme.typography.labelSmall)
-                                    }
-                                }
+                            }
+                            OutlinedButton(
+                                onClick = onNewConversation,
+                                enabled = !uiState.isStudioChatBusy,
+                                shape = RoundedCornerShape(12.dp)
+                            ) { Text("New Chat") }
+                            if (uiState.studioChatMessages.isNotEmpty()) {
+                                OutlinedButton(
+                                    onClick = onClearChat,
+                                    enabled = !uiState.isStudioChatBusy,
+                                    shape = RoundedCornerShape(12.dp)
+                                ) { Text("Clear") }
                             }
                         }
                     }
                 }
             }
+        }
+
+        // Studio Artifact Preview / Editor Dialog (Markdown / PDF / ZIP / TXT / Code)
+        val activeArt = viewingArtifact
+        if (activeArt != null) {
+            val latestArt = uiState.studioChatMessages
+                .flatMap { it.artifacts }
+                .firstOrNull { it.id == activeArt.id } ?: activeArt
+            StudioArtifactViewerDialog(
+                artifact = latestArt,
+                onDismiss = { viewingArtifact = null },
+                onSaveUpdatedArtifact = onUpdateArtifact,
+                onDownload = { art -> onExportDownloads(art.fileName, art.format.mimeType, art.bytes) },
+                onSafExport = { art ->
+                    pendingSafArtifact = art
+                    safLauncher.launch(art.fileName)
+                },
+                onShare = { art ->
+                    val shareIntent = onCreateShareIntent(art.fileName, art.format.mimeType, art.bytes)
+                    context.startActivity(Intent.createChooser(shareIntent, "Share ${art.fileName}"))
+                }
+            )
+        }
+
+        // Edit & Resubmit Prompt Dialog
+        val editTarget = editingMessageTarget
+        if (editTarget != null) {
+            AlertDialog(
+                onDismissRequest = { editingMessageTarget = null },
+                title = { Text("Edit & Resubmit Prompt") },
+                text = {
+                    OutlinedTextField(
+                        value = editPromptDraft,
+                        onValueChange = { editPromptDraft = it },
+                        maxLines = 5,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                },
+                confirmButton = {
+                    Button(onClick = {
+                        onEditAndResubmit(editTarget.id, editPromptDraft)
+                        editingMessageTarget = null
+                    }) { Text("Resubmit") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { editingMessageTarget = null }) { Text("Cancel") }
+                }
+            )
+        }
+
+        // Rename Generated File Dialog
+        val renArt = renamingArtifact
+        if (renArt != null) {
+            AlertDialog(
+                onDismissRequest = { renamingArtifact = null },
+                title = { Text("Rename File") },
+                text = {
+                    OutlinedTextField(
+                        value = renameArtifactDraft,
+                        onValueChange = { renameArtifactDraft = it },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                },
+                confirmButton = {
+                    Button(onClick = {
+                        onRenameArtifact(renArt.id, renameArtifactDraft)
+                        renamingArtifact = null
+                    }) { Text("Rename") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { renamingArtifact = null }) { Text("Cancel") }
+                }
+            )
+        }
+
+        // Conversations History / Search / Rename / Delete Dialog
+        if (showSessionsDialog) {
+            StudioConversationsDialog(
+                conversations = uiState.studioConversations,
+                activeId = uiState.activeStudioConversationId,
+                onDismiss = { showSessionsDialog = false },
+                onNew = {
+                    onNewConversation()
+                    showSessionsDialog = false
+                },
+                onSelect = {
+                    onSelectConversation(it)
+                    showSessionsDialog = false
+                },
+                onRename = onRenameConversation,
+                onDelete = onDeleteConversation
+            )
+        }
+
+        // Task Execution Queue Dialog
+        if (showTasksDialog) {
+            StudioTaskQueueDialog(
+                tasks = uiState.studioTaskQueue,
+                onDismiss = { showTasksDialog = false },
+                onPauseResume = onPauseOrResumeTask,
+                onCancel = onCancelTask,
+                onRetry = onRetryTask,
+                onClearFinished = onClearFinishedTasks
+            )
+        }
+
+        // Dedicated Build Studio Settings Dialog (Implemented sections only)
+        if (showSettingsDialog) {
+            StudioSettingsDialog(
+                uiState = uiState,
+                isPaidUnlocked = access.hasAnyBuilderAccess,
+                onDismiss = { showSettingsDialog = false },
+                onSelectThemeMode = onSelectThemeMode,
+                onOpenAiProviders = { showSettingsDialog = false; onOpenAiProviders() },
+                onOpenApiKey = { showSettingsDialog = false; onOpenApiKey() },
+                onOpenBackup = { showSettingsDialog = false; onOpenBackup() },
+                onOpenPlans = { showSettingsDialog = false; onOpenPlansLicense() }
+            )
         }
 
         val fallbackPrompt = uiState.pendingFallbackSwitchPrompt
@@ -496,14 +660,10 @@ fun BuildStudioScreen(
                     )
                 },
                 confirmButton = {
-                    Button(onClick = { onResolveFallbackPrompt(true) }) {
-                        Text("Switch & Retry")
-                    }
+                    Button(onClick = { onResolveFallbackPrompt(true) }) { Text("Switch & Retry") }
                 },
                 dismissButton = {
-                    TextButton(onClick = { onResolveFallbackPrompt(false) }) {
-                        Text("Cancel")
-                    }
+                    TextButton(onClick = { onResolveFallbackPrompt(false) }) { Text("Cancel") }
                 }
             )
         }
@@ -519,27 +679,21 @@ private fun StudioSectionChip(
 ) {
     val palette = LocalBuildStudioPalette.current
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = when {
-            selected -> palette.primary
-            else -> palette.surfaceElevated
-        },
-        border = BorderStroke(
-            1.dp,
-            if (selected) palette.primary else palette.border.copy(alpha = 0.55f)
-        ),
+        shape = RoundedCornerShape(12.dp),
+        color = if (selected) palette.primary else palette.surfaceElevated,
+        border = BorderStroke(1.dp, if (selected) palette.primary else palette.border.copy(alpha = 0.55f)),
         modifier = Modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelMedium,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 color = if (selected) Color.White else palette.textPrimary
             )
@@ -556,6 +710,45 @@ private fun StudioSectionChip(
 }
 
 @Composable
+private fun StudioExecutionProgressCard(
+    steps: List<StudioExecutionStep>,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalBuildStudioPalette.current
+    ElevatedCard(
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.elevatedCardColors(containerColor = palette.surfaceElevated),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = "Agent Execution",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = palette.primary
+            )
+            steps.forEach { st ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(if (st.completed) palette.secondary else palette.primary)
+                    )
+                    Text(
+                        text = "${st.stage}: ${st.detail}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun StudioChatEmptyHero(
     isPaid: Boolean,
     onQuickPrompt: (String) -> Unit,
@@ -564,7 +757,7 @@ private fun StudioChatEmptyHero(
 ) {
     val palette = LocalBuildStudioPalette.current
     ElevatedCard(
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.elevatedCardColors(containerColor = palette.surfaceElevated),
         modifier = Modifier
             .fillMaxWidth()
@@ -572,60 +765,51 @@ private fun StudioChatEmptyHero(
             .animateContentSize()
     ) {
         Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "Build Studio Task & Code Agent",
+                text = "Venom Build Studio Agent",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = palette.textPrimary
             )
             Text(
-                text = "Runs strictly on your configured coding AI provider (Part 2) with automatic fallback support. Tracks step-by-step tasks and generates downloadable .pdf, .zip, .md, .txt, .html, .json, and .kt artifacts.",
+                text = "Plans tasks, inspects active project files, generates production code & documentation (.md, .pdf, .zip, .txt, .html, .kt, .json), and opens interactive Studio previews & editors.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = palette.textSecondary
             )
-
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(
-                    "Generate a SaaS Architecture PDF + Markdown spec",
-                    "Build a complete Android utility starter ZIP bundle",
-                    "Create an interactive portfolio index.html + README.md"
-                ).forEach { starter ->
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = palette.surfaceSubtle,
-                        border = BorderStroke(1.dp, palette.border.copy(alpha = 0.4f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onQuickPrompt(starter) }
-                    ) {
-                        Text(
-                            text = starter,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = palette.primary,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.padding(12.dp)
-                        )
-                    }
+            listOf(
+                "Create a professional Android Jetpack Compose architecture guide in ARCHITECTURE.md",
+                "Generate a multi-page REST API & security specification in api-spec.pdf",
+                "Build a clean starter project with README.md, config.json, and package as starter.zip"
+            ).forEach { starter ->
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = palette.surfaceSubtle,
+                    border = BorderStroke(1.dp, palette.border.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onQuickPrompt(starter) }
+                ) {
+                    Text(
+                        text = starter,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.primary,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(11.dp)
+                    )
                 }
             }
-
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!isPaid) {
                     Button(
                         onClick = onOpenBuyPlan,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = palette.primary)
-                    ) {
-                        Text("Upgrade Plan")
-                    }
+                    ) { Text("Upgrade Plan") }
                 }
-                OutlinedButton(
-                    onClick = onOpenApiKey,
-                    shape = RoundedCornerShape(12.dp)
-                ) {
+                OutlinedButton(onClick = onOpenApiKey, shape = RoundedCornerShape(10.dp)) {
                     Text("Voice Live Key")
                 }
             }
@@ -633,15 +817,25 @@ private fun StudioChatEmptyHero(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StudioChatBubble(
     message: StudioChatMessage,
+    showRegenerateContinue: Boolean,
+    onCopyFullText: () -> Unit,
+    onEditUserPrompt: () -> Unit,
+    onRegenerate: () -> Unit,
+    onContinue: () -> Unit,
+    onPreviewArtifact: (StudioGeneratedArtifact) -> Unit,
     onDownloadArtifact: (StudioGeneratedArtifact) -> Unit,
     onSafArtifact: (StudioGeneratedArtifact) -> Unit,
-    onShareArtifact: (StudioGeneratedArtifact) -> Unit
+    onShareArtifact: (StudioGeneratedArtifact) -> Unit,
+    onRenameArtifact: (StudioGeneratedArtifact) -> Unit,
+    onDeleteArtifact: (StudioGeneratedArtifact) -> Unit
 ) {
     val palette = LocalBuildStudioPalette.current
     val isUser = message.role == StudioChatRole.USER
+    var expandExecution by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -650,14 +844,14 @@ private fun StudioChatBubble(
         horizontalAlignment = if (isUser) Alignment.End else Alignment.Start
     ) {
         Surface(
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(16.dp),
             color = if (isUser) palette.primary else palette.surfaceElevated,
-            border = if (isUser) null else BorderStroke(1.dp, palette.border.copy(alpha = 0.45f)),
-            modifier = Modifier.fillMaxWidth(if (isUser) 0.88f else 0.98f)
+            border = if (isUser) null else BorderStroke(1.dp, palette.border.copy(alpha = 0.5f)),
+            modifier = Modifier.fillMaxWidth(if (isUser) 0.9f else 0.99f)
         ) {
             Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                modifier = Modifier.padding(13.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (!isUser && message.providerUsed.isNotBlank()) {
                     Surface(
@@ -669,46 +863,97 @@ private fun StudioChatBubble(
                             style = MaterialTheme.typography.labelSmall,
                             color = palette.secondary,
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )
                     }
                 }
 
-                Text(
-                    text = message.text,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (isUser) Color.White else palette.textPrimary
-                )
-
-                if (message.tasks.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (isUser) {
+                    Text(
+                        text = message.text,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = "Task Execution (${message.tasks.size})",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = palette.textSecondary
+                            text = "Edit & Resubmit",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.85f),
+                            modifier = Modifier.clickable(onClick = onEditUserPrompt)
                         )
-                        message.tasks.forEach { task ->
-                            StudioTaskRow(task)
+                        Text(
+                            text = "Copy",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.85f),
+                            modifier = Modifier.clickable(onClick = onCopyFullText)
+                        )
+                    }
+                } else {
+                    RichMarkdownView(
+                        markdown = message.text,
+                        textColor = palette.textPrimary,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    if (message.executionSteps.isNotEmpty() || message.tasks.isNotEmpty()) {
+                        TextButton(onClick = { expandExecution = !expandExecution }) {
+                            Text(
+                                text = if (expandExecution) "Hide Execution Details" else "Execution Details (${message.tasks.size} steps)",
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                        AnimatedVisibility(visible = expandExecution) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                message.executionSteps.forEach { step ->
+                                    Text(
+                                        text = "• ${step.stage}: ${step.detail}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = palette.textSecondary
+                                    )
+                                }
+                                message.tasks.forEach { task ->
+                                    StudioTaskRow(task)
+                                }
+                            }
                         }
                     }
-                }
 
-                if (message.artifacts.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = "Generated Files (${message.artifacts.size})",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = palette.textSecondary
-                        )
-                        message.artifacts.forEach { art ->
-                            StudioArtifactCard(
-                                artifact = art,
-                                onDownload = { onDownloadArtifact(art) },
-                                onSaf = { onSafArtifact(art) },
-                                onShare = { onShareArtifact(art) }
+                    if (message.artifacts.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "Generated Files (${message.artifacts.size})",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.textSecondary
                             )
+                            message.artifacts.forEach { art ->
+                                StudioArtifactCard(
+                                    artifact = art,
+                                    onPreviewEdit = { onPreviewArtifact(art) },
+                                    onDownload = { onDownloadArtifact(art) },
+                                    onSaf = { onSafArtifact(art) },
+                                    onShare = { onShareArtifact(art) },
+                                    onRename = { onRenameArtifact(art) },
+                                    onDelete = { onDeleteArtifact(art) }
+                                )
+                            }
+                        }
+                    }
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        TextButton(onClick = onCopyFullText) {
+                            Text("Copy Response", style = MaterialTheme.typography.labelSmall)
+                        }
+                        if (showRegenerateContinue) {
+                            TextButton(onClick = onRegenerate) {
+                                Text("Regenerate", style = MaterialTheme.typography.labelSmall)
+                            }
+                            TextButton(onClick = onContinue) {
+                                Text("Continue", style = MaterialTheme.typography.labelSmall)
+                            }
                         }
                     }
                 }
@@ -722,29 +967,30 @@ private fun StudioTaskRow(task: StudioTaskItem) {
     val palette = LocalBuildStudioPalette.current
     val badgeColor = when (task.status) {
         StudioTaskStatus.COMPLETED -> palette.secondary
-        StudioTaskStatus.IN_PROGRESS -> palette.primary
         StudioTaskStatus.FAILED -> palette.danger
+        StudioTaskStatus.CANCELLED -> palette.warning
+        else -> palette.primary
     }
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(10.dp),
         color = palette.surfaceSubtle,
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
-            modifier = Modifier.padding(10.dp),
+            modifier = Modifier.padding(9.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(10.dp)
+                    .size(8.dp)
                     .clip(CircleShape)
                     .background(badgeColor)
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = task.title,
-                    style = MaterialTheme.typography.labelLarge,
+                    style = MaterialTheme.typography.labelMedium,
                     color = palette.textPrimary,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -766,14 +1012,21 @@ private fun StudioTaskRow(task: StudioTaskItem) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StudioArtifactCard(
     artifact: StudioGeneratedArtifact,
+    onPreviewEdit: () -> Unit,
     onDownload: () -> Unit,
     onSaf: () -> Unit,
-    onShare: () -> Unit
+    onShare: () -> Unit,
+    onRename: () -> Unit,
+    onDelete: () -> Unit
 ) {
     val palette = LocalBuildStudioPalette.current
+    val createdLabel = remember(artifact.createdAtMs) {
+        SimpleDateFormat("HH:mm", Locale.US).format(Date(artifact.createdAtMs))
+    }
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = palette.surfaceSubtle,
@@ -781,8 +1034,8 @@ private fun StudioArtifactCard(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.padding(11.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -794,10 +1047,12 @@ private fun StudioArtifactCard(
                         text = artifact.fileName,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
-                        color = palette.textPrimary
+                        color = palette.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "${artifact.format.label} • ${BuildStudioStorageUsage.formatBytes(artifact.bytes.size.toLong())}",
+                        text = "${artifact.format.label} (${artifact.format.mimeType}) • ${BuildStudioStorageUsage.formatBytes(artifact.bytes.size.toLong())} • $createdLabel",
                         style = MaterialTheme.typography.labelSmall,
                         color = palette.textSecondary
                     )
@@ -816,36 +1071,262 @@ private fun StudioArtifactCard(
                 }
             }
 
+            if (!artifact.validationWarning.isNullOrBlank()) {
+                Text(
+                    text = "Warning: ${artifact.validationWarning}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.warning
+                )
+            }
+
             if (artifact.previewText.isNotBlank()) {
                 Text(
-                    text = artifact.previewText.take(260),
+                    text = artifact.previewText.take(220),
                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                     color = palette.textSecondary,
-                    maxLines = 4,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis
                 )
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Button(
-                    onClick = onDownload,
+                    onClick = onPreviewEdit,
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = palette.primary)
-                ) {
-                    Text("Download")
-                }
-                OutlinedButton(onClick = onSaf, shape = RoundedCornerShape(10.dp)) {
-                    Text("Save Folder")
-                }
-                OutlinedButton(onClick = onShare, shape = RoundedCornerShape(10.dp)) {
-                    Text("Share")
-                }
+                ) { Text("Open Studio") }
+                OutlinedButton(onClick = onDownload, shape = RoundedCornerShape(10.dp)) { Text("Download") }
+                OutlinedButton(onClick = onSaf, shape = RoundedCornerShape(10.dp)) { Text("Save Folder") }
+                OutlinedButton(onClick = onShare, shape = RoundedCornerShape(10.dp)) { Text("Share") }
+                OutlinedButton(onClick = onRename, shape = RoundedCornerShape(10.dp)) { Text("Rename") }
+                OutlinedButton(
+                    onClick = onDelete,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, palette.danger.copy(alpha = 0.55f))
+                ) { Text("Delete", color = palette.danger) }
             }
         }
     }
+}
+
+@Composable
+private fun StudioConversationsDialog(
+    conversations: List<StudioConversation>,
+    activeId: String,
+    onDismiss: () -> Unit,
+    onNew: () -> Unit,
+    onSelect: (String) -> Unit,
+    onRename: (String, String) -> Unit,
+    onDelete: (String) -> Unit
+) {
+    var search by remember { mutableStateOf("") }
+    var renameTarget by remember { mutableStateOf<StudioConversation?>(null) }
+    var renameDraft by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Studio Conversations (${conversations.size})") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = search,
+                    onValueChange = { search = it },
+                    label = { Text("Search sessions") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Button(onClick = onNew, modifier = Modifier.fillMaxWidth()) {
+                    Text("+ New Studio Session")
+                }
+                val filtered = conversations.filter {
+                    search.isBlank() || it.title.contains(search, ignoreCase = true) ||
+                        it.messages.any { m -> m.text.contains(search, ignoreCase = true) }
+                }
+                filtered.forEach { conv ->
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            if (conv.id == activeId) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelect(conv.id) }
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(conv.title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${conv.target.shortLabel} • ${conv.messages.size} message(s)", style = MaterialTheme.typography.labelSmall)
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                TextButton(onClick = {
+                                    renameTarget = conv
+                                    renameDraft = conv.title
+                                }) { Text("Rename") }
+                                TextButton(onClick = { onDelete(conv.id) }) {
+                                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        }
+    )
+
+    val rt = renameTarget
+    if (rt != null) {
+        AlertDialog(
+            onDismissRequest = { renameTarget = null },
+            title = { Text("Rename Session") },
+            text = {
+                OutlinedTextField(
+                    value = renameDraft,
+                    onValueChange = { renameDraft = it },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    onRename(rt.id, renameDraft)
+                    renameTarget = null
+                }) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameTarget = null }) { Text("Cancel") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun StudioTaskQueueDialog(
+    tasks: List<PersistedStudioTask>,
+    onDismiss: () -> Unit,
+    onPauseResume: (String) -> Unit,
+    onCancel: (String) -> Unit,
+    onRetry: (String) -> Unit,
+    onClearFinished: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Task Queue & History (${tasks.size})") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (tasks.isEmpty()) {
+                    Text("No tasks recorded yet.")
+                } else {
+                    OutlinedButton(onClick = onClearFinished, modifier = Modifier.fillMaxWidth()) {
+                        Text("Clear Finished Tasks")
+                    }
+                    tasks.forEach { t ->
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(t.title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("${t.targetLabel} • ${t.status.name} • ${t.progressNote}", style = MaterialTheme.typography.labelSmall)
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    if (t.status == StudioTaskStatus.RUNNING || t.status == StudioTaskStatus.PAUSED) {
+                                        TextButton(onClick = { onPauseResume(t.id) }) {
+                                            Text(if (t.status == StudioTaskStatus.PAUSED) "Resume" else "Pause")
+                                        }
+                                        TextButton(onClick = { onCancel(t.id) }) { Text("Cancel") }
+                                    }
+                                    if (t.status == StudioTaskStatus.FAILED || t.status == StudioTaskStatus.CANCELLED || t.status == StudioTaskStatus.PAUSED) {
+                                        TextButton(onClick = { onRetry(t.id) }) { Text("Retry") }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        }
+    )
+}
+
+@Composable
+private fun StudioSettingsDialog(
+    uiState: VenomUiState,
+    isPaidUnlocked: Boolean,
+    onDismiss: () -> Unit,
+    onSelectThemeMode: (BuildStudioThemeMode) -> Unit,
+    onOpenAiProviders: () -> Unit,
+    onOpenApiKey: () -> Unit,
+    onOpenBackup: () -> Unit,
+    onOpenPlans: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Build Studio Settings") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("Appearance & Theme", fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    BuildStudioThemeMode.entries.forEach { mode ->
+                        FilterChip(
+                            selected = uiState.settings.buildStudioThemeMode == mode,
+                            onClick = { onSelectThemeMode(mode) },
+                            label = { Text(mode.label) }
+                        )
+                    }
+                }
+                HorizontalDivider()
+                Text("AI Providers & Key Isolation", fontWeight = FontWeight.Bold)
+                Text(
+                    "Website AI (${uiState.buildStudioAiConfig.websiteSettings.primaryProvider.displayName}) and Android AI (${uiState.buildStudioAiConfig.androidSettings.primaryProvider.displayName}) use encrypted keys strictly isolated from Gemini Live voice.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onOpenAiProviders) { Text("Coding Providers") }
+                    OutlinedButton(onClick = onOpenApiKey) { Text("Voice Live Key") }
+                }
+                HorizontalDivider()
+                Text("Storage, Backup & License", fontWeight = FontWeight.Bold)
+                val usage = uiState.buildStudioStorageUsage
+                Text(
+                    "Projects: ${uiState.buildStudioProjects.size} • Storage: ${BuildStudioStorageUsage.formatBytes(usage?.totalBytesUsed ?: 0L)} • Plan: ${uiState.licenseState.formattedPlanTitle()} (${if (isPaidUnlocked) "Unlocked" else "Free"})",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onOpenBackup) { Text("Backup & Restore") }
+                    OutlinedButton(onClick = onOpenPlans) { Text("Plans") }
+                }
+                HorizontalDivider()
+                Text(
+                    "About: Venom Build Studio v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+                    style = MaterialTheme.typography.labelSmall
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Done") }
+        }
+    )
 }

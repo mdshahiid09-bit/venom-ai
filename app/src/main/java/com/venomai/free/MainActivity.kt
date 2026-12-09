@@ -437,7 +437,24 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     },
                     onSelectChatTarget = { target -> viewModel.selectStudioChatTarget(target) },
                     onSendChatMessage = { prompt -> viewModel.sendBuildStudioChatMessage(prompt) },
+                    onStopChatGeneration = { viewModel.stopBuildStudioChatGeneration() },
+                    onRegenerateLast = { viewModel.regenerateLastStudioResponse() },
+                    onContinueLast = { viewModel.continueStudioResponse() },
+                    onEditAndResubmit = { id, newText -> viewModel.editAndResubmitStudioPrompt(id, newText) },
+                    onNewConversation = { viewModel.createNewStudioConversation() },
+                    onSelectConversation = { id -> viewModel.selectStudioConversation(id) },
+                    onRenameConversation = { id, title -> viewModel.renameStudioConversation(id, title) },
+                    onDeleteConversation = { id -> viewModel.deleteStudioConversation(id) },
                     onClearChat = { viewModel.clearBuildStudioChat() },
+                    onUpdateArtifact = { id, bytes, preview, pages ->
+                        viewModel.updateStudioArtifact(id, bytes, preview, pages)
+                    },
+                    onRenameArtifact = { id, newName -> viewModel.renameStudioArtifact(id, newName) },
+                    onDeleteArtifact = { id -> viewModel.deleteStudioArtifact(id) },
+                    onPauseOrResumeTask = { id -> viewModel.pauseOrResumeStudioTask(id) },
+                    onCancelTask = { id -> viewModel.cancelStudioTask(id) },
+                    onRetryTask = { id -> viewModel.retryStudioTask(id) },
+                    onClearFinishedTasks = { viewModel.clearFinishedStudioTasks() },
                     onExportDownloads = { fileName, mimeType, bytes ->
                         viewModel.exportBytesToDownloads(fileName, mimeType, bytes)
                     },
@@ -481,7 +498,20 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onSaveIntelligenceNotes = { id, purpose, pendingCsv ->
                         viewModel.updateProjectIntelligenceNotes(id, purpose, pendingCsv)
                     },
-                    onClearIntelligence = { id -> viewModel.clearProjectIntelligenceMemory(id) }
+                    onClearIntelligence = { id -> viewModel.clearProjectIntelligenceMemory(id) },
+                    onCreateProject = { name, type, folder ->
+                        viewModel.createEmptyBuildStudioProject(name, type, folder)
+                    },
+                    onGetProjectFiles = { id -> viewModel.getBuildStudioProjectFiles(id) },
+                    onSaveProjectFile = { id, path, content ->
+                        viewModel.saveProjectFileInExplorer(id, path, content)
+                    },
+                    onDeleteProjectFile = { id, path ->
+                        viewModel.deleteProjectFileInExplorer(id, path)
+                    },
+                    onRenameProjectFile = { id, oldPath, newPath ->
+                        viewModel.renameProjectFileInExplorer(id, oldPath, newPath)
+                    }
                 )
 
                 AppScreen.BuildStudioDeploySection -> BuildStudioDeployScreen(

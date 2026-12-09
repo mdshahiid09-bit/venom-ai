@@ -5,7 +5,10 @@ import com.venomai.free.buildstudio.androidbuilder.AndroidZipGenerationOutcome
 import com.venomai.free.buildstudio.backup.BackupHistoryEntry
 import com.venomai.free.buildstudio.backup.BackupScheduleFrequency
 import com.venomai.free.buildstudio.backup.RestorePreviewResult
+import com.venomai.free.buildstudio.chat.PersistedStudioTask
 import com.venomai.free.buildstudio.chat.StudioChatMessage
+import com.venomai.free.buildstudio.chat.StudioConversation
+import com.venomai.free.buildstudio.chat.StudioExecutionStep
 import com.venomai.free.buildstudio.deploy.HostingProviderOption
 import com.venomai.free.buildstudio.deploy.LiveUrlVerificationResult
 import com.venomai.free.buildstudio.providers.BuildProviderType
@@ -410,6 +413,10 @@ data class VenomUiState(
     val androidBuildError: String? = null,
     val studioChatTarget: BuildTargetType = BuildTargetType.WEBSITE,
     val studioChatMessages: List<StudioChatMessage> = emptyList(),
+    val studioConversations: List<StudioConversation> = emptyList(),
+    val activeStudioConversationId: String = "",
+    val studioLiveExecutionSteps: List<StudioExecutionStep> = emptyList(),
+    val studioTaskQueue: List<PersistedStudioTask> = emptyList(),
     val isStudioChatBusy: Boolean = false,
     val selectedDeployProvider: HostingProviderOption = HostingProviderOption.FIREBASE_HOSTING,
     val liveUrlVerificationResult: LiveUrlVerificationResult? = null,

@@ -27,8 +27,12 @@ import com.venomai.free.buildstudio.backup.BackupSection
 import com.venomai.free.buildstudio.backup.BuildStudioBackupManager
 import com.venomai.free.buildstudio.backup.RestoreExecuteResult
 import com.venomai.free.buildstudio.chat.BuildStudioChatEngine
+import com.venomai.free.buildstudio.chat.BuildStudioTaskEngine
 import com.venomai.free.buildstudio.chat.StudioChatMessage
 import com.venomai.free.buildstudio.chat.StudioChatRole
+import com.venomai.free.buildstudio.chat.StudioConversation
+import com.venomai.free.buildstudio.chat.StudioConversationRepository
+import com.venomai.free.buildstudio.chat.StudioTaskStatus
 import com.venomai.free.buildstudio.deploy.HostingProviderOption
 import com.venomai.free.buildstudio.deploy.WebsiteDeploymentAssistant
 import com.venomai.free.buildstudio.intelligence.BuildStudioProjectIntelligenceEngine
@@ -153,6 +157,9 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private val websiteGenerator = WebsiteGeneratorEngine(buildStudioFallbackExecutor)
     private val androidZipGenerator = AndroidZipGenerator(buildStudioFallbackExecutor)
     private val studioChatEngine = BuildStudioChatEngine(buildStudioFallbackExecutor)
+    private val studioConversationRepo = StudioConversationRepository(File(appContext.filesDir, "buildstudio"))
+    private val studioTaskEngine = BuildStudioTaskEngine(File(appContext.filesDir, "buildstudio"))
+    private var studioChatJob: kotlinx.coroutines.Job? = null
     private val backupManager = BuildStudioBackupManager(File(appContext.filesDir, "buildstudio/backups"))
     @Volatile private var pendingFallbackSwitchDeferred: CompletableDeferred<Boolean>? = null
     private var websiteBuildJob: kotlinx.coroutines.Job? = null
@@ -3829,12 +3836,106 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     // --- Build Studio Part 3/10: My Projects, Local Storage & Exports ---
 
     fun refreshBuildStudioProjects() {
+        val convs = studioConversationRepo.loadConversations()
+        val tasks = studioTaskEngine.loadTasks()
+        val activeConv = convs.firstOrNull { it.id == _uiState.value.activeStudioConversationId } ?: convs.firstOrNull()
         _uiState.update {
             it.copy(
                 buildStudioProjects = projectRepository.listProjects(),
-                buildStudioStorageUsage = projectRepository.calculateStorageUsage()
+                buildStudioStorageUsage = projectRepository.calculateStorageUsage(),
+                studioConversations = convs,
+                activeStudioConversationId = activeConv?.id.orEmpty(),
+                studioChatMessages = activeConv?.messages ?: it.studioChatMessages,
+                studioTaskQueue = tasks
             )
         }
+    }
+
+    fun getBuildStudioProjectFiles(projectId: String): Map<String, String> =
+        projectRepository.getProjectFiles(projectId)
+
+    fun createEmptyBuildStudioProject(name: String, type: BuildProjectType, folder: String = "General") {
+        val clean = name.trim()
+        if (clean.isEmpty()) {
+            showSnackbar("Project name cannot be empty.")
+            return
+        }
+        val starterFiles = when (type) {
+            BuildProjectType.WEBSITE -> mapOf(
+                "index.html" to "<!DOCTYPE html>\n<html lang=\"en\">\n<head><meta charset=\"UTF-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>$clean</title></head>\n<body><h1>$clean</h1></body>\n</html>"
+            )
+            BuildProjectType.ANDROID_APP -> mapOf(
+                "README.md" to "# $clean\n\nAndroid Jetpack Compose project.",
+                "app/src/main/java/MainActivity.kt" to "package com.example.app\n\nclass MainActivity\n"
+            )
+        }
+        when (val res = projectRepository.saveProject(name = clean, type = type, files = starterFiles, folder = folder.ifBlank { "General" })) {
+            is ProjectSaveResult.Success -> {
+                refreshBuildStudioProjects()
+                showSnackbar("Created project '${res.project.name}'.")
+            }
+            is ProjectSaveResult.NameConflict -> showSnackbar(res.message)
+            is ProjectSaveResult.Error -> showSnackbar(res.message)
+        }
+    }
+
+    fun saveProjectFileInExplorer(projectId: String, filePath: String, content: String) {
+        val cleanPath = filePath.trim().trimStart('/').replace("..", "")
+        if (cleanPath.isEmpty()) return
+        val project = projectRepository.listProjects().firstOrNull { it.id == projectId } ?: return
+        val existing = projectRepository.getProjectFiles(projectId).toMutableMap()
+        projectRepository.createAutoBackupBeforeEdit(projectId, "Auto-backup before editing $cleanPath")
+        existing[cleanPath] = content
+        projectRepository.commitEditedVersion(
+            projectId = projectId,
+            updatedFiles = existing,
+            label = "Edited $cleanPath",
+            promptSummary = "Manual Explorer Edit",
+            providerUsed = "Local Explorer",
+            modelUsed = ""
+        )
+        refreshBuildStudioProjects()
+        showSnackbar("Saved $cleanPath in '${project.name}' (backup saved).")
+    }
+
+    fun deleteProjectFileInExplorer(projectId: String, filePath: String) {
+        val existing = projectRepository.getProjectFiles(projectId).toMutableMap()
+        if (existing.size <= 1) {
+            showSnackbar("Cannot delete the last remaining file in a project.")
+            return
+        }
+        if (existing.remove(filePath) != null) {
+            projectRepository.createAutoBackupBeforeEdit(projectId, "Auto-backup before deleting $filePath")
+            projectRepository.commitEditedVersion(
+                projectId = projectId,
+                updatedFiles = existing,
+                label = "Deleted $filePath",
+                promptSummary = "Manual Explorer Delete",
+                providerUsed = "Local Explorer",
+                modelUsed = ""
+            )
+            refreshBuildStudioProjects()
+            showSnackbar("Deleted $filePath.")
+        }
+    }
+
+    fun renameProjectFileInExplorer(projectId: String, oldPath: String, newPath: String) {
+        val cleanNew = newPath.trim().trimStart('/').replace("..", "")
+        if (cleanNew.isEmpty() || cleanNew == oldPath) return
+        val existing = projectRepository.getProjectFiles(projectId).toMutableMap()
+        val body = existing.remove(oldPath) ?: return
+        existing[cleanNew] = body
+        projectRepository.createAutoBackupBeforeEdit(projectId, "Auto-backup before renaming $oldPath")
+        projectRepository.commitEditedVersion(
+            projectId = projectId,
+            updatedFiles = existing,
+            label = "Renamed $oldPath -> $cleanNew",
+            promptSummary = "Manual Explorer Rename",
+            providerUsed = "Local Explorer",
+            modelUsed = ""
+        )
+        refreshBuildStudioProjects()
+        showSnackbar("Renamed to $cleanNew.")
     }
 
     fun openBuildStudioProject(project: BuildStudioProject) {
@@ -4423,8 +4524,185 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(studioChatTarget = target) }
     }
 
+    private fun persistActiveConversation(messages: List<StudioChatMessage>, titleHint: String? = null) {
+        val existingList = studioConversationRepo.loadConversations().toMutableList()
+        val activeId = _uiState.value.activeStudioConversationId.ifBlank { java.util.UUID.randomUUID().toString() }
+        val idx = existingList.indexOfFirst { it.id == activeId }
+        val currentTitle = if (idx >= 0) existingList[idx].title else (titleHint?.take(40)?.ifBlank { "Studio Session" } ?: "Studio Session")
+        val updated = StudioConversation(
+            id = activeId,
+            title = if (currentTitle == "New Studio Session" && !titleHint.isNullOrBlank()) titleHint.take(40) else currentTitle,
+            target = _uiState.value.studioChatTarget,
+            createdAtMs = if (idx >= 0) existingList[idx].createdAtMs else System.currentTimeMillis(),
+            updatedAtMs = System.currentTimeMillis(),
+            messages = messages.map { it.copy(artifactIds = it.artifacts.map { a -> a.id }.ifEmpty { it.artifactIds }) }
+        )
+        if (idx >= 0) existingList[idx] = updated else existingList.add(0, updated)
+        studioConversationRepo.saveConversations(existingList)
+        _uiState.update {
+            it.copy(
+                activeStudioConversationId = activeId,
+                studioConversations = existingList.sortedByDescending { c -> c.updatedAtMs }
+            )
+        }
+    }
+
+    fun createNewStudioConversation() {
+        val newConv = StudioConversation(
+            title = "New Studio Session",
+            target = _uiState.value.studioChatTarget
+        )
+        val list = listOf(newConv) + studioConversationRepo.loadConversations()
+        studioConversationRepo.saveConversations(list)
+        _uiState.update {
+            it.copy(
+                activeStudioConversationId = newConv.id,
+                studioConversations = list,
+                studioChatMessages = emptyList(),
+                studioLiveExecutionSteps = emptyList()
+            )
+        }
+    }
+
+    fun selectStudioConversation(conversationId: String) {
+        val conv = studioConversationRepo.loadConversations().firstOrNull { it.id == conversationId } ?: return
+        _uiState.update {
+            it.copy(
+                activeStudioConversationId = conv.id,
+                studioChatTarget = conv.target,
+                studioChatMessages = conv.messages,
+                studioLiveExecutionSteps = emptyList()
+            )
+        }
+    }
+
+    fun renameStudioConversation(conversationId: String, newTitle: String) {
+        val clean = newTitle.trim()
+        if (clean.isEmpty()) return
+        val list = studioConversationRepo.loadConversations().map {
+            if (it.id == conversationId) it.copy(title = clean, updatedAtMs = System.currentTimeMillis()) else it
+        }
+        studioConversationRepo.saveConversations(list)
+        _uiState.update { it.copy(studioConversations = list) }
+    }
+
+    fun deleteStudioConversation(conversationId: String) {
+        val list = studioConversationRepo.loadConversations().filterNot { it.id == conversationId }
+        studioConversationRepo.saveConversations(list)
+        val nextActive = if (_uiState.value.activeStudioConversationId == conversationId) list.firstOrNull() else list.firstOrNull { it.id == _uiState.value.activeStudioConversationId }
+        _uiState.update {
+            it.copy(
+                studioConversations = list,
+                activeStudioConversationId = nextActive?.id.orEmpty(),
+                studioChatMessages = nextActive?.messages ?: emptyList()
+            )
+        }
+    }
+
     fun clearBuildStudioChat() {
-        _uiState.update { it.copy(studioChatMessages = emptyList(), snackbarMessage = "Build Studio chat cleared.") }
+        persistActiveConversation(emptyList())
+        _uiState.update { it.copy(studioChatMessages = emptyList(), studioLiveExecutionSteps = emptyList(), snackbarMessage = "Build Studio chat cleared.") }
+    }
+
+    fun stopBuildStudioChatGeneration() {
+        studioChatJob?.cancel()
+        studioChatJob = null
+        val running = _uiState.value.studioTaskQueue.firstOrNull {
+            it.status == StudioTaskStatus.RUNNING || it.status == StudioTaskStatus.PLANNING
+        }
+        val tasks = if (running != null) {
+            studioTaskEngine.updateStatus(running.id, StudioTaskStatus.CANCELLED, "Cancelled by user")
+        } else _uiState.value.studioTaskQueue
+        _uiState.update {
+            it.copy(
+                isStudioChatBusy = false,
+                studioTaskQueue = tasks,
+                snackbarMessage = "Generation stopped."
+            )
+        }
+    }
+
+    fun regenerateLastStudioResponse() {
+        if (_uiState.value.isStudioChatBusy) return
+        val msgs = _uiState.value.studioChatMessages
+        val lastUserIdx = msgs.indexOfLast { it.role == StudioChatRole.USER }
+        if (lastUserIdx < 0) return
+        val prompt = msgs[lastUserIdx].text
+        val trimmedHistory = msgs.take(lastUserIdx)
+        _uiState.update { it.copy(studioChatMessages = trimmedHistory) }
+        sendBuildStudioChatMessage(prompt)
+    }
+
+    fun continueStudioResponse() {
+        if (_uiState.value.isStudioChatBusy || _uiState.value.studioChatMessages.isEmpty()) return
+        sendBuildStudioChatMessage("Continue from your previous response with full remaining details, code, or missing sections without repeating what you already wrote.")
+    }
+
+    fun editAndResubmitStudioPrompt(messageId: String, newPrompt: String) {
+        if (_uiState.value.isStudioChatBusy) return
+        val clean = newPrompt.trim()
+        if (clean.isEmpty()) return
+        val msgs = _uiState.value.studioChatMessages
+        val idx = msgs.indexOfFirst { it.id == messageId }
+        if (idx < 0) return
+        _uiState.update { it.copy(studioChatMessages = msgs.take(idx)) }
+        sendBuildStudioChatMessage(clean)
+    }
+
+    fun updateStudioArtifact(artifactId: String, newBytes: ByteArray, newPreview: String, pageCount: Int = 1) {
+        val updated = studioConversationRepo.updateArtifactContent(artifactId, newBytes, newPreview, pageCount) ?: return
+        val updatedMsgs = _uiState.value.studioChatMessages.map { m ->
+            m.copy(artifacts = m.artifacts.map { a -> if (a.id == artifactId) updated else a })
+        }
+        persistActiveConversation(updatedMsgs)
+        _uiState.update { it.copy(studioChatMessages = updatedMsgs) }
+    }
+
+    fun renameStudioArtifact(artifactId: String, newFileName: String) {
+        val updated = studioConversationRepo.renameArtifact(artifactId, newFileName) ?: return
+        val updatedMsgs = _uiState.value.studioChatMessages.map { m ->
+            m.copy(artifacts = m.artifacts.map { a -> if (a.id == artifactId) updated else a })
+        }
+        persistActiveConversation(updatedMsgs)
+        _uiState.update { it.copy(studioChatMessages = updatedMsgs, snackbarMessage = "Renamed to ${updated.fileName}") }
+    }
+
+    fun deleteStudioArtifact(artifactId: String) {
+        if (!studioConversationRepo.deleteArtifact(artifactId)) return
+        val updatedMsgs = _uiState.value.studioChatMessages.map { m ->
+            m.copy(
+                artifacts = m.artifacts.filterNot { it.id == artifactId },
+                artifactIds = m.artifactIds.filterNot { it == artifactId }
+            )
+        }
+        persistActiveConversation(updatedMsgs)
+        _uiState.update { it.copy(studioChatMessages = updatedMsgs, snackbarMessage = "Deleted generated file.") }
+    }
+
+    fun pauseOrResumeStudioTask(taskId: String) {
+        val task = _uiState.value.studioTaskQueue.firstOrNull { it.id == taskId } ?: return
+        val nextStatus = if (task.status == StudioTaskStatus.PAUSED) StudioTaskStatus.RUNNING else StudioTaskStatus.PAUSED
+        val tasks = studioTaskEngine.updateStatus(taskId, nextStatus, if (nextStatus == StudioTaskStatus.PAUSED) "Paused by user" else "Resumed")
+        _uiState.update { it.copy(studioTaskQueue = tasks) }
+    }
+
+    fun cancelStudioTask(taskId: String) {
+        val tasks = studioTaskEngine.updateStatus(taskId, StudioTaskStatus.CANCELLED, "Cancelled")
+        _uiState.update { it.copy(studioTaskQueue = tasks) }
+    }
+
+    fun retryStudioTask(taskId: String) {
+        if (!studioTaskEngine.canRetry(taskId)) {
+            showSnackbar("Task already completed — duplicate retry prevented.")
+            return
+        }
+        val task = _uiState.value.studioTaskQueue.firstOrNull { it.id == taskId } ?: return
+        sendBuildStudioChatMessage(task.prompt)
+    }
+
+    fun clearFinishedStudioTasks() {
+        val tasks = studioTaskEngine.clearFinishedTasks()
+        _uiState.update { it.copy(studioTaskQueue = tasks) }
     }
 
     fun sendBuildStudioChatMessage(rawPrompt: String) {
@@ -4432,32 +4710,78 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         if (clean.isEmpty() || _uiState.value.isStudioChatBusy) return
         val target = _uiState.value.studioChatTarget
         val userMsg = StudioChatMessage(role = StudioChatRole.USER, text = clean)
+        val historyBefore = _uiState.value.studioChatMessages
+        val newMsgsAfterUser = historyBefore + userMsg
+        val queuedTask = studioTaskEngine.enqueueTask(clean, clean, target.shortLabel)
 
         _uiState.update {
             it.copy(
-                studioChatMessages = it.studioChatMessages + userMsg,
-                isStudioChatBusy = true
+                studioChatMessages = newMsgsAfterUser,
+                isStudioChatBusy = true,
+                studioLiveExecutionSteps = emptyList(),
+                studioTaskQueue = listOf(queuedTask) + it.studioTaskQueue.filterNot { t -> t.id == queuedTask.id }
             )
         }
+        persistActiveConversation(newMsgsAfterUser, clean)
 
-        viewModelScope.launch {
-            val activeProjectId = when (target) {
-                BuildTargetType.WEBSITE -> _uiState.value.activeWebsiteProjectId
-                BuildTargetType.ANDROID -> _uiState.value.activeAndroidProjectId
-            }
-            val reply = studioChatEngine.sendStudioChat(
-                config = _uiState.value.buildStudioAiConfig,
-                target = target,
-                userPrompt = clean,
-                projectId = activeProjectId,
-                onConfirmFallbackSwitch = { promptInfo -> confirmFallbackPromptFromUi(promptInfo) }
-            )
-            addLog("BUILD_STUDIO_CHAT", "Reply via ${reply.providerUsed.ifBlank { "Pipeline" }} (${reply.artifacts.size} artifact(s))")
-            _uiState.update {
-                it.copy(
-                    studioChatMessages = it.studioChatMessages + reply,
-                    isStudioChatBusy = false
+        studioChatJob?.cancel()
+        studioChatJob = viewModelScope.launch {
+            try {
+                val activeProjectId = when (target) {
+                    BuildTargetType.WEBSITE -> _uiState.value.activeWebsiteProjectId
+                    BuildTargetType.ANDROID -> _uiState.value.activeAndroidProjectId
+                }
+                val activeProj = activeProjectId?.let { id ->
+                    projectRepository.listProjects().firstOrNull { it.id == id }
+                }
+                val projFiles = activeProj?.let { projectRepository.getProjectFiles(it.id) } ?: emptyMap()
+
+                val runningTasks = studioTaskEngine.updateStatus(queuedTask.id, StudioTaskStatus.RUNNING, "Executing via ${target.shortLabel} AI...")
+                _uiState.update { it.copy(studioTaskQueue = runningTasks) }
+
+                val reply = studioChatEngine.sendStudioChat(
+                    config = _uiState.value.buildStudioAiConfig,
+                    target = target,
+                    userPrompt = clean,
+                    activeProject = activeProj,
+                    projectFiles = projFiles,
+                    history = historyBefore,
+                    onStageUpdate = { steps ->
+                        _uiState.update { it.copy(studioLiveExecutionSteps = steps) }
+                    },
+                    onConfirmFallbackSwitch = { promptInfo -> confirmFallbackPromptFromUi(promptInfo) }
                 )
+
+                reply.artifacts.forEach { studioConversationRepo.saveArtifact(it) }
+                val hasFailed = reply.tasks.any { it.status == StudioTaskStatus.FAILED }
+                val finalTasks = studioTaskEngine.updateStatus(
+                    queuedTask.id,
+                    if (hasFailed) StudioTaskStatus.FAILED else StudioTaskStatus.COMPLETED,
+                    if (hasFailed) reply.text.take(80) else "Completed (${reply.artifacts.size} file(s))"
+                )
+
+                addLog("BUILD_STUDIO_CHAT", "Reply via ${reply.providerUsed.ifBlank { "Pipeline" }} (${reply.artifacts.size} artifact(s))")
+                val finalMsgs = _uiState.value.studioChatMessages + reply
+                _uiState.update {
+                    it.copy(
+                        studioChatMessages = finalMsgs,
+                        isStudioChatBusy = false,
+                        studioTaskQueue = finalTasks
+                    )
+                }
+                persistActiveConversation(finalMsgs, clean)
+            } catch (_: CancellationException) {
+                val cancelledTasks = studioTaskEngine.updateStatus(queuedTask.id, StudioTaskStatus.CANCELLED, "Cancelled")
+                _uiState.update { it.copy(isStudioChatBusy = false, studioTaskQueue = cancelledTasks) }
+            } catch (e: Exception) {
+                val failedTasks = studioTaskEngine.updateStatus(queuedTask.id, StudioTaskStatus.FAILED, "Error", e.message)
+                _uiState.update {
+                    it.copy(
+                        isStudioChatBusy = false,
+                        studioTaskQueue = failedTasks,
+                        snackbarMessage = e.message ?: "Studio execution failed."
+                    )
+                }
             }
         }
     }
