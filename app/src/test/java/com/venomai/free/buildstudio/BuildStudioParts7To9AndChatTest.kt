@@ -130,7 +130,7 @@ class BuildStudioParts7To9AndChatTest {
             project = saved.project,
             files = repo.getProjectFiles(saved.project.id)
         )
-        assertTrue(guide.termuxFirebaseSteps.any { it.contains("pkg install nodejs-lts", ignoreCase = true) })
+        assertTrue(guide.termuxFirebaseSteps.any { it.contains("pkg install -y nodejs-lts", ignoreCase = true) })
         assertTrue(guide.termuxFirebaseSteps.any { it.contains("firebase init hosting", ignoreCase = true) })
         assertTrue(guide.termuxFirebaseSteps.any { it.contains("firebase deploy", ignoreCase = true) })
         assertTrue(guide.quotaInfo.freeTierLimits.contains("Spark Free Plan"))
@@ -226,10 +226,24 @@ class BuildStudioParts7To9AndChatTest {
         assertEquals(1, validPreview.payload?.memories?.size)
         assertEquals(1, validPreview.payload?.websiteProjects?.size)
 
-        // Tamper payload check
-        val tampered = bytes.copyOf()
-        tampered[tampered.size - 15] = (tampered[tampered.size - 15].toInt() xor 0x55).toByte()
-        val tamperedPreview = backupMgr.inspectAndDecryptBackup(tampered, "StrongPass#2026")
+        // Tamper payload.enc entry inside the ZIP and verify AES-GCM / SHA-256 tamper detection fails
+        val tamperedBaos = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(tamperedBaos).use { zos ->
+            ZipInputStream(ByteArrayInputStream(bytes)).use { zis ->
+                var entry = zis.nextEntry
+                while (entry != null) {
+                    val data = zis.readBytes()
+                    if (entry.name == "payload.enc" && data.size > 10) {
+                        data[data.size / 2] = (data[data.size / 2].toInt() xor 0x55).toByte()
+                    }
+                    zos.putNextEntry(java.util.zip.ZipEntry(entry.name))
+                    zos.write(data)
+                    zos.closeEntry()
+                    entry = zis.nextEntry
+                }
+            }
+        }
+        val tamperedPreview = backupMgr.inspectAndDecryptBackup(tamperedBaos.toByteArray(), "StrongPass#2026")
         assertFalse(tamperedPreview.isValid)
     }
 
