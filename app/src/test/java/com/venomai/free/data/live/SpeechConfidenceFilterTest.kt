@@ -96,4 +96,40 @@ class SpeechConfidenceFilterTest {
             )
         )
     }
+
+    @Test
+    fun selfEchoGuard_ignoresPunctuatedSpeakerLeakAndAllowsDistinctUserReply() {
+        assertTrue(
+            SpeechConfidenceFilter.isLikelySelfEcho(
+                incomingText = "Main bilkul theek hoon, aap kaise ho?",
+                recentModelText = "Main bilkul theek hoon! Aap kaise ho bhai?",
+                msSinceAiAudio = 900L,
+                isAiActivelyPlaying = false
+            )
+        )
+        assertTrue(
+            SpeechConfidenceFilter.isLikelySelfEcho(
+                incomingText = "battery saver on",
+                recentModelText = "System Battery Saver is currently ON.",
+                msSinceAiAudio = 5000L,
+                isAiActivelyPlaying = true
+            )
+        )
+        assertFalse(
+            SpeechConfidenceFilter.isLikelySelfEcho(
+                incomingText = "Ab YouTube par Kesariya song chala do",
+                recentModelText = "Main bilkul theek hoon! Aap kaise ho bhai?",
+                msSinceAiAudio = 400L,
+                isAiActivelyPlaying = false
+            )
+        )
+        assertFalse(
+            SpeechConfidenceFilter.isLikelySelfEcho(
+                incomingText = "Main bilkul theek hoon, aap kaise ho?",
+                recentModelText = "Main bilkul theek hoon! Aap kaise ho bhai?",
+                msSinceAiAudio = 4000L,
+                isAiActivelyPlaying = false
+            )
+        )
+    }
 }

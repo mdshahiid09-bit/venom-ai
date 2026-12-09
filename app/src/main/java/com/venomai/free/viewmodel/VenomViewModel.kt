@@ -203,6 +203,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     @Volatile private var lastModelAudioAtMs: Long = 0L
     @Volatile private var liveDisableGoogleSearchForSession: Boolean = false
     @Volatile private var liveFallbackModelOverride: String? = null
+    private val triedLiveFallbackModels = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     private var rtdbTriggeredUpdateCheck: Boolean = false
     private var lastRtdbPolicySignature: String? = null
 
@@ -220,9 +221,10 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 bargeInSensitivity = currentSettings.bargeInSensitivity,
                 bargeInCooldownMs = currentSettings.bargeInCooldownMs
             )
-            LiveSessionService.start(appContext, isMuted = _uiState.value.isMuted, status = if (_uiState.value.isMuted) "Microphone muted" else "Listening on ${currentSettings.modelId}")
+            val activeModel = liveFallbackModelOverride ?: currentSettings.modelId
+            LiveSessionService.start(appContext, isMuted = _uiState.value.isMuted, status = if (_uiState.value.isMuted) "Microphone muted" else "Listening on $activeModel")
             retryAttempts = 0
-            addLog("LIVE", "Connected to ${currentSettings.modelId} in ${handshakeLatencyMs}ms")
+            addLog("LIVE", "Connected to $activeModel in ${handshakeLatencyMs}ms" + if (liveFallbackModelOverride != null) " (fallback)" else "")
             val previewPrompt = pendingVoicePreviewPrompt
             if (previewPrompt != null) {
                 pendingVoicePreviewPrompt = null
@@ -283,19 +285,19 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     return
                 }
                 SpeechConfidenceFilter.TranscriptDecision.ACCEPT -> {
-                    val recentModelWords = synchronized(transcriptLock) {
+                    val recentModelText = synchronized(transcriptLock) {
                         (pendingModelTranscript.toString() + " " + lastCommittedModelText)
-                    }.lowercase().split(Regex("\\s+")).filter { it.length >= 3 }.toSet()
-                    val incomingWords = eval.cleanedText.lowercase().split(Regex("\\s+")).filter { it.length >= 3 }
-                    if (nowMs - lastModelAudioAtMs <= 2200L &&
-                        incomingWords.size >= 2 &&
-                        recentModelWords.isNotEmpty()
-                    ) {
-                        val overlap = incomingWords.count { it in recentModelWords }.toFloat() / incomingWords.size.toFloat()
-                        if (overlap >= 0.60f) {
-                            android.util.Log.d("VenomVoiceTurn", "[SELF_ECHO_IGNORED] overlap=$overlap")
-                            return
-                        }
+                    }
+                    val lastAiAudioMs = maxOf(lastModelAudioAtMs, audioEngine.lastAudioPlaybackTimestampMs())
+                    val isEcho = SpeechConfidenceFilter.isLikelySelfEcho(
+                        incomingText = eval.cleanedText,
+                        recentModelText = recentModelText,
+                        msSinceAiAudio = (nowMs - lastAiAudioMs).coerceAtLeast(0L),
+                        isAiActivelyPlaying = audioEngine.isActivelyPlayingAudio()
+                    )
+                    if (isEcho) {
+                        android.util.Log.d("VenomVoiceTurn", "[SELF_ECHO_IGNORED] dropped loudspeaker echo transcript")
+                        return
                     }
                     if (eval.cleanedText.length >= 2) {
                         lastConfirmedInputTranscriptAtMs = nowMs
@@ -518,10 +520,12 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 reason.contains("not found", ignoreCase = true) ||
                 reason.contains("not supported", ignoreCase = true)
             val curModel = liveFallbackModelOverride ?: _uiState.value.settings.modelId
+            if (liveDisableGoogleSearchForSession) triedLiveFallbackModels.add(curModel)
             val nextFallback = nextLiveFallbackModel(curModel, liveDisableGoogleSearchForSession)
             if (!userRequestedStop && isQuotaOrUnsupported && nextFallback != null) {
                 liveDisableGoogleSearchForSession = true
                 liveFallbackModelOverride = nextFallback
+                triedLiveFallbackModels.add(nextFallback)
                 addLog("LIVE", "Quota/model error ($reason) — switching to $nextFallback (without googleSearch).")
                 _uiState.update {
                     it.copy(
@@ -582,10 +586,12 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 message.contains("RESOURCE_EXHAUSTED", ignoreCase = true) ||
                 message.contains("1008")
             val curModel = liveFallbackModelOverride ?: _uiState.value.settings.modelId
+            if (liveDisableGoogleSearchForSession) triedLiveFallbackModels.add(curModel)
             val nextFallback = nextLiveFallbackModel(curModel, liveDisableGoogleSearchForSession)
             if (!userRequestedStop && isQuotaOrUnsupported && nextFallback != null) {
                 liveDisableGoogleSearchForSession = true
                 liveFallbackModelOverride = nextFallback
+                triedLiveFallbackModels.add(nextFallback)
                 addLog("LIVE", "Quota/rate error ($message) — retrying on $nextFallback without googleSearch.")
                 _uiState.update {
                     it.copy(
@@ -634,6 +640,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                         previewingVoiceId = null,
                         connectionState = LiveConnectionState.ERROR,
                         statusMessage = "Offline",
+                        activeLiveModelId = null,
+                        isUsingFallbackLiveModel = false,
                         errorBanner = aiBrain.handleFailure(message, _uiState.value.settings.apiKey)
                     )
                 }
@@ -1290,6 +1298,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         userRequestedStop = false
         liveDisableGoogleSearchForSession = false
         liveFallbackModelOverride = null
+        triedLiveFallbackModels.clear()
         _uiState.update {
             it.copy(
                 activeLiveModelId = it.settings.modelId,
@@ -1340,10 +1349,15 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         stopAudioAndService()
         commitPendingUserTurnIfNeeded()
         commitPendingModelTurnIfNeeded()
+        liveDisableGoogleSearchForSession = false
+        liveFallbackModelOverride = null
+        triedLiveFallbackModels.clear()
         _uiState.update {
             it.copy(
                 connectionState = LiveConnectionState.IDLE,
                 statusMessage = "Offline",
+                activeLiveModelId = null,
+                isUsingFallbackLiveModel = false,
                 isFreeVoiceMeterActive = false,
                 inputAmplitude = 0f,
                 outputAmplitude = 0f
@@ -2783,6 +2797,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         userRequestedStop = false
         liveDisableGoogleSearchForSession = false
         liveFallbackModelOverride = null
+        triedLiveFallbackModels.clear()
         _uiState.update {
             it.copy(
                 activeLiveModelId = it.settings.modelId,
@@ -3528,25 +3543,35 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun nextLiveFallbackModel(currentModelId: String, googleSearchDisabled: Boolean): String? {
-        if (!googleSearchDisabled && currentModelId == COMPAT_LIVE_FALLBACK_MODEL) {
-            return COMPAT_LIVE_FALLBACK_MODEL
-        }
-        val idx = LIVE_FALLBACK_CHAIN.indexOf(currentModelId)
-        return when {
-            idx < 0 -> LIVE_FALLBACK_CHAIN.firstOrNull()
-            idx + 1 < LIVE_FALLBACK_CHAIN.size -> LIVE_FALLBACK_CHAIN[idx + 1]
-            else -> null
-        }
+        val triedSnapshot = synchronized(triedLiveFallbackModels) { triedLiveFallbackModels.toSet() }
+        return resolveNextLiveFallbackModel(
+            currentModelId = currentModelId,
+            googleSearchDisabled = googleSearchDisabled,
+            triedFallbackModels = triedSnapshot
+        )
     }
 
     companion object {
         private const val MAX_CONTEXT_MESSAGES = 20
         private const val MAX_AUTO_RETRIES = 2
-        private const val COMPAT_LIVE_FALLBACK_MODEL = "gemini-2.5-flash-native-audio-preview-12-2025"
-        private val LIVE_FALLBACK_CHAIN = listOf(
+        const val COMPAT_LIVE_FALLBACK_MODEL = "gemini-2.5-flash-native-audio-preview-12-2025"
+        val LIVE_FALLBACK_CHAIN = listOf(
             "gemini-2.5-flash-native-audio-preview-12-2025",
             "gemini-3.1-flash-live-preview"
         )
+
+        fun resolveNextLiveFallbackModel(
+            currentModelId: String,
+            googleSearchDisabled: Boolean,
+            triedFallbackModels: Set<String>
+        ): String? {
+            if (!googleSearchDisabled && currentModelId in LIVE_FALLBACK_CHAIN && currentModelId !in triedFallbackModels) {
+                return currentModelId
+            }
+            return LIVE_FALLBACK_CHAIN.firstOrNull { candidate ->
+                candidate != currentModelId && candidate !in triedFallbackModels
+            }
+        }
         private const val NOTIF_WEBSITE_ID = 4101
         private const val NOTIF_ANDROID_ID = 4102
     }
@@ -4074,7 +4099,12 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
         batteryReceiver = receiver
         runCatching {
-            appContext.registerReceiver(receiver, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+            androidx.core.content.ContextCompat.registerReceiver(
+                appContext,
+                receiver,
+                android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED),
+                androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
+            )
         }
     }
 

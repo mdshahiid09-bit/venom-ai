@@ -146,13 +146,15 @@ class GeminiLiveClient(
                 isSetupCompleted.set(false)
                 if (!isExplicitClose.get()) {
                     val httpCode = response?.code
+                    val rawMsg = sanitizeErrorText(t.localizedMessage.orEmpty(), apiKey)
                     val msg = when {
                         httpCode == 401 || httpCode == 403 ->
                             "Authentication failed ($httpCode). Verify your Gemini API key."
                         httpCode == 429 ->
-                            "Rate limit or quota exceeded (429). Wait a moment and retry."
+                            if (rawMsg.isNotBlank()) "Rate limit or quota exceeded (429): $rawMsg"
+                            else "Rate limit or quota exceeded (429). Wait a moment and retry."
                         else ->
-                            t.localizedMessage ?: "Unable to connect to Gemini Live API."
+                            rawMsg.ifBlank { "Unable to connect to Gemini Live API." }
                     }
                     listener.onError(msg)
                 }
@@ -397,10 +399,15 @@ class GeminiLiveClient(
     }
 
     private fun mapCloseReason(code: Int, reason: String): String {
+        val safeReason = sanitizeErrorText(reason, "")
         return when {
-            reason.contains("API key", ignoreCase = true) || code == 1008 ->
-                "Session rejected by Gemini API. Check your API key or Live model."
-            reason.isNotBlank() -> reason
+            safeReason.contains("API key", ignoreCase = true) ->
+                "Session rejected: invalid or restricted Gemini API key."
+            code == 1008 && safeReason.isNotBlank() ->
+                "Session rejected (1008): $safeReason"
+            code == 1008 ->
+                "Session rejected by Gemini API (1008). Check your API key, quota, or Live model."
+            safeReason.isNotBlank() -> safeReason
             code == 1000 -> "Offline"
             else -> "Connection closed (code $code)."
         }
@@ -417,6 +424,16 @@ class GeminiLiveClient(
     }
 
     companion object {
+        private val KEY_QUERY_REGEX = Regex("([?&]key=)[^&\s]+", RegexOption.IGNORE_CASE)
+
+        fun sanitizeErrorText(raw: String, apiKey: String = ""): String {
+            var cleaned = raw.trim()
+            if (apiKey.isNotBlank()) {
+                cleaned = cleaned.replace(apiKey, "[REDACTED]")
+            }
+            return cleaned.replace(KEY_QUERY_REGEX, "$1[REDACTED]")
+        }
+
         fun buildDeviceAndMemoryDeclarations(): List<JsonObject> = listOf(
             buildJsonObject {
                 put("name", "set_torch")

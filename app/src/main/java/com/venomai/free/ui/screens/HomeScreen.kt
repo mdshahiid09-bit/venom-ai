@@ -413,7 +413,9 @@ fun HomeScreen(
             outputAmplitude = uiState.outputAmplitude,
             onTap = onOrbTap,
             orbSize = orbDp,
-            orbStyle = OrbStyle.fromId(uiState.settings.orbStyleId)
+            orbStyle = OrbStyle.fromId(uiState.settings.orbStyleId),
+            lowPowerMode = uiState.ultraBatterySaver.enabled && uiState.ultraBatterySaver.capOrbFps,
+            pauseParticles = uiState.ultraBatterySaver.enabled && uiState.ultraBatterySaver.pauseParticles
         )
 
         Spacer(modifier = Modifier.height(10.dp))

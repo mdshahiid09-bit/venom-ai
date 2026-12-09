@@ -7,7 +7,9 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
+import android.hardware.display.DisplayManager
 import android.provider.Settings
+import android.view.Display
 import android.view.WindowManager
 import com.venomai.free.data.model.SearchSourceLink
 import kotlinx.serialization.json.JsonObject
@@ -238,7 +240,11 @@ class Phase1UtilityToolsExecutor(
                 Settings.ACTION_MANAGE_WRITE_SETTINGS,
                 Uri.parse("package:${appContext.packageName}")
             ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-            runCatching { appContext.startActivity(intent) }
+            runCatching {
+                if (!VenomAccessibilityService.launchActivityFromBackground(intent)) {
+                    appContext.startActivity(intent)
+                }
+            }
             return ToolExecutionResult(
                 "Modify System Settings permission is required to lock/unlock screen orientation. I opened Modify System Settings for Venom Ai.",
                 "write settings required",
@@ -252,9 +258,13 @@ class Phase1UtilityToolsExecutor(
                 if (locked) 0 else 1
             )
             if (locked) {
-                val wm = appContext.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
-                @Suppress("DEPRECATION")
-                val rot = wm?.defaultDisplay?.rotation ?: android.view.Surface.ROTATION_0
+                val dm = appContext.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+                val rot = dm?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation
+                    ?: run {
+                        val wm = appContext.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+                        @Suppress("DEPRECATION")
+                        wm?.defaultDisplay?.rotation ?: android.view.Surface.ROTATION_0
+                    }
                 Settings.System.putInt(
                     appContext.contentResolver,
                     Settings.System.USER_ROTATION,

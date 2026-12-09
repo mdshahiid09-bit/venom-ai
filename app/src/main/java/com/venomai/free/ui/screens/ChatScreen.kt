@@ -121,15 +121,20 @@ fun ChatScreen(
                     color = ClayColors.TextDark,
                     fontWeight = FontWeight.Bold
                 )
-                val activeHeaderModel = if (uiState.connectionState != LiveConnectionState.IDLE && uiState.connectionState != LiveConnectionState.ERROR) {
+                val isLiveHeader = uiState.connectionState != LiveConnectionState.IDLE &&
+                    uiState.connectionState != LiveConnectionState.ERROR
+                val activeHeaderModel = if (isLiveHeader) {
                     val m = uiState.activeLiveModelId ?: uiState.settings.modelId
                     if (uiState.isUsingFallbackLiveModel) "$m (Fallback)" else m
                 } else {
                     val m = uiState.activeChatModelId ?: com.venomai.free.data.chat.GeminiChatClient.DEFAULT_CHAT_MODEL
                     if (uiState.isUsingFallbackChatModel) "$m (Fallback)" else m
                 }
-                val isFallbackShown = (uiState.connectionState != LiveConnectionState.IDLE && uiState.isUsingFallbackLiveModel) ||
-                    (uiState.connectionState == LiveConnectionState.IDLE && uiState.isUsingFallbackChatModel)
+                val isFallbackShown = if (isLiveHeader) {
+                    uiState.isUsingFallbackLiveModel
+                } else {
+                    uiState.isUsingFallbackChatModel
+                }
                 Text(
                     text = activeHeaderModel,
                     style = MaterialTheme.typography.labelSmall,

@@ -1,3 +1,19 @@
+## v1.0.112 (Build 113) — Complete Audit Fixes: Voice Echo Guard, Quota Fallback, Dark Mode Contrast & Ultra Battery Saver
+- **Gemini Live Voice, Anti-Echo & Fast Turn Fixes (`LiveAudioEngine.kt`, `SpeechConfidenceFilter.kt`, `VoiceGateStateMachine.kt`, `VenomViewModel.kt`):**
+  - Buffered echo-tail break frames (`echoTailPreBuffer`) in `LiveAudioEngine.kt` so back-and-forth replies immediately after AI finishes speaking never clip opening syllables.
+  - Upgraded Self-Echo Transcript Guard to punctuation-normalized `SpeechConfidenceFilter.isLikelySelfEcho(...)` anchored to actual `AudioTrack` speaker playback time (`lastAudioPlaybackTimestampMs()` + `isActivelyPlayingAudio()`), eliminating duplicate AI repeats on loudspeaker.
+  - Removed unused `listeningUnvoicedGap` field in `VoiceGateStateMachine.kt`.
+- **Gemini API Quota, Redaction & Fallback Hardening (`GeminiLiveClient.kt`, `GeminiChatClient.kt`, `VenomViewModel.kt`, `ChatScreen.kt`):**
+  - Added `GeminiLiveClient.sanitizeErrorText()` to redact raw API keys and `?key=...` query strings in all WebSocket/REST failure messages, and preserved real `1008` server error reasons instead of masking them.
+  - Hardened Live fallback (`resolveNextLiveFallbackModel` + per-session `triedLiveFallbackModels`) so starting on any model cleanly falls back across `gemini-2.5-flash-native-audio-preview-12-2025` ↔ `gemini-3.1-flash-live-preview` (with `googleSearch` disabled) without retry loops, and reset `activeLiveModelId` cleanly on stop/terminal error.
+  - Expanded Chat REST fallback (`GeminiChatClient.shouldRetryWithFallbackModel`) to handle `RESOURCE_EXHAUSTED`, `503`/`overloaded`, `404`/`not supported` while immediately stopping on `401`/`403` auth errors.
+  - Fixed `ChatScreen.kt` header fallback indicator color check when Live is in `ERROR` state and updated `onSetupComplete` logs/notification to show the actual active/fallback model.
+- **Dark Mode Contrast, Ultra Battery Saver & Phase 1 Tool Polish (`Theme.kt`, `ClayComponents.kt`, `VenomOrb.kt`, `HomeScreen.kt`, `Phase1UtilityToolsExecutor.kt`, `PermissionsSectionScreen.kt`):**
+  - Made `VenomColors`, `ClayColors`, `ClayDrawable`, and `ClayPastelBackground` reactive to `VenomAiTheme(darkMode)` (`LocalVenomDarkMode`) so Dark Mode renders crisp high-contrast dark clay surfaces and readable text across all 22 screens while preserving exact Light Mode Claymorphism.
+  - Wired `UltraBatterySaverConfig.capOrbFps` and `pauseParticles` directly into `VenomOrb` (`lowPowerMode` quantized animation + `pauseParticles` blur-shadow skip).
+  - Upgraded `Phase1UtilityToolsExecutor.executeLockOrientation` to `DisplayManager` (eliminating deprecated `defaultDisplay` warning) with BAL-safe settings launch, updated `VenomViewModel` battery receiver to `ContextCompat.registerReceiver(..., RECEIVER_NOT_EXPORTED)`, and synced `PermissionsSectionScreen.kt` descriptions for all 10 Phase 1 tools.
+- **Unit Tests Added:** Expanded `SpeechConfidenceFilterTest.kt` (+1 Self-Echo test) and added `QuotaFallbackAndRedactionTest.kt` (4 tests).
+
 ## v1.0.111 (Build 112) — Real-Time Active Model & Fallback Indicator + Multi-Stage Live Fallback
 - **Active Model & Fallback Visibility (`HomeScreen.kt`, `ChatScreen.kt`, `VenomModels.kt`, `GeminiChatClient.kt`, `VenomViewModel.kt`):**
   - Added real-time `activeLiveModelId`, `isUsingFallbackLiveModel`, `activeChatModelId`, and `isUsingFallbackChatModel` indicators on `HomeScreen` and `ChatScreen` header so you can see the exact active Live or Chat model and whether a `(Fallback)` model is running.

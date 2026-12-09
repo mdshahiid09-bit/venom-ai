@@ -74,10 +74,7 @@ class GeminiChatClient {
             )
             if (outcome.replyText != null) return@withContext outcome.copy(usedModelId = activeModel)
             lastError = outcome.errorMessage
-            val retryAnotherModel = lastError?.contains("429") == true ||
-                lastError?.contains("quota", ignoreCase = true) == true ||
-                lastError?.contains("404") == true
-            if (!retryAnotherModel) return@withContext outcome
+            if (!shouldRetryWithFallbackModel(lastError)) return@withContext outcome
         }
         return@withContext GeminiChatOutcome(
             replyText = null,
@@ -212,9 +209,10 @@ class GeminiChatClient {
                 errorMessage = "Tool-calling limit ($MAX_TOOL_ROUNDS rounds) reached without a final reply."
             )
         } catch (e: Exception) {
+            val safeMsg = GeminiLiveClient.sanitizeErrorText(e.localizedMessage.orEmpty(), cleanKey)
             GeminiChatOutcome(
                 replyText = null,
-                errorMessage = e.localizedMessage ?: "Network error during AI Chat request."
+                errorMessage = safeMsg.ifBlank { "Network error during AI Chat request." }
             )
         }
     }
@@ -253,5 +251,24 @@ class GeminiChatClient {
         const val DEFAULT_CHAT_MODEL = "gemini-2.5-flash"
         val FALLBACK_CHAT_MODELS = listOf("gemini-2.5-flash-lite", "gemini-2.0-flash")
         const val MAX_TOOL_ROUNDS = 4
+
+        fun shouldRetryWithFallbackModel(errorMessage: String?): Boolean {
+            if (errorMessage.isNullOrBlank()) return false
+            if (errorMessage.contains("401") ||
+                errorMessage.contains("403") ||
+                errorMessage.contains("API key", ignoreCase = true)
+            ) {
+                return false
+            }
+            return errorMessage.contains("429") ||
+                errorMessage.contains("503") ||
+                errorMessage.contains("404") ||
+                errorMessage.contains("quota", ignoreCase = true) ||
+                errorMessage.contains("RESOURCE_EXHAUSTED", ignoreCase = true) ||
+                errorMessage.contains("rate limit", ignoreCase = true) ||
+                errorMessage.contains("overloaded", ignoreCase = true) ||
+                errorMessage.contains("not found", ignoreCase = true) ||
+                errorMessage.contains("not supported", ignoreCase = true)
+        }
     }
 }

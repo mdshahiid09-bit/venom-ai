@@ -29,7 +29,6 @@ class VoiceGateStateMachine(
     private val listeningOnsetBuffer = ArrayDeque<ByteArray>(listeningOnsetFrames + 1)
     private var listeningOnsetSpeechCandidates: Int = 0
     private var listeningGateOpen: Boolean = false
-    private var listeningUnvoicedGap: Int = 0
 
     var utteranceOwnerVerified: Boolean = false
         private set
@@ -50,7 +49,6 @@ class VoiceGateStateMachine(
         listeningOnsetBuffer.clear()
         listeningOnsetSpeechCandidates = 0
         listeningGateOpen = false
-        listeningUnvoicedGap = 0
         utteranceOwnerVerified = false
         activeRequestId = null
         hangoverRemaining = 0
@@ -67,7 +65,6 @@ class VoiceGateStateMachine(
         listeningOnsetBuffer.clear()
         listeningOnsetSpeechCandidates = 0
         listeningGateOpen = true
-        listeningUnvoicedGap = 0
         idlePreBuffer.clear()
     }
 
@@ -119,7 +116,6 @@ class VoiceGateStateMachine(
                 }
                 return FrameOutcome.DropSilence()
             } else {
-                listeningUnvoicedGap = 0
                 listeningOnsetSpeechCandidates = 0
                 listeningOnsetBuffer.clear()
                 pushPreBuffer(frame)

@@ -151,4 +151,37 @@ object SpeechConfidenceFilter {
         if (isMicMuted) return false
         return hasRecentConfirmedTranscript && hasRecentLocalSpeech
     }
+
+    private val NON_WORD_CHAR_REGEX = Regex("[^\p{L}\p{N}\s]")
+
+    /**
+     * Detects when Gemini Live's input transcription is actually the AI's own loudspeaker
+     * audio leaking back into the mic during or shortly after playback.
+     */
+    fun isLikelySelfEcho(
+        incomingText: String,
+        recentModelText: String,
+        msSinceAiAudio: Long,
+        isAiActivelyPlaying: Boolean = false,
+        windowMs: Long = 2600L
+    ): Boolean {
+        if (!isAiActivelyPlaying && msSinceAiAudio > windowMs) return false
+        val normModel = NON_WORD_CHAR_REGEX.replace(recentModelText.lowercase(), " ")
+            .replace(Regex("\s+"), " ")
+            .trim()
+        val normIncoming = NON_WORD_CHAR_REGEX.replace(incomingText.lowercase(), " ")
+            .replace(Regex("\s+"), " ")
+            .trim()
+        if (normModel.isEmpty() || normIncoming.isEmpty()) return false
+
+        val incomingWords = normIncoming.split(' ').filter { it.length >= 3 }
+        val modelWords = normModel.split(' ').filter { it.length >= 3 }.toSet()
+        if (incomingWords.size < 2 || modelWords.isEmpty()) return false
+
+        if (normIncoming.length >= 8 && normModel.contains(normIncoming)) {
+            return true
+        }
+        val overlap = incomingWords.count { it in modelWords }.toFloat() / incomingWords.size.toFloat()
+        return overlap >= 0.60f
+    }
 }

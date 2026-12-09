@@ -22,30 +22,33 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.venomai.free.ui.theme.VenomColors
 
 object ClayColors {
-    val BgTop = Color(0xFFEEF1FB)
-    val BgBottom = Color(0xFFDCE3F6)
+    private val dark: Boolean get() = VenomColors.isDarkMode
 
-    val BlobPink = Color(0x52F7C9DD)
-    val BlobSky = Color(0x52BFE3FF)
-    val BlobLavender = Color(0x52D3C8FF)
+    val BgTop: Color get() = if (dark) Color(0xFF0B1020) else Color(0xFFEEF1FB)
+    val BgBottom: Color get() = if (dark) Color(0xFF121B33) else Color(0xFFDCE3F6)
 
-    val SurfaceWhite = Color(0xFFF8FAFF)
-    val SurfaceSoft = Color(0xFFEEF3FD)
-    val UserBubbleSky = Color(0xFFD7EEFF)
-    val AssistantBubbleWhite = Color(0xFFFAFBFD)
+    val BlobPink: Color get() = if (dark) Color(0x24EC4899) else Color(0x52F7C9DD)
+    val BlobSky: Color get() = if (dark) Color(0x260EA5E9) else Color(0x52BFE3FF)
+    val BlobLavender: Color get() = if (dark) Color(0x286366F1) else Color(0x52D3C8FF)
 
-    val ChipRunningYellow = Color(0xFFFEF08A)
-    val ChipSuccessGreen = Color(0xFFBBF7D0)
-    val ChipErrorPink = Color(0xFFFECDD3)
+    val SurfaceWhite: Color get() = if (dark) Color(0xFF18223A) else Color(0xFFF8FAFF)
+    val SurfaceSoft: Color get() = if (dark) Color(0xFF141D32) else Color(0xFFEEF3FD)
+    val UserBubbleSky: Color get() = if (dark) Color(0xFF1B3358) else Color(0xFFD7EEFF)
+    val AssistantBubbleWhite: Color get() = if (dark) Color(0xFF1A2540) else Color(0xFFFAFBFD)
 
-    val TextDark = Color(0xFF2B3350)
-    val TextMuted = Color(0xFF5D6A8A)
-    val AccentCyan = Color(0xFF5AD7F5)
-    val AccentBlue = Color(0xFF5B7CFA)
-    val ShadowDark = Color(0x366B7CA8)
-    val HighlightLight = Color(0xE8FFFFFF)
+    val ChipRunningYellow: Color get() = if (dark) Color(0xFF3E3110) else Color(0xFFFEF08A)
+    val ChipSuccessGreen: Color get() = if (dark) Color(0xFF123627) else Color(0xFFBBF7D0)
+    val ChipErrorPink: Color get() = if (dark) Color(0xFF421724) else Color(0xFFFECDD3)
+
+    val TextDark: Color get() = if (dark) Color(0xFFF1F5FF) else Color(0xFF2B3350)
+    val TextMuted: Color get() = if (dark) Color(0xFFA3B4D9) else Color(0xFF5D6A8A)
+    val AccentCyan: Color get() = if (dark) Color(0xFF38BDF8) else Color(0xFF5AD7F5)
+    val AccentBlue: Color get() = if (dark) Color(0xFF7B93FF) else Color(0xFF5B7CFA)
+    val ShadowDark: Color get() = if (dark) Color(0x88040812) else Color(0x366B7CA8)
+    val HighlightLight: Color get() = if (dark) Color(0x244B6399) else Color(0xE8FFFFFF)
 }
 
 /**
@@ -118,20 +121,25 @@ class ClayDrawable(
                 }
             }
 
+            val isDark = VenomColors.isDarkMode
+            val topLightTint = if (isDark) Color(0xFF334770) else Color.White
+            val bottomShadeTint = if (isDark) Color(0xFF070B16) else Color(0xFF7B8DB8)
+            val topHighlightRatio = if (isDark) 0.14f else 0.20f
+
             // 2. Main puffy clay body fill
             drawRoundRect(
                 brush = Brush.linearGradient(
                     colors = if (!isPressed) {
                         listOf(
-                            blendColor(color, Color.White, 0.20f),
+                            blendColor(color, topLightTint, topHighlightRatio),
                             color,
-                            blendColor(color, Color(0xFF7B8DB8), 0.10f)
+                            blendColor(color, bottomShadeTint, 0.12f)
                         )
                     } else {
                         listOf(
-                            blendColor(color, Color(0xFF7B8DB8), 0.14f),
+                            blendColor(color, bottomShadeTint, 0.16f),
                             color,
-                            blendColor(color, Color.White, 0.12f)
+                            blendColor(color, topLightTint, 0.10f)
                         )
                     },
                     start = Offset.Zero,
@@ -142,19 +150,22 @@ class ClayDrawable(
 
             // 3. Inner bevels: top-left light + bottom-right soft shade (inverted when pressed)
             val bevelStroke = (depthPx * 0.32f).coerceIn(2f, 5f)
+            val bevelLight = if (isDark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.82f)
+            val bevelLightPressed = if (isDark) Color.White.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.65f)
+            val bevelDark = if (isDark) Color(0x55040812) else Color(0x285A6C99)
             drawRoundRect(
                 brush = Brush.linearGradient(
                     colors = if (!isPressed) {
                         listOf(
-                            Color.White.copy(alpha = 0.82f),
+                            bevelLight,
                             Color.Transparent,
-                            Color(0x285A6C99)
+                            bevelDark
                         )
                     } else {
                         listOf(
-                            Color(0x385A6C99),
+                            bevelDark,
                             Color.Transparent,
-                            Color.White.copy(alpha = 0.65f)
+                            bevelLightPressed
                         )
                     },
                     start = Offset.Zero,

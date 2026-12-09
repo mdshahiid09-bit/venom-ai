@@ -287,7 +287,7 @@ fun PermissionsSectionScreen(
         ),
         PermissionItemStatus(
             title = "Modify System Settings",
-            description = "Allows Venom Ai to adjust screen brightness (set_brightness) without overlays.",
+            description = "Allows Venom Ai to adjust screen brightness (set_brightness) and lock/unlock screen orientation (lock_orientation_mode_tool).",
             iconRes = R.drawable.ic_spark,
             isGranted = writeSettingsGranted,
             actionLabel = if (writeSettingsGranted) "Enabled" else "Enable",
@@ -295,7 +295,7 @@ fun PermissionsSectionScreen(
         ),
         PermissionItemStatus(
             title = "Do Not Disturb Access",
-            description = "Required to turn Do Not Disturb / Silent mode ON or OFF (set_dnd).",
+            description = "Required for Do Not Disturb, Phone Mute/Unmute, and Vibrate Mode tools (set_dnd, mute_on_off_tool, vibrate_mode_tool).",
             iconRes = R.drawable.ic_shield,
             isGranted = dndPolicyGranted,
             actionLabel = if (dndPolicyGranted) "Enabled" else "Enable",
@@ -350,7 +350,7 @@ fun PermissionsSectionScreen(
         ),
         PermissionItemStatus(
             title = "Automation Service (Accessibility)",
-            description = "Enables automatic WhatsApp Send and YouTube first-video auto-play when commanded.",
+            description = "Enables WhatsApp Send, YouTube auto-play, Screenshot Capture, and Lock Screen tools when commanded.",
             iconRes = R.drawable.ic_bolt,
             isGranted = accessibilityGranted,
             actionLabel = if (accessibilityGranted) "Enabled" else "Enable",

@@ -297,6 +297,7 @@ class LiveAudioEngine(
             val chunkBuffer = ByteArray(CAPTURE_CHUNK_BYTES)
             val silenceChunk = ByteArray(CAPTURE_CHUNK_BYTES)
             val bargePreBuffer = ArrayDeque<ByteArray>(6)
+            val echoTailPreBuffer = ArrayDeque<ByteArray>(3)
             var bargeInConfirmFrames = 0
             var bargeInVoicedFrames = 0
             var talkConfirmStreak = 0
@@ -331,6 +332,7 @@ class LiveAudioEngine(
                         bargeInVoicedFrames = 0
                         talkConfirmStreak = 0
                         echoTailConfirmStreak = 0
+                        echoTailPreBuffer.clear()
                         bargePreBuffer.clear()
                         voiceGate.reset()
                         onSpeechConfidenceFrame(false, 0f)
@@ -472,11 +474,15 @@ class LiveAudioEngine(
                             )
                             if (allowTailSpeech) {
                                 echoTailConfirmStreak++
+                                if (echoTailPreBuffer.size >= 2) echoTailPreBuffer.removeFirst()
+                                echoTailPreBuffer.addLast(data)
                             } else {
                                 echoTailConfirmStreak = 0
+                                echoTailPreBuffer.clear()
                             }
                             if (allowTailSpeech && echoTailConfirmStreak >= 2) {
                                 lastPlaybackActiveMs.set(0L)
+                                echoTailConfirmStreak = 0
                                 if (sustainedTalkFrame) {
                                     talkConfirmStreak++
                                     if (talkConfirmStreak >= TALK_CONFIRM_CONSECUTIVE_FRAMES) {
@@ -486,11 +492,14 @@ class LiveAudioEngine(
                                     talkConfirmStreak = 0
                                 }
                                 onSpeechConfidenceFrame(true, analysis.speechConfidence)
-                                if (micGainBoostEnabled) {
-                                    applySoftMicGain(data, read, gain = 1.24f)
-                                }
                                 onInputAmplitude(analysis.rms)
-                                onPcmCaptured(data)
+                                while (echoTailPreBuffer.isNotEmpty()) {
+                                    val buffered = echoTailPreBuffer.removeFirst()
+                                    if (micGainBoostEnabled) {
+                                        applySoftMicGain(buffered, buffered.size, gain = 1.24f)
+                                    }
+                                    onPcmCaptured(buffered)
+                                }
                             } else {
                                 if (analysis.isSpeechCandidate) {
                                     suppressedEchoCount.incrementAndGet()
@@ -506,6 +515,7 @@ class LiveAudioEngine(
                             bargeInConfirmFrames = 0
                             bargeInVoicedFrames = 0
                             echoTailConfirmStreak = 0
+                            echoTailPreBuffer.clear()
                             bargePreBuffer.clear()
 
                             val isSpeechEnergy = analysis.rms >= maxOf(0.018f, analysis.noiseFloor * 1.45f) &&
@@ -751,6 +761,8 @@ class LiveAudioEngine(
         val elapsed = now - lastPlaybackActiveMs.get()
         return playbackQueue.isNotEmpty() || elapsed <= 320L
     }
+
+    fun lastAudioPlaybackTimestampMs(): Long = lastPlaybackActiveMs.get()
 
     fun flushPlayback() {
         playbackGeneration.incrementAndGet()

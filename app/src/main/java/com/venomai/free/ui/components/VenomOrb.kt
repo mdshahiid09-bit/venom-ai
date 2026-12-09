@@ -58,7 +58,9 @@ fun VenomOrb(
     modifier: Modifier = Modifier,
     orbSize: Dp = 230.dp,
     orbStyle: OrbStyle = OrbStyle.DEFAULT,
-    isPreview: Boolean = false
+    isPreview: Boolean = false,
+    lowPowerMode: Boolean = false,
+    pauseParticles: Boolean = false
 ) {
     // Lifecycle-aware animation gating: pause heavy infinite animations when screen/app is in background
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -90,7 +92,7 @@ fun VenomOrb(
 
     val phase: Float
     val breathe: Float
-    if (isResumed && !isPreview) {
+    if (isResumed && !isPreview && !lowPowerMode) {
         val infinite = rememberInfiniteTransition(label = "venomOrbAnim")
         val p by infinite.animateFloat(
             initialValue = 0f,
@@ -110,8 +112,23 @@ fun VenomOrb(
             ),
             label = "orbBreathe"
         )
-        phase = p
+        phase = if (pauseParticles && connectionState == LiveConnectionState.IDLE) 0f else p
         breathe = b
+    } else if (isResumed && !isPreview && lowPowerMode) {
+        // Ultra Battery Saver: low-frequency quantized animation to cut GPU redraws
+        val infinite = rememberInfiniteTransition(label = "venomOrbLowPower")
+        val p by infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 16000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "orbLowPowerPhase"
+        )
+        val quantized = ((p / 15f).toInt() * 15f)
+        phase = if (pauseParticles) 0f else quantized
+        breathe = if (pauseParticles) 0.5f else (sin(quantized * PI / 180.0).toFloat() + 1f) * 0.5f
     } else if (isResumed && isPreview) {
         // Lightweight single-axis breath for gallery cards to keep GPU load minimal
         val infinite = rememberInfiniteTransition(label = "venomOrbPreview")
@@ -161,19 +178,21 @@ fun VenomOrb(
             val baseRadius = size.minDimension * 0.365f
             val dynamicScale = 1f + (smoothAmp * 0.12f) + (breathe * 0.025f)
 
-            // Grounded soft shadow
-            drawIntoCanvas { canvas ->
-                shadowPaint.color = stateAccent.copy(alpha = 0.22f + smoothAmp * 0.14f).toArgb()
-                shadowPaint.maskFilter = BlurMaskFilter(
-                    (baseRadius * 0.36f).coerceAtLeast(8f),
-                    BlurMaskFilter.Blur.NORMAL
-                )
-                canvas.nativeCanvas.drawCircle(
-                    center.x,
-                    center.y + baseRadius * 0.12f,
-                    baseRadius * dynamicScale * 1.02f,
-                    shadowPaint
-                )
+            // Grounded soft shadow (skipped when Ultra Battery Saver pauses particles/glow)
+            if (!pauseParticles) {
+                drawIntoCanvas { canvas ->
+                    shadowPaint.color = stateAccent.copy(alpha = 0.22f + smoothAmp * 0.14f).toArgb()
+                    shadowPaint.maskFilter = BlurMaskFilter(
+                        (baseRadius * 0.36f).coerceAtLeast(8f),
+                        BlurMaskFilter.Blur.NORMAL
+                    )
+                    canvas.nativeCanvas.drawCircle(
+                        center.x,
+                        center.y + baseRadius * 0.12f,
+                        baseRadius * dynamicScale * 1.02f,
+                        shadowPaint
+                    )
+                }
             }
 
             scale(scale = dynamicScale, pivot = center) {

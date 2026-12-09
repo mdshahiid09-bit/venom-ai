@@ -11,6 +11,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -19,23 +21,28 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.venomai.free.data.model.BuildStudioThemeMode
 
+val LocalVenomDarkMode = staticCompositionLocalOf { false }
+
 object VenomColors {
-    val DeepSpace = Color(0xFFEEF1FB)
-    val MidnightSurface = Color(0xFFF8FAFF)
-    val GlassFill = Color(0xFFF8FAFF)
-    val GlassFillStrong = Color(0xFFEEF3FD)
-    val GlassBorder = Color(0x665B7CFA)
-    val GlassBorderSubtle = Color(0x336B7CA8)
+    var isDarkMode by mutableStateOf(false)
+        internal set
 
-    val CyanAccent = Color(0xFF0EA5E9)
-    val VioletAccent = Color(0xFF5B7CFA)
-    val EmeraldAccent = Color(0xFF10B981)
-    val AmberAccent = Color(0xFFD97706)
-    val CrimsonAccent = Color(0xFFE11D48)
+    val DeepSpace: Color get() = if (isDarkMode) Color(0xFF0B1020) else Color(0xFFEEF1FB)
+    val MidnightSurface: Color get() = if (isDarkMode) Color(0xFF141C30) else Color(0xFFF8FAFF)
+    val GlassFill: Color get() = if (isDarkMode) Color(0xFF18223A) else Color(0xFFF8FAFF)
+    val GlassFillStrong: Color get() = if (isDarkMode) Color(0xFF1E2A45) else Color(0xFFEEF3FD)
+    val GlassBorder: Color get() = if (isDarkMode) Color(0x667B93FF) else Color(0x665B7CFA)
+    val GlassBorderSubtle: Color get() = if (isDarkMode) Color(0x443B4D75) else Color(0x336B7CA8)
 
-    val TextPrimary = Color(0xFF2B3350)
-    val TextSecondary = Color(0xFF5D6A8A)
-    val TextMuted = Color(0xFF7B87A6)
+    val CyanAccent: Color get() = if (isDarkMode) Color(0xFF38BDF8) else Color(0xFF0EA5E9)
+    val VioletAccent: Color get() = if (isDarkMode) Color(0xFF7B93FF) else Color(0xFF5B7CFA)
+    val EmeraldAccent: Color get() = if (isDarkMode) Color(0xFF34D399) else Color(0xFF10B981)
+    val AmberAccent: Color get() = if (isDarkMode) Color(0xFFFBBF24) else Color(0xFFD97706)
+    val CrimsonAccent: Color get() = if (isDarkMode) Color(0xFFFB7185) else Color(0xFFE11D48)
+
+    val TextPrimary: Color get() = if (isDarkMode) Color(0xFFF1F5FF) else Color(0xFF2B3350)
+    val TextSecondary: Color get() = if (isDarkMode) Color(0xFFA7B7DA) else Color(0xFF5D6A8A)
+    val TextMuted: Color get() = if (isDarkMode) Color(0xFF8C9EC4) else Color(0xFF7B87A6)
 }
 
 object VenomDimens {
@@ -47,18 +54,18 @@ object VenomDimens {
 }
 
 private val VenomClayColorScheme = lightColorScheme(
-    primary = VenomColors.VioletAccent,
+    primary = Color(0xFF5B7CFA),
     onPrimary = Color.White,
-    secondary = VenomColors.CyanAccent,
+    secondary = Color(0xFF0EA5E9),
     onSecondary = Color.White,
-    tertiary = VenomColors.EmeraldAccent,
-    background = VenomColors.DeepSpace,
-    onBackground = VenomColors.TextPrimary,
-    surface = VenomColors.MidnightSurface,
-    onSurface = VenomColors.TextPrimary,
+    tertiary = Color(0xFF10B981),
+    background = Color(0xFFEEF1FB),
+    onBackground = Color(0xFF2B3350),
+    surface = Color(0xFFF8FAFF),
+    onSurface = Color(0xFF2B3350),
     surfaceVariant = Color(0xFFE6ECFA),
-    onSurfaceVariant = VenomColors.TextSecondary,
-    error = VenomColors.CrimsonAccent,
+    onSurfaceVariant = Color(0xFF5D6A8A),
+    error = Color(0xFFE11D48),
     onError = Color.White
 )
 
@@ -132,11 +139,14 @@ fun VenomAiTheme(
     darkMode: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    MaterialTheme(
-        colorScheme = if (darkMode) VenomDarkColorScheme else VenomClayColorScheme,
-        typography = VenomTypography,
-        content = content
-    )
+    VenomColors.isDarkMode = darkMode
+    CompositionLocalProvider(LocalVenomDarkMode provides darkMode) {
+        MaterialTheme(
+            colorScheme = if (darkMode) VenomDarkColorScheme else VenomClayColorScheme,
+            typography = VenomTypography,
+            content = content
+        )
+    }
 }
 
 @Immutable
