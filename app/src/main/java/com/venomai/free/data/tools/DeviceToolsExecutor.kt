@@ -174,18 +174,40 @@ class DeviceToolsExecutor(
             val caps = activeNet?.let { cm.getNetworkCapabilities(it) }
             val connectedToWifi = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
 
-            val rawSsid = try {
-                wm.connectionInfo?.ssid?.trim()?.removePrefix("\"")?.removeSuffix("\"")
-            } catch (_: Exception) {
-                null
+            val wifiInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                (caps?.transportInfo as? android.net.wifi.WifiInfo) ?: runCatching { wm.connectionInfo }.getOrNull()
+            } else {
+                runCatching { wm.connectionInfo }.getOrNull()
             }
+            val rawSsid = runCatching {
+                wifiInfo?.ssid?.trim()?.removePrefix("\"")?.removeSuffix("\"")
+            }.getOrNull()
             val validSsid = rawSsid?.takeIf {
                 it.isNotBlank() && !it.equals("<unknown ssid>", ignoreCase = true)
             }
+            val rssi = wifiInfo?.rssi ?: -127
+            val linkSpeedMbps = wifiInfo?.linkSpeed ?: -1
+            val freqMhz = wifiInfo?.frequency ?: -1
+            val band = when {
+                freqMhz in 2400..2500 -> "2.4 GHz"
+                freqMhz in 4900..5900 -> "5 GHz"
+                freqMhz in 5925..7125 -> "6 GHz"
+                else -> ""
+            }
+            val ipv4 = activeNet?.let { cm.getLinkProperties(it) }?.linkAddresses
+                ?.firstOrNull { it.address is java.net.Inet4Address }?.address?.hostAddress
+            val details = buildList {
+                if (rssi > -120) add("Signal ${rssi} dBm")
+                if (linkSpeedMbps > 0) add("${linkSpeedMbps} Mbps")
+                if (band.isNotEmpty()) add(band)
+                if (!ipv4.isNullOrBlank()) add("IP $ipv4")
+            }.joinToString(" • ")
 
             val result = when {
-                connectedToWifi && validSsid != null -> "Wi-Fi is ON, connected to $validSsid"
-                connectedToWifi -> "Wi-Fi is ON and connected to a Wi-Fi network"
+                connectedToWifi && validSsid != null ->
+                    "Wi-Fi is ON, connected to $validSsid" + if (details.isNotEmpty()) " ($details)" else ""
+                connectedToWifi ->
+                    "Wi-Fi is ON and connected (grant Location permission for network name)" + if (details.isNotEmpty()) " ($details)" else ""
                 else -> "Wi-Fi is ON, not connected to any network"
             }
             ToolExecutionResult(responseText = result, chatNotice = result)

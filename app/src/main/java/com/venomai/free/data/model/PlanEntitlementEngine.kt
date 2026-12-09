@@ -7,8 +7,8 @@ import com.venomai.free.data.remote.RemoteFreePlanPolicy
  * Single Source of Truth for FREE / PRO / MAX plan entitlements and limits.
  *
  * BYOK Policy: ALL plans (FREE, PRO, MAX) require the user's OWN Gemini API key.
- * - FREE: Admin-customizable (default 1 hour/day voice chat only; all 21 tools & advanced features LOCKED).
- * - PRO (1 Month / 30 Days): Unlimited voice + ALL 21 tools + ALL current features unlocked.
+ * - FREE: Admin-customizable (default 1 hour/day voice chat, 5/day live vision sessions, 8 Free Orbs, Default Clay UI).
+ * - PRO (1 Month / 30 Days): Unlimited voice + Unlimited vision + ALL tools + 30 Orbs + 12 Full-App UI Themes.
  * - MAX (1 Year / 365 Days): All PRO benefits + ALL upcoming new Venom AI features included.
  */
 data class PlanEntitlements(
@@ -25,6 +25,8 @@ data class PlanEntitlements(
     val allowedModelIds: Set<String>,
     val allowedVoiceIds: Set<String>,
     val allowedOrbIds: Set<String>,
+    val allowedUiDesignIds: Set<String> = setOf(UiDesignTheme.DEFAULT.id),
+    val dailyVisionSessionsLimit: Int = -1, // -1 = Unlimited; 5 = Free daily vision quota
     val customInstructionsAllowed: Boolean,
     val girlfriendModeAllowed: Boolean,
     val dailyGirlfriendSecondsLimit: Int = -1, // -1 = Unlimited within plan; >= 0 = Free limited daily quota
@@ -50,6 +52,13 @@ data class PlanEntitlements(
     fun isOrbAllowed(orbId: String): Boolean =
         allowedOrbIds.any { it.equals(orbId.trim(), ignoreCase = true) }
 
+    fun isUiDesignAllowed(themeId: String): Boolean =
+        allowedUiDesignIds.any { it.equals(themeId.trim(), ignoreCase = true) }
+
+    fun isDailyVisionExceeded(visionSessionsToday: Int): Boolean {
+        return dailyVisionSessionsLimit >= 0 && visionSessionsToday >= dailyVisionSessionsLimit
+    }
+
     fun isDailyVoiceTimeExceeded(secondsUsedToday: Int): Boolean {
         return dailyVoiceSecondsLimit >= 0 && secondsUsedToday >= dailyVoiceSecondsLimit
     }
@@ -68,6 +77,7 @@ data class PlanEntitlements(
 
     companion object {
         const val DEFAULT_FREE_VOICE_SECONDS = 3600 // 1 hour per day
+        const val DEFAULT_FREE_VISION_SESSIONS = 5  // 5 live camera vision sessions/day on Free
         const val PRO_VALIDITY_DAYS = 30            // 1 Month
         const val MAX_VALIDITY_DAYS = 365           // 1 Year
         const val DEFAULT_LOCK_MESSAGE =
@@ -116,8 +126,11 @@ object PlanEntitlementEngine {
     private val FREE_VOICES = setOf(VoiceCatalog.DEFAULT_VOICE_ID)
     private val ALL_VOICES = VoiceCatalog.allVoices.map { it.id }.toSet()
 
-    private val FREE_ORBS = setOf(OrbStyle.NEON_PULSE.id)
+    private val FREE_ORBS = OrbStyle.freeOrbs.map { it.id }.toSet()
     private val ALL_ORBS = OrbStyle.entries.map { it.id }.toSet()
+
+    private val FREE_UI_DESIGNS = setOf(UiDesignTheme.DEFAULT.id)
+    private val ALL_UI_DESIGNS = UiDesignTheme.entries.map { it.id }.toSet()
 
     fun resolve(
         licenseState: CustomerLicenseState,
@@ -144,6 +157,8 @@ object PlanEntitlementEngine {
                 allowedModelIds = ALL_MODELS,
                 allowedVoiceIds = ALL_VOICES,
                 allowedOrbIds = ALL_ORBS,
+                allowedUiDesignIds = ALL_UI_DESIGNS,
+                dailyVisionSessionsLimit = -1,
                 customInstructionsAllowed = true,
                 girlfriendModeAllowed = featureFlags.girlfriendModeEnabled,
                 ownerVoiceIdAllowed = true,
@@ -171,6 +186,8 @@ object PlanEntitlementEngine {
                 allowedModelIds = ALL_MODELS,
                 allowedVoiceIds = ALL_VOICES,
                 allowedOrbIds = ALL_ORBS,
+                allowedUiDesignIds = ALL_UI_DESIGNS,
+                dailyVisionSessionsLimit = -1,
                 customInstructionsAllowed = true,
                 girlfriendModeAllowed = (effectiveTier == PlanTier.MAX) && featureFlags.girlfriendModeEnabled,
                 ownerVoiceIdAllowed = true,
@@ -202,6 +219,8 @@ object PlanEntitlementEngine {
                     allowedModelIds = if (featuresUnlocked) ALL_MODELS else FREE_MODELS,
                     allowedVoiceIds = if (featuresUnlocked) ALL_VOICES else FREE_VOICES,
                     allowedOrbIds = if (featuresUnlocked) ALL_ORBS else FREE_ORBS,
+                    allowedUiDesignIds = if (featuresUnlocked) ALL_UI_DESIGNS else FREE_UI_DESIGNS,
+                    dailyVisionSessionsLimit = if (featuresUnlocked) -1 else PlanEntitlements.DEFAULT_FREE_VISION_SESSIONS,
                     customInstructionsAllowed = featuresUnlocked,
                     girlfriendModeAllowed = gfUnlockedOnFree,
                     dailyGirlfriendSecondsLimit = if (gfUnlockedOnFree) safeGfMinutes * 60 else 0,
@@ -227,6 +246,8 @@ object PlanEntitlementEngine {
                 allowedModelIds = ALL_MODELS,
                 allowedVoiceIds = ALL_VOICES,
                 allowedOrbIds = ALL_ORBS,
+                allowedUiDesignIds = ALL_UI_DESIGNS,
+                dailyVisionSessionsLimit = -1,
                 customInstructionsAllowed = true,
                 girlfriendModeAllowed = featureFlags.girlfriendModeEnabled,
                 ownerVoiceIdAllowed = true,
@@ -249,6 +270,8 @@ object PlanEntitlementEngine {
                 allowedModelIds = ALL_MODELS,
                 allowedVoiceIds = ALL_VOICES,
                 allowedOrbIds = ALL_ORBS,
+                allowedUiDesignIds = ALL_UI_DESIGNS,
+                dailyVisionSessionsLimit = -1,
                 customInstructionsAllowed = true,
                 girlfriendModeAllowed = featureFlags.girlfriendModeEnabled,
                 ownerVoiceIdAllowed = true,
@@ -281,6 +304,14 @@ object PlanEntitlementEngine {
             requestedOrbId
         } else {
             OrbStyle.DEFAULT.id
+        }
+    }
+
+    fun sanitizeUiDesignForPlan(requestedThemeId: String, entitlements: PlanEntitlements): String {
+        return if (entitlements.isUiDesignAllowed(requestedThemeId)) {
+            requestedThemeId
+        } else {
+            UiDesignTheme.DEFAULT.id
         }
     }
 

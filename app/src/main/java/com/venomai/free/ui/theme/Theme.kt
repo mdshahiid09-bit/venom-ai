@@ -20,29 +20,85 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.venomai.free.data.model.BuildStudioThemeMode
+import com.venomai.free.data.model.UiDesignTheme
+import com.venomai.free.data.model.VenomUiThemeSpec
 
 val LocalVenomDarkMode = staticCompositionLocalOf { false }
+val LocalVenomUiThemeSpec = staticCompositionLocalOf<VenomUiThemeSpec> { UiDesignTheme.DEFAULT.spec }
 
 object VenomColors {
     var isDarkMode by mutableStateOf(false)
         internal set
 
-    val DeepSpace: Color get() = if (isDarkMode) Color(0xFF0B1020) else Color(0xFFEEF1FB)
-    val MidnightSurface: Color get() = if (isDarkMode) Color(0xFF141C30) else Color(0xFFF8FAFF)
-    val GlassFill: Color get() = if (isDarkMode) Color(0xFF18223A) else Color(0xFFF8FAFF)
-    val GlassFillStrong: Color get() = if (isDarkMode) Color(0xFF1E2A45) else Color(0xFFEEF3FD)
-    val GlassBorder: Color get() = if (isDarkMode) Color(0x667B93FF) else Color(0x665B7CFA)
-    val GlassBorderSubtle: Color get() = if (isDarkMode) Color(0x443B4D75) else Color(0x336B7CA8)
+    var activeDesignTheme by mutableStateOf(UiDesignTheme.DEFAULT)
+        internal set
 
-    val CyanAccent: Color get() = if (isDarkMode) Color(0xFF38BDF8) else Color(0xFF0EA5E9)
-    val VioletAccent: Color get() = if (isDarkMode) Color(0xFF7B93FF) else Color(0xFF5B7CFA)
+    private val isCustomTheme: Boolean
+        get() = activeDesignTheme != UiDesignTheme.DEFAULT
+
+    private val spec: VenomUiThemeSpec
+        get() = activeDesignTheme.spec
+
+    val DeepSpace: Color get() = when {
+        isCustomTheme -> spec.bgTop
+        isDarkMode -> Color(0xFF0B1020)
+        else -> Color(0xFFEEF1FB)
+    }
+    val MidnightSurface: Color get() = when {
+        isCustomTheme -> spec.surface
+        isDarkMode -> Color(0xFF141C30)
+        else -> Color(0xFFF8FAFF)
+    }
+    val GlassFill: Color get() = when {
+        isCustomTheme -> spec.surface
+        isDarkMode -> Color(0xFF18223A)
+        else -> Color(0xFFF8FAFF)
+    }
+    val GlassFillStrong: Color get() = when {
+        isCustomTheme -> spec.surfaceSoft
+        isDarkMode -> Color(0xFF1E2A45)
+        else -> Color(0xFFEEF3FD)
+    }
+    val GlassBorder: Color get() = when {
+        isCustomTheme -> spec.borderColor
+        isDarkMode -> Color(0x667B93FF)
+        else -> Color(0x665B7CFA)
+    }
+    val GlassBorderSubtle: Color get() = when {
+        isCustomTheme -> spec.borderColor.copy(alpha = 0.45f)
+        isDarkMode -> Color(0x443B4D75)
+        else -> Color(0x336B7CA8)
+    }
+
+    val CyanAccent: Color get() = when {
+        isCustomTheme -> spec.accentSecondary
+        isDarkMode -> Color(0xFF38BDF8)
+        else -> Color(0xFF0EA5E9)
+    }
+    val VioletAccent: Color get() = when {
+        isCustomTheme -> spec.accentPrimary
+        isDarkMode -> Color(0xFF7B93FF)
+        else -> Color(0xFF5B7CFA)
+    }
     val EmeraldAccent: Color get() = if (isDarkMode) Color(0xFF34D399) else Color(0xFF10B981)
     val AmberAccent: Color get() = if (isDarkMode) Color(0xFFFBBF24) else Color(0xFFD97706)
     val CrimsonAccent: Color get() = if (isDarkMode) Color(0xFFFB7185) else Color(0xFFE11D48)
 
-    val TextPrimary: Color get() = if (isDarkMode) Color(0xFFF1F5FF) else Color(0xFF2B3350)
-    val TextSecondary: Color get() = if (isDarkMode) Color(0xFFA7B7DA) else Color(0xFF5D6A8A)
-    val TextMuted: Color get() = if (isDarkMode) Color(0xFF8C9EC4) else Color(0xFF7B87A6)
+    val TextPrimary: Color get() = when {
+        isCustomTheme -> spec.textPrimary
+        isDarkMode -> Color(0xFFF1F5FF)
+        else -> Color(0xFF2B3350)
+    }
+    val TextSecondary: Color get() = when {
+        isCustomTheme -> spec.textSecondary
+        isDarkMode -> Color(0xFFA7B7DA)
+        else -> Color(0xFF5D6A8A)
+    }
+    val TextMuted: Color get() = when {
+        isCustomTheme -> spec.textSecondary.copy(alpha = 0.78f)
+        isDarkMode -> Color(0xFF8C9EC4)
+        else -> Color(0xFF7B87A6)
+    }
 }
 
 object VenomDimens {
@@ -137,12 +193,54 @@ private val VenomDarkColorScheme = darkColorScheme(
 @Composable
 fun VenomAiTheme(
     darkMode: Boolean = false,
+    designTheme: UiDesignTheme = UiDesignTheme.DEFAULT,
     content: @Composable () -> Unit
 ) {
-    VenomColors.isDarkMode = darkMode
-    CompositionLocalProvider(LocalVenomDarkMode provides darkMode) {
+    val effectiveDark = if (designTheme != UiDesignTheme.DEFAULT) designTheme.spec.isDark else darkMode
+    VenomColors.activeDesignTheme = designTheme
+    VenomColors.isDarkMode = effectiveDark
+
+    val colorScheme = when {
+        designTheme != UiDesignTheme.DEFAULT && designTheme.spec.isDark -> darkColorScheme(
+            primary = designTheme.spec.accentPrimary,
+            onPrimary = Color(0xFF0A0F1E),
+            secondary = designTheme.spec.accentSecondary,
+            onSecondary = Color(0xFF0A0F1E),
+            tertiary = Color(0xFF34D399),
+            background = designTheme.spec.bgTop,
+            onBackground = designTheme.spec.textPrimary,
+            surface = designTheme.spec.surface,
+            onSurface = designTheme.spec.textPrimary,
+            surfaceVariant = designTheme.spec.surfaceSoft,
+            onSurfaceVariant = designTheme.spec.textSecondary,
+            error = Color(0xFFFB7185),
+            onError = Color(0xFF0A0F1E)
+        )
+        designTheme != UiDesignTheme.DEFAULT -> lightColorScheme(
+            primary = designTheme.spec.accentPrimary,
+            onPrimary = Color.White,
+            secondary = designTheme.spec.accentSecondary,
+            onSecondary = Color.White,
+            tertiary = Color(0xFF10B981),
+            background = designTheme.spec.bgTop,
+            onBackground = designTheme.spec.textPrimary,
+            surface = designTheme.spec.surface,
+            onSurface = designTheme.spec.textPrimary,
+            surfaceVariant = designTheme.spec.surfaceSoft,
+            onSurfaceVariant = designTheme.spec.textSecondary,
+            error = Color(0xFFE11D48),
+            onError = Color.White
+        )
+        effectiveDark -> VenomDarkColorScheme
+        else -> VenomClayColorScheme
+    }
+
+    CompositionLocalProvider(
+        LocalVenomDarkMode provides effectiveDark,
+        LocalVenomUiThemeSpec provides designTheme.spec
+    ) {
         MaterialTheme(
-            colorScheme = if (darkMode) VenomDarkColorScheme else VenomClayColorScheme,
+            colorScheme = colorScheme,
             typography = VenomTypography,
             content = content
         )

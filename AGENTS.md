@@ -1,5 +1,26 @@
 # AGENTS.md — Venom Ai (`com.venomai.free`)
 
+> **Current Source-Code Reconciliation (Synced for `v1.0.115`, Build `116` — Phase 2 Complete)**
+> - **Phase 2 Orbs (`OrbStyle.kt`, `PremiumOrbRenderers.kt`, `VenomOrb.kt`, `CustomizationScreen.kt`):** **30 total Orbs** (**8 Free** unlocked on all plans + **22 Paid-Only PRO** AGSL `RuntimeShader` API 33+ / 60fps Canvas Orbs with strict Free lock, Upgrade Plan dialog, voice switching via existing `change_orb` tool without duplicating tools, and auto-fallback to `neon_pulse` on expiry).
+> - **UI/UX Layout & Header Invariants (CRITICAL — DO NOT BREAK):**
+>   - Every top header `Row` (`HomeScreen.kt`, `ChatScreen.kt`, and sub-screens) MUST apply `Modifier.weight(1f)` to its title/status/model `Column`/`Row` AND `maxLines = 1, overflow = TextOverflow.Ellipsis` on all dynamic title/model labels so right-corner action buttons (`ClayCircleIconButton(ic_settings)`, `ic_trash`, and the Live timer pill) NEVER get squished into a thin line or pushed off-screen on narrow phones.
+>   - Header model badges MUST use `VenomPresets.shortModelDisplayName(...)` (e.g., `Gemini 4 Live`, `Gemini 3.8 Live`, `Gemini 2.5 Native`, `Gemini 3.1 Flash`) instead of raw 45-char API IDs so the badge stays readable on a single line alongside the timer and Settings icon.
+> - **Total Tools:** **41 declared AI tools** (`33` device/memory/Phase-1 utility tools in `GeminiLiveClient.kt` + `8` approved app tools in `AppToolRegistry.kt`) + native `googleSearch` grounding.
+> - **Official Gemini Live API (`v1beta`) Protocol Matrix (CRITICAL — DO NOT BREAK):**
+>   - `gemini-4-live`: Omit `thinkingConfig` (Fast Default Mode, 3x faster Time to First Audio) and omit `speechConfig.languageCode`.
+>   - `gemini-3.8-live`: Omit `thinkingConfig` (unsupported; causes `1007`) and omit `speechConfig.languageCode`.
+>   - `gemini-3.8-live-extended-thinking`: Send `thinkingConfig = { "thinkingLevel": "LOW" }` (`MINIMAL` causes `1007`), omit `speechConfig.languageCode`, and attach `"behavior": "NON_BLOCKING"` to every function declaration.
+>   - `gemini-3.1-flash-live-preview`: Send `thinkingConfig = { "thinkingLevel": "MINIMAL" }` and omit `speechConfig.languageCode`.
+>   - `gemini-2.5-flash-native-audio-preview-12-2025`: Send `thinkingConfig = { "thinkingBudget": 0 }` (otherwise default internal thinking adds **10–25s** latency per turn!) and omit `speechConfig.languageCode`.
+> - **Low-Latency Live Audio Contract (`LiveAudioEngine.kt` + `GeminiLiveClient.kt` + `VenomViewModel.kt`):**
+>   - `VoiceGateStateMachine` runs with `utteranceHangoverFrames = 10` (`400ms`) in `LiveAudioEngine`.
+>   - When user speech ends (`PassAudio` → `DropSilence`), `LiveAudioEngine` streams a `320ms` (`8`-frame) clean silence tail, then fires `onSpeechTurnEnded()` → `GeminiLiveClient.sendAudioStreamEnd()` (`{"realtimeInput":{"audioStreamEnd":true}}`) and stops flooding idle zero-byte frames until speech resumes.
+>   - `VenomViewModel` throttles `packetsSent` telemetry updates (every 10 packets) and skips redundant `0f` amplitude state copies.
+>   - `GeminiLiveClient.sanitizeErrorText()` redacts API keys & `?key=` query params; `mapCloseReason()` preserves exact `1007`/`1008` server error text.
+> - **UI & License Invariants:** `VenomColors.isDarkMode` + `ClayColors` react to `VenomAiTheme(darkMode)` across all 22 screens; `UltraBatterySaver` wires `capOrbFps` & `pauseParticles` to `VenomOrb`; `PlanEntitlementEngine` gates `gemini-4-live` and `gemini-3.8-live-extended-thinking` on PRO/MAX unless owner enables `allowPremiumFeaturesOnFree = true`.
+> - **Tests:** 31 unit test files / 193 `@Test` methods (`gradle testDebugUnitTest assembleDebug assembleRelease` runs on GitHub Actions CI).
+
+
 > **Current Source-Code Reconciliation (Synced for `v1.0.85`, Build `86`)**
 > Notice: Historical Part 2 notes below referenced earlier baselines (`10 tools`, `max 50 entries`, `25 Kotlin files`). Actual current source code runs **29 shared AI tools** (`21` preserved device & memory tools in `DeviceToolsExecutor.kt` / `GeminiLiveClient.kt` + `8` approved app tools in `AppToolRegistry.kt`), **`200`-entry Smart Memories** (`MemoryStore.MAX_MEMORIES = 200` with `isManual` AI-overwrite/delete protection), **dual-protocol AI Chat (`GeminiChatClient.kt`) + Gemini Live (`GeminiLiveClient.kt`)**, **Owner Voice ID (`SpeakerEmbeddingEngine.kt`)**, **Subscription & License Engine (`PlanEntitlementEngine.kt`, `FirebaseRtdbRepository.kt` Spark Free RTDB + Analytics ONLY)**, and **Venom AI Build Studio (Part 1/10 Shell)**.
 
@@ -566,3 +587,20 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
 #### Pending (Part 10/10 & Unverified On-Device Checks)
 - Part 10/10 final polish/release automation items (not yet requested).
 - Real Android device UI/WebView/voice microphone manual verification (Termux build environment runs Gradle builds & unit tests via GitHub Actions CI).
+
+
+---
+
+## Phases 3–8 Architecture Invariants (v1.0.116 / Build 117)
+
+1. **Smart Category Gateway (`VenomToolRegistry.kt`)**:
+   - All Phases 4–8 capabilities route through 6 compact Gemini Live tool declarations (`read_screen_tool`, `screen_action_tool`, `hardware_control_gateway`, `communication_sos_gateway`, `productivity_media_gateway`, `weather_travel_gateway`) plus `set_ui_design_tool`, preserving all 41 existing tools without duplicates or WebSocket `1007` schema bloat.
+   - `AIToolOrchestrator.kt` explicitly routes `set_ui_design_tool` and `VenomToolRegistry.GATEWAY_TOOL_NAMES` to `customAppToolExecutor` in `VenomViewModel.kt`.
+2. **Full-App Reactive UI/UX Design System (`UiDesignTheme.kt`)**:
+   - `VenomColors`, `VenomAiTheme`, and `ClayColors` react dynamically to `VenomSettings.uiDesignThemeId` (`DEFAULT_CLAY` free; 12 curated themes PRO/MAX gated via `PlanEntitlementEngine.isUiDesignAllowed`).
+3. **Live Camera Vision Privacy Contract (`LiveCameraVisionPip.kt`)**:
+   - CameraX streams JPEG frames (~1 FPS) to `GeminiLiveClient.sendVideoFrame()` ONLY while `uiState.isLiveCameraEnabled == true`. Closing or toggling OFF immediately clears `latestCameraFrameJpeg = null` and calls `cameraProvider.unbindAll()`.
+4. **Zero-KSP Persistence (`VenomLocalDatabase.kt`)**:
+   - Local expenses, voice notes, habits, and parking spots use Android SDK `SQLiteOpenHelper` (avoiding KSP/KAPT Gradle plugin breakage on CI).
+5. **Manifest & Permission Manager Sync**:
+   - Every runtime permission (`CAMERA`, `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`, `WRITE_CONTACTS`, `SEND_SMS`, `READ_CALENDAR`, `WRITE_CALENDAR`) is synced between `AndroidManifest.xml` and `PermissionsSectionScreen.kt` (including `Grant All Runtime`).

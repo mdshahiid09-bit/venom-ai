@@ -9,7 +9,9 @@ class OrbStyleTest {
     @Test
     fun allEightPremiumStylesExistWithUniqueIdsAndNames() {
         val entries = OrbStyle.entries
-        assertEquals(8, entries.size)
+        assertEquals(30, entries.size)
+        assertEquals(8, OrbStyle.freeOrbs.size)
+        assertEquals(22, OrbStyle.premiumOrbs.size)
         assertEquals(entries.size, entries.map { it.id }.toSet().size)
         assertEquals(entries.size, entries.map { it.displayName }.toSet().size)
     }

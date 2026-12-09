@@ -132,7 +132,7 @@ class AIToolOrchestrator(
             val rawResult = withContext(Dispatchers.IO) {
                 try {
                     withTimeout(timeoutMs) {
-                        if ((AppToolRegistry.isApprovedAppTool(call.name) || call.name == "run_website") && customAppToolExecutor != null) {
+                        if ((AppToolRegistry.isApprovedAppTool(call.name) || call.name == "run_website" || call.name == "set_ui_design_tool" || call.name in com.venomai.free.data.tools.VenomToolRegistry.GATEWAY_TOOL_NAMES) && customAppToolExecutor != null) {
                             customAppToolExecutor(call) ?: ToolExecutionResult(
                                 responseText = "${call.name} failed: no handler registered",
                                 chatNotice = "handler missing",

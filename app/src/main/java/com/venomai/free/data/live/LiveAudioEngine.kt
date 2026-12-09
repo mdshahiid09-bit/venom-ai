@@ -45,6 +45,7 @@ class LiveAudioEngine(
     private val onVoiceGateDecision: (decision: VoiceVerificationDecision, noiseFloor: Float, utteranceLocked: Boolean, requestId: String?) -> Unit = { _, _, _, _ -> },
     private val onOwnerAutoAdapt: (ownerId: String, embedding: FloatArray) -> Unit = { _, _ -> },
     private val onSpeechConfidenceFrame: (confirmedSpeech: Boolean, confidence: Float) -> Unit = { _, _ -> },
+    private val onSpeechTurnEnded: () -> Unit = {},
     private val onAudioError: (String) -> Unit,
     private val vadConfig: VadConfig = VadConfig()
 ) {
@@ -61,7 +62,7 @@ class LiveAudioEngine(
     private var automaticGainControl: AutomaticGainControl? = null
 
     private val vad = AdvancedVoiceActivityDetector(vadConfig)
-    private val voiceGate = VoiceGateStateMachine(listeningOnsetFrames = vadConfig.listeningMinConsecutiveFrames)
+    private val voiceGate = VoiceGateStateMachine(utteranceHangoverFrames = 10, listeningOnsetFrames = vadConfig.listeningMinConsecutiveFrames)
     private val playbackQueue = LinkedBlockingQueue<ByteArray>()
     private val isRunning = AtomicBoolean(false)
     private val isMutedFlag = AtomicBoolean(false)
@@ -302,6 +303,8 @@ class LiveAudioEngine(
             var bargeInVoicedFrames = 0
             var talkConfirmStreak = 0
             var echoTailConfirmStreak = 0
+            var wasStreamingUserSpeech = false
+            var postSpeechSilenceFrames = 0
             voiceGate.reset()
 
             while (isActive && isRunning.get()) {
@@ -335,6 +338,11 @@ class LiveAudioEngine(
                         echoTailPreBuffer.clear()
                         bargePreBuffer.clear()
                         voiceGate.reset()
+                        if (wasStreamingUserSpeech) {
+                            wasStreamingUserSpeech = false
+                            postSpeechSilenceFrames = 0
+                            onSpeechTurnEnded()
+                        }
                         onSpeechConfidenceFrame(false, 0f)
                         onInputAmplitude(0f)
                         continue
@@ -371,6 +379,8 @@ class LiveAudioEngine(
                             if (micGainBoostEnabled) {
                                 applySoftMicGain(data, read, gain = 1.24f)
                             }
+                            wasStreamingUserSpeech = true
+                            postSpeechSilenceFrames = 0
                             onInputAmplitude(analysis.rms)
                             onPcmCaptured(data)
                         }
@@ -493,6 +503,8 @@ class LiveAudioEngine(
                                 }
                                 onSpeechConfidenceFrame(true, analysis.speechConfidence)
                                 onInputAmplitude(analysis.rms)
+                                wasStreamingUserSpeech = true
+                                postSpeechSilenceFrames = 0
                                 while (echoTailPreBuffer.isNotEmpty()) {
                                     val buffered = echoTailPreBuffer.removeFirst()
                                     if (micGainBoostEnabled) {
@@ -561,6 +573,8 @@ class LiveAudioEngine(
                                         dq.addAll(outcome.chunks)
                                         maybeAutoAdaptOwner(dq, outcome.decision, ownerConfig)
                                     }
+                                    wasStreamingUserSpeech = true
+                                    postSpeechSilenceFrames = 0
                                     onSpeechConfidenceFrame(true, analysis.speechConfidence)
                                     onInputAmplitude(analysis.rms)
                                     for (chunk in outcome.chunks) {
@@ -577,7 +591,18 @@ class LiveAudioEngine(
                                     }
                                     onSpeechConfidenceFrame(false, analysis.speechConfidence)
                                     onInputAmplitude(0f)
-                                    onPcmCaptured(if (read == CAPTURE_CHUNK_BYTES) silenceChunk else ByteArray(read))
+                                    if (wasStreamingUserSpeech) {
+                                        postSpeechSilenceFrames++
+                                        if (postSpeechSilenceFrames <= 8) {
+                                            // Send 320ms clean silence tail so server VAD closes the turn cleanly
+                                            onPcmCaptured(if (read == CAPTURE_CHUNK_BYTES) silenceChunk else ByteArray(read))
+                                        } else {
+                                            // Flush cached audio immediately on Gemini Live so response starts without 15-30s delay
+                                            wasStreamingUserSpeech = false
+                                            postSpeechSilenceFrames = 0
+                                            onSpeechTurnEnded()
+                                        }
+                                    }
                                 }
                             }
                         }

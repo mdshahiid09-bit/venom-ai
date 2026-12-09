@@ -1,0 +1,281 @@
+package com.venomai.free.data.tools
+
+import android.content.Context
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import org.json.JSONObject
+
+/**
+ * Smart Category Gateway Router for Phases 4–8 tools.
+ * Keeps Gemini Live tool declarations compact (low token overhead & zero 1007 schema bloat)
+ * while routing to 100% real Android SDK, Accessibility, CameraX/ML Kit, SQLite, WorkManager,
+ * and Open-Meteo implementations — with ZERO duplication of any existing 41 tools.
+ */
+class VenomToolRegistry(context: Context) {
+
+    private val appContext = context.applicationContext
+    private val hardwareTools = Phase4HardwareTools(appContext)
+
+    companion object {
+        val GATEWAY_TOOL_NAMES = setOf(
+            "read_screen_tool",
+            "screen_action_tool",
+            "hardware_control_gateway",
+            "communication_sos_gateway",
+            "productivity_media_gateway",
+            "weather_travel_gateway"
+        )
+    }
+
+    fun handles(toolName: String): Boolean = toolName in GATEWAY_TOOL_NAMES
+
+    suspend fun execute(
+        toolName: String,
+        args: JsonObject,
+        latestCameraJpegProvider: () -> ByteArray? = { null }
+    ): ToolExecutionResult {
+        return when (toolName) {
+            "read_screen_tool" -> executeReadScreen(args)
+            "screen_action_tool" -> executeScreenAction(args)
+            "hardware_control_gateway" -> hardwareTools.execute(args)
+            "communication_sos_gateway" -> executeCommunicationSos(args)
+            "productivity_media_gateway" -> executeProductivityMedia(args, latestCameraJpegProvider)
+            "weather_travel_gateway" -> executeWeatherTravel(args)
+            else -> ToolExecutionResult(
+                responseText = "Unknown gateway tool: $toolName",
+                chatNotice = "Unknown tool",
+                isError = true
+            )
+        }
+    }
+
+    // ─── PHASE 5: SCREEN VISION & ACTIONS ─────────────────────────────────────────
+
+    private fun executeReadScreen(args: JsonObject): ToolExecutionResult {
+        val maxElements = args["max_elements"]?.jsonPrimitive?.intOrNull?.coerceIn(10, 80) ?: 45
+        if (!VenomAccessibilityService.isRunning()) {
+            return ToolExecutionResult(
+                responseText = "Venom Accessibility Service is not running. Please enable Automation Service in Permission Manager to read the screen.",
+                chatNotice = "Enable Accessibility",
+                isError = true
+            )
+        }
+        val summary = VenomAccessibilityService.captureScreenSummary(maxElements)
+        return ToolExecutionResult(
+            responseText = summary,
+            chatNotice = "Screen scanned"
+        )
+    }
+
+    private fun executeScreenAction(args: JsonObject): ToolExecutionResult {
+        if (!VenomAccessibilityService.isRunning()) {
+            return ToolExecutionResult(
+                responseText = "Venom Accessibility Service is not running. Please enable Automation Service in Permission Manager to tap or scroll.",
+                chatNotice = "Enable Accessibility",
+                isError = true
+            )
+        }
+        val action = args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+        val label = args["target_label"]?.jsonPrimitive?.contentOrNull
+        val text = args["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val direction = args["direction"]?.jsonPrimitive?.contentOrNull ?: "down"
+        val x = args["x"]?.jsonPrimitive?.intOrNull
+        val y = args["y"]?.jsonPrimitive?.intOrNull
+
+        val ok = VenomAccessibilityService.performScreenAction(
+            action = action,
+            targetLabel = label,
+            text = text,
+            direction = direction,
+            x = x,
+            y = y
+        )
+        return if (ok) {
+            ToolExecutionResult(
+                responseText = "Executed screen action '$action'${label?.let { " on '$it'" } ?: ""}.",
+                chatNotice = "Screen: $action"
+            )
+        } else {
+            ToolExecutionResult(
+                responseText = "Could not complete screen action '$action'${label?.let { " on '$it'" } ?: ""}. Try calling read_screen_tool first to inspect current elements.",
+                chatNotice = "Screen action failed",
+                isError = true
+            )
+        }
+    }
+
+    // ─── PHASE 6: COMMUNICATION, NOTIFICATIONS & EMERGENCY SOS ────────────────────
+
+    private suspend fun executeCommunicationSos(args: JsonObject): ToolExecutionResult {
+        val tool = args["tool"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+        val json: JSONObject = when (tool) {
+            "create_contact" -> Phase6CommunicationSosTools.createContact(
+                context = appContext,
+                name = args["name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                phone = args["phone"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                email = args["email"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            )
+            "search_contacts" -> Phase6CommunicationSosTools.searchContacts(
+                context = appContext,
+                query = args["query"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            )
+            "read_notifications" -> Phase6CommunicationSosTools.readNotifications(
+                context = appContext,
+                filterApp = args["app_name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            )
+            "dismiss_notification" -> Phase6CommunicationSosTools.dismissNotification(
+                context = appContext,
+                keyOrApp = args["target"]?.jsonPrimitive?.contentOrNull
+                    ?: args["app_name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            )
+            "send_sms" -> Phase6CommunicationSosTools.sendSms(
+                context = appContext,
+                phoneNumber = args["phone"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                message = args["message"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                directSend = args["direct_send"]?.jsonPrimitive?.booleanOrNull ?: false
+            )
+            "emergency_sos" -> Phase6CommunicationSosTools.triggerEmergencySos(
+                context = appContext,
+                emergencyContactPhone = args["phone"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                emergencyNumberToDial = args["emergency_number"]?.jsonPrimitive?.contentOrNull ?: "112",
+                confirmed = args["confirmed"]?.jsonPrimitive?.booleanOrNull ?: false
+            )
+            else -> JSONObject()
+                .put("status", "error")
+                .put("message", "Unknown communication tool '$tool'. Supported: create_contact, search_contacts, read_notifications, dismiss_notification, send_sms, emergency_sos.")
+        }
+        return jsonToToolResult(json, fallbackNotice = "Comm: $tool")
+    }
+
+    // ─── PHASE 7: PRODUCTIVITY, ORGANIZERS, ML KIT & MEDIA ────────────────────────
+
+    private suspend fun executeProductivityMedia(
+        args: JsonObject,
+        latestCameraJpegProvider: () -> ByteArray?
+    ): ToolExecutionResult {
+        val tool = args["tool"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+        val json: JSONObject = when (tool) {
+            "set_alarm" -> Phase7ProductivityMediaTools.setAlarm(
+                context = appContext,
+                hour = args["hour"]?.jsonPrimitive?.intOrNull ?: 7,
+                minute = args["minute"]?.jsonPrimitive?.intOrNull ?: 0,
+                label = args["label"]?.jsonPrimitive?.contentOrNull ?: "Venom Ai Alarm"
+            )
+            "set_timer" -> Phase7ProductivityMediaTools.setTimer(
+                context = appContext,
+                seconds = args["seconds"]?.jsonPrimitive?.intOrNull ?: 60,
+                label = args["label"]?.jsonPrimitive?.contentOrNull ?: "Venom Ai Timer"
+            )
+            "schedule_reminder" -> Phase7ProductivityMediaTools.scheduleReminder(
+                context = appContext,
+                title = args["title"]?.jsonPrimitive?.contentOrNull ?: "Venom Ai Reminder",
+                message = args["message"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                delayMinutes = args["delay_minutes"]?.jsonPrimitive?.longOrNull ?: 15L
+            )
+            "create_calendar_event" -> Phase7ProductivityMediaTools.createCalendarEvent(
+                context = appContext,
+                title = args["title"]?.jsonPrimitive?.contentOrNull ?: "Venom Ai Event",
+                description = args["description"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                startMillis = args["start_millis"]?.jsonPrimitive?.longOrNull ?: 0L,
+                durationMinutes = args["duration_minutes"]?.jsonPrimitive?.longOrNull ?: 60L
+            )
+            "add_expense" -> Phase7ProductivityMediaTools.addExpense(
+                context = appContext,
+                amount = args["amount"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
+                currency = args["currency"]?.jsonPrimitive?.contentOrNull ?: "INR",
+                category = args["category"]?.jsonPrimitive?.contentOrNull ?: "General",
+                note = args["note"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            )
+            "expense_summary" -> Phase7ProductivityMediaTools.getExpenseSummary(
+                context = appContext,
+                days = args["days"]?.jsonPrimitive?.intOrNull ?: 30
+            )
+            "add_note" -> Phase7ProductivityMediaTools.addVoiceNote(
+                context = appContext,
+                title = args["title"]?.jsonPrimitive?.contentOrNull ?: "Quick Note",
+                content = args["content"]?.jsonPrimitive?.contentOrNull
+                    ?: args["message"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                tags = args["tags"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            )
+            "search_notes" -> Phase7ProductivityMediaTools.searchVoiceNotes(
+                context = appContext,
+                query = args["query"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            )
+            "log_habit" -> Phase7ProductivityMediaTools.logHabit(
+                context = appContext,
+                habitName = args["habit"]?.jsonPrimitive?.contentOrNull
+                    ?: args["title"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            )
+            "list_habits" -> Phase7ProductivityMediaTools.listHabits(appContext)
+            "scan_qr" -> Phase7ProductivityMediaTools.scanQrFromJpeg(latestCameraJpegProvider())
+            "scan_ocr" -> Phase7ProductivityMediaTools.extractOcrFromJpeg(latestCameraJpegProvider())
+            "media_control" -> Phase7ProductivityMediaTools.controlMedia(
+                context = appContext,
+                command = args["action"]?.jsonPrimitive?.contentOrNull ?: "toggle"
+            )
+            "voice_recorder" -> Phase7ProductivityMediaTools.controlVoiceRecorder(
+                context = appContext,
+                action = args["action"]?.jsonPrimitive?.contentOrNull ?: "start"
+            )
+            "ambient_noise" -> Phase7ProductivityMediaTools.controlAmbientNoise(
+                action = args["action"]?.jsonPrimitive?.contentOrNull ?: "start",
+                mode = args["mode"]?.jsonPrimitive?.contentOrNull ?: "rain"
+            )
+            else -> JSONObject()
+                .put("status", "error")
+                .put("message", "Unknown productivity/media tool '$tool'.")
+        }
+        return jsonToToolResult(json, fallbackNotice = "Tool: $tool")
+    }
+
+    // ─── PHASE 8: WEATHER/AQI, NEARBY PLACES, PARKING & TRANSLATOR ────────────────
+
+    private suspend fun executeWeatherTravel(args: JsonObject): ToolExecutionResult {
+        val tool = args["tool"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+        val json: JSONObject = when (tool) {
+            "weather_aqi" -> Phase8WeatherTravelTools.getWeatherAndAqi(
+                context = appContext,
+                cityQuery = args["city"]?.jsonPrimitive?.contentOrNull
+                    ?: args["query"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            )
+            "nearby_places" -> Phase8WeatherTravelTools.findNearbyPlaces(
+                context = appContext,
+                query = args["query"]?.jsonPrimitive?.contentOrNull ?: "restaurants"
+            )
+            "save_parking" -> Phase8WeatherTravelTools.saveParkingSpot(
+                context = appContext,
+                label = args["label"]?.jsonPrimitive?.contentOrNull ?: "Parked Vehicle",
+                note = args["note"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            )
+            "find_parking" -> Phase8WeatherTravelTools.navigateToSavedParkingSpot(
+                context = appContext,
+                openMaps = args["open_maps"]?.jsonPrimitive?.booleanOrNull ?: true
+            )
+            "translate_voice" -> Phase8WeatherTravelTools.prepareTranslationContext(
+                text = args["text"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                targetLanguage = args["target_language"]?.jsonPrimitive?.contentOrNull ?: "English",
+                sourceLanguage = args["source_language"]?.jsonPrimitive?.contentOrNull ?: "auto"
+            )
+            else -> JSONObject()
+                .put("status", "error")
+                .put("message", "Unknown weather/travel tool '$tool'. Supported: weather_aqi, nearby_places, save_parking, find_parking, translate_voice.")
+        }
+        return jsonToToolResult(json, fallbackNotice = "Travel: $tool")
+    }
+
+    private fun jsonToToolResult(json: JSONObject, fallbackNotice: String): ToolExecutionResult {
+        val status = json.optString("status", "success")
+        val isError = status == "error" || status == "permission_required" || status == "camera_required" || status == "location_required"
+        val notice = json.optString("message", fallbackNotice).take(60)
+        return ToolExecutionResult(
+            responseText = json.toString(),
+            chatNotice = notice,
+            isError = isError
+        )
+    }
+}

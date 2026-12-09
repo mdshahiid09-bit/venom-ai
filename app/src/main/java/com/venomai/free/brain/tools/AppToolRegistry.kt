@@ -408,10 +408,54 @@ object AppToolRegistry {
                 OrbStyle.COSMIC
             cleaned == "ice" || cleaned == "diamond" || cleaned == "icy" || cleaned == "icy cyan" ->
                 OrbStyle.CRYSTAL
-            cleaned == "minimal" || cleaned == "clean" || cleaned == "matte" || cleaned == "halo" ->
+            cleaned == "minimal" || cleaned == "minimal glow" || cleaned == "minimal flow" || cleaned == "clean" || cleaned == "matte" || cleaned == "halo" ->
                 OrbStyle.MINIMAL_GLOW
             cleaned == "wave" || cleaned == "sonar" || cleaned == "ripple" || cleaned == "ripples" ->
                 OrbStyle.ENERGY_WAVE
+            cleaned.contains("quantum") || cleaned.contains("singularity") || cleaned.contains("black hole") ->
+                OrbStyle.QUANTUM_SINGULARITY
+            cleaned.contains("tesseract") || cleaned.contains("cybernetic") ->
+                OrbStyle.CYBERNETIC_TESSERACT
+            cleaned.contains("solar") || cleaned.contains("corona") ->
+                OrbStyle.SOLAR_FLARE_CORONA
+            cleaned.contains("jelly") || cleaned.contains("bioluminescent") ->
+                OrbStyle.BIOLUMINESCENT_JELLY
+            cleaned.contains("hyperdrive") || cleaned.contains("warp") ->
+                OrbStyle.HYPERDRIVE_WARP
+            cleaned.contains("mercury") || cleaned.contains("chrome") ->
+                OrbStyle.LIQUID_MERCURY
+            cleaned.contains("arcane") || cleaned.contains("runic") ->
+                OrbStyle.ARCANE_RUNIC_CIRCLE
+            cleaned.contains("refraction") ->
+                OrbStyle.PRISM_REFRACTION
+            cleaned.contains("lightning") || cleaned.contains("thunder") || cleaned.contains("storm") ->
+                OrbStyle.LIGHTNING_STORM_CORE
+            cleaned.contains("sakura") || cleaned.contains("cherry") ->
+                OrbStyle.SAKURA_VORTEX
+            cleaned.contains("obsidian") || cleaned.contains("magma") || cleaned.contains("lava") ->
+                OrbStyle.OBSIDIAN_MAGMA
+            cleaned.contains("supernova") ->
+                OrbStyle.NEBULA_SUPERNOVA
+            cleaned.contains("neural") || cleaned.contains("synapse") ->
+                OrbStyle.NEURAL_SYNAPSE
+            cleaned.contains("matrix") || cleaned.contains("digital rain") ->
+                OrbStyle.MATRIX_DIGITAL_RAIN
+            cleaned.contains("arctic") ->
+                OrbStyle.ARCTIC_DIAMOND
+            cleaned.contains("phoenix") ->
+                OrbStyle.PHOENIX_REBIRTH
+            cleaned.contains("abyss") ->
+                OrbStyle.SONAR_ABYSS
+            cleaned.contains("synthwave") || cleaned.contains("retro sun") ->
+                OrbStyle.SYNTHWAVE_SUN
+            cleaned.contains("spectrum") || cleaned.contains("equalizer") ->
+                OrbStyle.AUDIO_SPECTRUM_CROWN
+            cleaned.contains("eclipse") || cleaned.contains("void") ->
+                OrbStyle.VOID_ECLIPSE
+            cleaned.contains("astrolabe") || cleaned.contains("celestial") ->
+                OrbStyle.CELESTIAL_ASTROLABE
+            cleaned.contains("dna") || cleaned.contains("helix") ->
+                OrbStyle.DNA_HELIX_CORE
             else -> null
         }
     }

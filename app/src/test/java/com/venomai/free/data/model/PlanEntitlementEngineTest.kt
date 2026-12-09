@@ -39,7 +39,8 @@ class PlanEntitlementEngineTest {
         assertTrue(free.isVoiceAllowed("Fenrir"))
         assertFalse(free.isVoiceAllowed("Kore"))
         assertTrue(free.isOrbAllowed(OrbStyle.NEON_PULSE.id))
-        assertFalse(free.isOrbAllowed(OrbStyle.COSMIC.id))
+        assertTrue(free.isOrbAllowed(OrbStyle.QUANTUM_SINGULARITY.id))
+        assertFalse(free.isOrbAllowed(OrbStyle.QUANTUM_SINGULARITY.id))
     }
 
     @Test
@@ -66,7 +67,7 @@ class PlanEntitlementEngineTest {
         assertTrue(free.isModelAllowed("gemini-4-live"))
         assertTrue(free.isModelAllowed("gemini-3.8-live-extended-thinking"))
         assertTrue(free.isVoiceAllowed("Kore"))
-        assertTrue(free.isOrbAllowed(OrbStyle.COSMIC.id))
+        assertTrue(free.isOrbAllowed(OrbStyle.QUANTUM_SINGULARITY.id))
         assertEquals("Custom admin lock message", free.freeLockMessage)
 
         val gfOffOnly = PlanEntitlementEngine.resolve(
@@ -96,7 +97,7 @@ class PlanEntitlementEngineTest {
         assertFalse(turnedOff.girlfriendModeAllowed)
         assertFalse(turnedOff.isModelAllowed("gemini-4-live"))
         assertFalse(turnedOff.isVoiceAllowed("Kore"))
-        assertFalse(turnedOff.isOrbAllowed(OrbStyle.COSMIC.id))
+        assertFalse(turnedOff.isOrbAllowed(OrbStyle.QUANTUM_SINGULARITY.id))
     }
 
     @Test
@@ -152,7 +153,7 @@ class PlanEntitlementEngineTest {
         val free = PlanEntitlementEngine.resolve(CustomerLicenseState())
         assertEquals("gemini-3.8-live", PlanEntitlementEngine.sanitizeModelForPlan("gemini-4-live", free))
         assertEquals(VoiceCatalog.DEFAULT_VOICE_ID, PlanEntitlementEngine.sanitizeVoiceForPlan("Kore", free))
-        assertEquals(OrbStyle.DEFAULT.id, PlanEntitlementEngine.sanitizeOrbForPlan(OrbStyle.COSMIC.id, free))
+        assertEquals(OrbStyle.DEFAULT.id, PlanEntitlementEngine.sanitizeOrbForPlan(OrbStyle.QUANTUM_SINGULARITY.id, free))
     }
 
     @Test

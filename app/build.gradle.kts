@@ -19,8 +19,8 @@ android {
         applicationId = "com.venomai.free"
         minSdk = 26
         targetSdk = 35
-        versionCode = 113
-        versionName = "1.0.112"
+        versionCode = 117
+        versionName = "1.0.116"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -119,6 +119,20 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+
+    // Phase 5: CameraX Live Vision PiP
+    implementation("androidx.camera:camera-core:1.4.1")
+    implementation("androidx.camera:camera-camera2:1.4.1")
+    implementation("androidx.camera:camera-lifecycle:1.4.1")
+    implementation("androidx.camera:camera-view:1.4.1")
+
+    // Phase 7: On-Device ML Kit QR/Barcode & OCR + WorkManager Reminders
+    implementation("com.google.mlkit:barcode-scanning:17.3.0")
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
+
+    // Phase 6 & 8: Location Services (SOS GPS, Weather, Nearby Places, Parking Spot)
+    implementation("com.google.android.gms:play-services-location:21.3.0")
 
     // Firebase Spark Free (₹0) — Realtime Database, Anonymous Auth (Analytics-only), & Analytics
     implementation(platform("com.google.firebase:firebase-bom:33.7.0"))

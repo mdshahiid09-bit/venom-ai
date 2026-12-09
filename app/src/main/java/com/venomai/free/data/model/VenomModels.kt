@@ -177,6 +177,7 @@ data class VenomSettings(
     val memoryPaused: Boolean = false,
     val voicePersonality: String = "Professional Jarvis",
     val orbStyleId: String = OrbStyle.DEFAULT.id,
+    val uiDesignThemeId: String = UiDesignTheme.DEFAULT.id,
     val girlfriendVoiceName: String = VoiceCatalog.DEFAULT_GIRLFRIEND_VOICE_ID,
     val buildStudioThemeMode: BuildStudioThemeMode = BuildStudioThemeMode.SYSTEM,
     val autoRunWebsite: Boolean = false
@@ -235,22 +236,22 @@ object VenomPresets {
             id = "gemini-3.8-live",
             label = "Gemini 3.8 Live",
             subtitle = "Default low-latency native audio live model",
-            supportsLanguageCode = true,
+            supportsLanguageCode = false,
             supportsThinkingLevel = false
         ),
         ModelOption(
             id = "gemini-4-live",
             label = "Gemini 4 Live (3x Faster)",
             subtitle = "Ultra-fast Time to First Audio with minimal latency",
-            supportsLanguageCode = true,
-            supportsThinkingLevel = true
+            supportsLanguageCode = false,
+            supportsThinkingLevel = false
         ),
         ModelOption(
             id = "gemini-3.8-live-extended-thinking",
             label = "Gemini 3.8 Live Extended Thinking",
             subtitle = "Deep background reasoning for complex tasks",
-            supportsLanguageCode = true,
-            supportsThinkingLevel = false
+            supportsLanguageCode = false,
+            supportsThinkingLevel = true
         ),
         ModelOption(
             id = "gemini-3.1-flash-live-preview",
@@ -347,6 +348,21 @@ object VenomPresets {
         )
     )
 
+    fun shortModelDisplayName(modelId: String): String {
+        val clean = modelId.removePrefix("models/").trim()
+        return when (clean) {
+            "gemini-4-live" -> "Gemini 4 Live"
+            "gemini-3.8-live" -> "Gemini 3.8 Live"
+            "gemini-3.8-live-extended-thinking" -> "Gemini 3.8 Thinking"
+            "gemini-3.1-flash-live-preview" -> "Gemini 3.1 Flash"
+            "gemini-2.5-flash-native-audio-preview-12-2025" -> "Gemini 2.5 Native"
+            "gemini-2.5-flash" -> "Gemini 2.5 Flash"
+            "gemini-2.5-flash-lite" -> "Gemini 2.5 Lite"
+            "gemini-2.0-flash" -> "Gemini 2.0 Flash"
+            else -> clean
+        }
+    }
+
     fun modelById(id: String): ModelOption {
         return models.firstOrNull { it.id == id } ?: models.first()
     }
@@ -417,6 +433,7 @@ sealed interface AppScreen {
     data object UpdatesSection : AppScreen
     data object AboutSection : AppScreen
     data object CustomizationSection : AppScreen
+    data object UiDesignStudioSection : AppScreen
     data object VoiceStudioSection : AppScreen
     data object PersonalInfoSection : AppScreen
     data object CustomInstructionsSection : AppScreen
@@ -532,6 +549,9 @@ data class VenomUiState(
     val activeChatModelId: String? = null,
     val isUsingFallbackChatModel: Boolean = false,
     val appDarkMode: Boolean = false,
+    val isLiveCameraEnabled: Boolean = false,
+    val useFrontCamera: Boolean = false,
+    val dailyVisionSessionsUsed: Int = 0,
     val readingModeEnabled: Boolean = false,
     val ultraBatterySaver: UltraBatterySaverConfig = UltraBatterySaverConfig(),
     val batteryLevelPercent: Int = -1,

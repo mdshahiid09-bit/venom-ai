@@ -109,7 +109,9 @@ import com.venomai.free.data.remote.VenomAnalytics
 import com.venomai.free.data.storage.MemoryAddOutcome
 import com.venomai.free.data.storage.MemoryStore
 import com.venomai.free.data.storage.SecurePreferences
+import com.venomai.free.data.model.UiDesignTheme
 import com.venomai.free.data.tools.DeviceToolsExecutor
+import com.venomai.free.data.tools.VenomToolRegistry
 import com.venomai.free.data.tools.ToolExecutionResult
 import com.venomai.free.BuildConfig
 import com.venomai.free.data.update.GitHubUpdateManager
@@ -139,6 +141,10 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     val updateManager = GitHubUpdateManager(appContext)
     val rtdbRepository = FirebaseRtdbRepository(appContext)
     private val analytics = VenomAnalytics(appContext)
+
+    private val phaseToolRegistry = VenomToolRegistry(application)
+    @Volatile
+    private var latestCameraFrameJpeg: ByteArray? = null
 
     private val toolsExecutor = DeviceToolsExecutor(
         context = appContext,
@@ -204,6 +210,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     @Volatile private var liveDisableGoogleSearchForSession: Boolean = false
     @Volatile private var liveFallbackModelOverride: String? = null
     private val triedLiveFallbackModels = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    private val sentAudioPacketCounter = java.util.concurrent.atomic.AtomicLong(0L)
     private var rtdbTriggeredUpdateCheck: Boolean = false
     private var lastRtdbPolicySignature: String? = null
 
@@ -514,6 +521,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             commitPendingModelTurnIfNeeded()
             addLog("LIVE", "Disconnected ($code): $reason", isError = code != 1000)
             val isQuotaOrUnsupported = code == 1008 ||
+                code == 1007 ||
                 reason.contains("quota", ignoreCase = true) ||
                 reason.contains("exceeded", ignoreCase = true) ||
                 reason.contains("RESOURCE_EXHAUSTED", ignoreCase = true) ||
@@ -654,8 +662,11 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         onPcmCaptured = { chunk ->
             val sent = liveClient.sendAudioChunk(chunk)
             if (sent) {
-                _uiState.update { state ->
-                    state.copy(telemetry = state.telemetry.copy(packetsSent = state.telemetry.packetsSent + 1))
+                val count = sentAudioPacketCounter.incrementAndGet()
+                if (count % 10L == 0L || count == 1L) {
+                    _uiState.update { state ->
+                        state.copy(telemetry = state.telemetry.copy(packetsSent = count))
+                    }
                 }
             } else {
                 val reqId = activeVoiceTurnRequestId
@@ -670,7 +681,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         },
-        onInputAmplitude = { amp -> _uiState.update { it.copy(inputAmplitude = amp) } },
+        onInputAmplitude = { amp -> _uiState.update { if (amp == 0f && it.inputAmplitude == 0f) it else it.copy(inputAmplitude = amp) } },
         onOutputAmplitude = { amp -> _uiState.update { it.copy(outputAmplitude = amp) } },
         onAudioEffectsStatus = { aec, ns, agc, speaker ->
             _uiState.update { state ->
@@ -742,6 +753,9 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             } else if (nowMs - lastLocalSpeechConfirmedAtMs > 2000L) {
                 recentPeakSpeechConfidence = confidence
             }
+        },
+        onSpeechTurnEnded = {
+            liveClient.sendAudioStreamEnd()
         },
         onUserBargeIn = {
             lastInterruptHandledMs = System.currentTimeMillis()
@@ -1679,8 +1693,16 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     addLog("TOOL", "${call.name} -> ${res.chatNotice}", isError = res.isError)
                 },
                 customAppToolExecutor = { call ->
-                    if (call.name == "run_website") executeRunWebsiteTool(call)
-                    else executeApprovedAppTool(call, isLiveSession)
+                    when {
+                        call.name == "run_website" -> executeRunWebsiteTool(call)
+                        call.name == "set_ui_design_tool" -> executeSetUiDesignTool(call)
+                        phaseToolRegistry.handles(call.name) -> phaseToolRegistry.execute(
+                            toolName = call.name,
+                            args = call.args,
+                            latestCameraJpegProvider = { latestCameraFrameJpeg }
+                        )
+                        else -> executeApprovedAppTool(call, isLiveSession)
+                    }
                 }
             )
             runs.forEach { run ->
@@ -1738,6 +1760,100 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // PHASE 3: FULL-APP UI/UX DESIGN THEME SWITCHER
+    private fun executeSetUiDesignTool(call: LiveFunctionCall): ToolExecutionResult {
+        val rawTheme = call.args["theme"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val state = _uiState.value
+        val ent = state.currentEntitlements()
+        if (rawTheme.equals("list", ignoreCase = true)) {
+            val names = UiDesignTheme.entries.joinToString(", ") { it.displayName }
+            return ToolExecutionResult(
+                responseText = "Available UI/UX Design Themes (${UiDesignTheme.entries.size}): $names",
+                chatNotice = "${UiDesignTheme.entries.size} UI themes"
+            )
+        }
+        val target = UiDesignTheme.resolveByQuery(rawTheme)
+            ?: return ToolExecutionResult(
+                responseText = "Unknown UI Design theme '$rawTheme'. Available: ${UiDesignTheme.entries.joinToString(", ") { it.displayName }}.",
+                chatNotice = "Unknown UI theme",
+                isError = true
+            )
+        if (!ent.isUiDesignAllowed(target.id)) {
+            navigateTo(AppScreen.PlansLicenseSection)
+            return ToolExecutionResult(
+                responseText = "locked: UI Design '${target.displayName}' requires PRO or MAX plan. Opened Upgrade Plan screen.",
+                chatNotice = "PRO UI Theme locked",
+                isError = true
+            )
+        }
+        val updated = state.settings.copy(uiDesignThemeId = target.id)
+        storage.saveSettings(updated)
+        _uiState.update {
+            it.copy(
+                settings = updated,
+                snackbarMessage = "UI Design set to ${target.displayName}."
+            )
+        }
+        return ToolExecutionResult(
+            responseText = "UI Design theme switched to ${target.displayName} (${target.id}) across the entire app.",
+            chatNotice = "UI -> ${target.displayName}"
+        )
+    }
+
+    // PHASE 5: LIVE CAMERA VISION PIP (STRICT PRIVACY: 0% STREAM WHEN OFF)
+    fun toggleLiveCamera() {
+        val state = _uiState.value
+        if (state.isLiveCameraEnabled) {
+            closeLiveCamera()
+            return
+        }
+        val ent = state.currentEntitlements()
+        val usedToday = storage.loadDailyVisionSessionsUsed()
+        if (ent.isDailyVisionExceeded(usedToday)) {
+            _uiState.update {
+                it.copy(
+                    dailyVisionSessionsUsed = usedToday,
+                    snackbarMessage = "Free daily Live Vision limit (${ent.dailyVisionSessionsLimit}/day) reached. Upgrade to PRO/MAX for unlimited vision."
+                )
+            }
+            navigateTo(AppScreen.PlansLicenseSection)
+            return
+        }
+        val nextCount = storage.incrementDailyVisionSessionsUsed()
+        _uiState.update {
+            it.copy(
+                isLiveCameraEnabled = true,
+                dailyVisionSessionsUsed = nextCount,
+                snackbarMessage = "Live Camera Vision ON (streams only while PiP is open)."
+            )
+        }
+        addLog("VISION", "Live Camera Vision ON (session #$nextCount today)")
+    }
+
+    fun closeLiveCamera() {
+        latestCameraFrameJpeg = null
+        _uiState.update {
+            it.copy(
+                isLiveCameraEnabled = false,
+                snackbarMessage = "Live Camera Vision OFF (camera released)."
+            )
+        }
+        addLog("VISION", "Live Camera Vision OFF")
+    }
+
+    fun flipLiveCameraLens() {
+        _uiState.update { it.copy(useFrontCamera = !it.useFrontCamera) }
+    }
+
+    fun onCameraFrameCaptured(jpegBytes: ByteArray) {
+        if (!_uiState.value.isLiveCameraEnabled) {
+            latestCameraFrameJpeg = null
+            return
+        }
+        latestCameraFrameJpeg = jpegBytes
+        liveClient.sendVideoFrame(jpegBytes)
+    }
+
     // TOOL 1: ORB CHANGE
     private fun executeChangeOrbTool(call: LiveFunctionCall): ToolExecutionResult {
         val action = call.args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
@@ -1774,9 +1890,10 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         if (!ent.isOrbAllowed(targetStyle.id)) {
+            navigateTo(AppScreen.PlansLicenseSection)
             return ToolExecutionResult(
-                responseText = "Orb style '${targetStyle.displayName}' requires PRO or MAX plan (Current: ${ent.effectivePlan.label}).",
-                chatNotice = "Orb locked on ${ent.effectivePlan.label}",
+                responseText = "locked: Orb style '${targetStyle.displayName}' requires PRO or MAX plan (Current: ${ent.effectivePlan.label}). Opened Upgrade Plan screen.",
+                chatNotice = "PRO Orb locked — Upgrade Plan opened",
                 isError = true
             )
         }

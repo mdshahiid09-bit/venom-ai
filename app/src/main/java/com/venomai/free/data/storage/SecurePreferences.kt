@@ -16,6 +16,7 @@ import com.venomai.free.data.model.BargeInSensitivity
 import com.venomai.free.data.model.BuildStudioThemeMode
 import com.venomai.free.data.model.TranscriptMessage
 import com.venomai.free.data.model.OrbStyle
+import com.venomai.free.data.model.UiDesignTheme
 import com.venomai.free.data.model.CustomerLicenseState
 import com.venomai.free.data.model.GirlfriendModeConfig
 import com.venomai.free.data.model.GlobalCustomInstructionsConfig
@@ -94,6 +95,7 @@ class SecurePreferences(context: Context) : BuildStudioProviderVault {
         val memoryPaused = configPrefs.getBoolean(KEY_MEMORY_PAUSED, false)
         val voicePersonality = configPrefs.getString(KEY_VOICE_PERSONALITY, "Professional Jarvis") ?: "Professional Jarvis"
         val orbStyleId = OrbStyle.fromId(configPrefs.getString(KEY_ORB_STYLE, OrbStyle.DEFAULT.id)).id
+        val uiDesignThemeId = UiDesignTheme.fromId(configPrefs.getString(KEY_UI_DESIGN_THEME, UiDesignTheme.DEFAULT.id)).id
         val rawGfVoice = configPrefs.getString(KEY_GIRLFRIEND_VOICE, VoiceCatalog.DEFAULT_GIRLFRIEND_VOICE_ID)
         val girlfriendVoice = if (VoiceCatalog.isAllowedForGirlfriendMode(rawGfVoice)) rawGfVoice!! else VoiceCatalog.DEFAULT_GIRLFRIEND_VOICE_ID
         val buildStudioThemeMode = BuildStudioThemeMode.fromId(
@@ -118,6 +120,7 @@ class SecurePreferences(context: Context) : BuildStudioProviderVault {
             memoryPaused = memoryPaused,
             voicePersonality = voicePersonality,
             orbStyleId = orbStyleId,
+            uiDesignThemeId = uiDesignThemeId,
             girlfriendVoiceName = girlfriendVoice,
             buildStudioThemeMode = buildStudioThemeMode,
             autoRunWebsite = autoRunWebsite
@@ -170,6 +173,7 @@ class SecurePreferences(context: Context) : BuildStudioProviderVault {
             .putBoolean(KEY_MEMORY_PAUSED, settings.memoryPaused)
             .putString(KEY_VOICE_PERSONALITY, settings.voicePersonality)
             .putString(KEY_ORB_STYLE, nextOrb)
+            .putString(KEY_UI_DESIGN_THEME, UiDesignTheme.fromId(settings.uiDesignThemeId).id)
             .putString(KEY_GIRLFRIEND_VOICE, if (VoiceCatalog.isAllowedForGirlfriendMode(settings.girlfriendVoiceName)) settings.girlfriendVoiceName else VoiceCatalog.DEFAULT_GIRLFRIEND_VOICE_ID)
             .putString(KEY_BUILD_STUDIO_THEME, settings.buildStudioThemeMode.id)
             .putBoolean(KEY_AUTO_RUN_WEBSITE, settings.autoRunWebsite)
@@ -329,6 +333,24 @@ class SecurePreferences(context: Context) : BuildStudioProviderVault {
         } else {
             0
         }
+    }
+
+    fun loadDailyVisionSessionsUsed(): Int {
+        val today = LocalDate.now().toString()
+        val storedDate = configPrefs.getString(KEY_DAILY_VISION_DATE, "") ?: ""
+        return if (storedDate == today) {
+            configPrefs.getInt(KEY_DAILY_VISION_COUNT, 0).coerceAtLeast(0)
+        } else 0
+    }
+
+    fun incrementDailyVisionSessionsUsed(): Int {
+        val today = LocalDate.now().toString()
+        val next = loadDailyVisionSessionsUsed() + 1
+        configPrefs.edit()
+            .putString(KEY_DAILY_VISION_DATE, today)
+            .putInt(KEY_DAILY_VISION_COUNT, next)
+            .apply()
+        return next
     }
 
     fun incrementDailyTurnsUsed(): Int {
@@ -731,6 +753,9 @@ class SecurePreferences(context: Context) : BuildStudioProviderVault {
         private const val KEY_MEMORY_PAUSED = "venom_memory_paused"
         private const val KEY_VOICE_PERSONALITY = "venom_voice_personality"
         private const val KEY_ORB_STYLE = "venom_orb_style"
+        private const val KEY_UI_DESIGN_THEME = "venom_ui_design_theme"
+        private const val KEY_DAILY_VISION_DATE = "venom_daily_vision_date"
+        private const val KEY_DAILY_VISION_COUNT = "venom_daily_vision_count"
         private const val KEY_PREVIOUS_ORB_STYLE = "venom_previous_orb_style"
         private const val KEY_PREVIOUS_MODEL_ID = "venom_previous_model_id"
         private const val KEY_PREVIOUS_SYSTEM_INSTRUCTION = "venom_previous_system_instruction"

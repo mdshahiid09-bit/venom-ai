@@ -20,6 +20,21 @@ data class RecentNotificationItem(
 
 class VenomNotificationListenerService : NotificationListenerService() {
 
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        instance = this
+    }
+
+    override fun onListenerDisconnected() {
+        if (instance === this) instance = null
+        super.onListenerDisconnected()
+    }
+
+    override fun onDestroy() {
+        if (instance === this) instance = null
+        super.onDestroy()
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn == null) return
         val pkg = sbn.packageName ?: return
@@ -105,6 +120,8 @@ class VenomNotificationListenerService : NotificationListenerService() {
         private const val MAX_RECENT = 10
         private val lock = Any()
         private val recentList = ArrayList<RecentNotificationItem>(MAX_RECENT)
+        @Volatile
+        private var instance: VenomNotificationListenerService? = null
 
         private val MESSAGING_PACKAGES = setOf(
             "com.whatsapp",
@@ -121,6 +138,24 @@ class VenomNotificationListenerService : NotificationListenerService() {
 
         fun getRecentNotifications(): List<RecentNotificationItem> = synchronized(lock) {
             recentList.toList()
+        }
+
+        fun dismissNotification(key: String): Boolean {
+            val svc = instance ?: return false
+            return runCatching {
+                svc.cancelNotification(key)
+                synchronized(lock) { recentList.removeAll { it.key == key } }
+                true
+            }.getOrDefault(false)
+        }
+
+        fun dismissAllNotifications(): Boolean {
+            val svc = instance ?: return false
+            return runCatching {
+                svc.cancelAllNotifications()
+                synchronized(lock) { recentList.clear() }
+                true
+            }.getOrDefault(false)
         }
 
         fun isNotificationAccessEnabled(context: Context): Boolean {

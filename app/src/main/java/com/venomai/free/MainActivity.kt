@@ -58,7 +58,9 @@ import com.venomai.free.ui.components.GlassConfirmationDialog
 import com.venomai.free.ui.components.VenomBottomBar
 import com.venomai.free.ui.screens.ApiKeySectionScreen
 import com.venomai.free.ui.screens.ChatScreen
+import com.venomai.free.data.model.UiDesignTheme
 import com.venomai.free.ui.screens.CustomizationScreen
+import com.venomai.free.ui.screens.UiDesignCustomizationScreen
 import com.venomai.free.ui.screens.ForcedUpdateScreen
 import com.venomai.free.ui.screens.HomeScreen
 import com.venomai.free.ui.screens.MaintenanceScreen
@@ -121,7 +123,10 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val rootState by viewModel.uiState.collectAsStateWithLifecycle()
-            VenomAiTheme(darkMode = rootState.appDarkMode) {
+            VenomAiTheme(
+                darkMode = rootState.appDarkMode,
+                designTheme = UiDesignTheme.fromId(rootState.settings.uiDesignThemeId)
+            ) {
                 VenomRootApp(viewModel = viewModel)
             }
         }
@@ -160,6 +165,32 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
         viewModel.startForcedUpdateDownload()
     }
 
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            viewModel.toggleLiveCamera()
+        } else {
+            viewModel.notifyPermissionDenied("Camera permission is required for Live Camera Vision PiP.")
+        }
+    }
+
+    fun requestCameraAndToggle() {
+        if (uiState.isLiveCameraEnabled) {
+            viewModel.toggleLiveCamera()
+            return
+        }
+        val camGranted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.CAMERA
+        ) == PackageManager.PERMISSION_GRANTED
+        if (camGranted) {
+            viewModel.toggleLiveCamera()
+        } else {
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
+
     val systemDark = isSystemInDarkTheme()
     val isBuildStudioScreen = uiState.currentScreen == AppScreen.BuildStudioSection ||
         uiState.currentScreen == AppScreen.BuildStudioAiProvidersSection ||
@@ -168,7 +199,8 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
         uiState.currentScreen == AppScreen.BuildStudioAndroidBuilderSection ||
         uiState.currentScreen == AppScreen.BuildStudioDeploySection ||
         uiState.currentScreen == AppScreen.BuildStudioBackupSection
-    val useDarkStatusBar = uiState.appDarkMode || (isBuildStudioScreen && when (uiState.settings.buildStudioThemeMode) {
+    val activeUiDesign = UiDesignTheme.fromId(uiState.settings.uiDesignThemeId)
+    val useDarkStatusBar = uiState.appDarkMode || (activeUiDesign != UiDesignTheme.DEFAULT && activeUiDesign.spec.isDark) || (isBuildStudioScreen && when (uiState.settings.buildStudioThemeMode) {
         BuildStudioThemeMode.DARK -> true
         BuildStudioThemeMode.LIGHT -> false
         BuildStudioThemeMode.SYSTEM -> systemDark
@@ -390,7 +422,15 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                 AppScreen.CustomizationSection -> CustomizationScreen(
                     uiState = uiState,
                     onBack = { viewModel.navigateBack() },
-                    onUpdateSettings = { msg, fn -> viewModel.updateSettings(msg, fn) }
+                    onUpdateSettings = { msg, fn -> viewModel.updateSettings(msg, fn) },
+                    onOpenPlansLicense = { viewModel.navigateTo(AppScreen.PlansLicenseSection) }
+                )
+
+                AppScreen.UiDesignStudioSection -> UiDesignCustomizationScreen(
+                    uiState = uiState,
+                    onBack = { viewModel.navigateBack() },
+                    onUpdateSettings = { msg, fn -> viewModel.updateSettings(msg, fn) },
+                    onOpenPlansLicense = { viewModel.navigateTo(AppScreen.PlansLicenseSection) }
                 )
 
                 AppScreen.VoiceStudioSection -> VoiceStudioScreen(
@@ -737,7 +777,10 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                                     onMinimizeApp = { (context as? Activity)?.moveTaskToBack(true) },
                                     onDismissError = { viewModel.dismissErrorBanner() },
                                     onDismissAnnouncement = { viewModel.dismissAnnouncement(it) },
-                                    onAnnouncementViewed = { viewModel.markAnnouncementViewed(it) }
+                                    onAnnouncementViewed = { viewModel.markAnnouncementViewed(it) },
+                                    onToggleCamera = { requestCameraAndToggle() },
+                                    onFlipCameraLens = { viewModel.flipLiveCameraLens() },
+                                    onCameraFrameCaptured = { viewModel.onCameraFrameCaptured(it) }
                                 )
 
                                 MainTab.CHAT -> ChatScreen(

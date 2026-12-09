@@ -1,7 +1,12 @@
 package com.venomai.free.data.live
 
 import com.venomai.free.data.chat.GeminiChatClient
+import com.venomai.free.data.model.VenomPresets
 import com.venomai.free.viewmodel.VenomViewModel
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -86,5 +91,44 @@ class QuotaFallbackAndRedactionTest {
             triedFallbackModels = tried
         )
         assertNull(step3)
+    }
+
+    @Test
+    fun thinkingConfigPerLiveModel_matchesOfficialLowLatencyProtocol() {
+        // 2.5 Native Audio must disable thinking (thinkingBudget = 0) to prevent 10-25s hidden reasoning lag
+        val cfg25 = GeminiLiveClient.buildThinkingConfigForModel("gemini-2.5-flash-native-audio-preview-12-2025")
+        assertEquals(0, cfg25?.get("thinkingBudget")?.jsonPrimitive?.intOrNull)
+
+        // 3.1 Flash Live uses MINIMAL thinkingLevel
+        val cfg31 = GeminiLiveClient.buildThinkingConfigForModel("gemini-3.1-flash-live-preview")
+        assertEquals("MINIMAL", cfg31?.get("thinkingLevel")?.jsonPrimitive?.content)
+
+        // 3.8 Extended Thinking requires LOW/MEDIUM/HIGH (never MINIMAL)
+        val cfgExt = GeminiLiveClient.buildThinkingConfigForModel("gemini-3.8-live-extended-thinking")
+        assertEquals("LOW", cfgExt?.get("thinkingLevel")?.jsonPrimitive?.content)
+
+        // 4 Live (fast default mode) & 3.8 Live must omit thinkingConfig
+        assertNull(GeminiLiveClient.buildThinkingConfigForModel("gemini-4-live"))
+        assertNull(GeminiLiveClient.buildThinkingConfigForModel("gemini-3.8-live"))
+    }
+
+    @Test
+    fun nativeAudioLivePresets_omitLanguageCodeToPrevent1007Rejection() {
+        for (model in VenomPresets.models) {
+            assertFalse(
+                "Native audio Live model ${model.id} must omit speechConfig.languageCode",
+                model.supportsLanguageCode
+            )
+        }
+    }
+
+    @Test
+    fun nonBlockingToolsDecoration_addsBehaviorForExtendedThinking() {
+        val tools = GeminiLiveClient.buildAllToolsJsonArray(includeGoogleSearch = true, nonBlockingTools = true)
+        val fnDecls = tools.first().jsonObject["functionDeclarations"]!!.jsonArray
+        assertTrue(fnDecls.isNotEmpty())
+        fnDecls.forEach { decl ->
+            assertEquals("NON_BLOCKING", decl.jsonObject["behavior"]?.jsonPrimitive?.content)
+        }
     }
 }

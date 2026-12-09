@@ -41,9 +41,18 @@ fun MenuHubScreen(
             iconRes = R.drawable.ic_spark,
             accent = VenomColors.VioletAccent,
             title = "Customization",
-            subtitle = "Choose from 8 live premium ORB styles (${OrbStyle.fromId(uiState.settings.orbStyleId).displayName} active).",
+            subtitle = "Choose from ${OrbStyle.entries.size} live ORB styles (${OrbStyle.freeOrbs.size} Free + ${OrbStyle.premiumOrbs.size} PRO) (${OrbStyle.fromId(uiState.settings.orbStyleId).displayName} active).",
             badge = "ORB",
             onClick = { onNavigateSection(AppScreen.CustomizationSection) }
+        )
+
+        SectionNavCard(
+            iconRes = R.drawable.ic_layers,
+            accent = VenomColors.AmberAccent,
+            title = "UI/UX Design Studio",
+            subtitle = "12 Paid Full-App Design Systems (${com.venomai.free.data.model.UiDesignTheme.fromId(uiState.settings.uiDesignThemeId).displayName} active).",
+            badge = "12 PRO",
+            onClick = { onNavigateSection(AppScreen.UiDesignStudioSection) }
         )
 
         val flags = uiState.rtdbState.snapshot.featureFlags

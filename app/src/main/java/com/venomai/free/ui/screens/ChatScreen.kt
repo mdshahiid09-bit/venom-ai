@@ -101,11 +101,11 @@ fun ChatScreen(
             .padding(horizontal = 18.dp)
             .padding(top = 12.dp, bottom = 108.dp)
     ) {
-        // Clay Header
+        // Clay Header (center title column weighted so right-corner Trash & Settings icons NEVER squish)
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             ClayCircleIconButton(
                 iconRes = R.drawable.ic_menu,
@@ -114,20 +114,29 @@ fun ChatScreen(
                 onClick = onOpenMenu
             )
 
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
                 Text(
                     text = "Live Transcript",
                     style = MaterialTheme.typography.titleLarge,
                     color = ClayColors.TextDark,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 val isLiveHeader = uiState.connectionState != LiveConnectionState.IDLE &&
                     uiState.connectionState != LiveConnectionState.ERROR
                 val activeHeaderModel = if (isLiveHeader) {
-                    val m = uiState.activeLiveModelId ?: uiState.settings.modelId
+                    val m = com.venomai.free.data.model.VenomPresets.shortModelDisplayName(
+                        uiState.activeLiveModelId ?: uiState.settings.modelId
+                    )
                     if (uiState.isUsingFallbackLiveModel) "$m (Fallback)" else m
                 } else {
-                    val m = uiState.activeChatModelId ?: com.venomai.free.data.chat.GeminiChatClient.DEFAULT_CHAT_MODEL
+                    val m = com.venomai.free.data.model.VenomPresets.shortModelDisplayName(
+                        uiState.activeChatModelId ?: com.venomai.free.data.chat.GeminiChatClient.DEFAULT_CHAT_MODEL
+                    )
                     if (uiState.isUsingFallbackChatModel) "$m (Fallback)" else m
                 }
                 val isFallbackShown = if (isLiveHeader) {
@@ -140,11 +149,15 @@ fun ChatScreen(
                     style = MaterialTheme.typography.labelSmall,
                     color = if (isFallbackShown) Color(0xFFD97706) else ClayColors.AccentBlue,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 if (uiState.transcripts.isNotEmpty()) {
                     ClayCircleIconButton(
                         iconRes = R.drawable.ic_trash,

@@ -205,6 +205,7 @@ fun VenomOrb(
                     OrbStyle.CRYSTAL -> drawCrystal(center, baseRadius, phase, breathe, smoothAmp, stateAccent)
                     OrbStyle.MINIMAL_GLOW -> drawMinimalGlow(center, baseRadius, breathe, smoothAmp, stateAccent)
                     OrbStyle.ENERGY_WAVE -> drawEnergyWave(center, baseRadius, phase, breathe, smoothAmp, stateAccent)
+                    else -> drawPremiumOrb(orbStyle, center, baseRadius, phase, breathe, smoothAmp, stateAccent, lowPowerMode || pauseParticles)
                 }
             }
         }

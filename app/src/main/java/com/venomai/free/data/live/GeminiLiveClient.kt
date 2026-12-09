@@ -209,10 +209,8 @@ class GeminiLiveClient(
                             put("languageCode", settings.languageCode)
                         }
                     })
-                    if (modelMeta.supportsThinkingLevel) {
-                        put("thinkingConfig", buildJsonObject {
-                            put("thinkingLevel", "MINIMAL")
-                        })
+                    buildThinkingConfigForModel(settings.modelId)?.let { thinkingCfg ->
+                        put("thinkingConfig", thinkingCfg)
                     }
                 })
                 put("systemInstruction", buildJsonObject {
@@ -220,7 +218,8 @@ class GeminiLiveClient(
                         add(buildJsonObject { put("text", fullSystemPrompt) })
                     })
                 })
-                put("tools", buildTools(includeGoogleSearch))
+                val requiresNonBlockingTools = settings.modelId.contains("extended-thinking", ignoreCase = true)
+                put("tools", buildAllToolsJsonArray(includeGoogleSearch = includeGoogleSearch, nonBlockingTools = requiresNonBlockingTools))
                 put("inputAudioTranscription", buildJsonObject {})
                 put("outputAudioTranscription", buildJsonObject {})
                 put("realtimeInputConfig", buildJsonObject {
@@ -228,8 +227,8 @@ class GeminiLiveClient(
                         put("disabled", false)
                         put("startOfSpeechSensitivity", startSensitivity)
                         put("endOfSpeechSensitivity", "END_SENSITIVITY_HIGH")
-                        put("prefixPaddingMs", 160)
-                        put("silenceDurationMs", settings.vadSilenceMs.coerceIn(320, 1200))
+                        put("prefixPaddingMs", 120)
+                        put("silenceDurationMs", settings.vadSilenceMs.coerceIn(240, 1200))
                     })
                     put(
                         "activityHandling",
@@ -286,6 +285,36 @@ class GeminiLiveClient(
                     put("data", b64)
                     put("mimeType", "audio/pcm;rate=16000")
                 })
+            })
+        }
+        return ws.send(payload.toString())
+    }
+
+    /**
+     * Signals end of user speech burst to Gemini Live API so server VAD flushes cached
+     * audio immediately instead of waiting for an idle silence timeout.
+     */
+    fun sendVideoFrame(jpegBytes: ByteArray): Boolean {
+        val ws = webSocket ?: return false
+        if (!isSetupCompleted.get() || jpegBytes.isEmpty()) return false
+        val b64 = Base64.encodeToString(jpegBytes, Base64.NO_WRAP)
+        val payload = buildJsonObject {
+            put("realtimeInput", buildJsonObject {
+                put("video", buildJsonObject {
+                    put("data", b64)
+                    put("mimeType", "image/jpeg")
+                })
+            })
+        }
+        return ws.send(payload.toString())
+    }
+
+    fun sendAudioStreamEnd(): Boolean {
+        val ws = webSocket ?: return false
+        if (!isSetupCompleted.get()) return false
+        val payload = buildJsonObject {
+            put("realtimeInput", buildJsonObject {
+                put("audioStreamEnd", true)
             })
         }
         return ws.send(payload.toString())
@@ -403,6 +432,10 @@ class GeminiLiveClient(
         return when {
             safeReason.contains("API key", ignoreCase = true) ->
                 "Session rejected: invalid or restricted Gemini API key."
+            code == 1007 && safeReason.isNotBlank() ->
+                "Setup rejected by Gemini Live API (1007): $safeReason"
+            code == 1007 ->
+                "Setup rejected by Gemini Live API (1007). Incompatible model configuration."
             code == 1008 && safeReason.isNotBlank() ->
                 "Session rejected (1008): $safeReason"
             code == 1008 ->
@@ -425,6 +458,30 @@ class GeminiLiveClient(
 
     companion object {
         private val KEY_QUERY_REGEX = Regex("""([?&]key=)[^&\s]+""", RegexOption.IGNORE_CASE)
+
+        /**
+         * Returns the exact per-model thinkingConfig supported by the Gemini Live v1beta API:
+         * - gemini-2.5-flash-native-audio-preview-12-2025: thinkingBudget = 0 (disables 10-25s hidden thinking)
+         * - gemini-3.1-flash-live-preview: thinkingLevel = "MINIMAL" (lowest latency)
+         * - gemini-3.8-live-extended-thinking: thinkingLevel = "LOW" (MINIMAL is rejected with 1007)
+         * - gemini-4-live: null (omitted = Fast Default Mode, 3x faster Time to First Audio)
+         * - gemini-3.8-live: null (thinkingConfig unsupported on 3.8 Live; omitting avoids 1007)
+         */
+        fun buildThinkingConfigForModel(modelId: String): JsonObject? {
+            val normalized = modelId.removePrefix("models/").trim().lowercase()
+            return when {
+                normalized.contains("2.5-flash-native-audio") -> buildJsonObject {
+                    put("thinkingBudget", 0)
+                }
+                normalized.contains("3.1-flash-live") -> buildJsonObject {
+                    put("thinkingLevel", "MINIMAL")
+                }
+                normalized.contains("extended-thinking") -> buildJsonObject {
+                    put("thinkingLevel", "LOW")
+                }
+                else -> null
+            }
+        }
 
         fun sanitizeErrorText(raw: String, apiKey: String = ""): String {
             var cleaned = raw.trim()
@@ -883,16 +940,151 @@ class GeminiLiveClient(
                     })
                     put("required", buildJsonArray { add(JsonPrimitive("query")) })
                 })
+            },
+            buildJsonObject {
+                put("name", "set_ui_design_tool")
+                put("description", "Switch Venom Ai full-app UI/UX design theme (12 PRO themes like Cyberpunk HUD, Liquid Glass, Royal Gold, Obsidian, Matrix, Synthwave, Arctic Frost, or Default Clay).")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("theme", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Theme name or id (or 'list' to list all themes, 'default' to reset)")
+                        })
+                    })
+                    put("required", buildJsonArray { add(JsonPrimitive("theme")) })
+                })
+            },
+            buildJsonObject {
+                put("name", "read_screen_tool")
+                put("description", "Read current Android screen text, buttons, and interactive elements via Accessibility Vision.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("max_elements", buildJsonObject {
+                            put("type", "INTEGER")
+                            put("description", "Max UI elements to return (default 45)")
+                        })
+                    })
+                })
+            },
+            buildJsonObject {
+                put("name", "screen_action_tool")
+                put("description", "Perform an action on screen: tap, long_press, type, scroll (up/down/left/right), back, home, or recents.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("action", buildJsonObject { put("type", "STRING"); put("description", "tap, long_press, type, scroll, back, home, recents") })
+                        put("target_label", buildJsonObject { put("type", "STRING"); put("description", "Visible button/field label to target") })
+                        put("text", buildJsonObject { put("type", "STRING"); put("description", "Text to type when action=type") })
+                        put("direction", buildJsonObject { put("type", "STRING"); put("description", "up, down, left, right for scroll") })
+                        put("x", buildJsonObject { put("type", "INTEGER"); put("description", "Optional X coordinate") })
+                        put("y", buildJsonObject { put("type", "INTEGER"); put("description", "Optional Y coordinate") })
+                    })
+                    put("required", buildJsonArray { add(JsonPrimitive("action")) })
+                })
+            },
+            buildJsonObject {
+                put("name", "hardware_control_gateway")
+                put("description", "Advanced hardware control: flashlight (on/off/sos), volume (per stream: media/ring/alarm/call/notification), dnd (priority/alarms/total_silence/off), app_launcher (Hinglish/English app aliases).")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("tool", buildJsonObject { put("type", "STRING"); put("description", "flashlight, volume, dnd, app_launcher") })
+                        put("action", buildJsonObject { put("type", "STRING"); put("description", "Action such as on, off, sos, up, down, status, mute, max, priority, alarms") })
+                        put("stream", buildJsonObject { put("type", "STRING"); put("description", "media, ring, alarm, call, notification") })
+                        put("percent", buildJsonObject { put("type", "INTEGER"); put("description", "Volume percentage 0..100") })
+                        put("app_name", buildJsonObject { put("type", "STRING"); put("description", "App name or alias (yt, wa, insta, gpay, maps)") })
+                    })
+                    put("required", buildJsonArray { add(JsonPrimitive("tool")) })
+                })
+            },
+            buildJsonObject {
+                put("name", "communication_sos_gateway")
+                put("description", "Communication & safety gateway: create_contact, search_contacts, read_notifications, dismiss_notification, send_sms, emergency_sos (GPS + Maps SMS + Call with confirmation).")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("tool", buildJsonObject { put("type", "STRING"); put("description", "create_contact, search_contacts, read_notifications, dismiss_notification, send_sms, emergency_sos") })
+                        put("name", buildJsonObject { put("type", "STRING"); put("description", "Contact name") })
+                        put("phone", buildJsonObject { put("type", "STRING"); put("description", "Phone number") })
+                        put("email", buildJsonObject { put("type", "STRING"); put("description", "Optional email") })
+                        put("query", buildJsonObject { put("type", "STRING"); put("description", "Search query") })
+                        put("app_name", buildJsonObject { put("type", "STRING"); put("description", "App filter or target") })
+                        put("target", buildJsonObject { put("type", "STRING"); put("description", "Notification key, app name, or 'all'") })
+                        put("message", buildJsonObject { put("type", "STRING"); put("description", "SMS body text") })
+                        put("direct_send", buildJsonObject { put("type", "BOOLEAN"); put("description", "True to send SMS directly when permitted") })
+                        put("emergency_number", buildJsonObject { put("type", "STRING"); put("description", "Emergency number to dial (default 112)") })
+                        put("confirmed", buildJsonObject { put("type", "BOOLEAN"); put("description", "True only after explicit user SOS confirmation") })
+                    })
+                    put("required", buildJsonArray { add(JsonPrimitive("tool")) })
+                })
+            },
+            buildJsonObject {
+                put("name", "productivity_media_gateway")
+                put("description", "Productivity, local SQLite organizers, ML Kit QR/OCR & media: set_alarm, set_timer, schedule_reminder, create_calendar_event, add_expense, expense_summary, add_note, search_notes, log_habit, list_habits, scan_qr, scan_ocr, media_control, voice_recorder, ambient_noise.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("tool", buildJsonObject { put("type", "STRING"); put("description", "Tool name from description") })
+                        put("action", buildJsonObject { put("type", "STRING"); put("description", "play/pause/next/previous/start/stop") })
+                        put("title", buildJsonObject { put("type", "STRING"); put("description", "Event, reminder, note, or habit title") })
+                        put("message", buildJsonObject { put("type", "STRING"); put("description", "Reminder or note message") })
+                        put("content", buildJsonObject { put("type", "STRING"); put("description", "Note body content") })
+                        put("label", buildJsonObject { put("type", "STRING"); put("description", "Alarm or timer label") })
+                        put("hour", buildJsonObject { put("type", "INTEGER"); put("description", "Alarm hour 0..23") })
+                        put("minute", buildJsonObject { put("type", "INTEGER"); put("description", "Alarm minute 0..59") })
+                        put("seconds", buildJsonObject { put("type", "INTEGER"); put("description", "Timer duration in seconds") })
+                        put("delay_minutes", buildJsonObject { put("type", "INTEGER"); put("description", "Reminder delay in minutes") })
+                        put("amount", buildJsonObject { put("type", "NUMBER"); put("description", "Expense amount") })
+                        put("currency", buildJsonObject { put("type", "STRING"); put("description", "Currency code e.g. INR, USD") })
+                        put("category", buildJsonObject { put("type", "STRING"); put("description", "Expense category") })
+                        put("note", buildJsonObject { put("type", "STRING"); put("description", "Expense note") })
+                        put("days", buildJsonObject { put("type", "INTEGER"); put("description", "Days window for expense_summary") })
+                        put("query", buildJsonObject { put("type", "STRING"); put("description", "Search query for notes") })
+                        put("habit", buildJsonObject { put("type", "STRING"); put("description", "Habit name to log") })
+                        put("mode", buildJsonObject { put("type", "STRING"); put("description", "Ambient noise mode: rain, brown, white, focus") })
+                    })
+                    put("required", buildJsonArray { add(JsonPrimitive("tool")) })
+                })
+            },
+            buildJsonObject {
+                put("name", "weather_travel_gateway")
+                put("description", "Weather, travel & translation: weather_aqi (live temperature + AQI), nearby_places (Maps search), save_parking (save GPS), find_parking (navigate back), translate_voice (20+ languages).")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("tool", buildJsonObject { put("type", "STRING"); put("description", "weather_aqi, nearby_places, save_parking, find_parking, translate_voice") })
+                        put("city", buildJsonObject { put("type", "STRING"); put("description", "City name for weather_aqi") })
+                        put("query", buildJsonObject { put("type", "STRING"); put("description", "Place search query for nearby_places") })
+                        put("label", buildJsonObject { put("type", "STRING"); put("description", "Parking label") })
+                        put("note", buildJsonObject { put("type", "STRING"); put("description", "Parking floor/pillar note") })
+                        put("text", buildJsonObject { put("type", "STRING"); put("description", "Text to translate") })
+                        put("target_language", buildJsonObject { put("type", "STRING"); put("description", "Target language for translation") })
+                        put("source_language", buildJsonObject { put("type", "STRING"); put("description", "Optional source language") })
+                    })
+                    put("required", buildJsonArray { add(JsonPrimitive("tool")) })
+                })
             }
         )
 
         fun buildFunctionDeclarationsOnlyJsonArray(): JsonArray = buildAllToolsJsonArray(includeGoogleSearch = false)
 
-        fun buildAllToolsJsonArray(includeGoogleSearch: Boolean = true): JsonArray = buildJsonArray {
+        fun buildAllToolsJsonArray(
+            includeGoogleSearch: Boolean = true,
+            nonBlockingTools: Boolean = false
+        ): JsonArray = buildJsonArray {
+            fun decorate(decl: JsonObject): JsonObject {
+                if (!nonBlockingTools || decl.containsKey("behavior")) return decl
+                return buildJsonObject {
+                    decl.forEach { (k, v) -> put(k, v) }
+                    put("behavior", "NON_BLOCKING")
+                }
+            }
             add(buildJsonObject {
                 put("functionDeclarations", buildJsonArray {
-                    buildDeviceAndMemoryDeclarations().forEach { add(it) }
-                    AppToolRegistry.buildFunctionDeclarationsList().forEach { add(it) }
+                    buildDeviceAndMemoryDeclarations().forEach { add(decorate(it)) }
+                    AppToolRegistry.buildFunctionDeclarationsList().forEach { add(decorate(it)) }
                 })
             })
             if (includeGoogleSearch) {

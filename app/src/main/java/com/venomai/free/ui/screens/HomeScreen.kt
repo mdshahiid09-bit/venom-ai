@@ -48,13 +48,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.venomai.free.R
 import com.venomai.free.data.model.LiveConnectionState
 import com.venomai.free.data.model.OrbStyle
+import com.venomai.free.data.model.VenomPresets
 import com.venomai.free.data.model.VenomUiState
 import com.venomai.free.ui.components.ClayColors
+import com.venomai.free.ui.components.LiveCameraVisionPip
 import com.venomai.free.ui.components.VenomOrb
 import com.venomai.free.ui.components.claySurface
 import kotlinx.coroutines.delay
@@ -73,6 +76,9 @@ fun HomeScreen(
     onDismissError: () -> Unit,
     onDismissAnnouncement: (com.venomai.free.data.remote.RemoteAnnouncement) -> Unit = {},
     onAnnouncementViewed: (com.venomai.free.data.remote.RemoteAnnouncement) -> Unit = {},
+    onToggleCamera: () -> Unit = {},
+    onFlipCameraLens: () -> Unit = {},
+    onCameraFrameCaptured: (ByteArray) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -152,15 +158,16 @@ fun HomeScreen(
             .padding(top = 14.dp, bottom = 112.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Slim Clay Header
+        // Slim Clay Header (left content weighted so right-corner Settings icon & timer NEVER squish)
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
+                modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 ClayCircleIconButton(
                     iconRes = R.drawable.ic_menu,
@@ -169,13 +176,15 @@ fun HomeScreen(
                     onClick = onOpenMenu
                 )
 
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = assistantTitle,
                         style = MaterialTheme.typography.titleLarge,
                         color = ClayColors.TextDark,
-                        letterSpacing = 4.sp,
-                        fontWeight = FontWeight.Bold
+                        letterSpacing = 3.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -191,18 +200,25 @@ fun HomeScreen(
                             text = uiState.statusMessage,
                             style = MaterialTheme.typography.labelSmall,
                             color = ClayColors.TextMuted,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                         if (uiState.isBargeInEnabled) {
                             Text(
                                 text = "• Barge-In",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color(0xFF10B981),
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
-                    val shownLiveModel = uiState.activeLiveModelId ?: uiState.settings.modelId
+                    val shownLiveModel = VenomPresets.shortModelDisplayName(
+                        uiState.activeLiveModelId ?: uiState.settings.modelId
+                    )
                     val isLiveFallback = uiState.isUsingFallbackLiveModel && isLive
                     Text(
                         text = if (isLiveFallback) {
@@ -215,28 +231,41 @@ fun HomeScreen(
                         style = MaterialTheme.typography.labelSmall,
                         color = if (isLiveFallback) Color(0xFFD97706) else ClayColors.AccentBlue,
                         fontWeight = FontWeight.SemiBold,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 if (isLive) {
                     // Live Call Timer Badge
                     Box(
                         modifier = Modifier
                             .claySurface(color = ClayColors.UserBubbleSky, cornerRadius = 24.dp, depth = 6.dp)
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                            .padding(horizontal = 10.dp, vertical = 9.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = durationText,
-                            style = MaterialTheme.typography.labelLarge,
+                            style = MaterialTheme.typography.labelMedium,
                             color = ClayColors.TextDark,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
+
+                ClayCircleIconButton(
+                    iconRes = R.drawable.ic_spark,
+                    contentDescription = if (uiState.isLiveCameraEnabled) "Turn Off Live Camera" else "Turn On Live Camera",
+                    tint = if (uiState.isLiveCameraEnabled) Color(0xFF10B981) else ClayColors.TextDark,
+                    onClick = onToggleCamera
+                )
 
                 ClayCircleIconButton(
                     iconRes = R.drawable.ic_settings,
@@ -556,6 +585,18 @@ fun HomeScreen(
         announcement = activeAnnouncement,
         onDismiss = onDismissAnnouncement
     )
+        if (uiState.isLiveCameraEnabled) {
+            LiveCameraVisionPip(
+                useFrontCamera = uiState.useFrontCamera,
+                onToggleLens = onFlipCameraLens,
+                onClose = onToggleCamera,
+                onFrameCaptured = onCameraFrameCaptured,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(top = 74.dp, end = 16.dp)
+            )
+        }
     }
 }
 

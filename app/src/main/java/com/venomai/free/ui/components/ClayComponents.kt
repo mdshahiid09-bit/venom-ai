@@ -26,27 +26,81 @@ import com.venomai.free.ui.theme.VenomColors
 
 object ClayColors {
     private val dark: Boolean get() = VenomColors.isDarkMode
+    private val custom: Boolean get() = VenomColors.activeDesignTheme != com.venomai.free.data.model.UiDesignTheme.DEFAULT
+    private val spec get() = VenomColors.activeDesignTheme.spec
 
-    val BgTop: Color get() = if (dark) Color(0xFF0B1020) else Color(0xFFEEF1FB)
-    val BgBottom: Color get() = if (dark) Color(0xFF121B33) else Color(0xFFDCE3F6)
+    val BgTop: Color get() = when {
+        custom -> spec.bgTop
+        dark -> Color(0xFF0B1020)
+        else -> Color(0xFFEEF1FB)
+    }
+    val BgBottom: Color get() = when {
+        custom -> spec.bgBottom
+        dark -> Color(0xFF121B33)
+        else -> Color(0xFFDCE3F6)
+    }
 
-    val BlobPink: Color get() = if (dark) Color(0x24EC4899) else Color(0x52F7C9DD)
-    val BlobSky: Color get() = if (dark) Color(0x260EA5E9) else Color(0x52BFE3FF)
-    val BlobLavender: Color get() = if (dark) Color(0x286366F1) else Color(0x52D3C8FF)
+    val BlobPink: Color get() = when {
+        custom -> spec.accentSecondary.copy(alpha = if (spec.isDark) 0.16f else 0.22f)
+        dark -> Color(0x24EC4899)
+        else -> Color(0x52F7C9DD)
+    }
+    val BlobSky: Color get() = when {
+        custom -> spec.accentPrimary.copy(alpha = if (spec.isDark) 0.18f else 0.24f)
+        dark -> Color(0x260EA5E9)
+        else -> Color(0x52BFE3FF)
+    }
+    val BlobLavender: Color get() = when {
+        custom -> spec.accentPrimary.copy(alpha = if (spec.isDark) 0.14f else 0.18f)
+        dark -> Color(0x286366F1)
+        else -> Color(0x52D3C8FF)
+    }
 
-    val SurfaceWhite: Color get() = if (dark) Color(0xFF18223A) else Color(0xFFF8FAFF)
-    val SurfaceSoft: Color get() = if (dark) Color(0xFF141D32) else Color(0xFFEEF3FD)
-    val UserBubbleSky: Color get() = if (dark) Color(0xFF1B3358) else Color(0xFFD7EEFF)
-    val AssistantBubbleWhite: Color get() = if (dark) Color(0xFF1A2540) else Color(0xFFFAFBFD)
+    val SurfaceWhite: Color get() = when {
+        custom -> spec.surface
+        dark -> Color(0xFF18223A)
+        else -> Color(0xFFF8FAFF)
+    }
+    val SurfaceSoft: Color get() = when {
+        custom -> spec.surfaceSoft
+        dark -> Color(0xFF141D32)
+        else -> Color(0xFFEEF3FD)
+    }
+    val UserBubbleSky: Color get() = when {
+        custom -> spec.accentPrimary.copy(alpha = if (spec.isDark) 0.26f else 0.18f)
+        dark -> Color(0xFF1B3358)
+        else -> Color(0xFFD7EEFF)
+    }
+    val AssistantBubbleWhite: Color get() = when {
+        custom -> spec.surface
+        dark -> Color(0xFF1A2540)
+        else -> Color(0xFFFAFBFD)
+    }
 
     val ChipRunningYellow: Color get() = if (dark) Color(0xFF3E3110) else Color(0xFFFEF08A)
     val ChipSuccessGreen: Color get() = if (dark) Color(0xFF123627) else Color(0xFFBBF7D0)
     val ChipErrorPink: Color get() = if (dark) Color(0xFF421724) else Color(0xFFFECDD3)
 
-    val TextDark: Color get() = if (dark) Color(0xFFF1F5FF) else Color(0xFF2B3350)
-    val TextMuted: Color get() = if (dark) Color(0xFFA3B4D9) else Color(0xFF5D6A8A)
-    val AccentCyan: Color get() = if (dark) Color(0xFF38BDF8) else Color(0xFF5AD7F5)
-    val AccentBlue: Color get() = if (dark) Color(0xFF7B93FF) else Color(0xFF5B7CFA)
+    val TextDark: Color get() = when {
+        custom -> spec.textPrimary
+        dark -> Color(0xFFF1F5FF)
+        else -> Color(0xFF2B3350)
+    }
+    val TextMuted: Color get() = when {
+        custom -> spec.textSecondary
+        dark -> Color(0xFFA3B4D9)
+        else -> Color(0xFF5D6A8A)
+    }
+    val AccentCyan: Color get() = when {
+        custom -> spec.accentSecondary
+        dark -> Color(0xFF38BDF8)
+        else -> Color(0xFF5AD7F5)
+    }
+    val AccentBlue: Color get() = when {
+        custom -> spec.accentPrimary
+        dark -> Color(0xFF7B93FF)
+        else -> Color(0xFF5B7CFA)
+    }
     val ShadowDark: Color get() = if (dark) Color(0x88040812) else Color(0x366B7CA8)
     val HighlightLight: Color get() = if (dark) Color(0x244B6399) else Color(0xE8FFFFFF)
 }

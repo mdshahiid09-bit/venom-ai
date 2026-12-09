@@ -105,6 +105,18 @@ fun PermissionsSectionScreen(
             PackageManager.PERMISSION_GRANTED
     }
 
+    val cameraGranted = remember(refreshTick) {
+        ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
+    val locationGranted = remember(refreshTick) {
+        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
     val notificationsGranted = remember(refreshTick) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
@@ -116,11 +128,25 @@ fun PermissionsSectionScreen(
 
     val contactsGranted = remember(refreshTick) {
         ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) ==
+            PackageManager.PERMISSION_GRANTED &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CONTACTS) ==
             PackageManager.PERMISSION_GRANTED
     }
 
     val callPhoneGranted = remember(refreshTick) {
         ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
+    val smsGranted = remember(refreshTick) {
+        ContextCompat.checkSelfPermission(context, Manifest.permission.SEND_SMS) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
+    val calendarGranted = remember(refreshTick) {
+        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) ==
+            PackageManager.PERMISSION_GRANTED &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CALENDAR) ==
             PackageManager.PERMISSION_GRANTED
     }
 
@@ -226,7 +252,7 @@ fun PermissionsSectionScreen(
     val items = listOf(
         PermissionItemStatus(
             title = "Microphone Access",
-            description = "Required for real-time Gemini Live voice conversations and reactive clay orb audio.",
+            description = "Required for real-time Gemini Live voice conversations, voice memos, and reactive clay orb audio.",
             iconRes = R.drawable.ic_mic,
             isGranted = micGranted,
             actionLabel = if (micGranted) "Manage" else "Grant",
@@ -236,8 +262,35 @@ fun PermissionsSectionScreen(
             }
         ),
         PermissionItemStatus(
+            title = "Camera (Live Vision & QR/OCR)",
+            description = "Powers Live Camera Vision PiP, real-time object analysis, and on-device ML Kit QR/Document OCR scanning.",
+            iconRes = R.drawable.ic_spark,
+            isGranted = cameraGranted,
+            actionLabel = if (cameraGranted) "Manage" else "Grant",
+            onAction = {
+                if (cameraGranted) openAppDetails(context)
+                else singlePermissionLauncher.launch(Manifest.permission.CAMERA)
+            }
+        ),
+        PermissionItemStatus(
+            title = "Location (Wi-Fi SSID, Weather, SOS & Parking)",
+            description = "Reads Wi-Fi network name, live Weather/AQI, Nearby Places, Parking Spot GPS, and Emergency SOS location.",
+            iconRes = R.drawable.ic_bolt,
+            isGranted = locationGranted,
+            actionLabel = if (locationGranted) "Manage" else "Grant",
+            onAction = {
+                if (locationGranted) openAppDetails(context)
+                else multiPermissionLauncher.launch(
+                    arrayOf(
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION
+                    )
+                )
+            }
+        ),
+        PermissionItemStatus(
             title = "Notifications",
-            description = "Shows active live session indicator and real-time OTA update download progress.",
+            description = "Shows active live session indicator, scheduled WorkManager reminders, and OTA update download progress.",
             iconRes = R.drawable.ic_info,
             isGranted = notificationsGranted,
             actionLabel = if (notificationsGranted) "Manage" else "Allow",
@@ -250,25 +303,51 @@ fun PermissionsSectionScreen(
             }
         ),
         PermissionItemStatus(
-            title = "Contacts Access",
-            description = "Lets Venom Ai search contacts, call by name, and send WhatsApp messages.",
+            title = "Contacts Access (Read & Write)",
+            description = "Lets Venom Ai search contacts, save new contacts by voice, call by name, and send WhatsApp messages.",
             iconRes = R.drawable.ic_chat,
             isGranted = contactsGranted,
             actionLabel = if (contactsGranted) "Manage" else "Grant",
             onAction = {
                 if (contactsGranted) openAppDetails(context)
-                else singlePermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+                else multiPermissionLauncher.launch(
+                    arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS)
+                )
             }
         ),
         PermissionItemStatus(
             title = "Phone Calls",
-            description = "Allows direct calling via call_contact after your explicit voice confirmation.",
+            description = "Allows direct calling via call_contact and Emergency SOS after your explicit voice confirmation.",
             iconRes = R.drawable.ic_speaker,
             isGranted = callPhoneGranted,
             actionLabel = if (callPhoneGranted) "Manage" else "Grant",
             onAction = {
                 if (callPhoneGranted) openAppDetails(context)
                 else singlePermissionLauncher.launch(Manifest.permission.CALL_PHONE)
+            }
+        ),
+        PermissionItemStatus(
+            title = "SMS Messaging & SOS Alerts",
+            description = "Allows sending SMS messages and Emergency SOS GPS alerts directly when you command it.",
+            iconRes = R.drawable.ic_chat,
+            isGranted = smsGranted,
+            actionLabel = if (smsGranted) "Manage" else "Grant",
+            onAction = {
+                if (smsGranted) openAppDetails(context)
+                else singlePermissionLauncher.launch(Manifest.permission.SEND_SMS)
+            }
+        ),
+        PermissionItemStatus(
+            title = "Calendar Events (Read & Write)",
+            description = "Lets Venom Ai schedule meetings and create calendar events directly from voice commands.",
+            iconRes = R.drawable.ic_info,
+            isGranted = calendarGranted,
+            actionLabel = if (calendarGranted) "Manage" else "Grant",
+            onAction = {
+                if (calendarGranted) openAppDetails(context)
+                else multiPermissionLauncher.launch(
+                    arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
+                )
             }
         ),
         PermissionItemStatus(
@@ -342,7 +421,7 @@ fun PermissionsSectionScreen(
         ),
         PermissionItemStatus(
             title = "Notification Access (Listener)",
-            description = "Allows Venom Ai to read your 10 most recent notifications when you ask (RAM only).",
+            description = "Allows Venom Ai to read and dismiss your recent notifications when you ask (RAM only).",
             iconRes = R.drawable.ic_info,
             isGranted = notificationAccessGranted,
             actionLabel = if (notificationAccessGranted) "Enabled" else "Enable",
@@ -350,7 +429,7 @@ fun PermissionsSectionScreen(
         ),
         PermissionItemStatus(
             title = "Automation Service (Accessibility)",
-            description = "Enables WhatsApp Send, YouTube auto-play, Screenshot Capture, and Lock Screen tools when commanded.",
+            description = "Enables Screen Vision (read/tap screen), WhatsApp Send, YouTube auto-play, Screenshot Capture, and Lock Screen tools.",
             iconRes = R.drawable.ic_bolt,
             isGranted = accessibilityGranted,
             actionLabel = if (accessibilityGranted) "Enabled" else "Enable",
@@ -416,8 +495,15 @@ fun PermissionsSectionScreen(
                     onClick = {
                         val runtimePerms = mutableListOf(
                             Manifest.permission.RECORD_AUDIO,
+                            Manifest.permission.CAMERA,
+                            Manifest.permission.ACCESS_FINE_LOCATION,
+                            Manifest.permission.ACCESS_COARSE_LOCATION,
                             Manifest.permission.READ_CONTACTS,
-                            Manifest.permission.CALL_PHONE
+                            Manifest.permission.WRITE_CONTACTS,
+                            Manifest.permission.CALL_PHONE,
+                            Manifest.permission.SEND_SMS,
+                            Manifest.permission.READ_CALENDAR,
+                            Manifest.permission.WRITE_CALENDAR
                         )
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                             runtimePerms.add(Manifest.permission.BLUETOOTH_CONNECT)

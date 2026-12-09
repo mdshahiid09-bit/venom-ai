@@ -15,8 +15,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.TextButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -55,8 +59,11 @@ private data class PreviewStateOption(
 fun CustomizationScreen(
     uiState: VenomUiState,
     onBack: () -> Unit,
-    onUpdateSettings: (String, (VenomSettings) -> VenomSettings) -> Unit
+    onUpdateSettings: (String, (VenomSettings) -> VenomSettings) -> Unit,
+    onOpenPlansLicense: () -> Unit = {}
 ) {
+    val entitlements = uiState.currentEntitlements()
+    var lockedOrbPrompt by remember { mutableStateOf<OrbStyle?>(null) }
     val savedStyle = OrbStyle.fromId(uiState.settings.orbStyleId)
     var selectedStyle by remember(savedStyle) { mutableStateOf(savedStyle) }
     var previewIndex by remember { mutableStateOf(1) } // Start on Listening preview
@@ -183,8 +190,12 @@ fun CustomizationScreen(
             ) {
                 Button(
                     onClick = {
-                        onUpdateSettings("ORB style set to ${selectedStyle.displayName}.") {
-                            it.copy(orbStyleId = selectedStyle.id)
+                        if (!entitlements.isOrbAllowed(selectedStyle.id)) {
+                            lockedOrbPrompt = selectedStyle
+                        } else {
+                            onUpdateSettings("ORB style set to ${selectedStyle.displayName}.") {
+                                it.copy(orbStyleId = selectedStyle.id)
+                            }
                         }
                     },
                     enabled = hasUnsavedChanges,
@@ -232,37 +243,104 @@ fun CustomizationScreen(
             }
         }
 
-        // 2. Premium 2-Column ORB Style Gallery (Real Compose Canvas Previews)
+        // 2. Free ORB Gallery (8 Styles — Unlocked on All Plans)
         Text(
-            text = "ORB STYLE GALLERY (${OrbStyle.entries.size} STYLES)",
+            text = "FREE ORBS (${OrbStyle.freeOrbs.size} STYLES • ALL PLANS)",
             style = MaterialTheme.typography.labelSmall,
-            color = VenomColors.TextSecondary,
+            color = VenomColors.EmeraldAccent,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(horizontal = 4.dp)
         )
 
-        val pairs = remember { OrbStyle.entries.chunked(2) }
-        pairs.forEach { rowStyles ->
+        val freePairs = remember { OrbStyle.freeOrbs.chunked(2) }
+        freePairs.forEach { rowStyles ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 rowStyles.forEach { style ->
-                    val isSelected = style == selectedStyle
-                    val isApplied = style == savedStyle
                     OrbStyleGalleryCard(
                         style = style,
-                        isSelected = isSelected,
-                        isApplied = isApplied,
+                        isSelected = style == selectedStyle,
+                        isApplied = style == savedStyle,
+                        isLocked = !entitlements.isOrbAllowed(style.id),
                         onSelect = { selectedStyle = style },
                         modifier = Modifier.weight(1f)
                     )
                 }
-                if (rowStyles.size == 1) {
-                    Spacer(modifier = Modifier.weight(1f))
-                }
+                if (rowStyles.size == 1) Spacer(modifier = Modifier.weight(1f))
             }
         }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        // 3. Next-Gen Paid PRO ORB Gallery (22 AGSL/Canvas Styles)
+        Text(
+            text = "NEXT-GEN PRO ORBS (${OrbStyle.premiumOrbs.size} STYLES • PRO / MAX)",
+            style = MaterialTheme.typography.labelSmall,
+            color = VenomColors.AmberAccent,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 4.dp)
+        )
+
+        val proPairs = remember { OrbStyle.premiumOrbs.chunked(2) }
+        proPairs.forEach { rowStyles ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                rowStyles.forEach { style ->
+                    val locked = !entitlements.isOrbAllowed(style.id)
+                    OrbStyleGalleryCard(
+                        style = style,
+                        isSelected = style == selectedStyle,
+                        isApplied = style == savedStyle,
+                        isLocked = locked,
+                        onSelect = {
+                            if (locked) {
+                                lockedOrbPrompt = style
+                            } else {
+                                selectedStyle = style
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                if (rowStyles.size == 1) Spacer(modifier = Modifier.weight(1f))
+            }
+        }
+    }
+
+    lockedOrbPrompt?.let { lockedOrb ->
+        AlertDialog(
+            onDismissRequest = { lockedOrbPrompt = null },
+            title = {
+                Text(
+                    text = "${lockedOrb.displayName} (PRO)",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = "${lockedOrb.subtitle}. Upgrade to Venom PRO or MAX to unlock all ${OrbStyle.premiumOrbs.size} Next-Gen AGSL/Canvas Orbs."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        lockedOrbPrompt = null
+                        onOpenPlansLicense()
+                    }
+                ) {
+                    Text("Upgrade Plan")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { lockedOrbPrompt = null }) {
+                    Text("Not Now")
+                }
+            }
+        )
     }
 }
 
@@ -271,6 +349,7 @@ private fun OrbStyleGalleryCard(
     style: OrbStyle,
     isSelected: Boolean,
     isApplied: Boolean,
+    isLocked: Boolean = false,
     onSelect: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -293,10 +372,12 @@ private fun OrbStyleGalleryCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = style.badge,
+                    text = if (isLocked) "LOCKED • PRO" else style.badge,
                     style = MaterialTheme.typography.labelSmall,
-                    color = VenomColors.TextMuted,
-                    fontWeight = FontWeight.Bold
+                    color = if (isLocked) VenomColors.AmberAccent else VenomColors.TextMuted,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 if (isSelected || isApplied) {
                     Box(

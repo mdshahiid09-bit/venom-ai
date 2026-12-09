@@ -314,6 +314,38 @@ class VenomAccessibilityService : AccessibilityService() {
             }.getOrDefault(false)
         }
 
+        fun captureScreenSummary(maxElements: Int = 45): String {
+            val svc = instance ?: return "Venom Accessibility Service is not running."
+            return ScreenVisionManager.captureScreenSummary(svc, maxElements)
+        }
+
+        fun performScreenAction(
+            action: String,
+            targetLabel: String? = null,
+            text: String = "",
+            direction: String = "down",
+            x: Int? = null,
+            y: Int? = null
+        ): Boolean {
+            val svc = instance ?: return false
+            return when (action.trim().lowercase()) {
+                "tap", "click" -> when {
+                    !targetLabel.isNullOrBlank() -> ScreenVisionManager.tapElementByLabel(svc, targetLabel, longPress = false)
+                    x != null && y != null -> ScreenVisionManager.tapByCoordinates(svc, x, y, longPress = false)
+                    else -> false
+                }
+                "long_press", "long_click" -> when {
+                    !targetLabel.isNullOrBlank() -> ScreenVisionManager.tapElementByLabel(svc, targetLabel, longPress = true)
+                    x != null && y != null -> ScreenVisionManager.tapByCoordinates(svc, x, y, longPress = true)
+                    else -> false
+                }
+                "type", "input", "set_text" -> ScreenVisionManager.typeTextIntoTarget(svc, targetLabel, text)
+                "scroll", "swipe" -> ScreenVisionManager.scrollDirection(svc, direction)
+                "back", "home", "recents", "overview" -> ScreenVisionManager.performGlobalNavigation(svc, action)
+                else -> false
+            }
+        }
+
         fun lockScreen(): Boolean {
             val svc = instance ?: return false
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
