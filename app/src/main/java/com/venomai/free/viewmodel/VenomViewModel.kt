@@ -1184,7 +1184,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 if (studioIntent != null) {
                     val studioReply = handleBuildStudioTextBridge(studioIntent)
-                    appendTranscriptMessage(TranscriptRole.ASSISTANT, studioReply)
+                    appendTranscriptMessage(TranscriptRole.VENOM, studioReply)
                     _uiState.update { it.copy(liveOutputPreview = "") }
                     return@launch
                 }
