@@ -112,6 +112,31 @@ enum class BuildStudioThemeMode(val id: String, val label: String) {
     }
 }
 
+enum class BargeInSensitivity(
+    val id: String,
+    val label: String,
+    val minConsecutiveFrames: Int,
+    val minVoicedFrames: Int,
+    val minRmsFloor: Float
+) {
+    LOW("low", "Strict (Anti-Echo)", 6, 5, 0.088f),
+    BALANCED("balanced", "Balanced", 4, 3, 0.062f),
+    HIGH("high", "Instant", 3, 2, 0.045f);
+
+    companion object {
+        fun fromId(raw: String?): BargeInSensitivity =
+            entries.firstOrNull { it.id == raw?.trim()?.lowercase() } ?: BALANCED
+    }
+}
+
+data class InterruptGateTelemetry(
+    val aecHardwareActive: Boolean = false,
+    val confirmedBargeInCount: Int = 0,
+    val suppressedEchoInterruptCount: Int = 0,
+    val lastInterruptReason: String = "None",
+    val lastInterruptAtMs: Long = 0L
+)
+
 data class VenomSettings(
     val apiKey: String = "",
     val modelId: String = "gemini-3.8-live",
@@ -119,6 +144,9 @@ data class VenomSettings(
     val languageCode: String = "hi-IN",
     val systemInstruction: String = DEFAULT_SYSTEM_INSTRUCTION,
     val bargeInEnabled: Boolean = true,
+    val antiSelfInterruptGuardEnabled: Boolean = true,
+    val bargeInSensitivity: BargeInSensitivity = BargeInSensitivity.BALANCED,
+    val bargeInCooldownMs: Int = 850,
     val loudspeakerEnabled: Boolean = true,
     val vadSilenceMs: Int = 220,
     val highSpeechSensitivity: Boolean = true,
@@ -376,6 +404,7 @@ sealed interface AppScreen {
     data object LogsSection : AppScreen
     data object VoicePersonalitySection : AppScreen
     data object OwnerVoiceIdSection : AppScreen
+    data object InterruptBargeInSection : AppScreen
     data object BuildStudioSection : AppScreen
     data object BuildStudioAiProvidersSection : AppScreen
     data object BuildStudioProjectsSection : AppScreen
@@ -437,6 +466,7 @@ data class VenomUiState(
     val ownerVoiceConfig: OwnerVoiceConfig = OwnerVoiceConfig(),
     val enrolledOwners: List<OwnerVoiceProfile> = emptyList(),
     val voiceGateTelemetry: LiveVoiceGateTelemetry = LiveVoiceGateTelemetry(),
+    val interruptTelemetry: InterruptGateTelemetry = InterruptGateTelemetry(),
     val rtdbState: RtdbUiState = RtdbUiState(),
     val licenseState: CustomerLicenseState = CustomerLicenseState(),
     val dailyTurnsUsed: Int = 0,

@@ -67,6 +67,7 @@ import com.venomai.free.ui.screens.ModelsSectionScreen
 import com.venomai.free.ui.screens.PermissionsSectionScreen
 import com.venomai.free.ui.screens.GirlfriendModeScreen
 import com.venomai.free.ui.screens.GlobalInstructionsScreen
+import com.venomai.free.ui.screens.InterruptBargeInScreen
 import com.venomai.free.ui.screens.PersonalInfoScreen
 import com.venomai.free.ui.screens.BuyPlanScreen
 import com.venomai.free.ui.screens.OwnerVoiceIdScreen
@@ -396,6 +397,18 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onResetConfig = { viewModel.resetGirlfriendMode() },
                     onPreviewFemaleVoice = { voiceId -> viewModel.previewVoice(voiceId, girlfriendPreview = true) },
                     onStartLiveWithGirlfriend = { viewModel.startLiveWithGirlfriendMode() }
+                )
+
+                AppScreen.InterruptBargeInSection -> InterruptBargeInScreen(
+                    uiState = uiState,
+                    onBack = { viewModel.navigateBack() },
+                    onToggleBargeIn = { viewModel.toggleBargeInEnabled(it) },
+                    onToggleAntiSelfInterrupt = { viewModel.toggleAntiSelfInterruptGuard(it) },
+                    onSelectSensitivity = { viewModel.selectBargeInSensitivity(it) },
+                    onSelectCooldownMs = { viewModel.setBargeInCooldownMs(it) },
+                    onManualInterruptNow = { viewModel.manualInterruptCurrentSpeech() },
+                    onRefreshTelemetry = { viewModel.refreshInterruptTelemetry() },
+                    onResetTelemetry = { viewModel.resetInterruptTelemetry() }
                 )
 
                 AppScreen.OwnerVoiceIdSection -> OwnerVoiceIdScreen(

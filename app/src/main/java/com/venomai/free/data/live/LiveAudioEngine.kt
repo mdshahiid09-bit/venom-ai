@@ -21,12 +21,15 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import com.venomai.free.data.model.BargeInSensitivity
+import com.venomai.free.data.model.InterruptGateTelemetry
 import com.venomai.free.data.model.OwnerVoiceConfig
 import com.venomai.free.data.model.OwnerVoiceProfile
 import com.venomai.free.data.model.VoiceVerificationDecision
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
@@ -63,6 +66,13 @@ class LiveAudioEngine(
     private val isMutedFlag = AtomicBoolean(false)
     private val aecActiveFlag = AtomicBoolean(false)
     private val bargeInEnabledFlag = AtomicBoolean(true)
+    private val antiSelfInterruptGuardFlag = AtomicBoolean(true)
+    private val bargeInSensitivityRef = AtomicReference(BargeInSensitivity.BALANCED)
+    private val bargeInCooldownMsRef = AtomicLong(850L)
+    private val suppressedEchoCount = AtomicInteger(0)
+    private val confirmedBargeInCount = AtomicInteger(0)
+    private val lastInterruptReasonRef = AtomicReference("None")
+    private val lastInterruptAtMsRef = AtomicLong(0L)
     private val lastPlaybackActiveMs = AtomicLong(0L)
     private val lastUserSpeechAtMs = AtomicLong(0L)
     private val engineStartedAtMs = AtomicLong(0L)
@@ -77,10 +87,16 @@ class LiveAudioEngine(
     fun start(
         loudspeakerEnabled: Boolean,
         micGainBoostEnabled: Boolean,
-        bargeInEnabled: Boolean = true
+        bargeInEnabled: Boolean = true,
+        antiSelfInterruptGuard: Boolean = true,
+        bargeInSensitivity: BargeInSensitivity = BargeInSensitivity.BALANCED,
+        bargeInCooldownMs: Int = 850
     ) {
         if (!isRunning.compareAndSet(false, true)) return
         bargeInEnabledFlag.set(bargeInEnabled)
+        antiSelfInterruptGuardFlag.set(antiSelfInterruptGuard)
+        bargeInSensitivityRef.set(bargeInSensitivity)
+        bargeInCooldownMsRef.set(bargeInCooldownMs.coerceIn(400, 1500).toLong())
         engineStartedAtMs.set(System.currentTimeMillis())
         lastUserSpeechAtMs.set(0L)
         bargeInHoldUntilMs.set(0L)
@@ -297,12 +313,16 @@ class LiveAudioEngine(
                     val now = System.currentTimeMillis()
                     val isInBargeInHold = now < bargeInHoldUntilMs.get()
                     val elapsedSincePlayback = now - lastPlaybackActiveMs.get()
+                    val strictEchoGuard = antiSelfInterruptGuardFlag.get()
+                    val sensitivity = bargeInSensitivityRef.get()
+                    val activeWindowMs = if (strictEchoGuard) 320L else ACTIVE_PLAYBACK_WINDOW_MS
+                    val echoTailMs = if (strictEchoGuard) 1050L else ECHO_GATE_TAIL_MS
                     val isActivelyPlaying = !isInBargeInHold && (
                         playbackQueue.isNotEmpty() ||
-                            elapsedSincePlayback <= ACTIVE_PLAYBACK_WINDOW_MS
+                            elapsedSincePlayback <= activeWindowMs
                         )
                     val isInEchoTail = !isInBargeInHold && !isActivelyPlaying &&
-                        elapsedSincePlayback <= ECHO_GATE_TAIL_MS
+                        elapsedSincePlayback <= echoTailMs
 
                     // Boost mic gently when not actively playing; avoid amplifying speaker bleed
                     if (micGainBoostEnabled && !isActivelyPlaying) {
@@ -351,8 +371,12 @@ class LiveAudioEngine(
                         }
 
                         isActivelyPlaying -> {
-
-                            if (bargeInEnabledFlag.get() && now >= bargeInCooldownUntilMs.get() && analysis.isSpeechCandidate) {
+                            val strongUserSpeech = shouldConfirmBargeInFrame(
+                                analysis = analysis,
+                                sensitivity = sensitivity,
+                                antiSelfInterruptGuard = strictEchoGuard
+                            )
+                            if (bargeInEnabledFlag.get() && now >= bargeInCooldownUntilMs.get() && strongUserSpeech) {
                                 bargeInConfirmFrames++
                                 if (analysis.isVoicedSpeech) {
                                     bargeInVoicedFrames++
@@ -362,8 +386,10 @@ class LiveAudioEngine(
                                 }
                                 bargePreBuffer.addLast(data)
 
-                                if (bargeInConfirmFrames >= vadConfig.bargeInMinConsecutiveFrames &&
-                                    bargeInVoicedFrames >= vadConfig.bargeInMinVoicedFrames
+                                val requiredConsecutive = maxOf(sensitivity.minConsecutiveFrames, if (strictEchoGuard) 4 else vadConfig.bargeInMinConsecutiveFrames)
+                                val requiredVoiced = maxOf(sensitivity.minVoicedFrames, if (strictEchoGuard) 3 else vadConfig.bargeInMinVoicedFrames)
+                                if (bargeInConfirmFrames >= requiredConsecutive &&
+                                    bargeInVoicedFrames >= requiredVoiced
                                 ) {
                                     val gateAllowed = if (!ownerGateActive) {
                                         true
@@ -392,7 +418,10 @@ class LiveAudioEngine(
                                         talkConfirmStreak = TALK_CONFIRM_CONSECUTIVE_FRAMES
                                         lastUserSpeechAtMs.set(now)
                                         bargeInHoldUntilMs.set(now + BARGE_IN_DROP_HOLD_MS)
-                                        bargeInCooldownUntilMs.set(now + BARGE_IN_COOLDOWN_MS)
+                                        bargeInCooldownUntilMs.set(now + bargeInCooldownMsRef.get())
+                                        confirmedBargeInCount.incrementAndGet()
+                                        lastInterruptReasonRef.set("User Speech Barge-In")
+                                        lastInterruptAtMsRef.set(now)
                                         flushPlayback()
                                         onUserBargeIn()
                                         bargeInConfirmFrames = 0
@@ -417,6 +446,9 @@ class LiveAudioEngine(
                                     onPcmCaptured(if (read == CAPTURE_CHUNK_BYTES) silenceChunk else ByteArray(read))
                                 }
                             } else {
+                                if (analysis.isSpeechCandidate && !strongUserSpeech) {
+                                    suppressedEchoCount.incrementAndGet()
+                                }
                                 bargeInConfirmFrames = 0
                                 bargeInVoicedFrames = 0
                                 talkConfirmStreak = 0
@@ -430,7 +462,12 @@ class LiveAudioEngine(
                             bargeInConfirmFrames = 0
                             bargeInVoicedFrames = 0
                             bargePreBuffer.clear()
-                            if (analysis.isSpeechCandidate && analysis.isVoicedSpeech) {
+                            val allowTailSpeech = shouldBreakEchoTail(
+                                analysis = analysis,
+                                sensitivity = sensitivity,
+                                antiSelfInterruptGuard = strictEchoGuard
+                            )
+                            if (allowTailSpeech) {
                                 lastPlaybackActiveMs.set(0L)
                                 if (sustainedTalkFrame) {
                                     talkConfirmStreak++
@@ -443,6 +480,9 @@ class LiveAudioEngine(
                                     onInputAmplitude(analysis.rms)
                                 onPcmCaptured(data)
                             } else {
+                                if (analysis.isSpeechCandidate) {
+                                    suppressedEchoCount.incrementAndGet()
+                                }
                                 talkConfirmStreak = 0
                                 onInputAmplitude(0f)
                                 onPcmCaptured(if (read == CAPTURE_CHUNK_BYTES) silenceChunk else ByteArray(read))
@@ -643,6 +683,54 @@ class LiveAudioEngine(
         return true
     }
 
+    fun setBargeInEnabled(enabled: Boolean) {
+        bargeInEnabledFlag.set(enabled)
+    }
+
+    fun setAntiSelfInterruptGuard(enabled: Boolean) {
+        antiSelfInterruptGuardFlag.set(enabled)
+    }
+
+    fun setBargeInSensitivity(sensitivity: BargeInSensitivity) {
+        bargeInSensitivityRef.set(sensitivity)
+    }
+
+    fun setBargeInCooldownMs(cooldownMs: Int) {
+        bargeInCooldownMsRef.set(cooldownMs.coerceIn(400, 1500).toLong())
+    }
+
+    fun recordExternalInterrupt(reason: String, wasSuppressed: Boolean = false) {
+        if (wasSuppressed) {
+            suppressedEchoCount.incrementAndGet()
+        } else {
+            lastInterruptReasonRef.set(reason)
+            lastInterruptAtMsRef.set(System.currentTimeMillis())
+        }
+    }
+
+    fun resetInterruptTelemetry() {
+        suppressedEchoCount.set(0)
+        confirmedBargeInCount.set(0)
+        lastInterruptReasonRef.set("None")
+        lastInterruptAtMsRef.set(0L)
+    }
+
+    fun currentInterruptTelemetry(): InterruptGateTelemetry {
+        return InterruptGateTelemetry(
+            aecHardwareActive = aecActiveFlag.get(),
+            confirmedBargeInCount = confirmedBargeInCount.get(),
+            suppressedEchoInterruptCount = suppressedEchoCount.get(),
+            lastInterruptReason = lastInterruptReasonRef.get(),
+            lastInterruptAtMs = lastInterruptAtMsRef.get()
+        )
+    }
+
+    fun isActivelyPlayingAudio(): Boolean {
+        val now = System.currentTimeMillis()
+        val elapsed = now - lastPlaybackActiveMs.get()
+        return playbackQueue.isNotEmpty() || elapsed <= 320L
+    }
+
     fun flushPlayback() {
         playbackGeneration.incrementAndGet()
         playbackQueue.clear()
@@ -749,6 +837,33 @@ class LiveAudioEngine(
          * Strict sustained voiced-speech gate used for Free Talk-Time metering so room fans,
          * AC hum, traffic noise, wind, claps, and mic hiss never advance the Free quota timer.
          */
+        fun shouldConfirmBargeInFrame(
+            analysis: VadFrameAnalysis,
+            sensitivity: BargeInSensitivity,
+            antiSelfInterruptGuard: Boolean
+        ): Boolean {
+            if (!analysis.isSpeechCandidate || analysis.isTransientImpulse) return false
+            val minRms = if (antiSelfInterruptGuard) {
+                maxOf(sensitivity.minRmsFloor, analysis.noiseFloor * 2.6f)
+            } else {
+                maxOf(sensitivity.minRmsFloor * 0.8f, analysis.noiseFloor * 2.0f)
+            }
+            val minConf = if (antiSelfInterruptGuard) 0.58f else 0.45f
+            return analysis.rms >= minRms && analysis.speechConfidence >= minConf
+        }
+
+        fun shouldBreakEchoTail(
+            analysis: VadFrameAnalysis,
+            sensitivity: BargeInSensitivity,
+            antiSelfInterruptGuard: Boolean
+        ): Boolean {
+            if (!analysis.isSpeechCandidate || !analysis.isVoicedSpeech) return false
+            if (!antiSelfInterruptGuard) return true
+            return !analysis.isTransientImpulse &&
+                analysis.speechConfidence >= 0.64f &&
+                analysis.rms >= maxOf(sensitivity.minRmsFloor, analysis.noiseFloor * 2.5f)
+        }
+
         fun isSustainedTalkSpeechFrame(analysis: VadFrameAnalysis): Boolean {
             return !analysis.isTransientImpulse &&
                 analysis.isSpeechCandidate &&

@@ -12,6 +12,7 @@ import com.venomai.free.buildstudio.providers.BuildStudioAiConfigStorage
 import com.venomai.free.buildstudio.providers.BuildStudioProviderVault
 import com.venomai.free.buildstudio.providers.BuildTargetType
 import com.venomai.free.buildstudio.providers.ProviderSecretPreview
+import com.venomai.free.data.model.BargeInSensitivity
 import com.venomai.free.data.model.BuildStudioThemeMode
 import com.venomai.free.data.model.TranscriptMessage
 import com.venomai.free.data.model.OrbStyle
@@ -81,6 +82,9 @@ class SecurePreferences(context: Context) : BuildStudioProviderVault {
             VenomSettings.DEFAULT_SYSTEM_INSTRUCTION
         ) ?: VenomSettings.DEFAULT_SYSTEM_INSTRUCTION
         val bargeIn = configPrefs.getBoolean(KEY_BARGE_IN, true)
+        val antiSelfInterrupt = configPrefs.getBoolean(KEY_ANTI_SELF_INTERRUPT, true)
+        val bargeSensitivity = BargeInSensitivity.fromId(configPrefs.getString(KEY_BARGE_SENSITIVITY, "balanced"))
+        val bargeCooldownMs = configPrefs.getInt(KEY_BARGE_COOLDOWN_MS, 850).coerceIn(400, 1500)
         val loudspeaker = configPrefs.getBoolean(KEY_LOUDSPEAKER, true)
         val vadSilenceMs = configPrefs.getInt(KEY_VAD_SILENCE_MS, 220)
         val highSensitivity = configPrefs.getBoolean(KEY_HIGH_SENSITIVITY, true)
@@ -101,6 +105,9 @@ class SecurePreferences(context: Context) : BuildStudioProviderVault {
             languageCode = languageCode,
             systemInstruction = systemInstruction,
             bargeInEnabled = bargeIn,
+            antiSelfInterruptGuardEnabled = antiSelfInterrupt,
+            bargeInSensitivity = bargeSensitivity,
+            bargeInCooldownMs = bargeCooldownMs,
             loudspeakerEnabled = loudspeaker,
             vadSilenceMs = vadSilenceMs,
             highSpeechSensitivity = highSensitivity,
@@ -149,6 +156,9 @@ class SecurePreferences(context: Context) : BuildStudioProviderVault {
             .putString(KEY_LANGUAGE_CODE, settings.languageCode)
             .putString(KEY_SYSTEM_INSTRUCTION, settings.systemInstruction)
             .putBoolean(KEY_BARGE_IN, settings.bargeInEnabled)
+            .putBoolean(KEY_ANTI_SELF_INTERRUPT, settings.antiSelfInterruptGuardEnabled)
+            .putString(KEY_BARGE_SENSITIVITY, settings.bargeInSensitivity.id)
+            .putInt(KEY_BARGE_COOLDOWN_MS, settings.bargeInCooldownMs)
             .putBoolean(KEY_LOUDSPEAKER, settings.loudspeakerEnabled)
             .putInt(KEY_VAD_SILENCE_MS, settings.vadSilenceMs)
             .putBoolean(KEY_HIGH_SENSITIVITY, settings.highSpeechSensitivity)
@@ -656,6 +666,9 @@ class SecurePreferences(context: Context) : BuildStudioProviderVault {
         private const val KEY_HINGLISH_MIGRATED = "venom_hinglish_locale_migrated"
         private const val KEY_SYSTEM_INSTRUCTION = "gemini_system_instruction"
         private const val KEY_BARGE_IN = "gemini_barge_in"
+        private const val KEY_ANTI_SELF_INTERRUPT = "venom_anti_self_interrupt"
+        private const val KEY_BARGE_SENSITIVITY = "venom_barge_sensitivity"
+        private const val KEY_BARGE_COOLDOWN_MS = "venom_barge_cooldown_ms"
         private const val KEY_LOUDSPEAKER = "venom_loudspeaker_enabled"
         private const val KEY_VAD_SILENCE_MS = "venom_vad_silence_ms"
         private const val KEY_HIGH_SENSITIVITY = "venom_high_speech_sensitivity"

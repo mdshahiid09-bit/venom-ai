@@ -1,3 +1,9 @@
+## v1.0.92 (Build 93) — Dedicated Interrupt & Barge-In Control Section + Self-Interrupt Fix
+- **Dedicated Interrupt & Barge-In Section (`InterruptBargeInScreen.kt`, `MenuHubScreen.kt`):**
+  - Added a dedicated Command Module for **Voice Barge-In ON/OFF**, **Anti-Self-Interrupt Echo Guard ON/OFF**, **Speak-to-Interrupt Sensitivity** (`Strict (Anti-Echo)` / `Balanced` / `Instant`), **Re-Interrupt Cooldown** (`500ms` / `850ms` / `1200ms`), **Live Interrupt Telemetry** (Hardware AEC status, Confirmed Barge-Ins, Blocked False Echo Self-Interrupts, Last Interrupt Reason), and **Interrupt AI Now** / **Reset Counters** buttons.
+- **Self-Interrupt Bug Fix (`LiveAudioEngine.kt`, `VenomViewModel.kt`, `SecurePreferences.kt`):**
+  - Fixed speaker echo & tail bleed from falsely triggering `onInterrupted` / `onUserBargeIn` by expanding loudspeaker active/echo-tail windows when Anti-Self-Interrupt Echo Guard is active, enforcing strict voiced confidence & RMS-to-noise-floor gating (`shouldConfirmBargeInFrame` / `shouldBreakEchoTail`), and suppressing server VAD echoes when Barge-In is turned OFF.
+
 ## v1.0.91 (Build 92) — Voice-Controlled Autonomous Build Studio, Localhost Server & Native Notifications
 - **Real Localhost HTTP Server (`LocalWebsiteServer.kt`):**
   - Serves generated single-file `index.html` and workspace assets from `127.0.0.1:<free_port>` inside the app-managed local workspace, with Start / Restart / Stop controls and direct Android Chrome launch (`http://127.0.0.1:PORT`).

@@ -62,6 +62,19 @@ fun MenuHubScreen(
         )
 
         SectionNavCard(
+            iconRes = R.drawable.ic_mic_on,
+            accent = VenomColors.EmeraldAccent,
+            title = "Interrupt & Barge-In",
+            subtitle = if (uiState.settings.bargeInEnabled) {
+                "Barge-In ON (${uiState.settings.bargeInSensitivity.label}) • Echo Guard ${if (uiState.settings.antiSelfInterruptGuardEnabled) "ON" else "OFF"}."
+            } else {
+                "Barge-In OFF (uninterrupted AI speech) • Manual Tap Interrupt ready."
+            },
+            badge = if (uiState.settings.bargeInEnabled) "BARGE-IN" else "LOCKED",
+            onClick = { onNavigateSection(AppScreen.InterruptBargeInSection) }
+        )
+
+        SectionNavCard(
             iconRes = R.drawable.ic_info,
             accent = VenomColors.EmeraldAccent,
             title = "Personal Information",

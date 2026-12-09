@@ -66,6 +66,7 @@ import com.venomai.free.data.live.OwnerVoiceEnrollmentRecorder
 import com.venomai.free.data.live.SpeakerEmbeddingEngine
 import com.venomai.free.data.model.OwnerVoiceConfig
 import com.venomai.free.data.model.OwnerVoiceProfile
+import com.venomai.free.data.model.BargeInSensitivity
 import com.venomai.free.data.model.LiveVoiceGateTelemetry
 import com.venomai.free.data.storage.OwnerVoiceStore
 import com.venomai.free.data.live.PlaybackDispatchResult
@@ -198,7 +199,10 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             audioEngine.start(
                 loudspeakerEnabled = currentSettings.loudspeakerEnabled,
                 micGainBoostEnabled = currentSettings.micGainBoostEnabled,
-                bargeInEnabled = currentSettings.bargeInEnabled
+                bargeInEnabled = currentSettings.bargeInEnabled,
+                antiSelfInterruptGuard = currentSettings.antiSelfInterruptGuardEnabled,
+                bargeInSensitivity = currentSettings.bargeInSensitivity,
+                bargeInCooldownMs = currentSettings.bargeInCooldownMs
             )
             LiveSessionService.start(appContext, isMuted = _uiState.value.isMuted, status = if (_uiState.value.isMuted) "Microphone muted" else "Listening on ${currentSettings.modelId}")
             retryAttempts = 0
@@ -213,6 +217,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     connectionState = LiveConnectionState.LISTENING,
                     statusMessage = "Listening",
                     errorBanner = null,
+                    interruptTelemetry = audioEngine.currentInterruptTelemetry(),
                     telemetry = state.telemetry.copy(
                         handshakeLatencyMs = handshakeLatencyMs,
                         sessionStartedAtMs = System.currentTimeMillis(),
@@ -336,11 +341,18 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
         override fun onInterrupted(sessionId: Long, responseId: String?) {
             val now = System.currentTimeMillis()
+            val settings = _uiState.value.settings
+            if (!settings.bargeInEnabled && audioEngine.isActivelyPlayingAudio()) {
+                audioEngine.recordExternalInterrupt("Server Echo Suppressed (Barge-In OFF)", wasSuppressed = true)
+                _uiState.update { it.copy(interruptTelemetry = audioEngine.currentInterruptTelemetry()) }
+                return
+            }
             if (now - lastInterruptHandledMs < 280L) {
                 audioEngine.clearBargeInGate()
                 return
             }
             lastInterruptHandledMs = now
+            audioEngine.recordExternalInterrupt("Server VAD Interrupt")
             playbackController.cancelActiveResponse(sessionId, responseId, "server_interrupted")
             audioEngine.clearBargeInGate()
             commitPendingModelTurnIfNeeded()
@@ -349,7 +361,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update {
                 it.copy(
                     connectionState = LiveConnectionState.LISTENING,
-                    statusMessage = if (muted) "Muted" else "Listening"
+                    statusMessage = if (muted) "Muted" else "Listening",
+                    interruptTelemetry = audioEngine.currentInterruptTelemetry()
                 )
             }
         }
@@ -553,13 +566,15 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             commitPendingModelTurnIfNeeded()
             addLog("AUDIO", "Confirmed speech barge-in — flushed AI playback")
             _uiState.update { state ->
+                val tel = audioEngine.currentInterruptTelemetry()
                 if (state.connectionState == LiveConnectionState.SPEAKING) {
                     state.copy(
                         connectionState = LiveConnectionState.INTERRUPTED,
-                        statusMessage = "Interrupted — Listening"
+                        statusMessage = "Interrupted — Listening",
+                        interruptTelemetry = tel
                     )
                 } else {
-                    state
+                    state.copy(interruptTelemetry = tel)
                 }
             }
         },
@@ -946,6 +961,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 AppScreen.PlansLicenseSection,
                 AppScreen.BuyPlanSection,
                 AppScreen.OwnerVoiceIdSection,
+                AppScreen.InterruptBargeInSection,
                 AppScreen.BuildStudioSection,
                 AppScreen.BuildStudioAiProvidersSection,
                 AppScreen.BuildStudioProjectsSection,
@@ -2459,6 +2475,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     connectionState = LiveConnectionState.RECONNECTING,
                     statusMessage = "Connecting with ${profile.displayName}...",
                     errorBanner = null,
+                    interruptTelemetry = audioEngine.currentInterruptTelemetry(),
                     snackbarMessage = if (testInLiveSession) {
                         "Testing ${profile.displayName} in Live Session..."
                     } else {
@@ -5199,6 +5216,66 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+    }
+
+    fun toggleBargeInEnabled(enabled: Boolean) {
+        audioEngine.setBargeInEnabled(enabled)
+        updateSettings(if (enabled) "Voice Barge-In enabled." else "Voice Barge-In disabled (no accidental voice interrupts).") {
+            it.copy(bargeInEnabled = enabled)
+        }
+    }
+
+    fun toggleAntiSelfInterruptGuard(enabled: Boolean) {
+        audioEngine.setAntiSelfInterruptGuard(enabled)
+        updateSettings(if (enabled) "Anti-Self-Interrupt Echo Guard ON." else "Anti-Self-Interrupt Echo Guard OFF.") {
+            it.copy(antiSelfInterruptGuardEnabled = enabled)
+        }
+    }
+
+    fun selectBargeInSensitivity(sensitivity: BargeInSensitivity) {
+        audioEngine.setBargeInSensitivity(sensitivity)
+        updateSettings("Barge-In sensitivity: ${sensitivity.label}") {
+            it.copy(bargeInSensitivity = sensitivity)
+        }
+    }
+
+    fun setBargeInCooldownMs(cooldownMs: Int) {
+        val clamped = cooldownMs.coerceIn(400, 1500)
+        audioEngine.setBargeInCooldownMs(clamped)
+        updateSettings("Interrupt cooldown: ${clamped}ms") {
+            it.copy(bargeInCooldownMs = clamped)
+        }
+    }
+
+    fun manualInterruptCurrentSpeech() {
+        lastInterruptHandledMs = System.currentTimeMillis()
+        audioEngine.flushPlayback()
+        audioEngine.recordExternalInterrupt("Manual Tap Interrupt")
+        playbackController.cancelActiveResponse(liveClient.currentSessionId(), null, "manual_tap_interrupt")
+        commitPendingModelTurnIfNeeded()
+        addLog("AUDIO", "Manual tap interrupt executed")
+        _uiState.update { state ->
+            state.copy(
+                connectionState = if (state.connectionState == LiveConnectionState.SPEAKING) LiveConnectionState.INTERRUPTED else state.connectionState,
+                statusMessage = if (state.connectionState == LiveConnectionState.IDLE) state.statusMessage else "Interrupted — Listening",
+                interruptTelemetry = audioEngine.currentInterruptTelemetry(),
+                snackbarMessage = "Interrupted AI speech."
+            )
+        }
+    }
+
+    fun resetInterruptTelemetry() {
+        audioEngine.resetInterruptTelemetry()
+        _uiState.update {
+            it.copy(
+                interruptTelemetry = audioEngine.currentInterruptTelemetry(),
+                snackbarMessage = "Interrupt telemetry reset."
+            )
+        }
+    }
+
+    fun refreshInterruptTelemetry() {
+        _uiState.update { it.copy(interruptTelemetry = audioEngine.currentInterruptTelemetry()) }
     }
 
     fun inspectProjectIntelligence(projectId: String): ProjectInspectionReport? {

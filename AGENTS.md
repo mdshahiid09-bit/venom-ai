@@ -457,6 +457,13 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
 - **Real-Time Execution Dashboard (`BuildStudioScreen.kt`):** Animated `LinearProgressIndicator` timeline, Stop button, and **Live Summary** + Localhost controls modal.
 - **Tests Added:** `app/src/test/java/com/venomai/free/buildstudio/BuildStudioAutonomousVoiceAndLocalhostTest.kt` (3 JUnit tests covering real `127.0.0.1:PORT` HTTP 200/404/restart/stop, voice confirmation & edit intent detection, and single-file `index.html` incremental patch + project memory recovery across reload).
 
+#### Implemented (Dedicated Interrupt & Barge-In Section + Self-Interrupt Fix — `v1.0.92`, `versionCode = 93`)
+- **Dedicated Interrupt & Barge-In Screen (`InterruptBargeInScreen.kt`, `MenuHubScreen.kt`, `VenomModels.kt`, `SecurePreferences.kt`):**
+  - Added persisted toggles (`bargeInEnabled`, `antiSelfInterruptGuardEnabled`), `BargeInSensitivity` (`LOW`/`BALANCED`/`HIGH`), `bargeInCooldownMs` (`500`/`850`/`1200`), `InterruptGateTelemetry`, and manual `Interrupt AI Now` / `Reset Counters` actions.
+- **Anti-Self-Interrupt Audio Pipeline Fix (`LiveAudioEngine.kt`, `VenomViewModel.kt`):**
+  - Fixed accidental AI voice self-interruptions on loudspeaker by extending active/echo-tail suppression (`320ms` / `1050ms` under Echo Guard), gating `shouldConfirmBargeInFrame` & `shouldBreakEchoTail` with voiced confidence + RMS floor checks, tracking `suppressedEchoInterruptCount` & `confirmedBargeInCount`, and suppressing server VAD `onInterrupted` echoes when Barge-In is OFF.
+- **Tests Added:** `app/src/test/java/com/venomai/free/voice/InterruptBargeInControlTest.kt` (3 JUnit tests verifying echo/clap suppression, clear speech barge-in confirmation, and sensitivity settings resolution).
+
 #### Pending (Part 10/10 & Unverified On-Device Checks)
 - Part 10/10 final polish/release automation items (not yet requested).
 - Real Android device UI/WebView/voice microphone manual verification (Termux build environment runs Gradle builds & unit tests via GitHub Actions CI).
