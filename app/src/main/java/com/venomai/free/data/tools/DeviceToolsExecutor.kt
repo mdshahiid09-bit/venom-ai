@@ -624,49 +624,127 @@ class DeviceToolsExecutor(
     // =========================================================================
     // Existing Part 2 Tools (Unchanged behavior)
     // =========================================================================
+    @Volatile private var lastYouTubeQuery: String = ""
+    @Volatile private var lastYouTubeAttemptMs: Long = 0L
+
     private suspend fun executePlayYouTube(args: JsonObject): ToolExecutionResult {
+        val action = args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty().ifBlank { "play" }
         val query = args["query"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+
+        if (action in setOf("pause", "resume", "next", "previous", "stop")) {
+            return executeYouTubePlaybackControl(action)
+        }
+
         if (query.isEmpty()) {
             return ToolExecutionResult(
-                responseText = "play_youtube failed: empty search query",
-                chatNotice = "Empty query",
+                responseText = "play_youtube needs a song or video name. Ask the user what song they want to play.",
+                chatNotice = "Ask song name",
                 isError = true
             )
         }
 
+        // Deduplicate rapid repeated triggers for the same query within 3.5 seconds
+        val now = System.currentTimeMillis()
+        if (query.equals(lastYouTubeQuery, ignoreCase = true) && (now - lastYouTubeAttemptMs) < 3_500L) {
+            return ToolExecutionResult(
+                responseText = "already loading '$query' on YouTube — please wait a moment",
+                chatNotice = "deduplicated: $query"
+            )
+        }
+        lastYouTubeQuery = query
+        lastYouTubeAttemptMs = now
+
         val accessibilityEnabled = VenomAccessibilityService.isServiceEnabled(appContext)
         val deferred = if (accessibilityEnabled) {
-            VenomAccessibilityService.armYouTubeAutoPlay(15_000L)
+            VenomAccessibilityService.armYouTubeAutoPlay(14_000L)
         } else {
             null
         }
 
-        val launched = launchYouTubeSearch(query)
+        // Stage 1: Search Launch (bounded 4s)
+        val launched = withTimeoutOrNull(4_000L) { launchYouTubeSearch(query) } ?: false
         if (!launched) {
             return ToolExecutionResult(
-                responseText = "play_youtube failed: could not open YouTube",
-                chatNotice = "YouTube unavailable",
+                responseText = "play_youtube failed: could not open YouTube app or browser (check Background/Overlay permission)",
+                chatNotice = "YouTube launch failed",
                 isError = true
             )
         }
 
         if (!accessibilityEnabled || deferred == null) {
             return ToolExecutionResult(
-                responseText = "search opened, please pick the song manually",
+                responseText = "search opened for '$query' (enable Venom Accessibility for automatic playback)",
                 chatNotice = "search opened: $query"
             )
         }
 
-        val clickedTitle = withTimeoutOrNull(15_500L) { deferred.await() }
-        return if (!clickedTitle.isNullOrBlank()) {
+        // Stage 2: Video Selection (bounded 14.5s)
+        val clickedTitle = withTimeoutOrNull(14_500L) { deferred.await() }
+        if (clickedTitle.isNullOrBlank()) {
+            return ToolExecutionResult(
+                responseText = "search opened for '$query', please select a video manually (auto-selection timed out)",
+                chatNotice = "search opened, pick manually"
+            )
+        }
+
+        // Stage 3: Playback Verification (bounded 3.5s)
+        val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        var isAudioActive = audioManager?.isMusicActive == true
+        if (!isAudioActive) {
+            for (step in 0 until 12) {
+                kotlinx.coroutines.delay(250L)
+                if (audioManager?.isMusicActive == true) {
+                    isAudioActive = true
+                    break
+                }
+            }
+        }
+
+        return if (isAudioActive) {
             ToolExecutionResult(
                 responseText = "playing: $clickedTitle",
                 chatNotice = "playing: $clickedTitle"
             )
         } else {
             ToolExecutionResult(
-                responseText = "search opened, please pick the song manually",
-                chatNotice = "search opened, pick manually"
+                responseText = "buffering: selected '$clickedTitle' on YouTube; playback is loading",
+                chatNotice = "buffering: $clickedTitle"
+            )
+        }
+    }
+
+    private fun executeYouTubePlaybackControl(action: String): ToolExecutionResult {
+        val keyCode = when (action) {
+            "pause" -> android.view.KeyEvent.KEYCODE_MEDIA_PAUSE
+            "resume" -> android.view.KeyEvent.KEYCODE_MEDIA_PLAY
+            "next" -> android.view.KeyEvent.KEYCODE_MEDIA_NEXT
+            "previous" -> android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS
+            "stop" -> android.view.KeyEvent.KEYCODE_MEDIA_STOP
+            else -> return ToolExecutionResult("Unsupported playback action: $action", isError = true)
+        }
+        val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        var dispatched = false
+        if (audioManager != null) {
+            try {
+                audioManager.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, keyCode))
+                audioManager.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, keyCode))
+                dispatched = true
+            } catch (_: Exception) {}
+        }
+        val uiClicked = if (VenomAccessibilityService.isServiceEnabled(appContext)) {
+            VenomAccessibilityService.performYouTubePlayerAction(action)
+        } else false
+
+        return if (dispatched || uiClicked) {
+            ToolExecutionResult(
+                responseText = "youtube playback $action executed",
+                chatNotice = "YouTube $action"
+            )
+        } else {
+            ToolExecutionResult(
+                responseText = "youtube playback $action failed: no active media session",
+                chatNotice = "$action failed",
+                isError = true
             )
         }
     }

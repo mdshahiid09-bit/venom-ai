@@ -127,9 +127,10 @@ class AIToolOrchestrator(
             if (call.name in launchTools && index > 0) {
                 delay(150L)
             }
+            val timeoutMs = if (call.name == "play_youtube") YOUTUBE_TIMEOUT_MS else TOOL_TIMEOUT_MS
             val rawResult = withContext(Dispatchers.IO) {
                 try {
-                    withTimeout(TOOL_TIMEOUT_MS) {
+                    withTimeout(timeoutMs) {
                         if (AppToolRegistry.isApprovedAppTool(call.name) && customAppToolExecutor != null) {
                             customAppToolExecutor(call) ?: ToolExecutionResult(
                                 responseText = "${call.name} failed: no handler registered",
@@ -142,7 +143,7 @@ class AIToolOrchestrator(
                     }
                 } catch (e: TimeoutCancellationException) {
                     ToolExecutionResult(
-                        responseText = "${call.name} timed out after ${TOOL_TIMEOUT_MS / 1000L} seconds.",
+                        responseText = "${call.name} timed out after ${timeoutMs / 1000L} seconds.",
                         chatNotice = "timed out",
                         isError = true
                     )
@@ -176,6 +177,7 @@ class AIToolOrchestrator(
         const val MAX_TOOLS_PER_TURN = 6
         const val MAX_CONSECUTIVE_SAME_TOOL = 2
         const val TOOL_TIMEOUT_MS = 12_000L
+        const val YOUTUBE_TIMEOUT_MS = 28_000L
 
         fun validateToolArgs(name: String, args: JsonObject): String? {
             fun str(key: String) = args[key]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
@@ -190,7 +192,14 @@ class AIToolOrchestrator(
             }
             return when (name) {
                 "open_app" -> if (str("name").isEmpty()) "app 'name' is required" else null
-                "play_youtube" -> if (str("query").isEmpty()) "search 'query' is required" else null
+                "play_youtube" -> {
+                    val action = str("action").lowercase().ifBlank { "play" }
+                    when (action) {
+                        "pause", "resume", "next", "previous", "stop" -> null
+                        "play" -> if (str("query").isEmpty()) "song or video 'query' is required to play on YouTube" else null
+                        else -> "unsupported play_youtube action '$action'"
+                    }
+                }
                 "set_volume" -> if (!hasNumber("percent")) "numeric 'percent' (0-100) is required" else null
                 "set_brightness" -> if (!hasNumber("percent")) "numeric 'percent' (0-100) is required" else null
                 "send_whatsapp_message" -> when {

@@ -86,9 +86,14 @@ class VenomAccessibilityService : AccessibilityService() {
 
         if (pendingYoutubeExpiresAtMs.compareAndSet(expiresAt, 0L)) {
             mainHandler.removeCallbacks(youtubePoller)
-            clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-            finishYouTubeAttempt(title)
-            return true
+            val clicked = clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            if (clicked) {
+                finishYouTubeAttempt(title)
+                return true
+            } else {
+                // Re-arm briefly if click was rejected while list was still animating
+                pendingYoutubeExpiresAtMs.set(expiresAt)
+            }
         }
         return false
     }
@@ -233,6 +238,41 @@ class VenomAccessibilityService : AccessibilityService() {
         }
 
         fun isRunning(): Boolean = instance != null
+
+        fun performYouTubePlayerAction(action: String): Boolean {
+            val svc = instance ?: return false
+            val root = svc.rootInActiveWindow ?: return false
+            val pkg = root.packageName?.toString().orEmpty()
+            if (pkg != "com.google.android.youtube" && pkg != "com.google.android.apps.youtube.music") {
+                return false
+            }
+            val candidateKeywords = when (action.lowercase()) {
+                "pause" -> listOf("Pause video", "Pause")
+                "resume", "play" -> listOf("Play video", "Play")
+                "next" -> listOf("Next video", "Next")
+                "previous" -> listOf("Previous video", "Previous")
+                else -> return false
+            }
+            for (kw in candidateKeywords) {
+                val node = findNodeContainingDescription(root, kw)
+                val clickable = node?.let { svc.findClickableSelfOrAncestor(it) }
+                if (clickable != null && clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                    return true
+                }
+            }
+            return false
+        }
+
+        private fun findNodeContainingDescription(node: AccessibilityNodeInfo?, keyword: String): AccessibilityNodeInfo? {
+            if (node == null) return null
+            val desc = node.contentDescription?.toString()?.trim().orEmpty()
+            if (desc.contains(keyword, ignoreCase = true)) return node
+            for (i in 0 until node.childCount) {
+                val found = findNodeContainingDescription(node.getChild(i), keyword)
+                if (found != null) return found
+            }
+            return null
+        }
 
         fun launchActivityFromBackground(intent: Intent): Boolean {
             val svc = instance ?: return false

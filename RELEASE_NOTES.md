@@ -1,3 +1,11 @@
+## v1.0.95 (Build 96) — YouTube Voice Integration Timeout & Playback Control Fix
+- **Root-Cause Timeout Fix (`AIToolOrchestrator.kt`, `DeviceToolsExecutor.kt`):**
+  - Fixed `play_youtube` timing out at `12_000ms` while `executePlayYouTube` waited up to `15_500ms`: added dedicated `YOUTUBE_TIMEOUT_MS = 28_000L` and separate stage timeouts (Search Launch `4s`, Accessibility Video Selection `14.5s`, Playback Audio Verification `3.5s`).
+- **Playback Verification & Anti-False-Success (`VenomAccessibilityService.kt`, `DeviceToolsExecutor.kt`, `GeminiLiveClient.kt`):**
+  - Verified `performAction(ACTION_CLICK)` return status before completing selection, added 3.5s `AudioManager.isMusicActive` polling (`playing:` vs `buffering:` vs honest error), and deduplicated repeated `play_youtube` triggers within `3.5s`.
+- **Follow-Up Voice Playback Controls (`pause`, `resume`, `next`, `previous`, `stop`):**
+  - Added `action` support to `play_youtube` dispatching real `AudioManager` media key events + `VenomAccessibilityService.performYouTubePlayerAction(...)` while preserving the exact `29` declared Gemini Live tools.
+
 ## v1.0.94 (Build 95) — Animated Navigation Drawer, 13 Dedicated Studio Screens & Timeout Fixes
 - **Hamburger Menu & Animated Navigation Drawer (`BuildStudioScreen.kt`, `BuildStudioDrawerViews.kt`):**
   - Added a Material 3 `ModalNavigationDrawer` + `AnimatedContent` with dedicated functional screens: **AI Chat**, **AI Config**, **Projects**, **Website Builder**, **Android Builder**, **Coding Workspace** (active project IDE + incremental auto-checkpoint save), **File Manager**, **Terminal** (real `ProcessBuilder` command & Python execution), **Live Execution**, **Live Summary** (with Localhost `127.0.0.1:PORT` controls), **History**, **Downloads**, and **Settings** (Web AI, Android AI, Dark/Light/System Theme, Feature ON/OFF toggles).

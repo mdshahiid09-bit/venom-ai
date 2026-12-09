@@ -449,16 +449,20 @@ class GeminiLiveClient(
             },
             buildJsonObject {
                 put("name", "play_youtube")
-                put("description", "Search YouTube for a song or video and automatically play the first real non-ad video.")
+                put("description", "Search and play a song/video on YouTube, or control active YouTube playback (pause, resume, next, previous, stop).")
                 put("parameters", buildJsonObject {
                     put("type", "OBJECT")
                     put("properties", buildJsonObject {
+                        put("action", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Playback action: 'play' (default), 'pause', 'resume', 'next', 'previous', or 'stop'")
+                        })
                         put("query", buildJsonObject {
                             put("type", "STRING")
-                            put("description", "Song or video name to play on YouTube")
+                            put("description", "Song or video name to search & play on YouTube (required when action is 'play' or playing another song)")
                         })
                     })
-                    put("required", buildJsonArray { add(JsonPrimitive("query")) })
+                    put("required", buildJsonArray { })
                 })
             },
             buildJsonObject {
@@ -675,7 +679,7 @@ class GeminiLiveClient(
             "2) Time, date, or battery: never guess, call get_time or get_battery. " +
             "3) Open any app: call open_app. " +
             "4) Volume: call set_volume. " +
-            "5) YouTube song/video: call play_youtube; ONLY say it is playing if the tool result starts with 'playing:'. " +
+            "5) YouTube song/video & playback control: if the song name is unclear or missing, ask the user for the song name first. Call play_youtube(action='play', query='...') to play or switch songs, and play_youtube(action='pause'|'resume'|'next'|'previous'|'stop') for follow-up playback controls. ONLY say playback started if the tool result starts with 'playing:'; if it returns 'buffering:' or an error, report that exact status honestly. " +
             "6) WhatsApp message: call send_whatsapp_message. " +
             "7) Memory: call remember for lasting personal facts, forget to delete, list_memories to inspect; never guess remembered facts. " +
             "8) Wi-Fi: call set_wifi or get_wifi_status; if Android restricts direct toggling, tell the user clearly to toggle it manually in the opened panel. " +
