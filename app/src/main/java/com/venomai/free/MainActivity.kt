@@ -80,6 +80,7 @@ import com.venomai.free.ui.screens.PersonaSectionScreen
 import com.venomai.free.ui.screens.SettingsScreen
 import com.venomai.free.ui.screens.SplashScreen
 import com.venomai.free.ui.screens.TelemetrySectionScreen
+import com.venomai.free.ui.screens.UltraBatterySaverScreen
 import com.venomai.free.ui.screens.AboutSectionScreen
 import com.venomai.free.ui.screens.UpdatesSectionScreen
 import com.venomai.free.ui.screens.VoiceAudioSectionScreen

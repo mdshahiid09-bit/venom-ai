@@ -3901,7 +3901,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private fun registerBatteryMonitorReceiver() {
         if (batteryReceiver != null) return
         val receiver = object : android.content.BroadcastReceiver() {
-            override fun onReceive(context: Context?, intent: android.content.Intent?) {
+            override fun onReceive(context: android.content.Context?, intent: android.content.Intent?) {
                 if (intent == null) return
                 val level = intent.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1)
                 val scale = intent.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100)
