@@ -785,7 +785,7 @@ fun StudioAgentActivityScreen(
                         Text("● AGENT RUNNING", style = MaterialTheme.typography.labelMedium, color = palette.primary, fontWeight = FontWeight.Bold)
                         uiState.studioLiveExecutionSteps.forEach { st ->
                             Text(
-                                text = "${if (st.completed) "✓" else "◌"} ${st.title} — ${st.detail}",
+                                text = "${if (st.completed) "✓" else "◌"} ${st.stage} — ${st.detail}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = palette.textPrimary
                             )
@@ -905,7 +905,7 @@ private fun AgentActivityEntryCard(
                     HorizontalDivider(color = palette.border.copy(alpha = 0.5f))
                     msg.executionSteps.forEach { step ->
                         Text(
-                            text = "${if (step.completed) "✓" else "✕"} ${step.title}: ${step.detail}",
+                            text = "${if (step.completed) "✓" else "✕"} ${step.stage}: ${step.detail}",
                             style = MaterialTheme.typography.labelSmall,
                             color = palette.textSecondary
                         )

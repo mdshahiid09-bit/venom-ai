@@ -5432,41 +5432,45 @@ p { color: #94a3b8; line-height: 1.5; }
 """.trimIndent()
             )
             "android" -> linkedMapOf(
-                "README.md" to "# $cleanName
-
-Kotlin Jetpack Compose project created in Venom Build Studio.",
-                "app/src/main/java/MainScreen.kt" to "package com.example.app
-
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-
-@Composable
-fun MainScreen() {
-    Text("$cleanName")
-}
-"
+                "README.md" to listOf(
+                    "# $cleanName",
+                    "",
+                    "Kotlin Jetpack Compose project created in Venom Build Studio."
+                ).joinToString("\n"),
+                "app/src/main/java/MainScreen.kt" to listOf(
+                    "package com.example.app",
+                    "",
+                    "import androidx.compose.material3.Text",
+                    "import androidx.compose.runtime.Composable",
+                    "",
+                    "@Composable",
+                    "fun MainScreen() {",
+                    "    Text(\"$cleanName\")",
+                    "}"
+                ).joinToString("\n")
             )
             else -> linkedMapOf(
-                "index.html" to "<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>$cleanName</title>
-  <link rel="stylesheet" href="styles.css" />
-</head>
-<body>
-  <main class="hero"><h1>$cleanName</h1><p>Built in Venom Build Studio IDE.</p><button id="cta">Click Me</button></main>
-  <script src="app.js"></script>
-</body>
-</html>
-",
-                "styles.css" to "body { margin: 0; font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; min-height: 100vh; display: grid; place-items: center; }
-.hero { text-align: center; padding: 32px; background: #1e293b; border-radius: 16px; }
-button { margin-top: 12px; padding: 10px 18px; border-radius: 10px; border: 0; background: #38bdf8; color: #0f172a; font-weight: 700; }
-",
-                "app.js" to "document.getElementById('cta')?.addEventListener('click', () => alert('Hello from $cleanName!'));
-"
+                "index.html" to listOf(
+                    "<!DOCTYPE html>",
+                    "<html lang=\"en\">",
+                    "<head>",
+                    "  <meta charset=\"UTF-8\" />",
+                    "  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\" />",
+                    "  <title>$cleanName</title>",
+                    "  <link rel=\"stylesheet\" href=\"styles.css\" />",
+                    "</head>",
+                    "<body>",
+                    "  <main class=\"hero\"><h1>$cleanName</h1><p>Built in Venom Build Studio IDE.</p><button id=\"cta\">Click Me</button></main>",
+                    "  <script src=\"app.js\"></script>",
+                    "</body>",
+                    "</html>"
+                ).joinToString("\n"),
+                "styles.css" to listOf(
+                    "body { margin: 0; font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; min-height: 100vh; display: grid; place-items: center; }",
+                    ".hero { text-align: center; padding: 32px; background: #1e293b; border-radius: 16px; }",
+                    "button { margin-top: 12px; padding: 10px 18px; border-radius: 10px; border: 0; background: #38bdf8; color: #0f172a; font-weight: 700; }"
+                ).joinToString("\n"),
+                "app.js" to "document.getElementById('cta')?.addEventListener('click', () => alert('Hello from $cleanName!'));\n"
             )
         }
         val saved = projectRepository.saveProject(

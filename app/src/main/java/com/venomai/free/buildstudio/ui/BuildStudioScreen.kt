@@ -180,7 +180,7 @@ fun BuildStudioScreen(
         val anyOpenDialog = when {
             editingMessageTarget != null -> "edit_msg"
             viewingArtifact != null -> "view_artifact"
-            uiState.pendingFallbackSwitch != null -> "fallback"
+            uiState.pendingFallbackSwitchPrompt != null -> "fallback"
             else -> navState.activeDialog
         }
 
@@ -190,7 +190,7 @@ fun BuildStudioScreen(
                 navState.showExitConfirmDialog -> navState = navState.copy(showExitConfirmDialog = false)
                 editingMessageTarget != null -> editingMessageTarget = null
                 viewingArtifact != null -> viewingArtifact = null
-                uiState.pendingFallbackSwitch != null -> onResolveFallbackPrompt(false)
+                uiState.pendingFallbackSwitchPrompt != null -> onResolveFallbackPrompt(false)
                 navState.activeDialog != null -> navState = navState.copy(activeDialog = null)
                 navState.activeBottomSheet != null -> navState = navState.copy(activeBottomSheet = null)
                 drawerState.isOpen -> {
@@ -434,7 +434,7 @@ fun BuildStudioScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "● ${latestStep?.title ?: "Agent working"}: ${latestStep?.detail ?: "..."}",
+                                    text = "● ${latestStep?.stage ?: "Agent working"}: ${latestStep?.detail ?: "..."}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = palette.primary,
                                     fontWeight = FontWeight.SemiBold,
@@ -945,11 +945,11 @@ fun BuildStudioScreen(
         }
 
         // Provider Fallback Confirmation Dialog
-        uiState.pendingFallbackSwitch?.let { fb ->
+        uiState.pendingFallbackSwitchPrompt?.let { fb ->
             AlertDialog(
                 onDismissRequest = { onResolveFallbackPrompt(false) },
                 title = { Text("Switch AI Provider?") },
-                text = { Text("Primary provider ${fb.failedProvider.displayName} failed (${fb.failureReason}). Switch to ${fb.candidateProvider.displayName}?") },
+                text = { Text("Primary provider ${fb.fromProvider.displayName} failed (${fb.failureReason}). Switch to ${fb.toProvider.displayName}?") },
                 confirmButton = { Button(onClick = { onResolveFallbackPrompt(true) }) { Text("Switch") } },
                 dismissButton = { TextButton(onClick = { onResolveFallbackPrompt(false) }) { Text("Cancel") } }
             )
