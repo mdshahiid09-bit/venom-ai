@@ -22,6 +22,7 @@ import com.venomai.free.data.model.GlobalCustomInstructionsConfig
 import com.venomai.free.data.model.UserPersonalProfile
 import com.venomai.free.data.model.VoiceCatalog
 import com.venomai.free.data.model.VenomSettings
+import com.venomai.free.data.remote.DismissedAnnouncementRecord
 import com.venomai.free.data.remote.RemoteFreePlanPolicy
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -651,6 +652,26 @@ class SecurePreferences(context: Context) : BuildStudioProviderVault {
         configPrefs.edit().putLong(KEY_LAST_SCHEDULED_BACKUP_MS, ts).apply()
     }
 
+    fun loadDismissedAnnouncements(): Map<String, DismissedAnnouncementRecord> {
+        val raw = configPrefs.getString(KEY_DISMISSED_ANNOUNCEMENTS_JSON, null) ?: return emptyMap()
+        return try {
+            json.decodeFromString<Map<String, DismissedAnnouncementRecord>>(raw)
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    fun saveDismissedAnnouncements(records: Map<String, DismissedAnnouncementRecord>) {
+        val trimmed = if (records.size > 100) {
+            records.entries.sortedByDescending { it.value.dismissedAtMs }.take(100).associate { it.key to it.value }
+        } else {
+            records
+        }
+        configPrefs.edit()
+            .putString(KEY_DISMISSED_ANNOUNCEMENTS_JSON, json.encodeToString(trimmed))
+            .apply()
+    }
+
     private fun bsKeyPref(target: BuildTargetType, provider: BuildProviderType): String =
         "bs_provider_key_${target.id}_${provider.id}"
 
@@ -689,6 +710,7 @@ class SecurePreferences(context: Context) : BuildStudioProviderVault {
         private const val KEY_BUILD_STUDIO_AI_CONFIG_JSON = "venom_build_studio_ai_config_json"
         private const val KEY_BACKUP_SCHEDULE_FREQ = "venom_backup_schedule_freq"
         private const val KEY_LAST_SCHEDULED_BACKUP_MS = "venom_last_scheduled_backup_ms"
+        private const val KEY_DISMISSED_ANNOUNCEMENTS_JSON = "venom_dismissed_announcements_json"
         private const val KEY_USER_PROFILE = "venom_user_profile_json"
         private const val KEY_GLOBAL_CUSTOM_INSTRUCTIONS = "venom_global_custom_instructions_json"
         private const val KEY_GIRLFRIEND_MODE = "venom_girlfriend_mode_json"

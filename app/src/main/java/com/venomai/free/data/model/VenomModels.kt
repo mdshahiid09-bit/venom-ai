@@ -507,6 +507,8 @@ data class VenomUiState(
     val previewingVoiceId: String? = null,
     val snackbarMessage: String? = null,
     val dismissedAnnouncementKeys: Set<String> = emptySet(),
+    val dismissedAnnouncements: Map<String, com.venomai.free.data.remote.DismissedAnnouncementRecord> = emptyMap(),
+    val serverTimeOffsetMs: Long = 0L,
     val bypassedMaintenanceUpdatedAtMs: Long? = null
 ) {
     fun effectiveAppName(): String =

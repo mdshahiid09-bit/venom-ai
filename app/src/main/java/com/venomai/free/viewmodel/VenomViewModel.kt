@@ -685,6 +685,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 ownerVoiceConfig = ownerVoiceStore.loadConfig(),
                 enrolledOwners = ownerVoiceStore.loadOwners(),
                 licenseState = storage.loadCustomerLicenseState(),
+                dismissedAnnouncements = storage.loadDismissedAnnouncements(),
                 dailyVoiceSecondsUsed = storage.loadDailyVoiceSecondsUsed(),
                 dailyGirlfriendSecondsUsed = storage.loadDailyGirlfriendSecondsUsed(),
                 transcripts = loadedTranscripts,
@@ -699,6 +700,11 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         val savedLicenseKey = _uiState.value.licenseState.licenseKeyId
         if (savedLicenseKey.isNotBlank()) {
             attachActiveLicenseListener(savedLicenseKey)
+        }
+        viewModelScope.launch {
+            rtdbRepository.serverTimeOffsetMs.collect { offsetMs ->
+                _uiState.update { it.copy(serverTimeOffsetMs = offsetMs) }
+            }
         }
         viewModelScope.launch {
             rtdbRepository.state.collect { remoteState ->
@@ -3488,8 +3494,26 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun dismissAnnouncement(key: String) {
-        _uiState.update { it.copy(dismissedAnnouncementKeys = it.dismissedAnnouncementKeys + key) }
+    fun dismissAnnouncement(ann: com.venomai.free.data.remote.RemoteAnnouncement) {
+        val policy = ann.dismissPolicy.trim().lowercase().ifBlank { "once" }
+        if (policy == "every_open") {
+            val sessionKey = com.venomai.free.data.remote.AnnouncementEvaluator.sessionKey(ann)
+            _uiState.update { it.copy(dismissedAnnouncementKeys = it.dismissedAnnouncementKeys + sessionKey) }
+            return
+        }
+        val state = _uiState.value
+        val serverNow = com.venomai.free.data.remote.AnnouncementEvaluator.serverNowMs(state.serverTimeOffsetMs)
+        val serverDate = com.venomai.free.data.remote.AnnouncementEvaluator.serverDateString(serverNow)
+        val record = com.venomai.free.data.remote.DismissedAnnouncementRecord(
+            id = ann.id,
+            dismissPolicy = policy,
+            reshowVersion = ann.reshowVersion.coerceAtLeast(1),
+            dismissedAtMs = serverNow,
+            dismissedDate = serverDate
+        )
+        val updated = state.dismissedAnnouncements + (ann.id to record)
+        storage.saveDismissedAnnouncements(updated)
+        _uiState.update { it.copy(dismissedAnnouncements = updated) }
     }
 
     fun bypassMaintenanceForSession() {

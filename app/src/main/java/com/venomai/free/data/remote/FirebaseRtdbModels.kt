@@ -57,7 +57,16 @@ data class RemoteAnnouncement(
     val message: String = "",
     val active: Boolean = false,
     val actionUrl: String = "",
-    val updatedAtMs: Long = 0L
+    val updatedAtMs: Long = 0L,
+    val imageUrl: String = "",
+    val type: String = "general",
+    val priority: Int = 0,
+    val actionLabel: String = "",
+    val audience: String = "all",
+    val startAt: Long = 0L,
+    val endAt: Long = 0L,
+    val dismissPolicy: String = "once",
+    val reshowVersion: Int = 1
 )
 
 @Serializable
@@ -312,7 +321,16 @@ object RtdbPayloadMapper {
             message = asString(map["message"]),
             active = asBoolean(map["active"], false),
             actionUrl = asString(map["actionUrl"]),
-            updatedAtMs = asLong(map["updatedAtMs"])
+            updatedAtMs = asLong(map["updatedAtMs"]),
+            imageUrl = asString(map["imageUrl"]),
+            type = asString(map["type"]).ifBlank { "general" },
+            priority = asInt(map["priority"], 0),
+            actionLabel = asString(map["actionLabel"]),
+            audience = asString(map["audience"]).ifBlank { "all" },
+            startAt = asLong(map["startAt"]),
+            endAt = asLong(map["endAt"]),
+            dismissPolicy = asString(map["dismissPolicy"]).ifBlank { "once" },
+            reshowVersion = asInt(map["reshowVersion"], 1).coerceAtLeast(1)
         )
     }
 

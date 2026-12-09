@@ -37,11 +37,16 @@ class FirebaseRtdbRepository(
     private val _state = MutableStateFlow(loadInitialState())
     val state: StateFlow<RtdbUiState> = _state.asStateFlow()
 
+    private val _serverTimeOffsetMs = MutableStateFlow(0L)
+    val serverTimeOffsetMs: StateFlow<Long> = _serverTimeOffsetMs.asStateFlow()
+
     private val refreshLimiter = SparkRefreshLimiter(MIN_REFRESH_INTERVAL_MS)
     private var maintenanceRef: DatabaseReference? = null
     private var maintenanceListener: ValueEventListener? = null
     private var publicRootRef: DatabaseReference? = null
     private var publicRootListener: ValueEventListener? = null
+    private var serverOffsetRef: DatabaseReference? = null
+    private var serverOffsetListener: ValueEventListener? = null
     private var licenseRef: DatabaseReference? = null
     private var licenseListener: ValueEventListener? = null
     private var trackedLicenseKeyId: String? = null
@@ -377,6 +382,7 @@ class FirebaseRtdbRepository(
      * discount percentages, and support contacts (WhatsApp/Instagram/Telegram) reflect live.
      */
     fun attachPublicRealtimeListener() {
+        attachServerTimeOffsetListener()
         if (publicRootListener != null) return
         val db = getDatabaseOrNull() ?: return
         val ref = db.getReference(FirebaseRtdbPaths.PUBLIC_ROOT)
@@ -407,6 +413,29 @@ class FirebaseRtdbRepository(
         }
         publicRootRef = ref
         publicRootListener = listener
+        ref.addValueEventListener(listener)
+    }
+
+    /**
+     * Listens to `.info/serverTimeOffset` so scheduled windows (`startAt`/`endAt`) and
+     * daily announcement resets use Firebase server time rather than the device clock.
+     */
+    fun attachServerTimeOffsetListener() {
+        if (serverOffsetListener != null) return
+        val db = getDatabaseOrNull() ?: return
+        val ref = db.getReference(".info/serverTimeOffset")
+        val listener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                val offset = (snapshot.value as? Number)?.toLong() ?: 0L
+                _serverTimeOffsetMs.value = offset
+            }
+
+            override fun onCancelled(error: DatabaseError) {
+                // Non-fatal: retain last known offset (default 0L)
+            }
+        }
+        serverOffsetRef = ref
+        serverOffsetListener = listener
         ref.addValueEventListener(listener)
     }
 
@@ -477,6 +506,17 @@ class FirebaseRtdbRepository(
         }
         maintenanceRef = null
         maintenanceListener = null
+        val sRef = serverOffsetRef
+        val sListener = serverOffsetListener
+        if (sRef != null && sListener != null) {
+            try {
+                sRef.removeEventListener(sListener)
+            } catch (_: Exception) {
+                // Ignore
+            }
+        }
+        serverOffsetRef = null
+        serverOffsetListener = null
         detachLicenseListener()
     }
 

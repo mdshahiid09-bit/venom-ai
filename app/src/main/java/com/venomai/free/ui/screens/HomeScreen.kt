@@ -71,7 +71,7 @@ fun HomeScreen(
     onToggleMute: () -> Unit,
     onMinimizeApp: () -> Unit,
     onDismissError: () -> Unit,
-    onDismissAnnouncement: (String) -> Unit = {},
+    onDismissAnnouncement: (com.venomai.free.data.remote.RemoteAnnouncement) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -119,8 +119,28 @@ fun HomeScreen(
         else -> ClayColors.TextMuted
     }
 
+    val activeAnnouncement = remember(
+        uiState.rtdbState.snapshot.featureFlags.announcementsEnabled,
+        uiState.rtdbState.snapshot.announcements,
+        uiState.licenseState,
+        uiState.rtdbState.snapshot.freePlanPolicy,
+        uiState.serverTimeOffsetMs,
+        uiState.dismissedAnnouncements,
+        uiState.dismissedAnnouncementKeys
+    ) {
+        com.venomai.free.data.remote.AnnouncementEvaluator.selectActiveAnnouncement(
+            announcements = uiState.rtdbState.snapshot.announcements,
+            announcementsEnabled = uiState.rtdbState.snapshot.featureFlags.announcementsEnabled,
+            hasPaidAccess = uiState.currentEntitlements().hasPaidAccess,
+            serverTimeOffsetMs = uiState.serverTimeOffsetMs,
+            persistedRecords = uiState.dismissedAnnouncements,
+            sessionDismissedKeys = uiState.dismissedAnnouncementKeys
+        )
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
     Column(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
             .padding(horizontal = 20.dp)
@@ -293,94 +313,6 @@ fun HomeScreen(
                     color = Color(0xFFDB2777),
                     fontWeight = FontWeight.Bold
                 )
-            }
-        }
-
-        // Live Owner Announcement Banner (from RTDB /public/announcements)
-        val flags = uiState.rtdbState.snapshot.featureFlags
-        val activeAnnouncement = if (flags.announcementsEnabled) {
-            uiState.rtdbState.snapshot.announcements.firstOrNull { ann ->
-                ann.active &&
-                    (ann.title.isNotBlank() || ann.message.isNotBlank()) &&
-                    "${ann.id}:${ann.updatedAtMs}" !in uiState.dismissedAnnouncementKeys
-            }
-        } else {
-            null
-        }
-        AnimatedVisibility(
-            visible = activeAnnouncement != null,
-            enter = fadeIn(),
-            exit = fadeOut()
-        ) {
-            activeAnnouncement?.let { ann ->
-                val annKey = "${ann.id}:${ann.updatedAtMs}"
-                Column {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .claySurface(
-                                color = ClayColors.UserBubbleSky,
-                                cornerRadius = 24.dp,
-                                depth = 6.dp
-                            )
-                            .clickable(enabled = ann.actionUrl.startsWith("https://")) {
-                                try {
-                                    context.startActivity(
-                                        android.content.Intent(
-                                            android.content.Intent.ACTION_VIEW,
-                                            android.net.Uri.parse(ann.actionUrl.trim())
-                                        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    )
-                                } catch (_: Exception) {
-                                    // No browser handler
-                                }
-                            }
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_info),
-                            contentDescription = "Announcement",
-                            tint = ClayColors.AccentBlue,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            if (ann.title.isNotBlank()) {
-                                Text(
-                                    text = ann.title,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = ClayColors.TextDark,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            if (ann.message.isNotBlank()) {
-                                Text(
-                                    text = ann.message,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = ClayColors.TextMuted
-                                )
-                            }
-                            if (ann.actionUrl.startsWith("https://")) {
-                                Text(
-                                    text = "Tap to open link",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = ClayColors.AccentBlue,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        }
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_close),
-                            contentDescription = "Dismiss announcement",
-                            tint = ClayColors.TextMuted,
-                            modifier = Modifier
-                                .size(18.dp)
-                                .clickable { onDismissAnnouncement(annKey) }
-                        )
-                    }
-                }
             }
         }
 
@@ -596,6 +528,12 @@ fun HomeScreen(
         }
 
         Spacer(modifier = Modifier.weight(1f))
+    }
+
+    com.venomai.free.ui.components.AnnouncementPopupModal(
+        announcement = activeAnnouncement,
+        onDismiss = onDismissAnnouncement
+    )
     }
 }
 

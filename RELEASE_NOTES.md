@@ -1,3 +1,12 @@
+## v1.0.104 (Build 105) — Announcement Upgrade Part 1/3 (User App Full-Screen Popup)
+- **Full-Screen Announcement Popup (`AnnouncementPopupModal.kt`, `HomeScreen.kt`):**
+  - Replaced the small top Home banner with a full-screen animated popup overlay featuring a rounded card, `X` close button, Android `BackHandler` dismissal, Dark/Light theme support, scrollable long message text, type-styled accent & badge (`general`, `important`, `warning`, `update`), aspect-ratio-preserving optional `https://` image loading (graceful text-only fallback on blank/invalid/failed URL), and `https://`-only action button (`actionLabel` / `actionUrl`).
+- **Backwards-Compatible RTDB Fields, Server Time & Dismiss Policies (`FirebaseRtdbModels.kt`, `FirebaseRtdbRepository.kt`, `AnnouncementEvaluator.kt`, `SecurePreferences.kt`, `VenomModels.kt`, `VenomViewModel.kt`):**
+  - Added optional fields (`imageUrl`, `type`, `priority`, `actionLabel`, `audience`, `startAt`, `endAt`, `dismissPolicy`, `reshowVersion`) while preserving full backwards compatibility with legacy RTDB announcement records.
+  - Added `.info/serverTimeOffset` listener (`serverTimeOffsetMs`) for accurate `startAt`/`endAt` scheduling and `daily` resets independent of the device clock.
+  - Implemented `once` (default, persisted), `every_open` (session-scoped), `daily` (server-date persisted), and `reshowVersion` overrides, plus `priority`-ordered single-popup queue and Free/Paid `audience` filtering.
+  - Added `AnnouncementEvaluatorTest.kt` (6 JUnit tests).
+
 ## v1.0.103 (Build 104) — Real-Time App & Developer Identity Override Sync
 - **Real-Time Identity Override (`VenomModels.kt`, `HomeScreen.kt`, `SectionScreens.kt`, `MainActivity.kt`, `SystemPromptEngine.kt`, `GeminiLiveClient.kt`, `VenomViewModel.kt`):**
   - Connected `/public/app_config/displayAppName` and `/public/app_config/displayDeveloperName` from Admin Panel directly to `HomeScreen`, `Settings`, `About`, AI Chat, and Gemini Live `systemInstruction`.

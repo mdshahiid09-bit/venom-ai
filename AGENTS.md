@@ -518,6 +518,16 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
 #### Implemented (Real-Time App & Developer Identity Override — `v1.0.103`, `versionCode = 104`)
 - Wired `/public/app_config/displayAppName` & `displayDeveloperName` via `VenomUiState.effectiveAppName()` / `effectiveDeveloperName()` into `HomeScreen.kt`, `SectionScreens.kt` (Settings + About), `SystemPromptEngine.kt`, `GeminiLiveClient.kt`, and `VenomViewModel.kt` (`policySig` includes `snapshot.appConfig`).
 
+#### Implemented (Announcement Upgrade Part 1/3 — User App Full-Screen Popup — `v1.0.104`, `versionCode = 105`)
+- **Full-Screen Popup UI (`AnnouncementPopupModal.kt`, `HomeScreen.kt`):**
+  - Replaced small inline Home banner with `AnnouncementPopupModal`: dimmed backdrop, rounded card, smooth open/close animation, clear `X` button, `BackHandler` support, Dark/Light adaptive surface/text colors, scrollable body, type styling (`general`, `important`, `warning`, `update`), safe async `https://` `BitmapFactory` image loader (`ContentScale.Fit` aspect-ratio preservation, graceful text-only fallback on blank/invalid/failed image), and `https://`-only CTA button.
+- **RTDB Schema, Server Time & Dismiss Policies (`FirebaseRtdbModels.kt`, `FirebaseRtdbRepository.kt`, `AnnouncementEvaluator.kt`, `SecurePreferences.kt`, `VenomModels.kt`, `VenomViewModel.kt`):**
+  - Extended `RemoteAnnouncement` with backwards-compatible optional fields (`imageUrl`, `type`, `priority`, `actionLabel`, `audience` = `all`/`free`/`paid`, `startAt`, `endAt`, `dismissPolicy` = `once`/`every_open`/`daily`, `reshowVersion`), keeping all legacy fields intact.
+  - Attached `.info/serverTimeOffset` listener alongside `attachPublicRealtimeListener()` (detached cleanly in `detachListeners()`) for tamper-resistant schedule and daily reset checks.
+  - Persisted `DismissedAnnouncementRecord` map in `SecurePreferences` (`once`/`daily`/`reshowVersion`) and session keys for `every_open`, with `priority` descending single-popup queuing.
+- **Tests Added:** `AnnouncementEvaluatorTest.kt` (6 JUnit tests).
+- **Pending (Subsequent Parts):** Admin Panel Announcement Upgrade (Part 2/3) & FCM Push Notifications (Part 3/3); real-device UI/image/network manual checks.
+
 #### Pending (Part 10/10 & Unverified On-Device Checks)
 - Part 10/10 final polish/release automation items (not yet requested).
 - Real Android device UI/WebView/voice microphone manual verification (Termux build environment runs Gradle builds & unit tests via GitHub Actions CI).
