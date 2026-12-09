@@ -1,3 +1,8 @@
+## v1.0.110 (Build 111) — Anti-Double-Voice Echo Guard + Fast Mic Pickup & Anti-Cutoff
+- **Anti-Double-Voice Repeat (`LiveAudioEngine.kt`, `VenomViewModel.kt`):**
+  - Restored safe post-playback echo tail (`720ms` under Echo Guard / `420ms` normal) requiring `2` voiced speech frames (`0.54f` confidence) to break, preventing AI's own `AudioTrack` speaker tail from leaking back to Gemini Live and causing duplicate spoken replies.
+  - Added a `2.2s` Self-Echo Transcript Guard in `VenomViewModel.onInputTranscription` to silently drop any incoming transcript overlapping `>= 60%` with AI's just-spoken words.
+
 ## v1.0.109 (Build 110) — Fast Mic Pickup, Smooth Live Turns & Anti-Cutoff Tuning
 - **Faster Mic Pickup (`AdvancedVoiceActivityDetector.kt`, `LiveAudioEngine.kt`):**
   - Tuned `listeningConfidenceThreshold` (`0.48f → 0.36f`), `listeningMinConsecutiveFrames` (`3 → 2` / 80ms), `minListeningRms` (`0.024f → 0.015f`), `listeningHangoverFrames` (`10 → 15` / 600ms), and relaxed idle `isSpeechEnergy` (no unvoiced-consonant drop) so soft/initial words trigger immediately.

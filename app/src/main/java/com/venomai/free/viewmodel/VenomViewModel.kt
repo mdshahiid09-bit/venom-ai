@@ -200,6 +200,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     @Volatile private var lastConfirmedInputTranscriptAtMs: Long = 0L
     @Volatile private var lastLocalSpeechConfirmedAtMs: Long = 0L
     @Volatile private var recentPeakSpeechConfidence: Float = 0f
+    @Volatile private var lastModelAudioAtMs: Long = 0L
     @Volatile private var liveDisableGoogleSearchForSession: Boolean = false
     @Volatile private var liveFallbackModelOverride: String? = null
     private var rtdbTriggeredUpdateCheck: Boolean = false
@@ -250,6 +251,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 pcmBytes = pcmBytes
             )
             if (dispatch != PlaybackDispatchResult.PLAYED) return
+            lastModelAudioAtMs = System.currentTimeMillis()
             _uiState.update { state ->
                 state.copy(
                     connectionState = LiveConnectionState.SPEAKING,
@@ -281,6 +283,20 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     return
                 }
                 SpeechConfidenceFilter.TranscriptDecision.ACCEPT -> {
+                    val recentModelWords = synchronized(transcriptLock) {
+                        (pendingModelTranscript.toString() + " " + lastCommittedModelText)
+                    }.lowercase().split(Regex("\\s+")).filter { it.length >= 3 }.toSet()
+                    val incomingWords = eval.cleanedText.lowercase().split(Regex("\\s+")).filter { it.length >= 3 }
+                    if (nowMs - lastModelAudioAtMs <= 2200L &&
+                        incomingWords.size >= 2 &&
+                        recentModelWords.isNotEmpty()
+                    ) {
+                        val overlap = incomingWords.count { it in recentModelWords }.toFloat() / incomingWords.size.toFloat()
+                        if (overlap >= 0.60f) {
+                            android.util.Log.d("VenomVoiceTurn", "[SELF_ECHO_IGNORED] overlap=$overlap")
+                            return
+                        }
+                    }
                     if (eval.cleanedText.length >= 2) {
                         lastConfirmedInputTranscriptAtMs = nowMs
                     }

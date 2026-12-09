@@ -518,6 +518,9 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
 #### Implemented (Real-Time App & Developer Identity Override — `v1.0.103`, `versionCode = 104`)
 - Wired `/public/app_config/displayAppName` & `displayDeveloperName` via `VenomUiState.effectiveAppName()` / `effectiveDeveloperName()` into `HomeScreen.kt`, `SectionScreens.kt` (Settings + About), `SystemPromptEngine.kt`, `GeminiLiveClient.kt`, and `VenomViewModel.kt` (`policySig` includes `snapshot.appConfig`).
 
+#### Implemented (Anti-Double-Voice Echo Guard + Fast Mic Pickup — `v1.0.110`, `versionCode = 111`)
+- **`LiveAudioEngine.kt` & `VenomViewModel.kt`:** Post-playback echo tail set to `720ms` (`420ms` without Echo Guard) with `2`-frame voiced break (`0.54f`), plus a `2.2s` `>= 60%` word-overlap Self-Echo Transcript Guard in `onInputTranscription` so AI never hears/repeats its own voice twice.
+
 #### Implemented (Fast Mic Pickup & Anti-Cutoff Voice Tuning — `v1.0.109`, `versionCode = 110`)
 - **VAD & Audio Pipeline (`AdvancedVoiceActivityDetector.kt`, `LiveAudioEngine.kt`, `GeminiLiveClient.kt`):**
   - Lowered idle onset (`listeningMinConsecutiveFrames = 2`, `listeningConfidenceThreshold = 0.36f`, `minListeningRms = 0.015f`, `listeningHangoverFrames = 15`), relaxed idle `isSpeechEnergy` so opening/unvoiced consonants pass cleanly, shortened echo tail (`460ms`/`320ms`) with 1-frame clear-speech break, hardened `shouldConfirmBargeInFrame` (`0.64f` under Echo Guard) and `silenceDurationMs >= 320ms` to prevent mid-sentence AI cutoffs.

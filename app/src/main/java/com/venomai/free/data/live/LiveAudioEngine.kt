@@ -317,8 +317,8 @@ class LiveAudioEngine(
                     val elapsedSincePlayback = now - lastPlaybackActiveMs.get()
                     val strictEchoGuard = antiSelfInterruptGuardFlag.get()
                     val sensitivity = bargeInSensitivityRef.get()
-                    val activeWindowMs = if (strictEchoGuard) 240L else ACTIVE_PLAYBACK_WINDOW_MS
-                    val echoTailMs = if (strictEchoGuard) 460L else ECHO_GATE_TAIL_MS
+                    val activeWindowMs = if (strictEchoGuard) 260L else ACTIVE_PLAYBACK_WINDOW_MS
+                    val echoTailMs = if (strictEchoGuard) 720L else ECHO_GATE_TAIL_MS
                     val isActivelyPlaying = !isInBargeInHold && (
                         playbackQueue.isNotEmpty() ||
                             elapsedSincePlayback <= activeWindowMs
@@ -475,7 +475,7 @@ class LiveAudioEngine(
                             } else {
                                 echoTailConfirmStreak = 0
                             }
-                            if (allowTailSpeech && echoTailConfirmStreak >= 1) {
+                            if (allowTailSpeech && echoTailConfirmStreak >= 2) {
                                 lastPlaybackActiveMs.set(0L)
                                 if (sustainedTalkFrame) {
                                     talkConfirmStreak++
@@ -836,8 +836,8 @@ class LiveAudioEngine(
         // 40ms of 16kHz 16-bit mono PCM = 1280 bytes
         private const val CAPTURE_CHUNK_BYTES = 1280
         // Active playback window & post-speech echo tail
-        private const val ACTIVE_PLAYBACK_WINDOW_MS = 160L
-        private const val ECHO_GATE_TAIL_MS = 320L
+        private const val ACTIVE_PLAYBACK_WINDOW_MS = 180L
+        private const val ECHO_GATE_TAIL_MS = 420L
         // Drop residual server audio packets for up to 1.6s after local barge-in until server confirms interrupted/turnComplete
         private const val BARGE_IN_DROP_HOLD_MS = 1600L
         // Keep up to 3 frames (120ms) pre-speech buffer so initial syllables are never clipped
@@ -878,11 +878,11 @@ class LiveAudioEngine(
             sensitivity: BargeInSensitivity,
             antiSelfInterruptGuard: Boolean
         ): Boolean {
-            if (!analysis.isSpeechCandidate) return false
+            if (!analysis.isSpeechCandidate || !analysis.isVoicedSpeech) return false
             if (!antiSelfInterruptGuard) return !analysis.isTransientImpulse
             return !analysis.isTransientImpulse &&
-                analysis.speechConfidence >= 0.46f &&
-                analysis.rms >= maxOf(0.036f, analysis.noiseFloor * 1.85f)
+                analysis.speechConfidence >= 0.54f &&
+                analysis.rms >= maxOf(0.048f, analysis.noiseFloor * 2.2f)
         }
 
         fun isSustainedTalkSpeechFrame(analysis: VadFrameAnalysis): Boolean {
