@@ -149,7 +149,7 @@ class VoskWakeWordEngine(
                                     SAMPLE_RATE,
                                     AudioFormat.CHANNEL_IN_MONO,
                                     AudioFormat.ENCODING_PCM_16BIT,
-                                    bufferBytes
+                                    bufferSize
                                 )
                             }.getOrNull()
                             if (recreated == null || recreated.state != AudioRecord.STATE_INITIALIZED) {
