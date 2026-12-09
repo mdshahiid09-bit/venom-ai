@@ -1176,6 +1176,19 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
         chatRequestJob = viewModelScope.launch {
             try {
+                // Bridge coding / project creation / edit commands in Main Chat directly into Build Studio workspace
+                val studioIntent = BuildStudioVoiceCoordinator.detectVoiceIntent(
+                    transcript = cleaned,
+                    awaitingLocalhostConfirmation = _uiState.value.awaitingLocalhostRunConfirmation,
+                    hasActiveWebsite = !_uiState.value.activeWebsiteProjectId.isNullOrBlank()
+                )
+                if (studioIntent != null) {
+                    val studioReply = handleBuildStudioTextBridge(studioIntent)
+                    appendTranscriptMessage(TranscriptRole.MODEL, studioReply)
+                    _uiState.update { it.copy(liveOutputPreview = "") }
+                    return@launch
+                }
+
                 val res = aiBrain.processInput(
                     AIRequest(
                         rawInput = cleaned,
@@ -1225,8 +1238,116 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private suspend fun handleBuildStudioTextBridge(intent: BuildStudioVoiceIntent): String {
+        val ent = _uiState.value.currentEntitlements()
+        return when (intent) {
+            is BuildStudioVoiceIntent.ConfirmRunLocalhost -> {
+                val url = startLocalhostForActiveWebsite(openInChrome = true)
+                if (url != null) "Started localhost HTTP server at $url and launched Chrome."
+                else "No website project found with index.html to run on localhost."
+            }
+            is BuildStudioVoiceIntent.InspectProject -> {
+                val all = projectRepository.listProjects()
+                val match = BuildStudioProjectIntelligenceEngine.findMatchingProject(intent.query, all)
+                    ?: return "No projects exist in Build Studio My Projects yet."
+                val report = BuildStudioProjectIntelligenceEngine.inspectProject(match, projectRepository.getProjectFiles(match.id))
+                report.summaryText
+            }
+            is BuildStudioVoiceIntent.CreateWebsite -> {
+                if (!ent.buildStudioWebsiteBuilderAllowed) {
+                    return "Website Builder is locked on the ${ent.effectivePlan.label} plan. Activate PRO or MAX to generate websites."
+                }
+                val reply = studioChatEngine.sendStudioChat(
+                    config = _uiState.value.buildStudioAiConfig,
+                    target = BuildTargetType.WEBSITE,
+                    userPrompt = intent.prompt,
+                    allProjects = projectRepository.listProjects(),
+                    projectRepository = projectRepository
+                )
+                refreshBuildStudioProjects()
+                reply.targetProjectId?.let { pid ->
+                    val files = projectRepository.getProjectFiles(pid)
+                    val html = files["index.html"].orEmpty()
+                    _uiState.update {
+                        it.copy(
+                            activeStudioWorkspaceProjectId = pid,
+                            activeWebsiteProjectId = pid,
+                            activeWebsiteHtml = html
+                        )
+                    }
+                    if (html.isNotBlank()) notifyAndAnnounceWebsiteCompletion(pid, reply.targetProjectName ?: "Website", 1)
+                }
+                buildString {
+                    append(reply.text)
+                    if (!reply.targetProjectName.isNullOrBlank()) append("\n\nProject Saved: ${reply.targetProjectName}")
+                    if (reply.fileChanges.isNotEmpty()) append("\nFiles: ${reply.fileChanges.joinToString(", ") { it.path }}")
+                }
+            }
+            is BuildStudioVoiceIntent.EditWebsite -> {
+                if (!ent.buildStudioWebsiteBuilderAllowed) {
+                    return "AI Website Editing is locked on the ${ent.effectivePlan.label} plan."
+                }
+                val all = projectRepository.listProjects()
+                val targetProj = (_uiState.value.activeStudioWorkspaceProjectId ?: _uiState.value.activeWebsiteProjectId)?.let { id ->
+                    all.firstOrNull { it.id == id }
+                } ?: BuildStudioProjectIntelligenceEngine.findMatchingProject(intent.instruction, all)
+                    ?: return "No existing project found to update. Create a project first."
+                val reply = studioChatEngine.sendStudioChat(
+                    config = _uiState.value.buildStudioAiConfig,
+                    target = if (targetProj.type == BuildProjectType.ANDROID_APP) BuildTargetType.ANDROID else BuildTargetType.WEBSITE,
+                    userPrompt = intent.instruction,
+                    activeProject = targetProj,
+                    projectFiles = projectRepository.getProjectFiles(targetProj.id),
+                    allProjects = all,
+                    projectRepository = projectRepository
+                )
+                refreshBuildStudioProjects()
+                buildString {
+                    append(reply.text)
+                    if (reply.fileChanges.isNotEmpty()) {
+                        append("\nUpdated '${targetProj.name}': ${reply.fileChanges.joinToString(", ") { "${it.action.name} ${it.path}" }}")
+                    }
+                }
+            }
+            is BuildStudioVoiceIntent.CreateAndroidApp -> {
+                if (!ent.buildStudioAndroidZipBuilderAllowed) {
+                    return "Android ZIP Builder is locked on the ${ent.effectivePlan.label} plan."
+                }
+                val outcome = androidZipGenerator.generateAndroidZip(appContext, _uiState.value.buildStudioAiConfig, intent.prompt)
+                if (!outcome.success) return "Android ZIP generation failed: ${outcome.errorMessage}"
+                val saveRes = projectRepository.saveProject(
+                    name = outcome.appName,
+                    type = BuildProjectType.ANDROID_APP,
+                    files = outcome.textFiles,
+                    packageName = outcome.packageName,
+                    preferredProvider = outcome.providerUsed,
+                    verificationStatus = BuildVerificationStatus.UNVERIFIED,
+                    promptSummary = intent.prompt,
+                    providerUsed = outcome.providerUsed?.displayName.orEmpty(),
+                    modelUsed = outcome.modelUsed.orEmpty(),
+                    binaryArtifacts = mapOf("exports/${outcome.zipFileName}" to outcome.zipBytes),
+                    zipArtifactFileName = outcome.zipFileName,
+                    zipArtifactSizeBytes = outcome.zipBytes.size.toLong(),
+                    zipArtifactSha256 = outcome.integrity?.sha256.orEmpty()
+                )
+                refreshBuildStudioProjects()
+                (saveRes as? ProjectSaveResult.Success)?.project?.let { p ->
+                    _uiState.update { it.copy(activeStudioWorkspaceProjectId = p.id, activeAndroidProjectId = p.id) }
+                }
+                "Created Android project '${outcome.appName}' (${outcome.zipFileName}) in Build Studio My Projects (Status: Unverified)."
+            }
+        }
+    }
+
     private fun buildTextChatSystemPrompt(historySnapshot: List<String>): String {
         val current = _uiState.value
+        val studioProjects = projectRepository.listProjects()
+        val studioSummary = if (studioProjects.isEmpty()) {
+            "Build Studio Projects: None saved yet."
+        } else {
+            "Build Studio Projects (${studioProjects.size}): " +
+                studioProjects.take(15).joinToString("; ") { "${it.name} [${it.type.label} v${it.currentVersionNumber}]" }
+        }
         return aiBrain.assembleSystemPrompt(
             settings = current.settings,
             memories = memoryStore.all(),
@@ -1238,7 +1359,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             licenseState = current.licenseState,
             supportLinks = current.rtdbState.snapshot.supportLinks,
             freePlanPolicy = current.rtdbState.snapshot.freePlanPolicy,
-            adminDiagnosticContext = AdminSystemAdvisor.buildDiagnostics(current),
+            adminDiagnosticContext = AdminSystemAdvisor.buildDiagnostics(current) + "\n" + studioSummary,
             plans = current.rtdbState.snapshot.plans,
             featureFlags = current.rtdbState.snapshot.featureFlags
         )
@@ -4981,8 +5102,9 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                         BuildTargetType.WEBSITE -> _uiState.value.activeWebsiteProjectId
                         BuildTargetType.ANDROID -> _uiState.value.activeAndroidProjectId
                     }
+                val allProjectsList = projectRepository.listProjects()
                 val activeProj = activeProjectId?.let { id ->
-                    projectRepository.listProjects().firstOrNull { it.id == id }
+                    allProjectsList.firstOrNull { it.id == id }
                 }
                 val projFiles = activeProj?.let { projectRepository.getProjectFiles(it.id) } ?: emptyMap()
 
@@ -4995,6 +5117,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     userPrompt = clean,
                     activeProject = activeProj,
                     projectFiles = projFiles,
+                    allProjects = allProjectsList,
                     projectRepository = projectRepository,
                     history = historyBefore,
                     onStageUpdate = { steps ->
@@ -5004,8 +5127,19 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 )
 
                 reply.artifacts.forEach { studioConversationRepo.saveArtifact(it) }
-                if (reply.fileChanges.isNotEmpty()) {
+                if (reply.fileChanges.isNotEmpty() || reply.targetProjectId != null) {
                     refreshBuildStudioProjects()
+                }
+                if (reply.targetProjectId != null) {
+                    val targetFiles = projectRepository.getProjectFiles(reply.targetProjectId)
+                    val html = targetFiles["index.html"]
+                    _uiState.update {
+                        it.copy(
+                            activeStudioWorkspaceProjectId = reply.targetProjectId,
+                            activeWebsiteProjectId = if (html != null) reply.targetProjectId else it.activeWebsiteProjectId,
+                            activeWebsiteHtml = html ?: it.activeWebsiteHtml
+                        )
+                    }
                 }
                 val hasFailed = reply.tasks.any { it.status == StudioTaskStatus.FAILED }
                 val finalTasks = studioTaskEngine.updateStatus(

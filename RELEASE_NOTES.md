@@ -1,3 +1,7 @@
+## v1.0.93 (Build 94) — Full Chat-to-Workspace & Auto-Project Connection
+- **Build Studio Chat & Main Chat Coding Bridge (`BuildStudioChatEngine.kt`, `VenomViewModel.kt`):**
+  - Connected both Build Studio Chat and Main Chat (`sendStandaloneChatText`) directly to `BuildStudioProjectRepository`: AI always receives the full list of existing Build Studio projects (`allProjects`), can auto-create new projects (`projectAction: create_project`), write & incrementally edit files inside existing projects by name, and bind the created/updated project as the active workspace immediately.
+
 ## v1.0.92 (Build 93) — Dedicated Interrupt & Barge-In Control Section + Self-Interrupt Fix
 - **Dedicated Interrupt & Barge-In Section (`InterruptBargeInScreen.kt`, `MenuHubScreen.kt`):**
   - Added a dedicated Command Module for **Voice Barge-In ON/OFF**, **Anti-Self-Interrupt Echo Guard ON/OFF**, **Speak-to-Interrupt Sensitivity** (`Strict (Anti-Echo)` / `Balanced` / `Instant`), **Re-Interrupt Cooldown** (`500ms` / `850ms` / `1200ms`), **Live Interrupt Telemetry** (Hardware AEC status, Confirmed Barge-Ins, Blocked False Echo Self-Interrupts, Last Interrupt Reason), and **Interrupt AI Now** / **Reset Counters** buttons.

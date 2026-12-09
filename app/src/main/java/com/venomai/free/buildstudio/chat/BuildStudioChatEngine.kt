@@ -107,6 +107,8 @@ data class StudioChatMessage(
     val executionSteps: List<StudioExecutionStep> = emptyList(),
     val fileChanges: List<WorkspaceFileChange> = emptyList(),
     val commandRuns: List<WorkspaceCommandRun> = emptyList(),
+    val targetProjectId: String? = null,
+    val targetProjectName: String? = null,
     val artifactIds: List<String> = emptyList(),
     @kotlinx.serialization.Transient
     val artifacts: List<StudioGeneratedArtifact> = emptyList()
@@ -438,18 +440,28 @@ class BuildStudioChatEngine(
         target: BuildTargetType,
         activeProject: BuildStudioProject? = null,
         projectFiles: Map<String, String> = emptyMap(),
+        allProjects: List<BuildStudioProject> = emptyList(),
         conversationHistory: List<StudioChatMessage> = emptyList()
     ): String {
+        val inventorySection = if (allProjects.isNotEmpty()) {
+            val rows = allProjects.take(20).joinToString("\n") { p ->
+                "- ${p.name} [${p.type.label}] v${p.currentVersionNumber} (folder: ${p.folder})"
+            }
+            "\nALL EXISTING STUDIO PROJECTS (${allProjects.size}):\n$rows\n"
+        } else "\nALL EXISTING STUDIO PROJECTS: None yet.\n"
+
         val projectSection = if (activeProject != null) {
             val fileList = projectFiles.entries.take(12).joinToString("\n") { (name, content) ->
                 "--- FILE: $name (${content.length} chars) ---\n${content.take(1400)}"
             }
-            "\nPERSISTENT WORKSPACE PROJECT: '${activeProject.name}' (${activeProject.type.label}, v${activeProject.currentVersionNumber})\n" +
+            "\nACTIVE WORKSPACE PROJECT: '${activeProject.name}' (${activeProject.type.label}, v${activeProject.currentVersionNumber})\n" +
                 "Purpose: ${activeProject.intelligence.purpose.ifBlank { "Unspecified" }}\n" +
                 "Existing Files (${projectFiles.size}): ${projectFiles.keys.sorted().joinToString(", ")}\n" +
-                "INCREMENTAL EDITING RULE: Inspect the existing files below and ONLY emit \"operations\" for the exact files/sections that need changes. NEVER regenerate untouched files!\n" +
+                "INCREMENTAL EDITING RULE: Inspect existing files below and ONLY emit \"operations\" for the exact files/sections that need changes. NEVER regenerate untouched files!\n" +
                 "Files:\n$fileList\n"
-        } else ""
+        } else {
+            "\nNO WORKSPACE SELECTED: If the user asks to create a new project/app/website, emit \"projectAction\": {\"action\":\"create_project\",\"name\":\"Project Name\",\"type\":\"WEBSITE|ANDROID_APP\",\"folder\":\"General\"} and put all project files inside \"files\" (or \"operations\"). If the user refers to one of ALL EXISTING STUDIO PROJECTS above, set \"targetProjectName\" to its exact name and emit incremental \"operations\".\n"
+        }
 
         val recentTurns = conversationHistory.takeLast(6).joinToString("\n") { m ->
             "${m.role.name}: ${m.text.take(400)}"
@@ -480,7 +492,7 @@ class BuildStudioChatEngine(
               "zipName": "optional-bundle.zip"
             }
             If the user is only asking a technical question (not asking to generate or modify files), you may reply directly in rich Markdown without wrapping in JSON.
-            $projectSection$historySection
+            $inventorySection$projectSection$historySection
         """.trimIndent()
     }
 
@@ -490,6 +502,7 @@ class BuildStudioChatEngine(
         userPrompt: String,
         activeProject: BuildStudioProject? = null,
         projectFiles: Map<String, String> = emptyMap(),
+        allProjects: List<BuildStudioProject> = emptyList(),
         projectRepository: BuildStudioProjectRepository? = null,
         history: List<StudioChatMessage> = emptyList(),
         onStageUpdate: ((List<StudioExecutionStep>) -> Unit)? = null,
@@ -497,7 +510,7 @@ class BuildStudioChatEngine(
     ): StudioChatMessage {
         val steps = mutableListOf(
             StudioExecutionStep("Understand Request", "Target: ${target.label} | Prompt: ${userPrompt.take(80)}"),
-            StudioExecutionStep("Plan Execution", if (activeProject != null) "Inspecting '${activeProject.name}' (${projectFiles.size} files)" else "Designing standalone deliverable", completed = false)
+            StudioExecutionStep("Plan Execution", if (activeProject != null) "Inspecting '${activeProject.name}' (${projectFiles.size} files)" else "Checking ${allProjects.size} existing project(s)", completed = false)
         )
         onStageUpdate?.invoke(steps.toList())
 
@@ -505,7 +518,7 @@ class BuildStudioChatEngine(
             config = config,
             target = target,
             prompt = userPrompt,
-            systemPrompt = buildChatSystemPrompt(target, activeProject, projectFiles, history),
+            systemPrompt = buildChatSystemPrompt(target, activeProject, projectFiles, allProjects, history),
             projectId = activeProject?.id,
             onConfirmFallbackSwitch = onConfirmFallbackSwitch
         )
@@ -539,13 +552,71 @@ class BuildStudioChatEngine(
         val commandRuns = mutableListOf<WorkspaceCommandRun>()
         var extraReplyNote = ""
 
-        // 1. Apply incremental workspace operations if an active persistent project & repository exist
-        if (activeProject != null && projectRepository != null && parsed.operations.isNotEmpty()) {
-            steps.add(StudioExecutionStep("Apply Workspace Edits", "Applying ${parsed.operations.size} incremental operation(s) with checkpoint backup...", completed = false))
+        // 0. Resolve or auto-create persistent project in BuildStudioProjectRepository
+        var resolvedProject = activeProject
+        if (resolvedProject == null && projectRepository != null) {
+            if (parsed.targetProjectName.isNotBlank()) {
+                resolvedProject = allProjects.firstOrNull {
+                    it.name.equals(parsed.targetProjectName, ignoreCase = true)
+                }
+            }
+            val shouldCreateProject = parsed.createProjectName.isNotBlank() ||
+                (resolvedProject == null && (parsed.operations.isNotEmpty() || parsed.files.keys.any {
+                    it.endsWith(".html", true) || it.endsWith(".kt", true) || it.endsWith(".js", true) || it.endsWith(".css", true)
+                }))
+            if (shouldCreateProject) {
+                val projName = parsed.createProjectName.ifBlank {
+                    "Studio ${target.shortLabel} ${System.currentTimeMillis() % 1000}"
+                }
+                val projType = if (parsed.createProjectType.equals("ANDROID_APP", true) || target == BuildTargetType.ANDROID) {
+                    com.venomai.free.buildstudio.storage.BuildProjectType.ANDROID_APP
+                } else {
+                    com.venomai.free.buildstudio.storage.BuildProjectType.WEBSITE
+                }
+                val seedFiles = linkedMapOf<String, String>()
+                parsed.files.forEach { (k, v) -> if (!k.endsWith(".pdf", true)) seedFiles[k] = v }
+                parsed.operations.forEach { op ->
+                    if ((op.action.equals("create", true) || op.action.equals("write", true)) && op.content.isNotBlank()) {
+                        seedFiles[op.path] = op.content
+                    }
+                }
+                if (seedFiles.isNotEmpty()) {
+                    val saveRes = projectRepository.saveProject(
+                        name = projName,
+                        type = projType,
+                        files = seedFiles,
+                        folder = parsed.createProjectFolder.ifBlank { "General" },
+                        promptSummary = userPrompt,
+                        providerUsed = aiOutcome.finalProvider?.displayName.orEmpty(),
+                        modelUsed = aiOutcome.finalModelId.orEmpty(),
+                        allowOverwrite = false
+                    )
+                    if (saveRes is com.venomai.free.buildstudio.storage.ProjectSaveResult.Success) {
+                        resolvedProject = saveRes.project
+                        seedFiles.keys.forEach { p ->
+                            fileChanges.add(WorkspaceFileChange(WorkspaceFileAction.CREATE, p, "Created in project '${saveRes.project.name}'"))
+                        }
+                    }
+                }
+            }
+        }
+
+        // 1. Apply incremental workspace operations if a persistent project & repository exist
+        val effectiveOps = if (resolvedProject != null && activeProject != null && parsed.operations.isEmpty() && parsed.files.isNotEmpty()) {
+            parsed.files.filterKeys { !it.endsWith(".pdf", true) }.map { (k, v) ->
+                WorkspaceFileOperation(action = "create", path = k, content = v)
+            }
+        } else {
+            parsed.operations
+        }
+        if (resolvedProject != null && projectRepository != null && effectiveOps.isNotEmpty() &&
+            !(activeProject == null && fileChanges.isNotEmpty())
+        ) {
+            steps.add(StudioExecutionStep("Apply Workspace Edits", "Applying ${effectiveOps.size} incremental operation(s) to '${resolvedProject.name}'...", completed = false))
             onStageUpdate?.invoke(steps.toList())
             val mutation = WorkspacePatchAndCommandEngine.applyIncrementalOperations(
-                projectId = activeProject.id,
-                operations = parsed.operations,
+                projectId = resolvedProject.id,
+                operations = effectiveOps,
                 repository = projectRepository,
                 providerUsed = aiOutcome.finalProvider?.displayName.orEmpty(),
                 modelUsed = aiOutcome.finalModelId.orEmpty(),
@@ -577,8 +648,8 @@ class BuildStudioChatEngine(
         }
 
         // 2. Execute any requested workspace commands (sh / python3) in the project directory
-        if (activeProject != null && projectRepository != null && parsed.commands.isNotEmpty()) {
-            val wsDir = projectRepository.getWorkspaceDirectory(activeProject.id)
+        if (resolvedProject != null && projectRepository != null && parsed.commands.isNotEmpty()) {
+            val wsDir = projectRepository.getWorkspaceDirectory(resolvedProject.id)
             parsed.commands.take(4).forEach { cmd ->
                 steps.add(StudioExecutionStep("Run Command", cmd, completed = false))
                 onStageUpdate?.invoke(steps.toList())
@@ -623,14 +694,14 @@ class BuildStudioChatEngine(
         }
 
         // 4. Export updated workspace ZIP if requested or if project originated from ZIP import
-        val wantsWorkspaceZip = activeProject != null && projectRepository != null &&
-            (parsed.exportZip || parsed.packageAsZip || activeProject.tags.contains("zip-import") || userPrompt.lowercase().contains("zip"))
-        if (wantsWorkspaceZip && activeProject != null && projectRepository != null && fileChanges.isNotEmpty()) {
-            val wsZipBytes = projectRepository.exportProjectAsVerifiedZip(activeProject.id)
+        val wantsWorkspaceZip = resolvedProject != null && projectRepository != null &&
+            (parsed.exportZip || parsed.packageAsZip || resolvedProject.tags.contains("zip-import") || userPrompt.lowercase().contains("zip"))
+        if (wantsWorkspaceZip && resolvedProject != null && projectRepository != null && fileChanges.isNotEmpty()) {
+            val wsZipBytes = projectRepository.exportProjectAsVerifiedZip(resolvedProject.id)
             if (wsZipBytes != null) {
                 val insp = ZipArchiveInspector.inspect(wsZipBytes)
                 if (insp.isValid) {
-                    val zipName = parsed.zipName.ifBlank { "${activeProject.name.lowercase().replace(Regex("[^a-z0-9-]+"), "-")}-updated.zip" }
+                    val zipName = parsed.zipName.ifBlank { "${resolvedProject.name.lowercase().replace(Regex("[^a-z0-9-]+"), "-")}-updated.zip" }
                     artifacts.add(
                         0,
                         StudioGeneratedArtifact(
@@ -697,6 +768,8 @@ class BuildStudioChatEngine(
             executionSteps = steps,
             fileChanges = fileChanges,
             commandRuns = commandRuns,
+            targetProjectId = resolvedProject?.id,
+            targetProjectName = resolvedProject?.name,
             artifactIds = artifacts.map { it.id },
             artifacts = artifacts
         )
@@ -711,7 +784,11 @@ class BuildStudioChatEngine(
         val files: Map<String, String>,
         val exportZip: Boolean,
         val packageAsZip: Boolean,
-        val zipName: String
+        val zipName: String,
+        val targetProjectName: String = "",
+        val createProjectName: String = "",
+        val createProjectType: String = "",
+        val createProjectFolder: String = ""
     )
 
     private fun parseStructuredStudioReply(raw: String): ParsedStudioReply {
@@ -724,7 +801,7 @@ class BuildStudioChatEngine(
             try {
                 val obj = json.parseToJsonElement(cleaned.substring(start, end + 1)).jsonObject
                 val reply = obj["reply"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-                if (reply.isNotEmpty() || obj.containsKey("files") || obj.containsKey("operations")) {
+                if (reply.isNotEmpty() || obj.containsKey("files") || obj.containsKey("operations") || obj.containsKey("projectAction")) {
                     val filesMap = linkedMapOf<String, String>()
                     obj["files"]?.jsonObject?.forEach { (k, v) ->
                         val fn = k.trim().trimStart('/').replace("..", "")
@@ -760,6 +837,13 @@ class BuildStudioChatEngine(
                     val expZip = obj["exportZip"]?.jsonPrimitive?.contentOrNull?.equals("true", ignoreCase = true) == true
                     val pkgZip = obj["packageAsZip"]?.jsonPrimitive?.contentOrNull?.equals("true", ignoreCase = true) == true
                     val zipName = obj["zipName"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                    val targetProjName = obj["targetProjectName"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                    val projActionObj = try { obj["projectAction"]?.jsonObject } catch (_: Exception) { null }
+                    val createProjName = if (projActionObj?.get("action")?.jsonPrimitive?.contentOrNull?.equals("create_project", true) == true) {
+                        projActionObj["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                    } else ""
+                    val createProjType = projActionObj?.get("type")?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                    val createProjFolder = projActionObj?.get("folder")?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
                     return ParsedStudioReply(
                         plan = planList,
                         reply = reply.ifBlank { "Applied ${opsList.size} workspace operation(s) & generated ${filesMap.size} file(s)." },
@@ -769,7 +853,11 @@ class BuildStudioChatEngine(
                         files = filesMap,
                         exportZip = expZip,
                         packageAsZip = pkgZip,
-                        zipName = zipName
+                        zipName = zipName,
+                        targetProjectName = targetProjName,
+                        createProjectName = createProjName,
+                        createProjectType = createProjType,
+                        createProjectFolder = createProjFolder
                     )
                 }
             } catch (_: Exception) {

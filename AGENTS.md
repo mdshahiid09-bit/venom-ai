@@ -464,6 +464,9 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
   - Fixed accidental AI voice self-interruptions on loudspeaker by extending active/echo-tail suppression (`320ms` / `1050ms` under Echo Guard), gating `shouldConfirmBargeInFrame` & `shouldBreakEchoTail` with voiced confidence + RMS floor checks, tracking `suppressedEchoInterruptCount` & `confirmedBargeInCount`, and suppressing server VAD `onInterrupted` echoes when Barge-In is OFF.
 - **Tests Added:** `app/src/test/java/com/venomai/free/voice/InterruptBargeInControlTest.kt` (3 JUnit tests verifying echo/clap suppression, clear speech barge-in confirmation, and sensitivity settings resolution).
 
+#### Implemented (Chat-to-Workspace Auto-Project Bridge — `v1.0.93`, `versionCode = 94`)
+- **Unified Chat Coding Connection (`BuildStudioChatEngine.kt`, `VenomViewModel.kt`):** Passed full `allProjects` workspace inventory to AI, enabled `projectAction: create_project` + auto-matching existing projects by name (`targetProjectName`) + auto-binding `activeStudioWorkspaceProjectId`, and bridged Main Chat coding commands (`handleBuildStudioTextBridge`) into `BuildStudioProjectRepository`.
+
 #### Pending (Part 10/10 & Unverified On-Device Checks)
 - Part 10/10 final polish/release automation items (not yet requested).
 - Real Android device UI/WebView/voice microphone manual verification (Termux build environment runs Gradle builds & unit tests via GitHub Actions CI).
