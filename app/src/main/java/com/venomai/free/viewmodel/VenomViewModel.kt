@@ -4515,7 +4515,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
         val launchIntent = Intent(appContext, com.venomai.free.MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra("venom_open_screen", targetScreen.name)
+            putExtra("venom_open_screen", targetScreen::class.simpleName ?: "BuildStudioSection")
             if (projectId.isNotBlank()) putExtra("venom_project_id", projectId)
         }
         val pendingIntent = android.app.PendingIntent.getActivity(
@@ -4554,7 +4554,12 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 return
             }
         }
-        val target = AppScreen.entries.firstOrNull { it.name == screenName } ?: AppScreen.BuildStudioSection
+        val target = when (screenName) {
+            "BuildStudioWebsiteBuilderSection" -> AppScreen.BuildStudioWebsiteBuilderSection
+            "BuildStudioAndroidBuilderSection" -> AppScreen.BuildStudioAndroidBuilderSection
+            "BuildStudioProjectsSection" -> AppScreen.BuildStudioProjectsSection
+            else -> AppScreen.BuildStudioSection
+        }
         navigateTo(target)
     }
 
@@ -5152,7 +5157,6 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     } else {
                         if (backup != null) projectRepository.restoreVersion(targetProj.id, backup.versionNumber)
                         notifyAndAnnounceBuildError("Website Edit Failed", patch.errorMessage ?: "Rolled back safely", targetProj.id)
-                    }
                     }
                 }
                 is BuildStudioVoiceIntent.CreateAndroidApp -> {
