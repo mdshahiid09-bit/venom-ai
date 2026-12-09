@@ -75,7 +75,7 @@ fun MenuHubScreen(
         )
 
         SectionNavCard(
-            iconRes = R.drawable.ic_person,
+            iconRes = R.drawable.ic_spark,
             accent = VenomColors.CyanAccent,
             title = "Favorite Contacts",
             subtitle = "${uiState.favoriteContacts.size} saved • Nicknames, WhatsApp, Call & AI Rules",

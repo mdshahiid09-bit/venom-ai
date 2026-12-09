@@ -270,7 +270,7 @@ fun BuildStudioWebsiteBuilderScreen(
                             }
                             if (activeLocalUrl != null) {
                                 OutlinedButton(onClick = onStopLocalhost) {
-                                    Text("Stop", color = palette.error)
+                                    Text("Stop", color = MaterialTheme.colorScheme.error)
                                 }
                             }
                             OutlinedButton(onClick = {
