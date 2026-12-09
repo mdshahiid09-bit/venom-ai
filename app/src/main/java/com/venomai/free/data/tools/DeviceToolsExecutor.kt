@@ -720,7 +720,7 @@ class DeviceToolsExecutor(
             "next" -> android.view.KeyEvent.KEYCODE_MEDIA_NEXT
             "previous" -> android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS
             "stop" -> android.view.KeyEvent.KEYCODE_MEDIA_STOP
-            else -> return ToolExecutionResult("Unsupported playback action: $action", isError = true)
+            else -> return ToolExecutionResult("Unsupported playback action: $action", chatNotice = "Unsupported action", isError = true)
         }
         val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         var dispatched = false
