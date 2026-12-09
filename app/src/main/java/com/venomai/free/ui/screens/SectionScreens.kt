@@ -838,7 +838,7 @@ fun VoiceAudioSectionScreen(
             // Auto-refreshing System & Permission Shortcuts (Overlay, Default Assistant, Battery)
             Spacer(modifier = Modifier.height(14.dp))
             val wakeCtx = androidx.compose.ui.platform.LocalContext.current
-            val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+            val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
             var permRefreshTick by remember { mutableIntStateOf(0) }
             DisposableEffect(lifecycleOwner) {
                 val obs = androidx.lifecycle.LifecycleEventObserver { _, ev ->

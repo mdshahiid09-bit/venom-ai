@@ -5343,6 +5343,10 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         showSnackbar("Renamed to $cleanNew.")
     }
 
+    fun clearStudioTerminalHistory() {
+        _uiState.update { it.copy(studioTerminalHistory = emptyList()) }
+    }
+
     fun openBuildStudioProject(project: BuildStudioProject) {
         when (project.type) {
             BuildProjectType.WEBSITE -> {

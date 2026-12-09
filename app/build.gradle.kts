@@ -27,6 +27,7 @@ android {
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
+        resourceConfigurations += listOf("en", "hi")
         vectorDrawables {
             useSupportLibrary = true
         }
@@ -86,10 +87,6 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
-    }
-
-    androidResources {
-        localeFilters += listOf("en", "hi")
     }
 
     packaging {

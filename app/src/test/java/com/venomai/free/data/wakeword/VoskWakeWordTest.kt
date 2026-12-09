@@ -35,11 +35,11 @@ class VoskWakeWordTest {
     fun wakeWordMatcherEnforcesCooldownAgainstRepeatedTriggers() {
         val t0 = 10_000L
         assertTrue(WakeWordMatcher.shouldTriggerWake("hey venom", nowMs = t0, lastTriggerAtMs = 0L))
-        // Repeated partial/final within 2500ms cooldown must be ignored
+        // Repeated partial/final within 3000ms cooldown must be ignored
         assertFalse(WakeWordMatcher.shouldTriggerWake("hey venom", nowMs = t0 + 800L, lastTriggerAtMs = t0))
-        assertFalse(WakeWordMatcher.shouldTriggerWake("hey venom", nowMs = t0 + 2499L, lastTriggerAtMs = t0))
+        assertFalse(WakeWordMatcher.shouldTriggerWake("hey venom", nowMs = t0 + 2999L, lastTriggerAtMs = t0))
         // Allowed again after cooldown expires
-        assertTrue(WakeWordMatcher.shouldTriggerWake("hey venom", nowMs = t0 + 2501L, lastTriggerAtMs = t0))
+        assertTrue(WakeWordMatcher.shouldTriggerWake("hey venom", nowMs = t0 + 3001L, lastTriggerAtMs = t0))
     }
 
     @Test

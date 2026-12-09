@@ -643,7 +643,14 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onToggleAutoVerify = { viewModel.toggleStudioAutoVerify(it) },
                     onToggleAutoCheckpoint = { viewModel.toggleStudioAutoCheckpoint(it) },
                     onToggleAutoExportZip = { viewModel.toggleStudioAutoExportZip(it) },
-                    onToggleAutoRunWebsite = { viewModel.toggleAutoRunWebsite(it) }
+                    onToggleAutoRunWebsite = { viewModel.toggleAutoRunWebsite(it) },
+                    onRenameProjectFile = { id, oldPath, newPath ->
+                        viewModel.renameProjectFileInExplorer(id, oldPath, newPath)
+                    },
+                    onDeleteProjectFile = { id, filePath ->
+                        viewModel.deleteProjectFileInExplorer(id, filePath)
+                    },
+                    onClearTerminal = { viewModel.clearStudioTerminalHistory() }
                 )
 
                 AppScreen.BuildStudioProjectsSection -> BuildStudioProjectsScreen(
