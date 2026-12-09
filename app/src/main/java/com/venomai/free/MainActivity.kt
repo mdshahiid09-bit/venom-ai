@@ -159,6 +159,24 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
         }
     }
 
+    var pendingWakeWordAction by remember { mutableStateOf<String?>(null) }
+    val wakeWordMicPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val action = pendingWakeWordAction
+        pendingWakeWordAction = null
+        if (granted) {
+            when (action) {
+                "test" -> viewModel.startWakeWordTest()
+                else -> viewModel.setWakeWordEnabled(true)
+            }
+        } else {
+            viewModel.notifyPermissionDenied(
+                "Microphone permission is required for 'Hey Venom' offline wake word."
+            )
+        }
+    }
+
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { _ ->
@@ -369,7 +387,8 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onUpdateSettings = { msg, fn -> viewModel.updateSettings(msg, fn) },
                     onToggleWakeWord = { enabled ->
                         if (enabled && ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            pendingWakeWordAction = "enable"
+                            wakeWordMicPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                         } else {
                             viewModel.setWakeWordEnabled(enabled)
                         }
@@ -380,7 +399,8 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onImportVoskZip = { uri -> viewModel.importVoskModelFromZip(uri) },
                     onStartWakeWordTest = {
                         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            pendingWakeWordAction = "test"
+                            wakeWordMicPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                         } else {
                             viewModel.startWakeWordTest()
                         }

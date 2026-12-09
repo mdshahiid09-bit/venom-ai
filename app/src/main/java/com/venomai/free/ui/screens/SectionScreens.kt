@@ -521,16 +521,6 @@ fun VoiceAudioSectionScreen(
     onStartWakeWordTest: () -> Unit = {},
     onStopWakeWordTest: () -> Unit = {}
 ) {
-    val voskFolderPicker = androidx.activity.compose.rememberLauncherForActivityResult(
-        contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()
-    ) { uri ->
-        if (uri != null) onImportVoskFolder(uri)
-    }
-    val voskZipPicker = androidx.activity.compose.rememberLauncherForActivityResult(
-        contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) onImportVoskZip(uri)
-    }
     SectionScaffold(
         title = "Voice & Loudspeaker",
         subtitle = "Loudspeaker output, voice & accent studio",
@@ -659,7 +649,7 @@ fun VoiceAudioSectionScreen(
                 ) {
                     Column {
                         Text(
-                            text = "VOSK MODEL",
+                            text = "BUILT-IN ENGINE",
                             style = MaterialTheme.typography.labelSmall,
                             color = VenomColors.TextMuted
                         )
@@ -742,35 +732,14 @@ fun VoiceAudioSectionScreen(
                         fontWeight = FontWeight.Bold
                     )
                 }
-                OutlinedButton(
-                    onClick = onScanVoskModel,
-                    border = BorderStroke(1.dp, VenomColors.GlassBorder),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Text("Scan Downloads", color = VenomColors.TextPrimary)
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = { voskFolderPicker.launch(null) },
-                    modifier = Modifier.weight(1f),
-                    border = BorderStroke(1.dp, VenomColors.GlassBorder),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Text("Import Folder", color = VenomColors.TextPrimary)
-                }
-                OutlinedButton(
-                    onClick = { voskZipPicker.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
-                    modifier = Modifier.weight(1f),
-                    border = BorderStroke(1.dp, VenomColors.GlassBorder),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Text("Import ZIP", color = VenomColors.TextPrimary)
+                if (!modelReady && ww.modelHealth != com.venomai.free.data.wakeword.VoskModelHealth.EXTRACTING) {
+                    OutlinedButton(
+                        onClick = onScanVoskModel,
+                        border = BorderStroke(1.dp, VenomColors.GlassBorder),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text("Repair Engine", color = VenomColors.TextPrimary)
+                    }
                 }
             }
         }
