@@ -52,6 +52,6 @@ class YouTubeIntegrationTest {
 
     @Test
     fun toolDeclarations_preserveExact29ToolCount() {
-        assertEquals(29, GeminiLiveClient.toolDeclarations().size)
+        assertEquals(29, GeminiLiveClient.buildAllToolsJsonArray().size)
     }
 }
