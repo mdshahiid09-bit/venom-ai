@@ -53,6 +53,7 @@ import com.venomai.free.buildstudio.storage.BuildStudioProjectRepository
 import com.venomai.free.buildstudio.storage.BuildVerificationStatus
 import com.venomai.free.buildstudio.storage.ProjectSaveResult
 import com.venomai.free.buildstudio.web.EditableHtmlElement
+import com.venomai.free.buildstudio.web.LocalWebsiteServer
 import com.venomai.free.buildstudio.web.WebsiteBuildStage
 import com.venomai.free.buildstudio.web.WebsiteGeneratorEngine
 import com.venomai.free.buildstudio.web.WebsitePatchEngine
@@ -162,6 +163,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private val studioTaskEngine = BuildStudioTaskEngine(File(appContext.filesDir, "buildstudio"))
     private var studioChatJob: kotlinx.coroutines.Job? = null
     private val backupManager = BuildStudioBackupManager(File(appContext.filesDir, "buildstudio/backups"))
+    private val localWebsiteServer = LocalWebsiteServer()
+    @Volatile private var lastAnnouncedCompletionSignature: String = ""
     @Volatile private var pendingFallbackSwitchDeferred: CompletableDeferred<Boolean>? = null
     private var websiteBuildJob: kotlinx.coroutines.Job? = null
     private var androidBuildJob: kotlinx.coroutines.Job? = null
@@ -3497,6 +3500,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         pendingFallbackSwitchDeferred = null
         rtdbRepository.detachListeners()
         liveClient.disconnect()
+        localWebsiteServer.stop()
         stopAudioAndService()
         super.onCleared()
     }
@@ -4170,11 +4174,10 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 }
 
                 val elements = WebsitePatchEngine.extractEditableElements(outcome.html)
-                postBuildStudioNotification(NOTIF_WEBSITE_ID, "Website Ready", "$cleanName saved to My Projects.", ongoing = false)
-                addLog("BUILD_STUDIO", "Generated website '$cleanName' via ${outcome.providerUsed?.displayName} (${outcome.html.length} chars)")
                 _uiState.update {
                     it.copy(
                         activeWebsiteProjectId = savedProject?.id ?: it.activeWebsiteProjectId,
+                        activeStudioWorkspaceProjectId = savedProject?.id ?: it.activeStudioWorkspaceProjectId,
                         activeWebsiteHtml = outcome.html,
                         websiteEditableElements = elements,
                         websiteDetectedSections = outcome.detectedSections,
@@ -4184,6 +4187,12 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                         snackbarMessage = "Website generated & saved to My Projects."
                     )
                 }
+                notifyAndAnnounceWebsiteCompletion(
+                    projectId = savedProject?.id.orEmpty(),
+                    projectName = cleanName,
+                    versionNumber = savedProject?.currentVersionNumber ?: 1
+                )
+                addLog("BUILD_STUDIO", "Generated website '$cleanName' via ${outcome.providerUsed?.displayName} (${outcome.html.length} chars)")
             } catch (_: CancellationException) {
                 postBuildStudioNotification(NOTIF_WEBSITE_ID, "Website Build Cancelled", "Generation stopped by user.", ongoing = false)
                 _uiState.update {
@@ -4495,20 +4504,36 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         notificationId: Int,
         title: String,
         message: String,
-        ongoing: Boolean
+        ongoing: Boolean,
+        projectId: String = "",
+        targetScreen: AppScreen = AppScreen.BuildStudioWebsiteBuilderSection
     ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(appContext, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
             return
         }
+        val launchIntent = Intent(appContext, com.venomai.free.MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra("venom_open_screen", targetScreen.name)
+            if (projectId.isNotBlank()) putExtra("venom_project_id", projectId)
+        }
+        val pendingIntent = android.app.PendingIntent.getActivity(
+            appContext,
+            notificationId,
+            launchIntent,
+            android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+        )
         val builder = NotificationCompat.Builder(appContext, VenomApplication.CHANNEL_BUILD_STUDIO)
             .setSmallIcon(R.drawable.ic_venom_notif)
             .setContentTitle(title)
             .setContentText(message)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+            .setContentIntent(pendingIntent)
+            .setAutoCancel(!ongoing)
             .setOngoing(ongoing)
             .setOnlyAlertOnce(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setPriority(if (ongoing) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_HIGH)
         if (ongoing) {
             builder.setProgress(0, 0, true)
         }
@@ -4516,6 +4541,134 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             NotificationManagerCompat.from(appContext).notify(notificationId, builder.build())
         } catch (_: SecurityException) {
             // Ignored gracefully
+        }
+    }
+
+    fun handleBuildStudioNotificationIntent(intent: Intent?) {
+        val screenName = intent?.getStringExtra("venom_open_screen") ?: return
+        val projectId = intent.getStringExtra("venom_project_id").orEmpty()
+        if (projectId.isNotBlank()) {
+            val proj = projectRepository.getProject(projectId)
+            if (proj != null) {
+                openBuildStudioProject(proj)
+                return
+            }
+        }
+        val target = AppScreen.entries.firstOrNull { it.name == screenName } ?: AppScreen.BuildStudioSection
+        navigateTo(target)
+    }
+
+    private fun notifyAndAnnounceWebsiteCompletion(
+        projectId: String,
+        projectName: String,
+        versionNumber: Int
+    ) {
+        val sig = "$projectId:$versionNumber"
+        if (sig == lastAnnouncedCompletionSignature && sig.isNotBlank()) return
+        lastAnnouncedCompletionSignature = sig
+
+        postBuildStudioNotification(
+            notificationId = NOTIF_WEBSITE_ID,
+            title = "Website Ready: $projectName",
+            message = "$projectName (v$versionNumber) index.html created & verified. Tap to preview or run on localhost.",
+            ongoing = false,
+            projectId = projectId,
+            targetScreen = AppScreen.BuildStudioWebsiteBuilderSection
+        )
+        _uiState.update {
+            it.copy(
+                awaitingLocalhostRunConfirmation = true,
+                liveSummaryText = "Completed '$projectName' (v$versionNumber) • Single-file index.html ready."
+            )
+        }
+        val liveState = _uiState.value.connectionState
+        if (liveState != LiveConnectionState.IDLE && liveState != LiveConnectionState.ERROR) {
+            liveClient.sendTextMessage(
+                "[BUILD STUDIO COMPLETED] Speak clearly to the user: \"Your website has been successfully created.\" " +
+                    "Then ask: \"Your website is ready. Would you like me to run it on localhost?\""
+            )
+        }
+    }
+
+    private fun notifyAndAnnounceBuildError(title: String, errorMsg: String, projectId: String = "") {
+        postBuildStudioNotification(
+            notificationId = NOTIF_WEBSITE_ID,
+            title = title,
+            message = errorMsg.take(220),
+            ongoing = false,
+            projectId = projectId,
+            targetScreen = AppScreen.BuildStudioSection
+        )
+        _uiState.update { it.copy(liveSummaryText = "$title: ${errorMsg.take(140)}") }
+        val liveState = _uiState.value.connectionState
+        if (liveState != LiveConnectionState.IDLE && liveState != LiveConnectionState.ERROR) {
+            liveClient.sendTextMessage(
+                "[BUILD STUDIO ERROR] Inform the user briefly by voice that $title occurred: ${errorMsg.take(160)}"
+            )
+        }
+    }
+
+    fun startLocalhostForActiveWebsite(openInChrome: Boolean = true): String? {
+        val projectId = _uiState.value.activeWebsiteProjectId
+            ?: _uiState.value.activeStudioWorkspaceProjectId
+            ?: projectRepository.listProjects().firstOrNull { it.type == BuildProjectType.WEBSITE }?.id
+        if (projectId == null) {
+            showSnackbar("No website project found to run on localhost.")
+            return null
+        }
+        val project = projectRepository.getProject(projectId) ?: return null
+        val wsDir = projectRepository.getWorkspaceDirectory(projectId)
+        val indexFile = File(wsDir, "index.html")
+        if (!indexFile.exists() && _uiState.value.activeWebsiteHtml.isNotBlank()) {
+            indexFile.writeText(_uiState.value.activeWebsiteHtml, Charsets.UTF_8)
+        }
+        val state = localWebsiteServer.start(wsDir, projectId, project.name)
+        _uiState.update {
+            it.copy(
+                localServerState = state,
+                awaitingLocalhostRunConfirmation = false,
+                snackbarMessage = if (state.isRunning) "Local server running at ${state.url}" else (state.errorMessage ?: "Local server failed")
+            )
+        }
+        if (state.isRunning && openInChrome) {
+            launchUrlInChrome(state.url)
+        }
+        return if (state.isRunning) state.url else null
+    }
+
+    fun restartLocalhostServer() {
+        val state = localWebsiteServer.restart()
+        _uiState.update {
+            it.copy(
+                localServerState = state,
+                snackbarMessage = if (state.isRunning) "Restarted localhost server on ${state.url}" else (state.errorMessage ?: "Restart failed")
+            )
+        }
+    }
+
+    fun stopLocalhostServer() {
+        val state = localWebsiteServer.stop()
+        _uiState.update {
+            it.copy(
+                localServerState = state,
+                snackbarMessage = "Localhost server stopped."
+            )
+        }
+    }
+
+    fun launchUrlInChrome(url: String) {
+        val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val chromeIntent = Intent(viewIntent).apply { setPackage("com.android.chrome") }
+        try {
+            if (chromeIntent.resolveActivity(appContext.packageManager) != null) {
+                appContext.startActivity(chromeIntent)
+            } else {
+                appContext.startActivity(viewIntent)
+            }
+        } catch (e: Exception) {
+            showSnackbar("Could not open browser for $url: ${e.message}")
         }
     }
 
@@ -4868,10 +5021,26 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     // --- Part 7: Gemini Live Voice <-> Project Intelligence & Coding Bridge ---
 
     private fun maybeHandleBuildStudioVoiceCommand(transcript: String) {
-        val intent = BuildStudioVoiceCoordinator.detectVoiceIntent(transcript) ?: return
+        val intent = BuildStudioVoiceCoordinator.detectVoiceIntent(
+            transcript = transcript,
+            awaitingLocalhostConfirmation = _uiState.value.awaitingLocalhostRunConfirmation,
+            hasActiveWebsite = !_uiState.value.activeWebsiteProjectId.isNullOrBlank()
+        ) ?: return
         val ent = _uiState.value.currentEntitlements()
         viewModelScope.launch {
             when (intent) {
+                is BuildStudioVoiceIntent.ConfirmRunLocalhost -> {
+                    val url = startLocalhostForActiveWebsite(openInChrome = true)
+                    if (url != null) {
+                        liveClient.sendTextMessage(
+                            "[LOCALHOST SERVER RUNNING] Opened the user's website in Chrome at $url. Confirm this briefly."
+                        )
+                    } else {
+                        liveClient.sendTextMessage(
+                            "[LOCALHOST SERVER ERROR] Could not start localhost server because no index.html project was found."
+                        )
+                    }
+                }
                 is BuildStudioVoiceIntent.InspectProject -> {
                     val projects = projectRepository.listProjects()
                     val match = BuildStudioProjectIntelligenceEngine.findMatchingProject(intent.query, projects)
@@ -4915,18 +5084,17 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                             _uiState.update {
                                 it.copy(
                                     activeWebsiteProjectId = proj.id,
+                                    activeStudioWorkspaceProjectId = proj.id,
                                     activeWebsiteHtml = outcome.html,
                                     websiteEditableElements = WebsitePatchEngine.extractEditableElements(outcome.html)
                                 )
                             }
+                            notifyAndAnnounceWebsiteCompletion(proj.id, proj.name, proj.currentVersionNumber)
+                        } else {
+                            notifyAndAnnounceWebsiteCompletion("", "Voice Website", 1)
                         }
-                        liveClient.sendTextMessage(
-                            "[BUILD STUDIO RESULT] Website '${proj?.name ?: "Generated"}' created via ${outcome.providerUsed?.displayName} (${outcome.detectedSections.joinToString(", ")}). Saved in My Projects."
-                        )
                     } else {
-                        liveClient.sendTextMessage(
-                            "[BUILD STUDIO ERROR] Website build failed: ${outcome.errorMessage}. Report this failure honestly."
-                        )
+                        notifyAndAnnounceBuildError("Website Build Failed", outcome.errorMessage ?: "Unknown build failure")
                     }
                 }
                 is BuildStudioVoiceIntent.EditWebsite -> {
@@ -4971,13 +5139,20 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                             )
                         }
                         liveClient.sendTextMessage(
-                            "[BUILD STUDIO RESULT] Applied ${patch.patchesApplied} targeted patch(es) to '${targetProj.name}' via ${patch.providerUsed?.displayName} with automatic backup."
+                            "[BUILD STUDIO RESULT] Applied ${patch.patchesApplied} targeted patch(es) to '${targetProj.name}' via ${patch.providerUsed?.displayName} with automatic backup. Ask: \"Would you like me to run the updated website on localhost?\""
+                        )
+                        _uiState.update { it.copy(awaitingLocalhostRunConfirmation = true) }
+                        postBuildStudioNotification(
+                            NOTIF_WEBSITE_ID,
+                            "Website Updated: ${targetProj.name}",
+                            "Applied ${patch.patchesApplied} incremental patch(es).",
+                            ongoing = false,
+                            projectId = targetProj.id
                         )
                     } else {
                         if (backup != null) projectRepository.restoreVersion(targetProj.id, backup.versionNumber)
-                        liveClient.sendTextMessage(
-                            "[BUILD STUDIO ERROR] Website edit failed and rolled back safely: ${patch.errorMessage}"
-                        )
+                        notifyAndAnnounceBuildError("Website Edit Failed", patch.errorMessage ?: "Rolled back safely", targetProj.id)
+                    }
                     }
                 }
                 is BuildStudioVoiceIntent.CreateAndroidApp -> {

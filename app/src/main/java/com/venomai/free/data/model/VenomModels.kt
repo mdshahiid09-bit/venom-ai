@@ -20,6 +20,7 @@ import com.venomai.free.buildstudio.storage.BuildStudioProject
 import com.venomai.free.buildstudio.storage.BuildStudioStorageUsage
 import com.venomai.free.buildstudio.web.DiffLine
 import com.venomai.free.buildstudio.web.EditableHtmlElement
+import com.venomai.free.buildstudio.web.LocalServerState
 import com.venomai.free.buildstudio.web.WebsiteBuildStage
 import com.venomai.free.data.remote.RtdbUiState
 import kotlinx.serialization.Serializable
@@ -419,6 +420,9 @@ data class VenomUiState(
     val studioLiveExecutionSteps: List<StudioExecutionStep> = emptyList(),
     val studioTaskQueue: List<PersistedStudioTask> = emptyList(),
     val isStudioChatBusy: Boolean = false,
+    val localServerState: LocalServerState = LocalServerState(),
+    val awaitingLocalhostRunConfirmation: Boolean = false,
+    val liveSummaryText: String = "",
     val selectedDeployProvider: HostingProviderOption = HostingProviderOption.FIREBASE_HOSTING,
     val liveUrlVerificationResult: LiveUrlVerificationResult? = null,
     val isVerifyingLiveUrl: Boolean = false,

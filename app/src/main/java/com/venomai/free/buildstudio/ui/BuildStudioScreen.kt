@@ -44,6 +44,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -106,6 +107,10 @@ fun BuildStudioScreen(
     onExportWorkspaceZip: () -> Unit,
     onRollbackWorkspace: () -> Unit,
     onExecuteWorkspaceCommand: (String) -> Unit,
+    onStartLocalhost: () -> Unit,
+    onRestartLocalhost: () -> Unit,
+    onStopLocalhost: () -> Unit,
+    onOpenLocalhostChrome: (String) -> Unit,
     onSendChatMessage: (String) -> Unit,
     onStopChatGeneration: () -> Unit,
     onRegenerateLast: () -> Unit,
@@ -159,6 +164,7 @@ fun BuildStudioScreen(
         var showSettingsDialog by remember { mutableStateOf(false) }
         var showWorkspacePickerDialog by remember { mutableStateOf(false) }
         var showRunCommandDialog by remember { mutableStateOf(false) }
+        var showLiveSummaryDialog by remember { mutableStateOf(false) }
         var commandDraft by remember { mutableStateOf("python3 --version || ls -la") }
 
         val zipImportLauncher = rememberLauncherForActivityResult(
@@ -433,14 +439,25 @@ fun BuildStudioScreen(
                                 onClick = { showRunCommandDialog = true },
                                 label = { Text("Run Cmd/Py", style = MaterialTheme.typography.labelSmall) }
                             )
+                            FilterChip(
+                                selected = uiState.localServerState.isRunning,
+                                onClick = { showLiveSummaryDialog = true },
+                                label = {
+                                    Text(
+                                        text = if (uiState.localServerState.isRunning) "Live: :${uiState.localServerState.port}" else "Live Summary",
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                }
+                            )
                         }
                     }
                 }
 
-                // Live Agent Execution Telemetry (when busy)
+                // Live Agent Execution Dashboard (real timeline + progress + Stop button)
                 AnimatedVisibility(visible = uiState.isStudioChatBusy && uiState.studioLiveExecutionSteps.isNotEmpty()) {
                     StudioExecutionProgressCard(
                         steps = uiState.studioLiveExecutionSteps,
+                        onStop = onStopChatGeneration,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
                     )
                 }
@@ -817,6 +834,56 @@ fun BuildStudioScreen(
                 }
             )
         }
+
+        if (showLiveSummaryDialog) {
+            val ls = uiState.localServerState
+            val activeWs = uiState.buildStudioProjects.firstOrNull {
+                it.id == (uiState.activeStudioWorkspaceProjectId ?: uiState.activeWebsiteProjectId)
+            }
+            AlertDialog(
+                onDismissRequest = { showLiveSummaryDialog = false },
+                title = { Text("Live Summary & Localhost Server") },
+                text = {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = if (activeWs != null) "Active Project: ${activeWs.name} (v${activeWs.currentVersionNumber})" else "Active Project: None",
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (uiState.liveSummaryText.isNotBlank()) {
+                            Text(uiState.liveSummaryText, style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (uiState.studioLiveExecutionSteps.isNotEmpty()) {
+                            Text("Latest Execution Timeline:", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium)
+                            uiState.studioLiveExecutionSteps.forEach { st ->
+                                Text("• ${st.stage}: ${st.detail}", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                        HorizontalDivider()
+                        Text("Localhost HTTP Server (127.0.0.1)", fontWeight = FontWeight.Bold)
+                        Text(
+                            text = if (ls.isRunning) "RUNNING at ${ls.url} (serving '${ls.projectName}')" else (ls.errorMessage ?: "Stopped"),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (ls.isRunning) palette.secondary else palette.textSecondary
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (!ls.isRunning) {
+                                Button(onClick = onStartLocalhost) { Text("Run Localhost") }
+                            } else {
+                                Button(onClick = { onOpenLocalhostChrome(ls.url) }) { Text("Open Chrome") }
+                                OutlinedButton(onClick = onRestartLocalhost) { Text("Restart") }
+                                OutlinedButton(onClick = onStopLocalhost) { Text("Stop", color = palette.danger) }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showLiveSummaryDialog = false }) { Text("Close") }
+                }
+            )
+        }
     }
 }
 
@@ -862,20 +929,36 @@ private fun StudioSectionChip(
 @Composable
 private fun StudioExecutionProgressCard(
     steps: List<StudioExecutionStep>,
+    onStop: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalBuildStudioPalette.current
+    val completedCount = steps.count { it.completed }
+    val progress = if (steps.isEmpty()) 0f else completedCount.toFloat() / steps.size.toFloat()
     ElevatedCard(
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.elevatedCardColors(containerColor = palette.surfaceElevated),
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth().animateContentSize()
     ) {
-        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                text = "Agent Execution",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-                color = palette.primary
+        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Real-Time Execution ($completedCount/${steps.size})",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.primary
+                )
+                TextButton(onClick = onStop) {
+                    Text("Stop", color = palette.danger, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                }
+            }
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier.fillMaxWidth()
             )
             steps.forEach { st ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {

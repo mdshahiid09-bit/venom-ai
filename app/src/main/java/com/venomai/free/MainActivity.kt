@@ -95,12 +95,19 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
         )
+        viewModel.handleBuildStudioNotificationIntent(intent)
 
         setContent {
             VenomAiTheme {
                 VenomRootApp(viewModel = viewModel)
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        viewModel.handleBuildStudioNotificationIntent(intent)
     }
 }
 
@@ -441,6 +448,10 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onExportWorkspaceZip = { viewModel.exportActiveWorkspaceZip() },
                     onRollbackWorkspace = { viewModel.rollbackStudioWorkspaceCheckpoint() },
                     onExecuteWorkspaceCommand = { cmd -> viewModel.executeStudioWorkspaceCommand(cmd) },
+                    onStartLocalhost = { viewModel.startLocalhostForActiveWebsite(openInChrome = true) },
+                    onRestartLocalhost = { viewModel.restartLocalhostServer() },
+                    onStopLocalhost = { viewModel.stopLocalhostServer() },
+                    onOpenLocalhostChrome = { url -> viewModel.launchUrlInChrome(url) },
                     onSendChatMessage = { prompt -> viewModel.sendBuildStudioChatMessage(prompt) },
                     onStopChatGeneration = { viewModel.stopBuildStudioChatGeneration() },
                     onRegenerateLast = { viewModel.regenerateLastStudioResponse() },

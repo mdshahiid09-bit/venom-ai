@@ -176,13 +176,34 @@ sealed interface BuildStudioVoiceIntent {
     data class CreateWebsite(val prompt: String) : BuildStudioVoiceIntent
     data class EditWebsite(val instruction: String) : BuildStudioVoiceIntent
     data class CreateAndroidApp(val prompt: String) : BuildStudioVoiceIntent
+    data class ConfirmRunLocalhost(val raw: String) : BuildStudioVoiceIntent
 }
 
 object BuildStudioVoiceCoordinator {
 
-    fun detectVoiceIntent(transcript: String): BuildStudioVoiceIntent? {
+    fun detectVoiceIntent(
+        transcript: String,
+        awaitingLocalhostConfirmation: Boolean = false,
+        hasActiveWebsite: Boolean = false
+    ): BuildStudioVoiceIntent? {
         val raw = transcript.trim()
         val lower = raw.lowercase()
+        if (lower.length < 3) return null
+
+        val explicitChromeLocalhost = lower.contains("open website in chrome") ||
+            lower.contains("run website on localhost") ||
+            lower.contains("open in chrome") ||
+            lower.contains("localhost par")
+        val confirmAffirmative = awaitingLocalhostConfirmation && (
+            lower.contains("yes, run") || lower.contains("yes run") ||
+                lower.contains("haan, run") || lower.contains("haan run") ||
+                lower.contains("run kar do") || lower.contains("chala do") ||
+                lower == "yes" || lower == "haan" || lower == "run it"
+            )
+        if (explicitChromeLocalhost || confirmAffirmative) {
+            return BuildStudioVoiceIntent.ConfirmRunLocalhost(raw)
+        }
+
         if (lower.length < 6) return null
 
         val hasStatusVerb = lower.contains("status") || lower.contains("inspect") ||
@@ -190,7 +211,8 @@ object BuildStudioVoiceCoordinator {
         val hasBuildVerb = lower.contains("bana") || lower.contains("create") ||
             lower.contains("build") || lower.contains("generate")
         val hasEditVerb = lower.contains("edit") || lower.contains("change") ||
-            lower.contains("update") || lower.contains("badlo") || lower.contains("patch")
+            lower.contains("update") || lower.contains("badlo") || lower.contains("patch") ||
+            lower.contains("feature add") || lower.contains("add karo") || lower.contains("ismein")
 
         val isAndroidTarget = lower.contains("android app") || lower.contains("android project") ||
             lower.contains("compose app") || lower.contains("android zip")
@@ -202,7 +224,7 @@ object BuildStudioVoiceCoordinator {
                 BuildStudioVoiceIntent.InspectProject(raw)
             isAndroidTarget && hasBuildVerb ->
                 BuildStudioVoiceIntent.CreateAndroidApp(raw)
-            isWebsiteTarget && hasEditVerb ->
+            (isWebsiteTarget || (hasActiveWebsite && (lower.contains("ismein") || lower.contains("design change") || lower.contains("feature add")))) && hasEditVerb ->
                 BuildStudioVoiceIntent.EditWebsite(raw)
             isWebsiteTarget && hasBuildVerb ->
                 BuildStudioVoiceIntent.CreateWebsite(raw)

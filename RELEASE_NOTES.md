@@ -1,3 +1,13 @@
+## v1.0.91 (Build 92) — Voice-Controlled Autonomous Build Studio, Localhost Server & Native Notifications
+- **Real Localhost HTTP Server (`LocalWebsiteServer.kt`):**
+  - Serves generated single-file `index.html` and workspace assets from `127.0.0.1:<free_port>` inside the app-managed local workspace, with Start / Restart / Stop controls and direct Android Chrome launch (`http://127.0.0.1:PORT`).
+- **Voice Completion Announcement & Ask-Before-Running (`BuildStudioProjectIntelligence.kt`, `VenomViewModel.kt`):**
+  - Deduplicated completion & error announcements via Gemini Live (`"Your website has been successfully created."` + `"Your website is ready. Would you like me to run it on localhost?"`), recognizing `"Yes, run it."`, `"Haan, run kar do."`, and `"Open website in Chrome."` to launch Chrome on `127.0.0.1:PORT`.
+- **Native Android Notifications (`NotificationManagerCompat` + `PendingIntent`):**
+  - Tapping a Build Studio completion or error notification opens the exact project or execution screen (`MainActivity.onNewIntent` / `onCreate`) with zero Firebase Push/FCM dependency.
+- **Real-Time Execution Dashboard (`BuildStudioScreen.kt`):**
+  - Added animated `LinearProgressIndicator` timeline, real **Stop** cancellation button, and auto-updating **Live Summary** & Localhost server controls dialog.
+
 ## v1.0.90 (Build 91) — Venom Build Studio Persistent Workspace & Incremental File Editing
 - **Persistent Workspace & Incremental AI Operations (`WorkspacePatchAndCommandEngine.kt`, `BuildStudioProjectRepository.kt`, `BuildStudioChatEngine.kt`):**
   - Added Claude-style persistent project workspace binding across multi-turn chat requests (`WS: Project (vN)` selector), incremental `create`/`edit`/`patch`/`rename`/`delete` operations that leave untouched files intact, automatic pre-edit checkpoint backups, integrity validation (`.json`/`.html`/ZIP), and automatic rollback on failure.
