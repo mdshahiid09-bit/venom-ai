@@ -518,6 +518,10 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
 #### Implemented (Real-Time App & Developer Identity Override — `v1.0.103`, `versionCode = 104`)
 - Wired `/public/app_config/displayAppName` & `displayDeveloperName` via `VenomUiState.effectiveAppName()` / `effectiveDeveloperName()` into `HomeScreen.kt`, `SectionScreens.kt` (Settings + About), `SystemPromptEngine.kt`, `GeminiLiveClient.kt`, and `VenomViewModel.kt` (`policySig` includes `snapshot.appConfig`).
 
+#### Implemented (Fast Mic Pickup & Anti-Cutoff Voice Tuning — `v1.0.109`, `versionCode = 110`)
+- **VAD & Audio Pipeline (`AdvancedVoiceActivityDetector.kt`, `LiveAudioEngine.kt`, `GeminiLiveClient.kt`):**
+  - Lowered idle onset (`listeningMinConsecutiveFrames = 2`, `listeningConfidenceThreshold = 0.36f`, `minListeningRms = 0.015f`, `listeningHangoverFrames = 15`), relaxed idle `isSpeechEnergy` so opening/unvoiced consonants pass cleanly, shortened echo tail (`460ms`/`320ms`) with 1-frame clear-speech break, hardened `shouldConfirmBargeInFrame` (`0.64f` under Echo Guard) and `silenceDurationMs >= 320ms` to prevent mid-sentence AI cutoffs.
+
 #### Implemented (Quota Error Fix Across Free-Tier Keys — `v1.0.108`, `versionCode = 109`)
 - **Chat & Live Quota Hardening (`GeminiChatClient.kt`, `GeminiLiveClient.kt`, `VenomViewModel.kt`):**
   - `GeminiChatClient` now sends function declarations without `googleSearch` by default (`buildFunctionDeclarationsOnlyJsonArray()`) and falls back across `gemini-2.5-flash` → `gemini-2.5-flash-lite` → `gemini-2.0-flash` while parsing exact JSON `error.message`.

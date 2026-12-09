@@ -1,3 +1,10 @@
+## v1.0.109 (Build 110) — Fast Mic Pickup, Smooth Live Turns & Anti-Cutoff Tuning
+- **Faster Mic Pickup (`AdvancedVoiceActivityDetector.kt`, `LiveAudioEngine.kt`):**
+  - Tuned `listeningConfidenceThreshold` (`0.48f → 0.36f`), `listeningMinConsecutiveFrames` (`3 → 2` / 80ms), `minListeningRms` (`0.024f → 0.015f`), `listeningHangoverFrames` (`10 → 15` / 600ms), and relaxed idle `isSpeechEnergy` (no unvoiced-consonant drop) so soft/initial words trigger immediately.
+- **Smoother Back-and-Forth & Zero AI Self-Cutoff (`LiveAudioEngine.kt`, `GeminiLiveClient.kt`):**
+  - Shortened post-playback echo tail (`1050ms → 460ms` / `780ms → 320ms`) and allowed 1-frame clear speech tail break so replies right after AI finishes are not swallowed.
+  - Hardened `shouldConfirmBargeInFrame` (`minConf = 0.64f`, `1.15x` RMS floor under Echo Guard) and raised `silenceDurationMs` floor to `320ms` so AI's voice does not get cut off mid-sentence.
+
 ## v1.0.108 (Build 109) — Fix Gemini API Quota Errors Across Free-Tier Keys
 - **Root Cause Fix (`GeminiChatClient.kt`, `GeminiLiveClient.kt`, `VenomViewModel.kt`):**
   - Removed forced `googleSearch` grounding from default Text Chat (`GeminiChatClient.kt` now uses `buildFunctionDeclarationsOnlyJsonArray()`) and added automatic fallback across `gemini-2.5-flash` → `gemini-2.5-flash-lite` → `gemini-2.0-flash` + real JSON `error.message` parsing.

@@ -12,17 +12,17 @@ import kotlin.math.sqrt
 data class VadConfig(
     val sampleRateHz: Int = 16000,
     val bargeInConfidenceThreshold: Float = 0.68f,
-    val listeningConfidenceThreshold: Float = 0.48f,
+    val listeningConfidenceThreshold: Float = 0.36f,
     val bargeInMinConsecutiveFrames: Int = 4, // 4 * 40ms = 160ms catches short "Stop" / "Ruko" while rejecting 40ms impulses
     val bargeInMinVoicedFrames: Int = 2, // At least 2 of 4 frames must exhibit periodic vocal-cord pitch
     val minVoicingScoreForBargeIn: Float = 0.44f, // Rejects aperiodic coughs, sneezes, fan, traffic & noise
-    val listeningMinConsecutiveFrames: Int = 3, // 3 * 40ms = 120ms sustained onset rejects brief TV/room noise bursts
-    val listeningHangoverFrames: Int = 10, // 10 * 40ms = 400ms smooth hysteresis hangover
+    val listeningMinConsecutiveFrames: Int = 2, // 2 * 40ms = 80ms fast onset while rejecting 40ms clicks/pops
+    val listeningHangoverFrames: Int = 15, // 15 * 40ms = 600ms smooth hysteresis hangover
     val bargeInSnrMultiplierAec: Float = 2.6f,
     val bargeInSnrMultiplierNoAec: Float = 3.6f,
-    val minBargeInRmsAec: Float = 0.105f,
+    val minBargeInRmsAec: Float = 0.115f,
     val minBargeInRmsNoAec: Float = 0.24f,
-    val minListeningRms: Float = 0.024f, // Preserves soft user speech when AI is idle
+    val minListeningRms: Float = 0.015f, // Fast pickup for normal/soft user speech when AI is idle
     val maxImpulseCrestFactor: Float = 4.6f, // Rejects sharp claps, horns, cough bursts & mic bumps
     val noiseFloorAlpha: Float = 0.035f,
     val playbackNoiseFloorAlpha: Float = 0.05f

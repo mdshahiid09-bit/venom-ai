@@ -227,7 +227,7 @@ class GeminiLiveClient(
                         put("startOfSpeechSensitivity", startSensitivity)
                         put("endOfSpeechSensitivity", "END_SENSITIVITY_HIGH")
                         put("prefixPaddingMs", 160)
-                        put("silenceDurationMs", settings.vadSilenceMs.coerceIn(150, 1200))
+                        put("silenceDurationMs", settings.vadSilenceMs.coerceIn(320, 1200))
                     })
                     put(
                         "activityHandling",
