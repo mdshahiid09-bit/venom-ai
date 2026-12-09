@@ -126,4 +126,50 @@ class VoiceGateStateMachineTest {
         }
         assertTrue("Expected valid speech after bounded 250ms cooldown to be accepted", passed)
     }
+
+    @Test
+    fun idleListeningMode_dropsBriefNoiseBursts_acceptsSustained3FrameSpeechOnset() {
+        val gate = VoiceGateStateMachine(
+            preBufferFrames = 6,
+            utteranceHangoverFrames = 5,
+            listeningOnsetFrames = 3
+        )
+        // Fill pre-buffer with ambient room frames
+        repeat(6) { idx ->
+            val r = gate.processIdleFrame(chunk(idx.toByte()), false, false, ownerGateActive = false, nowMs = idx * 40L) {
+                VoiceVerificationDecision(true, 1f, reason = "n/a", usedThreshold = 0f)
+            }
+            assertTrue(r is VoiceGateStateMachine.FrameOutcome.DropSilence)
+        }
+
+        // Brief 2-frame (80ms) distant TV/noise blip must NOT open the listening gate
+        repeat(2) { idx ->
+            val r = gate.processIdleFrame(chunk(20), isSpeechCandidate = true, isVoicedOrSpeechEnergy = true, ownerGateActive = false, nowMs = 300L + idx * 40L) {
+                VoiceVerificationDecision(true, 1f, reason = "n/a", usedThreshold = 0f)
+            }
+            assertTrue("2-frame noise burst should not open listening gate", r is VoiceGateStateMachine.FrameOutcome.DropSilence)
+        }
+        // Noise stops -> buffer resets cleanly
+        val resetRes = gate.processIdleFrame(chunk(21), isSpeechCandidate = false, isVoicedOrSpeechEnergy = false, ownerGateActive = false, nowMs = 380L) {
+            VoiceVerificationDecision(true, 1f, reason = "n/a", usedThreshold = 0f)
+        }
+        assertTrue(resetRes is VoiceGateStateMachine.FrameOutcome.DropSilence)
+
+        // Genuine 3-frame (120ms) user speech onset opens gate on 3rd frame with bounded pre-roll
+        val f1 = gate.processIdleFrame(chunk(30), true, true, ownerGateActive = false, nowMs = 500L) {
+            VoiceVerificationDecision(true, 1f, reason = "n/a", usedThreshold = 0f)
+        }
+        val f2 = gate.processIdleFrame(chunk(31), true, true, ownerGateActive = false, nowMs = 540L) {
+            VoiceVerificationDecision(true, 1f, reason = "n/a", usedThreshold = 0f)
+        }
+        val f3 = gate.processIdleFrame(chunk(32), true, true, ownerGateActive = false, nowMs = 580L) {
+            VoiceVerificationDecision(true, 1f, reason = "n/a", usedThreshold = 0f)
+        }
+        assertTrue(f1 is VoiceGateStateMachine.FrameOutcome.DropSilence)
+        assertTrue(f2 is VoiceGateStateMachine.FrameOutcome.DropSilence)
+        assertTrue(f3 is VoiceGateStateMachine.FrameOutcome.PassAudio)
+        val passed = f3 as VoiceGateStateMachine.FrameOutcome.PassAudio
+        assertTrue(passed.acceptedNow)
+        assertTrue("Expected bounded pre-roll + 3 onset frames (<= 7)", passed.chunks.size in 4..7)
+    }
 }

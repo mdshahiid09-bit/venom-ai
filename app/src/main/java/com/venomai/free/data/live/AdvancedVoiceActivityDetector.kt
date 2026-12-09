@@ -12,11 +12,11 @@ import kotlin.math.sqrt
 data class VadConfig(
     val sampleRateHz: Int = 16000,
     val bargeInConfidenceThreshold: Float = 0.68f,
-    val listeningConfidenceThreshold: Float = 0.42f,
+    val listeningConfidenceThreshold: Float = 0.48f,
     val bargeInMinConsecutiveFrames: Int = 4, // 4 * 40ms = 160ms catches short "Stop" / "Ruko" while rejecting 40ms impulses
     val bargeInMinVoicedFrames: Int = 2, // At least 2 of 4 frames must exhibit periodic vocal-cord pitch
     val minVoicingScoreForBargeIn: Float = 0.44f, // Rejects aperiodic coughs, sneezes, fan, traffic & noise
-    val listeningMinConsecutiveFrames: Int = 2, // 2 * 40ms = 80ms onset so soft-spoken users are never missed
+    val listeningMinConsecutiveFrames: Int = 3, // 3 * 40ms = 120ms sustained onset rejects brief TV/room noise bursts
     val listeningHangoverFrames: Int = 10, // 10 * 40ms = 400ms smooth hysteresis hangover
     val bargeInSnrMultiplierAec: Float = 2.6f,
     val bargeInSnrMultiplierNoAec: Float = 3.6f,

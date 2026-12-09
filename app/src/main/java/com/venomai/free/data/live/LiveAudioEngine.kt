@@ -44,6 +44,7 @@ class LiveAudioEngine(
     private val onUserBargeIn: () -> Unit = {},
     private val onVoiceGateDecision: (decision: VoiceVerificationDecision, noiseFloor: Float, utteranceLocked: Boolean, requestId: String?) -> Unit = { _, _, _, _ -> },
     private val onOwnerAutoAdapt: (ownerId: String, embedding: FloatArray) -> Unit = { _, _ -> },
+    private val onSpeechConfidenceFrame: (confirmedSpeech: Boolean, confidence: Float) -> Unit = { _, _ -> },
     private val onAudioError: (String) -> Unit,
     private val vadConfig: VadConfig = VadConfig()
 ) {
@@ -60,7 +61,7 @@ class LiveAudioEngine(
     private var automaticGainControl: AutomaticGainControl? = null
 
     private val vad = AdvancedVoiceActivityDetector(vadConfig)
-    private val voiceGate = VoiceGateStateMachine()
+    private val voiceGate = VoiceGateStateMachine(listeningOnsetFrames = vadConfig.listeningMinConsecutiveFrames)
     private val playbackQueue = LinkedBlockingQueue<ByteArray>()
     private val isRunning = AtomicBoolean(false)
     private val isMutedFlag = AtomicBoolean(false)
@@ -299,6 +300,7 @@ class LiveAudioEngine(
             var bargeInConfirmFrames = 0
             var bargeInVoicedFrames = 0
             var talkConfirmStreak = 0
+            var echoTailConfirmStreak = 0
             voiceGate.reset()
 
             while (isActive && isRunning.get()) {
@@ -324,17 +326,14 @@ class LiveAudioEngine(
                     val isInEchoTail = !isInBargeInHold && !isActivelyPlaying &&
                         elapsedSincePlayback <= echoTailMs
 
-                    // Boost mic gently when not actively playing; avoid amplifying speaker bleed
-                    if (micGainBoostEnabled && !isActivelyPlaying) {
-                        applySoftMicGain(data, read, gain = 1.24f)
-                    }
-
                     if (isMutedFlag.get()) {
                         bargeInConfirmFrames = 0
                         bargeInVoicedFrames = 0
                         talkConfirmStreak = 0
+                        echoTailConfirmStreak = 0
                         bargePreBuffer.clear()
                         voiceGate.reset()
+                        onSpeechConfidenceFrame(false, 0f)
                         onInputAmplitude(0f)
                         continue
                     }
@@ -365,6 +364,10 @@ class LiveAudioEngine(
                                 }
                             } else {
                                 talkConfirmStreak = 0
+                            }
+                            onSpeechConfidenceFrame(sustainedTalkFrame, analysis.speechConfidence)
+                            if (micGainBoostEnabled) {
+                                applySoftMicGain(data, read, gain = 1.24f)
                             }
                             onInputAmplitude(analysis.rms)
                             onPcmCaptured(data)
@@ -468,6 +471,11 @@ class LiveAudioEngine(
                                 antiSelfInterruptGuard = strictEchoGuard
                             )
                             if (allowTailSpeech) {
+                                echoTailConfirmStreak++
+                            } else {
+                                echoTailConfirmStreak = 0
+                            }
+                            if (allowTailSpeech && echoTailConfirmStreak >= 2) {
                                 lastPlaybackActiveMs.set(0L)
                                 if (sustainedTalkFrame) {
                                     talkConfirmStreak++
@@ -477,13 +485,18 @@ class LiveAudioEngine(
                                 } else {
                                     talkConfirmStreak = 0
                                 }
-                                    onInputAmplitude(analysis.rms)
+                                onSpeechConfidenceFrame(true, analysis.speechConfidence)
+                                if (micGainBoostEnabled) {
+                                    applySoftMicGain(data, read, gain = 1.24f)
+                                }
+                                onInputAmplitude(analysis.rms)
                                 onPcmCaptured(data)
                             } else {
                                 if (analysis.isSpeechCandidate) {
                                     suppressedEchoCount.incrementAndGet()
                                 }
                                 talkConfirmStreak = 0
+                                onSpeechConfidenceFrame(false, analysis.speechConfidence)
                                 onInputAmplitude(0f)
                                 onPcmCaptured(if (read == CAPTURE_CHUNK_BYTES) silenceChunk else ByteArray(read))
                             }
@@ -492,10 +505,14 @@ class LiveAudioEngine(
                         else -> {
                             bargeInConfirmFrames = 0
                             bargeInVoicedFrames = 0
+                            echoTailConfirmStreak = 0
                             bargePreBuffer.clear()
 
-                            val isSpeechEnergy = analysis.rms >= maxOf(0.032f, analysis.noiseFloor * 1.70f) &&
-                                !analysis.isTransientImpulse && analysis.voiceBandRatio >= 0.42f
+                            val isSpeechEnergy = analysis.rms >= maxOf(0.032f, analysis.noiseFloor * 1.75f) &&
+                                !analysis.isTransientImpulse &&
+                                analysis.voiceBandRatio >= 0.44f &&
+                                analysis.speechConfidence >= 0.36f &&
+                                analysis.voicingScore >= 0.28f
 
                             val outcome = voiceGate.processIdleFrame(
                                 frame = data,
@@ -535,8 +552,12 @@ class LiveAudioEngine(
                                         dq.addAll(outcome.chunks)
                                         maybeAutoAdaptOwner(dq, outcome.decision, ownerConfig)
                                     }
+                                    onSpeechConfidenceFrame(true, analysis.speechConfidence)
                                     onInputAmplitude(analysis.rms)
                                     for (chunk in outcome.chunks) {
+                                        if (micGainBoostEnabled) {
+                                            applySoftMicGain(chunk, chunk.size, gain = 1.24f)
+                                        }
                                         onPcmCaptured(chunk)
                                     }
                                 }
@@ -545,6 +566,7 @@ class LiveAudioEngine(
                                     outcome.decision?.let { d ->
                                         onVoiceGateDecision(d, analysis.noiseFloor, false, null)
                                     }
+                                    onSpeechConfidenceFrame(false, analysis.speechConfidence)
                                     onInputAmplitude(0f)
                                     onPcmCaptured(if (read == CAPTURE_CHUNK_BYTES) silenceChunk else ByteArray(read))
                                 }

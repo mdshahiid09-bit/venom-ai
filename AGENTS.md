@@ -484,6 +484,13 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
 #### Implemented (`isBargeInEnabled` State & Visual Indicator — `v1.0.96`, `versionCode = 97`)
 - Added `isBargeInEnabled` to `VenomUiState` (`VenomModels.kt`), `toggleBargeIn()` + `toggleBargeInEnabled()` in `VenomViewModel.kt`, and conditional `• Barge-In` visual indicator on `HomeScreen.kt` + `InterruptBargeInScreen.kt`.
 
+#### Implemented (Gemini Live Noise Suppression, Multi-Frame VAD & Speech Confidence Filter — `v1.0.97`, `versionCode = 98`)
+- **Multi-Frame VAD & Echo/Gain Hardening (`VoiceGateStateMachine.kt`, `AdvancedVoiceActivityDetector.kt`, `LiveAudioEngine.kt`):**
+  - Added `listeningOnsetFrames = 3` (`120ms`) sustained speech confirmation in idle mode, `listeningConfidenceThreshold = 0.48f`, `isSpeechEnergy` confidence/voicing checks, post-gate `applySoftMicGain`, and 2-frame echo-tail break confirmation.
+- **Speech Confidence & Tool Execution Guard (`SpeechConfidenceFilter.kt`, `VenomViewModel.kt`, `GeminiLiveClient.kt`, `VenomModels.kt`):**
+  - Blocked non-speech hallucinations (`"Hello"`, `"Aló"`, `"¿Cómo?"`, `"[Music]"`) when local VAD / mic state does not confirm clear speech, synchronized `onSpeechConfidenceFrame` with `onInputTranscription` & `onToolCalls`, and defaulted `highSpeechSensitivity = false` (`START_SENSITIVITY_LOW`).
+- **Tests Added:** `SpeechConfidenceFilterTest.kt` (5 JUnit tests) + noisy-burst onset test in `VoiceGateStateMachineTest.kt`.
+
 #### Pending (Part 10/10 & Unverified On-Device Checks)
 - Part 10/10 final polish/release automation items (not yet requested).
 - Real Android device UI/WebView/voice microphone manual verification (Termux build environment runs Gradle builds & unit tests via GitHub Actions CI).

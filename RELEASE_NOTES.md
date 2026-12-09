@@ -1,3 +1,11 @@
+## v1.0.97 (Build 98) — Gemini Live Background Noise Suppression, Multi-Frame VAD & Speech Confidence Filter
+- **Multi-Frame Idle Speech Onset & Noise-Safe Gain (`VoiceGateStateMachine.kt`, `AdvancedVoiceActivityDetector.kt`, `LiveAudioEngine.kt`):**
+  - Added 3-frame (`120ms`) sustained speech onset confirmation (`listeningOnsetFrames = 3`) in idle listening mode so brief TV/traffic/distant-conversation noise bursts never open the mic gate or dump pre-buffer noise.
+  - Raised `listeningConfidenceThreshold` to `0.48f`, tightened `isSpeechEnergy` with `speechConfidence >= 0.36f` & `voicingScore >= 0.28f`, moved soft mic gain boost (`1.24f`) strictly after `VoiceGateStateMachine` acceptance, and required 2 consecutive frames to break echo tail.
+- **Speech Confidence & Anti-Hallucination Filter (`SpeechConfidenceFilter.kt`, `VenomViewModel.kt`, `GeminiLiveClient.kt`, `VenomModels.kt`):**
+  - Filtered false noise hallucinations (`"Hello"`, `"Aló"`, `"¿Cómo?"`, `"[Music]"`, isolated greetings/fillers without local VAD speech confirmation) so they never pollute transcripts, trigger AI responses, or execute tools.
+  - Synchronized `lastLocalSpeechConfirmedAtMs` & `recentPeakSpeechConfidence` with mic mute state, blocked tool calls without confirmed user speech, defaulted `highSpeechSensitivity` to `false` (`START_SENSITIVITY_LOW`), and added Live prompt rule #16.
+
 ## v1.0.96 (Build 97) — `isBargeInEnabled` State Variable & Visual Indicator Toggle
 - **Barge-In Visual Indicator State (`VenomModels.kt`, `VenomViewModel.kt`, `HomeScreen.kt`, `InterruptBargeInScreen.kt`):**
   - Added `isBargeInEnabled: Boolean` to `VenomUiState` synced with `VenomSettings.bargeInEnabled`, plus `toggleBargeIn()` / `toggleBargeInEnabled(Boolean)` in `VenomViewModel` controlling the visibility of the `• Barge-In` live indicator on `HomeScreen`.

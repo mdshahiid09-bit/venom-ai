@@ -689,6 +689,7 @@ class GeminiLiveClient(
             "12) Contact lookup: call search_contact; never share any contact's number with another person without explicit user confirmation. " +
             "13) Phone calls: ALWAYS ask the user to confirm the exact contact before calling call_contact with confirm=true, and NEVER claim a call connected or completed. " +
             "14) Notifications: never guess notifications — always call get_recent_notifications; only set include_messaging_content=true when the user explicitly asks to read WhatsApp/messaging notification text. " +
-            "15) Memory privacy: never store sensitive or personal details without the user's explicit permission or request."
+            "15) Memory privacy: never store sensitive or personal details without the user's explicit permission or request. " +
+            "16) Background noise & unclear speech: ignore distant conversations, TV, traffic, or random short noise fragments (like isolated 'Hello', 'Aló', '¿Cómo?'); if audio is unclear or ambiguous, do NOT guess or call tools — ask the user to repeat clearly."
     }
 }

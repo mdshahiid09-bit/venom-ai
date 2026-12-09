@@ -18,6 +18,7 @@ import com.venomai.free.brain.AIRequest
 import com.venomai.free.brain.AdminSystemAdvisor
 import com.venomai.free.brain.OrchestratedToolRun
 import com.venomai.free.brain.PromptMode
+import com.venomai.free.data.live.SpeechConfidenceFilter
 import com.venomai.free.brain.tools.AppToolRegistry
 import com.venomai.free.brain.tools.CustomInstructionMutationResult
 import com.venomai.free.buildstudio.androidbuilder.AndroidBuildStage
@@ -188,6 +189,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     @Volatile private var lastAudioDropWarnMs: Long = 0L
     @Volatile private var lastLiveTextExchangeAtMs: Long = 0L
     @Volatile private var lastConfirmedInputTranscriptAtMs: Long = 0L
+    @Volatile private var lastLocalSpeechConfirmedAtMs: Long = 0L
+    @Volatile private var recentPeakSpeechConfidence: Float = 0f
     private var rtdbTriggeredUpdateCheck: Boolean = false
     private var lastRtdbPolicySignature: String? = null
 
@@ -248,13 +251,34 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         override fun onInputTranscription(text: String) {
-            if (text.trim().length >= 2) {
-                lastConfirmedInputTranscriptAtMs = System.currentTimeMillis()
+            val nowMs = System.currentTimeMillis()
+            val eval = SpeechConfidenceFilter.evaluate(
+                rawTranscript = text,
+                hadRecentLocalSpeech = (nowMs - lastLocalSpeechConfirmedAtMs) <= 2400L,
+                isMicMuted = _uiState.value.isMuted || audioEngine.isMuted(),
+                peakSpeechConfidence = recentPeakSpeechConfidence,
+                languageCode = _uiState.value.settings.languageCode
+            )
+            when (eval.decision) {
+                SpeechConfidenceFilter.TranscriptDecision.IGNORE_SILENTLY -> {
+                    android.util.Log.d("VenomVoiceTurn", "[NOISE_IGNORED] ${eval.reason}")
+                    return
+                }
+                SpeechConfidenceFilter.TranscriptDecision.REQUEST_CLARIFICATION -> {
+                    android.util.Log.i("VenomVoiceTurn", "[LOW_CONF_TRANSCRIPT] ${eval.reason}")
+                    _uiState.update { it.copy(statusMessage = "Audio unclear — please repeat") }
+                    return
+                }
+                SpeechConfidenceFilter.TranscriptDecision.ACCEPT -> {
+                    if (eval.cleanedText.length >= 2) {
+                        lastConfirmedInputTranscriptAtMs = nowMs
+                    }
+                }
             }
             activeVoiceTurnRequestId?.let { reqId ->
-                android.util.Log.i("VenomVoiceTurn", "[$reqId] INPUT_TRANSCRIPT chars=${text.length}")
+                android.util.Log.i("VenomVoiceTurn", "[$reqId] INPUT_TRANSCRIPT chars=${eval.cleanedText.length}")
             }
-            val lowerText = text.trim().lowercase()
+            val lowerText = eval.cleanedText.lowercase()
             val isExplicitStopCommand = Regex("\\b(stop|ruko|ruk ja|chup|bas kar|band karo|cancel)\\b").containsMatchIn(lowerText)
             if (isExplicitStopCommand) {
                 val st = _uiState.value.connectionState
@@ -314,6 +338,26 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         override fun onToolCalls(calls: List<LiveFunctionCall>) {
+            val nowMs = System.currentTimeMillis()
+            val safeForTools = SpeechConfidenceFilter.isSafeForToolExecution(
+                hasRecentConfirmedTranscript = (nowMs - lastConfirmedInputTranscriptAtMs) <= 6000L,
+                hasRecentLocalSpeech = (nowMs - lastLocalSpeechConfirmedAtMs) <= 6000L,
+                isMicMuted = _uiState.value.isMuted || audioEngine.isMuted(),
+                isRecentTextTurn = (nowMs - lastLiveTextExchangeAtMs) <= 8000L
+            )
+            if (!safeForTools) {
+                android.util.Log.w("VenomVoiceTurn", "[NOISE_GUARD] Blocked ${calls.size} tool call(s) without confirmed user speech")
+                addLog("NOISE_GUARD", "Blocked tool execution (${calls.joinToString { it.name }}): no clear user speech confirmed")
+                val blockedBatch = calls.map { call ->
+                    Triple(
+                        call.id,
+                        call.name,
+                        "Blocked: no clear user speech detected (possible background noise or muted mic). Ask user to repeat clearly if needed."
+                    )
+                }
+                liveClient.sendToolResponses(blockedBatch)
+                return
+            }
             toolExecutionJob?.cancel()
             toolExecutionJob = viewModelScope.launch {
                 _uiState.update {
@@ -559,6 +603,17 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 val updatedList = ownerVoiceStore.upsertOwner(target.copy(embedding = adapted))
                 _uiState.update { it.copy(enrolledOwners = updatedList) }
                 syncAudioEngineOwnerGate()
+            }
+        },
+        onSpeechConfidenceFrame = { confirmedSpeech, confidence ->
+            val nowMs = System.currentTimeMillis()
+            if (confirmedSpeech) {
+                lastLocalSpeechConfirmedAtMs = nowMs
+                if (confidence > recentPeakSpeechConfidence) {
+                    recentPeakSpeechConfidence = confidence
+                }
+            } else if (nowMs - lastLocalSpeechConfirmedAtMs > 2000L) {
+                recentPeakSpeechConfidence = confidence
             }
         },
         onUserBargeIn = {
@@ -1050,6 +1105,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         userRequestedStop = false
         lastLiveTextExchangeAtMs = 0L
         lastConfirmedInputTranscriptAtMs = 0L
+        lastLocalSpeechConfirmedAtMs = 0L
+        recentPeakSpeechConfidence = 0f
         retryAttempts = 0
         retryJob?.cancel()
         toolExecutionJob?.cancel()
@@ -1079,6 +1136,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         userRequestedStop = true
         lastLiveTextExchangeAtMs = 0L
         lastConfirmedInputTranscriptAtMs = 0L
+        lastLocalSpeechConfirmedAtMs = 0L
+        recentPeakSpeechConfidence = 0f
         retryJob?.cancel()
         toolExecutionJob?.cancel()
         brainAnalysisJob?.cancel()
@@ -2519,6 +2578,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         userRequestedStop = false
         lastLiveTextExchangeAtMs = 0L
         lastConfirmedInputTranscriptAtMs = 0L
+        lastLocalSpeechConfirmedAtMs = 0L
+        recentPeakSpeechConfidence = 0f
         retryAttempts = 0
         retryJob?.cancel()
         stopAudioAndService()

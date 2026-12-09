@@ -21,10 +21,15 @@ class VoiceGateStateMachine(
     private val verifyWindowFrames: Int = 12,
     private val maxUnvoicedToleranceFrames: Int = 3,
     private val utteranceHangoverFrames: Int = 20,
-    private val rejectCooldownMs: Long = 250L
+    private val rejectCooldownMs: Long = 250L,
+    private val listeningOnsetFrames: Int = 3
 ) {
     private val idlePreBuffer = ArrayDeque<ByteArray>(preBufferFrames + 1)
     private val verifyBuffer = ArrayDeque<ByteArray>(verifyWindowFrames + 1)
+    private val listeningOnsetBuffer = ArrayDeque<ByteArray>(listeningOnsetFrames + 1)
+    private var listeningOnsetSpeechCandidates: Int = 0
+    private var listeningGateOpen: Boolean = false
+    private var listeningUnvoicedGap: Int = 0
 
     var utteranceOwnerVerified: Boolean = false
         private set
@@ -42,6 +47,10 @@ class VoiceGateStateMachine(
     fun reset() {
         idlePreBuffer.clear()
         verifyBuffer.clear()
+        listeningOnsetBuffer.clear()
+        listeningOnsetSpeechCandidates = 0
+        listeningGateOpen = false
+        listeningUnvoicedGap = 0
         utteranceOwnerVerified = false
         activeRequestId = null
         hangoverRemaining = 0
@@ -55,6 +64,10 @@ class VoiceGateStateMachine(
         hangoverRemaining = utteranceHangoverFrames
         unvoicedGapInOnset = 0
         verifyBuffer.clear()
+        listeningOnsetBuffer.clear()
+        listeningOnsetSpeechCandidates = 0
+        listeningGateOpen = true
+        listeningUnvoicedGap = 0
         idlePreBuffer.clear()
     }
 
@@ -71,18 +84,51 @@ class VoiceGateStateMachine(
             utteranceOwnerVerified = false
             activeRequestId = null
             unvoicedGapInOnset = 0
-            return if (isSpeechCandidate || isVoicedOrSpeechEnergy) {
-                hangoverRemaining = utteranceHangoverFrames
-                val out = ArrayList<ByteArray>(idlePreBuffer.size + 1)
-                while (idlePreBuffer.isNotEmpty()) out.add(idlePreBuffer.removeFirst())
-                out.add(frame)
-                FrameOutcome.PassAudio(out, acceptedNow = false, requestId = null, decision = null)
-            } else if (hangoverRemaining > 0) {
-                hangoverRemaining--
-                FrameOutcome.PassAudio(listOf(frame), acceptedNow = false, requestId = null, decision = null)
+            if (listeningGateOpen) {
+                return if (isSpeechCandidate || isVoicedOrSpeechEnergy) {
+                    hangoverRemaining = utteranceHangoverFrames
+                    FrameOutcome.PassAudio(listOf(frame), acceptedNow = false, requestId = null, decision = null)
+                } else if (hangoverRemaining > 0) {
+                    hangoverRemaining--
+                    if (hangoverRemaining == 0) {
+                        listeningGateOpen = false
+                    }
+                    FrameOutcome.PassAudio(listOf(frame), acceptedNow = false, requestId = null, decision = null)
+                } else {
+                    listeningGateOpen = false
+                    pushPreBuffer(frame)
+                    FrameOutcome.DropSilence()
+                }
+            }
+
+            // Closed listening gate: require multi-frame sustained speech onset before opening
+            if (isSpeechCandidate || (listeningOnsetBuffer.isNotEmpty() && isVoicedOrSpeechEnergy)) {
+                listeningUnvoicedGap = 0
+                listeningOnsetBuffer.addLast(frame)
+                if (isSpeechCandidate) listeningOnsetSpeechCandidates++
+                val requiredCandidates = minOf(2, listeningOnsetFrames)
+                if (listeningOnsetBuffer.size >= listeningOnsetFrames && listeningOnsetSpeechCandidates >= requiredCandidates) {
+                    listeningGateOpen = true
+                    hangoverRemaining = utteranceHangoverFrames
+                    // Flush up to 4 pre-roll frames (160ms) + confirmed onset frames
+                    while (idlePreBuffer.size > 4) idlePreBuffer.removeFirst()
+                    val out = ArrayList<ByteArray>(idlePreBuffer.size + listeningOnsetBuffer.size)
+                    while (idlePreBuffer.isNotEmpty()) out.add(idlePreBuffer.removeFirst())
+                    while (listeningOnsetBuffer.isNotEmpty()) out.add(listeningOnsetBuffer.removeFirst())
+                    listeningOnsetSpeechCandidates = 0
+                    return FrameOutcome.PassAudio(out, acceptedNow = true, requestId = null, decision = null)
+                }
+                return FrameOutcome.DropSilence()
+            } else if (listeningOnsetBuffer.isNotEmpty() && listeningUnvoicedGap < 1) {
+                listeningUnvoicedGap++
+                listeningOnsetBuffer.addLast(frame)
+                return FrameOutcome.DropSilence()
             } else {
+                listeningUnvoicedGap = 0
+                listeningOnsetSpeechCandidates = 0
+                listeningOnsetBuffer.clear()
                 pushPreBuffer(frame)
-                FrameOutcome.DropSilence()
+                return FrameOutcome.DropSilence()
             }
         }
 
