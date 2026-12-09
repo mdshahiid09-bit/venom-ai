@@ -106,8 +106,8 @@ fun BuildStudioScreen(
         val palette = LocalBuildStudioPalette.current
         val context = LocalContext.current
         val entitlements = uiState.currentEntitlements()
-        val access = remember(uiState.customerLicenseState, entitlements) {
-            BuildStudioAccessResolver.resolve(uiState.customerLicenseState, entitlements)
+        val access = remember(uiState.licenseState, entitlements) {
+            BuildStudioAccessResolver.resolve(uiState.licenseState, entitlements)
         }
 
         var draftPrompt by remember { mutableStateOf("") }
@@ -326,7 +326,7 @@ fun BuildStudioScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                val modelLabel = activeSlot.formattedModelLabel()
+                                val modelLabel = activeSlot.effectiveModelLabel()
                                 Text(
                                     text = "${selectedProvider.displayName} • $modelLabel",
                                     style = MaterialTheme.typography.labelLarge,
