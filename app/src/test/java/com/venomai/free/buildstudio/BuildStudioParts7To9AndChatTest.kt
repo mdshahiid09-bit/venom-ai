@@ -28,11 +28,11 @@ import com.venomai.free.data.model.CustomerLicenseState
 import com.venomai.free.data.model.GirlfriendModeConfig
 import com.venomai.free.data.model.GlobalCustomInstructionsConfig
 import com.venomai.free.data.model.LicenseStatus
-import com.venomai.free.data.model.MemoryCategory
 import com.venomai.free.data.model.MemoryEntry
 import com.venomai.free.data.model.PlanEntitlementEngine
 import com.venomai.free.data.model.PlanTier
 import com.venomai.free.data.model.TranscriptMessage
+import com.venomai.free.data.model.TranscriptRole
 import com.venomai.free.data.model.VenomSettings
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -197,25 +197,25 @@ class BuildStudioParts7To9AndChatTest {
             sections = BackupSection.entries.toSet(),
             appVersionName = "1.0.88",
             settings = VenomSettings(voiceName = "Fenrir", apiKey = secretKey),
-            customInstructions = GlobalCustomInstructionsConfig(enabled = true, instructions = listOf("Be concise")),
-            girlfriendMode = GirlfriendModeConfig.defaultConfig().copy(name = "Aria"),
-            memories = listOf(MemoryEntry(category = MemoryCategory.PERSONAL, content = "Likes Kotlin")),
-            transcripts = listOf(TranscriptMessage(role = "user", text = "Hello")),
+            customInstructions = GlobalCustomInstructionsConfig(text = "Be concise", enabled = true),
+            girlfriendMode = GirlfriendModeConfig.defaultConfig(),
+            memories = listOf(MemoryEntry(id = "mem-1", text = "Likes Kotlin", category = "Personal")),
+            transcripts = listOf(TranscriptMessage(id = "msg-1", role = TranscriptRole.USER, text = "Hello", timestampMs = 1000L)),
             aiConfig = aiConfig,
             projectRepository = repo
         )
         assertTrue(createResult.success)
-        val bytes = createResult.archiveBytes!!
+        val bytes = createResult.archiveBytes
 
         // Verify raw ZIP contains encrypted payload and NEVER leaks raw secretKey
         val rawZipAsText = String(bytes, Charsets.UTF_8)
         assertFalse(rawZipAsText.contains(secretKey))
 
         val wrongPw = backupMgr.inspectAndDecryptBackup(bytes, "WrongPass")
-        assertFalse(wrongPw.valid)
+        assertFalse(wrongPw.isValid)
 
         val validPreview = backupMgr.inspectAndDecryptBackup(bytes, "StrongPass#2026")
-        assertTrue(validPreview.valid)
+        assertTrue(validPreview.isValid)
         assertEquals(1, validPreview.payload?.memories?.size)
         assertEquals(1, validPreview.payload?.websiteProjects?.size)
 
@@ -223,12 +223,12 @@ class BuildStudioParts7To9AndChatTest {
         val tampered = bytes.copyOf()
         tampered[tampered.size - 15] = (tampered[tampered.size - 15].toInt() xor 0x55).toByte()
         val tamperedPreview = backupMgr.inspectAndDecryptBackup(tampered, "StrongPass#2026")
-        assertFalse(tamperedPreview.valid)
+        assertFalse(tamperedPreview.isValid)
     }
 
     @Test
     fun studioChatEngine_buildsPdfZipMdTxtFromCodingProvider() {
-        val pdfBytes = PurePdfDocumentBuilder.buildPdf("Venom Build Spec", "Line 1\nLine 2")
+        val pdfBytes = PurePdfDocumentBuilder.buildSimpleTextPdf("Venom Build Spec", "Line 1\nLine 2")
         val pdfHeader = String(pdfBytes.copyOfRange(0, 8), Charsets.US_ASCII)
         assertTrue(pdfHeader.startsWith("%PDF-1.4"))
 
