@@ -1,3 +1,7 @@
+## v1.0.101 (Build 102) — Real-Time Invalid/Deleted License Key Deactivation
+- **Real-Time Key Deletion & Deactivation (`CustomerLicenseModels.kt`, `VenomViewModel.kt`):**
+  - When an active customer license or Admin Super Key is deleted from Admin Panel (`/licenses_public_status/<keyId>` becomes `null`), `LicenseEvaluator.evaluate()` and `attachActiveLicenseListener()` now immediately clear the stored key, revert the app to `FREE` (`LicenseStatus.INVALID`), strip paid entitlements, detach the listener, and show real-time error feedback (`errorBanner` + `snackbarMessage`).
+
 ## v1.0.100 (Build 101) — Strict 1-Device / N-Device License Binding Enforcement
 - **Server-Enforced Device Binding (`FirebaseRtdbPaths.kt`, `FirebaseRtdbRepository.kt`, `VenomViewModel.kt`, `database.rules.json`):**
   - Enforced `maxDevices` (`1` device default, or exact `N` devices chosen in Admin Panel) via `/license_device_bindings/<keyId>/devices/<deviceId>` + `activeCount` atomic slot claiming and server-side RTDB validation rules.

@@ -251,23 +251,56 @@ object LicenseEvaluator {
         }
 
         if (remote == null) {
+            val wasPreviouslyBound = previousState.licenseKeyId.equals(cleanKey, ignoreCase = true)
+            val reasonText = if (wasPreviouslyBound) {
+                "Key deleted or invalidated by Admin"
+            } else {
+                "Key not found in RTDB"
+            }
             val hist = appendHistory(
                 previousState.history,
                 cleanKey,
                 "FREE",
                 LicenseStatus.INVALID.name,
                 false,
-                "Key not found in RTDB",
+                reasonText,
                 nowMs
             )
+            val errMsg = if (wasPreviouslyBound) {
+                "License key '$cleanKey' was deleted or is invalid. Paid plan deactivated — reverted to Free tier."
+            } else {
+                "License key not found or not published yet. Check with support."
+            }
             return LicenseEvaluationOutcome(
-                nextState = previousState.copy(
-                    isVerifying = false,
-                    errorMessage = "License key not found or not published yet. Check with support.",
-                    history = hist
-                ),
+                nextState = if (wasPreviouslyBound) {
+                    CustomerLicenseState(
+                        licenseKeyId = "",
+                        planTier = PlanTier.FREE,
+                        status = LicenseStatus.INVALID,
+                        isEvaluation = false,
+                        evaluationType = EvaluationType.NONE,
+                        expiresAtMs = 0L,
+                        maxDevices = 1,
+                        authorizedDeviceId = deviceId,
+                        entitlements = emptyList(),
+                        lastVerifiedAtMs = nowMs,
+                        isVerifying = false,
+                        errorMessage = errMsg,
+                        history = hist
+                    )
+                } else {
+                    previousState.copy(
+                        isVerifying = false,
+                        errorMessage = errMsg,
+                        history = hist
+                    )
+                },
                 isSuccess = false,
-                userMessage = "License key not found."
+                userMessage = if (wasPreviouslyBound) {
+                    "License key invalid or deleted by Admin. Reverted to Free tier."
+                } else {
+                    "License key not found."
+                }
             )
         }
 

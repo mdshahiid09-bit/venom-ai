@@ -232,4 +232,34 @@ class CustomerLicenseTest {
         assertEquals(LicenseStatus.ACTIVE, matched.nextState.status)
         assertEquals(PlanTier.PRO, matched.nextState.planTier)
     }
+
+    @Test
+    fun deletedActiveLicenseKeyRevertsPaidPlanToFreeAndClearsKey() {
+        val activeCustomer = CustomerLicenseState(
+            licenseKeyId = "VNM-PRO-DEL1",
+            planTier = PlanTier.PRO,
+            status = LicenseStatus.ACTIVE,
+            entitlements = listOf("all_tools", "build_studio"),
+            authorizedDeviceId = "dev_A"
+        )
+        val afterDelete = LicenseEvaluator.evaluate("VNM-PRO-DEL1", null, "dev_A", activeCustomer, 5000L)
+        assertFalse(afterDelete.isSuccess)
+        assertEquals(PlanTier.FREE, afterDelete.nextState.planTier)
+        assertEquals(LicenseStatus.INVALID, afterDelete.nextState.status)
+        assertEquals("", afterDelete.nextState.licenseKeyId)
+        assertTrue(afterDelete.nextState.entitlements.isEmpty())
+        assertTrue(afterDelete.nextState.errorMessage!!.contains("deleted or is invalid"))
+
+        val activeAdmin = CustomerLicenseState(
+            licenseKeyId = "VNM-ADMIN-DEL1",
+            planTier = PlanTier.MAX,
+            status = LicenseStatus.ACTIVE,
+            entitlements = listOf("owner_master", "all_tools"),
+            authorizedDeviceId = "dev_A"
+        )
+        val afterAdminDelete = LicenseEvaluator.evaluate("VNM-ADMIN-DEL1", null, "dev_A", activeAdmin, 6000L)
+        assertFalse(afterAdminDelete.isSuccess)
+        assertEquals(PlanTier.FREE, afterAdminDelete.nextState.planTier)
+        assertEquals("", afterAdminDelete.nextState.licenseKeyId)
+    }
 }

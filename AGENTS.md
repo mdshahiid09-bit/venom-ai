@@ -508,6 +508,10 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
 #### Implemented (Strict 1-Device / N-Device License Binding — `v1.0.100`, `versionCode = 101`)
 - Enforced `maxDevices` (`1` or exact `N` configured in Admin Panel) via `/license_device_bindings/<keyId>` in `FirebaseRtdbPaths.kt`, `FirebaseRtdbRepository.claimOrVerifyDeviceBinding()`, `VenomViewModel.activateLicenseKey()`, and `venom-ai-admin/firebase/database.rules.json`. Admin Transfer & Permanent Delete clear `/license_device_bindings/<keyId>`.
 
+#### Implemented (Real-Time Deleted/Invalid License Deactivation — `v1.0.101`, `versionCode = 102`)
+- Updated `LicenseEvaluator.evaluate()` (`CustomerLicenseModels.kt`) & `VenomViewModel.attachActiveLicenseListener()` so deleting any active customer/admin license key in Admin Panel immediately clears the key in-app, reverts to `FREE` + `INVALID`, strips entitlements, and displays real-time error feedback.
+- Added `deletedActiveLicenseKeyRevertsPaidPlanToFreeAndClearsKey` in `CustomerLicenseTest.kt`.
+
 #### Pending (Part 10/10 & Unverified On-Device Checks)
 - Part 10/10 final polish/release automation items (not yet requested).
 - Real Android device UI/WebView/voice microphone manual verification (Termux build environment runs Gradle builds & unit tests via GitHub Actions CI).

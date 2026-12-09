@@ -3585,7 +3585,10 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 previousState = prev
             )
             val next = outcome.nextState
-            val changed = next.planTier != prev.planTier ||
+            val keyDeleted = remote == null && prev.licenseKeyId == cleanKey
+            val changed = keyDeleted ||
+                next.licenseKeyId != prev.licenseKeyId ||
+                next.planTier != prev.planTier ||
                 next.status != prev.status ||
                 next.expiresAtMs != prev.expiresAtMs ||
                 next.isEvaluation != prev.isEvaluation ||
@@ -3594,11 +3597,15 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 next.entitlements != prev.entitlements ||
                 next.errorMessage != prev.errorMessage
             if (changed) {
+                if (keyDeleted) {
+                    rtdbRepository.detachLicenseListener()
+                }
                 storage.saveCustomerLicenseState(next)
                 addLog("LICENSE", "Live RTDB update: ${next.planTier.name} (${next.status.name})", isError = !outcome.isSuccess)
                 _uiState.update {
                     it.copy(
                         licenseState = next,
+                        errorBanner = if (keyDeleted || !outcome.isSuccess) outcome.userMessage else it.errorBanner,
                         snackbarMessage = outcome.userMessage
                     )
                 }
