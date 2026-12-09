@@ -518,16 +518,17 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 reason.contains("not found", ignoreCase = true) ||
                 reason.contains("not supported", ignoreCase = true)
             val curModel = liveFallbackModelOverride ?: _uiState.value.settings.modelId
-            if (!userRequestedStop && isQuotaOrUnsupported &&
-                (!liveDisableGoogleSearchForSession || curModel != COMPAT_LIVE_FALLBACK_MODEL)
-            ) {
+            val nextFallback = nextLiveFallbackModel(curModel, liveDisableGoogleSearchForSession)
+            if (!userRequestedStop && isQuotaOrUnsupported && nextFallback != null) {
                 liveDisableGoogleSearchForSession = true
-                liveFallbackModelOverride = COMPAT_LIVE_FALLBACK_MODEL
-                addLog("LIVE", "Quota/model error ($reason) — switching to $COMPAT_LIVE_FALLBACK_MODEL (without googleSearch).")
+                liveFallbackModelOverride = nextFallback
+                addLog("LIVE", "Quota/model error ($reason) — switching to $nextFallback (without googleSearch).")
                 _uiState.update {
                     it.copy(
                         connectionState = LiveConnectionState.RECONNECTING,
-                        statusMessage = "Switching to compatible Live model...",
+                        statusMessage = "Switching to $nextFallback...",
+                        activeLiveModelId = nextFallback,
+                        isUsingFallbackLiveModel = true,
                         errorBanner = null
                     )
                 }
@@ -543,6 +544,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     previewingVoiceId = null,
                     connectionState = LiveConnectionState.IDLE,
                     statusMessage = "Offline",
+                    activeLiveModelId = null,
+                    isUsingFallbackLiveModel = false,
                     errorBanner = if (code != 1000) reason else null
                 )
             }
@@ -579,16 +582,17 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 message.contains("RESOURCE_EXHAUSTED", ignoreCase = true) ||
                 message.contains("1008")
             val curModel = liveFallbackModelOverride ?: _uiState.value.settings.modelId
-            if (!userRequestedStop && isQuotaOrUnsupported &&
-                (!liveDisableGoogleSearchForSession || curModel != COMPAT_LIVE_FALLBACK_MODEL)
-            ) {
+            val nextFallback = nextLiveFallbackModel(curModel, liveDisableGoogleSearchForSession)
+            if (!userRequestedStop && isQuotaOrUnsupported && nextFallback != null) {
                 liveDisableGoogleSearchForSession = true
-                liveFallbackModelOverride = COMPAT_LIVE_FALLBACK_MODEL
-                addLog("LIVE", "Quota/rate error ($message) — retrying once on $COMPAT_LIVE_FALLBACK_MODEL without googleSearch.")
+                liveFallbackModelOverride = nextFallback
+                addLog("LIVE", "Quota/rate error ($message) — retrying on $nextFallback without googleSearch.")
                 _uiState.update {
                     it.copy(
                         connectionState = LiveConnectionState.RECONNECTING,
-                        statusMessage = "Switching to compatible Live model...",
+                        statusMessage = "Switching to $nextFallback...",
+                        activeLiveModelId = nextFallback,
+                        isUsingFallbackLiveModel = true,
                         errorBanner = null
                     )
                 }
@@ -1286,6 +1290,12 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         userRequestedStop = false
         liveDisableGoogleSearchForSession = false
         liveFallbackModelOverride = null
+        _uiState.update {
+            it.copy(
+                activeLiveModelId = settings.modelId,
+                isUsingFallbackLiveModel = false
+            )
+        }
         lastLiveTextExchangeAtMs = 0L
         lastConfirmedInputTranscriptAtMs = 0L
         lastLocalSpeechConfirmedAtMs = 0L
@@ -1456,7 +1466,14 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     systemInstructionProvider = { buildTextChatSystemPrompt(historySnapshot) },
                     onExecuteTools = { calls -> executeUnifiedToolBatch(calls, isLiveSession = false) }
                 )
-                _uiState.update { it.copy(liveOutputPreview = "") }
+                _uiState.update {
+                    it.copy(
+                        liveOutputPreview = "",
+                        activeChatModelId = outcome.usedModelId ?: it.activeChatModelId,
+                        isUsingFallbackChatModel = outcome.usedModelId != null &&
+                            outcome.usedModelId != com.venomai.free.data.chat.GeminiChatClient.DEFAULT_CHAT_MODEL
+                    )
+                }
                 if (outcome.replyText != null) {
                     val formatted = aiBrain.formatAndValidateAssistantText(outcome.replyText)
                         ?: outcome.replyText.trim()
@@ -2766,6 +2783,12 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         userRequestedStop = false
         liveDisableGoogleSearchForSession = false
         liveFallbackModelOverride = null
+        _uiState.update {
+            it.copy(
+                activeLiveModelId = settings.modelId,
+                isUsingFallbackLiveModel = false
+            )
+        }
         lastLiveTextExchangeAtMs = 0L
         lastConfirmedInputTranscriptAtMs = 0L
         lastLocalSpeechConfirmedAtMs = 0L
@@ -3124,6 +3147,12 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         val current = _uiState.value
         val effectiveSettings = liveFallbackModelOverride?.let { settings.copy(modelId = it) } ?: settings
+        _uiState.update {
+            it.copy(
+                activeLiveModelId = effectiveSettings.modelId,
+                isUsingFallbackLiveModel = liveFallbackModelOverride != null
+            )
+        }
         liveClient.connect(
             settings = effectiveSettings,
             memories = memoryStore.all(),
@@ -3498,10 +3527,26 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         LiveSessionService.stop(appContext)
     }
 
+    private fun nextLiveFallbackModel(currentModelId: String, googleSearchDisabled: Boolean): String? {
+        if (!googleSearchDisabled && currentModelId == COMPAT_LIVE_FALLBACK_MODEL) {
+            return COMPAT_LIVE_FALLBACK_MODEL
+        }
+        val idx = LIVE_FALLBACK_CHAIN.indexOf(currentModelId)
+        return when {
+            idx < 0 -> LIVE_FALLBACK_CHAIN.firstOrNull()
+            idx + 1 < LIVE_FALLBACK_CHAIN.size -> LIVE_FALLBACK_CHAIN[idx + 1]
+            else -> null
+        }
+    }
+
     companion object {
         private const val MAX_CONTEXT_MESSAGES = 20
         private const val MAX_AUTO_RETRIES = 2
         private const val COMPAT_LIVE_FALLBACK_MODEL = "gemini-2.5-flash-native-audio-preview-12-2025"
+        private val LIVE_FALLBACK_CHAIN = listOf(
+            "gemini-2.5-flash-native-audio-preview-12-2025",
+            "gemini-3.1-flash-live-preview"
+        )
         private const val NOTIF_WEBSITE_ID = 4101
         private const val NOTIF_ANDROID_ID = 4102
     }

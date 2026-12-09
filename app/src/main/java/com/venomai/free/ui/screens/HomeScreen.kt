@@ -202,6 +202,21 @@ fun HomeScreen(
                             )
                         }
                     }
+                    val shownLiveModel = uiState.activeLiveModelId ?: uiState.settings.modelId
+                    val isLiveFallback = uiState.isUsingFallbackLiveModel && isLive
+                    Text(
+                        text = if (isLiveFallback) {
+                            "Live: $shownLiveModel (Fallback)"
+                        } else if (isLive) {
+                            "Live: $shownLiveModel"
+                        } else {
+                            "Model: $shownLiveModel"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isLiveFallback) Color(0xFFD97706) else ClayColors.AccentBlue,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
                 }
             }
 

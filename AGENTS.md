@@ -518,6 +518,9 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
 #### Implemented (Real-Time App & Developer Identity Override — `v1.0.103`, `versionCode = 104`)
 - Wired `/public/app_config/displayAppName` & `displayDeveloperName` via `VenomUiState.effectiveAppName()` / `effectiveDeveloperName()` into `HomeScreen.kt`, `SectionScreens.kt` (Settings + About), `SystemPromptEngine.kt`, `GeminiLiveClient.kt`, and `VenomViewModel.kt` (`policySig` includes `snapshot.appConfig`).
 
+#### Implemented (Real-Time Active Model & Fallback Indicator — `v1.0.111`, `versionCode = 112`)
+- **`HomeScreen.kt`, `ChatScreen.kt`, `VenomModels.kt`, `GeminiChatClient.kt`, `VenomViewModel.kt`:** Displays the exact active Live or Chat model (`activeLiveModelId` / `activeChatModelId`) and `(Fallback)` amber indicator in real time, with multi-stage Live fallback (`gemini-2.5-flash-native-audio-preview-12-2025` → `gemini-3.1-flash-live-preview`) and Chat fallback (`gemini-2.5-flash` → `gemini-2.5-flash-lite` → `gemini-2.0-flash`).
+
 #### Implemented (Anti-Double-Voice Echo Guard + Fast Mic Pickup — `v1.0.110`, `versionCode = 111`)
 - **`LiveAudioEngine.kt` & `VenomViewModel.kt`:** Post-playback echo tail set to `720ms` (`420ms` without Echo Guard) with `2`-frame voiced break (`0.54f`), plus a `2.2s` `>= 60%` word-overlap Self-Echo Transcript Guard in `onInputTranscription` so AI never hears/repeats its own voice twice.
 

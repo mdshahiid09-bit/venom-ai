@@ -24,7 +24,8 @@ import java.util.concurrent.TimeUnit
 
 data class GeminiChatOutcome(
     val replyText: String?,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val usedModelId: String? = null
 )
 
 /**
@@ -71,7 +72,7 @@ class GeminiChatClient {
                 systemInstructionProvider = systemInstructionProvider,
                 onExecuteTools = onExecuteTools
             )
-            if (outcome.replyText != null) return@withContext outcome
+            if (outcome.replyText != null) return@withContext outcome.copy(usedModelId = activeModel)
             lastError = outcome.errorMessage
             val retryAnotherModel = lastError?.contains("429") == true ||
                 lastError?.contains("quota", ignoreCase = true) == true ||

@@ -1,3 +1,8 @@
+## v1.0.111 (Build 112) — Real-Time Active Model & Fallback Indicator + Multi-Stage Live Fallback
+- **Active Model & Fallback Visibility (`HomeScreen.kt`, `ChatScreen.kt`, `VenomModels.kt`, `GeminiChatClient.kt`, `VenomViewModel.kt`):**
+  - Added real-time `activeLiveModelId`, `isUsingFallbackLiveModel`, `activeChatModelId`, and `isUsingFallbackChatModel` indicators on `HomeScreen` and `ChatScreen` header so you can see the exact active Live or Chat model and whether a `(Fallback)` model is running.
+  - Expanded Live fallback chain (`gemini-2.5-flash-native-audio-preview-12-2025` → `gemini-3.1-flash-live-preview` without `googleSearch`) alongside Text Chat fallback (`gemini-2.5-flash` → `gemini-2.5-flash-lite` → `gemini-2.0-flash`).
+
 ## v1.0.110 (Build 111) — Anti-Double-Voice Echo Guard + Fast Mic Pickup & Anti-Cutoff
 - **Anti-Double-Voice Repeat (`LiveAudioEngine.kt`, `VenomViewModel.kt`):**
   - Restored safe post-playback echo tail (`720ms` under Echo Guard / `420ms` normal) requiring `2` voiced speech frames (`0.54f` confidence) to break, preventing AI's own `AudioTrack` speaker tail from leaking back to Gemini Live and causing duplicate spoken replies.
