@@ -790,7 +790,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 val currentEnt = current.currentEntitlements()
                 if (snapshot.featureFlags.announcementsEnabled && snapshot.announcements.isNotEmpty()) {
                     val nowServerMs = com.venomai.free.data.remote.AnnouncementEvaluator.serverNowMs(current.serverTimeOffsetMs)
-                    val hasPaid = currentEnt.effectivePlan != PlanTier.FREE
+                    val hasPaid = currentEnt.effectivePlan != com.venomai.free.data.model.PlanTier.FREE
                     snapshot.announcements.forEach { ann ->
                         if (ann.active &&
                             (ann.title.isNotBlank() || ann.message.isNotBlank()) &&
