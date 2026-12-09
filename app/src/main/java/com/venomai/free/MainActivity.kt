@@ -725,7 +725,8 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                                     onToggleMute = { viewModel.toggleMute() },
                                     onMinimizeApp = { (context as? Activity)?.moveTaskToBack(true) },
                                     onDismissError = { viewModel.dismissErrorBanner() },
-                                    onDismissAnnouncement = { viewModel.dismissAnnouncement(it) }
+                                    onDismissAnnouncement = { viewModel.dismissAnnouncement(it) },
+                                    onAnnouncementViewed = { viewModel.markAnnouncementViewed(it) }
                                 )
 
                                 MainTab.CHAT -> ChatScreen(

@@ -1,3 +1,8 @@
+## v1.0.106 (Build 107) — Announcement Upgrade Part 3/3 (Analytics & Security Rules)
+- **Deduplicated Announcement Analytics (`AnnouncementAnalyticsTracker.kt`, `VenomViewModel.kt`, `HomeScreen.kt`, `MainActivity.kt`, `app/build.gradle.kts`):**
+  - Added silent Firebase Anonymous Auth (`com.google.firebase:firebase-auth`, Spark Free tier) so each device writes at most once per `(announcementId, event)` under `/announcement_analytics/<annId>/<uid>` for `deliveredAtMs`, `viewedAtMs`, and `dismissedAtMs`.
+  - Updated `AnnouncementEvaluatorTest.kt` (8 JUnit tests) verifying analytics deduplication and blank-ID safety.
+
 ## v1.0.105 (Build 106) — Warm App Re-Open Support for Announcement Toggle
 - **App Re-Open Trigger (`MainActivity.kt`, `VenomViewModel.kt`):**
   - Added foreground re-open detection (`onStop` / `onStart` ignoring configuration changes) calling `VenomViewModel.onAppReopenedFromBackground()` so `every_open` announcements reappear whenever the user closes/minimizes and re-opens the app (not only on cold start).

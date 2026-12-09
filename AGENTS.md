@@ -518,6 +518,15 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
 #### Implemented (Real-Time App & Developer Identity Override — `v1.0.103`, `versionCode = 104`)
 - Wired `/public/app_config/displayAppName` & `displayDeveloperName` via `VenomUiState.effectiveAppName()` / `effectiveDeveloperName()` into `HomeScreen.kt`, `SectionScreens.kt` (Settings + About), `SystemPromptEngine.kt`, `GeminiLiveClient.kt`, and `VenomViewModel.kt` (`policySig` includes `snapshot.appConfig`).
 
+#### Implemented (Announcement Upgrade Part 3/3 — Analytics & Security — `v1.0.106`, `versionCode = 107`)
+- **Deduplicated User Analytics (`AnnouncementAnalyticsTracker.kt`, `VenomViewModel.kt`, `HomeScreen.kt`, `MainActivity.kt`, `app/build.gradle.kts`):**
+  - Added `firebase-auth` (silent `signInAnonymously()`, Spark Free tier) exclusively for writing `/announcement_analytics/<annId>/<uid>` (`deliveredAtMs`, `viewedAtMs`, `dismissedAtMs`, `updatedAtMs = ServerValue.TIMESTAMP`), deduplicated locally in `SharedPreferences` (`venom_ann_analytics`) and keyed by `auth.uid` on RTDB so each user counts at most once per announcement.
+- **Database Rules (`venom-ai-admin/firebase/database.rules.json`):**
+  - `/public` & `/public/announcements` writes remain strictly locked to verified `admin_allowlist` admins; user app cannot write announcements.
+  - `/announcement_analytics/$annId/$uid` allows signed-in user (`auth.uid === $uid`, including anonymous) to write only their own UID record, and allows only verified admins to read aggregate `/announcement_analytics`.
+- **Tests Added:** `analyticsDeduplicationRecordsEachStageAtMostOncePerAnnouncement` in `AnnouncementEvaluatorTest.kt` (8 JUnit tests total).
+- **Pending / Unverified:** Firebase Console must have Anonymous Sign-In enabled for analytics writes to succeed; `firebase deploy --only database` / `hosting` + real-device end-to-end verification pending if not deployed from Termux.
+
 #### Implemented (Announcement Upgrade Part 1/3 — User App Full-Screen Popup — `v1.0.105`, `versionCode = 106`)
 - **Full-Screen Popup UI (`AnnouncementPopupModal.kt`, `HomeScreen.kt`):**
   - Replaced small inline Home banner with `AnnouncementPopupModal`: dimmed backdrop, rounded card, smooth open/close animation, clear `X` button, `BackHandler` support, Dark/Light adaptive surface/text colors, scrollable body, type styling (`general`, `important`, `warning`, `update`), safe async `https://` `BitmapFactory` image loader (`ContentScale.Fit` aspect-ratio preservation, graceful text-only fallback on blank/invalid/failed image), and `https://`-only CTA button.

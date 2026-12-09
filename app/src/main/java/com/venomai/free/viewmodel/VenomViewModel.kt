@@ -175,6 +175,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private var studioChatJob: kotlinx.coroutines.Job? = null
     private val backupManager = BuildStudioBackupManager(File(appContext.filesDir, "buildstudio/backups"))
     private val localWebsiteServer = LocalWebsiteServer()
+    private val announcementAnalyticsTracker = com.venomai.free.data.remote.AnnouncementAnalyticsTracker(appContext)
     @Volatile private var lastAnnouncedCompletionSignature: String = ""
     @Volatile private var pendingFallbackSwitchDeferred: CompletableDeferred<Boolean>? = null
     private var websiteBuildJob: kotlinx.coroutines.Job? = null
@@ -787,6 +788,24 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 syncAudioEngineOwnerGate()
                 val current = _uiState.value
                 val currentEnt = current.currentEntitlements()
+                if (snapshot.featureFlags.announcementsEnabled && snapshot.announcements.isNotEmpty()) {
+                    val nowServerMs = com.venomai.free.data.remote.AnnouncementEvaluator.serverNowMs(current.serverTimeOffsetMs)
+                    val hasPaid = currentEnt.effectivePlan != PlanTier.FREE
+                    snapshot.announcements.forEach { ann ->
+                        if (ann.active &&
+                            (ann.title.isNotBlank() || ann.message.isNotBlank()) &&
+                            com.venomai.free.data.remote.AnnouncementEvaluator.isAudienceEligible(ann.audience, hasPaid) &&
+                            com.venomai.free.data.remote.AnnouncementEvaluator.isWithinSchedule(ann, nowServerMs)
+                        ) {
+                            viewModelScope.launch {
+                                announcementAnalyticsTracker.recordEventOnce(
+                                    ann.id,
+                                    com.venomai.free.data.remote.AnnouncementAnalyticsEvent.DELIVERED
+                                )
+                            }
+                        }
+                    }
+                }
                 val quotaNotice = when (quotaOutcome.actionTaken) {
                     "RESET" -> if (!current.licenseState.hasActivePaidOrEvalAccess()) {
                         val limitTxt = PlanEntitlementEngine.formatMinutesShort((currentEnt.dailyVoiceSecondsLimit / 60).coerceAtLeast(1))
@@ -3500,7 +3519,22 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun markAnnouncementViewed(ann: com.venomai.free.data.remote.RemoteAnnouncement) {
+        viewModelScope.launch {
+            announcementAnalyticsTracker.recordEventOnce(
+                ann.id,
+                com.venomai.free.data.remote.AnnouncementAnalyticsEvent.VIEWED
+            )
+        }
+    }
+
     fun dismissAnnouncement(ann: com.venomai.free.data.remote.RemoteAnnouncement) {
+        viewModelScope.launch {
+            announcementAnalyticsTracker.recordEventOnce(
+                ann.id,
+                com.venomai.free.data.remote.AnnouncementAnalyticsEvent.DISMISSED
+            )
+        }
         val policy = com.venomai.free.data.remote.AnnouncementEvaluator.effectiveDismissPolicy(ann)
         if (policy == "every_open") {
             val sessionKey = com.venomai.free.data.remote.AnnouncementEvaluator.sessionKey(ann)

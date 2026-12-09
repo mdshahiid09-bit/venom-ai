@@ -283,4 +283,24 @@ class AnnouncementEvaluatorTest {
             )
         )
     }
+
+    @Test
+    fun analyticsDeduplicationRecordsEachStageAtMostOncePerAnnouncement() {
+        assertFalse(
+            AnnouncementAnalyticsTracker.shouldRecordOnce(
+                "   ",
+                AnnouncementAnalyticsEvent.DELIVERED,
+                emptySet()
+            )
+        )
+        val deliveredKey = AnnouncementAnalyticsTracker.dedupKey("ann_1", AnnouncementAnalyticsEvent.DELIVERED)
+        val viewedKey = AnnouncementAnalyticsTracker.dedupKey("ann_1", AnnouncementAnalyticsEvent.VIEWED)
+        val dismissedKey = AnnouncementAnalyticsTracker.dedupKey("ann_1", AnnouncementAnalyticsEvent.DISMISSED)
+
+        assertTrue(AnnouncementAnalyticsTracker.shouldRecordOnce("ann_1", AnnouncementAnalyticsEvent.DELIVERED, emptySet()))
+        assertFalse(AnnouncementAnalyticsTracker.shouldRecordOnce("ann_1", AnnouncementAnalyticsEvent.DELIVERED, setOf(deliveredKey)))
+        assertTrue(AnnouncementAnalyticsTracker.shouldRecordOnce("ann_1", AnnouncementAnalyticsEvent.VIEWED, setOf(deliveredKey)))
+        assertTrue(AnnouncementAnalyticsTracker.shouldRecordOnce("ann_1", AnnouncementAnalyticsEvent.DISMISSED, setOf(deliveredKey, viewedKey)))
+        assertFalse(AnnouncementAnalyticsTracker.shouldRecordOnce("ann_1", AnnouncementAnalyticsEvent.DISMISSED, setOf(deliveredKey, viewedKey, dismissedKey)))
+    }
 }

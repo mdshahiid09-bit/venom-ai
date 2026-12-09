@@ -72,6 +72,7 @@ fun HomeScreen(
     onMinimizeApp: () -> Unit,
     onDismissError: () -> Unit,
     onDismissAnnouncement: (com.venomai.free.data.remote.RemoteAnnouncement) -> Unit = {},
+    onAnnouncementViewed: (com.venomai.free.data.remote.RemoteAnnouncement) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -136,6 +137,10 @@ fun HomeScreen(
             persistedRecords = uiState.dismissedAnnouncements,
             sessionDismissedKeys = uiState.dismissedAnnouncementKeys
         )
+    }
+
+    LaunchedEffect(activeAnnouncement?.id) {
+        activeAnnouncement?.let(onAnnouncementViewed)
     }
 
     Box(modifier = modifier.fillMaxSize()) {
