@@ -387,23 +387,6 @@ fun BuildStudioScreen(
                     }
                 }
 
-                // Multi-Section Navigation Strip
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 14.dp, vertical = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    StudioSectionChip("Chat", selected = true, locked = false) {}
-                    StudioSectionChip("AI Config", selected = false, locked = false, onClick = onOpenAiProviders)
-                    StudioSectionChip("Projects (${uiState.buildStudioProjects.size})", selected = false, locked = false, onClick = onOpenProjects)
-                    StudioSectionChip("Website", selected = false, locked = !access.websiteBuilderUnlocked, onClick = onOpenWebsiteBuilder)
-                    StudioSectionChip("Android ZIP", selected = false, locked = !access.androidZipBuilderUnlocked, onClick = onOpenAndroidBuilder)
-                    StudioSectionChip("Deploy", selected = false, locked = false, onClick = onOpenDeploy)
-                    StudioSectionChip("Backup & Restore", selected = false, locked = !entitlements.buildStudioBackupRestoreAllowed, onClick = onOpenBackup)
-                }
-
                 // Target & Provider Status Card
                 ElevatedCard(
                     shape = RoundedCornerShape(16.dp),
@@ -1059,45 +1042,6 @@ fun BuildStudioScreen(
                     TextButton(onClick = { showLiveSummaryDialog = false }) { Text("Close") }
                 }
             )
-        }
-    }
-}
-
-@Composable
-private fun StudioSectionChip(
-    label: String,
-    selected: Boolean,
-    locked: Boolean,
-    onClick: () -> Unit
-) {
-    val palette = LocalBuildStudioPalette.current
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = if (selected) palette.primary else palette.surfaceElevated,
-        border = BorderStroke(1.dp, if (selected) palette.primary else palette.border.copy(alpha = 0.55f)),
-        modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                color = if (selected) Color.White else palette.textPrimary
-            )
-            if (locked) {
-                Text(
-                    text = "PRO",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = palette.warning,
-                    fontWeight = FontWeight.Bold
-                )
-            }
         }
     }
 }
