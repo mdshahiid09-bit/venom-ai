@@ -284,24 +284,23 @@ class BuildStudioParts3To6Test {
 
             val generator = AndroidZipGenerator(BuildStudioFallbackExecutor(BuildStudioProviderClient(), vault, 0L))
             val stages = mutableListOf<AndroidBuildStage>()
-            val ctx = android.app.Application() // Unused when wrapperJarOverride supplied
             val outcome = generator.generateAndroidZip(
-                context = ctx,
+                context = null,
                 config = cfg,
                 masterPrompt = "Build a Compose task tracker app",
                 wrapperJarOverride = fakeOfficialWrapperJar,
                 onStageChanged = { stages.add(it) }
             )
 
-            assertTrue(outcome.success)
+            assertTrue(outcome.errorMessage ?: "generation failed", outcome.success)
             assertEquals("com.example.taskpulse", outcome.packageName)
             assertEquals(BuildVerificationStatus.UNVERIFIED, outcome.verificationStatus)
             assertNotNull(outcome.integrity)
-            assertTrue(outcome.integrity!!.isValid)
-            assertTrue(outcome.integrity!!.hasWrapperJar)
-            assertTrue(outcome.integrity!!.hasBuildGradle)
-            assertTrue(outcome.integrity!!.hasManifest)
-            assertTrue(outcome.integrity!!.hasAgentsMd)
+            assertTrue(outcome.integrity!!.errorMessage ?: "integrity invalid", outcome.integrity!!.isValid)
+            assertTrue("missing wrapper jar", outcome.integrity!!.hasWrapperJar)
+            assertTrue("missing build.gradle.kts", outcome.integrity!!.hasBuildGradle)
+            assertTrue("missing AndroidManifest.xml", outcome.integrity!!.hasManifest)
+            assertTrue("missing AGENTS.md", outcome.integrity!!.hasAgentsMd)
             assertEquals(AndroidBuildStage.COMPLETED, stages.last())
         }
     }

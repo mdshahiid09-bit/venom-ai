@@ -101,7 +101,7 @@ class AndroidZipGenerator(
     }
 
     suspend fun generateAndroidZip(
-        context: Context,
+        context: Context?,
         config: BuildStudioAiConfigStorage,
         masterPrompt: String,
         projectId: String? = null,
@@ -119,7 +119,9 @@ class AndroidZipGenerator(
 
         onStageChanged(AndroidBuildStage.PREPARING)
         val wrapperJarBytes = try {
-            wrapperJarOverride ?: loadOfficialWrapperJar(context)
+            wrapperJarOverride ?: loadOfficialWrapperJar(
+                context ?: throw IllegalStateException("Android Context is required to load gradle-wrapper.jar")
+            )
         } catch (e: Exception) {
             onStageChanged(AndroidBuildStage.FAILED)
             return AndroidZipGenerationOutcome(
