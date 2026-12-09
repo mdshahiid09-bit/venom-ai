@@ -474,7 +474,9 @@ class BuildStudioChatEngine(
             CRITICAL QUALITY RULES:
             1. NEVER return generic placeholders, stub headings, "TODO", "sample text", or superficial summaries.
             2. Fulfill the exact user request with complete, production-grade code, real architecture, real examples, error handling, and thorough documentation.
-            3. Supported file formats: .md, .txt, .pdf, .zip, .html, .css, .js, .json, .xml, .kt, .py.
+            3. Supported file formats: .md, .txt, .pdf, .zip, .html, .css, .js, .jsx, .ts, .tsx, .json, .xml, .kt, .py.
+            3b. REACT & VITE SUPPORT: When the user asks for a React app, create a clean modular project (index.html, package.json, src/App.jsx, src/styles.css, and reusable components). Always make index.html directly previewable in WebView (include React 18 + ReactDOM 18 + Babel standalone UMD/ESM bootstrap OR clean ES modules so Live Preview renders the real React UI immediately on Android even without node_modules) AND include a valid package.json with Vite scripts.
+            3c. ACTIVE TERMINAL USAGE: Always include 1-2 real verification commands in "commands" (e.g. "ls -la", "tree", or checking created files) so the integrated terminal actively verifies the workspace. Never fabricate command output.
             4. If creating Markdown (.md), output genuine rich Markdown (headings, tables, fenced code blocks, checklists, links) — NEVER strip Markdown into plain text.
             5. When returning generated files or modifying the persistent workspace, return a single valid JSON object:
             {
@@ -507,7 +509,8 @@ class BuildStudioChatEngine(
         projectRepository: BuildStudioProjectRepository? = null,
         history: List<StudioChatMessage> = emptyList(),
         onStageUpdate: ((List<StudioExecutionStep>) -> Unit)? = null,
-        onConfirmFallbackSwitch: (suspend (PendingFallbackSwitchPrompt) -> Boolean)? = null
+        onConfirmFallbackSwitch: (suspend (PendingFallbackSwitchPrompt) -> Boolean)? = null,
+        onCommandExecuted: ((WorkspaceCommandRun) -> Unit)? = null
     ): StudioChatMessage {
         val steps = mutableListOf(
             StudioExecutionStep("Understand Request", "Target: ${target.label} | Prompt: ${userPrompt.take(80)}"),
@@ -656,6 +659,7 @@ class BuildStudioChatEngine(
                 onStageUpdate?.invoke(steps.toList())
                 val run = WorkspacePatchAndCommandEngine.executeWorkspaceCommand(wsDir, cmd)
                 commandRuns.add(run)
+                onCommandExecuted?.invoke(run)
                 steps[steps.lastIndex] = steps.last().copy(completed = run.exitCode == 0, detail = "exit=${run.exitCode} (${run.durationMs}ms)")
             }
         }

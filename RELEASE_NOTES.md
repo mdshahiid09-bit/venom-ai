@@ -1,3 +1,8 @@
+## v1.0.123 (Build 124) — Build Studio AI Coding IDE Upgrade
+- **Permanent 8-Tier Android Back Navigation Fix**: Centralized back stack (`StudioBackStackState`) with native `BackHandler` and Android 15+ predictive back support — closes dialogs, sheets, drawer, nested settings, project detail, editor tabs, and secondary screens in order, with controlled exit confirmation at root.
+- **10 Dedicated Claude-Inspired IDE Screens**: Home Workspace, AI Chat, Projects, Real Tree File Explorer, Multi-Tab Syntax-Highlighted Code Editor (with 1.5s Autosave, Search & Checkpoint Restore), Multi-Session Persistent Shell Terminal, Real Localhost Live Preview (Mobile/Tablet/Desktop + JS Runtime Error Capture + 1-tap AI Fix), Agent Activity, Chat History, and Settings Hub (10 nested sub-screens).
+- **Real AI-Terminal Integration & React 18 Starter**: AI coding commands execute in the shared workspace and stream directly into the active persistent terminal session; React 18 + Vite starter templates render live on `127.0.0.1`.
+
 # Venom Ai — Release v1.0.122 (Build 123)
 
 ## What's New — Gemini / Claude-Style Build Studio Coding Workspace

@@ -150,8 +150,17 @@ class LocalWebsiteServer {
             val relPath = rawPath.trimStart('/').ifBlank { "index.html" }
 
             val canonicalRoot = rootDir.canonicalFile
-            val targetFile = File(canonicalRoot, relPath).canonicalFile
-            val isInsideRoot = targetFile.path.startsWith(canonicalRoot.path)
+            var targetFile = File(canonicalRoot, relPath).canonicalFile
+            var isInsideRoot = targetFile.path.startsWith(canonicalRoot.path)
+
+            // SPA / React Router fallback: clean route without extension serves index.html
+            if ((!targetFile.exists() || !targetFile.isFile) && !relPath.substringAfterLast('/').contains('.')) {
+                val spaIndex = File(canonicalRoot, "index.html").canonicalFile
+                if (spaIndex.exists() && spaIndex.isFile) {
+                    targetFile = spaIndex
+                    isInsideRoot = true
+                }
+            }
 
             if (!isInsideRoot || !targetFile.exists() || !targetFile.isFile) {
                 val body = "<h1>404 Not Found</h1><p>$relPath</p>".toByteArray(Charsets.UTF_8)
@@ -177,8 +186,12 @@ class LocalWebsiteServer {
         return when (fileName.substringAfterLast('.', "").lowercase()) {
             "html", "htm" -> "text/html; charset=utf-8"
             "css" -> "text/css; charset=utf-8"
-            "js" -> "application/javascript; charset=utf-8"
+            "js", "mjs" -> "application/javascript; charset=utf-8"
+            "jsx", "ts", "tsx" -> "text/javascript; charset=utf-8"
             "json" -> "application/json; charset=utf-8"
+            "woff2" -> "font/woff2"
+            "woff" -> "font/woff"
+            "ico" -> "image/x-icon"
             "svg" -> "image/svg+xml"
             "png" -> "image/png"
             "jpg", "jpeg" -> "image/jpeg"

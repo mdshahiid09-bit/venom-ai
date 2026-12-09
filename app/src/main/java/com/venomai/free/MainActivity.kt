@@ -650,7 +650,13 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onDeleteProjectFile = { id, filePath ->
                         viewModel.deleteProjectFileInExplorer(id, filePath)
                     },
-                    onClearTerminal = { viewModel.clearStudioTerminalHistory() }
+                    onClearTerminal = { viewModel.clearStudioTerminalHistory() },
+                    onCreateStarterProject = { name, tpl -> viewModel.createStarterStudioProject(name, tpl) },
+                    onRenameProject = { id, newName -> viewModel.renameBuildStudioProject(id, newName, false) },
+                    onDeleteProject = { id -> viewModel.deleteBuildStudioProject(id) },
+                    onStartLocalhostInApp = { viewModel.startLocalhostForActiveWebsite(openInChrome = false) },
+                    shellManager = viewModel.persistentShellManager,
+                    getActiveWorkspaceDir = { viewModel.getActiveWorkspaceDirectory() }
                 )
 
                 AppScreen.BuildStudioProjectsSection -> BuildStudioProjectsScreen(

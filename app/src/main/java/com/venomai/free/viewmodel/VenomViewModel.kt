@@ -181,6 +181,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private var studioChatJob: kotlinx.coroutines.Job? = null
     private val backupManager = BuildStudioBackupManager(File(appContext.filesDir, "buildstudio/backups"))
     private val localWebsiteServer = LocalWebsiteServer()
+    val persistentShellManager = com.venomai.free.buildstudio.terminal.PersistentShellSessionManager()
     private val announcementAnalyticsTracker = com.venomai.free.data.remote.AnnouncementAnalyticsTracker(appContext)
     @Volatile private var lastAnnouncedCompletionSignature: String = ""
     @Volatile private var pendingFallbackSwitchDeferred: CompletableDeferred<Boolean>? = null
@@ -4901,6 +4902,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         rtdbRepository.detachListeners()
         liveClient.disconnect()
         localWebsiteServer.stop()
+        persistentShellManager.shutdownAll()
         stopAudioAndService()
         super.onCleared()
     }
@@ -5345,6 +5347,144 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearStudioTerminalHistory() {
         _uiState.update { it.copy(studioTerminalHistory = emptyList()) }
+    }
+
+    fun getActiveWorkspaceDirectory(): File {
+        val wsId = _uiState.value.activeStudioWorkspaceProjectId
+        return if (wsId != null) {
+            projectRepository.getWorkspaceDirectory(wsId)
+        } else {
+            File(appContext.filesDir, "buildstudio/scratch_ws").apply { if (!exists()) mkdirs() }
+        }
+    }
+
+    fun createStarterStudioProject(name: String, template: String) {
+        val cleanName = name.trim().ifBlank { "Studio Project" }
+        val isAndroid = template.equals("android", ignoreCase = true)
+        val type = if (isAndroid) BuildProjectType.ANDROID_APP else BuildProjectType.WEBSITE
+        val starterFiles: Map<String, String> = when (template.lowercase()) {
+            "react" -> linkedMapOf(
+                "package.json" to """{
+  "name": "${cleanName.lowercase().replace(Regex("[^a-z0-9]+"), "-")}",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.1",
+    "vite": "^5.4.0"
+  }
+}
+""".trimIndent(),
+                "index.html" to """<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>$cleanName</title>
+  <link rel="stylesheet" href="src/styles.css" />
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel" src="src/App.jsx"></script>
+</body>
+</html>
+""".trimIndent(),
+                "src/App.jsx" to """const { useState } = React;
+
+function App() {
+  const [count, setCount] = useState(0);
+  return (
+    <main className="shell">
+      <div className="card">
+        <span className="pill">React 18 + Vite Starter</span>
+        <h1>$cleanName</h1>
+        <p>Edit <code>src/App.jsx</code> or ask Venom Build Studio AI to add components, routes, and styles.</p>
+        <button className="btn" onClick={() => setCount(c => c + 1)}>
+          Interactive Counter: {count}
+        </button>
+      </div>
+    </main>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+""".trimIndent(),
+                "src/styles.css" to """* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: system-ui, -apple-system, sans-serif; background: #0b1020; color: #f1f5f9; min-height: 100vh; display: grid; place-items: center; }
+.shell { padding: 24px; width: 100%; max-width: 560px; }
+.card { background: #131b31; border: 1px solid #26355c; border-radius: 18px; padding: 28px; display: flex; flex-direction: column; gap: 14px; }
+.pill { width: fit-content; font-size: 12px; font-weight: 700; color: #38bdf8; background: rgba(56,189,248,.14); padding: 4px 10px; border-radius: 999px; }
+h1 { font-size: 28px; }
+p { color: #94a3b8; line-height: 1.5; }
+.btn { background: #6366f1; color: #fff; border: 0; border-radius: 12px; padding: 12px 18px; font-weight: 700; cursor: pointer; }
+""".trimIndent()
+            )
+            "android" -> linkedMapOf(
+                "README.md" to "# $cleanName
+
+Kotlin Jetpack Compose project created in Venom Build Studio.",
+                "app/src/main/java/MainScreen.kt" to "package com.example.app
+
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+
+@Composable
+fun MainScreen() {
+    Text("$cleanName")
+}
+"
+            )
+            else -> linkedMapOf(
+                "index.html" to "<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>$cleanName</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main class="hero"><h1>$cleanName</h1><p>Built in Venom Build Studio IDE.</p><button id="cta">Click Me</button></main>
+  <script src="app.js"></script>
+</body>
+</html>
+",
+                "styles.css" to "body { margin: 0; font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; min-height: 100vh; display: grid; place-items: center; }
+.hero { text-align: center; padding: 32px; background: #1e293b; border-radius: 16px; }
+button { margin-top: 12px; padding: 10px 18px; border-radius: 10px; border: 0; background: #38bdf8; color: #0f172a; font-weight: 700; }
+",
+                "app.js" to "document.getElementById('cta')?.addEventListener('click', () => alert('Hello from $cleanName!'));
+"
+            )
+        }
+        val saved = projectRepository.saveProject(
+            name = cleanName,
+            type = type,
+            files = starterFiles,
+            tags = listOf(template.lowercase()),
+            versionLabel = "Starter template ($template)",
+            allowOverwrite = true
+        )
+        if (saved is com.venomai.free.buildstudio.storage.ProjectSaveResult.Success) {
+            refreshBuildStudioProjects()
+            selectStudioWorkspaceProject(saved.project.id)
+            persistentShellManager.switchWorkspaceDir(projectRepository.getWorkspaceDirectory(saved.project.id))
+            showSnackbar("Created '$cleanName' ($template starter).")
+        } else if (saved is com.venomai.free.buildstudio.storage.ProjectSaveResult.Error) {
+            showSnackbar(saved.message)
+        }
     }
 
     fun openBuildStudioProject(project: BuildStudioProject) {
@@ -6529,7 +6669,14 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     onStageUpdate = { steps ->
                         _uiState.update { it.copy(studioLiveExecutionSteps = steps) }
                     },
-                    onConfirmFallbackSwitch = { promptInfo -> confirmFallbackPromptFromUi(promptInfo) }
+                    onConfirmFallbackSwitch = { promptInfo -> confirmFallbackPromptFromUi(promptInfo) },
+                    onCommandExecuted = { run ->
+                        val dir = getActiveWorkspaceDirectory()
+                        persistentShellManager.appendAgentCommandRun(dir, run)
+                        _uiState.update { st ->
+                            st.copy(studioTerminalHistory = (listOf(run) + st.studioTerminalHistory).take(40))
+                        }
+                    }
                 )
 
                 reply.artifacts.forEach { studioConversationRepo.saveArtifact(it) }

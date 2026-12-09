@@ -623,3 +623,11 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
    - **Offline**: Vosk detects `"Hey Venom"` offline → opens 5.5s offline Vosk command capture → executes supported on-device tools (`DeviceToolsExecutor` via `OfflineWakeCommandParser`: torch, battery, time, volume, brightness, mute/vibrate, dark/reading mode, Wi-Fi/Bluetooth status, DND) and speaks confirmation via offline Android `TextToSpeech`. Never claims Gemini Live works offline.
 5. **Settings Integration**:
    - Integrated directly into existing **Voice & Loudspeaker** (`VoiceAudioSectionScreen` in `SectionScreens.kt`) with Wake Word ON/OFF, Background Listening ON/OFF, live Listening Status, Vosk Model Health badge, `Scan Downloads` / `Import Folder` / `Import ZIP` recovery, and `Test 'Hey Venom'` live verification.
+
+
+## Build Studio IDE Architecture (`v1.0.123` / Build `124`)
+- **Centralized 8-Tier Android Back Navigation (`StudioIdeNavigation.kt`)**: `StudioBackStackState` + native `BackHandler` inside `BuildStudioScreen.kt` with `android:enableOnBackInvokedCallback="true"` (dialogs → bottom sheets → drawer → nested settings → project detail → editor tab stack → route stack → controlled exit confirmation at `HOME`).
+- **10 Dedicated IDE Screens**:
+  - `StudioIdeHomeScreen` (`HOME`), `BuildStudioScreen` (`CHAT`), `StudioIdeProjectsScreen` (`PROJECTS`), `StudioFileExplorerScreen` (`EXPLORER`), `StudioCodeEditorIdeScreen` (`EDITOR`), `StudioPersistentTerminalScreen` (`TERMINAL`), `StudioLivePreviewIdeScreen` (`PREVIEW`), `StudioAgentActivityScreen` (`ACTIVITY`), `StudioChatHistoryIdeScreen` (`HISTORY`), `StudioSettingsHubScreen` (`SETTINGS` with 10 nested sub-screens).
+- **Persistent Multi-Session Shell (`PersistentShellSessionManager.kt`)**: Live `/system/bin/sh` `ProcessBuilder` sessions sharing the workspace filesystem with the AI agent (`onCommandExecuted` streams AI commands directly into the active terminal session).
+- **Real Localhost Live Preview (`LocalWebsiteServer.kt`)**: Serves HTML/CSS/JS and React/JSX (`.jsx`, `.tsx`, `.mjs` MIME types + SPA fallback) on `127.0.0.1:<port>` with WebView runtime console error capture and 1-tap "Ask AI to Fix Error".
