@@ -39,7 +39,6 @@ class PlanEntitlementEngineTest {
         assertTrue(free.isVoiceAllowed("Fenrir"))
         assertFalse(free.isVoiceAllowed("Kore"))
         assertTrue(free.isOrbAllowed(OrbStyle.NEON_PULSE.id))
-        assertTrue(free.isOrbAllowed(OrbStyle.QUANTUM_SINGULARITY.id))
         assertFalse(free.isOrbAllowed(OrbStyle.QUANTUM_SINGULARITY.id))
     }
 
