@@ -18,6 +18,9 @@ import com.venomai.free.buildstudio.web.WebsiteBuildStage
 import com.venomai.free.buildstudio.web.WebsiteGeneratorEngine
 import com.venomai.free.buildstudio.web.WebsitePatchEngine
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -259,20 +262,28 @@ class BuildStudioParts3To6Test {
         }
         val fakeOfficialWrapperJar = jarBaos.toByteArray()
 
-        val aiJson = """
-            {
-              "appName": "Task Pulse",
-              "packageName": "com.example.taskpulse",
-              "summary": "Compose task tracker",
-              "files": {
-                "app/src/main/java/com/example/taskpulse/MainActivity.kt": "package com.example.taskpulse\nclass MainActivity"
-              }
-            }
-        """.trimIndent()
+        val aiJson = buildJsonObject {
+            put("appName", "Task Pulse")
+            put("packageName", "com.example.taskpulse")
+            put("summary", "Compose task tracker")
+            put("files", buildJsonObject {
+                put("app/src/main/java/com/example/taskpulse/MainActivity.kt", "package com.example.taskpulse\nclass MainActivity")
+            })
+        }.toString()
 
         MiniHttpServer {
-            val escaped = aiJson.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
-            200 to """{"candidates":[{"content":{"parts":[{"text":"$escaped"}]}}]}"""
+            val geminiPayload = buildJsonObject {
+                put("candidates", buildJsonArray {
+                    add(buildJsonObject {
+                        put("content", buildJsonObject {
+                            put("parts", buildJsonArray {
+                                add(buildJsonObject { put("text", aiJson) })
+                            })
+                        })
+                    })
+                })
+            }.toString()
+            200 to geminiPayload
         }.use { server ->
             val vault = InMemoryVault().apply {
                 saveProviderApiKey(BuildTargetType.ANDROID, BuildProviderType.GEMINI, "gem-and-123456")
