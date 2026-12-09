@@ -103,7 +103,6 @@ class VoiceGateStateMachine(
 
             // Closed listening gate: require multi-frame sustained speech onset before opening
             if (isSpeechCandidate || (listeningOnsetBuffer.isNotEmpty() && isVoicedOrSpeechEnergy)) {
-                listeningUnvoicedGap = 0
                 listeningOnsetBuffer.addLast(frame)
                 if (isSpeechCandidate) listeningOnsetSpeechCandidates++
                 val requiredCandidates = minOf(2, listeningOnsetFrames)
@@ -118,10 +117,6 @@ class VoiceGateStateMachine(
                     listeningOnsetSpeechCandidates = 0
                     return FrameOutcome.PassAudio(out, acceptedNow = true, requestId = null, decision = null)
                 }
-                return FrameOutcome.DropSilence()
-            } else if (listeningOnsetBuffer.isNotEmpty() && listeningUnvoicedGap < 1) {
-                listeningUnvoicedGap++
-                listeningOnsetBuffer.addLast(frame)
                 return FrameOutcome.DropSilence()
             } else {
                 listeningUnvoicedGap = 0

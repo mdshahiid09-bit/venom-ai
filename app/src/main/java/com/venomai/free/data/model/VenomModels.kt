@@ -13,6 +13,8 @@ import com.venomai.free.buildstudio.chat.WorkspaceCommandRun
 import com.venomai.free.buildstudio.deploy.HostingProviderOption
 import com.venomai.free.buildstudio.deploy.LiveUrlVerificationResult
 import com.venomai.free.buildstudio.providers.BuildProviderType
+import com.venomai.free.data.contacts.FavoriteContact
+import com.venomai.free.data.contacts.FavoriteContactsSettings
 import com.venomai.free.buildstudio.providers.BuildStudioAiConfigStorage
 import com.venomai.free.buildstudio.providers.BuildTargetType
 import com.venomai.free.buildstudio.providers.PendingFallbackSwitchPrompt
@@ -406,6 +408,8 @@ sealed interface AppScreen {
     data object VoicePersonalitySection : AppScreen
     data object OwnerVoiceIdSection : AppScreen
     data object InterruptBargeInSection : AppScreen
+    data object FavoriteContactsSection : AppScreen
+    data object FavoriteContactsSettingsSection : AppScreen
     data object BuildStudioSection : AppScreen
     data object BuildStudioAiProvidersSection : AppScreen
     data object BuildStudioProjectsSection : AppScreen
@@ -474,6 +478,8 @@ data class VenomUiState(
     val voiceGateTelemetry: LiveVoiceGateTelemetry = LiveVoiceGateTelemetry(),
     val isBargeInEnabled: Boolean = true,
     val interruptTelemetry: InterruptGateTelemetry = InterruptGateTelemetry(),
+    val favoriteContacts: List<FavoriteContact> = emptyList(),
+    val favoriteContactsSettings: FavoriteContactsSettings = FavoriteContactsSettings(),
     val rtdbState: RtdbUiState = RtdbUiState(),
     val licenseState: CustomerLicenseState = CustomerLicenseState(),
     val dailyTurnsUsed: Int = 0,

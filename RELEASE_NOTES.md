@@ -1,3 +1,11 @@
+## v1.0.98 (Build 99) — Favorite Contacts Module (Manual UI + Gemini Live Voice + Custom AI Rules)
+- **Dedicated Favorite Contacts & Settings Screens (`FavoriteContactsScreen.kt`, `MenuHubScreen.kt`, `MainActivity.kt`):**
+  - Added dedicated **Favorite Contacts** screen with search, relationship/VIP filters, **Phone Contacts Picker** (`PickContact`), manual add/edit/delete, contact details view, and official Android Call / WhatsApp Chat / SMS intents.
+  - Added dedicated **Favorite Contacts Settings** screen with functional ON/OFF toggles (`Module`, `AI Context Sync`, `Voice Commands`, `Confirm Call`, `Confirm WhatsApp`, `Action Notifications`), Default Country Code, Preferred Channel, and minimum necessary permission status/controls (`READ_CONTACTS`, `CALL_PHONE`).
+- **Encrypted Local Storage & AI Integration (`FavoriteContactsRepository.kt`, `DeviceToolsExecutor.kt`, `GeminiLiveClient.kt`, `VenomViewModel.kt`):**
+  - Stored contacts, nicknames, relationships, custom labels, and per-contact AI instructions/rules in `EncryptedSharedPreferences` with duplicate/invalid-number/missing-WhatsApp handling.
+  - Added `manage_favorite_contacts` Gemini Live tool (`add`, `update`, `delete`, `list`, `search`) and upgraded `call_contact` / `send_whatsapp_message` / `search_contact` to resolve Favorite Contacts by name/nickname/relationship first, enforce rules, and ask clarification on multiple matches.
+
 ## v1.0.97 (Build 98) — Gemini Live Background Noise Suppression, Multi-Frame VAD & Speech Confidence Filter
 - **Multi-Frame Idle Speech Onset & Noise-Safe Gain (`VoiceGateStateMachine.kt`, `AdvancedVoiceActivityDetector.kt`, `LiveAudioEngine.kt`):**
   - Added 3-frame (`120ms`) sustained speech onset confirmation (`listeningOnsetFrames = 3`) in idle listening mode so brief TV/traffic/distant-conversation noise bursts never open the mic gate or dump pre-buffer noise.

@@ -491,6 +491,13 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
   - Blocked non-speech hallucinations (`"Hello"`, `"Aló"`, `"¿Cómo?"`, `"[Music]"`) when local VAD / mic state does not confirm clear speech, synchronized `onSpeechConfidenceFrame` with `onInputTranscription` & `onToolCalls`, and defaulted `highSpeechSensitivity = false` (`START_SENSITIVITY_LOW`).
 - **Tests Added:** `SpeechConfidenceFilterTest.kt` (5 JUnit tests) + noisy-burst onset test in `VoiceGateStateMachineTest.kt`.
 
+#### Implemented (Favorite Contacts Module — `v1.0.98`, `versionCode = 99`)
+- **UI & Settings (`FavoriteContactsScreen.kt`, `MenuHubScreen.kt`, `MainActivity.kt`, `VenomModels.kt`):**
+  - Added `AppScreen.FavoriteContactsSection` & `AppScreen.FavoriteContactsSettingsSection`, Phone Contacts Picker + manual add/edit/delete, Contact Details with official Call / WhatsApp / SMS intents, confirmation dialogs, and Settings toggles/permissions.
+- **Encrypted Storage, AI Context & Gemini Live Tools (`FavoriteContactsModels.kt`, `FavoriteContactsRepository.kt`, `FavoriteContactsActions.kt`, `DeviceToolsExecutor.kt`, `GeminiLiveClient.kt`, `AIToolOrchestrator.kt`, `VenomViewModel.kt`):**
+  - Encrypted local storage (`EncryptedSharedPreferences`), phone normalization, duplicate/invalid-number/missing-WhatsApp handling, per-contact AI instructions & rules injected into AI context, and `manage_favorite_contacts` + Favorite-aware `call_contact` / `send_whatsapp_message` / `search_contact` (`30` declared tools).
+- **Tests Added:** `FavoriteContactsRepositoryTest.kt` (5 JUnit tests) + updated `AppToolRegistryTest.kt` & `YouTubeIntegrationTest.kt` (`30` declared tools).
+
 #### Pending (Part 10/10 & Unverified On-Device Checks)
 - Part 10/10 final polish/release automation items (not yet requested).
 - Real Android device UI/WebView/voice microphone manual verification (Termux build environment runs Gradle builds & unit tests via GitHub Actions CI).

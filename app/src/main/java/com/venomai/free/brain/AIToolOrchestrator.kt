@@ -204,8 +204,17 @@ class AIToolOrchestrator(
                 "set_brightness" -> if (!hasNumber("percent")) "numeric 'percent' (0-100) is required" else null
                 "send_whatsapp_message" -> when {
                     str("recipient").isEmpty() -> "'recipient' is required"
-                    str("message").isEmpty() -> "'message' is required"
                     else -> null
+                }
+                "manage_favorite_contacts" -> {
+                    val act = str("action").lowercase()
+                    when {
+                        act.isEmpty() -> "'action' is required (list, search, add, update, delete)"
+                        act !in setOf("list", "search", "add", "update", "delete") -> "unsupported action '$act'"
+                        act == "add" && str("name").isEmpty() -> "contact 'name' is required for add"
+                        act == "add" && str("phone").isEmpty() && str("phoneNumber").isEmpty() -> "phone number is required for add"
+                        else -> null
+                    }
                 }
                 "search_contact" -> if (str("name").isEmpty()) "contact 'name' is required" else null
                 "call_contact" -> if (str("name").isEmpty()) "contact 'name' is required" else null

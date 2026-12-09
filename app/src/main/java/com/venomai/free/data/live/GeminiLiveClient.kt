@@ -477,12 +477,15 @@ class GeminiLiveClient(
                         })
                         put("message", buildJsonObject {
                             put("type", "STRING")
-                            put("description", "Exact message text to send")
+                            put("description", "Message text to send, or empty string to just open the WhatsApp chat")
+                        })
+                        put("confirm", buildJsonObject {
+                            put("type", "BOOLEAN")
+                            put("description", "true after user explicitly confirmed sending the WhatsApp message")
                         })
                     })
                     put("required", buildJsonArray {
                         add(JsonPrimitive("recipient"))
-                        add(JsonPrimitive("message"))
                     })
                 })
             },
@@ -654,6 +657,36 @@ class GeminiLiveClient(
                         })
                     })
                 })
+            },
+            buildJsonObject {
+                put("name", "manage_favorite_contacts")
+                put("description", "Add, search, update, delete, or list saved Favorite Contacts including nicknames, relationships, custom AI instructions, and rules.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("action", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Operation: 'list', 'search', 'add', 'update', or 'delete'")
+                        })
+                        put("query", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Name, nickname, or relationship to search, update, or delete")
+                        })
+                        put("name", buildJsonObject { put("type", "STRING") })
+                        put("phone", buildJsonObject { put("type", "STRING") })
+                        put("whatsappNumber", buildJsonObject { put("type", "STRING") })
+                        put("relationship", buildJsonObject { put("type", "STRING") })
+                        put("nickname", buildJsonObject { put("type", "STRING") })
+                        put("labels", buildJsonObject { put("type", "STRING") })
+                        put("aiInstructions", buildJsonObject { put("type", "STRING") })
+                        put("aiRules", buildJsonObject { put("type", "STRING") })
+                        put("confirm", buildJsonObject {
+                            put("type", "BOOLEAN")
+                            put("description", "true ONLY after explicit user confirmation for delete")
+                        })
+                    })
+                    put("required", buildJsonArray { add(JsonPrimitive("action")) })
+                })
             }
         )
 
@@ -690,6 +723,7 @@ class GeminiLiveClient(
             "13) Phone calls: ALWAYS ask the user to confirm the exact contact before calling call_contact with confirm=true, and NEVER claim a call connected or completed. " +
             "14) Notifications: never guess notifications — always call get_recent_notifications; only set include_messaging_content=true when the user explicitly asks to read WhatsApp/messaging notification text. " +
             "15) Memory privacy: never store sensitive or personal details without the user's explicit permission or request. " +
-            "16) Background noise & unclear speech: ignore distant conversations, TV, traffic, or random short noise fragments (like isolated 'Hello', 'Aló', '¿Cómo?'); if audio is unclear or ambiguous, do NOT guess or call tools — ask the user to repeat clearly."
+            "16) Background noise & unclear speech: ignore distant conversations, TV, traffic, or random short noise fragments (like isolated 'Hello', 'Aló', '¿Cómo?'); if audio is unclear or ambiguous, do NOT guess or call tools — ask the user to repeat clearly. " +
+            "17) Favorite Contacts: use manage_favorite_contacts(action='list'|'search'|'add'|'update'|'delete') to manage favorite contacts, nicknames, relationships, and custom per-contact AI rules. For 'call' or 'WhatsApp' commands like 'Mummy ko call karo' or 'Rahul ka WhatsApp kholo', call call_contact / send_whatsapp_message (with empty message to just open chat) and ALWAYS ask clarification if multiple contacts match."
     }
 }

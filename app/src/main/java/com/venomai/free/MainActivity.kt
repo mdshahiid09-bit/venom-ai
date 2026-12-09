@@ -65,6 +65,8 @@ import com.venomai.free.ui.screens.MemoriesSectionScreen
 import com.venomai.free.ui.screens.MenuHubScreen
 import com.venomai.free.ui.screens.ModelsSectionScreen
 import com.venomai.free.ui.screens.PermissionsSectionScreen
+import com.venomai.free.ui.screens.FavoriteContactsScreen
+import com.venomai.free.ui.screens.FavoriteContactsSettingsScreen
 import com.venomai.free.ui.screens.GirlfriendModeScreen
 import com.venomai.free.ui.screens.GlobalInstructionsScreen
 import com.venomai.free.ui.screens.InterruptBargeInScreen
@@ -409,6 +411,24 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onManualInterruptNow = { viewModel.manualInterruptCurrentSpeech() },
                     onRefreshTelemetry = { viewModel.refreshInterruptTelemetry() },
                     onResetTelemetry = { viewModel.resetInterruptTelemetry() }
+                )
+
+                AppScreen.FavoriteContactsSection -> FavoriteContactsScreen(
+                    contacts = uiState.favoriteContacts,
+                    settings = uiState.favoriteContactsSettings,
+                    onBack = { viewModel.navigateBack() },
+                    onOpenSettings = { viewModel.navigateTo(AppScreen.FavoriteContactsSettingsSection) },
+                    onAddContact = { viewModel.addFavoriteContact(it) },
+                    onUpdateContact = { viewModel.updateFavoriteContact(it) },
+                    onDeleteContact = { viewModel.deleteFavoriteContact(it) },
+                    onCallContact = { viewModel.callFavoriteContact(it) },
+                    onOpenWhatsApp = { c, msg -> viewModel.openFavoriteContactWhatsApp(c, msg) }
+                )
+
+                AppScreen.FavoriteContactsSettingsSection -> FavoriteContactsSettingsScreen(
+                    settings = uiState.favoriteContactsSettings,
+                    onBack = { viewModel.navigateBack() },
+                    onUpdateSettings = { viewModel.updateFavoriteContactsSettings(it) }
                 )
 
                 AppScreen.OwnerVoiceIdSection -> OwnerVoiceIdScreen(

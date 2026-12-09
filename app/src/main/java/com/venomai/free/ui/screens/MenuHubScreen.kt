@@ -75,6 +75,15 @@ fun MenuHubScreen(
         )
 
         SectionNavCard(
+            iconRes = R.drawable.ic_person,
+            accent = VenomColors.CyanAccent,
+            title = "Favorite Contacts",
+            subtitle = "${uiState.favoriteContacts.size} saved • Nicknames, WhatsApp, Call & AI Rules",
+            badge = if (uiState.favoriteContactsSettings.moduleEnabled) "ACTIVE" else "PAUSED",
+            onClick = { onNavigateSection(AppScreen.FavoriteContactsSection) }
+        )
+
+        SectionNavCard(
             iconRes = R.drawable.ic_info,
             accent = VenomColors.EmeraldAccent,
             title = "Personal Information",

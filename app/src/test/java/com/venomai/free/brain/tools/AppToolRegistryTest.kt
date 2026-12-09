@@ -63,7 +63,7 @@ class AppToolRegistryTest {
             assertTrue("Missing $name in shared declarations", name in allDeclared)
         }
         assertFalse("control_girlfriend_mode should not overlap with the 8 approved tools", "control_girlfriend_mode" in allDeclared)
-        assertEquals(29, allDeclared.size) // 21 existing device/memory tools + 8 approved app tools
+        assertEquals(30, allDeclared.size) // 22 existing device/memory/contact tools + 8 approved app tools
     }
 
     @Test

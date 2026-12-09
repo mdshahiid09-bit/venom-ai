@@ -27,6 +27,9 @@ import android.provider.ContactsContract
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import com.venomai.free.data.storage.MemoryStore
+import com.venomai.free.data.contacts.FavoriteContact
+import com.venomai.free.data.contacts.FavoriteContactMutationResult
+import com.venomai.free.data.contacts.FavoriteContactsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -68,7 +71,9 @@ class DeviceToolsExecutor(
     private val context: Context,
     private val memoryStore: MemoryStore,
     private val isMemoryPaused: () -> Boolean,
-    private val onMemoriesChanged: () -> Unit
+    private val onMemoriesChanged: () -> Unit,
+    private val favoriteContactsRepo: FavoriteContactsRepository? = null,
+    private val onFavoriteContactsChanged: () -> Unit = {}
 ) {
 
     private val appContext = context.applicationContext
@@ -97,6 +102,7 @@ class DeviceToolsExecutor(
             "search_contact" -> executeSearchContact(args)
             "call_contact" -> executeCallContact(args)
             "get_recent_notifications" -> executeGetRecentNotifications(args)
+            "manage_favorite_contacts" -> executeManageFavoriteContacts(args)
             else -> ToolExecutionResult(
                 responseText = "Unknown tool: $name",
                 chatNotice = "Unknown tool",
@@ -477,6 +483,33 @@ class DeviceToolsExecutor(
             )
         }
 
+        val favRepo = favoriteContactsRepo
+        if (favRepo != null && favRepo.getSettings().moduleEnabled) {
+            val favMatches = favRepo.findMatchingContacts(query)
+            if (favMatches.size == 1) {
+                val f = favMatches.first()
+                val last4 = FavoriteContactsRepository.trailingDigits(f.phoneNumber).takeLast(4)
+                val extras = buildList {
+                    if (f.nickname.isNotBlank()) add("nickname: ${f.nickname}")
+                    if (f.relationship.isNotBlank()) add("relation: ${f.relationship}")
+                    if (f.aiInstructions.isNotBlank()) add("AI instructions: ${f.aiInstructions}")
+                    if (f.aiRules.isNotBlank()) add("rules: ${f.aiRules}")
+                }.joinToString(", ")
+                return ToolExecutionResult(
+                    responseText = "Favorite contact found: ${f.name} (number ending in $last4${if (extras.isNotEmpty()) "; $extras" else ""})",
+                    chatNotice = "${f.name} (••••$last4)"
+                )
+            } else if (favMatches.size > 1) {
+                val listStr = favMatches.joinToString(", ") {
+                    "${it.name}${if (it.nickname.isNotBlank()) " (${it.nickname})" else ""}"
+                }
+                return ToolExecutionResult(
+                    responseText = "Multiple favorite contacts match '$query': $listStr. Ask the user to clarify which contact they mean.",
+                    chatNotice = "${favMatches.size} favorite matches"
+                )
+            }
+        }
+
         if (ContextCompat.checkSelfPermission(
                 appContext,
                 Manifest.permission.READ_CONTACTS
@@ -535,8 +568,33 @@ class DeviceToolsExecutor(
         val resolvedName: String
         val dialNumber: String
         val last4: String
+        var contactNeedsConfirmation = true
+        var contactRuleNote = ""
 
-        if (directDigits.length >= 10) {
+        val favRepo = favoriteContactsRepo
+        val favSettings = favRepo?.getSettings()
+        val favMatches = if (directDigits.length < 10 && favRepo != null && favSettings?.moduleEnabled == true) {
+            favRepo.findMatchingContacts(query)
+        } else {
+            emptyList()
+        }
+
+        if (favMatches.size > 1) {
+            val names = favMatches.take(6).joinToString(", ") {
+                "${it.name} (ending in ${FavoriteContactsRepository.trailingDigits(it.phoneNumber).takeLast(4)})"
+            }
+            return ToolExecutionResult(
+                responseText = "Multiple favorite contacts match '$query': $names. Ask the user to clarify which exact contact to call.",
+                chatNotice = "multiple favorites"
+            )
+        } else if (favMatches.size == 1) {
+            val fav = favMatches.first()
+            resolvedName = fav.name
+            dialNumber = fav.phoneNumber
+            last4 = FavoriteContactsRepository.trailingDigits(fav.phoneNumber).takeLast(4)
+            contactNeedsConfirmation = fav.requireCallConfirmation || (favSettings?.confirmBeforeCall != false)
+            if (fav.aiRules.isNotBlank()) contactRuleNote = " Note contact rule: ${fav.aiRules}."
+        } else if (directDigits.length >= 10) {
             resolvedName = query
             dialNumber = if (directDigits.length == 10) "+91$directDigits" else "+$directDigits"
             last4 = directDigits.takeLast(4)
@@ -585,9 +643,9 @@ class DeviceToolsExecutor(
         }
 
         // Mandatory confirmation gate before initiating any call
-        if (!confirmed) {
+        if (contactNeedsConfirmation && !confirmed) {
             return ToolExecutionResult(
-                responseText = "Confirmation required before calling $resolvedName (number ending in $last4). Ask the user to confirm, then call call_contact again with confirm=true.",
+                responseText = "Confirmation required before calling $resolvedName (number ending in $last4).$contactRuleNote Ask the user to confirm, then call call_contact again with confirm=true.",
                 chatNotice = "confirm call: $resolvedName (••••$last4)"
             )
         }
@@ -1249,11 +1307,12 @@ class DeviceToolsExecutor(
     private suspend fun executeSendWhatsApp(args: JsonObject): ToolExecutionResult {
         val recipient = args["recipient"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
         val message = args["message"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val confirmed = args["confirm"]?.jsonPrimitive?.booleanOrNull ?: false
 
-        if (recipient.isEmpty() || message.isEmpty()) {
+        if (recipient.isEmpty()) {
             return ToolExecutionResult(
-                responseText = "WhatsApp failed: both recipient and message are required",
-                chatNotice = "missing fields",
+                responseText = "WhatsApp failed: recipient name or number is required",
+                chatNotice = "missing recipient",
                 isError = true
             )
         }
@@ -1264,6 +1323,85 @@ class DeviceToolsExecutor(
                 chatNotice = "WhatsApp not installed",
                 isError = true
             )
+
+        val favRepo = favoriteContactsRepo
+        val favSettings = favRepo?.getSettings()
+        if (favRepo != null && favSettings?.moduleEnabled == true) {
+            val favMatches = favRepo.findMatchingContacts(recipient)
+            if (favMatches.size > 1) {
+                val namesList = favMatches.take(6).joinToString(", ") { it.name }
+                return ToolExecutionResult(
+                    responseText = "Multiple favorite contacts match '$recipient': $namesList. Ask the user to clarify which exact contact to open on WhatsApp.",
+                    chatNotice = "multiple: $namesList",
+                    isError = true
+                )
+            } else if (favMatches.size == 1) {
+                val fav = favMatches.first()
+                if (message.isNotEmpty() && (fav.requireWhatsAppConfirmation || favSettings.confirmBeforeWhatsApp) && !confirmed) {
+                    return ToolExecutionResult(
+                        responseText = "Confirmation required before sending WhatsApp message to ${fav.name}: \"$message\". Ask the user to confirm, then call send_whatsapp_message with confirm=true.",
+                        chatNotice = "confirm WhatsApp: ${fav.name}"
+                    )
+                }
+                val waDigits = fav.effectiveWhatsAppNumber().filter { it.isDigit() }
+                if (waDigits.length < 7) {
+                    return ToolExecutionResult(
+                        responseText = "WhatsApp failed: '${fav.name}' does not have a valid WhatsApp number.",
+                        chatNotice = "invalid number",
+                        isError = true
+                    )
+                }
+                if (message.isEmpty()) {
+                    return try {
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$waDigits")).apply {
+                            setPackage(waPackage)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        val res = launchIntentSafelyOnMain(intent)
+                        if (res.isSuccess) {
+                            ToolExecutionResult(
+                                responseText = "Opened WhatsApp chat for ${fav.name}.",
+                                chatNotice = "WhatsApp: ${fav.name}"
+                            )
+                        } else {
+                            ToolExecutionResult(
+                                responseText = "WhatsApp failed: ${res.exceptionOrNull()?.localizedMessage ?: "unable to open chat"}",
+                                chatNotice = "WhatsApp error",
+                                isError = true
+                            )
+                        }
+                    } catch (e: Exception) {
+                        ToolExecutionResult(
+                            responseText = "WhatsApp failed: ${e.localizedMessage ?: "unable to open chat"}",
+                            chatNotice = "WhatsApp error",
+                            isError = true
+                        )
+                    }
+                }
+                if (!VenomAccessibilityService.isServiceEnabled(appContext)) {
+                    try {
+                        appContext.startActivity(
+                            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    } catch (_: Exception) {}
+                    return ToolExecutionResult(
+                        responseText = "WhatsApp auto-send requires Venom Ai Accessibility Service. Opened Accessibility settings.",
+                        chatNotice = "enable Accessibility",
+                        isError = true
+                    )
+                }
+                val last4 = waDigits.takeLast(4)
+                return launchWhatsAppAndArm(waPackage, fav.name, waDigits, last4, message)
+            }
+        }
+
+        if (message.isEmpty()) {
+            return ToolExecutionResult(
+                responseText = "WhatsApp failed: message text is required when contact is not in Favorite Contacts",
+                chatNotice = "missing message",
+                isError = true
+            )
+        }
 
         if (!VenomAccessibilityService.isServiceEnabled(appContext)) {
             try {
@@ -1464,5 +1602,161 @@ class DeviceToolsExecutor(
             System.arraycopy(curr, 0, prev, 0, n + 1)
         }
         return prev[n]
+    }
+
+    // =========================================================================
+    // Favorite Contacts Management Tool (add / update / delete / list / search)
+    // =========================================================================
+    private fun executeManageFavoriteContacts(args: JsonObject): ToolExecutionResult {
+        val repo = favoriteContactsRepo
+            ?: return ToolExecutionResult(
+                responseText = "Favorite Contacts repository is unavailable.",
+                chatNotice = "unavailable",
+                isError = true
+            )
+        val settings = repo.getSettings()
+        if (!settings.moduleEnabled) {
+            return ToolExecutionResult(
+                responseText = "Favorite Contacts module is currently turned OFF in Favorite Contacts Settings.",
+                chatNotice = "module disabled",
+                isError = true
+            )
+        }
+
+        val action = args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase() ?: "list"
+        val query = args["query"]?.jsonPrimitive?.contentOrNull?.trim()
+            ?: args["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val confirmed = args["confirm"]?.jsonPrimitive?.booleanOrNull ?: false
+
+        return when (action) {
+            "list" -> {
+                val contacts = repo.getContacts()
+                if (contacts.isEmpty()) {
+                    ToolExecutionResult("No favorite contacts saved yet.", "0 favorites")
+                } else {
+                    val summary = contacts.joinToString("; ") { c ->
+                        val nick = if (c.nickname.isNotBlank()) " (${c.nickname})" else ""
+                        val rel = if (c.relationship.isNotBlank()) " [${c.relationship}]" else ""
+                        val last4 = FavoriteContactsRepository.trailingDigits(c.phoneNumber).takeLast(4)
+                        "${c.name}$nick$rel ••••$last4"
+                    }
+                    ToolExecutionResult("Saved favorite contacts (${contacts.size}): $summary", "${contacts.size} favorites")
+                }
+            }
+            "search" -> {
+                if (query.isEmpty()) {
+                    return ToolExecutionResult("Please specify a contact name, nickname, or relationship to search.", "empty query", isError = true)
+                }
+                val matches = repo.findMatchingContacts(query)
+                if (matches.isEmpty()) {
+                    ToolExecutionResult("No favorite contact found matching '$query'.", "no match")
+                } else {
+                    val summary = matches.joinToString("; ") { c ->
+                        "${c.name}${if (c.nickname.isNotBlank()) " (${c.nickname})" else ""} [relation=${c.relationship.ifBlank { "none" }}, rules=${c.aiRules.ifBlank { "none" }}]"
+                    }
+                    ToolExecutionResult("Matching favorite contacts (${matches.size}): $summary", "${matches.size} match(es)")
+                }
+            }
+            "add" -> {
+                val name = args["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                val phone = args["phone"]?.jsonPrimitive?.contentOrNull?.trim()
+                    ?: args["phoneNumber"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                val wa = args["whatsappNumber"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                val rel = args["relationship"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                val nick = args["nickname"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                val instructions = args["aiInstructions"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                val rules = args["aiRules"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                val labelsRaw = args["labels"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                val labels = labelsRaw.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+                when (val res = repo.addContact(
+                    FavoriteContact(
+                        name = name,
+                        phoneNumber = phone,
+                        whatsappNumber = wa,
+                        relationship = rel,
+                        nickname = nick,
+                        customLabels = labels,
+                        aiInstructions = instructions,
+                        aiRules = rules
+                    )
+                )) {
+                    is FavoriteContactMutationResult.Success -> {
+                        onFavoriteContactsChanged()
+                        ToolExecutionResult(res.message, "added ${res.contact.name}")
+                    }
+                    is FavoriteContactMutationResult.Failure -> {
+                        ToolExecutionResult("Could not add favorite contact: ${res.error}", res.error, isError = true)
+                    }
+                }
+            }
+            "update" -> {
+                if (query.isEmpty()) {
+                    return ToolExecutionResult("Specify which favorite contact to update.", "missing contact", isError = true)
+                }
+                val matches = repo.findMatchingContacts(query)
+                if (matches.isEmpty()) {
+                    return ToolExecutionResult("No favorite contact found matching '$query'.", "not found", isError = true)
+                }
+                if (matches.size > 1) {
+                    val names = matches.joinToString(", ") { it.name }
+                    return ToolExecutionResult("Multiple favorite contacts match '$query': $names. Ask the user to clarify which one to update.", "multiple matches")
+                }
+                val existing = matches.first()
+                val newName = args["newName"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() } ?: existing.name
+                val newPhone = args["phone"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() } ?: existing.phoneNumber
+                val newWa = args["whatsappNumber"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() } ?: existing.whatsappNumber
+                val newRel = args["relationship"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() } ?: existing.relationship
+                val newNick = args["nickname"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() } ?: existing.nickname
+                val newInstr = args["aiInstructions"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() } ?: existing.aiInstructions
+                val newRules = args["aiRules"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() } ?: existing.aiRules
+                when (val res = repo.updateContact(
+                    existing.copy(
+                        name = newName,
+                        phoneNumber = newPhone,
+                        whatsappNumber = newWa,
+                        relationship = newRel,
+                        nickname = newNick,
+                        aiInstructions = newInstr,
+                        aiRules = newRules
+                    )
+                )) {
+                    is FavoriteContactMutationResult.Success -> {
+                        onFavoriteContactsChanged()
+                        ToolExecutionResult(res.message, "updated ${res.contact.name}")
+                    }
+                    is FavoriteContactMutationResult.Failure -> {
+                        ToolExecutionResult("Could not update favorite contact: ${res.error}", res.error, isError = true)
+                    }
+                }
+            }
+            "delete" -> {
+                if (query.isEmpty()) {
+                    return ToolExecutionResult("Specify which favorite contact to delete.", "missing contact", isError = true)
+                }
+                val matches = repo.findMatchingContacts(query)
+                if (matches.isEmpty()) {
+                    return ToolExecutionResult("No favorite contact found matching '$query'.", "not found", isError = true)
+                }
+                if (matches.size > 1) {
+                    val names = matches.joinToString(", ") { it.name }
+                    return ToolExecutionResult("Multiple favorite contacts match '$query': $names. Ask the user to clarify which one to delete.", "multiple matches")
+                }
+                val target = matches.first()
+                if (!confirmed) {
+                    return ToolExecutionResult(
+                        "Confirmation required before deleting '${target.name}' from Favorite Contacts. Ask user to confirm, then call manage_favorite_contacts(action='delete', query='${target.name}', confirm=true).",
+                        "confirm delete: ${target.name}"
+                    )
+                }
+                val ok = repo.deleteContact(target.id)
+                if (ok) {
+                    onFavoriteContactsChanged()
+                    ToolExecutionResult("Deleted ${target.name} from Favorite Contacts.", "deleted ${target.name}")
+                } else {
+                    ToolExecutionResult("Failed to delete ${target.name}.", "delete failed", isError = true)
+                }
+            }
+            else -> ToolExecutionResult("Unsupported favorite contacts action '$action'. Use list, search, add, update, or delete.", "invalid action", isError = true)
+        }
     }
 }

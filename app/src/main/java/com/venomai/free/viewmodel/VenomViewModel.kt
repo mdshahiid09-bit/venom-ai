@@ -18,6 +18,11 @@ import com.venomai.free.brain.AIRequest
 import com.venomai.free.brain.AdminSystemAdvisor
 import com.venomai.free.brain.OrchestratedToolRun
 import com.venomai.free.brain.PromptMode
+import com.venomai.free.data.contacts.FavoriteContact
+import com.venomai.free.data.contacts.FavoriteContactMutationResult
+import com.venomai.free.data.contacts.FavoriteContactsActions
+import com.venomai.free.data.contacts.FavoriteContactsRepository
+import com.venomai.free.data.contacts.FavoriteContactsSettings
 import com.venomai.free.data.live.SpeechConfidenceFilter
 import com.venomai.free.brain.tools.AppToolRegistry
 import com.venomai.free.brain.tools.CustomInstructionMutationResult
@@ -130,6 +135,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private val ownerVoiceStore = OwnerVoiceStore(appContext)
     val ownerVoiceRecorder = OwnerVoiceEnrollmentRecorder(appContext)
     private val memoryStore = MemoryStore(appContext)
+    private val favoriteContactsRepo = FavoriteContactsRepository.create(appContext)
     val updateManager = GitHubUpdateManager(appContext)
     val rtdbRepository = FirebaseRtdbRepository(appContext)
     private val analytics = VenomAnalytics(appContext)
@@ -138,7 +144,9 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         context = appContext,
         memoryStore = memoryStore,
         isMemoryPaused = { _uiState.value.settings.memoryPaused },
-        onMemoriesChanged = { reloadMemories() }
+        onMemoriesChanged = { reloadMemories() },
+        favoriteContactsRepo = favoriteContactsRepo,
+        onFavoriteContactsChanged = { reloadFavoriteContacts() }
     )
     private val aiBrain = AIBrain(memoryStore, toolsExecutor)
 
@@ -658,9 +666,13 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         val loadedSettings = storage.loadSettings()
         val loadedTranscripts = storage.loadTranscripts()
         val loadedMemories = memoryStore.all()
+        val loadedFavContacts = favoriteContactsRepo.getContacts()
+        val loadedFavSettings = favoriteContactsRepo.getSettings()
         _uiState.update {
             it.copy(
                 settings = loadedSettings,
+                favoriteContacts = loadedFavContacts,
+                favoriteContactsSettings = loadedFavSettings,
                 buildStudioAiConfig = storage.loadBuildStudioAiConfig(),
                 buildStudioSecretPreviews = storage.loadAllBuildStudioSecretPreviews(),
                 buildStudioProjects = projectRepository.listProjects(),
@@ -1121,7 +1133,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             licenseState = _uiState.value.licenseState,
             supportLinks = _uiState.value.rtdbState.snapshot.supportLinks,
             freePlanPolicy = _uiState.value.rtdbState.snapshot.freePlanPolicy,
-            adminDiagnosticContext = AdminSystemAdvisor.buildDiagnostics(_uiState.value),
+            adminDiagnosticContext = buildCombinedAiContext(_uiState.value),
             plans = _uiState.value.rtdbState.snapshot.plans,
             featureFlags = _uiState.value.rtdbState.snapshot.featureFlags
         )
@@ -1419,7 +1431,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             licenseState = current.licenseState,
             supportLinks = current.rtdbState.snapshot.supportLinks,
             freePlanPolicy = current.rtdbState.snapshot.freePlanPolicy,
-            adminDiagnosticContext = AdminSystemAdvisor.buildDiagnostics(current) + "\n" + studioSummary,
+            adminDiagnosticContext = buildCombinedAiContext(current, studioSummary),
             plans = current.rtdbState.snapshot.plans,
             featureFlags = current.rtdbState.snapshot.featureFlags
         )
@@ -2943,7 +2955,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             licenseState = current.licenseState,
             supportLinks = current.rtdbState.snapshot.supportLinks,
             freePlanPolicy = current.rtdbState.snapshot.freePlanPolicy,
-            adminDiagnosticContext = AdminSystemAdvisor.buildDiagnostics(current),
+            adminDiagnosticContext = buildCombinedAiContext(current),
             plans = current.rtdbState.snapshot.plans,
             featureFlags = current.rtdbState.snapshot.featureFlags
         )
@@ -5778,4 +5790,72 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
     fun getBackupBytesForExport(fileName: String): ByteArray? =
         backupManager.getBackupArchiveBytes(fileName)
+
+    // ==================== FAVORITE CONTACTS MODULE ====================
+
+    private fun buildCombinedAiContext(state: VenomUiState, extra: String = ""): String {
+        val base = AdminSystemAdvisor.buildDiagnostics(state)
+        val favSummary = favoriteContactsRepo.buildAiContextSummary()
+        return listOf(base, extra, favSummary)
+            .filter { it.isNotBlank() }
+            .joinToString("\n\n")
+    }
+
+    fun reloadFavoriteContacts() {
+        _uiState.update {
+            it.copy(
+                favoriteContacts = favoriteContactsRepo.getContacts(),
+                favoriteContactsSettings = favoriteContactsRepo.getSettings()
+            )
+        }
+    }
+
+    fun addFavoriteContact(contact: FavoriteContact): FavoriteContactMutationResult {
+        val res = favoriteContactsRepo.addContact(contact)
+        if (res is FavoriteContactMutationResult.Success) {
+            reloadFavoriteContacts()
+            _uiState.update { it.copy(snackbarMessage = res.message) }
+        }
+        return res
+    }
+
+    fun updateFavoriteContact(contact: FavoriteContact): FavoriteContactMutationResult {
+        val res = favoriteContactsRepo.updateContact(contact)
+        if (res is FavoriteContactMutationResult.Success) {
+            reloadFavoriteContacts()
+            _uiState.update { it.copy(snackbarMessage = res.message) }
+        }
+        return res
+    }
+
+    fun deleteFavoriteContact(contactId: String) {
+        if (favoriteContactsRepo.deleteContact(contactId)) {
+            reloadFavoriteContacts()
+            _uiState.update { it.copy(snackbarMessage = "Contact removed from Favorite Contacts.") }
+        }
+    }
+
+    fun updateFavoriteContactsSettings(transform: (FavoriteContactsSettings) -> FavoriteContactsSettings) {
+        val next = transform(favoriteContactsRepo.getSettings())
+        favoriteContactsRepo.saveSettings(next)
+        _uiState.update { it.copy(favoriteContactsSettings = next) }
+    }
+
+    fun callFavoriteContact(contact: FavoriteContact) {
+        val res = FavoriteContactsActions.launchCall(appContext, contact.phoneNumber)
+        val msg = res.getOrElse { it.localizedMessage ?: "Unable to call ${contact.name}" }
+        if (_uiState.value.favoriteContactsSettings.showActionNotifications || res.isFailure) {
+            _uiState.update { it.copy(snackbarMessage = msg) }
+        }
+        addLog("FAVORITE_CONTACTS", "Call ${contact.name}: $msg", isError = res.isFailure)
+    }
+
+    fun openFavoriteContactWhatsApp(contact: FavoriteContact, message: String = "") {
+        val res = FavoriteContactsActions.launchWhatsAppChat(appContext, contact.effectiveWhatsAppNumber(), message)
+        val msg = res.getOrElse { it.localizedMessage ?: "Unable to open WhatsApp for ${contact.name}" }
+        if (_uiState.value.favoriteContactsSettings.showActionNotifications || res.isFailure) {
+            _uiState.update { it.copy(snackbarMessage = msg) }
+        }
+        addLog("FAVORITE_CONTACTS", "WhatsApp ${contact.name}: $msg", isError = res.isFailure)
+    }
 }
