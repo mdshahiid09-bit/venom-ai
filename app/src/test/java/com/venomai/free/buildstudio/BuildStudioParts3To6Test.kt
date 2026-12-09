@@ -67,25 +67,32 @@ class BuildStudioParts3To6Test {
                 val client = try { socket.accept() } catch (_: Exception) { break }
                 try {
                     client.use { s ->
-                        val reader = BufferedReader(InputStreamReader(s.getInputStream(), Charsets.UTF_8))
-                        val reqLine = reader.readLine() ?: return@use
-                        val path = reqLine.split(" ").getOrElse(1) { "/" }
-                        var contentLen = 0
+                        val input = s.getInputStream()
+                        // Read HTTP headers byte-by-byte until CRLF CRLF so Content-Length (bytes) stays exact
+                        val headerBuf = ByteArrayOutputStream()
+                        var prev4 = 0
                         while (true) {
-                            val line = reader.readLine() ?: break
-                            if (line.isEmpty()) break
-                            if (line.lowercase().startsWith("content-length:")) {
-                                contentLen = line.substringAfter(':').trim().toIntOrNull() ?: 0
-                            }
+                            val b = input.read()
+                            if (b == -1) break
+                            headerBuf.write(b)
+                            prev4 = ((prev4 shl 8) or (b and 0xFF))
+                            if (prev4 == 0x0D0A0D0A) break
                         }
-                        if (contentLen > 0) {
-                            val buf = CharArray(contentLen)
-                            var r = 0
-                            while (r < contentLen) {
-                                val n = reader.read(buf, r, contentLen - r)
-                                if (n <= 0) break
-                                r += n
-                            }
+                        val headerLines = headerBuf.toString(Charsets.UTF_8.name()).split("\r\n")
+                        val reqLine = headerLines.firstOrNull().orEmpty()
+                        if (reqLine.isBlank()) return@use
+                        val path = reqLine.split(" ").getOrElse(1) { "/" }
+                        val contentLen = headerLines
+                            .firstOrNull { it.lowercase().startsWith("content-length:") }
+                            ?.substringAfter(':')
+                            ?.trim()
+                            ?.toIntOrNull() ?: 0
+                        var remaining = contentLen
+                        val discard = ByteArray(1024)
+                        while (remaining > 0) {
+                            val n = input.read(discard, 0, minOf(discard.size, remaining))
+                            if (n <= 0) break
+                            remaining -= n
                         }
                         val (code, body) = handler(path)
                         val bytes = body.toByteArray(Charsets.UTF_8)
