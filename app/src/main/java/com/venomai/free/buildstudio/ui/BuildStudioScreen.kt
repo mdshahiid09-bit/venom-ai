@@ -399,44 +399,20 @@ fun BuildStudioScreen(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            SingleChoiceSegmentedButtonRow(modifier = Modifier.weight(1f)) {
-                                listOf(BuildTargetType.WEBSITE, BuildTargetType.ANDROID).forEachIndexed { idx, t ->
-                                    SegmentedButton(
-                                        selected = uiState.studioChatTarget == t,
-                                        onClick = { onSelectChatTarget(t) },
-                                        shape = SegmentedButtonDefaults.itemShape(index = idx, count = 2),
-                                        label = {
-                                            Text(
-                                                text = if (t == BuildTargetType.WEBSITE) "Web AI" else "Android AI",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                maxLines = 1
-                                            )
-                                        }
-                                    )
-                                }
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                BuildStudioThemeMode.entries.forEach { mode ->
-                                    val selected = uiState.settings.buildStudioThemeMode == mode
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = if (selected) palette.primary else palette.surfaceSubtle,
-                                        modifier = Modifier.clickable { onSelectThemeMode(mode) }
-                                    ) {
+                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                            listOf(BuildTargetType.WEBSITE, BuildTargetType.ANDROID).forEachIndexed { idx, t ->
+                                SegmentedButton(
+                                    selected = uiState.studioChatTarget == t,
+                                    onClick = { onSelectChatTarget(t) },
+                                    shape = SegmentedButtonDefaults.itemShape(index = idx, count = 2),
+                                    label = {
                                         Text(
-                                            text = mode.label.take(1),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (selected) Color.White else palette.textSecondary,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                                            text = if (t == BuildTargetType.WEBSITE) "Web AI" else "Android AI",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            maxLines = 1
                                         )
                                     }
-                                }
+                                )
                             }
                         }
 
