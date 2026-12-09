@@ -34,3 +34,11 @@
 -dontwarn com.google.crypto.tink.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
+
+# Vosk Offline Wake Word & JNA native bindings (prevents Release UnsatisfiedLinkError)
+-keep class com.sun.jna.** { *; }
+-keep class * implements com.sun.jna.** { *; }
+-keepclassmembers class * extends com.sun.jna.** { public *; }
+-keep class org.vosk.** { *; }
+-dontwarn com.sun.jna.**
+-dontwarn org.vosk.**

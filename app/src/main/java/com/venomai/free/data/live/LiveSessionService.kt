@@ -21,7 +21,8 @@ import kotlinx.coroutines.flow.asSharedFlow
 
 enum class LiveNotificationAction {
     TOGGLE_MUTE,
-    STOP_SESSION
+    STOP_SESSION,
+    STOP_WAKE_WORD
 }
 
 object LiveSessionControlBus {
@@ -37,6 +38,7 @@ class LiveSessionService : Service() {
 
     private var currentMuted = false
     private var currentStatus = "Live voice session active"
+    private var isWakeWordStandby = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -53,11 +55,23 @@ class LiveSessionService : Service() {
                 stopSelf()
                 return START_NOT_STICKY
             }
+            ACTION_NOTIF_STOP_WAKE_WORD -> {
+                LiveSessionControlBus.emit(LiveNotificationAction.STOP_WAKE_WORD)
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+                return START_NOT_STICKY
+            }
             ACTION_NOTIF_TOGGLE_MUTE -> {
                 LiveSessionControlBus.emit(LiveNotificationAction.TOGGLE_MUTE)
                 return START_STICKY
             }
+            ACTION_START_WAKE_WORD -> {
+                isWakeWordStandby = true
+                currentMuted = false
+                currentStatus = intent.getStringExtra(EXTRA_STATUS) ?: "Listening offline for 'Hey Venom'"
+            }
             ACTION_UPDATE -> {
+                isWakeWordStandby = false
                 currentMuted = intent.getBooleanExtra(EXTRA_MUTED, currentMuted)
                 currentStatus = intent.getStringExtra(EXTRA_STATUS) ?: currentStatus
                 val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
@@ -65,6 +79,7 @@ class LiveSessionService : Service() {
                 return START_STICKY
             }
             else -> {
+                isWakeWordStandby = false
                 currentMuted = intent?.getBooleanExtra(EXTRA_MUTED, false) ?: false
                 currentStatus = intent?.getStringExtra(EXTRA_STATUS) ?: "Live voice session active"
             }
@@ -114,6 +129,29 @@ class LiveSessionService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        if (isWakeWordStandby) {
+            val stopWakeIntent = Intent(this, LiveSessionService::class.java).apply {
+                action = ACTION_NOTIF_STOP_WAKE_WORD
+            }
+            val stopWakePending = PendingIntent.getService(
+                this,
+                103,
+                stopWakeIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            return NotificationCompat.Builder(this, VenomApplication.CHANNEL_LIVE_VOICE)
+                .setSmallIcon(R.drawable.ic_venom_notif)
+                .setContentTitle("${DeveloperIdentity.APP_NAME} • Wake Word Active")
+                .setContentText(statusText)
+                .setOngoing(true)
+                .setSilent(true)
+                .setOnlyAlertOnce(true)
+                .setCategory(NotificationCompat.CATEGORY_SERVICE)
+                .setContentIntent(openPending)
+                .addAction(R.drawable.ic_close, "Stop Wake Word", stopWakePending)
+                .build()
+        }
+
         val toggleLabel = if (isMuted) "Resume Mic" else "Mute Mic"
         val toggleIcon = if (isMuted) R.drawable.ic_mic else R.drawable.ic_mic_off
 
@@ -137,9 +175,26 @@ class LiveSessionService : Service() {
         private const val ACTION_UPDATE = "com.venomai.free.ACTION_UPDATE_LIVE"
         private const val ACTION_STOP = "com.venomai.free.ACTION_STOP_LIVE"
         private const val ACTION_NOTIF_TOGGLE_MUTE = "com.venomai.free.ACTION_NOTIF_TOGGLE_MUTE"
+        private const val ACTION_START_WAKE_WORD = "com.venomai.free.ACTION_START_WAKE_WORD"
+        private const val ACTION_NOTIF_STOP_WAKE_WORD = "com.venomai.free.ACTION_NOTIF_STOP_WAKE_WORD"
         private const val ACTION_NOTIF_STOP = "com.venomai.free.ACTION_NOTIF_STOP"
         private const val EXTRA_MUTED = "extra_muted"
         private const val EXTRA_STATUS = "extra_status"
+
+        fun startWakeWordStandby(
+            context: Context,
+            status: String = "Listening offline for 'Hey Venom'"
+        ) {
+            val intent = Intent(context, LiveSessionService::class.java).apply {
+                action = ACTION_START_WAKE_WORD
+                putExtra(EXTRA_STATUS, status)
+            }
+            try {
+                ContextCompat.startForegroundService(context, intent)
+            } catch (_: Exception) {
+                // Safe fallback if background start restricted
+            }
+        }
 
         fun start(context: Context, isMuted: Boolean = false, status: String = "Listening on Gemini Live") {
             val intent = Intent(context, LiveSessionService::class.java).apply {

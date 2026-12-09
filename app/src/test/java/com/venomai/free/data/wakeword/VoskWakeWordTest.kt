@@ -1,0 +1,114 @@
+package com.venomai.free.data.wakeword
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import kotlin.io.path.createTempDirectory
+
+class VoskWakeWordTest {
+
+    @Test
+    fun wakeWordMatcherDetectsHeyVenomAndIndianEnglishVariants() {
+        assertTrue(WakeWordMatcher.isWakePhraseMatch("hey venom"))
+        assertTrue(WakeWordMatcher.isWakePhraseMatch("Hey Venom"))
+        assertTrue(WakeWordMatcher.isWakePhraseMatch("hi venom"))
+        assertTrue(WakeWordMatcher.isWakePhraseMatch("ok venom"))
+        assertTrue(WakeWordMatcher.isWakePhraseMatch("hey venum"))
+        assertTrue(WakeWordMatcher.isWakePhraseMatch("[unk] hey venom"))
+    }
+
+    @Test
+    fun wakeWordMatcherRejectsFalseTriggersFromTvMusicAndIsolatedWords() {
+        assertFalse(WakeWordMatcher.isWakePhraseMatch(""))
+        assertFalse(WakeWordMatcher.isWakePhraseMatch("[unk]"))
+        assertFalse(WakeWordMatcher.isWakePhraseMatch("venom"))
+        assertFalse(WakeWordMatcher.isWakePhraseMatch("spider man venom movie trailer"))
+        assertFalse(WakeWordMatcher.isWakePhraseMatch("hey google play music"))
+        assertFalse(WakeWordMatcher.isWakePhraseMatch("hello there how are you"))
+    }
+
+    @Test
+    fun wakeWordMatcherEnforcesCooldownAgainstRepeatedTriggers() {
+        val t0 = 10_000L
+        assertTrue(WakeWordMatcher.shouldTriggerWake("hey venom", nowMs = t0, lastTriggerAtMs = 0L))
+        // Repeated partial/final within 2500ms cooldown must be ignored
+        assertFalse(WakeWordMatcher.shouldTriggerWake("hey venom", nowMs = t0 + 800L, lastTriggerAtMs = t0))
+        assertFalse(WakeWordMatcher.shouldTriggerWake("hey venom", nowMs = t0 + 2499L, lastTriggerAtMs = t0))
+        // Allowed again after cooldown expires
+        assertTrue(WakeWordMatcher.shouldTriggerWake("hey venom", nowMs = t0 + 2501L, lastTriggerAtMs = t0))
+    }
+
+    @Test
+    fun voskJsonExtractorParsesPartialAndFinalOutputs() {
+        assertEquals("hey venom", WakeWordMatcher.extractTextFromVoskJson("""{"partial": "hey venom"}""", isPartial = true))
+        assertEquals("hey venom", WakeWordMatcher.extractTextFromVoskJson("""{"text": "hey venom"}""", isPartial = false))
+        assertEquals("", WakeWordMatcher.extractTextFromVoskJson("""{"partial": ""}""", isPartial = true))
+        assertEquals("", WakeWordMatcher.extractTextFromVoskJson("not-json", isPartial = false))
+    }
+
+    @Test
+    fun voskModelManagerRejectsMissingAndEmptyFakeModelsAndAcceptsValidStructure() {
+        val tempRoot = createTempDirectory("vosk_test").toFile()
+        try {
+            // 1. Missing directory
+            val missing = VoskModelManager.validateModelDir(File(tempRoot, "non_existent"))
+            assertEquals(VoskModelHealth.MISSING, missing.health)
+
+            // 2. Empty/fake stub files must be rejected as CORRUPT
+            val fakeDir = File(tempRoot, "fake_model").apply {
+                File(this, "am").mkdirs()
+                File(this, "conf").mkdirs()
+                File(this, "graph").mkdirs()
+                File(this, "am/final.mdl").writeText("fake")
+                File(this, "conf/model.conf").writeText("mfcc=true\n")
+                File(this, "graph/Gr.fst").writeText("stub")
+            }
+            val fakeResult = VoskModelManager.validateModelDir(fakeDir)
+            assertEquals(VoskModelHealth.CORRUPT, fakeResult.health)
+
+            // 3. Valid structure with real-sized binary payload (>100KB final.mdl) + nested folder resolution
+            val validParent = File(tempRoot, "nested_parent")
+            val validNested = File(validParent, VoskModelManager.MODEL_DIR_NAME).apply {
+                File(this, "am").mkdirs()
+                File(this, "conf").mkdirs()
+                File(this, "graph").mkdirs()
+                File(this, "am/final.mdl").writeBytes(ByteArray(150_000) { 1 })
+                File(this, "conf/model.conf").writeText("--endpoint.silence-phones=1:2:3\n")
+                File(this, "graph/Gr.fst").writeBytes(ByteArray(1024) { 2 })
+            }
+            val validResult = VoskModelManager.validateModelDir(validParent, "UnitTest")
+            assertEquals(VoskModelHealth.READY, validResult.health)
+            assertEquals(validNested.canonicalPath, validResult.modelDir?.canonicalPath)
+            assertTrue(validResult.sizeMb > 0.1)
+        } finally {
+            tempRoot.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun offlineWakeCommandParserMapsSupportedCommandsAndRejectsUnsupported() {
+        val torchOn = OfflineWakeCommandParser.parse("turn torch on")
+        assertNotNull(torchOn)
+        assertEquals("set_torch", torchOn?.toolName)
+        assertEquals(true, torchOn?.argsMap?.get("enabled"))
+
+        val battery = OfflineWakeCommandParser.parse("check battery level")
+        assertNotNull(battery)
+        assertEquals("get_battery", battery?.toolName)
+
+        val time = OfflineWakeCommandParser.parse("what is the time")
+        assertNotNull(time)
+        assertEquals("get_time", time?.toolName)
+
+        val mute = OfflineWakeCommandParser.parse("mute volume")
+        assertNotNull(mute)
+        assertEquals("mute_on_off_tool", mute?.toolName)
+
+        assertNull(OfflineWakeCommandParser.parse("[unk]"))
+        assertNull(OfflineWakeCommandParser.parse("tell me a long story about quantum physics"))
+    }
+}

@@ -366,7 +366,26 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                 AppScreen.VoiceAudioSection -> VoiceAudioSectionScreen(
                     uiState = uiState,
                     onBack = { viewModel.navigateBack() },
-                    onUpdateSettings = { msg, fn -> viewModel.updateSettings(msg, fn) }
+                    onUpdateSettings = { msg, fn -> viewModel.updateSettings(msg, fn) },
+                    onToggleWakeWord = { enabled ->
+                        if (enabled && ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        } else {
+                            viewModel.setWakeWordEnabled(enabled)
+                        }
+                    },
+                    onToggleWakeWordBackground = { enabled -> viewModel.setWakeWordBackgroundEnabled(enabled) },
+                    onScanVoskModel = { viewModel.refreshVoskModelStatus(autoStartIfEnabled = true) },
+                    onImportVoskFolder = { uri -> viewModel.importVoskModelFromFolder(uri) },
+                    onImportVoskZip = { uri -> viewModel.importVoskModelFromZip(uri) },
+                    onStartWakeWordTest = {
+                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        } else {
+                            viewModel.startWakeWordTest()
+                        }
+                    },
+                    onStopWakeWordTest = { viewModel.stopWakeWordTest() }
                 )
 
                 AppScreen.PersonaSection -> PersonaSectionScreen(

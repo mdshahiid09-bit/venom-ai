@@ -1053,9 +1053,13 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 when (action) {
                     LiveNotificationAction.TOGGLE_MUTE -> toggleMute()
                     LiveNotificationAction.STOP_SESSION -> stopLiveSession()
+                    LiveNotificationAction.STOP_WAKE_WORD -> setWakeWordEnabled(false)
                 }
             }
         }
+
+        // Phase 9: Check Vosk offline wake-word model status & auto-resume if user enabled wake word
+        refreshVoskModelStatus(autoStartIfEnabled = true)
 
         viewModelScope.launch {
             launch { checkForUpdates(silent = true) }
@@ -1258,6 +1262,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun startLiveSession() {
+        // Atomic mic handoff: release Vosk AudioRecord BEFORE Gemini Live acquires microphone
+        pauseWakeWordForLiveSession()
         val currentState = _uiState.value
         val snap = currentState.rtdbState.snapshot
         if (snap.maintenance.enabled && !currentState.isMaintenanceBypassed()) {
@@ -3719,7 +3725,12 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private fun stopAudioAndService() {
         playbackController.endSession()
         audioEngine.stop()
-        LiveSessionService.stop(appContext)
+        val shouldKeepWakeWord = _uiState.value.settings.wakeWordEnabled && !isClearingViewModel
+        if (shouldKeepWakeWord) {
+            resumeWakeWordIfEligible()
+        } else {
+            LiveSessionService.stop(appContext)
+        }
     }
 
     private fun nextLiveFallbackModel(currentModelId: String, googleSearchDisabled: Boolean): String? {
@@ -4294,7 +4305,404 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         runCatching { appContext.unregisterReceiver(r) }
     }
 
+    @Volatile private var isClearingViewModel = false
+    private var offlineTts: android.speech.tts.TextToSpeech? = null
+    @Volatile private var cachedVoskModelDir: java.io.File? = null
+
+    private val wakeWordEngine: com.venomai.free.data.wakeword.VoskWakeWordEngine by lazy {
+        com.venomai.free.data.wakeword.VoskWakeWordEngine(
+            onWakeDetected = { phrase, isTest -> handleWakeWordDetected(phrase, isTest) },
+            onStatusChanged = { st ->
+                _uiState.update { it.copy(wakeWord = it.wakeWord.copy(listeningStatus = st)) }
+            },
+            onError = { err ->
+                addLog("WAKE", err, isError = true)
+                _uiState.update {
+                    it.copy(
+                        wakeWord = it.wakeWord.copy(
+                            listeningStatus = com.venomai.free.data.wakeword.WakeWordListeningStatus.ERROR,
+                            testStatusMessage = err
+                        ),
+                        snackbarMessage = err
+                    )
+                }
+            }
+        )
+    }
+
+    private fun hasRecordAudioPermission(): Boolean =
+        androidx.core.content.ContextCompat.checkSelfPermission(
+            appContext,
+            android.Manifest.permission.RECORD_AUDIO
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+    private fun isInternetConnected(): Boolean = runCatching {
+        val cm = appContext.getSystemService(android.content.Context.CONNECTIVITY_SERVICE)
+            as? android.net.ConnectivityManager ?: return@runCatching false
+        val network = cm.activeNetwork ?: return@runCatching false
+        val caps = cm.getNetworkCapabilities(network) ?: return@runCatching false
+        caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }.getOrDefault(false)
+
+    private fun speakOfflineFeedback(text: String) {
+        if (text.isBlank()) return
+        runCatching {
+            val existing = offlineTts
+            if (existing != null) {
+                existing.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "venom_offline_wake")
+            } else {
+                var engine: android.speech.tts.TextToSpeech? = null
+                engine = android.speech.tts.TextToSpeech(appContext) { status ->
+                    if (status == android.speech.tts.TextToSpeech.SUCCESS) {
+                        engine?.language = java.util.Locale("en", "IN")
+                        engine?.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "venom_offline_wake")
+                    }
+                }
+                offlineTts = engine
+            }
+        }
+    }
+
+    fun refreshVoskModelStatus(autoStartIfEnabled: Boolean = false) {
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    wakeWord = it.wakeWord.copy(
+                        modelHealth = com.venomai.free.data.wakeword.VoskModelHealth.EXTRACTING,
+                        modelMessage = "Checking vosk-model-small-en-in-0.4..."
+                    )
+                )
+            }
+            val res = com.venomai.free.data.wakeword.VoskModelManager.ensureModelReady(appContext)
+            cachedVoskModelDir = res.modelDir
+            _uiState.update {
+                it.copy(
+                    wakeWord = it.wakeWord.copy(
+                        modelHealth = res.health,
+                        modelPath = res.modelDir?.absolutePath.orEmpty(),
+                        modelSource = res.source,
+                        modelSizeMb = res.sizeMb,
+                        modelMessage = res.message
+                    )
+                )
+            }
+            addLog("WAKE", "Model check: ${res.health.label} — ${res.message}")
+            if (autoStartIfEnabled && res.health == com.venomai.free.data.wakeword.VoskModelHealth.READY && _uiState.value.settings.wakeWordEnabled) {
+                resumeWakeWordIfEligible()
+            }
+        }
+    }
+
+    fun importVoskModelFromFolder(treeUri: android.net.Uri) {
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    wakeWord = it.wakeWord.copy(
+                        modelHealth = com.venomai.free.data.wakeword.VoskModelHealth.EXTRACTING,
+                        modelMessage = "Copying vosk-model-small-en-in-0.4 into app storage..."
+                    )
+                )
+            }
+            val res = com.venomai.free.data.wakeword.VoskModelManager.importModelFromTreeUri(appContext, treeUri)
+            cachedVoskModelDir = res.modelDir
+            _uiState.update {
+                it.copy(
+                    wakeWord = it.wakeWord.copy(
+                        modelHealth = res.health,
+                        modelPath = res.modelDir?.absolutePath.orEmpty(),
+                        modelSource = res.source,
+                        modelSizeMb = res.sizeMb,
+                        modelMessage = res.message
+                    ),
+                    snackbarMessage = res.message
+                )
+            }
+            if (res.health == com.venomai.free.data.wakeword.VoskModelHealth.READY && _uiState.value.settings.wakeWordEnabled) {
+                resumeWakeWordIfEligible()
+            }
+        }
+    }
+
+    fun importVoskModelFromZip(zipUri: android.net.Uri) {
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    wakeWord = it.wakeWord.copy(
+                        modelHealth = com.venomai.free.data.wakeword.VoskModelHealth.EXTRACTING,
+                        modelMessage = "Extracting Vosk model ZIP into app storage..."
+                    )
+                )
+            }
+            val res = com.venomai.free.data.wakeword.VoskModelManager.importModelFromZipUri(appContext, zipUri)
+            cachedVoskModelDir = res.modelDir
+            _uiState.update {
+                it.copy(
+                    wakeWord = it.wakeWord.copy(
+                        modelHealth = res.health,
+                        modelPath = res.modelDir?.absolutePath.orEmpty(),
+                        modelSource = res.source,
+                        modelSizeMb = res.sizeMb,
+                        modelMessage = res.message
+                    ),
+                    snackbarMessage = res.message
+                )
+            }
+            if (res.health == com.venomai.free.data.wakeword.VoskModelHealth.READY && _uiState.value.settings.wakeWordEnabled) {
+                resumeWakeWordIfEligible()
+            }
+        }
+    }
+
+    fun setWakeWordEnabled(enabled: Boolean) {
+        if (!enabled) {
+            updateSettings("Offline Wake Word ('Hey Venom') turned OFF.") { it.copy(wakeWordEnabled = false) }
+            wakeWordEngine.shutdown()
+            if (!isLiveSessionActive(_uiState.value.connectionState)) {
+                LiveSessionService.stop(appContext)
+            }
+            _uiState.update {
+                it.copy(
+                    wakeWord = it.wakeWord.copy(
+                        listeningStatus = com.venomai.free.data.wakeword.WakeWordListeningStatus.OFF,
+                        isTestingWakeWord = false
+                    )
+                )
+            }
+            return
+        }
+
+        if (!hasRecordAudioPermission()) {
+            _uiState.update { it.copy(snackbarMessage = "Microphone permission is required for 'Hey Venom' wake word.") }
+            return
+        }
+
+        updateSettings("Offline Wake Word ('Hey Venom') enabled.") { it.copy(wakeWordEnabled = true) }
+        viewModelScope.launch {
+            val dir = cachedVoskModelDir ?: com.venomai.free.data.wakeword.VoskModelManager.ensureModelReady(appContext).also { res ->
+                cachedVoskModelDir = res.modelDir
+                _uiState.update {
+                    it.copy(
+                        wakeWord = it.wakeWord.copy(
+                            modelHealth = res.health,
+                            modelPath = res.modelDir?.absolutePath.orEmpty(),
+                            modelSource = res.source,
+                            modelSizeMb = res.sizeMb,
+                            modelMessage = res.message
+                        )
+                    )
+                }
+            }.modelDir
+
+            if (dir == null) {
+                updateSettings("Vosk model missing — import vosk-model-small-en-in-0.4 first.") { it.copy(wakeWordEnabled = false) }
+                return@launch
+            }
+            resumeWakeWordIfEligible()
+        }
+    }
+
+    fun setWakeWordBackgroundEnabled(enabled: Boolean) {
+        updateSettings(
+            if (enabled) "Background Wake Word listening enabled." else "Background Wake Word listening disabled."
+        ) { it.copy(wakeWordBackgroundEnabled = enabled) }
+        if (_uiState.value.settings.wakeWordEnabled && !isLiveSessionActive(_uiState.value.connectionState)) {
+            if (enabled) {
+                LiveSessionService.startWakeWordStandby(appContext, "Listening offline for 'Hey Venom'")
+            } else {
+                LiveSessionService.stop(appContext)
+            }
+        }
+    }
+
+    fun startWakeWordTest() {
+        if (!hasRecordAudioPermission()) {
+            _uiState.update { it.copy(snackbarMessage = "Grant Microphone permission to test 'Hey Venom'.") }
+            return
+        }
+        if (isLiveSessionActive(_uiState.value.connectionState)) {
+            _uiState.update { it.copy(snackbarMessage = "Stop active Gemini Live call before testing Wake Word.") }
+            return
+        }
+        viewModelScope.launch {
+            val dir = cachedVoskModelDir ?: com.venomai.free.data.wakeword.VoskModelManager.ensureModelReady(appContext).let { res ->
+                cachedVoskModelDir = res.modelDir
+                _uiState.update {
+                    it.copy(
+                        wakeWord = it.wakeWord.copy(
+                            modelHealth = res.health,
+                            modelPath = res.modelDir?.absolutePath.orEmpty(),
+                            modelSource = res.source,
+                            modelSizeMb = res.sizeMb,
+                            modelMessage = res.message
+                        )
+                    )
+                }
+                res.modelDir
+            }
+            if (dir == null) {
+                _uiState.update { it.copy(snackbarMessage = "Vosk model not found. Import vosk-model-small-en-in-0.4 first.") }
+                return@launch
+            }
+            _uiState.update {
+                it.copy(
+                    wakeWord = it.wakeWord.copy(
+                        isTestingWakeWord = true,
+                        testStatusMessage = "Listening offline... Say 'Hey Venom' now!"
+                    )
+                )
+            }
+            wakeWordEngine.startListening(dir, isTest = true)
+        }
+    }
+
+    fun stopWakeWordTest() {
+        wakeWordEngine.stopListeningSync(com.venomai.free.data.wakeword.WakeWordListeningStatus.OFF)
+        _uiState.update {
+            it.copy(
+                wakeWord = it.wakeWord.copy(
+                    isTestingWakeWord = false,
+                    testStatusMessage = ""
+                )
+            )
+        }
+        resumeWakeWordIfEligible()
+    }
+
+    private fun pauseWakeWordForLiveSession() {
+        if (wakeWordEngine.isListening() || _uiState.value.settings.wakeWordEnabled) {
+            wakeWordEngine.stopListeningSync(
+                if (_uiState.value.settings.wakeWordEnabled) {
+                    com.venomai.free.data.wakeword.WakeWordListeningStatus.PAUSED_FOR_LIVE
+                } else {
+                    com.venomai.free.data.wakeword.WakeWordListeningStatus.OFF
+                }
+            )
+            addLog("WAKE", "Released Vosk microphone for Gemini Live handoff")
+        }
+    }
+
+    private fun resumeWakeWordIfEligible() {
+        val state = _uiState.value
+        if (isClearingViewModel) return
+        if (!state.settings.wakeWordEnabled) return
+        if (isLiveSessionActive(state.connectionState)) return
+        if (!hasRecordAudioPermission()) return
+        val dir = cachedVoskModelDir ?: return
+
+        if (state.settings.wakeWordBackgroundEnabled) {
+            LiveSessionService.startWakeWordStandby(appContext, "Listening offline for 'Hey Venom'")
+        }
+        val started = wakeWordEngine.startListening(dir, isTest = false)
+        if (started) {
+            addLog("WAKE", "Resumed Vosk offline wake word ('Hey Venom')")
+        }
+    }
+
+    private fun handleWakeWordDetected(phrase: String, isTestMode: Boolean) {
+        val now = System.currentTimeMillis()
+        addLog("WAKE", "Detected '$phrase' (test=$isTestMode)")
+
+        if (isTestMode) {
+            _uiState.update {
+                it.copy(
+                    wakeWord = it.wakeWord.copy(
+                        isTestingWakeWord = false,
+                        lastDetectedPhrase = phrase,
+                        lastWakeAtMs = now,
+                        testStatusMessage = "SUCCESS: Detected '$phrase' offline via Vosk!"
+                    ),
+                    snackbarMessage = "Wake Word Test Passed: '$phrase' detected!"
+                )
+            }
+            resumeWakeWordIfEligible()
+            return
+        }
+
+        val online = isInternetConnected()
+        if (online) {
+            _uiState.update {
+                it.copy(
+                    wakeWord = it.wakeWord.copy(
+                        lastDetectedPhrase = phrase,
+                        lastWakeAtMs = now,
+                        lastWakeMode = "Online → Gemini Live",
+                        listeningStatus = com.venomai.free.data.wakeword.WakeWordListeningStatus.PAUSED_FOR_LIVE
+                    ),
+                    snackbarMessage = "'Hey Venom' detected! Starting Gemini Live..."
+                )
+            }
+            viewModelScope.launch {
+                startLiveSession()
+            }
+        } else {
+            // OFFLINE MODE: Never pretend Gemini Live works offline; execute real supported on-device tools!
+            _uiState.update {
+                it.copy(
+                    wakeWord = it.wakeWord.copy(
+                        lastDetectedPhrase = phrase,
+                        lastWakeAtMs = now,
+                        lastWakeMode = "Offline Mode (No Internet)",
+                        lastOfflineCommandResult = "Listening for offline command..."
+                    ),
+                    snackbarMessage = "Offline Wake: 'Hey Venom' detected — speak an offline command (torch, battery, time, volume, mute...)"
+                )
+            }
+            speakOfflineFeedback("Yes? Offline mode active.")
+            val dir = cachedVoskModelDir
+            if (dir != null) {
+                wakeWordEngine.captureOfflineCommand(dir, timeoutMs = 5500L) { spoken ->
+                    viewModelScope.launch {
+                        val parsed = com.venomai.free.data.wakeword.OfflineWakeCommandParser.parse(spoken)
+                        if (parsed != null) {
+                            val argsJson = kotlinx.serialization.json.buildJsonObject {
+                                parsed.argsMap.forEach { (k, v) ->
+                                    when (v) {
+                                        is Boolean -> put(k, kotlinx.serialization.json.JsonPrimitive(v))
+                                        is Int -> put(k, kotlinx.serialization.json.JsonPrimitive(v))
+                                        else -> put(k, kotlinx.serialization.json.JsonPrimitive(v.toString()))
+                                    }
+                                }
+                            }
+                            val result = toolsExecutor.execute(parsed.toolName, argsJson)
+                            val msg = "${parsed.humanLabel}: ${result.responseText}"
+                            addLog("WAKE_OFFLINE", "Spoken='$spoken' -> $msg", isError = result.isError)
+                            _uiState.update {
+                                it.copy(
+                                    wakeWord = it.wakeWord.copy(lastOfflineCommandResult = msg),
+                                    snackbarMessage = msg
+                                )
+                            }
+                            speakOfflineFeedback(result.responseText)
+                        } else {
+                            val msg = if (spoken.isBlank()) {
+                                "Offline mode: No command heard. Internet is required for Gemini Live."
+                            } else {
+                                "Offline mode heard '$spoken' (unsupported offline — internet required for Gemini Live)."
+                            }
+                            addLog("WAKE_OFFLINE", msg)
+                            _uiState.update {
+                                it.copy(
+                                    wakeWord = it.wakeWord.copy(lastOfflineCommandResult = msg),
+                                    snackbarMessage = msg
+                                )
+                            }
+                            speakOfflineFeedback(if (spoken.isBlank()) "No offline command heard." else "Internet is needed for Gemini Live.")
+                        }
+                        resumeWakeWordIfEligible()
+                    }
+                }
+            } else {
+                resumeWakeWordIfEligible()
+            }
+        }
+    }
+
     override fun onCleared() {
+        isClearingViewModel = true
+        wakeWordEngine.shutdown()
+        runCatching { offlineTts?.stop(); offlineTts?.shutdown() }
+        offlineTts = null
         unregisterBatteryMonitorReceiver()
         pendingFallbackSwitchDeferred?.complete(false)
         pendingFallbackSwitchDeferred = null

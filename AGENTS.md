@@ -604,3 +604,22 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
    - Local expenses, voice notes, habits, and parking spots use Android SDK `SQLiteOpenHelper` (avoiding KSP/KAPT Gradle plugin breakage on CI).
 5. **Manifest & Permission Manager Sync**:
    - Every runtime permission (`CAMERA`, `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`, `WRITE_CONTACTS`, `SEND_SMS`, `READ_CALENDAR`, `WRITE_CALENDAR`) is synced between `AndroidManifest.xml` and `PermissionsSectionScreen.kt` (including `Grant All Runtime`).
+
+---
+
+## Phase 9 Architecture Invariants — Vosk Offline Wake Word (v1.0.118 / Build 119)
+
+1. **Real Offline Vosk Engine (`data/wakeword/`)**:
+   - Uses official Maven Central dependencies `net.java.dev.jna:jna:5.18.1@aar` and `com.alphacephei:vosk-android:0.3.75@aar` (16KB page-size aligned) with mandatory `-keep` rules for `com.sun.jna.**` and `org.vosk.**` in `app/proguard-rules.pro`.
+   - `VoskWakeWordEngine.kt` captures 16kHz PCM16 audio via `AudioRecord` (`VOICE_RECOGNITION`) and runs `org.vosk.Recognizer` with constrained grammar (`["hey venom", "hi venom", "ok venom", "hey venum", "hey benom", "venom", "[unk]"]`) so CPU/RAM stay low and false triggers from TV/music or isolated `"venom"` are rejected (`WakeWordMatcher.kt`, 2500ms cooldown).
+2. **Real Model Validation & Safe Internal Storage Copy (`VoskModelManager.kt`)**:
+   - Target model: `vosk-model-small-en-in-0.4` validated for `am/final.mdl` (>= 100 KB), `conf/model.conf`, and `graph/` or `ivector/`. Never creates dummy or empty model files.
+   - Safe atomic copy into `context.filesDir/vosk-models/vosk-model-small-en-in-0.4` from: (a) optional APK asset bundle `app/src/main/assets/vosk-model-small-en-in-0.4/`, (b) `/storage/emulated/0/Download/vosk-model-small-en-in-0.4`, (c) Android SAF Folder Picker (`OpenDocumentTree`), or (d) Android SAF ZIP Picker (`OpenDocument` with Zip-Slip protection).
+3. **Single Foreground Microphone Service & Deterministic Mic Handoff**:
+   - Extends the single existing `LiveSessionService` (`FOREGROUND_SERVICE_TYPE_MICROPHONE`) with `ACTION_START_WAKE_WORD` and persistent notification `Stop` action (`LiveNotificationAction.STOP_WAKE_WORD`). Never creates a duplicate foreground service or hides Android's microphone privacy indicator.
+   - Before starting Gemini Live, `VenomViewModel.pauseWakeWordForLiveSession()` synchronously calls `wakeWordEngine.stopListeningSync(...)` to release `AudioRecord` cleanly; when Gemini Live stops, `resumeWakeWordIfEligible()` safely resumes standby listening if `wakeWordEnabled && wakeWordBackgroundEnabled`.
+4. **Online vs Offline Wake Behavior**:
+   - **Online**: Vosk detects `"Hey Venom"` offline → releases mic → starts Gemini Live session.
+   - **Offline**: Vosk detects `"Hey Venom"` offline → opens 5.5s offline Vosk command capture → executes supported on-device tools (`DeviceToolsExecutor` via `OfflineWakeCommandParser`: torch, battery, time, volume, brightness, mute/vibrate, dark/reading mode, Wi-Fi/Bluetooth status, DND) and speaks confirmation via offline Android `TextToSpeech`. Never claims Gemini Live works offline.
+5. **Settings Integration**:
+   - Integrated directly into existing **Voice & Loudspeaker** (`VoiceAudioSectionScreen` in `SectionScreens.kt`) with Wake Word ON/OFF, Background Listening ON/OFF, live Listening Status, Vosk Model Health badge, `Scan Downloads` / `Import Folder` / `Import ZIP` recovery, and `Test 'Hey Venom'` live verification.

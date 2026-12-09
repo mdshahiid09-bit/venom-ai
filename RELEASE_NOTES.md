@@ -1,20 +1,27 @@
-# Venom Ai — Release v1.0.117 (Build 118)
+# Venom Ai — Release v1.0.118 (Build 119)
 
-## What's New & Fixed
-- **60fps Live Orb Animations Fixed (`VenomOrb` + `PremiumOrbRenderers`)**:
-  - Replaced conditional `rememberInfiniteTransition` with an unconditional monotonic `withFrameNanos` animation clock so applied Orbs animate smoothly at 60fps on HomeScreen (and never freeze to `phase = 0f` in Ultra Battery Saver or after screen switches).
-  - Fixed AGSL `RuntimeShader` UV radius normalization (`iCenter` + `iRadius`) and cached the shader instance across frames (zero 60fps allocation churn), plus added animated Canvas fallback swirls and live voice-reactive aura ripple rings for all 30 Orbs (8 Free + 22 PRO).
-- **1-Tap Sticky Bottom Apply Bar in Customization**:
-  - Selecting any Free or PRO Orb anywhere in the 30-Orb gallery now slides up a floating bottom **Apply** bar with live mini-preview so you can activate it on HomeScreen in 1 tap without scrolling back to the top.
-- **Auto-Synced Live Tool Inventory (48+ Active Tools)**:
-  - Replaced all hardcoded `"21 tools"` references across `SystemPromptEngine`, `CustomerLicenseModels`, `AdminSystemAdvisor`, `BuyPlanScreen`, and `PlansLicenseScreen` with `GeminiLiveClient.getTotalDeclaredToolCount()` and `buildDynamicToolInventorySummary()`.
-  - Venom AI now dynamically knows its exact live tool count (48 declared function tools + native Google Search grounding + Phase 4–8 multi-action gateways) and automatically updates whenever new tools are added in future releases.
-- **Chat `+` Multimodal Attachment Picker (Images & Files)**:
-  - Added a `+` button in the Chat input bar supporting **Photo / Image** (Gallery) and **Upload File** (PDF up to 4 MB via Gemini `inlineData`, plus TXT, MD, JSON, CSV, HTML, XML, Kotlin/Java/Python/JS/TS code files).
-  - Includes removable pending attachment chips and full Gemini Multimodal Vision + Document Reading support (both in standalone Chat and live voice image streaming).
-- **Full-Screen Real Camera UI for Live AI Vision**:
-  - Upgraded Live Camera from a small corner PiP to an edge-to-edge **Full-Screen Real Camera** (`FullScreenLiveCameraOverlay`) with authentic camera controls: Flash/Torch toggle, 1x/2x optical/digital Zoom pills, Front/Back Lens Flip, rotation-corrected real-time JPEG streaming to Gemini Live Vision, a **Capture & Ask** shutter ring button, live AI caption overlay, and Live Mic toggle.
+## What's New — Vosk Offline Wake Word (`Hey Venom`)
+- **Real Offline Wake Word Detection (`VoskWakeWordEngine` + `WakeWordMatcher`)**:
+  - Integrated official Vosk Android SDK (`com.alphacephei:vosk-android:0.3.75@aar` + `net.java.dev.jna:jna:5.18.1@aar`, 16KB page-size compatible) with R8/ProGuard keep rules for release builds.
+  - Uses constrained Vosk phrase grammar (`["hey venom", "hi venom", "ok venom", "hey venum", "hey benom", "venom", "[unk]"]`) with 2500ms cooldown and false-trigger filtering (rejects `[unk]` and isolated `"venom"` from TV/music).
+- **Safe Vosk Model Manager (`VoskModelManager`)**:
+  - Validates real `vosk-model-small-en-in-0.4` files (`am/final.mdl` >= 100 KB, `conf/model.conf`, `graph/` or `ivector/`) and copies atomically into app internal storage (`filesDir/vosk-models/vosk-model-small-en-in-0.4`).
+  - Supports bundled APK assets (`app/src/main/assets/vosk-model-small-en-in-0.4/`), automatic scan of `/storage/emulated/0/Download/vosk-model-small-en-in-0.4`, Android SAF **Import Folder**, and SAF **Import ZIP** recovery (zero fake/dummy files).
+- **Online & Offline Dual-Mode Wake Handoff**:
+  - **Online Mode**: Vosk detects `"Hey Venom"` offline → synchronously releases `AudioRecord` → launches Gemini Live session.
+  - **Offline Mode**: Vosk detects `"Hey Venom"` offline → captures a 5.5s offline voice command → executes supported local device tools (flashlight/torch, battery, time, volume, brightness, mute, vibrate, dark/reading mode, Wi-Fi/Bluetooth status, DND) and responds via offline Android `TextToSpeech` (never fakes Gemini Live offline).
+- **Single Foreground Microphone Service & Clean Mic Ownership**:
+  - Extended existing `LiveSessionService` (`FOREGROUND_SERVICE_TYPE_MICROPHONE`) with Wake Word Standby mode and a persistent notification Stop button — zero duplicate services, full Android privacy indicator compliance, deterministic mic release before Gemini Live, and automatic safe resume when Gemini Live ends.
+- **Voice & Loudspeaker Settings Integration**:
+  - Added Offline Wake Word (`Hey Venom` • Vosk) controls directly inside **Settings → Voice & Loudspeaker**: Wake Word ON/OFF, Background Listening ON/OFF, live Listening Status, Vosk Model Status, `Scan Downloads` / `Import Folder` / `Import ZIP` recovery, and real `Test 'Hey Venom'` verification.
+- **Automated Unit Tests (`VoskWakeWordTest`)**:
+  - Added JVM unit tests for wake phrase matching, Indian-English pronunciation variants, TV/music false-trigger rejection, cooldown enforcement, Vosk JSON parsing, real model folder validation, and offline command parsing.
 
-- **Universal UI Design Theme Contrast Fix (`Theme.kt` + `SectionScreens.kt` + `ChatScreen.kt`)**:
-  - Replaced all hardcoded light chip/card backgrounds (`0xFFEEF3FD`) with theme-aware `VenomColors.GlassFillStrong` so Smart Memories category chips and selection rows are 100% readable across every dark and light UI theme (Obsidian Gold, Cyberpunk, Neon Glass, Emerald Matrix, Midnight Violet, Claymorphism).
-  - Added WCAG luminance-aware `VenomColors.onAccent(...)` so filled accent buttons and active chips automatically pick crisp dark or white text on any accent color.
+---
+
+## Previous Release Highlights (v1.0.117 / Build 118)
+- 60fps Live Orb Animations (`VenomOrb` + `PremiumOrbRenderers`) & 1-Tap Sticky Bottom Apply Bar in Customization.
+- Auto-Synced Live Tool Inventory (48+ Active Tools across `SystemPromptEngine`, `CustomerLicenseModels`, `AdminSystemAdvisor`, and Plan screens).
+- Chat `+` Multimodal Attachment Picker (Images, PDFs, & Code/Text files).
+- Full-Screen Real Camera UI (`FullScreenLiveCameraOverlay`) with Flash/Torch, 1x/2x Zoom, Lens Flip, Capture & Ask, and Live AI Vision.
+- Universal UI Design Theme Contrast Fix (`VenomColors.onAccent` + theme-aware `GlassFillStrong`).

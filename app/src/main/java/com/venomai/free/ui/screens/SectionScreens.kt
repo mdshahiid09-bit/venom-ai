@@ -512,8 +512,25 @@ fun ModelsSectionScreen(
 fun VoiceAudioSectionScreen(
     uiState: VenomUiState,
     onBack: () -> Unit,
-    onUpdateSettings: (String, (VenomSettings) -> VenomSettings) -> Unit
+    onUpdateSettings: (String, (VenomSettings) -> VenomSettings) -> Unit,
+    onToggleWakeWord: (Boolean) -> Unit = {},
+    onToggleWakeWordBackground: (Boolean) -> Unit = {},
+    onScanVoskModel: () -> Unit = {},
+    onImportVoskFolder: (android.net.Uri) -> Unit = {},
+    onImportVoskZip: (android.net.Uri) -> Unit = {},
+    onStartWakeWordTest: () -> Unit = {},
+    onStopWakeWordTest: () -> Unit = {}
 ) {
+    val voskFolderPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) onImportVoskFolder(uri)
+    }
+    val voskZipPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) onImportVoskZip(uri)
+    }
     SectionScaffold(
         title = "Voice & Loudspeaker",
         subtitle = "Loudspeaker output, voice & accent studio",
@@ -561,6 +578,201 @@ fun VoiceAudioSectionScreen(
                     }
                 }
             )
+        }
+
+        // Offline Wake Word ("Hey Venom" • Vosk) Card
+        val ww = uiState.wakeWord
+        val modelReady = ww.modelHealth == com.venomai.free.data.wakeword.VoskModelHealth.READY
+        val modelColor = when (ww.modelHealth) {
+            com.venomai.free.data.wakeword.VoskModelHealth.READY -> VenomColors.EmeraldAccent
+            com.venomai.free.data.wakeword.VoskModelHealth.EXTRACTING -> VenomColors.CyanAccent
+            com.venomai.free.data.wakeword.VoskModelHealth.MISSING,
+            com.venomai.free.data.wakeword.VoskModelHealth.CORRUPT -> VenomColors.CrimsonAccent
+            else -> VenomColors.AmberAccent
+        }
+        val listenColor = when (ww.listeningStatus) {
+            com.venomai.free.data.wakeword.WakeWordListeningStatus.LISTENING,
+            com.venomai.free.data.wakeword.WakeWordListeningStatus.OFFLINE_COMMAND -> VenomColors.EmeraldAccent
+            com.venomai.free.data.wakeword.WakeWordListeningStatus.TESTING,
+            com.venomai.free.data.wakeword.WakeWordListeningStatus.PAUSED_FOR_LIVE -> VenomColors.CyanAccent
+            com.venomai.free.data.wakeword.WakeWordListeningStatus.ERROR -> VenomColors.CrimsonAccent
+            else -> VenomColors.TextMuted
+        }
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            borderAccent = modelColor.copy(alpha = 0.65f)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Offline Wake Word ('Hey Venom')",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = VenomColors.TextPrimary
+                    )
+                    Text(
+                        text = "100% offline Vosk detection • Online → Gemini Live • Offline → Device Tools",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VenomColors.TextSecondary
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Status Badges (Listening Status + Vosk Model Status)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(VenomColors.GlassFillStrong)
+                        .border(1.dp, listenColor.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                ) {
+                    Column {
+                        Text(
+                            text = "LISTENING STATUS",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = VenomColors.TextMuted
+                        )
+                        Text(
+                            text = ww.listeningStatus.label,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = listenColor,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(VenomColors.GlassFillStrong)
+                        .border(1.dp, modelColor.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                ) {
+                    Column {
+                        Text(
+                            text = "VOSK MODEL",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = VenomColors.TextMuted
+                        )
+                        Text(
+                            text = ww.modelHealth.label,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = modelColor,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = ww.modelMessage,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (modelReady) VenomColors.TextSecondary else VenomColors.CrimsonAccent
+            )
+            if (ww.lastDetectedPhrase.isNotBlank()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Last wake: '${ww.lastDetectedPhrase}'${if (ww.lastWakeMode.isNotBlank()) " (${ww.lastWakeMode})" else ""}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = VenomColors.CyanAccent
+                )
+            }
+            if (ww.lastOfflineCommandResult.isNotBlank()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Offline action: ${ww.lastOfflineCommandResult}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = VenomColors.EmeraldAccent
+                )
+            }
+            if (ww.testStatusMessage.isNotBlank()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = ww.testStatusMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = VenomColors.VioletAccent,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+            ToggleRow(
+                title = "Enable 'Hey Venom' Wake Word",
+                subtitle = "Uses Vosk constrained grammar offline. Releases mic automatically before Gemini Live starts.",
+                checked = uiState.settings.wakeWordEnabled,
+                onCheckedChange = onToggleWakeWord
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            ToggleRow(
+                title = "Background Listening (Foreground Notification)",
+                subtitle = "Keeps a compliant Android microphone foreground notification active so 'Hey Venom' works in background.",
+                checked = uiState.settings.wakeWordBackgroundEnabled,
+                onCheckedChange = onToggleWakeWordBackground
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = {
+                        if (ww.isTestingWakeWord) onStopWakeWordTest() else onStartWakeWordTest()
+                    },
+                    enabled = modelReady,
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (ww.isTestingWakeWord) VenomColors.CrimsonAccent else VenomColors.VioletAccent,
+                        contentColor = VenomColors.onAccent(if (ww.isTestingWakeWord) VenomColors.CrimsonAccent else VenomColors.VioletAccent)
+                    ),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text(
+                        text = if (ww.isTestingWakeWord) "Stop Test" else "Test 'Hey Venom'",
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                OutlinedButton(
+                    onClick = onScanVoskModel,
+                    border = BorderStroke(1.dp, VenomColors.GlassBorder),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text("Scan Downloads", color = VenomColors.TextPrimary)
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = { voskFolderPicker.launch(null) },
+                    modifier = Modifier.weight(1f),
+                    border = BorderStroke(1.dp, VenomColors.GlassBorder),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text("Import Folder", color = VenomColors.TextPrimary)
+                }
+                OutlinedButton(
+                    onClick = { voskZipPicker.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
+                    modifier = Modifier.weight(1f),
+                    border = BorderStroke(1.dp, VenomColors.GlassBorder),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text("Import ZIP", color = VenomColors.TextPrimary)
+                }
+            }
         }
 
         GlassCard(modifier = Modifier.fillMaxWidth()) {

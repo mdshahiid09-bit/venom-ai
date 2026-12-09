@@ -180,7 +180,9 @@ data class VenomSettings(
     val uiDesignThemeId: String = UiDesignTheme.DEFAULT.id,
     val girlfriendVoiceName: String = VoiceCatalog.DEFAULT_GIRLFRIEND_VOICE_ID,
     val buildStudioThemeMode: BuildStudioThemeMode = BuildStudioThemeMode.SYSTEM,
-    val autoRunWebsite: Boolean = false
+    val autoRunWebsite: Boolean = false,
+    val wakeWordEnabled: Boolean = false,
+    val wakeWordBackgroundEnabled: Boolean = true
 ) {
     val hasApiKey: Boolean
         get() = apiKey.isNotBlank()
@@ -554,6 +556,7 @@ data class VenomUiState(
     val dailyVisionSessionsUsed: Int = 0,
     val readingModeEnabled: Boolean = false,
     val ultraBatterySaver: UltraBatterySaverConfig = UltraBatterySaverConfig(),
+    val wakeWord: com.venomai.free.data.wakeword.WakeWordUiState = com.venomai.free.data.wakeword.WakeWordUiState(),
     val batteryLevelPercent: Int = -1,
     val isBatteryCharging: Boolean = false,
     val lastBatteryAlertAtMs: Long = 0L,

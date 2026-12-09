@@ -1,0 +1,192 @@
+package com.venomai.free.data.wakeword
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+
+enum class WakeWordListeningStatus(val label: String) {
+    OFF("Off"),
+    LOADING_MODEL("Loading Model"),
+    LISTENING("Listening for 'Hey Venom'"),
+    PAUSED_FOR_LIVE("Paused (Gemini Live Active)"),
+    OFFLINE_COMMAND("Listening (Offline Command)"),
+    TESTING("Test Mode — Say 'Hey Venom'"),
+    ERROR("Error")
+}
+
+enum class VoskModelHealth(val label: String) {
+    UNCHECKED("Not Checked"),
+    EXTRACTING("Copying Model..."),
+    READY("Model Ready"),
+    MISSING("Model Missing"),
+    CORRUPT("Model Corrupt / Incomplete")
+}
+
+data class WakeWordUiState(
+    val listeningStatus: WakeWordListeningStatus = WakeWordListeningStatus.OFF,
+    val modelHealth: VoskModelHealth = VoskModelHealth.UNCHECKED,
+    val modelPath: String = "",
+    val modelSource: String = "",
+    val modelSizeMb: Double = 0.0,
+    val modelMessage: String = "Tap 'Scan Downloads' or 'Import Folder' to load vosk-model-small-en-in-0.4.",
+    val lastDetectedPhrase: String = "",
+    val lastWakeAtMs: Long = 0L,
+    val lastWakeMode: String = "",
+    val lastOfflineCommandResult: String = "",
+    val isTestingWakeWord: Boolean = false,
+    val testStatusMessage: String = ""
+)
+
+data class OfflineWakeCommand(
+    val toolName: String,
+    val argsMap: Map<String, Any>,
+    val humanLabel: String
+)
+
+/**
+ * Pure Kotlin constrained-grammar wake word matcher & false-trigger filter for "Hey Venom".
+ * Uses Vosk constrained grammar with "[unk]" so TV/music/background chatter maps to "[unk]"
+ * instead of false-triggering.
+ */
+object WakeWordMatcher {
+
+    const val WAKE_PHRASE = "Hey Venom"
+    const val DEFAULT_COOLDOWN_MS = 2500L
+
+    /**
+     * Constrained Vosk grammar JSON: limits decoder search space to wake phrase + close Indian-English
+     * phonetic variants + "[unk]" catch-all for dramatically lower CPU/RAM and minimal false triggers.
+     */
+    const val CONSTRAINED_GRAMMAR_JSON =
+        """["hey venom", "hi venom", "ok venom", "hey venum", "hey benom", "venom", "[unk]"]"""
+
+    private val acceptedExactPhrases = setOf(
+        "hey venom",
+        "hi venom",
+        "ok venom",
+        "hey venum",
+        "hey benom"
+    )
+
+    private val json = Json { ignoreUnknownKeys = true }
+
+    fun extractTextFromVoskJson(voskJson: String, isPartial: Boolean): String {
+        if (voskJson.isBlank()) return ""
+        return runCatching {
+            val obj = json.parseToJsonElement(voskJson).jsonObject
+            val key = if (isPartial) "partial" else "text"
+            obj[key]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        }.getOrDefault("")
+    }
+
+    /**
+     * Evaluates recognized Vosk text against "Hey Venom" while rejecting "[unk]",
+     * isolated "venom" (reduces TV/movie false triggers), and rapid duplicate triggers.
+     */
+    fun isWakePhraseMatch(rawRecognizedText: String): Boolean {
+        val normalized = normalize(rawRecognizedText)
+        if (normalized.isEmpty()) return false
+        val tokens = normalized.split(" ").filter { it.isNotBlank() && it != "[unk]" && it != "unk" }
+        if (tokens.size < 2) return false
+
+        // Slide 2-word window so trailing/leading noise still matches "hey venom" cleanly
+        for (i in 0 until tokens.size - 1) {
+            val pair = "${tokens[i]} ${tokens[i + 1]}"
+            if (pair in acceptedExactPhrases) return true
+        }
+        return false
+    }
+
+    fun shouldTriggerWake(
+        rawRecognizedText: String,
+        nowMs: Long,
+        lastTriggerAtMs: Long,
+        cooldownMs: Long = DEFAULT_COOLDOWN_MS
+    ): Boolean {
+        if (lastTriggerAtMs > 0L && (nowMs - lastTriggerAtMs) < cooldownMs) return false
+        return isWakePhraseMatch(rawRecognizedText)
+    }
+
+    private fun normalize(text: String): String {
+        return text.lowercase()
+            .replace(Regex("[^a-z0-9\\[\\]\\s]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+    }
+}
+
+/**
+ * Parses short offline voice commands spoken right after "Hey Venom" when internet is OFF,
+ * mapping directly to existing on-device tools (zero internet required).
+ */
+object OfflineWakeCommandParser {
+
+    fun parse(spokenText: String): OfflineWakeCommand? {
+        val q = spokenText.lowercase().trim()
+        if (q.isBlank() || q == "[unk]") return null
+
+        return when {
+            (q.contains("torch") || q.contains("flashlight") || q.contains("flash")) &&
+                (q.contains("on") || q.contains("enable") || q.contains("start") || q.contains("chalu")) ->
+                OfflineWakeCommand("set_torch", mapOf("enabled" to true), "Torch ON")
+
+            (q.contains("torch") || q.contains("flashlight") || q.contains("flash")) &&
+                (q.contains("off") || q.contains("disable") || q.contains("stop") || q.contains("band")) ->
+                OfflineWakeCommand("set_torch", mapOf("enabled" to false), "Torch OFF")
+
+            q.contains("battery") || q.contains("charge") ->
+                OfflineWakeCommand("get_battery", emptyMap(), "Check Battery")
+
+            q.contains("time") || q.contains("date") || q.contains("clock") ->
+                OfflineWakeCommand("get_time", emptyMap(), "Check Time & Date")
+
+            q.contains("mute") && !q.contains("unmute") ->
+                OfflineWakeCommand("mute_on_off_tool", mapOf("muted" to true), "Mute Audio")
+
+            q.contains("unmute") ->
+                OfflineWakeCommand("mute_on_off_tool", mapOf("muted" to false), "Unmute Audio")
+
+            q.contains("vibrate") ->
+                OfflineWakeCommand("vibrate_mode_tool", mapOf("enabled" to true), "Vibrate Mode ON")
+
+            q.contains("volume") && (q.contains("up") || q.contains("high") || q.contains("max") || q.contains("full")) ->
+                OfflineWakeCommand("set_volume", mapOf("level" to 85), "Volume Up (85%)")
+
+            q.contains("volume") && (q.contains("down") || q.contains("low") || q.contains("quiet")) ->
+                OfflineWakeCommand("set_volume", mapOf("level" to 25), "Volume Down (25%)")
+
+            q.contains("brightness") && (q.contains("up") || q.contains("high") || q.contains("full") || q.contains("max")) ->
+                OfflineWakeCommand("set_brightness", mapOf("level" to 90), "Brightness High (90%)")
+
+            q.contains("brightness") && (q.contains("down") || q.contains("low") || q.contains("dim")) ->
+                OfflineWakeCommand("set_brightness", mapOf("level" to 25), "Brightness Low (25%)")
+
+            q.contains("dark mode") && q.contains("off") ->
+                OfflineWakeCommand("dark_mode_tool", mapOf("enabled" to false), "Dark Mode OFF")
+
+            q.contains("dark mode") ->
+                OfflineWakeCommand("dark_mode_tool", mapOf("enabled" to true), "Dark Mode ON")
+
+            q.contains("reading mode") && q.contains("off") ->
+                OfflineWakeCommand("reading_mode_tool", mapOf("enabled" to false), "Reading Mode OFF")
+
+            q.contains("reading mode") ->
+                OfflineWakeCommand("reading_mode_tool", mapOf("enabled" to true), "Reading Mode ON")
+
+            q.contains("battery saver") ->
+                OfflineWakeCommand("battery_saver_mode_tool", mapOf("enabled" to true), "Battery Saver")
+
+            q.contains("wifi") || q.contains("wi fi") ->
+                OfflineWakeCommand("get_wifi_status", emptyMap(), "Check Wi-Fi Status")
+
+            q.contains("bluetooth") ->
+                OfflineWakeCommand("get_bluetooth_status", emptyMap(), "Check Bluetooth Status")
+
+            q.contains("silent") || q.contains("do not disturb") || q.contains("dnd") ->
+                OfflineWakeCommand("set_dnd", mapOf("enabled" to true, "mode" to "priority"), "Do Not Disturb ON")
+
+            else -> null
+        }
+    }
+}
