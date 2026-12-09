@@ -77,8 +77,12 @@ class DeviceToolsExecutor(
 ) {
 
     private val appContext = context.applicationContext
+    var phase1Executor: Phase1UtilityToolsExecutor? = null
 
     suspend fun execute(name: String, args: JsonObject): ToolExecutionResult {
+        phase1Executor?.let { p1 ->
+            if (p1.supports(name)) return p1.execute(name, args)
+        }
         return when (name) {
             "set_torch" -> executeSetTorch(args)
             "get_time" -> executeGetTime()

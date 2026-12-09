@@ -518,6 +518,11 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
 #### Implemented (Real-Time App & Developer Identity Override — `v1.0.103`, `versionCode = 104`)
 - Wired `/public/app_config/displayAppName` & `displayDeveloperName` via `VenomUiState.effectiveAppName()` / `effectiveDeveloperName()` into `HomeScreen.kt`, `SectionScreens.kt` (Settings + About), `SystemPromptEngine.kt`, `GeminiLiveClient.kt`, and `VenomViewModel.kt` (`policySig` includes `snapshot.appConfig`).
 
+#### Implemented (Phase 1 System & Utility Tools + Ultra Battery Saver + Transcript Search — `v1.0.107`, `versionCode = 108`)
+- **10 New Utility Tools (`Phase1UtilityToolsExecutor.kt`, `DeviceToolsExecutor.kt`, `GeminiLiveClient.kt`, `VenomAccessibilityService.kt`):** `screenshot_capture_tool`, `battery_saver_mode_tool`, `dark_mode_tool`, `mute_on_off_tool`, `lock_screen_tool`, `reading_mode_tool`, `vibrate_mode_tool`, `ultra_battery_saver_mode_tool`, `lock_orientation_mode_tool`, `web_search_tool` (total `41` unique function declarations + native `googleSearch` grounding for ALL plans).
+- **UI & Live Monitor (`UltraBatterySaverScreen.kt`, `Theme.kt`, `ChatScreen.kt`, `MenuHubScreen.kt`, `MainActivity.kt`, `VenomViewModel.kt`):** Added `VenomAiTheme(darkMode)`, Reading Mode warm amber overlay, `UltraBatterySaverScreen` (`5%–50%` custom threshold + presets + toggles), `ACTION_BATTERY_CHANGED` auto-trigger + proactive charger voice/snackbar alert, and `"Searched: <query>"` pill + clickable source chips in `ChatScreen.kt`.
+- **Tests Added/Updated:** `Phase1UtilityToolsTest.kt` (2 JUnit tests), `AppToolRegistryTest.kt` & `YouTubeIntegrationTest.kt` updated to `41` unique declarations.
+
 #### Implemented (Announcement Upgrade Part 3/3 — Analytics & Security — `v1.0.106`, `versionCode = 107`)
 - **Deduplicated User Analytics (`AnnouncementAnalyticsTracker.kt`, `VenomViewModel.kt`, `HomeScreen.kt`, `MainActivity.kt`, `app/build.gradle.kts`):**
   - Added `firebase-auth` (silent `signInAnonymously()`, Spark Free tier) exclusively for writing `/announcement_analytics/<annId>/<uid>` (`deliveredAtMs`, `viewedAtMs`, `dismissedAtMs`, `updatedAtMs = ServerValue.TIMESTAMP`), deduplicated locally in `SharedPreferences` (`venom_ann_analytics`) and keyed by `auth.uid` on RTDB so each user counts at most once per announcement.

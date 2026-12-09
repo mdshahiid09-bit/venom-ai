@@ -10,6 +10,7 @@ import com.venomai.free.data.model.GirlfriendModeConfig
 import com.venomai.free.data.remote.RemoteFreePlanPolicy
 import com.venomai.free.data.remote.RemoteSupportLinks
 import com.venomai.free.data.model.GlobalCustomInstructionsConfig
+import com.venomai.free.data.model.SearchSourceLink
 import com.venomai.free.data.model.UserPersonalProfile
 import com.venomai.free.data.model.VenomPresets
 import com.venomai.free.data.model.VoiceCatalog
@@ -52,6 +53,7 @@ class GeminiLiveClient(
         fun onOutputTranscription(text: String)
         fun onModelTextPart(text: String)
         fun onToolCalls(calls: List<LiveFunctionCall>)
+        fun onGroundingMetadata(searchQueries: List<String>, sources: List<SearchSourceLink>) {}
         fun onInterrupted(sessionId: Long, responseId: String?)
         fun onTurnComplete(sessionId: Long, responseId: String?)
         fun onDisconnected(code: Int, reason: String)
@@ -371,6 +373,23 @@ class GeminiLiveClient(
                 activeChunkIndex = 0
                 currentTurnId.incrementAndGet()
                 listener.onTurnComplete(sessionId, completedId)
+            }
+
+            serverContent["groundingMetadata"]?.jsonObject?.let { gm ->
+                val queries = gm["webSearchQueries"]?.jsonArray
+                    ?.mapNotNull { it.jsonPrimitive.contentOrNull?.trim()?.takeIf { q -> q.isNotEmpty() } }
+                    .orEmpty()
+                val sources = gm["groundingChunks"]?.jsonArray?.mapNotNull { chunk ->
+                    val web = chunk.jsonObject["web"]?.jsonObject ?: return@mapNotNull null
+                    val url = web["uri"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                    if (!url.startsWith("https://") && !url.startsWith("http://")) return@mapNotNull null
+                    val title = web["title"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                        .ifBlank { url.removePrefix("https://").removePrefix("http://").substringBefore("/") }
+                    SearchSourceLink(title = title, url = url)
+                }.orEmpty().distinctBy { it.url }.take(5)
+                if (queries.isNotEmpty() || sources.isNotEmpty()) {
+                    listener.onGroundingMetadata(queries, sources)
+                }
             }
         } catch (_: Exception) {
             // Ignore keepalive frames
@@ -703,6 +722,150 @@ class GeminiLiveClient(
                     })
                     put("required", buildJsonArray { add(JsonPrimitive("action")) })
                 })
+            },
+            buildJsonObject {
+                put("name", "screenshot_capture_tool")
+                put("description", "Take a screenshot of the phone screen now using Accessibility Service (e.g. 'screenshot lo', 'take screenshot').")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {})
+                })
+            },
+            buildJsonObject {
+                put("name", "battery_saver_mode_tool")
+                put("description", "Check Battery Saver status and open system Battery Saver settings (handles 'battery saver on/off karo').")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("enabled", buildJsonObject {
+                            put("type", "BOOLEAN")
+                            put("description", "Optional requested ON (true) or OFF (false) state")
+                        })
+                    })
+                })
+            },
+            buildJsonObject {
+                put("name", "dark_mode_tool")
+                put("description", "Toggle app Dark Mode or Light Mode immediately (handles Hinglish/typos like 'dark mode', 'dake mode', 'light mode', 'dark mode band karo').")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("enabled", buildJsonObject {
+                            put("type", "BOOLEAN")
+                            put("description", "true for Dark Mode ON, false for Light Mode")
+                        })
+                        put("openSystemSettings", buildJsonObject {
+                            put("type", "BOOLEAN")
+                            put("description", "true to also open system Display Settings")
+                        })
+                    })
+                })
+            },
+            buildJsonObject {
+                put("name", "mute_on_off_tool")
+                put("description", "Mute or unmute the phone ringer and media volume ('phone mute karo', 'unmute karo').")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("mute", buildJsonObject {
+                            put("type", "BOOLEAN")
+                            put("description", "true to mute, false to unmute")
+                        })
+                    })
+                    put("required", buildJsonArray { add(JsonPrimitive("mute")) })
+                })
+            },
+            buildJsonObject {
+                put("name", "lock_screen_tool")
+                put("description", "Lock the phone screen ('screen lock karo') or explain OS unlock restrictions and open Security Settings ('unlock').")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("action", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "'lock' or 'unlock'")
+                        })
+                    })
+                    put("required", buildJsonArray { add(JsonPrimitive("action")) })
+                })
+            },
+            buildJsonObject {
+                put("name", "reading_mode_tool")
+                put("description", "Turn Eye-Comfort Reading Mode warm amber filter ON or OFF ('reading mode on/off karo', 'eye comfort').")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("enabled", buildJsonObject {
+                            put("type", "BOOLEAN")
+                            put("description", "true to enable Reading Mode, false to disable")
+                        })
+                        put("openSystemSettings", buildJsonObject {
+                            put("type", "BOOLEAN")
+                            put("description", "true to also open system Night Display settings")
+                        })
+                    })
+                    put("required", buildJsonArray { add(JsonPrimitive("enabled")) })
+                })
+            },
+            buildJsonObject {
+                put("name", "vibrate_mode_tool")
+                put("description", "Turn phone Vibrate Mode ON or switch back to Normal Ringer ('vibrate mode on/off karo').")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("enabled", buildJsonObject {
+                            put("type", "BOOLEAN")
+                            put("description", "true for Vibrate Mode, false for Normal Ringer")
+                        })
+                    })
+                    put("required", buildJsonArray { add(JsonPrimitive("enabled")) })
+                })
+            },
+            buildJsonObject {
+                put("name", "ultra_battery_saver_mode_tool")
+                put("description", "Turn Venom Ai Ultra Battery Saver ON or OFF and optionally set auto-threshold percentage (5 to 50).")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("enabled", buildJsonObject {
+                            put("type", "BOOLEAN")
+                            put("description", "true to enable Ultra Battery Saver, false to disable")
+                        })
+                        put("thresholdPercent", buildJsonObject {
+                            put("type", "INTEGER")
+                            put("description", "Optional auto-activation battery threshold percentage (5..50)")
+                        })
+                    })
+                    put("required", buildJsonArray { add(JsonPrimitive("enabled")) })
+                })
+            },
+            buildJsonObject {
+                put("name", "lock_orientation_mode_tool")
+                put("description", "Lock screen orientation or enable auto-rotate ('screen rotation lock karo', 'auto rotate on karo').")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("locked", buildJsonObject {
+                            put("type", "BOOLEAN")
+                            put("description", "true to lock orientation, false for auto-rotate")
+                        })
+                    })
+                    put("required", buildJsonArray { add(JsonPrimitive("locked")) })
+                })
+            },
+            buildJsonObject {
+                put("name", "web_search_tool")
+                put("description", "Log and perform a web search for real-time news, scores, prices, or current facts (free for all plans).")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("query", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Search query")
+                        })
+                    })
+                    put("required", buildJsonArray { add(JsonPrimitive("query")) })
+                })
             }
         )
 
@@ -712,6 +875,9 @@ class GeminiLiveClient(
                     buildDeviceAndMemoryDeclarations().forEach { add(it) }
                     AppToolRegistry.buildFunctionDeclarationsList().forEach { add(it) }
                 })
+            })
+            add(buildJsonObject {
+                put("googleSearch", buildJsonObject {})
             })
         }
 

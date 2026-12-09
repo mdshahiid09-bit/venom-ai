@@ -346,6 +346,39 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
+        override fun onGroundingMetadata(
+            searchQueries: List<String>,
+            sources: List<com.venomai.free.data.model.SearchSourceLink>
+        ) {
+            val queryLabel = searchQueries.firstOrNull()?.trim().orEmpty()
+                .ifBlank { if (sources.isNotEmpty()) "Google Search" else "" }
+            if (queryLabel.isBlank() && sources.isEmpty()) return
+            _uiState.update { state ->
+                val list = state.transcripts.toMutableList()
+                val idx = list.indexOfLast { it.role == TranscriptRole.VENOM }
+                if (idx >= 0) {
+                    val cur = list[idx]
+                    val mergedSources = (cur.searchSources + sources).distinctBy { it.url }.take(5)
+                    list[idx] = cur.copy(
+                        searchQuery = cur.searchQuery ?: queryLabel,
+                        searchSources = mergedSources
+                    )
+                } else {
+                    list.add(
+                        TranscriptMessage(
+                            id = "search_${System.currentTimeMillis()}",
+                            role = TranscriptRole.VENOM,
+                            text = "Searched the web for \"$queryLabel\".",
+                            timestampMs = System.currentTimeMillis(),
+                            searchQuery = queryLabel,
+                            searchSources = sources.take(5)
+                        )
+                    )
+                }
+                state.copy(transcripts = list)
+            }
+        }
+
         override fun onToolCalls(calls: List<LiveFunctionCall>) {
             val nowMs = System.currentTimeMillis()
             val safeForTools = SpeechConfidenceFilter.isSafeForToolExecution(
@@ -686,6 +719,9 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 ownerVoiceConfig = ownerVoiceStore.loadConfig(),
                 enrolledOwners = ownerVoiceStore.loadOwners(),
                 licenseState = storage.loadCustomerLicenseState(),
+                appDarkMode = storage.loadAppDarkMode(),
+                readingModeEnabled = storage.loadReadingModeEnabled(),
+                ultraBatterySaver = storage.loadUltraBatterySaverConfig(),
                 dismissedAnnouncements = storage.loadDismissedAnnouncements(),
                 dailyVoiceSecondsUsed = storage.loadDailyVoiceSecondsUsed(),
                 dailyGirlfriendSecondsUsed = storage.loadDailyGirlfriendSecondsUsed(),
@@ -695,6 +731,41 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         syncAudioEngineOwnerGate()
+        toolsExecutor.phase1Executor = com.venomai.free.data.tools.Phase1UtilityToolsExecutor(
+            context = appContext,
+            isAppDarkMode = { _uiState.value.appDarkMode },
+            onSetAppDarkMode = { enabled -> setAppDarkMode(enabled) },
+            isReadingModeEnabled = { _uiState.value.readingModeEnabled },
+            onSetReadingMode = { enabled -> setReadingModeEnabled(enabled) },
+            isUltraBatterySaverEnabled = { _uiState.value.ultraBatterySaver.enabled },
+            onSetUltraBatterySaver = { enabled, threshold ->
+                val cur = _uiState.value.ultraBatterySaver
+                val next = cur.copy(
+                    enabled = enabled,
+                    autoThresholdPercent = (threshold ?: cur.autoThresholdPercent).coerceIn(5, 50)
+                )
+                updateUltraBatterySaverConfig(next)
+                next.autoThresholdPercent
+            },
+            loadSavedMediaVolume = { storage.loadSavedMediaVolumeForMute() },
+            saveMediaVolume = { vol -> storage.saveMediaVolumeForMute(vol) },
+            onRecordWebSearch = { query, sources ->
+                val msg = TranscriptMessage(
+                    id = "websearch_${System.currentTimeMillis()}",
+                    role = TranscriptRole.VENOM,
+                    text = "Searching web for \"$query\"...",
+                    timestampMs = System.currentTimeMillis(),
+                    searchQuery = query,
+                    searchSources = sources
+                )
+                _uiState.update { state ->
+                    val nextList = (state.transcripts + msg).takeLast(250)
+                    storage.saveTranscripts(nextList)
+                    state.copy(transcripts = nextList)
+                }
+            }
+        )
+        registerBatteryMonitorReceiver()
         addLog("INIT", "Venom Ai initialized (${loadedMemories.size} memories loaded)")
         analytics.logSafeEvent("venom_app_started")
         syncFreeVoiceUsageFromCloud()
@@ -3809,7 +3880,87 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private var batteryReceiver: android.content.BroadcastReceiver? = null
+
+    fun setAppDarkMode(enabled: Boolean) {
+        storage.saveAppDarkMode(enabled)
+        _uiState.update { it.copy(appDarkMode = enabled) }
+    }
+
+    fun setReadingModeEnabled(enabled: Boolean) {
+        storage.saveReadingModeEnabled(enabled)
+        _uiState.update { it.copy(readingModeEnabled = enabled) }
+    }
+
+    fun updateUltraBatterySaverConfig(config: com.venomai.free.data.model.UltraBatterySaverConfig) {
+        val safe = config.copy(autoThresholdPercent = config.clampedThreshold())
+        storage.saveUltraBatterySaverConfig(safe)
+        _uiState.update { it.copy(ultraBatterySaver = safe) }
+    }
+
+    private fun registerBatteryMonitorReceiver() {
+        if (batteryReceiver != null) return
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: android.content.Intent?) {
+                if (intent == null) return
+                val level = intent.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1)
+                val scale = intent.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100)
+                val status = intent.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1)
+                if (level < 0 || scale <= 0) return
+                val pct = ((level * 100f) / scale).toInt().coerceIn(0, 100)
+                val charging = status == android.os.BatteryManager.BATTERY_STATUS_CHARGING ||
+                    status == android.os.BatteryManager.BATTERY_STATUS_FULL
+
+                val state = _uiState.value
+                val cfg = state.ultraBatterySaver
+                val threshold = cfg.clampedThreshold()
+                var nextCfg = cfg
+                var nextAlertAtMs = state.lastBatteryAlertAtMs
+                var snackbarNotice: String? = null
+
+                if (!charging && pct in 1..threshold) {
+                    if (!cfg.enabled) {
+                        nextCfg = cfg.copy(enabled = true)
+                        storage.saveUltraBatterySaverConfig(nextCfg)
+                    }
+                    val now = System.currentTimeMillis()
+                    if ((cfg.autoVoiceAlert || cfg.chargerReminderEnabled) && now - state.lastBatteryAlertAtMs > 15 * 60_000L) {
+                        nextAlertAtMs = now
+                        val alertMsg = "Battery is at $pct% (threshold $threshold%). Ultra Battery Saver is ON — please plug in your charger."
+                        snackbarNotice = alertMsg
+                        if (cfg.autoVoiceAlert && isLiveSessionActive(state.connectionState)) {
+                            liveClient.sendTextMessage(
+                                "Proactively alert the user in their preferred language: Battery is low at $pct% and Ultra Battery Saver is now active. Remind them to plug in their charger."
+                            )
+                        }
+                    }
+                }
+
+                _uiState.update {
+                    it.copy(
+                        batteryLevelPercent = pct,
+                        isBatteryCharging = charging,
+                        ultraBatterySaver = nextCfg,
+                        lastBatteryAlertAtMs = nextAlertAtMs,
+                        snackbarMessage = snackbarNotice ?: it.snackbarMessage
+                    )
+                }
+            }
+        }
+        batteryReceiver = receiver
+        runCatching {
+            appContext.registerReceiver(receiver, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+        }
+    }
+
+    private fun unregisterBatteryMonitorReceiver() {
+        val r = batteryReceiver ?: return
+        batteryReceiver = null
+        runCatching { appContext.unregisterReceiver(r) }
+    }
+
     override fun onCleared() {
+        unregisterBatteryMonitorReceiver()
         pendingFallbackSwitchDeferred?.complete(false)
         pendingFallbackSwitchDeferred = null
         rtdbRepository.detachListeners()

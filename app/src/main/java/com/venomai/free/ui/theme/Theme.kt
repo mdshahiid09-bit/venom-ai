@@ -111,10 +111,29 @@ private val VenomTypography = Typography(
     )
 )
 
+private val VenomDarkColorScheme = darkColorScheme(
+    primary = Color(0xFF7B93FF),
+    onPrimary = Color(0xFF0A0F1E),
+    secondary = Color(0xFF38BDF8),
+    onSecondary = Color(0xFF0A0F1E),
+    tertiary = Color(0xFF34D399),
+    background = Color(0xFF0B1020),
+    onBackground = Color(0xFFF1F5FF),
+    surface = Color(0xFF141C30),
+    onSurface = Color(0xFFF1F5FF),
+    surfaceVariant = Color(0xFF1D2742),
+    onSurfaceVariant = Color(0xFFA7B7DA),
+    error = Color(0xFFFB7185),
+    onError = Color(0xFF0A0F1E)
+)
+
 @Composable
-fun VenomAiTheme(content: @Composable () -> Unit) {
+fun VenomAiTheme(
+    darkMode: Boolean = false,
+    content: @Composable () -> Unit
+) {
     MaterialTheme(
-        colorScheme = VenomClayColorScheme,
+        colorScheme = if (darkMode) VenomDarkColorScheme else VenomClayColorScheme,
         typography = VenomTypography,
         content = content
     )

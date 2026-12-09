@@ -306,6 +306,22 @@ class VenomAccessibilityService : AccessibilityService() {
             }
         }
 
+        fun takeScreenshot(): Boolean {
+            val svc = instance ?: return false
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
+            return runCatching {
+                svc.performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT)
+            }.getOrDefault(false)
+        }
+
+        fun lockScreen(): Boolean {
+            val svc = instance ?: return false
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
+            return runCatching {
+                svc.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)
+            }.getOrDefault(false)
+        }
+
         fun isServiceEnabled(context: Context): Boolean {
             val expected = ComponentName(context, VenomAccessibilityService::class.java).flattenToString()
             val enabledServices = Settings.Secure.getString(

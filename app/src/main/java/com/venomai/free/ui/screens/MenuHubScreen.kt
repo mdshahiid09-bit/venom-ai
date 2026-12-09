@@ -165,6 +165,19 @@ fun MenuHubScreen(
 
         SectionNavCard(
             iconRes = R.drawable.ic_spark,
+            accent = VenomColors.AmberAccent,
+            title = "Ultra Battery Saver",
+            subtitle = if (uiState.ultraBatterySaver.enabled) {
+                "ACTIVE • Threshold ${uiState.ultraBatterySaver.autoThresholdPercent}% • Charger alerts ON"
+            } else {
+                "Auto threshold (${uiState.ultraBatterySaver.autoThresholdPercent}%), Orb FPS cap & charger alerts."
+            },
+            badge = if (uiState.ultraBatterySaver.enabled) "ON" else "${uiState.ultraBatterySaver.autoThresholdPercent}%",
+            onClick = { onNavigateSection(AppScreen.UltraBatterySaverSection) }
+        )
+
+        SectionNavCard(
+            iconRes = R.drawable.ic_spark,
             accent = VenomColors.CyanAccent,
             title = "Memories",
             subtitle = "View or delete ${uiState.memories.size} saved user facts remembered across sessions.",

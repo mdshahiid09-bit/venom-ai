@@ -19,6 +19,7 @@ import com.venomai.free.data.model.OrbStyle
 import com.venomai.free.data.model.CustomerLicenseState
 import com.venomai.free.data.model.GirlfriendModeConfig
 import com.venomai.free.data.model.GlobalCustomInstructionsConfig
+import com.venomai.free.data.model.UltraBatterySaverConfig
 import com.venomai.free.data.model.UserPersonalProfile
 import com.venomai.free.data.model.VoiceCatalog
 import com.venomai.free.data.model.VenomSettings
@@ -672,6 +673,36 @@ class SecurePreferences(context: Context) : BuildStudioProviderVault {
             .apply()
     }
 
+    fun loadAppDarkMode(): Boolean = configPrefs.getBoolean(KEY_APP_DARK_MODE, false)
+    fun saveAppDarkMode(enabled: Boolean) {
+        configPrefs.edit().putBoolean(KEY_APP_DARK_MODE, enabled).apply()
+    }
+
+    fun loadReadingModeEnabled(): Boolean = configPrefs.getBoolean(KEY_READING_MODE, false)
+    fun saveReadingModeEnabled(enabled: Boolean) {
+        configPrefs.edit().putBoolean(KEY_READING_MODE, enabled).apply()
+    }
+
+    fun loadUltraBatterySaverConfig(): UltraBatterySaverConfig {
+        val raw = configPrefs.getString(KEY_ULTRA_BATTERY_SAVER_JSON, null) ?: return UltraBatterySaverConfig()
+        return try {
+            val decoded = json.decodeFromString<UltraBatterySaverConfig>(raw)
+            decoded.copy(autoThresholdPercent = decoded.clampedThreshold())
+        } catch (_: Exception) {
+            UltraBatterySaverConfig()
+        }
+    }
+
+    fun saveUltraBatterySaverConfig(config: UltraBatterySaverConfig) {
+        val safe = config.copy(autoThresholdPercent = config.clampedThreshold())
+        configPrefs.edit().putString(KEY_ULTRA_BATTERY_SAVER_JSON, json.encodeToString(safe)).apply()
+    }
+
+    fun loadSavedMediaVolumeForMute(): Int = configPrefs.getInt(KEY_SAVED_MEDIA_VOL, -1)
+    fun saveMediaVolumeForMute(vol: Int) {
+        configPrefs.edit().putInt(KEY_SAVED_MEDIA_VOL, vol).apply()
+    }
+
     private fun bsKeyPref(target: BuildTargetType, provider: BuildProviderType): String =
         "bs_provider_key_${target.id}_${provider.id}"
 
@@ -711,6 +742,10 @@ class SecurePreferences(context: Context) : BuildStudioProviderVault {
         private const val KEY_BACKUP_SCHEDULE_FREQ = "venom_backup_schedule_freq"
         private const val KEY_LAST_SCHEDULED_BACKUP_MS = "venom_last_scheduled_backup_ms"
         private const val KEY_DISMISSED_ANNOUNCEMENTS_JSON = "venom_dismissed_announcements_json"
+        private const val KEY_APP_DARK_MODE = "venom_app_dark_mode"
+        private const val KEY_READING_MODE = "venom_reading_mode_enabled"
+        private const val KEY_ULTRA_BATTERY_SAVER_JSON = "venom_ultra_battery_saver_json"
+        private const val KEY_SAVED_MEDIA_VOL = "venom_saved_media_vol_for_mute"
         private const val KEY_USER_PROFILE = "venom_user_profile_json"
         private const val KEY_GLOBAL_CUSTOM_INSTRUCTIONS = "venom_global_custom_instructions_json"
         private const val KEY_GIRLFRIEND_MODE = "venom_girlfriend_mode_json"

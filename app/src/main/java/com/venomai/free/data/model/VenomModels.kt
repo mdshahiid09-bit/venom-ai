@@ -52,6 +52,12 @@ enum class ToolChipStatus {
 }
 
 @Serializable
+data class SearchSourceLink(
+    val title: String,
+    val url: String
+)
+
+@Serializable
 data class TranscriptMessage(
     val id: String,
     val role: TranscriptRole,
@@ -59,8 +65,22 @@ data class TranscriptMessage(
     val timestampMs: Long,
     val isFinal: Boolean = true,
     val toolName: String? = null,
-    val toolStatus: ToolChipStatus? = null
+    val toolStatus: ToolChipStatus? = null,
+    val searchQuery: String? = null,
+    val searchSources: List<SearchSourceLink> = emptyList()
 )
+
+@Serializable
+data class UltraBatterySaverConfig(
+    val enabled: Boolean = false,
+    val autoThresholdPercent: Int = 15,
+    val capOrbFps: Boolean = true,
+    val pauseParticles: Boolean = true,
+    val autoVoiceAlert: Boolean = true,
+    val chargerReminderEnabled: Boolean = true
+) {
+    fun clampedThreshold(): Int = autoThresholdPercent.coerceIn(5, 50)
+}
 
 object MemoryCategories {
     const val PERSONAL = "Personal"
@@ -418,6 +438,7 @@ sealed interface AppScreen {
     data object BuildStudioAndroidBuilderSection : AppScreen
     data object BuildStudioDeploySection : AppScreen
     data object BuildStudioBackupSection : AppScreen
+    data object UltraBatterySaverSection : AppScreen
 }
 
 data class VenomUiState(
@@ -506,6 +527,12 @@ data class VenomUiState(
     val showInstallPermissionDialog: Boolean = false,
     val previewingVoiceId: String? = null,
     val snackbarMessage: String? = null,
+    val appDarkMode: Boolean = false,
+    val readingModeEnabled: Boolean = false,
+    val ultraBatterySaver: UltraBatterySaverConfig = UltraBatterySaverConfig(),
+    val batteryLevelPercent: Int = -1,
+    val isBatteryCharging: Boolean = false,
+    val lastBatteryAlertAtMs: Long = 0L,
     val dismissedAnnouncementKeys: Set<String> = emptySet(),
     val dismissedAnnouncements: Map<String, com.venomai.free.data.remote.DismissedAnnouncementRecord> = emptyMap(),
     val serverTimeOffsetMs: Long = 0L,

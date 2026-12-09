@@ -1,3 +1,18 @@
+## v1.0.107 (Build 108) — Phase 1: 10 System & Utility Tools + Ultra Battery Saver + Transcript Search
+- **10 New Phase 1 Gemini Live Utility Tools (`Phase1UtilityToolsExecutor.kt`, `GeminiLiveClient.kt`, `VenomAccessibilityService.kt`):**
+  - `screenshot_capture_tool` (Accessibility `GLOBAL_ACTION_TAKE_SCREENSHOT` + Settings fallback)
+  - `battery_saver_mode_tool` (`PowerManager.isPowerSaveMode` + `ACTION_BATTERY_SAVER_SETTINGS`)
+  - `dark_mode_tool` (immediate app Dark/Light toggle via `VenomAiTheme` + `SecurePreferences`, plus `ACTION_DISPLAY_SETTINGS` option)
+  - `mute_on_off_tool` (DND-checked `RINGER_MODE_SILENT`/`NORMAL` + saved/restored media volume)
+  - `lock_screen_tool` (`GLOBAL_ACTION_LOCK_SCREEN` + honest OS unlock explanation & `ACTION_SECURITY_SETTINGS`)
+  - `reading_mode_tool` (in-app Eye-Comfort warm amber filter overlay + `ACTION_NIGHT_DISPLAY_SETTINGS` option)
+  - `vibrate_mode_tool` (DND-checked `RINGER_MODE_VIBRATE`/`NORMAL`)
+  - `ultra_battery_saver_mode_tool` (ON/OFF + `5%–50%` threshold)
+  - `lock_orientation_mode_tool` (`WRITE_SETTINGS` `ACCELEROMETER_ROTATION` + `USER_ROTATION`)
+  - `web_search_tool` + Gemini Live native `googleSearch` grounding (FREE for all plans) with `"Searched: <query>"` pill + clickable source chips in `ChatScreen.kt`.
+- **Ultra Battery Saver Screen & Live Battery Monitor (`UltraBatterySaverScreen.kt`, `VenomViewModel.kt`, `MenuHubScreen.kt`):**
+  - Added dedicated `UltraBatterySaverScreen` (`10%`, `15%`, `20%`, `30%` presets + custom `5%–50%` input + FPS/particles/voice/charger toggles) and `ACTION_BATTERY_CHANGED` monitor that auto-enables Ultra Saver and alerts the user to plug in the charger.
+
 ## v1.0.106 (Build 107) — Announcement Upgrade Part 3/3 (Analytics & Security Rules)
 - **Deduplicated Announcement Analytics (`AnnouncementAnalyticsTracker.kt`, `VenomViewModel.kt`, `HomeScreen.kt`, `MainActivity.kt`, `app/build.gradle.kts`):**
   - Added silent Firebase Anonymous Auth (`com.google.firebase:firebase-auth`, Spark Free tier) so each device writes at most once per `(announcementId, event)` under `/announcement_analytics/<annId>/<uid>` for `deliveredAtMs`, `viewedAtMs`, and `dismissedAtMs`.

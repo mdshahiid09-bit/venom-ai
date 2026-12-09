@@ -17,9 +17,11 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.SnackbarHost
@@ -117,7 +119,8 @@ class MainActivity : ComponentActivity() {
         viewModel.handleBuildStudioNotificationIntent(intent)
 
         setContent {
-            VenomAiTheme {
+            val rootState by viewModel.uiState.collectAsStateWithLifecycle()
+            VenomAiTheme(darkMode = rootState.appDarkMode) {
                 VenomRootApp(viewModel = viewModel)
             }
         }
@@ -164,11 +167,11 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
         uiState.currentScreen == AppScreen.BuildStudioAndroidBuilderSection ||
         uiState.currentScreen == AppScreen.BuildStudioDeploySection ||
         uiState.currentScreen == AppScreen.BuildStudioBackupSection
-    val useDarkStatusBar = isBuildStudioScreen && when (uiState.settings.buildStudioThemeMode) {
+    val useDarkStatusBar = uiState.appDarkMode || (isBuildStudioScreen && when (uiState.settings.buildStudioThemeMode) {
         BuildStudioThemeMode.DARK -> true
         BuildStudioThemeMode.LIGHT -> false
         BuildStudioThemeMode.SYSTEM -> systemDark
-    }
+    })
     LaunchedEffect(useDarkStatusBar) {
         val window = (context as? Activity)?.window ?: return@LaunchedEffect
         val controller = WindowCompat.getInsetsController(window, window.decorView)
@@ -677,6 +680,13 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onOpenBuyPlan = { viewModel.navigateTo(AppScreen.BuyPlanSection) }
                 )
 
+                AppScreen.UltraBatterySaverSection -> UltraBatterySaverScreen(
+                    uiState = uiState,
+                    onBack = { viewModel.navigateBack() },
+                    onUpdateConfig = { viewModel.updateUltraBatterySaverConfig(it) },
+                    onFeedback = { viewModel.showSnackbar(it) }
+                )
+
                 AppScreen.BuildStudioAiProvidersSection -> BuildStudioAiProvidersScreen(
                     uiState = uiState,
                     loadSecrets = { target, provider -> viewModel.loadBuildStudioProviderSecrets(target, provider) },
@@ -849,6 +859,15 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
             accentColor = VenomColors.CrimsonAccent,
             onConfirm = { viewModel.confirmResetSettings() },
             onDismiss = { viewModel.dismissResetSettingsDialog() }
+        )
+    }
+
+    if (uiState.readingModeEnabled) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .zIndex(100f)
+                .background(androidx.compose.ui.graphics.Color(0x2EFF8F00))
         )
     }
 }
