@@ -1,3 +1,10 @@
+## v1.0.99 (Build 100) — Website Preview, Localhost HTTP Server & Voice Run Upgrade
+- **In-App WebView & Top Toolbar Controls (`BuildStudioWebsiteBuilderScreen.kt`):**
+  - Fixed WebView CSS/JS rendering, responsive viewport, `WebChromeClient` JS execution, `MIXED_CONTENT_COMPATIBILITY_MODE`, and recomposition reload bugs; loads directly from `http://127.0.0.1:PORT` when localhost server is active.
+  - Added prominent top-toolbar **Run**, **Preview**, **Refresh**, **Stop**, and **Open in Chrome** controls plus **Auto Run Website** ON/OFF toggle (also in Studio Settings).
+- **Gemini Live `run_website` Tool & Auto-Run Behavior (`GeminiLiveClient.kt`, `AIToolOrchestrator.kt`, `VenomViewModel.kt`, `SecurePreferences.kt`):**
+  - Added `run_website` (`start`, `stop`, `refresh`, `open_chrome`, `status`) voice tool, persisted `autoRunWebsite` setting, and automatic localhost launch or `"Your website is ready. Would you like me to run it?"` confirmation flow.
+
 ## v1.0.98 (Build 99) — Favorite Contacts Module (Manual UI + Gemini Live Voice + Custom AI Rules)
 - **Dedicated Favorite Contacts & Settings Screens (`FavoriteContactsScreen.kt`, `MenuHubScreen.kt`, `MainActivity.kt`):**
   - Added dedicated **Favorite Contacts** screen with search, relationship/VIP filters, **Phone Contacts Picker** (`PickContact`), manual add/edit/delete, contact details view, and official Android Call / WhatsApp Chat / SMS intents.

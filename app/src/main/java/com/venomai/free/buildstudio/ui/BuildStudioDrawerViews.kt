@@ -603,6 +603,7 @@ fun StudioDedicatedSettingsPane(
     onToggleAutoVerify: (Boolean) -> Unit,
     onToggleAutoCheckpoint: (Boolean) -> Unit,
     onToggleAutoExportZip: (Boolean) -> Unit,
+    onToggleAutoRunWebsite: (Boolean) -> Unit = {},
     onOpenAiProviders: () -> Unit,
     onOpenApiKey: () -> Unit,
     onOpenBackup: () -> Unit,
@@ -652,6 +653,8 @@ fun StudioDedicatedSettingsPane(
                 SettingsSwitchRow("Automatic Pre-Edit Checkpoints", "Save rollback checkpoint before every workspace edit", uiState.studioAutoCheckpoint, onToggleAutoCheckpoint)
                 HorizontalDivider()
                 SettingsSwitchRow("Auto-Export Updated ZIP", "Package updated ZIP automatically on ZIP workspaces", uiState.studioAutoExportZip, onToggleAutoExportZip)
+                HorizontalDivider()
+                SettingsSwitchRow("Auto Run Website", "Automatically start localhost & open Chrome when website finishes", uiState.settings.autoRunWebsite, onToggleAutoRunWebsite)
             }
         }
 

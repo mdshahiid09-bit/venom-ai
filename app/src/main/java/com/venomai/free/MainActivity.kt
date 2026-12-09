@@ -534,7 +534,8 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     },
                     onToggleAutoVerify = { viewModel.toggleStudioAutoVerify(it) },
                     onToggleAutoCheckpoint = { viewModel.toggleStudioAutoCheckpoint(it) },
-                    onToggleAutoExportZip = { viewModel.toggleStudioAutoExportZip(it) }
+                    onToggleAutoExportZip = { viewModel.toggleStudioAutoExportZip(it) },
+                    onToggleAutoRunWebsite = { viewModel.toggleAutoRunWebsite(it) }
                 )
 
                 AppScreen.BuildStudioProjectsSection -> BuildStudioProjectsScreen(
@@ -604,7 +605,11 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                         viewModel.createProjectShareIntent(fileName, "application/zip", bytes)
                     },
                     onOpenPlansLicense = { viewModel.navigateTo(AppScreen.PlansLicenseSection) },
-                    onOpenBuyPlan = { viewModel.navigateTo(AppScreen.BuyPlanSection) }
+                    onOpenBuyPlan = { viewModel.navigateTo(AppScreen.BuyPlanSection) },
+                    onRunLocalhost = { openChrome -> viewModel.startLocalhostForActiveWebsite(openChrome) },
+                    onStopLocalhost = { viewModel.stopLocalhostServer() },
+                    onRefreshLocalhost = { viewModel.restartLocalhostServer() },
+                    onToggleAutoRunWebsite = { enabled -> viewModel.toggleAutoRunWebsite(enabled) }
                 )
 
                 AppScreen.BuildStudioWebsiteBuilderSection -> BuildStudioWebsiteBuilderScreen(
@@ -631,7 +636,11 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     },
                     onResolveFallbackPrompt = { approved -> viewModel.resolvePendingFallbackSwitch(approved) },
                     onOpenPlansLicense = { viewModel.navigateTo(AppScreen.PlansLicenseSection) },
-                    onOpenBuyPlan = { viewModel.navigateTo(AppScreen.BuyPlanSection) }
+                    onOpenBuyPlan = { viewModel.navigateTo(AppScreen.BuyPlanSection) },
+                    onRunLocalhost = { openChrome -> viewModel.startLocalhostForActiveWebsite(openChrome) },
+                    onStopLocalhost = { viewModel.stopLocalhostServer() },
+                    onRefreshLocalhost = { viewModel.restartLocalhostServer() },
+                    onToggleAutoRunWebsite = { enabled -> viewModel.toggleAutoRunWebsite(enabled) }
                 )
 
                 AppScreen.BuildStudioAndroidBuilderSection -> BuildStudioAndroidBuilderScreen(
@@ -651,7 +660,11 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     },
                     onResolveFallbackPrompt = { approved -> viewModel.resolvePendingFallbackSwitch(approved) },
                     onOpenPlansLicense = { viewModel.navigateTo(AppScreen.PlansLicenseSection) },
-                    onOpenBuyPlan = { viewModel.navigateTo(AppScreen.BuyPlanSection) }
+                    onOpenBuyPlan = { viewModel.navigateTo(AppScreen.BuyPlanSection) },
+                    onRunLocalhost = { openChrome -> viewModel.startLocalhostForActiveWebsite(openChrome) },
+                    onStopLocalhost = { viewModel.stopLocalhostServer() },
+                    onRefreshLocalhost = { viewModel.restartLocalhostServer() },
+                    onToggleAutoRunWebsite = { enabled -> viewModel.toggleAutoRunWebsite(enabled) }
                 )
 
                 AppScreen.BuildStudioAiProvidersSection -> BuildStudioAiProvidersScreen(

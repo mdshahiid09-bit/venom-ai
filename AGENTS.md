@@ -496,7 +496,14 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
   - Added `AppScreen.FavoriteContactsSection` & `AppScreen.FavoriteContactsSettingsSection`, Phone Contacts Picker + manual add/edit/delete, Contact Details with official Call / WhatsApp / SMS intents, confirmation dialogs, and Settings toggles/permissions.
 - **Encrypted Storage, AI Context & Gemini Live Tools (`FavoriteContactsModels.kt`, `FavoriteContactsRepository.kt`, `FavoriteContactsActions.kt`, `DeviceToolsExecutor.kt`, `GeminiLiveClient.kt`, `AIToolOrchestrator.kt`, `VenomViewModel.kt`):**
   - Encrypted local storage (`EncryptedSharedPreferences`), phone normalization, duplicate/invalid-number/missing-WhatsApp handling, per-contact AI instructions & rules injected into AI context, and `manage_favorite_contacts` + Favorite-aware `call_contact` / `send_whatsapp_message` / `search_contact` (`30` declared tools).
-- **Tests Added:** `FavoriteContactsRepositoryTest.kt` (5 JUnit tests) + updated `AppToolRegistryTest.kt` & `YouTubeIntegrationTest.kt` (`30` declared tools).
+- **Tests Added:** `FavoriteContactsRepositoryTest.kt` (5 JUnit tests) + updated `AppToolRegistryTest.kt` & `YouTubeIntegrationTest.kt` (`31` declared tools).
+
+#### Implemented (Website Preview & Localhost Run System — `v1.0.99`, `versionCode = 100`)
+- **In-App WebView & Top Toolbar (`BuildStudioWebsiteBuilderScreen.kt`, `BuildStudioDrawerViews.kt`, `BuildStudioScreen.kt`, `MainActivity.kt`):**
+  - Fixed `SecureWebsiteWebView` (`WebChromeClient`, `domStorageEnabled`, `databaseEnabled`, `useWideViewPort`, `MIXED_CONTENT_COMPATIBILITY_MODE`, tag-based load deduplication, direct `127.0.0.1:PORT` loading), added top-toolbar **Run**, **Preview**, **Refresh**, **Stop**, **Open in Chrome**, and **Auto Run Website** toggle.
+- **Voice `run_website` Tool & Auto-Run Flow (`GeminiLiveClient.kt`, `AIToolOrchestrator.kt`, `PlanEntitlementEngine.kt`, `VenomViewModel.kt`, `SecurePreferences.kt`):**
+  - Added `run_website` (`31` declared tools), `autoRunWebsite` persistence, and auto-run vs `"Your website is ready. Would you like me to run it?"` voice flow.
+- **Tests Added:** `WebsitePreviewRunTest.kt` (3 JUnit tests verifying real `127.0.0.1` HTTP server, error handling, and `run_website` arg validation).
 
 #### Pending (Part 10/10 & Unverified On-Device Checks)
 - Part 10/10 final polish/release automation items (not yet requested).

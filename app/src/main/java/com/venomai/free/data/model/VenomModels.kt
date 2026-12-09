@@ -158,7 +158,8 @@ data class VenomSettings(
     val voicePersonality: String = "Professional Jarvis",
     val orbStyleId: String = OrbStyle.DEFAULT.id,
     val girlfriendVoiceName: String = VoiceCatalog.DEFAULT_GIRLFRIEND_VOICE_ID,
-    val buildStudioThemeMode: BuildStudioThemeMode = BuildStudioThemeMode.SYSTEM
+    val buildStudioThemeMode: BuildStudioThemeMode = BuildStudioThemeMode.SYSTEM,
+    val autoRunWebsite: Boolean = false
 ) {
     val hasApiKey: Boolean
         get() = apiKey.isNotBlank()

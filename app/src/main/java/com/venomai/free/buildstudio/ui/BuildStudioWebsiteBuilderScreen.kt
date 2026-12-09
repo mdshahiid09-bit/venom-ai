@@ -3,6 +3,7 @@ package com.venomai.free.buildstudio.ui
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -49,6 +50,7 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -99,7 +101,11 @@ fun BuildStudioWebsiteBuilderScreen(
     onCreateShareIntent: (String, ByteArray) -> Intent,
     onResolveFallbackPrompt: (Boolean) -> Unit,
     onOpenPlansLicense: () -> Unit,
-    onOpenBuyPlan: () -> Unit
+    onOpenBuyPlan: () -> Unit,
+    onRunLocalhost: (Boolean) -> Unit = {},
+    onStopLocalhost: () -> Unit = {},
+    onRefreshLocalhost: () -> Unit = {},
+    onToggleAutoRunWebsite: (Boolean) -> Unit = {}
 ) {
     VenomBuildStudioTheme(themeMode = uiState.settings.buildStudioThemeMode) {
         val palette = LocalBuildStudioPalette.current
@@ -123,6 +129,10 @@ fun BuildStudioWebsiteBuilderScreen(
         }
         var mobileViewport by remember { mutableStateOf(true) }
         var fullScreenPreview by remember { mutableStateOf(false) }
+        var reloadNonce by remember { mutableStateOf(0) }
+        val activeLocalUrl = uiState.localServerState.url.takeIf {
+            uiState.localServerState.isRunning && it.isNotBlank()
+        }
 
         val safCreateLauncher = rememberLauncherForActivityResult(
             contract = ActivityResultContracts.CreateDocument("text/html")
@@ -165,16 +175,27 @@ fun BuildStudioWebsiteBuilderScreen(
                             color = palette.textPrimary
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = {
+                                reloadNonce++
+                                if (activeLocalUrl != null) onRefreshLocalhost()
+                            }) {
+                                Text("Refresh")
+                            }
+                            OutlinedButton(onClick = { onRunLocalhost(true) }) {
+                                Text("Chrome")
+                            }
                             OutlinedButton(onClick = { mobileViewport = !mobileViewport }) {
                                 Text(if (mobileViewport) "Desktop" else "Mobile")
                             }
                             Button(onClick = { fullScreenPreview = false }) {
-                                Text("Exit Full Screen")
+                                Text("Exit")
                             }
                         }
                     }
                     SecureWebsiteWebView(
                         html = uiState.activeWebsiteHtml,
+                        previewUrl = activeLocalUrl,
+                        reloadNonce = reloadNonce,
                         mobileViewport = mobileViewport,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -215,9 +236,69 @@ fun BuildStudioWebsiteBuilderScreen(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Single-file HTML/CSS/JS + AI Patch Editor",
+                                text = if (activeLocalUrl != null) "Live: $activeLocalUrl" else "Single-file HTML/CSS/JS + Localhost",
                                 style = MaterialTheme.typography.bodyMedium,
+                                color = if (activeLocalUrl != null) palette.secondary else palette.textSecondary,
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    // Prominent Top Toolbar: Run, Preview, Refresh, Stop, Open in Chrome + Auto-Run Toggle
+                    if (isUnlocked && uiState.activeWebsiteHtml.isNotBlank()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Button(onClick = { onRunLocalhost(true) }) {
+                                Text(if (activeLocalUrl != null) "Run / Open Chrome" else "Run")
+                            }
+                            FilledTonalButton(onClick = {
+                                selectedTab = WebsiteStudioTab.PREVIEW
+                                fullScreenPreview = true
+                            }) {
+                                Text("Preview")
+                            }
+                            OutlinedButton(onClick = {
+                                reloadNonce++
+                                if (activeLocalUrl != null) onRefreshLocalhost()
+                            }) {
+                                Text("Refresh")
+                            }
+                            if (activeLocalUrl != null) {
+                                OutlinedButton(onClick = onStopLocalhost) {
+                                    Text("Stop", color = palette.error)
+                                }
+                            }
+                            OutlinedButton(onClick = {
+                                if (activeLocalUrl != null) {
+                                    onRunLocalhost(true)
+                                } else {
+                                    val intent = onOpenChromeIntent(uiState.activeWebsiteHtml)
+                                    if (intent != null) {
+                                        try { context.startActivity(intent) } catch (_: Exception) {}
+                                    }
+                                }
+                            }) {
+                                Text("Open in Chrome")
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Auto Run Website (Localhost + Chrome on finish)",
+                                style = MaterialTheme.typography.labelMedium,
                                 color = palette.textSecondary
+                            )
+                            Switch(
+                                checked = uiState.settings.autoRunWebsite,
+                                onCheckedChange = onToggleAutoRunWebsite
                             )
                         }
                     }
@@ -416,6 +497,8 @@ fun BuildStudioWebsiteBuilderScreen(
 
                                     SecureWebsiteWebView(
                                         html = uiState.activeWebsiteHtml,
+                                        previewUrl = activeLocalUrl,
+                                        reloadNonce = reloadNonce,
                                         mobileViewport = mobileViewport,
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -651,6 +734,8 @@ fun BuildStudioWebsiteBuilderScreen(
 @Composable
 private fun SecureWebsiteWebView(
     html: String,
+    previewUrl: String? = null,
+    reloadNonce: Int = 0,
     mobileViewport: Boolean,
     modifier: Modifier = Modifier
 ) {
@@ -671,9 +756,13 @@ private fun SecureWebsiteWebView(
                 WebView(ctx).apply {
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
+                    settings.databaseEnabled = true
+                    settings.useWideViewPort = true
+                    settings.loadWithOverviewMode = true
                     settings.allowFileAccess = false
                     settings.allowContentAccess = false
-                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                    webChromeClient = WebChromeClient()
                     webViewClient = object : WebViewClient() {
                         override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                             val scheme = request?.url?.scheme?.lowercase().orEmpty()
@@ -683,9 +772,15 @@ private fun SecureWebsiteWebView(
                 }
             },
             update = { webView ->
-                webView.settings.useWideViewPort = !mobileViewport
-                webView.settings.loadWithOverviewMode = !mobileViewport
-                webView.loadDataWithBaseURL("https://venom.local/", html, "text/html", "utf-8", null)
+                val loadKey = "${previewUrl.orEmpty()}|${html.hashCode()}|$reloadNonce"
+                if (webView.tag != loadKey) {
+                    webView.tag = loadKey
+                    if (!previewUrl.isNullOrBlank()) {
+                        webView.loadUrl(previewUrl)
+                    } else {
+                        webView.loadDataWithBaseURL("http://127.0.0.1/", html, "text/html", "utf-8", null)
+                    }
+                }
             }
         )
     }

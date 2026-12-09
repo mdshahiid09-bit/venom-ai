@@ -156,7 +156,8 @@ fun BuildStudioScreen(
     onSaveProjectFile: (String, String, String) -> Unit,
     onToggleAutoVerify: (Boolean) -> Unit,
     onToggleAutoCheckpoint: (Boolean) -> Unit,
-    onToggleAutoExportZip: (Boolean) -> Unit
+    onToggleAutoExportZip: (Boolean) -> Unit,
+    onToggleAutoRunWebsite: (Boolean) -> Unit = {}
 ) {
     VenomBuildStudioTheme(themeMode = uiState.settings.buildStudioThemeMode) {
         val palette = LocalBuildStudioPalette.current
@@ -587,6 +588,7 @@ fun BuildStudioScreen(
                             onToggleAutoVerify = onToggleAutoVerify,
                             onToggleAutoCheckpoint = onToggleAutoCheckpoint,
                             onToggleAutoExportZip = onToggleAutoExportZip,
+                            onToggleAutoRunWebsite = onToggleAutoRunWebsite,
                             onOpenAiProviders = onOpenAiProviders,
                             onOpenApiKey = onOpenApiKey,
                             onOpenBackup = onOpenBackup,

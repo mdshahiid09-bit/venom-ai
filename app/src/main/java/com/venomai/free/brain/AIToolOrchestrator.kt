@@ -131,7 +131,7 @@ class AIToolOrchestrator(
             val rawResult = withContext(Dispatchers.IO) {
                 try {
                     withTimeout(timeoutMs) {
-                        if (AppToolRegistry.isApprovedAppTool(call.name) && customAppToolExecutor != null) {
+                        if ((AppToolRegistry.isApprovedAppTool(call.name) || call.name == "run_website") && customAppToolExecutor != null) {
                             customAppToolExecutor(call) ?: ToolExecutionResult(
                                 responseText = "${call.name} failed: no handler registered",
                                 chatNotice = "handler missing",
@@ -213,6 +213,14 @@ class AIToolOrchestrator(
                         act !in setOf("list", "search", "add", "update", "delete") -> "unsupported action '$act'"
                         act == "add" && str("name").isEmpty() -> "contact 'name' is required for add"
                         act == "add" && str("phone").isEmpty() && str("phoneNumber").isEmpty() -> "phone number is required for add"
+                        else -> null
+                    }
+                }
+                "run_website" -> {
+                    val act = str("action").lowercase()
+                    when {
+                        act.isEmpty() -> "'action' is required (start, stop, refresh, open_chrome, status)"
+                        act !in setOf("start", "stop", "refresh", "open_chrome", "status") -> "unsupported run_website action '$act'"
                         else -> null
                     }
                 }

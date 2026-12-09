@@ -1473,7 +1473,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     addLog("TOOL", "${call.name} -> ${res.chatNotice}", isError = res.isError)
                 },
                 customAppToolExecutor = { call ->
-                    executeApprovedAppTool(call, isLiveSession)
+                    if (call.name == "run_website") executeRunWebsiteTool(call)
+                    else executeApprovedAppTool(call, isLiveSession)
                 }
             )
             runs.forEach { run ->
@@ -4795,25 +4796,121 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         if (sig == lastAnnouncedCompletionSignature && sig.isNotBlank()) return
         lastAnnouncedCompletionSignature = sig
 
+        val autoRun = _uiState.value.settings.autoRunWebsite
         postBuildStudioNotification(
             notificationId = NOTIF_WEBSITE_ID,
             title = "Website Ready: $projectName",
-            message = "$projectName (v$versionNumber) index.html created & verified. Tap to preview or run on localhost.",
+            message = if (autoRun) {
+                "$projectName (v$versionNumber) ready & auto-running on localhost."
+            } else {
+                "$projectName (v$versionNumber) index.html created & verified. Tap to preview or run on localhost."
+            },
             ongoing = false,
             projectId = projectId,
             targetScreen = AppScreen.BuildStudioWebsiteBuilderSection
         )
+        if (autoRun) {
+            val url = startLocalhostForActiveWebsite(openInChrome = true)
+            _uiState.update {
+                it.copy(
+                    awaitingLocalhostRunConfirmation = false,
+                    liveSummaryText = "Completed '$projectName' (v$versionNumber) • Running at ${url ?: "localhost"}."
+                )
+            }
+            val liveState = _uiState.value.connectionState
+            if (liveState != LiveConnectionState.IDLE && liveState != LiveConnectionState.ERROR) {
+                liveClient.sendTextMessage(
+                    "[BUILD STUDIO COMPLETED] Speak clearly to the user: \"Your website has been successfully created and is now running on localhost.\""
+                )
+            }
+        } else {
+            _uiState.update {
+                it.copy(
+                    awaitingLocalhostRunConfirmation = true,
+                    liveSummaryText = "Completed '$projectName' (v$versionNumber) • Single-file index.html ready."
+                )
+            }
+            val liveState = _uiState.value.connectionState
+            if (liveState != LiveConnectionState.IDLE && liveState != LiveConnectionState.ERROR) {
+                liveClient.sendTextMessage(
+                    "[BUILD STUDIO COMPLETED] Speak clearly to the user: \"Your website has been successfully created.\" " +
+                        "Then ask: \"Your website is ready. Would you like me to run it?\""
+                )
+            }
+        }
+    }
+
+    fun toggleAutoRunWebsite(enabled: Boolean) {
+        val updated = _uiState.value.settings.copy(autoRunWebsite = enabled)
+        storage.saveSettings(updated)
         _uiState.update {
             it.copy(
-                awaitingLocalhostRunConfirmation = true,
-                liveSummaryText = "Completed '$projectName' (v$versionNumber) • Single-file index.html ready."
+                settings = updated,
+                snackbarMessage = if (enabled) "Auto Run Website ON" else "Auto Run Website OFF"
             )
         }
-        val liveState = _uiState.value.connectionState
-        if (liveState != LiveConnectionState.IDLE && liveState != LiveConnectionState.ERROR) {
-            liveClient.sendTextMessage(
-                "[BUILD STUDIO COMPLETED] Speak clearly to the user: \"Your website has been successfully created.\" " +
-                    "Then ask: \"Your website is ready. Would you like me to run it on localhost?\""
+    }
+
+    private fun executeRunWebsiteTool(call: LiveFunctionCall): com.venomai.free.data.tools.ToolExecutionResult {
+        val action = call.args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase() ?: "start"
+        return when (action) {
+            "start", "open_chrome" -> {
+                val url = startLocalhostForActiveWebsite(openInChrome = true)
+                if (url != null) {
+                    com.venomai.free.data.tools.ToolExecutionResult(
+                        responseText = "Website local server started at $url and opened in Chrome.",
+                        chatNotice = "Running $url"
+                    )
+                } else {
+                    val err = _uiState.value.localServerState.errorMessage ?: "No website project found."
+                    com.venomai.free.data.tools.ToolExecutionResult(
+                        responseText = "Failed to start website: $err",
+                        chatNotice = err,
+                        isError = true
+                    )
+                }
+            }
+            "refresh" -> {
+                restartLocalhostServer()
+                val st = _uiState.value.localServerState
+                if (st.isRunning) {
+                    com.venomai.free.data.tools.ToolExecutionResult(
+                        responseText = "Website server refreshed at ${st.url}.",
+                        chatNotice = "Refreshed ${st.url}"
+                    )
+                } else {
+                    com.venomai.free.data.tools.ToolExecutionResult(
+                        responseText = "Website refresh failed: ${st.errorMessage ?: "server not running"}",
+                        chatNotice = "refresh failed",
+                        isError = true
+                    )
+                }
+            }
+            "stop" -> {
+                stopLocalhostServer()
+                com.venomai.free.data.tools.ToolExecutionResult(
+                    responseText = "Localhost website server stopped.",
+                    chatNotice = "Server stopped"
+                )
+            }
+            "status" -> {
+                val st = _uiState.value.localServerState
+                if (st.isRunning) {
+                    com.venomai.free.data.tools.ToolExecutionResult(
+                        responseText = "Website '${st.projectName}' is running at ${st.url}.",
+                        chatNotice = st.url
+                    )
+                } else {
+                    com.venomai.free.data.tools.ToolExecutionResult(
+                        responseText = "Localhost website server is currently stopped.",
+                        chatNotice = "Stopped"
+                    )
+                }
+            }
+            else -> com.venomai.free.data.tools.ToolExecutionResult(
+                responseText = "Unsupported run_website action '$action'.",
+                chatNotice = "invalid action",
+                isError = true
             )
         }
     }

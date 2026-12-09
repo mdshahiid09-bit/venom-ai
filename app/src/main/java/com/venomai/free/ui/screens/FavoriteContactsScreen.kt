@@ -69,15 +69,17 @@ import com.venomai.free.data.contacts.FavoriteContact
 import com.venomai.free.data.contacts.FavoriteContactMutationResult
 import com.venomai.free.data.contacts.FavoriteContactsActions
 import com.venomai.free.data.contacts.FavoriteContactsSettings
-import com.venomai.free.ui.theme.VenomBg
-import com.venomai.free.ui.theme.VenomCard
-import com.venomai.free.ui.theme.VenomCyan
-import com.venomai.free.ui.theme.VenomEmerald
-import com.venomai.free.ui.theme.VenomPurple
-import com.venomai.free.ui.theme.VenomRed
-import com.venomai.free.ui.theme.VenomSurface
-import com.venomai.free.ui.theme.VenomTextPrimary
-import com.venomai.free.ui.theme.VenomTextSecondary
+import com.venomai.free.ui.theme.VenomColors
+
+private val VenomBg = VenomColors.DeepSpace
+private val VenomCard = VenomColors.MidnightSurface
+private val VenomSurface = VenomColors.MidnightSurface
+private val VenomCyan = VenomColors.CyanAccent
+private val VenomEmerald = VenomColors.EmeraldAccent
+private val VenomPurple = VenomColors.VioletAccent
+private val VenomRed = VenomColors.CrimsonAccent
+private val VenomTextPrimary = VenomColors.TextPrimary
+private val VenomTextSecondary = VenomColors.TextSecondary
 
 @Composable
 fun FavoriteContactsScreen(

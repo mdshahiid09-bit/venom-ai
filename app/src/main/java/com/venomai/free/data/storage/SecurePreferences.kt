@@ -97,6 +97,7 @@ class SecurePreferences(context: Context) : BuildStudioProviderVault {
         val buildStudioThemeMode = BuildStudioThemeMode.fromId(
             configPrefs.getString(KEY_BUILD_STUDIO_THEME, BuildStudioThemeMode.SYSTEM.id)
         )
+        val autoRunWebsite = configPrefs.getBoolean(KEY_AUTO_RUN_WEBSITE, false)
 
         return VenomSettings(
             apiKey = apiKey.trim(),
@@ -116,7 +117,8 @@ class SecurePreferences(context: Context) : BuildStudioProviderVault {
             voicePersonality = voicePersonality,
             orbStyleId = orbStyleId,
             girlfriendVoiceName = girlfriendVoice,
-            buildStudioThemeMode = buildStudioThemeMode
+            buildStudioThemeMode = buildStudioThemeMode,
+            autoRunWebsite = autoRunWebsite
         )
     }
 
@@ -168,6 +170,7 @@ class SecurePreferences(context: Context) : BuildStudioProviderVault {
             .putString(KEY_ORB_STYLE, nextOrb)
             .putString(KEY_GIRLFRIEND_VOICE, if (VoiceCatalog.isAllowedForGirlfriendMode(settings.girlfriendVoiceName)) settings.girlfriendVoiceName else VoiceCatalog.DEFAULT_GIRLFRIEND_VOICE_ID)
             .putString(KEY_BUILD_STUDIO_THEME, settings.buildStudioThemeMode.id)
+            .putBoolean(KEY_AUTO_RUN_WEBSITE, settings.autoRunWebsite)
             .apply()
     }
 
@@ -682,6 +685,7 @@ class SecurePreferences(context: Context) : BuildStudioProviderVault {
         private const val KEY_PREVIOUS_VOICE_PERSONALITY = "venom_previous_voice_personality"
         private const val KEY_GIRLFRIEND_VOICE = "venom_girlfriend_voice"
         private const val KEY_BUILD_STUDIO_THEME = "venom_build_studio_theme"
+        private const val KEY_AUTO_RUN_WEBSITE = "venom_auto_run_website"
         private const val KEY_BUILD_STUDIO_AI_CONFIG_JSON = "venom_build_studio_ai_config_json"
         private const val KEY_BACKUP_SCHEDULE_FREQ = "venom_backup_schedule_freq"
         private const val KEY_LAST_SCHEDULED_BACKUP_MS = "venom_last_scheduled_backup_ms"

@@ -95,7 +95,8 @@ data class PlanEntitlements(
             "search_contact",
             "call_contact",
             "get_recent_notifications",
-            "manage_favorite_contacts"
+            "manage_favorite_contacts",
+            "run_website"
         )
     }
 }

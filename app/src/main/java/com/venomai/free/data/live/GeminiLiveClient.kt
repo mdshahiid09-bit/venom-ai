@@ -687,6 +687,20 @@ class GeminiLiveClient(
                     })
                     put("required", buildJsonArray { add(JsonPrimitive("action")) })
                 })
+            },
+            buildJsonObject {
+                put("name", "run_website")
+                put("description", "Start, stop, refresh, check status, or open in Chrome the active generated Build Studio website on local HTTP server (127.0.0.1).")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("action", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Operation: 'start', 'stop', 'refresh', 'open_chrome', or 'status'")
+                        })
+                    })
+                    put("required", buildJsonArray { add(JsonPrimitive("action")) })
+                })
             }
         )
 
@@ -724,6 +738,7 @@ class GeminiLiveClient(
             "14) Notifications: never guess notifications — always call get_recent_notifications; only set include_messaging_content=true when the user explicitly asks to read WhatsApp/messaging notification text. " +
             "15) Memory privacy: never store sensitive or personal details without the user's explicit permission or request. " +
             "16) Background noise & unclear speech: ignore distant conversations, TV, traffic, or random short noise fragments (like isolated 'Hello', 'Aló', '¿Cómo?'); if audio is unclear or ambiguous, do NOT guess or call tools — ask the user to repeat clearly. " +
-            "17) Favorite Contacts: use manage_favorite_contacts(action='list'|'search'|'add'|'update'|'delete') to manage favorite contacts, nicknames, relationships, and custom per-contact AI rules. For 'call' or 'WhatsApp' commands like 'Mummy ko call karo' or 'Rahul ka WhatsApp kholo', call call_contact / send_whatsapp_message (with empty message to just open chat) and ALWAYS ask clarification if multiple contacts match."
+            "17) Favorite Contacts: use manage_favorite_contacts(action='list'|'search'|'add'|'update'|'delete') to manage favorite contacts, nicknames, relationships, and custom per-contact AI rules. For 'call' or 'WhatsApp' commands like 'Mummy ko call karo' or 'Rahul ka WhatsApp kholo', call call_contact / send_whatsapp_message (with empty message to just open chat) and ALWAYS ask clarification if multiple contacts match. " +
+            "18) Website Localhost Run: use run_website(action='start'|'stop'|'refresh'|'open_chrome'|'status') when the user asks to run, start, refresh, stop, or open the generated website in Chrome."
     }
 }
