@@ -1379,11 +1379,14 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun sendLiveText(text: String) {
+    fun sendLiveText(
+        text: String,
+        attachments: List<com.venomai.free.data.chat.ChatAttachment> = emptyList()
+    ) {
         val cleaned = text.trim()
-        if (cleaned.isEmpty()) return
+        if (cleaned.isEmpty() && attachments.isEmpty()) return
         val now = System.currentTimeMillis()
-        if (cleaned.equals(lastSentText, ignoreCase = true) && (now - lastSentAtMs) < 1200L) {
+        if (attachments.isEmpty() && cleaned.equals(lastSentText, ignoreCase = true) && (now - lastSentAtMs) < 1200L) {
             return
         }
         lastSentText = cleaned
@@ -1394,8 +1397,30 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        if (!isLiveSessionActive(state.connectionState)) {
-            sendStandaloneChatText(cleaned)
+        val hasNonImageAttachment = attachments.any { !it.isImage }
+        if (!isLiveSessionActive(state.connectionState) || hasNonImageAttachment) {
+            sendStandaloneChatText(cleaned, attachments)
+            return
+        }
+
+        if (attachments.isNotEmpty()) {
+            // Live voice is active & user sent image(s): stream image frame(s) directly to Gemini Live Vision
+            attachments.forEach { att ->
+                att.base64Data?.let { b64 ->
+                    runCatching {
+                        val bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+                        if (bytes.isNotEmpty()) liveClient.sendVideoFrame(bytes)
+                    }
+                }
+            }
+            val livePrompt = cleaned.ifBlank { "Please look at this image I just sent and explain what you see." }
+            val badgeLine = attachments.joinToString(" • ") { "🖼️ ${it.displayName}" }
+            if (liveClient.sendTextMessage(livePrompt)) {
+                lastLiveTextExchangeAtMs = System.currentTimeMillis()
+                val nextUsed = storage.incrementDailyTurnsUsed()
+                _uiState.update { it.copy(dailyTurnsUsed = nextUsed) }
+                appendTranscriptMessage(TranscriptRole.USER, "$badgeLine\n$livePrompt")
+            }
             return
         }
 
@@ -1440,7 +1465,10 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun sendStandaloneChatText(cleaned: String) {
+    private fun sendStandaloneChatText(
+        cleaned: String,
+        attachments: List<com.venomai.free.data.chat.ChatAttachment> = emptyList()
+    ) {
         if (chatRequestJob?.isActive == true) {
             _uiState.update { it.copy(snackbarMessage = "Waiting for previous AI Chat reply...") }
             return
@@ -1451,10 +1479,19 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 dailyTurnsUsed = nextUsed,
                 errorBanner = null,
-                liveOutputPreview = "Thinking..."
+                liveOutputPreview = if (attachments.isNotEmpty()) "Analyzing attachment..." else "Thinking..."
             )
         }
-        appendTranscriptMessage(TranscriptRole.USER, cleaned)
+        val displayMsg = if (attachments.isNotEmpty()) {
+            val badges = attachments.joinToString(" • ") { att ->
+                val icon = if (att.isImage) "🖼️" else "📎"
+                "$icon ${att.displayName}"
+            }
+            if (cleaned.isNotBlank()) "$badges\n$cleaned" else badges
+        } else {
+            cleaned
+        }
+        appendTranscriptMessage(TranscriptRole.USER, displayMsg)
         val historySnapshot = conversationContext.toList()
 
         chatRequestJob = viewModelScope.launch {
@@ -1491,6 +1528,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     systemInstruction = systemPrompt,
                     recentContext = historySnapshot,
                     userText = cleaned,
+                    attachments = attachments,
                     systemInstructionProvider = { buildTextChatSystemPrompt(historySnapshot) },
                     onExecuteTools = { calls -> executeUnifiedToolBatch(calls, isLiveSession = false) }
                 )
@@ -1852,6 +1890,31 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
         latestCameraFrameJpeg = jpegBytes
         liveClient.sendVideoFrame(jpegBytes)
+    }
+
+    fun captureCameraFrameAndAsk() {
+        val state = _uiState.value
+        val frame = latestCameraFrameJpeg
+        if (isLiveSessionActive(state.connectionState)) {
+            if (frame != null) liveClient.sendVideoFrame(frame)
+            liveClient.sendTextMessage("Look at what is right in front of my camera right now and tell me clearly what you see.")
+            _uiState.update { it.copy(snackbarMessage = "Frame sent to Venom AI Live Vision.") }
+        } else if (frame != null && state.settings.hasApiKey) {
+            val b64 = android.util.Base64.encodeToString(frame, android.util.Base64.NO_WRAP)
+            val att = com.venomai.free.data.chat.ChatAttachment(
+                displayName = "camera_capture.jpg",
+                mimeType = "image/jpeg",
+                base64Data = b64,
+                isImage = true,
+                sizeBytes = frame.size.toLong()
+            )
+            sendStandaloneChatText("Look at this photo I just captured with the camera and describe clearly what you see.", listOf(att))
+            _uiState.update { it.copy(snackbarMessage = "Captured frame sent to Venom AI.") }
+        } else if (!state.settings.hasApiKey) {
+            _uiState.update { it.copy(showApiKeyMissingDialog = true) }
+        } else {
+            _uiState.update { it.copy(snackbarMessage = "Camera warming up — tap Capture again in a moment.") }
+        }
     }
 
     // TOOL 1: ORB CHANGE

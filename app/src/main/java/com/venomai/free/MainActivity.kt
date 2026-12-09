@@ -788,6 +788,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                                     onOpenMenu = { viewModel.selectTab(MainTab.MODULES) },
                                     onOpenSettings = { viewModel.navigateTo(AppScreen.SettingsHub) },
                                     onSendText = { viewModel.sendLiveText(it) },
+                                    onSendTextWithAttachments = { txt, atts -> viewModel.sendLiveText(txt, atts) },
                                     onRequestClearChat = { viewModel.requestClearChat() },
                                     onStartMic = { requestMicAndToggle() },
                                     onDismissError = { viewModel.dismissErrorBanner() },
@@ -821,6 +822,27 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                             onMicClick = { requestMicAndToggle() },
                             modifier = Modifier.align(Alignment.BottomCenter)
                         )
+
+                        if (uiState.isLiveCameraEnabled) {
+                            com.venomai.free.ui.components.FullScreenLiveCameraOverlay(
+                                useFrontCamera = uiState.useFrontCamera,
+                                connectionState = uiState.connectionState,
+                                isMuted = uiState.isMuted,
+                                liveCaption = uiState.liveOutputPreview.ifBlank { uiState.liveInputPreview },
+                                onToggleLens = { viewModel.flipLiveCameraLens() },
+                                onClose = { viewModel.closeLiveCamera() },
+                                onMicToggle = {
+                                    if (uiState.connectionState == LiveConnectionState.IDLE || uiState.connectionState == LiveConnectionState.ERROR) {
+                                        requestMicAndToggle()
+                                    } else {
+                                        viewModel.toggleMute()
+                                    }
+                                },
+                                onCaptureAndAsk = { viewModel.captureCameraFrameAndAsk() },
+                                onFrameCaptured = { viewModel.onCameraFrameCaptured(it) },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
                     }
                 }
             }

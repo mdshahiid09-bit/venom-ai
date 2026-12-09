@@ -57,7 +57,6 @@ import com.venomai.free.data.model.OrbStyle
 import com.venomai.free.data.model.VenomPresets
 import com.venomai.free.data.model.VenomUiState
 import com.venomai.free.ui.components.ClayColors
-import com.venomai.free.ui.components.LiveCameraVisionPip
 import com.venomai.free.ui.components.VenomOrb
 import com.venomai.free.ui.components.claySurface
 import kotlinx.coroutines.delay
@@ -585,18 +584,7 @@ fun HomeScreen(
         announcement = activeAnnouncement,
         onDismiss = onDismissAnnouncement
     )
-        if (uiState.isLiveCameraEnabled) {
-            LiveCameraVisionPip(
-                useFrontCamera = uiState.useFrontCamera,
-                onToggleLens = onFlipCameraLens,
-                onClose = onToggleCamera,
-                onFrameCaptured = onCameraFrameCaptured,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .statusBarsPadding()
-                    .padding(top = 74.dp, end = 16.dp)
-            )
-        }
+
     }
 }
 

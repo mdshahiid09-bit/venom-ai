@@ -1,7 +1,15 @@
 package com.venomai.free.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material3.Surface
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -77,6 +85,7 @@ fun CustomizationScreen(
     val activePreview = previewOptions[previewIndex]
     val hasUnsavedChanges = selectedStyle != savedStyle
 
+    Box(modifier = Modifier.fillMaxSize()) {
     SectionScaffold(
         title = "Customization",
         subtitle = "Choose your live Venom AI ORB visual style",
@@ -202,7 +211,7 @@ fun CustomizationScreen(
                         .height(48.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = VenomColors.VioletAccent,
-                        contentColor = Color.White
+                        contentColor = VenomColors.onAccent(VenomColors.VioletAccent)
                     ),
                     shape = RoundedCornerShape(14.dp)
                 ) {
@@ -307,6 +316,89 @@ fun CustomizationScreen(
                 if (rowStyles.size == 1) Spacer(modifier = Modifier.weight(1f))
             }
         }
+
+        if (hasUnsavedChanges) {
+            Spacer(modifier = Modifier.height(88.dp))
+        }
+    }
+
+    AnimatedVisibility(
+        visible = hasUnsavedChanges,
+        enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+        exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+    ) {
+        Surface(
+            color = Color(0xEE0F172A),
+            shape = RoundedCornerShape(22.dp),
+            border = BorderStroke(1.2.dp, VenomColors.VioletAccent.copy(alpha = 0.75f)),
+            shadowElevation = 14.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                VenomOrb(
+                    connectionState = LiveConnectionState.LISTENING,
+                    inputAmplitude = 0.24f,
+                    outputAmplitude = 0f,
+                    onTap = {},
+                    orbSize = 42.dp,
+                    orbStyle = selectedStyle,
+                    isPreview = true
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = selectedStyle.displayName,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "Tap Apply to activate live on Home",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFFCBD5E1),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Button(
+                    onClick = {
+                        if (!entitlements.isOrbAllowed(selectedStyle.id)) {
+                            lockedOrbPrompt = selectedStyle
+                        } else {
+                            onUpdateSettings("ORB style set to ${selectedStyle.displayName}.") {
+                                it.copy(orbStyleId = selectedStyle.id)
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = VenomColors.VioletAccent,
+                        contentColor = VenomColors.onAccent(VenomColors.VioletAccent)
+                    ),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_check),
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text("Apply", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
     }
 
     lockedOrbPrompt?.let { lockedOrb ->

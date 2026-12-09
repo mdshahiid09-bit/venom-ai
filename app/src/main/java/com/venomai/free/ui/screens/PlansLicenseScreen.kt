@@ -152,12 +152,12 @@ fun PlansLicenseScreen(
 
             val ent = uiState.currentEntitlements()
             val usageLabel = if (ent.isAdminUnlimited) {
-                "ADMIN UNLIMITED (${license.formattedExpiry()}): Unlimited Voice • All 21 Tools, Capacity & Future Features Included Forever"
+                "ADMIN UNLIMITED (${license.formattedExpiry()}): Unlimited Voice • All ${com.venomai.free.data.live.GeminiLiveClient.getTotalDeclaredToolCount()} Tools, Capacity & Future Features Included Forever"
             } else if (ent.dailyVoiceSecondsLimit < 0) {
                 if (ent.futureFeaturesIncluded) {
-                    "MAX (1 Year): Unlimited Voice • All 21 Tools & Current + Upcoming New Features INCLUDED"
+                    "MAX (1 Year): Unlimited Voice • All ${com.venomai.free.data.live.GeminiLiveClient.getTotalDeclaredToolCount()} Tools & Current + Upcoming New Features INCLUDED"
                 } else {
-                    "PRO (1 Month): Unlimited Voice • All 21 Tools & All Current Features UNLOCKED"
+                    "PRO (1 Month): Unlimited Voice • All ${com.venomai.free.data.live.GeminiLiveClient.getTotalDeclaredToolCount()} Tools & All Current Features UNLOCKED"
                 }
             } else {
                 val usedTxt = PlanEntitlementEngine.formatSecondsShort(uiState.dailyVoiceSecondsUsed)
@@ -291,7 +291,7 @@ fun PlansLicenseScreen(
                         .height(48.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = VenomColors.VioletAccent,
-                        contentColor = Color.White
+                        contentColor = VenomColors.onAccent(VenomColors.VioletAccent)
                     ),
                     shape = RoundedCornerShape(14.dp)
                 ) {

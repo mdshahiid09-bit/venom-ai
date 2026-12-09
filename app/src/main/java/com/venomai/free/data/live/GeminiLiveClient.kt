@@ -1068,6 +1068,25 @@ class GeminiLiveClient(
             }
         )
 
+        fun getLiveDeclaredToolNames(): List<String> =
+            (buildDeviceAndMemoryDeclarations() + AppToolRegistry.buildFunctionDeclarationsList())
+                .mapNotNull { it["name"]?.jsonPrimitive?.contentOrNull?.trim() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+
+        fun getTotalDeclaredToolCount(): Int = getLiveDeclaredToolNames().size
+
+        fun buildDynamicToolInventorySummary(): String {
+            val allNames = getLiveDeclaredToolNames()
+            val count = allNames.size
+            val orbCount = com.venomai.free.data.model.OrbStyle.entries.size
+            return "[LIVE TOOL & CAPABILITY INVENTORY — AUTO-SYNCED, AUTHORITATIVE]\n" +
+                "Total Active Declared Function Tools: $count (+ native Google Search live web grounding = ${count + 1} top-level capabilities, plus multi-action category gateways covering 35+ sub-tools across hardware, screen vision/automation, communication/SOS, productivity/media, and weather/travel).\n" +
+                "CRITICAL COUNTING RULE: Whenever the user asks how many tools or features you have (e.g. 'tumhare paas kitne tools hain?', 'how many tools do you have?'), NEVER quote an outdated smaller count — ALWAYS state the exact live auto-synced count above ($count active function tools + live Google Search grounding, plus $orbCount Orb styles, Full-Screen Live Camera Vision, and Chat Image/File Vision) and summarize your real categories accurately.\n" +
+                "Complete Live Declared Tools ($count): ${allNames.joinToString(", ")}.\n" +
+                "Active Multimodal & Vision Capabilities: (1) Full-Screen Live Camera Vision (when user opens the camera, you receive real-time camera frames and can describe, read, identify objects, solve problems, or help live), (2) Chat '+' Image & File Upload (you can see uploaded photos/images and read uploaded PDFs, documents, code, and text files)."
+        }
+
         fun buildFunctionDeclarationsOnlyJsonArray(): JsonArray = buildAllToolsJsonArray(includeGoogleSearch = false)
 
         fun buildAllToolsJsonArray(

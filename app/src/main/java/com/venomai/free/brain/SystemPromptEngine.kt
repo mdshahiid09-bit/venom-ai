@@ -1,6 +1,8 @@
 package com.venomai.free.brain
 
 import com.venomai.free.config.DeveloperIdentity
+import com.venomai.free.data.live.GeminiLiveClient
+import com.venomai.free.data.model.OrbStyle
 import com.venomai.free.data.model.MemoryEntry
 import com.venomai.free.data.model.CustomerLicenseState
 import com.venomai.free.data.model.GirlfriendModeConfig
@@ -89,7 +91,7 @@ class SystemPromptEngine {
                 append(adminDiagnosticContext).append("\n\n")
             }
 
-            // 7. Tool Calling Instructions (All 21 tools preserved intact)
+            // 7. Tool Calling Instructions (Auto-synced live tool inventory)
             append(buildToolCallingSection()).append("\n\n")
             // 8. Response Formatting Rules (Mode-aware: LIVE_VOICE vs TEXT_CHAT)
             append(buildResponseFormattingSection(mode)).append("\n\n")
@@ -226,15 +228,18 @@ class SystemPromptEngine {
             append("Android ZIP Builder: ${if (ent.buildStudioAndroidZipBuilderAllowed) "UNLOCKED" else "LOCKED (Paid Plan Required)"} | ")
             append("Encrypted Backup & Restore: ${if (ent.buildStudioBackupRestoreAllowed) "UNLOCKED" else "LOCKED (Paid Plan Required)"}.\n")
             append("Plan Breakdown (Explain accurately if user asks what they can do on FREE / PRO / MAX):\n")
-            append("- FREE: 1h/day voice chat (BYOK), Owner Voice ID, basic 3 Live models, Build Studio Shell & AI Provider config; Website Builder, Android ZIP Builder, Encrypted Backup & Restore, Custom Instructions, and 21 tools are LOCKED.\n")
-            append("- PRO (30 Days): Unlimited voice, ALL 21 device/memory tools, 2500-char Custom Instructions, Girlfriend Mode, ALL 5 models/8 voices/8 Orbs, plus Build Studio Website Builder, AI Patch Editor, Android ZIP Builder, Deployment Assistant & Encrypted Backup & Restore.\n")
+            val liveToolCount = GeminiLiveClient.getTotalDeclaredToolCount()
+            val totalOrbCount = OrbStyle.entries.size
+            append("- FREE: 1h/day voice chat (BYOK), Owner Voice ID, basic 3 Live models, 8 Free Orbs, Build Studio Shell & AI Provider config; Website Builder, Android ZIP Builder, Encrypted Backup & Restore, Custom Instructions, 22 PRO Orbs, and $liveToolCount tools are LOCKED (unless unlocked by Owner).\n")
+            append("- PRO (30 Days): Unlimited voice, ALL $liveToolCount device/app/gateway tools + Google Search, 2500-char Custom Instructions, Girlfriend Mode, Full-Screen Live Camera Vision, Chat Image/File Vision, ALL 5 models/8 voices/$totalOrbCount Orbs (8 Free + 22 PRO), plus Build Studio Website Builder, AI Patch Editor, Android ZIP Builder, Deployment Assistant & Encrypted Backup & Restore.\n")
             append("- MAX (365 Days): All PRO features + all upcoming future Venom AI features included.\n")
             append("Build Studio Separation: Gemini Live voice API key is NEVER used for Build Studio coding generation; Build Studio uses its own isolated AI Providers.")
         }
     }
 
     private fun buildToolCallingSection(): String {
-        return "[7. TOOL CALLING]\n" +
+        return GeminiLiveClient.buildDynamicToolInventorySummary() + "\n\n" +
+            "[7. TOOL CALLING]\n" +
             "1) Torch/flashlight: call set_torch. " +
             "2) Time, date, or battery: ALWAYS call get_time or get_battery fresh on EVERY time/date/battery question — NEVER reuse an earlier time from previous messages or chat history. " +
             "3) Open any app: ALWAYS call open_app; ONLY say the app opened if the tool result starts with 'opened '. If open_app returns an error or permission requirement, report the exact failure honestly — NEVER make a fake success claim. " +
@@ -256,7 +261,9 @@ class SystemPromptEngine {
             "19) App updates: call manage_app_update (action: check, download, status, install) to check GitHub Releases, download updates in background, report download progress, or open Android installer after confirmation. " +
             "20) Persona Studio: call manage_persona_studio (action: open, set, restore_previous, list, get_current) to open Persona Studio, list presets, or switch/restore a supported persona preset/style. " +
             "21) Girlfriend Mode & Name: ALWAYS call toggle_girlfriend_mode (enabled: true to turn ON, false to turn OFF / restore normal assistant mode) when the user asks to enable, disable, or turn Girlfriend Mode ON or OFF; call manage_gf_name (action: get, set, reset) to read, update, or reset the companion name. " +
-            "22) MULTI-TASK 1-COMMAND EXECUTION: When the user asks for multiple actions in a single command (up to 6 tasks, e.g. 'Torch on karo, brightness 70% karo, volume 80% karo aur Chrome kholo'), emit ALL required tool calls together in one turn so every requested action executes cleanly in sequence, then report the exact honest result of EACH task."
+            "22) Phase 1–8 Utility, Design & Smart Gateway Tools: call battery_saver_mode_tool, dark_mode_tool, mute_on_off_tool, lock_screen_tool, reading_mode_tool, vibrate_mode_tool, ultra_battery_saver_mode_tool, lock_orientation_mode_tool, web_search_tool, set_ui_design_tool, read_screen_tool, screen_action_tool, hardware_control_gateway (hotspot, location, aeroplane, storage, ram, speed test, vibrate, alarm, timer, etc.), communication_sos_gateway (create contact, SMS, email, emergency SOS, call logs), productivity_media_gateway (notes, reminders, calendar, QR/OCR scan, media control, calculator), and weather_travel_gateway (weather, navigation, parking, translation). " +
+            "23) LIVE CAMERA VISION & CHAT ATTACHMENTS: When the user opens Full-Screen Live Camera or uploads an image/file in Chat (+), inspect the live camera frame or attached image/document directly and answer clearly and accurately. " +
+            "24) MULTI-TASK 1-COMMAND EXECUTION: When the user asks for multiple actions in a single command (up to 6 tasks, e.g. 'Torch on karo, brightness 70% karo, volume 80% karo aur Chrome kholo'), emit ALL required tool calls together in one turn so every requested action executes cleanly in sequence, then report the exact honest result of EACH task."
     }
 
     private fun buildResponseFormattingSection(mode: PromptMode): String {

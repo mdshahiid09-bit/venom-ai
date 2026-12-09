@@ -204,7 +204,7 @@ private fun OptionTile(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(15.dp))
-            .background(if (selected) accent.copy(alpha = 0.16f) else Color(0xFFEEF3FD))
+            .background(if (selected) accent.copy(alpha = 0.16f) else VenomColors.GlassFillStrong)
             .border(
                 1.dp,
                 if (selected) accent else VenomColors.GlassBorderSubtle,
@@ -366,7 +366,7 @@ fun ApiKeySectionScreen(
                     .height(50.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = VenomColors.CyanAccent,
-                    contentColor = Color.White
+                    contentColor = VenomColors.onAccent(VenomColors.VioletAccent)
                 ),
                 shape = RoundedCornerShape(14.dp)
             ) {
@@ -687,7 +687,7 @@ fun PersonaSectionScreen(
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = VenomColors.CyanAccent,
-                    contentColor = Color.White
+                    contentColor = VenomColors.onAccent(VenomColors.VioletAccent)
                 ),
                 shape = RoundedCornerShape(14.dp)
             ) {
@@ -856,7 +856,7 @@ fun UpdatesSectionScreen(
                     .height(50.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = VenomColors.EmeraldAccent,
-                    contentColor = Color.White
+                    contentColor = VenomColors.onAccent(VenomColors.VioletAccent)
                 ),
                 shape = RoundedCornerShape(14.dp)
             ) {
@@ -978,7 +978,7 @@ fun MemoriesSectionScreen(
                     shape = RoundedCornerShape(18.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (isAtMemoryLimit) VenomColors.AmberAccent else VenomColors.VioletAccent,
-                        contentColor = Color.White
+                        contentColor = VenomColors.onAccent(VenomColors.VioletAccent)
                     )
                 ) {
                     Text(
@@ -1037,7 +1037,7 @@ fun MemoriesSectionScreen(
                 Box(
                     modifier = Modifier
                         .clip(CircleShape)
-                        .background(if (active) VenomColors.VioletAccent else Color(0xFFEEF3FD))
+                        .background(if (active) VenomColors.VioletAccent else VenomColors.GlassFillStrong)
                         .border(
                             1.dp,
                             if (active) VenomColors.VioletAccent else VenomColors.GlassBorderSubtle,
@@ -1049,7 +1049,7 @@ fun MemoriesSectionScreen(
                     Text(
                         text = "$cat ($count)",
                         style = MaterialTheme.typography.labelLarge,
-                        color = if (active) Color.White else VenomColors.TextPrimary,
+                        color = if (active) VenomColors.onAccent(VenomColors.VioletAccent) else VenomColors.TextPrimary,
                         fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
                     )
                 }
@@ -1080,7 +1080,7 @@ fun MemoriesSectionScreen(
                         shape = RoundedCornerShape(16.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = VenomColors.VioletAccent,
-                            contentColor = Color.White
+                            contentColor = VenomColors.onAccent(VenomColors.VioletAccent)
                         )
                     ) {
                         Text("+ Add Memory", fontWeight = FontWeight.Bold)
@@ -1260,7 +1260,7 @@ fun MemoriesSectionScreen(
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(if (active) VenomColors.VioletAccent else Color(0xFFEEF3FD))
+                                .background(if (active) VenomColors.VioletAccent else VenomColors.GlassFillStrong)
                                 .border(
                                     1.dp,
                                     if (active) VenomColors.VioletAccent else VenomColors.GlassBorderSubtle,
@@ -1272,7 +1272,7 @@ fun MemoriesSectionScreen(
                             Text(
                                 text = cat,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (active) Color.White else VenomColors.TextPrimary,
+                                color = if (active) VenomColors.onAccent(VenomColors.VioletAccent) else VenomColors.TextPrimary,
                                 fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
                             )
                         }
@@ -1305,7 +1305,7 @@ fun MemoriesSectionScreen(
                         modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = VenomColors.VioletAccent,
-                            contentColor = Color.White
+                            contentColor = VenomColors.onAccent(VenomColors.VioletAccent)
                         ),
                         shape = RoundedCornerShape(14.dp)
                     ) {
@@ -1371,14 +1371,14 @@ fun MemoriesSectionScreen(
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(if (active) VenomColors.VioletAccent else Color(0xFFEEF3FD))
+                                .background(if (active) VenomColors.VioletAccent else VenomColors.GlassFillStrong)
                                 .clickable { editCat = cat }
                                 .padding(horizontal = 12.dp, vertical = 6.dp)
                         ) {
                             Text(
                                 text = cat,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (active) Color.White else VenomColors.TextPrimary
+                                color = if (active) VenomColors.onAccent(VenomColors.VioletAccent) else VenomColors.TextPrimary
                             )
                         }
                     }
@@ -1404,7 +1404,7 @@ fun MemoriesSectionScreen(
                         modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = VenomColors.VioletAccent,
-                            contentColor = Color.White
+                            contentColor = VenomColors.onAccent(VenomColors.VioletAccent)
                         ),
                         shape = RoundedCornerShape(14.dp)
                     ) {
@@ -1438,7 +1438,7 @@ fun MemoriesSectionScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xFFEEF3FD))
+                        .background(VenomColors.GlassFillStrong)
                         .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(14.dp))
                         .padding(12.dp)
                 ) {
@@ -1468,7 +1468,7 @@ fun MemoriesSectionScreen(
                         modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = VenomColors.CrimsonAccent,
-                            contentColor = Color.White
+                            contentColor = VenomColors.onAccent(VenomColors.VioletAccent)
                         ),
                         shape = RoundedCornerShape(14.dp)
                     ) {

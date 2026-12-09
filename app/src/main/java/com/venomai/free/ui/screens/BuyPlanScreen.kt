@@ -204,7 +204,7 @@ fun BuyPlanScreen(
                 Triple(
                     "PRO",
                     "1 Month (30 Days)",
-                    "Unlimited daily voice chat + ALL 21 device/memory tools + ALL current features unlocked (Girlfriend Mode, 2500-char Custom Instructions, all 5 models, 8 voices & 8 ORBs)."
+                    "Unlimited daily voice chat + ALL ${com.venomai.free.data.live.GeminiLiveClient.getTotalDeclaredToolCount()} device/app/gateway tools + ALL current features unlocked (Girlfriend Mode, 2500-char Custom Instructions, all 5 models, 8 voices & ${com.venomai.free.data.model.OrbStyle.entries.size} ORBs)."
                 ),
                 Triple(
                     "MAX",
@@ -570,13 +570,13 @@ fun BuyPlanScreen(
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "Step 1 - Select Plan: Choose PRO (1 Month, all 21 tools + all current features + unlimited voice) or MAX (1 Year + all upcoming new features).\n\n" +
+                text = "Step 1 - Select Plan: Choose PRO (1 Month, all ${com.venomai.free.data.live.GeminiLiveClient.getTotalDeclaredToolCount()} tools + all current features + unlimited voice) or MAX (1 Year + all upcoming new features).\n\n" +
                     "Step 2 - Check USD / INR Price: Live USD price & admin discount% update in real time; use the converter above for INR.\n\n" +
                     "Step 3 - Contact ${DeveloperIdentity.DEVELOPER_NAME}: Copy the greeting message or tap WhatsApp / Instagram / Telegram above.\n\n" +
                     "Step 4 - Manual Verification & Key: After owner verifies payment, you receive a plan-specific license key (PRO or MAX).\n\n" +
                     "Step 5 - Activate & Enjoy:\n" +
                     "- Free Plan: 1 hour/day voice chat only; tools & advanced features locked.\n" +
-                    "- PRO Plan: Unlocks all 21 tools & current features for 30 days (unlimited voice).\n" +
+                    "- PRO Plan: Unlocks all ${com.venomai.free.data.live.GeminiLiveClient.getTotalDeclaredToolCount()} tools & current features for 30 days (unlimited voice).\n" +
                     "- MAX Plan: PRO benefits + all future new features for 365 days.\n" +
                     "- Device Policy: 1 authorized device by default (transfer needs owner approval).",
                 style = MaterialTheme.typography.bodySmall,
@@ -588,7 +588,7 @@ fun BuyPlanScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = VenomColors.VioletAccent, contentColor = Color.White),
+                colors = ButtonDefaults.buttonColors(containerColor = VenomColors.VioletAccent, contentColor = VenomColors.onAccent(VenomColors.VioletAccent)),
                 shape = RoundedCornerShape(14.dp)
             ) {
                 Icon(painter = painterResource(id = R.drawable.ic_key), contentDescription = null, modifier = Modifier.size(16.dp))

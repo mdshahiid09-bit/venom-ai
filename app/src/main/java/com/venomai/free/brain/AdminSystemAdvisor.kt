@@ -106,7 +106,7 @@ object AdminSystemAdvisor {
 
         sb.append("- STRICT HONESTY GUARD: Never invent, guess, or exaggerate errors that are not listed above. Only report verified state and tool outcomes.\n")
         sb.append("- FEATURE ROADMAP & UPGRADE ADVISOR (WHEN ASKED FOR SUGGESTIONS / UPGRADES):\n")
-        sb.append("  Already Live (do NOT suggest as missing): 21 Device/Memory tools, Real-Time Admin RTDB Sync, Maintenance Lock Screen, Feature Flags, BuyPlan USD/INR Converter, Owner Voice ID v2, Forced OTA Updater.\n")
+        sb.append("  Already Live (do NOT suggest as missing): ${com.venomai.free.data.live.GeminiLiveClient.getTotalDeclaredToolCount()} Device/App/Gateway tools, Real-Time Admin RTDB Sync, Maintenance Lock Screen, Feature Flags, BuyPlan USD/INR Converter, Owner Voice ID v2, Forced OTA Updater.\n")
         sb.append("  High-Value Upgrades to Suggest (explain both User Benefit & Owner Benefit professionally):\n")
         sb.append("  1) Gemini Live Camera & Screen Vision (realtimeInput video frames): Lets users ask questions about objects, error screens, or notes live; strong MAX-plan differentiator.\n")
         sb.append("  2) Voice Alarms, Reminders & Calendar Scheduling: Drives daily morning/evening retention and turns Venom AI into an everyday habit.\n")

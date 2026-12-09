@@ -26,7 +26,19 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.util.Base64
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import com.venomai.free.data.chat.ChatAttachment
+import java.io.ByteArrayOutputStream
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -69,6 +81,7 @@ fun ChatScreen(
     onOpenMenu: () -> Unit,
     onOpenSettings: () -> Unit,
     onSendText: (String) -> Unit,
+    onSendTextWithAttachments: (String, List<ChatAttachment>) -> Unit = { txt, _ -> onSendText(txt) },
     onRequestClearChat: () -> Unit,
     onStartMic: () -> Unit,
     onDismissError: () -> Unit,
@@ -77,7 +90,41 @@ fun ChatScreen(
 ) {
     val listState = rememberLazyListState()
     var inputText by remember { mutableStateOf("") }
+    var pendingAttachments by remember { mutableStateOf<List<ChatAttachment>>(emptyList()) }
+    var showAttachMenu by remember { mutableStateOf(false) }
+    var attachNotice by remember { mutableStateOf<String?>(null) }
+    val appContext = LocalContext.current
     val clipboard = LocalClipboardManager.current
+
+    val imagePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        showAttachMenu = false
+        if (uri != null) {
+            val loaded = loadChatAttachmentFromUri(appContext, uri, forceImage = true)
+            if (loaded != null) {
+                pendingAttachments = (pendingAttachments + loaded).takeLast(4)
+                attachNotice = null
+            } else {
+                attachNotice = "Could not load selected image."
+            }
+        }
+    }
+
+    val filePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        showAttachMenu = false
+        if (uri != null) {
+            val loaded = loadChatAttachmentFromUri(appContext, uri, forceImage = false)
+            if (loaded != null) {
+                pendingAttachments = (pendingAttachments + loaded).takeLast(4)
+                attachNotice = null
+            } else {
+                attachNotice = "File could not be read (max 4 MB for PDF/images)."
+            }
+        }
+    }
     val assistantTitle = DeveloperIdentity.ASSISTANT_NAME.uppercase()
 
     val hasAnyContent = uiState.transcripts.isNotEmpty() ||
@@ -330,12 +377,140 @@ fun ChatScreen(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Clay Live Text Input Bar
+        // Attachment Picker Menu (Images & Files) triggered by '+' button
+        AnimatedVisibility(visible = showAttachMenu) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp)
+                    .claySurface(color = ClayColors.SurfaceWhite, cornerRadius = 22.dp, depth = 8.dp)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(ClayColors.AccentBlue.copy(alpha = 0.14f))
+                        .border(1.dp, ClayColors.AccentBlue.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+                        .clickable { imagePickerLauncher.launch("image/*") }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "🖼️ Photo / Image",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = ClayColors.TextDark,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color(0x1F10B981))
+                        .border(1.dp, Color(0x5510B981), RoundedCornerShape(16.dp))
+                        .clickable { filePickerLauncher.launch(arrayOf("*/*")) }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "📎 Upload File",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = ClayColors.TextDark,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+
+        if (!attachNotice.isNullOrBlank()) {
+            Text(
+                text = attachNotice!!,
+                style = MaterialTheme.typography.labelSmall,
+                color = Color(0xFFEF4444),
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+            )
+        }
+
+        // Pending Attachments Preview Strip
+        if (pendingAttachments.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                pendingAttachments.forEachIndexed { idx, att ->
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(ClayColors.UserBubbleSky)
+                            .border(1.dp, ClayColors.AccentBlue.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "${if (att.isImage) "🖼️" else "📎"} ${att.displayName}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ClayColors.TextDark,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "✕",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFEF4444),
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.clickable {
+                                pendingAttachments = pendingAttachments.filterIndexed { i, _ -> i != idx }
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        // Clay Live Text Input Bar with '+' Attachment Button
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            val plusInteraction = remember { MutableInteractionSource() }
+            val plusPressed by plusInteraction.collectIsPressedAsState()
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .claySurface(
+                        color = if (showAttachMenu) ClayColors.AccentCyan else ClayColors.SurfaceWhite,
+                        cornerRadius = 24.dp,
+                        depth = 7.dp,
+                        isPressed = plusPressed
+                    )
+                    .clickable(
+                        interactionSource = plusInteraction,
+                        indication = null
+                    ) { showAttachMenu = !showAttachMenu },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (showAttachMenu) "×" else "+",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = if (showAttachMenu) com.venomai.free.ui.theme.VenomColors.onAccent(ClayColors.AccentCyan) else ClayColors.TextDark,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -345,7 +520,14 @@ fun ChatScreen(
                     value = inputText,
                     onValueChange = { inputText = it },
                     modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("Ask Venom AI or send command...", color = ClayColors.TextMuted) },
+                    placeholder = {
+                        Text(
+                            text = if (pendingAttachments.isNotEmpty()) "Ask about attached image/file..." else "Ask Venom AI or send command...",
+                            color = ClayColors.TextMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
                     singleLine = true,
                     shape = RoundedCornerShape(28.dp),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -363,10 +545,10 @@ fun ChatScreen(
             val sendPressed by sendInteraction.collectIsPressedAsState()
             Box(
                 modifier = Modifier
-                    .size(50.dp)
+                    .size(48.dp)
                     .claySurface(
                         color = ClayColors.AccentCyan,
-                        cornerRadius = 28.dp,
+                        cornerRadius = 24.dp,
                         depth = 8.dp,
                         isPressed = sendPressed
                     )
@@ -375,9 +557,16 @@ fun ChatScreen(
                         indication = null
                     ) {
                         val trimmed = inputText.trim()
-                        if (trimmed.isNotEmpty()) {
-                            onSendText(trimmed)
+                        if (trimmed.isNotEmpty() || pendingAttachments.isNotEmpty()) {
+                            val toSend = pendingAttachments
+                            pendingAttachments = emptyList()
+                            showAttachMenu = false
                             inputText = ""
+                            if (toSend.isNotEmpty()) {
+                                onSendTextWithAttachments(trimmed, toSend)
+                            } else {
+                                onSendText(trimmed)
+                            }
                         }
                     },
                 contentAlignment = Alignment.Center
@@ -385,7 +574,7 @@ fun ChatScreen(
                 Icon(
                     painter = painterResource(id = R.drawable.ic_send),
                     contentDescription = "Send text",
-                    tint = ClayColors.TextDark,
+                    tint = com.venomai.free.ui.theme.VenomColors.onAccent(ClayColors.AccentCyan),
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -563,3 +752,92 @@ private fun ClayToolChip(
         }
     }
 }
+
+private fun loadChatAttachmentFromUri(
+    context: Context,
+    uri: Uri,
+    forceImage: Boolean
+): ChatAttachment? = runCatching {
+    val resolver = context.contentResolver
+    val detectedMime = resolver.getType(uri).orEmpty().ifBlank {
+        if (forceImage) "image/jpeg" else "application/octet-stream"
+    }
+    var displayName = if (forceImage) "image.jpg" else "file"
+    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+        if (cursor.moveToFirst()) {
+            val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (idx >= 0) {
+                cursor.getString(idx)?.takeIf { it.isNotBlank() }?.let { displayName = it }
+            }
+        }
+    }
+
+    val isImage = forceImage || detectedMime.startsWith("image/", ignoreCase = true)
+    if (isImage) {
+        val rawBytes = resolver.openInputStream(uri)?.use { it.readBytes() } ?: return@runCatching null
+        val bmp = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size) ?: return@runCatching null
+        val maxDim = 1024
+        val scale = minOf(1f, maxDim.toFloat() / maxOf(bmp.width, bmp.height).toFloat())
+        val scaled = if (scale < 1f) {
+            Bitmap.createScaledBitmap(
+                bmp,
+                (bmp.width * scale).toInt().coerceAtLeast(1),
+                (bmp.height * scale).toInt().coerceAtLeast(1),
+                true
+            )
+        } else {
+            bmp
+        }
+        val out = ByteArrayOutputStream()
+        scaled.compress(Bitmap.CompressFormat.JPEG, 82, out)
+        if (scaled !== bmp) scaled.recycle()
+        bmp.recycle()
+        val jpegBytes = out.toByteArray()
+        return@runCatching ChatAttachment(
+            displayName = displayName,
+            mimeType = "image/jpeg",
+            base64Data = Base64.encodeToString(jpegBytes, Base64.NO_WRAP),
+            isImage = true,
+            sizeBytes = jpegBytes.size.toLong()
+        )
+    }
+
+    val rawBytes = resolver.openInputStream(uri)?.use { it.readBytes() } ?: return@runCatching null
+    if (rawBytes.isEmpty()) return@runCatching null
+
+    val lowerName = displayName.lowercase()
+    val isTextLike = detectedMime.startsWith("text/", ignoreCase = true) ||
+        detectedMime.contains("json", ignoreCase = true) ||
+        detectedMime.contains("xml", ignoreCase = true) ||
+        detectedMime.contains("csv", ignoreCase = true) ||
+        lowerName.endsWith(".txt") || lowerName.endsWith(".md") ||
+        lowerName.endsWith(".json") || lowerName.endsWith(".csv") ||
+        lowerName.endsWith(".kt") || lowerName.endsWith(".java") ||
+        lowerName.endsWith(".py") || lowerName.endsWith(".js") ||
+        lowerName.endsWith(".ts") || lowerName.endsWith(".html") ||
+        lowerName.endsWith(".css") || lowerName.endsWith(".xml") ||
+        lowerName.endsWith(".log") || lowerName.endsWith(".yaml") ||
+        lowerName.endsWith(".yml") || lowerName.endsWith(".gradle")
+
+    if (isTextLike) {
+        val text = rawBytes.decodeToString().take(48_000)
+        return@runCatching ChatAttachment(
+            displayName = displayName,
+            mimeType = detectedMime,
+            extractedText = text,
+            isImage = false,
+            sizeBytes = rawBytes.size.toLong()
+        )
+    }
+
+    // Binary documents (PDF, audio, etc.) up to 4 MB via Gemini inlineData
+    if (rawBytes.size > 4 * 1024 * 1024) return@runCatching null
+    val finalMime = if (lowerName.endsWith(".pdf")) "application/pdf" else detectedMime
+    ChatAttachment(
+        displayName = displayName,
+        mimeType = finalMime,
+        base64Data = Base64.encodeToString(rawBytes, Base64.NO_WRAP),
+        isImage = false,
+        sizeBytes = rawBytes.size.toLong()
+    )
+}.getOrNull()

@@ -149,10 +149,10 @@ data class CustomerLicenseState(
             sb.append("Access Notice: The previous license is ${status.label}; the user currently falls back to FREE tier capabilities. Explain honestly without falsely claiming premium access.\n")
         }
         if (isAdminLicense()) {
-            sb.append("ADMIN UNLIMITED PLAN (${formattedExpiry()}): Full unrestricted Owner access — Unlimited voice, ALL 21 tools, unlimited capacity, and ALL future Venom AI features unlocked forever.\n")
+            sb.append("ADMIN UNLIMITED PLAN (${formattedExpiry()}): Full unrestricted Owner access — Unlimited voice, ALL ${com.venomai.free.data.live.GeminiLiveClient.getTotalDeclaredToolCount()} tools, unlimited capacity, and ALL future Venom AI features unlocked forever.\n")
         } else {
             if (planTier == PlanTier.PRO && hasActivePaidOrEvalAccess()) {
-                sb.append("PRO Plan Rule: 1-Month (30 days) full access — ALL 21 tools, ALL current features, and unlimited daily voice chat are UNLOCKED.\n")
+                sb.append("PRO Plan Rule: 1-Month (30 days) full access — ALL ${com.venomai.free.data.live.GeminiLiveClient.getTotalDeclaredToolCount()} tools, ALL current features, and unlimited daily voice chat are UNLOCKED.\n")
             }
             if (planTier == PlanTier.MAX && hasActivePaidOrEvalAccess()) {
                 sb.append("MAX Plan Rule: 1-Year (365 days) full access — includes ALL PRO benefits PLUS all upcoming new Venom AI features free to use.\n")
@@ -164,7 +164,7 @@ data class CustomerLicenseState(
             sb.append("FREE plan is active without login/signup or paid key (BYOK Gemini API key applies).\n")
             sb.append("Free Tier Rule (Controlled Real-Time by Owner Admin Panel /public/free_plan_policy — AUTHORITATIVE over any older catalog note): Daily Free Talk Limit = $mins minutes/day ($humanLimit/day). IMPORTANT: This timer counts ONLY active live conversation time (when the user is speaking or AI is replying) and automatically PAUSES when the mic is open in silence or muted.\n")
             if (freePolicy.allowToolsOnFree) {
-                sb.append("FREE PLAN TOOLS UNLOCKED BY OWNER: All 21 device, app, memory, WhatsApp, YouTube, call, and notification tools ARE ENABLED for Free users right now.\n")
+                sb.append("FREE PLAN TOOLS UNLOCKED BY OWNER: All ${com.venomai.free.data.live.GeminiLiveClient.getTotalDeclaredToolCount()} device, app, gateway, memory, WhatsApp, YouTube, call, and notification tools ARE ENABLED for Free users right now.\n")
             } else {
                 sb.append("FREE PLAN TOOL LOCK: All device, app, memory, WhatsApp, YouTube, call, contact, and notification tools are LOCKED on the Free plan. If the user asks to execute any device command or locked feature, do NOT pretend to run it — speak this exact Admin-configured message: '${freePolicy.lockMessage}'\n")
             }

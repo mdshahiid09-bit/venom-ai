@@ -95,9 +95,18 @@ object VenomColors {
         else -> Color(0xFF5D6A8A)
     }
     val TextMuted: Color get() = when {
-        isCustomTheme -> spec.textSecondary.copy(alpha = 0.78f)
+        isCustomTheme -> spec.textSecondary.copy(alpha = 0.82f)
         isDarkMode -> Color(0xFF8C9EC4)
         else -> Color(0xFF7B87A6)
+    }
+
+    /**
+     * WCAG luminance-aware foreground ink color for any filled accent button/chip.
+     * Guarantees crisp text readability on every UI Design Theme (Gold, Cyan, Emerald, Violet, Clay).
+     */
+    fun onAccent(bg: Color = VioletAccent): Color {
+        val luminance = 0.2126f * bg.red + 0.7152f * bg.green + 0.0722f * bg.blue
+        return if (luminance > 0.50f) Color(0xFF0A0F1E) else Color.White
     }
 }
 
@@ -203,9 +212,9 @@ fun VenomAiTheme(
     val colorScheme = when {
         designTheme != UiDesignTheme.DEFAULT && designTheme.spec.isDark -> darkColorScheme(
             primary = designTheme.spec.accentPrimary,
-            onPrimary = Color(0xFF0A0F1E),
+            onPrimary = VenomColors.onAccent(designTheme.spec.accentPrimary),
             secondary = designTheme.spec.accentSecondary,
-            onSecondary = Color(0xFF0A0F1E),
+            onSecondary = VenomColors.onAccent(designTheme.spec.accentSecondary),
             tertiary = Color(0xFF34D399),
             background = designTheme.spec.bgTop,
             onBackground = designTheme.spec.textPrimary,
@@ -218,9 +227,9 @@ fun VenomAiTheme(
         )
         designTheme != UiDesignTheme.DEFAULT -> lightColorScheme(
             primary = designTheme.spec.accentPrimary,
-            onPrimary = Color.White,
+            onPrimary = VenomColors.onAccent(designTheme.spec.accentPrimary),
             secondary = designTheme.spec.accentSecondary,
-            onSecondary = Color.White,
+            onSecondary = VenomColors.onAccent(designTheme.spec.accentSecondary),
             tertiary = Color(0xFF10B981),
             background = designTheme.spec.bgTop,
             onBackground = designTheme.spec.textPrimary,

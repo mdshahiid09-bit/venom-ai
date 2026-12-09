@@ -22,6 +22,15 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
+data class ChatAttachment(
+    val displayName: String,
+    val mimeType: String,
+    val base64Data: String? = null,
+    val extractedText: String? = null,
+    val isImage: Boolean = false,
+    val sizeBytes: Long = 0L
+)
+
 data class GeminiChatOutcome(
     val replyText: String?,
     val errorMessage: String? = null,
@@ -46,6 +55,7 @@ class GeminiChatClient {
         systemInstruction: String,
         recentContext: List<String>,
         userText: String,
+        attachments: List<ChatAttachment> = emptyList(),
         chatModelId: String = DEFAULT_CHAT_MODEL,
         toolsArray: JsonArray = GeminiLiveClient.buildFunctionDeclarationsOnlyJsonArray(),
         systemInstructionProvider: (() -> String)? = null,
@@ -68,6 +78,7 @@ class GeminiChatClient {
                 systemInstruction = systemInstruction,
                 recentContext = recentContext,
                 userText = userText,
+                attachments = attachments,
                 toolsArray = toolsArray,
                 systemInstructionProvider = systemInstructionProvider,
                 onExecuteTools = onExecuteTools
@@ -88,13 +99,14 @@ class GeminiChatClient {
         systemInstruction: String,
         recentContext: List<String>,
         userText: String,
+        attachments: List<ChatAttachment>,
         toolsArray: JsonArray,
         systemInstructionProvider: (() -> String)?,
         onExecuteTools: suspend (List<LiveFunctionCall>) -> List<OrchestratedToolRun>
     ): GeminiChatOutcome = withContext(Dispatchers.IO) {
         val endpoint =
             "https://generativelanguage.googleapis.com/v1beta/models/$chatModelId:generateContent?key=$cleanKey"
-        val contents = buildInitialContents(recentContext, userText).toMutableList()
+        val contents = buildInitialContents(recentContext, userText, attachments).toMutableList()
 
         try {
             repeat(MAX_TOOL_ROUNDS) {
@@ -217,7 +229,11 @@ class GeminiChatClient {
         }
     }
 
-    private fun buildInitialContents(recentContext: List<String>, userText: String): List<JsonObject> {
+    private fun buildInitialContents(
+        recentContext: List<String>,
+        userText: String,
+        attachments: List<ChatAttachment> = emptyList()
+    ): List<JsonObject> {
         val list = mutableListOf<JsonObject>()
         recentContext.takeLast(12).forEach { line ->
             val trimmed = line.trim()
@@ -236,7 +252,39 @@ class GeminiChatClient {
                 }
             }
         }
-        list.add(buildTextTurn("user", userText.trim()))
+        val cleanText = userText.trim()
+        if (attachments.isEmpty()) {
+            list.add(buildTextTurn("user", cleanText))
+        } else {
+            list.add(buildJsonObject {
+                put("role", "user")
+                put("parts", buildJsonArray {
+                    attachments.forEach { att ->
+                        if (!att.base64Data.isNullOrBlank()) {
+                            add(buildJsonObject {
+                                put("inlineData", buildJsonObject {
+                                    put("mimeType", att.mimeType.ifBlank { if (att.isImage) "image/jpeg" else "application/octet-stream" })
+                                    put("data", att.base64Data)
+                                })
+                            })
+                        }
+                        if (!att.extractedText.isNullOrBlank()) {
+                            add(buildJsonObject {
+                                put("text", "[Attached File: ${att.displayName} (${att.mimeType})]\n${att.extractedText}")
+                            })
+                        }
+                    }
+                    val promptText = cleanText.ifBlank {
+                        if (attachments.any { it.isImage }) {
+                            "Please inspect the attached image(s) carefully and describe or answer clearly."
+                        } else {
+                            "Please read and analyze the attached file(s) clearly."
+                        }
+                    }
+                    add(buildJsonObject { put("text", promptText) })
+                })
+            })
+        }
         return list
     }
 

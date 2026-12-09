@@ -3,13 +3,7 @@ package com.venomai.free.ui.components
 import android.graphics.BlurMaskFilter
 import android.graphics.Paint
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -19,10 +13,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -62,7 +59,7 @@ fun VenomOrb(
     lowPowerMode: Boolean = false,
     pauseParticles: Boolean = false
 ) {
-    // Lifecycle-aware animation gating: pause heavy infinite animations when screen/app is in background
+    // Lifecycle-aware animation gating: pause only when Activity is truly backgrounded
     val lifecycleOwner = LocalLifecycleOwner.current
     var isResumed by remember { mutableStateOf(true) }
     DisposableEffect(lifecycleOwner) {
@@ -78,75 +75,54 @@ fun VenomOrb(
     }
 
     val voiceAmp = when (connectionState) {
-        LiveConnectionState.SPEAKING -> outputAmplitude.coerceAtLeast(0.16f)
-        LiveConnectionState.LISTENING, LiveConnectionState.INTERRUPTED -> inputAmplitude.coerceAtLeast(0.06f)
-        LiveConnectionState.THINKING, LiveConnectionState.CONNECTING, LiveConnectionState.RECONNECTING -> 0.18f
+        LiveConnectionState.SPEAKING -> outputAmplitude.coerceAtLeast(0.22f)
+        LiveConnectionState.LISTENING, LiveConnectionState.INTERRUPTED -> inputAmplitude.coerceAtLeast(0.10f)
+        LiveConnectionState.THINKING, LiveConnectionState.CONNECTING, LiveConnectionState.RECONNECTING -> 0.24f
         else -> 0f
     }
 
     val smoothAmp by animateFloatAsState(
         targetValue = voiceAmp,
-        animationSpec = spring(dampingRatio = 0.54f, stiffness = 210f),
+        animationSpec = spring(dampingRatio = 0.52f, stiffness = 210f),
         label = "orbAmp"
     )
 
-    val phase: Float
-    val breathe: Float
-    if (isResumed && !isPreview && !lowPowerMode) {
-        val infinite = rememberInfiniteTransition(label = "venomOrbAnim")
-        val p by infinite.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 6400, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "orbPhase"
-        )
-        val b by infinite.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "orbBreathe"
-        )
-        phase = if (pauseParticles && connectionState == LiveConnectionState.IDLE) 0f else p
-        breathe = b
-    } else if (isResumed && !isPreview && lowPowerMode) {
-        // Ultra Battery Saver: low-frequency quantized animation to cut GPU redraws
-        val infinite = rememberInfiniteTransition(label = "venomOrbLowPower")
-        val p by infinite.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 16000, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "orbLowPowerPhase"
-        )
-        val quantized = ((p / 15f).toInt() * 15f)
-        phase = if (pauseParticles) 0f else quantized
-        breathe = if (pauseParticles) 0.5f else (sin(quantized * PI / 180.0).toFloat() + 1f) * 0.5f
-    } else if (isResumed && isPreview) {
-        // Lightweight single-axis breath for gallery cards to keep GPU load minimal
-        val infinite = rememberInfiniteTransition(label = "venomOrbPreview")
-        val p by infinite.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 9000, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "previewPhase"
-        )
-        phase = p
-        breathe = (sin(p * PI / 180.0).toFloat() + 1f) * 0.5f
-    } else {
-        phase = 0f
-        breathe = 0.5f
+    val speedMultiplier = when (connectionState) {
+        LiveConnectionState.SPEAKING -> 1.55f
+        LiveConnectionState.THINKING, LiveConnectionState.CONNECTING, LiveConnectionState.RECONNECTING -> 1.35f
+        LiveConnectionState.LISTENING, LiveConnectionState.INTERRUPTED -> 1.18f
+        LiveConnectionState.ERROR -> 0.55f
+        LiveConnectionState.IDLE -> 0.78f
     }
+
+    // Unconditional monotonic frame-driven animation clock (never stalls across recompositions or wraps at 360°)
+    var elapsedSeconds by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(isResumed, lowPowerMode, isPreview) {
+        if (!isResumed) return@LaunchedEffect
+        var lastNanos = 0L
+        var accSec = 0f
+        val minStepSec = when {
+            lowPowerMode -> 0.050f // ~20fps smooth throttled in Ultra Battery Saver (never frozen)
+            isPreview -> 0.032f    // ~30fps smooth in 30-orb gallery grid
+            else -> 0f             // full 60–120fps on HomeScreen & main preview
+        }
+        while (true) {
+            withFrameNanos { frameNanos ->
+                if (lastNanos != 0L) {
+                    val dt = ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.08f)
+                    accSec += dt
+                    if (accSec >= minStepSec) {
+                        elapsedSeconds += accSec * speedMultiplier
+                        accSec = 0f
+                    }
+                }
+                lastNanos = frameNanos
+            }
+        }
+    }
+
+    val phase = (elapsedSeconds * 58f) % 360f
+    val breathe = (sin(elapsedSeconds * 2.5f) + 1f) * 0.5f
 
     val stateAccent by animateColorAsState(
         targetValue = when (connectionState) {
@@ -162,6 +138,7 @@ fun VenomOrb(
 
     val interactionSource = remember { MutableInteractionSource() }
     val shadowPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
+    val cachedAgslShader = remember { createCachedAgslOrbShader() }
 
     Box(
         modifier = modifier
@@ -176,21 +153,40 @@ fun VenomOrb(
         Canvas(modifier = Modifier.size(orbSize)) {
             val center = Offset(size.width / 2f, size.height / 2f)
             val baseRadius = size.minDimension * 0.365f
-            val dynamicScale = 1f + (smoothAmp * 0.12f) + (breathe * 0.025f)
+            val dynamicScale = 1f + (smoothAmp * 0.13f) + (breathe * 0.032f)
 
-            // Grounded soft shadow (skipped when Ultra Battery Saver pauses particles/glow)
+            // Grounded soft glow shadow (skipped only if Ultra Battery Saver explicitly pauses particles)
             if (!pauseParticles) {
                 drawIntoCanvas { canvas ->
-                    shadowPaint.color = stateAccent.copy(alpha = 0.22f + smoothAmp * 0.14f).toArgb()
+                    shadowPaint.color = stateAccent.copy(alpha = 0.24f + smoothAmp * 0.18f).toArgb()
                     shadowPaint.maskFilter = BlurMaskFilter(
                         (baseRadius * 0.36f).coerceAtLeast(8f),
                         BlurMaskFilter.Blur.NORMAL
                     )
                     canvas.nativeCanvas.drawCircle(
                         center.x,
-                        center.y + baseRadius * 0.12f,
-                        baseRadius * dynamicScale * 1.02f,
+                        center.y + baseRadius * 0.10f,
+                        baseRadius * dynamicScale * 1.04f,
                         shadowPaint
+                    )
+                }
+            }
+
+            // Live voice-reactive expanding aura & soundwave ripples on HomeScreen & main preview
+            if (!isPreview) {
+                val isActiveVoice = connectionState != LiveConnectionState.IDLE &&
+                    connectionState != LiveConnectionState.ERROR
+                val rippleCount = if (isActiveVoice) 2 else 1
+                for (i in 0 until rippleCount) {
+                    val progress = ((elapsedSeconds * (if (isActiveVoice) 0.72f else 0.38f) + i * 0.5f) % 1f)
+                    val ringRadius = baseRadius * (1.02f + progress * (0.34f + smoothAmp * 0.18f))
+                    val ringAlpha = ((1f - progress) * (if (isActiveVoice) 0.44f + smoothAmp * 0.24f else 0.22f))
+                        .coerceIn(0f, 0.75f)
+                    drawCircle(
+                        color = stateAccent.copy(alpha = ringAlpha),
+                        radius = ringRadius,
+                        center = center,
+                        style = Stroke(width = (baseRadius * 0.032f * (1f - progress * 0.45f)).coerceAtLeast(1.5f))
                     )
                 }
             }
@@ -205,7 +201,18 @@ fun VenomOrb(
                     OrbStyle.CRYSTAL -> drawCrystal(center, baseRadius, phase, breathe, smoothAmp, stateAccent)
                     OrbStyle.MINIMAL_GLOW -> drawMinimalGlow(center, baseRadius, breathe, smoothAmp, stateAccent)
                     OrbStyle.ENERGY_WAVE -> drawEnergyWave(center, baseRadius, phase, breathe, smoothAmp, stateAccent)
-                    else -> drawPremiumOrb(orbStyle, center, baseRadius, phase, breathe, smoothAmp, stateAccent, lowPowerMode || pauseParticles)
+                    else -> drawPremiumOrb(
+                        style = orbStyle,
+                        center = center,
+                        r = baseRadius,
+                        phase = phase,
+                        breathe = breathe,
+                        amp = smoothAmp,
+                        accent = stateAccent,
+                        lowPowerMode = lowPowerMode,
+                        timeSec = elapsedSeconds,
+                        cachedShader = cachedAgslShader
+                    )
                 }
             }
         }
