@@ -1292,7 +1292,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         liveFallbackModelOverride = null
         _uiState.update {
             it.copy(
-                activeLiveModelId = settings.modelId,
+                activeLiveModelId = it.settings.modelId,
                 isUsingFallbackLiveModel = false
             )
         }
@@ -2785,7 +2785,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         liveFallbackModelOverride = null
         _uiState.update {
             it.copy(
-                activeLiveModelId = settings.modelId,
+                activeLiveModelId = it.settings.modelId,
                 isUsingFallbackLiveModel = false
             )
         }

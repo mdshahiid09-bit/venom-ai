@@ -52,6 +52,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.venomai.free.R
+import com.venomai.free.data.model.LiveConnectionState
 import com.venomai.free.data.model.ToolChipStatus
 import com.venomai.free.data.model.TranscriptMessage
 import com.venomai.free.data.model.TranscriptRole
