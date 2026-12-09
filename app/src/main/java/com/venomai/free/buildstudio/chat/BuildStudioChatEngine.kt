@@ -6,6 +6,7 @@ import com.venomai.free.buildstudio.providers.BuildStudioFallbackExecutor
 import com.venomai.free.buildstudio.providers.BuildTargetType
 import com.venomai.free.buildstudio.providers.PendingFallbackSwitchPrompt
 import com.venomai.free.buildstudio.storage.BuildStudioProject
+import com.venomai.free.buildstudio.storage.BuildStudioProjectRepository
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -104,6 +105,8 @@ data class StudioChatMessage(
     val modelUsed: String = "",
     val tasks: List<StudioTaskItem> = emptyList(),
     val executionSteps: List<StudioExecutionStep> = emptyList(),
+    val fileChanges: List<WorkspaceFileChange> = emptyList(),
+    val commandRuns: List<WorkspaceCommandRun> = emptyList(),
     val artifactIds: List<String> = emptyList(),
     @kotlinx.serialization.Transient
     val artifacts: List<StudioGeneratedArtifact> = emptyList()
@@ -438,11 +441,13 @@ class BuildStudioChatEngine(
         conversationHistory: List<StudioChatMessage> = emptyList()
     ): String {
         val projectSection = if (activeProject != null) {
-            val fileList = projectFiles.entries.take(8).joinToString("\n") { (name, content) ->
-                "--- FILE: $name ---\n${content.take(900)}"
+            val fileList = projectFiles.entries.take(12).joinToString("\n") { (name, content) ->
+                "--- FILE: $name (${content.length} chars) ---\n${content.take(1400)}"
             }
-            "\nACTIVE PROJECT CONTEXT: '${activeProject.name}' (${activeProject.type.label})\n" +
+            "\nPERSISTENT WORKSPACE PROJECT: '${activeProject.name}' (${activeProject.type.label}, v${activeProject.currentVersionNumber})\n" +
                 "Purpose: ${activeProject.intelligence.purpose.ifBlank { "Unspecified" }}\n" +
+                "Existing Files (${projectFiles.size}): ${projectFiles.keys.sorted().joinToString(", ")}\n" +
+                "INCREMENTAL EDITING RULE: Inspect the existing files below and ONLY emit \"operations\" for the exact files/sections that need changes. NEVER regenerate untouched files!\n" +
                 "Files:\n$fileList\n"
         } else ""
 
@@ -456,20 +461,25 @@ class BuildStudioChatEngine(
             CRITICAL QUALITY RULES:
             1. NEVER return generic placeholders, stub headings, "TODO", "sample text", or superficial summaries.
             2. Fulfill the exact user request with complete, production-grade code, real architecture, real examples, error handling, and thorough documentation.
-            3. Supported file formats: .md, .txt, .pdf, .zip, .html, .css, .js, .json, .xml, .kt.
+            3. Supported file formats: .md, .txt, .pdf, .zip, .html, .css, .js, .json, .xml, .kt, .py.
             4. If creating Markdown (.md), output genuine rich Markdown (headings, tables, fenced code blocks, checklists, links) — NEVER strip Markdown into plain text.
-            5. When returning generated files, return a single valid JSON object:
+            5. When returning generated files or modifying the persistent workspace, return a single valid JSON object:
             {
-              "plan": ["Understand requirements", "Design architecture & structure", "Generate verified files"],
-              "reply": "Clear technical explanation of what was built, how it satisfies every requirement, and any limitations.",
+              "plan": ["Understand requirements", "Inspect workspace", "Apply incremental edits & verify"],
+              "reply": "Clear technical explanation of what was built/modified and verification results.",
               "tasks": ["Concrete completed step 1", "Concrete completed step 2"],
+              "operations": [
+                { "action": "create|edit|patch|rename|delete", "path": "relative/path.md", "search": "optional exact snippet to replace", "replace": "new snippet", "content": "full content for create/edit", "newPath": "target path for rename" }
+              ],
+              "commands": ["optional shell or python3 verification command inside workspace"],
               "files": {
-                "filename.md": "Full genuine content..."
+                "standalone_filename.md": "Use 'files' when creating standalone downloadable artifacts (outside workspace) or in addition to operations"
               },
+              "exportZip": false,
               "packageAsZip": false,
               "zipName": "optional-bundle.zip"
             }
-            If the user is only asking a technical question (not asking to generate files), you may reply directly in rich Markdown without wrapping in JSON.
+            If the user is only asking a technical question (not asking to generate or modify files), you may reply directly in rich Markdown without wrapping in JSON.
             $projectSection$historySection
         """.trimIndent()
     }
@@ -480,6 +490,7 @@ class BuildStudioChatEngine(
         userPrompt: String,
         activeProject: BuildStudioProject? = null,
         projectFiles: Map<String, String> = emptyMap(),
+        projectRepository: BuildStudioProjectRepository? = null,
         history: List<StudioChatMessage> = emptyList(),
         onStageUpdate: ((List<StudioExecutionStep>) -> Unit)? = null,
         onConfirmFallbackSwitch: (suspend (PendingFallbackSwitchPrompt) -> Boolean)? = null
@@ -524,7 +535,60 @@ class BuildStudioChatEngine(
         val parsed = parseStructuredStudioReply(aiOutcome.responseText)
         val artifacts = mutableListOf<StudioGeneratedArtifact>()
         val zipFiles = linkedMapOf<String, ByteArray>()
+        val fileChanges = mutableListOf<WorkspaceFileChange>()
+        val commandRuns = mutableListOf<WorkspaceCommandRun>()
+        var extraReplyNote = ""
 
+        // 1. Apply incremental workspace operations if an active persistent project & repository exist
+        if (activeProject != null && projectRepository != null && parsed.operations.isNotEmpty()) {
+            steps.add(StudioExecutionStep("Apply Workspace Edits", "Applying ${parsed.operations.size} incremental operation(s) with checkpoint backup...", completed = false))
+            onStageUpdate?.invoke(steps.toList())
+            val mutation = WorkspacePatchAndCommandEngine.applyIncrementalOperations(
+                projectId = activeProject.id,
+                operations = parsed.operations,
+                repository = projectRepository,
+                providerUsed = aiOutcome.finalProvider?.displayName.orEmpty(),
+                modelUsed = aiOutcome.finalModelId.orEmpty(),
+                promptSummary = userPrompt
+            )
+            fileChanges.addAll(mutation.fileChanges)
+            if (!mutation.success) {
+                steps[steps.lastIndex] = steps.last().copy(completed = false, detail = mutation.errorMessage ?: "Rolled back")
+                extraReplyNote += "\n\n**Workspace Rollback Notice:** ${mutation.errorMessage}" +
+                    if (mutation.rolledBack) " Previous checkpoint was automatically restored." else ""
+            } else {
+                steps[steps.lastIndex] = steps.last().copy(completed = true, detail = mutation.validationSummary)
+                mutation.fileChanges.forEach { ch ->
+                    val targetPath = ch.path.substringAfter("-> ").trim()
+                    val updatedBody = mutation.updatedFiles[targetPath]
+                    if (updatedBody != null && ch.action != WorkspaceFileAction.DELETE) {
+                        val fmt = StudioArtifactFormat.fromExt(targetPath.substringAfterLast('.', "txt"))
+                        artifacts.add(
+                            StudioGeneratedArtifact(
+                                fileName = targetPath.substringAfterLast('/'),
+                                format = fmt,
+                                bytes = updatedBody.toByteArray(Charsets.UTF_8),
+                                previewText = updatedBody.take(400)
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        // 2. Execute any requested workspace commands (sh / python3) in the project directory
+        if (activeProject != null && projectRepository != null && parsed.commands.isNotEmpty()) {
+            val wsDir = projectRepository.getWorkspaceDirectory(activeProject.id)
+            parsed.commands.take(4).forEach { cmd ->
+                steps.add(StudioExecutionStep("Run Command", cmd, completed = false))
+                onStageUpdate?.invoke(steps.toList())
+                val run = WorkspacePatchAndCommandEngine.executeWorkspaceCommand(wsDir, cmd)
+                commandRuns.add(run)
+                steps[steps.lastIndex] = steps.last().copy(completed = run.exitCode == 0, detail = "exit=${run.exitCode} (${run.durationMs}ms)")
+            }
+        }
+
+        // 3. Process standalone / exported files
         parsed.files.forEach { (rawName, content) ->
             val ext = rawName.substringAfterLast('.', "txt")
             val format = StudioArtifactFormat.fromExt(ext)
@@ -558,7 +622,27 @@ class BuildStudioChatEngine(
             }
         }
 
-        if ((parsed.packageAsZip || userPrompt.lowercase().contains(".zip") || userPrompt.lowercase().contains("zip")) && zipFiles.isNotEmpty()) {
+        // 4. Export updated workspace ZIP if requested or if project originated from ZIP import
+        val wantsWorkspaceZip = activeProject != null && projectRepository != null &&
+            (parsed.exportZip || parsed.packageAsZip || activeProject.tags.contains("zip-import") || userPrompt.lowercase().contains("zip"))
+        if (wantsWorkspaceZip && activeProject != null && projectRepository != null && fileChanges.isNotEmpty()) {
+            val wsZipBytes = projectRepository.exportProjectAsVerifiedZip(activeProject.id)
+            if (wsZipBytes != null) {
+                val insp = ZipArchiveInspector.inspect(wsZipBytes)
+                if (insp.isValid) {
+                    val zipName = parsed.zipName.ifBlank { "${activeProject.name.lowercase().replace(Regex("[^a-z0-9-]+"), "-")}-updated.zip" }
+                    artifacts.add(
+                        0,
+                        StudioGeneratedArtifact(
+                            fileName = zipName,
+                            format = StudioArtifactFormat.ZIP,
+                            bytes = wsZipBytes,
+                            previewText = "Updated workspace ZIP (${insp.entryCount} files, ${wsZipBytes.size} bytes)"
+                        )
+                    )
+                }
+            }
+        } else if ((parsed.packageAsZip || userPrompt.lowercase().contains(".zip") || userPrompt.lowercase().contains("zip")) && zipFiles.isNotEmpty()) {
             val zBaos = ByteArrayOutputStream()
             ZipOutputStream(zBaos).use { zos ->
                 zipFiles.forEach { (name, bytes) ->
@@ -606,11 +690,13 @@ class BuildStudioChatEngine(
 
         return StudioChatMessage(
             role = StudioChatRole.ASSISTANT,
-            text = parsed.reply,
+            text = parsed.reply + extraReplyNote,
             providerUsed = aiOutcome.finalProvider?.displayName.orEmpty(),
             modelUsed = aiOutcome.finalModelId.orEmpty(),
             tasks = tasks,
             executionSteps = steps,
+            fileChanges = fileChanges,
+            commandRuns = commandRuns,
             artifactIds = artifacts.map { it.id },
             artifacts = artifacts
         )
@@ -620,7 +706,10 @@ class BuildStudioChatEngine(
         val plan: List<String>,
         val reply: String,
         val tasks: List<String>,
+        val operations: List<WorkspaceFileOperation>,
+        val commands: List<String>,
         val files: Map<String, String>,
+        val exportZip: Boolean,
         val packageAsZip: Boolean,
         val zipName: String
     )
@@ -635,26 +724,50 @@ class BuildStudioChatEngine(
             try {
                 val obj = json.parseToJsonElement(cleaned.substring(start, end + 1)).jsonObject
                 val reply = obj["reply"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-                if (reply.isNotEmpty() || obj.containsKey("files")) {
+                if (reply.isNotEmpty() || obj.containsKey("files") || obj.containsKey("operations")) {
                     val filesMap = linkedMapOf<String, String>()
                     obj["files"]?.jsonObject?.forEach { (k, v) ->
                         val fn = k.trim().trimStart('/').replace("..", "")
                         val body = v.jsonPrimitive.contentOrNull
                         if (fn.isNotEmpty() && body != null) filesMap[fn] = body
                     }
+                    val opsList = (obj["operations"] as? JsonArray)?.mapNotNull { el ->
+                        try {
+                            val o = el.jsonObject
+                            val action = o["action"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                            val path = o["path"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                            if (action.isNotBlank() && path.isNotBlank()) {
+                                WorkspaceFileOperation(
+                                    action = action,
+                                    path = path,
+                                    content = o["content"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                                    search = o["search"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                                    replace = o["replace"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                                    newPath = o["newPath"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                                )
+                            } else null
+                        } catch (_: Exception) { null }
+                    }.orEmpty()
+                    val cmdsList = (obj["commands"] as? JsonArray)?.mapNotNull {
+                        it.jsonPrimitive.contentOrNull?.trim()?.takeIf { s -> s.isNotEmpty() }
+                    }.orEmpty()
                     val tasksList = (obj["tasks"] as? JsonArray)?.mapNotNull {
                         it.jsonPrimitive.contentOrNull?.trim()?.takeIf { s -> s.isNotEmpty() }
                     }.orEmpty()
                     val planList = (obj["plan"] as? JsonArray)?.mapNotNull {
                         it.jsonPrimitive.contentOrNull?.trim()?.takeIf { s -> s.isNotEmpty() }
                     }.orEmpty()
+                    val expZip = obj["exportZip"]?.jsonPrimitive?.contentOrNull?.equals("true", ignoreCase = true) == true
                     val pkgZip = obj["packageAsZip"]?.jsonPrimitive?.contentOrNull?.equals("true", ignoreCase = true) == true
                     val zipName = obj["zipName"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
                     return ParsedStudioReply(
                         plan = planList,
-                        reply = reply.ifBlank { "Generated ${filesMap.size} file(s)." },
+                        reply = reply.ifBlank { "Applied ${opsList.size} workspace operation(s) & generated ${filesMap.size} file(s)." },
                         tasks = tasksList,
+                        operations = opsList,
+                        commands = cmdsList,
                         files = filesMap,
+                        exportZip = expZip,
                         packageAsZip = pkgZip,
                         zipName = zipName
                     )
@@ -663,6 +776,6 @@ class BuildStudioChatEngine(
                 // Fall back to rich Markdown reply
             }
         }
-        return ParsedStudioReply(emptyList(), raw.trim(), emptyList(), emptyMap(), false, "")
+        return ParsedStudioReply(emptyList(), raw.trim(), emptyList(), emptyList(), emptyList(), emptyMap(), false, false, "")
     }
 }

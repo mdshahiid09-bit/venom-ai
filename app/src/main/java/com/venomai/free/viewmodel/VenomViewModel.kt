@@ -33,6 +33,7 @@ import com.venomai.free.buildstudio.chat.StudioChatRole
 import com.venomai.free.buildstudio.chat.StudioConversation
 import com.venomai.free.buildstudio.chat.StudioConversationRepository
 import com.venomai.free.buildstudio.chat.StudioTaskStatus
+import com.venomai.free.buildstudio.chat.WorkspacePatchAndCommandEngine
 import com.venomai.free.buildstudio.deploy.HostingProviderOption
 import com.venomai.free.buildstudio.deploy.WebsiteDeploymentAssistant
 import com.venomai.free.buildstudio.intelligence.BuildStudioProjectIntelligenceEngine
@@ -4524,6 +4525,79 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(studioChatTarget = target) }
     }
 
+    fun selectStudioWorkspaceProject(projectId: String?) {
+        _uiState.update { it.copy(activeStudioWorkspaceProjectId = projectId) }
+    }
+
+    fun importZipToStudioWorkspace(fileName: String, zipBytes: ByteArray) {
+        when (val res = projectRepository.importZipArchiveAsProject(fileName, zipBytes)) {
+            is ProjectSaveResult.Success -> {
+                refreshBuildStudioProjects()
+                _uiState.update {
+                    it.copy(
+                        activeStudioWorkspaceProjectId = res.project.id,
+                        snackbarMessage = "Imported '${res.project.name}' into persistent workspace."
+                    )
+                }
+            }
+            is ProjectSaveResult.NameConflict -> showSnackbar(res.message)
+            is ProjectSaveResult.Error -> showSnackbar(res.message)
+        }
+    }
+
+    fun exportActiveWorkspaceZip() {
+        val wsId = _uiState.value.activeStudioWorkspaceProjectId ?: run {
+            showSnackbar("Select a workspace project first.")
+            return
+        }
+        val proj = projectRepository.listProjects().firstOrNull { it.id == wsId } ?: return
+        val bytes = projectRepository.exportProjectAsVerifiedZip(wsId)
+        if (bytes == null) {
+            showSnackbar("Workspace has no files to export.")
+            return
+        }
+        val zipName = "${proj.name.lowercase().replace(Regex("[^a-z0-9-]+"), "-")}-v${proj.currentVersionNumber}.zip"
+        exportBytesToDownloads(zipName, "application/zip", bytes)
+    }
+
+    fun rollbackStudioWorkspaceCheckpoint() {
+        val wsId = _uiState.value.activeStudioWorkspaceProjectId ?: run {
+            showSnackbar("No active workspace project selected.")
+            return
+        }
+        val restored = projectRepository.undoVersion(wsId)
+        if (restored != null) {
+            refreshBuildStudioProjects()
+            showSnackbar("Restored '${restored.name}' to checkpoint v${restored.currentVersionNumber}.")
+        } else {
+            showSnackbar("Already at the earliest checkpoint.")
+        }
+    }
+
+    fun executeStudioWorkspaceCommand(rawCommand: String) {
+        val clean = rawCommand.trim()
+        if (clean.isEmpty()) return
+        val wsId = _uiState.value.activeStudioWorkspaceProjectId
+        val wsDir = if (wsId != null) {
+            projectRepository.getWorkspaceDirectory(wsId)
+        } else {
+            File(appContext.filesDir, "buildstudio/scratch_ws").apply { if (!exists()) mkdirs() }
+        }
+        viewModelScope.launch {
+            val runResult = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                WorkspacePatchAndCommandEngine.executeWorkspaceCommand(wsDir, clean)
+            }
+            val msg = StudioChatMessage(
+                role = StudioChatRole.ASSISTANT,
+                text = "Executed command in `${wsDir.name}` (exit=${runResult.exitCode}, ${runResult.durationMs}ms).",
+                commandRuns = listOf(runResult)
+            )
+            val updatedMsgs = _uiState.value.studioChatMessages + msg
+            _uiState.update { it.copy(studioChatMessages = updatedMsgs) }
+            persistActiveConversation(updatedMsgs, clean)
+        }
+    }
+
     private fun persistActiveConversation(messages: List<StudioChatMessage>, titleHint: String? = null) {
         val existingList = studioConversationRepo.loadConversations().toMutableList()
         val activeId = _uiState.value.activeStudioConversationId.ifBlank { java.util.UUID.randomUUID().toString() }
@@ -4727,10 +4801,11 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         studioChatJob?.cancel()
         studioChatJob = viewModelScope.launch {
             try {
-                val activeProjectId = when (target) {
-                    BuildTargetType.WEBSITE -> _uiState.value.activeWebsiteProjectId
-                    BuildTargetType.ANDROID -> _uiState.value.activeAndroidProjectId
-                }
+                val activeProjectId = _uiState.value.activeStudioWorkspaceProjectId
+                    ?: when (target) {
+                        BuildTargetType.WEBSITE -> _uiState.value.activeWebsiteProjectId
+                        BuildTargetType.ANDROID -> _uiState.value.activeAndroidProjectId
+                    }
                 val activeProj = activeProjectId?.let { id ->
                     projectRepository.listProjects().firstOrNull { it.id == id }
                 }
@@ -4745,6 +4820,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     userPrompt = clean,
                     activeProject = activeProj,
                     projectFiles = projFiles,
+                    projectRepository = projectRepository,
                     history = historyBefore,
                     onStageUpdate = { steps ->
                         _uiState.update { it.copy(studioLiveExecutionSteps = steps) }
@@ -4753,6 +4829,9 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 )
 
                 reply.artifacts.forEach { studioConversationRepo.saveArtifact(it) }
+                if (reply.fileChanges.isNotEmpty()) {
+                    refreshBuildStudioProjects()
+                }
                 val hasFailed = reply.tasks.any { it.status == StudioTaskStatus.FAILED }
                 val finalTasks = studioTaskEngine.updateStatus(
                     queuedTask.id,

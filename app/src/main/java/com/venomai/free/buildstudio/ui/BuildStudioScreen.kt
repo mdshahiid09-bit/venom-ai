@@ -101,6 +101,11 @@ fun BuildStudioScreen(
     onBack: () -> Unit,
     onSelectThemeMode: (BuildStudioThemeMode) -> Unit,
     onSelectChatTarget: (BuildTargetType) -> Unit,
+    onSelectWorkspaceProject: (String?) -> Unit,
+    onImportZipToWorkspace: (String, ByteArray) -> Unit,
+    onExportWorkspaceZip: () -> Unit,
+    onRollbackWorkspace: () -> Unit,
+    onExecuteWorkspaceCommand: (String) -> Unit,
     onSendChatMessage: (String) -> Unit,
     onStopChatGeneration: () -> Unit,
     onRegenerateLast: () -> Unit,
@@ -152,6 +157,23 @@ fun BuildStudioScreen(
         var showSessionsDialog by remember { mutableStateOf(false) }
         var showTasksDialog by remember { mutableStateOf(false) }
         var showSettingsDialog by remember { mutableStateOf(false) }
+        var showWorkspacePickerDialog by remember { mutableStateOf(false) }
+        var showRunCommandDialog by remember { mutableStateOf(false) }
+        var commandDraft by remember { mutableStateOf("python3 --version || ls -la") }
+
+        val zipImportLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.OpenDocument()
+        ) { uri ->
+            if (uri != null) {
+                try {
+                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    val name = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':') ?: "imported-project.zip"
+                    if (bytes != null && bytes.isNotEmpty()) {
+                        onImportZipToWorkspace(name, bytes)
+                    }
+                } catch (_: Exception) {}
+            }
+        }
 
         val safLauncher = rememberLauncherForActivityResult(
             contract = ActivityResultContracts.CreateDocument("*/*")
@@ -365,6 +387,51 @@ fun BuildStudioScreen(
                                 color = if (hasProviderKey) palette.secondary else palette.warning,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.clickable { onOpenAiProviders() }
+                            )
+                        }
+
+                        // Persistent Workspace Action Strip
+                        val activeWsProj = uiState.buildStudioProjects.firstOrNull {
+                            it.id == uiState.activeStudioWorkspaceProjectId
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            FilterChip(
+                                selected = activeWsProj != null,
+                                onClick = { showWorkspacePickerDialog = true },
+                                label = {
+                                    Text(
+                                        text = if (activeWsProj != null) "WS: ${activeWsProj.name} (v${activeWsProj.currentVersionNumber})" else "WS: Standalone",
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                }
+                            )
+                            FilterChip(
+                                selected = false,
+                                onClick = { zipImportLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "*/*")) },
+                                label = { Text("Import ZIP", style = MaterialTheme.typography.labelSmall) }
+                            )
+                            if (activeWsProj != null) {
+                                FilterChip(
+                                    selected = false,
+                                    onClick = onRollbackWorkspace,
+                                    label = { Text("Rollback", style = MaterialTheme.typography.labelSmall) }
+                                )
+                                FilterChip(
+                                    selected = false,
+                                    onClick = onExportWorkspaceZip,
+                                    label = { Text("Export ZIP", style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                            FilterChip(
+                                selected = false,
+                                onClick = { showRunCommandDialog = true },
+                                label = { Text("Run Cmd/Py", style = MaterialTheme.typography.labelSmall) }
                             )
                         }
                     }
@@ -667,6 +734,89 @@ fun BuildStudioScreen(
                 }
             )
         }
+
+        if (showWorkspacePickerDialog) {
+            AlertDialog(
+                onDismissRequest = { showWorkspacePickerDialog = false },
+                title = { Text("Persistent Workspace Project") },
+                text = {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(
+                                1.dp,
+                                if (uiState.activeStudioWorkspaceProjectId == null) palette.primary else palette.border
+                            ),
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                onSelectWorkspaceProject(null)
+                                showWorkspacePickerDialog = false
+                            }
+                        ) {
+                            Text("Standalone (No Active Project)", modifier = Modifier.padding(10.dp), fontWeight = FontWeight.SemiBold)
+                        }
+                        uiState.buildStudioProjects.forEach { proj ->
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (uiState.activeStudioWorkspaceProjectId == proj.id) palette.primary else palette.border
+                                ),
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    onSelectWorkspaceProject(proj.id)
+                                    showWorkspacePickerDialog = false
+                                }
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp)) {
+                                    Text("${proj.name} (v${proj.currentVersionNumber})", fontWeight = FontWeight.Bold)
+                                    Text("${proj.type.label} • ${proj.folder}", style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showWorkspacePickerDialog = false }) { Text("Close") }
+                }
+            )
+        }
+
+        if (showRunCommandDialog) {
+            AlertDialog(
+                onDismissRequest = { showRunCommandDialog = false },
+                title = { Text("Run Workspace Command / Python") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "Executes directly inside the active project workspace directory using ProcessBuilder (stdout, stderr, and exit code captured honestly).",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        OutlinedTextField(
+                            value = commandDraft,
+                            onValueChange = { commandDraft = it },
+                            label = { Text("Shell or python3 command") },
+                            singleLine = false,
+                            maxLines = 3,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            onExecuteWorkspaceCommand(commandDraft)
+                            showRunCommandDialog = false
+                        },
+                        enabled = commandDraft.isNotBlank()
+                    ) { Text("Run") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showRunCommandDialog = false }) { Text("Cancel") }
+                }
+            )
+        }
     }
 }
 
@@ -913,6 +1063,59 @@ private fun StudioChatBubble(
                                 }
                                 message.tasks.forEach { task ->
                                     StudioTaskRow(task)
+                                }
+                            }
+                        }
+                    }
+
+                    if (message.fileChanges.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "Incremental Workspace Changes (${message.fileChanges.size})",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.secondary
+                            )
+                            message.fileChanges.forEach { ch ->
+                                Text(
+                                    text = "[${ch.action.name}] ${ch.path}" + if (ch.detail.isNotBlank()) " — ${ch.detail}" else "",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                    color = palette.textPrimary
+                                )
+                            }
+                        }
+                    }
+
+                    if (message.commandRuns.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            message.commandRuns.forEach { run ->
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = Color(0xFF0F172A),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(
+                                            text = "$ ${run.command}  [exit=${run.exitCode}, ${run.durationMs}ms]",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                            color = if (run.exitCode == 0) Color(0xFF86EFAC) else Color(0xFFFCA5A5),
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        if (run.stdout.isNotBlank()) {
+                                            Text(
+                                                text = run.stdout,
+                                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                                color = Color(0xFFE2E8F0)
+                                            )
+                                        }
+                                        if (run.stderr.isNotBlank()) {
+                                            Text(
+                                                text = run.stderr,
+                                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                                color = Color(0xFFFCA5A5)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

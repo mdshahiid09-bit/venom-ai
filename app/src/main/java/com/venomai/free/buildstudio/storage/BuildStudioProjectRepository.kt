@@ -616,6 +616,96 @@ class BuildStudioProjectRepository(
         }
     }
 
+    fun getWorkspaceDirectory(projectId: String): File {
+        val dir = projectDir(projectId)
+        if (!dir.exists()) dir.mkdirs()
+        return dir
+    }
+
+    /**
+     * Safely extracts a ZIP archive (blocking path traversal / zip-slip) into a persistent
+     * Build Studio project workspace so AI can inspect and incrementally edit its files.
+     */
+    fun importZipArchiveAsProject(
+        projectName: String,
+        zipBytes: ByteArray,
+        folder: String = "Imported ZIP"
+    ): ProjectSaveResult {
+        if (zipBytes.isEmpty()) return ProjectSaveResult.Error("ZIP archive is empty.")
+        val extractedText = linkedMapOf<String, String>()
+        val extractedBinary = linkedMapOf<String, ByteArray>()
+        try {
+            java.util.zip.ZipInputStream(java.io.ByteArrayInputStream(zipBytes)).use { zis ->
+                var entry = zis.nextEntry
+                while (entry != null) {
+                    if (!entry.isDirectory) {
+                        val safeRel = entry.name.replace('\\', '/').trimStart('/')
+                        if (!safeRel.contains("..") && safeRel.isNotEmpty() && !safeRel.startsWith("__MACOSX/")) {
+                            val data = zis.readBytes()
+                            val ext = safeRel.substringAfterLast('.', "").lowercase()
+                            val isText = ext in setOf(
+                                "md", "txt", "json", "html", "htm", "css", "js", "ts", "kt", "kts",
+                                "java", "xml", "gradle", "properties", "py", "sh", "yaml", "yml", "csv", "svg"
+                            ) || safeRel.substringAfterLast('/').lowercase() in setOf("readme", "license", "gitignore")
+                            if (isText) {
+                                extractedText[safeRel] = String(data, Charsets.UTF_8)
+                            } else {
+                                extractedBinary[safeRel] = data
+                            }
+                        }
+                    }
+                    entry = zis.nextEntry
+                }
+            }
+        } catch (e: Exception) {
+            return ProjectSaveResult.Error("Failed to read ZIP archive: ${e.message}")
+        }
+        if (extractedText.isEmpty() && extractedBinary.isEmpty()) {
+            return ProjectSaveResult.Error("ZIP archive contained no supported project files.")
+        }
+        val detectedType = if (extractedText.keys.any { it.endsWith(".kt") || it.endsWith(".gradle.kts") || it.endsWith("AndroidManifest.xml") }) {
+            BuildProjectType.ANDROID_APP
+        } else {
+            BuildProjectType.WEBSITE
+        }
+        val safeName = projectName.trim().removeSuffix(".zip").ifBlank { "Imported Project" }
+        return saveProject(
+            name = safeName,
+            type = detectedType,
+            files = extractedText.ifEmpty { mapOf("README.md" to "# $safeName\n\nImported binary ZIP project.") },
+            folder = folder,
+            tags = listOf("zip-import", "workspace"),
+            versionLabel = "Imported from ZIP",
+            promptSummary = "Imported ${extractedText.size + extractedBinary.size} file(s) from ZIP",
+            allowOverwrite = true,
+            binaryArtifacts = extractedBinary
+        )
+    }
+
+    /**
+     * Packages all current workspace files (preserving directory hierarchy, excluding exports cache)
+     * into a verified ZIP byte array.
+     */
+    fun exportProjectAsVerifiedZip(projectId: String): ByteArray? {
+        val dir = projectDir(projectId)
+        if (!dir.exists()) return null
+        val files = dir.walkTopDown()
+            .filter { it.isFile && !it.relativeTo(dir).path.startsWith("exports") }
+            .sortedBy { it.relativeTo(dir).path }
+            .toList()
+        if (files.isEmpty()) return null
+        val baos = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(baos).use { zos ->
+            files.forEach { file ->
+                val rel = file.relativeTo(dir).path.replace('\\', '/')
+                zos.putNextEntry(java.util.zip.ZipEntry(rel))
+                zos.write(file.readBytes())
+                zos.closeEntry()
+            }
+        }
+        return baos.toByteArray()
+    }
+
     private fun projectDir(projectId: String): File = File(projectsDir, projectId)
 
     private fun calculateDirectoryBytes(dir: File): Long {

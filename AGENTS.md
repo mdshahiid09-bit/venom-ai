@@ -446,6 +446,11 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
   - Redesigned non-clipped `FlowRow` bottom composer, Generated Files actions (Open Studio / Download / SAF / Share / Rename / Delete), `+ New Project` & interactive **Project File Explorer** (with automatic pre-edit backups), and dedicated **Build Studio Settings** modal.
 - **Tests Added:** `app/src/test/java/com/venomai/free/buildstudio/BuildStudioWorkspaceUpgradeTest.kt` (5 JUnit tests covering multi-page PDF generation/validation, ZIP archive inspection, conversation & artifact persistence/rename/delete, task lifecycle + duplicate-retry block, and project context + execution stage callbacks).
 
+#### Implemented (Persistent Workspace & Incremental File Editing — `v1.0.90`, `versionCode = 91`)
+- **Persistent Cloud-Style Local Workspace & Incremental Operations (`WorkspacePatchAndCommandEngine.kt`, `BuildStudioProjectRepository.kt`, `BuildStudioChatEngine.kt`):**
+  - Bound active persistent workspace projects across Build Studio Chat turns (`activeStudioWorkspaceProjectId`), added safe ZIP import (`importZipArchiveAsProject`) + verified updated ZIP export (`exportProjectAsVerifiedZip`), incremental `create`/`edit`/`patch`/`rename`/`delete` operations preserving untouched files, automatic checkpoint backup & rollback on validation error, real workspace-scoped `ProcessBuilder` shell/Python execution (`executeWorkspaceCommand`), and live `fileChanges` + `commandRuns` UI cards in `BuildStudioScreen.kt`.
+- **Tests Added:** `app/src/test/java/com/venomai/free/buildstudio/BuildStudioPersistentWorkspaceTest.kt` (4 JUnit tests covering ZIP import -> incremental `.md`/`.json` patch -> untouched file preservation -> updated ZIP export, invalid JSON auto-rollback, real shell command execution + unsafe command blocking, and end-to-end `BuildStudioChatEngine` incremental workspace operations).
+
 #### Pending (Part 10/10 & Unverified On-Device Checks)
 - Part 10/10 final polish/release automation items (not yet requested).
 - Real Android device UI/WebView/voice microphone manual verification (Termux build environment runs Gradle builds & unit tests via GitHub Actions CI).

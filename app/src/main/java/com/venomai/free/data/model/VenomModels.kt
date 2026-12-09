@@ -412,6 +412,7 @@ data class VenomUiState(
     val androidLastOutcome: AndroidZipGenerationOutcome? = null,
     val androidBuildError: String? = null,
     val studioChatTarget: BuildTargetType = BuildTargetType.WEBSITE,
+    val activeStudioWorkspaceProjectId: String? = null,
     val studioChatMessages: List<StudioChatMessage> = emptyList(),
     val studioConversations: List<StudioConversation> = emptyList(),
     val activeStudioConversationId: String = "",

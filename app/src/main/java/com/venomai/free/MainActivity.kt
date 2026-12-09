@@ -436,6 +436,11 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                         }
                     },
                     onSelectChatTarget = { target -> viewModel.selectStudioChatTarget(target) },
+                    onSelectWorkspaceProject = { id -> viewModel.selectStudioWorkspaceProject(id) },
+                    onImportZipToWorkspace = { name, bytes -> viewModel.importZipToStudioWorkspace(name, bytes) },
+                    onExportWorkspaceZip = { viewModel.exportActiveWorkspaceZip() },
+                    onRollbackWorkspace = { viewModel.rollbackStudioWorkspaceCheckpoint() },
+                    onExecuteWorkspaceCommand = { cmd -> viewModel.executeStudioWorkspaceCommand(cmd) },
                     onSendChatMessage = { prompt -> viewModel.sendBuildStudioChatMessage(prompt) },
                     onStopChatGeneration = { viewModel.stopBuildStudioChatGeneration() },
                     onRegenerateLast = { viewModel.regenerateLastStudioResponse() },

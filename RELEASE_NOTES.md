@@ -1,3 +1,11 @@
+## v1.0.90 (Build 91) — Venom Build Studio Persistent Workspace & Incremental File Editing
+- **Persistent Workspace & Incremental AI Operations (`WorkspacePatchAndCommandEngine.kt`, `BuildStudioProjectRepository.kt`, `BuildStudioChatEngine.kt`):**
+  - Added Claude-style persistent project workspace binding across multi-turn chat requests (`WS: Project (vN)` selector), incremental `create`/`edit`/`patch`/`rename`/`delete` operations that leave untouched files intact, automatic pre-edit checkpoint backups, integrity validation (`.json`/`.html`/ZIP), and automatic rollback on failure.
+- **ZIP Upload / Extraction & Updated ZIP Export:**
+  - Added safe ZIP import (`importZipArchiveAsProject`, blocking zip-slip `..` paths) directly from Build Studio Chat and verified updated ZIP export (`exportProjectAsVerifiedZip`) after incremental edits.
+- **Sandboxed Command & Python Execution (`ProcessBuilder`):**
+  - Integrated real workspace-scoped `sh` / `python3` command execution inside Chat & the `Run Cmd/Py` modal, capturing real `stdout`, `stderr`, `exitCode`, and duration (never simulated).
+
 ## v1.0.89 (Build 90) — Venom Build Studio Advanced Workspace Upgrade
 - **Upgraded AI Chat & Task Execution Engine (`BuildStudioChatEngine.kt`, `BuildStudioTaskEngine.kt`, `StudioConversationRepository`):**
   - Added multi-turn conversation history + active project file context injection, non-generic senior engineering system prompt, real execution stage telemetry (`Understand Request` -> `Plan Execution` -> `Verify Output`), Stop Generation, Regenerate, Continue, Edit & Resubmit, persisted Sessions (Search / New / Rename / Delete), and persisted Task Queue (`Pending`/`Planning`/`Running`/`Paused`/`Completed`/`Failed`/`Cancelled`) with duplicate-retry protection.
