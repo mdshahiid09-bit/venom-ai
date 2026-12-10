@@ -1115,6 +1115,90 @@ class GeminiLiveClient(
                 "Active Multimodal & Vision Capabilities: (1) Full-Screen Live Camera Vision (when user opens the camera, you receive real-time camera frames and can describe, read, identify objects, solve problems, or help live), (2) Chat '+' Image & File Upload (you can see uploaded photos/images and read uploaded PDFs, documents, code, and text files)."
         }
 
+        private fun buildOverlayAndEdgeToolDeclarations(): List<JsonObject> = listOf(
+            buildJsonObject {
+                put("name", "list_overlay_styles")
+                put("description", "List all 11 voice bottom sheet overlay styles and whether each is unlocked or locked (PRO).")
+                put("parameters", buildJsonObject { put("type", "OBJECT"); put("properties", buildJsonObject {}) })
+            },
+            buildJsonObject {
+                put("name", "set_overlay_style")
+                put("description", "Switch the voice bottom sheet overlay style by style_id or name (e.g. 'venom_neon', 'galaxy_nebula', 'cyber_pulse', 'next', 'default').")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("style_id", buildJsonObject { put("type", "STRING"); put("description", "Style ID/name, or 'next' / 'default'.") })
+                    })
+                    put("required", buildJsonArray { add(JsonPrimitive("style_id")) })
+                })
+            },
+            buildJsonObject {
+                put("name", "update_overlay_setting")
+                put("description", "Customize voice overlay settings (color, height, waveform, glow, speed, timeout, sound, haptic, dim).")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("key", buildJsonObject { put("type", "STRING") })
+                        put("value", buildJsonObject { put("type", "STRING") })
+                    })
+                    put("required", buildJsonArray { add(JsonPrimitive("key")); add(JsonPrimitive("value")) })
+                })
+            },
+            buildJsonObject {
+                put("name", "reset_overlay_style")
+                put("description", "Reset the voice bottom sheet overlay back to default Venom Neon.")
+                put("parameters", buildJsonObject { put("type", "OBJECT"); put("properties", buildJsonObject {}) })
+            },
+            buildJsonObject {
+                put("name", "preview_overlay_style")
+                put("description", "Show a live demo preview of a voice overlay style on screen.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("style_id", buildJsonObject { put("type", "STRING") })
+                    })
+                })
+            },
+            buildJsonObject {
+                put("name", "list_edge_styles")
+                put("description", "List all 11 4-side screen vision neon edge animation styles and lock status.")
+                put("parameters", buildJsonObject { put("type", "OBJECT"); put("properties", buildJsonObject {}) })
+            },
+            buildJsonObject {
+                put("name", "set_edge_style")
+                put("description", "Switch the 4-side screen vision neon edge animation style.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("style_id", buildJsonObject { put("type", "STRING") })
+                    })
+                    put("required", buildJsonArray { add(JsonPrimitive("style_id")) })
+                })
+            },
+            buildJsonObject {
+                put("name", "update_edge_setting")
+                put("description", "Customize 4-side screen edge neon animation (enabled, thickness, speed, color).")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("key", buildJsonObject { put("type", "STRING") })
+                        put("value", buildJsonObject { put("type", "STRING") })
+                    })
+                    put("required", buildJsonArray { add(JsonPrimitive("key")); add(JsonPrimitive("value")) })
+                })
+            },
+            buildJsonObject {
+                put("name", "preview_edge_style")
+                put("description", "Preview a 4-side screen edge neon animation on screen.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("style_id", buildJsonObject { put("type", "STRING") })
+                    })
+                })
+            }
+        )
+
         fun buildFunctionDeclarationsOnlyJsonArray(): JsonArray = buildAllToolsJsonArray(includeGoogleSearch = false)
 
         fun buildAllToolsJsonArray(
@@ -1132,6 +1216,7 @@ class GeminiLiveClient(
                 put("functionDeclarations", buildJsonArray {
                     buildDeviceAndMemoryDeclarations().forEach { add(decorate(it)) }
                     AppToolRegistry.buildFunctionDeclarationsList().forEach { add(decorate(it)) }
+                    buildOverlayAndEdgeToolDeclarations().forEach { add(decorate(it)) }
                 })
             })
             if (includeGoogleSearch) {

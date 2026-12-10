@@ -37,10 +37,11 @@ class VenomToolRegistry(context: Context) {
     suspend fun execute(
         toolName: String,
         args: JsonObject,
-        latestCameraJpegProvider: () -> ByteArray? = { null }
+        latestCameraJpegProvider: () -> ByteArray? = { null },
+        liveFrameSender: ((ByteArray) -> Boolean)? = null
     ): ToolExecutionResult {
         return when (toolName) {
-            "read_screen_tool" -> executeReadScreen(args)
+            "read_screen_tool" -> executeReadScreen(args, liveFrameSender)
             "screen_action_tool" -> executeScreenAction(args)
             "hardware_control_gateway" -> hardwareTools.execute(args)
             "communication_sos_gateway" -> executeCommunicationSos(args)
@@ -56,8 +57,11 @@ class VenomToolRegistry(context: Context) {
 
     // ─── PHASE 5: SCREEN VISION & ACTIONS ─────────────────────────────────────────
 
-    private fun executeReadScreen(args: JsonObject): ToolExecutionResult {
-        val maxElements = args["max_elements"]?.jsonPrimitive?.intOrNull?.coerceIn(10, 80) ?: 45
+    private suspend fun executeReadScreen(
+        args: JsonObject,
+        liveFrameSender: ((ByteArray) -> Boolean)? = null
+    ): ToolExecutionResult {
+        val maxElements = args["max_elements"]?.jsonPrimitive?.intOrNull?.coerceIn(15, 90) ?: 65
         if (!VenomAccessibilityService.isRunning()) {
             return ToolExecutionResult(
                 responseText = "Venom Accessibility Service is not running. Please enable Automation Service in Permission Manager to read the screen.",
@@ -65,10 +69,18 @@ class VenomToolRegistry(context: Context) {
                 isError = true
             )
         }
+        com.venomai.free.overlay.edge.EdgeVisionOverlayController.show(appContext, durationMs = 3500L)
+        val jpeg = VenomAccessibilityService.captureScreenJpegFast(maxDim = 1080, quality = 82)
+        val pushedVisual = if (jpeg != null && liveFrameSender != null) {
+            liveFrameSender.invoke(jpeg)
+        } else {
+            false
+        }
         val summary = VenomAccessibilityService.captureScreenSummary(maxElements)
+        val prefix = if (pushedVisual) "[Visual screenshot + live UI tree captured] " else ""
         return ToolExecutionResult(
-            responseText = summary,
-            chatNotice = "Screen scanned"
+            responseText = prefix + summary,
+            chatNotice = if (pushedVisual) "Screen seen (Visual+UI)" else "Screen scanned"
         )
     }
 

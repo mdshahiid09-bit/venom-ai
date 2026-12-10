@@ -21,14 +21,23 @@ import android.os.Looper
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import com.venomai.free.MainActivity
 import com.venomai.free.R
 import com.venomai.free.VenomApplication
 import com.venomai.free.config.DeveloperIdentity
+import com.venomai.free.data.model.PlanEntitlementEngine
+import com.venomai.free.data.model.PlanTier
+import com.venomai.free.data.tools.VenomToolRegistry
+import com.venomai.free.overlay.OverlayState
+import com.venomai.free.overlay.data.OverlayActionCallbacks
+import com.venomai.free.overlay.data.OverlayAiToolHandler
+import com.venomai.free.overlay.data.OverlaySettingsRepository
+import com.venomai.free.overlay.edge.EdgeVisionRepository
 import com.venomai.free.data.assistant.VenomAssistantBridge
 import com.venomai.free.data.live.GeminiLiveClient
 import com.venomai.free.data.live.LiveAudioEngine
 import com.venomai.free.data.live.LiveFunctionCall
-import com.venomai.free.data.live.SearchSourceLink
+import com.venomai.free.data.model.SearchSourceLink
 import com.venomai.free.data.storage.MemoryStore
 import com.venomai.free.data.storage.SecurePreferences
 import com.venomai.free.data.tools.DeviceToolsExecutor
@@ -134,6 +143,11 @@ class WakeWordForegroundService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        OverlaySettingsRepository.init(this)
+        EdgeVisionRepository.init(this)
+        val isPaid = isPaidUserPlan()
+        OverlaySettingsRepository.enforcePlanEntitlement(this, isPaid)
+        EdgeVisionRepository.enforcePlanEntitlement(this, isPaid)
         WakeWordDebugTracker.updateStage("S1", DebugStageState.ACTIVE, "Service onCreate called")
         WakeWordServiceBus.update { it.copy(isServiceRunning = true) }
 
@@ -425,12 +439,47 @@ class WakeWordForegroundService : Service() {
             return
         }
 
+        val overlayCallbacks = OverlayActionCallbacks(
+            onDismiss = { reason -> VenomOverlayController.dismiss(reason) },
+            onStopSession = { VenomOverlayController.dismiss("stop_button") },
+            onToggleKeyboard = { enabled -> VenomOverlayController.setKeyboardMode(enabled) },
+            onSubmitText = { typedText ->
+                val trimmed = typedText.trim()
+                if (trimmed.isNotEmpty()) {
+                    VenomOverlayController.setOverlayState(
+                        OverlayState.Processing(transcript = trimmed, statusText = "Thinking...")
+                    )
+                    liveClient?.sendTextMessage(trimmed)
+                }
+            },
+            onOpenSettings = {
+                VenomOverlayController.dismiss("open_settings")
+                val intent = Intent(this, MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    putExtra(MainActivity.EXTRA_OPEN_SCREEN, "VoiceOverlaySection")
+                }
+                runCatching { startActivity(intent) }
+            },
+            onToggleVoiceMode = {
+                OverlaySettingsRepository.update(this) {
+                    it.copy(continuousVoiceMode = !it.continuousVoiceMode)
+                }
+            },
+            onRetry = {
+                if (!settings.apiKey.isBlank()) {
+                    VenomOverlayController.updateStage(OverlayStage.LISTENING, "Reconnecting...")
+                    startRealGeminiLiveOverlaySession(settings)
+                }
+            }
+        )
+
         // S8: Show upgraded dynamic Compose bottom sheet using Service context (never Activity)
         val shown = VenomOverlayController.show(
             context = this,
             initialStatus = "Connecting to Venom AI...",
             animate = settings.wakePopupAnimationEnabled,
             silenceTimeoutSec = settings.wakePopupSilenceTimeoutSec,
+            callbacks = overlayCallbacks,
             onDismissed = { reason ->
                 WakeWordDebugTracker.log("S12", "Overlay dismissed (reason=$reason)")
                 teardownLiveSession()
@@ -475,6 +524,7 @@ class WakeWordForegroundService : Service() {
             isMemoryPaused = { settings.memoryPaused },
             onMemoriesChanged = {}
         )
+        val toolRegistry = VenomToolRegistry(this)
 
         val userTranscript = StringBuilder()
         val modelReply = StringBuilder()
@@ -602,9 +652,35 @@ class WakeWordForegroundService : Service() {
             override fun onToolCalls(calls: List<LiveFunctionCall>) {
                 if (calls.isEmpty()) return
                 serviceScope.launch {
+                    val isPaid = isPaidUserPlan()
+                    VenomOverlayController.setOverlayState(
+                        OverlayState.Executing(
+                            toolLabel = "Running ${calls.first().name}...",
+                            statusText = "Executing..."
+                        )
+                    )
                     val responses = calls.map { call ->
                         val res = try {
-                            toolsExecutor.execute(call.name, call.args)
+                            when {
+                                OverlayAiToolHandler.handles(call.name) -> {
+                                    OverlayAiToolHandler.execute(
+                                        context = this@WakeWordForegroundService,
+                                        toolName = call.name,
+                                        args = call.args,
+                                        isPaidPlan = isPaid
+                                    )
+                                }
+                                toolRegistry.handles(call.name) -> {
+                                    toolRegistry.execute(
+                                        toolName = call.name,
+                                        args = call.args,
+                                        liveFrameSender = { jpeg ->
+                                            liveClient?.sendVideoFrame(jpeg, bypassCameraGate = true) ?: false
+                                        }
+                                    )
+                                }
+                                else -> toolsExecutor.execute(call.name, call.args)
+                            }
                         } catch (err: Throwable) {
                             com.venomai.free.data.tools.ToolExecutionResult(
                                 responseText = "Tool error: ${err.message}",
@@ -646,7 +722,9 @@ class WakeWordForegroundService : Service() {
                     // Real Gemini AI reply completed
                     WakeWordDebugTracker.updateStage("S12", DebugStageState.OK, "Gemini AI reply spoken (turn $turn)")
                     synchronized(userTranscript) { userTranscript.clear() }
-                    scheduleSilenceAutoClose(6500L)
+                    val autoDismissMs = (OverlaySettingsRepository.activeStyleConfig().autoDismissSeconds.coerceIn(3, 30)) * 1000L
+                    val continuous = OverlaySettingsRepository.settingsFlow.value.continuousVoiceMode
+                    scheduleSilenceAutoClose(if (continuous) maxOf(autoDismissMs, 8000L) else autoDismissMs)
                 }
             }
 
@@ -699,6 +777,15 @@ class WakeWordForegroundService : Service() {
             settings = settings,
             memories = memories
         )
+    }
+
+    private fun isPaidUserPlan(): Boolean {
+        return try {
+            val lic = SecurePreferences(this).loadCustomerLicenseState()
+            PlanEntitlementEngine.resolve(lic).effectivePlan != PlanTier.FREE
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     private fun teardownLiveSession() {

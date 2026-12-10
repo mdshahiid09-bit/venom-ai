@@ -10,9 +10,13 @@ import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.graphics.Bitmap
+import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.ByteArrayOutputStream
 import java.util.concurrent.atomic.AtomicLong
 
 class VenomAccessibilityService : AccessibilityService() {
@@ -314,9 +318,70 @@ class VenomAccessibilityService : AccessibilityService() {
             }.getOrDefault(false)
         }
 
-        fun captureScreenSummary(maxElements: Int = 45): String {
+        fun captureScreenSummary(maxElements: Int = 65): String {
             val svc = instance ?: return "Venom Accessibility Service is not running."
             return ScreenVisionManager.captureScreenSummary(svc, maxElements)
+        }
+
+        suspend fun captureScreenJpegFast(maxDim: Int = 1080, quality: Int = 82): ByteArray? {
+            val svc = instance ?: return null
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+            val deferred = CompletableDeferred<ByteArray?>()
+            return try {
+                svc.takeScreenshot(
+                    Display.DEFAULT_DISPLAY,
+                    svc.mainExecutor,
+                    object : AccessibilityService.TakeScreenshotCallback {
+                        override fun onSuccess(screenshot: AccessibilityService.ScreenshotResult) {
+                            var hwBitmap: Bitmap? = null
+                            var swBitmap: Bitmap? = null
+                            var scaled: Bitmap? = null
+                            try {
+                                val buffer = screenshot.hardwareBuffer
+                                val colorSpace = screenshot.colorSpace
+                                hwBitmap = Bitmap.wrapHardwareBuffer(buffer, colorSpace)
+                                buffer.close()
+                                if (hwBitmap == null) {
+                                    deferred.complete(null)
+                                    return
+                                }
+                                swBitmap = hwBitmap.copy(Bitmap.Config.ARGB_8888, false)
+                                val src = swBitmap ?: hwBitmap
+                                val w = src.width
+                                val h = src.height
+                                val target = if (maxOf(w, h) > maxDim && maxOf(w, h) > 0) {
+                                    val ratio = maxDim.toFloat() / maxOf(w, h).toFloat()
+                                    val nw = (w * ratio).toInt().coerceAtLeast(1)
+                                    val nh = (h * ratio).toInt().coerceAtLeast(1)
+                                    Bitmap.createScaledBitmap(src, nw, nh, true).also { scaled = it }
+                                } else {
+                                    src
+                                }
+                                val out = ByteArrayOutputStream(64 * 1024)
+                                target.compress(Bitmap.CompressFormat.JPEG, quality.coerceIn(50, 95), out)
+                                deferred.complete(out.toByteArray())
+                            } catch (_: Throwable) {
+                                deferred.complete(null)
+                            } finally {
+                                if (scaled != null && scaled !== swBitmap && scaled !== hwBitmap) {
+                                    runCatching { scaled?.recycle() }
+                                }
+                                if (swBitmap != null && swBitmap !== hwBitmap) {
+                                    runCatching { swBitmap?.recycle() }
+                                }
+                                runCatching { hwBitmap?.recycle() }
+                            }
+                        }
+
+                        override fun onFailure(errorCode: Int) {
+                            deferred.complete(null)
+                        }
+                    }
+                )
+                withTimeoutOrNull(1800L) { deferred.await() }
+            } catch (_: Throwable) {
+                null
+            }
         }
 
         fun performScreenAction(

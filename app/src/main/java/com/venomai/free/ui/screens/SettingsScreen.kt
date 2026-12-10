@@ -102,6 +102,26 @@ fun SettingsScreen(
             onClick = { onNavigateSection(AppScreen.ChatVisionSection) }
         )
 
+        // Voice Overlay (Wake Word Bottom Sheet Styles)
+        SectionNavCard(
+            iconRes = R.drawable.ic_waveform,
+            accent = VenomColors.CyanAccent,
+            title = "Voice Overlay",
+            subtitle = "Wake-word bottom sheet styles (1 Free + 10 PRO), animations & controls.",
+            badge = "11 STYLES",
+            onClick = { onNavigateSection(AppScreen.VoiceOverlaySection) }
+        )
+
+        // Screen Vision & 4-Side Edge Neon Glow
+        SectionNavCard(
+            iconRes = R.drawable.ic_eye,
+            accent = VenomColors.EmeraldAccent,
+            title = "Screen Vision & Edge Glow",
+            subtitle = "4-side thin running neon border when Venom AI views your screen.",
+            badge = "EDGE",
+            onClick = { onNavigateSection(AppScreen.ScreenEdgeSection) }
+        )
+
         // Customization (Premium ORB Styles)
         SectionNavCard(
             iconRes = R.drawable.ic_spark,

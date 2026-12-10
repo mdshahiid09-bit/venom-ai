@@ -701,6 +701,11 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 val updatedList = ownerVoiceStore.upsertOwner(target.copy(embedding = adapted))
                 _uiState.update { it.copy(enrolledOwners = updatedList) }
                 syncAudioEngineOwnerGate()
+        com.venomai.free.overlay.data.OverlaySettingsRepository.init(appContext)
+        com.venomai.free.overlay.edge.EdgeVisionRepository.init(appContext)
+        val initialPaid = _uiState.value.currentEntitlements().effectivePlan != PlanTier.FREE
+        com.venomai.free.overlay.data.OverlaySettingsRepository.enforcePlanEntitlement(appContext, initialPaid)
+        com.venomai.free.overlay.edge.EdgeVisionRepository.enforcePlanEntitlement(appContext, initialPaid)
             }
         },
         onSpeechConfidenceFrame = { confirmedSpeech, confidence ->
@@ -1676,10 +1681,21 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 customAppToolExecutor = { call ->
                     when {
                         call.name == "set_ui_design_tool" -> executeSetUiDesignTool(call)
+                        com.venomai.free.overlay.data.OverlayAiToolHandler.handles(call.name) -> {
+                            val isPaid = _uiState.value.currentEntitlements().effectivePlan != PlanTier.FREE
+                            com.venomai.free.overlay.data.OverlayAiToolHandler.execute(
+                                context = appContext,
+                                toolName = call.name,
+                                args = call.args,
+                                isPaidPlan = isPaid,
+                                onOpenUpgrade = { navigateTo(AppScreen.BuyPlanSection) }
+                            )
+                        }
                         phaseToolRegistry.handles(call.name) -> phaseToolRegistry.execute(
                             toolName = call.name,
                             args = call.args,
-                            latestCameraJpegProvider = { if (_uiState.value.isLiveCameraEnabled) latestCameraFrameJpeg else null }
+                            latestCameraJpegProvider = { if (_uiState.value.isLiveCameraEnabled) latestCameraFrameJpeg else null },
+                            liveFrameSender = { bytes -> liveClient.sendVideoFrame(bytes, bypassCameraGate = true) }
                         )
                         else -> executeApprovedAppTool(call, isLiveSession)
                     }

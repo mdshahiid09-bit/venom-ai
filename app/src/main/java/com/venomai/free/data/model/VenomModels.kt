@@ -431,6 +431,8 @@ sealed interface AppScreen {
     data object FavoriteContactsSection : AppScreen
     data object FavoriteContactsSettingsSection : AppScreen
     data object UltraBatterySaverSection : AppScreen
+    data object VoiceOverlaySection : AppScreen
+    data object ScreenEdgeSection : AppScreen
 }
 
 data class VenomUiState(

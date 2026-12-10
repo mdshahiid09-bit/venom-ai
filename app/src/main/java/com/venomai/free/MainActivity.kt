@@ -73,6 +73,8 @@ import com.venomai.free.ui.screens.PlansLicenseScreen
 import com.venomai.free.ui.screens.PersonaSectionScreen
 import com.venomai.free.ui.screens.ChatVisionSettingsScreen
 import com.venomai.free.ui.screens.SettingsScreen
+import com.venomai.free.settings.overlay.VoiceOverlaySettingsScreen
+import com.venomai.free.settings.overlay.ScreenEdgeSettingsScreen
 import com.venomai.free.ui.screens.SplashScreen
 import com.venomai.free.ui.screens.TelemetrySectionScreen
 import com.venomai.free.ui.screens.UltraBatterySaverScreen
@@ -114,12 +116,7 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
         )
-        if (intent?.getBooleanExtra("venom_auto_start_live", false) == true) {
-            intent.removeExtra("venom_auto_start_live")
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                viewModel.startLiveSession()
-            }
-        }
+        handleIncomingIntent(intent)
         setContent {
             val rootState by viewModel.uiState.collectAsStateWithLifecycle()
             VenomAiTheme(
@@ -134,6 +131,31 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        if (intent.getBooleanExtra("venom_auto_start_live", false)) {
+            intent.removeExtra("venom_auto_start_live")
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                viewModel.startLiveSession()
+            }
+        }
+        when (intent.getStringExtra(EXTRA_OPEN_SCREEN)) {
+            "VoiceOverlaySection" -> {
+                intent.removeExtra(EXTRA_OPEN_SCREEN)
+                viewModel.navigateTo(AppScreen.VoiceOverlaySection)
+            }
+            "ScreenEdgeSection" -> {
+                intent.removeExtra(EXTRA_OPEN_SCREEN)
+                viewModel.navigateTo(AppScreen.ScreenEdgeSection)
+            }
+        }
+    }
+
+    companion object {
+        const val EXTRA_OPEN_SCREEN = "venom_open_screen"
     }
 }
 
@@ -465,6 +487,18 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onBack = { viewModel.navigateBack() },
                     appName = uiState.effectiveAppName(),
                     developerName = uiState.effectiveDeveloperName()
+                )
+
+                AppScreen.VoiceOverlaySection -> VoiceOverlaySettingsScreen(
+                    uiState = uiState,
+                    onBack = { viewModel.navigateBack() },
+                    onOpenUpgrade = { viewModel.navigateTo(AppScreen.BuyPlanSection) }
+                )
+
+                AppScreen.ScreenEdgeSection -> ScreenEdgeSettingsScreen(
+                    uiState = uiState,
+                    onBack = { viewModel.navigateBack() },
+                    onOpenUpgrade = { viewModel.navigateTo(AppScreen.BuyPlanSection) }
                 )
 
                 AppScreen.CustomizationSection -> CustomizationScreen(
