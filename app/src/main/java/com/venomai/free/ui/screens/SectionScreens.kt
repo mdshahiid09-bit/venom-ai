@@ -749,48 +749,37 @@ fun VoiceAudioSectionScreen(
                 }
             )
 
-            // Wake Sensitivity (Kam 600 / Medium 300 / Zyada 120)
+            // Wake Sensitivity Slider (0.4 .. 0.7, default 0.5, recommended 0.4 - 0.6)
             Spacer(modifier = Modifier.height(12.dp))
+            val sensVal = uiState.settings.wakeSensitivityLevel.coerceIn(0.4f, 0.7f)
+            val sensRms = com.venomai.free.data.wakeword.WakeWordMatcher.sensitivityToRmsThreshold(sensVal)
             Text(
-                text = "Wake Sensitivity (VAD Threshold)",
+                text = "Wake Sensitivity: ${String.format("%.2f", sensVal)} (RMS $sensRms)",
                 style = MaterialTheme.typography.labelMedium,
                 color = VenomColors.TextPrimary,
                 fontWeight = FontWeight.SemiBold
             )
-            Spacer(modifier = Modifier.height(6.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                com.venomai.free.data.wakeword.WakeSensitivity.entries.forEach { sens ->
-                    val selected = uiState.settings.wakeSensitivity.equals(sens.id, ignoreCase = true)
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (selected) VenomColors.VioletAccent else VenomColors.GlassFillStrong)
-                            .border(
-                                1.dp,
-                                if (selected) VenomColors.VioletAccent else VenomColors.GlassBorder,
-                                RoundedCornerShape(12.dp)
-                            )
-                            .clickable {
-                                onUpdateSettings("Wake sensitivity set to ${sens.label} (RMS ${sens.rmsThreshold}).") {
-                                    it.copy(wakeSensitivity = sens.id)
-                                }
-                            }
-                            .padding(vertical = 8.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "${sens.label} (${sens.rmsThreshold})",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (selected) VenomColors.onAccent(VenomColors.VioletAccent) else VenomColors.TextPrimary,
-                            fontWeight = FontWeight.Bold
-                        )
+            Text(
+                text = "Default 0.50 • Recommended 0.40–0.60 • Max 0.70 (higher = more sensitive)",
+                style = MaterialTheme.typography.labelSmall,
+                color = VenomColors.TextMuted
+            )
+            androidx.compose.material3.Slider(
+                value = sensVal,
+                onValueChange = { nextVal ->
+                    val clamped = (Math.round(nextVal * 20f) / 20f).coerceIn(0.4f, 0.7f)
+                    onUpdateSettings("Wake sensitivity set to ${String.format("%.2f", clamped)}.") {
+                        it.copy(wakeSensitivityLevel = clamped)
                     }
-                }
-            }
+                },
+                valueRange = 0.4f..0.7f,
+                steps = 5,
+                colors = androidx.compose.material3.SliderDefaults.colors(
+                    thumbColor = VenomColors.VioletAccent,
+                    activeTrackColor = VenomColors.VioletAccent,
+                    inactiveTrackColor = VenomColors.GlassFillStrong
+                )
+            )
 
             // Popup Silence Timeout (5s / 8s / 15s)
             Spacer(modifier = Modifier.height(12.dp))

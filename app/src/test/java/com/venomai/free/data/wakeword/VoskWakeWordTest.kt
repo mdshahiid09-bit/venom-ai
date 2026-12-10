@@ -12,13 +12,15 @@ import kotlin.io.path.createTempDirectory
 class VoskWakeWordTest {
 
     @Test
-    fun wakeWordMatcherDetectsHeyVenomAndIndianEnglishVariants() {
+    fun wakeWordMatcherDetectsExactHeyVenomOnly() {
         assertTrue(WakeWordMatcher.isWakePhraseMatch("hey venom"))
         assertTrue(WakeWordMatcher.isWakePhraseMatch("Hey Venom"))
-        assertTrue(WakeWordMatcher.isWakePhraseMatch("hi venom"))
-        assertTrue(WakeWordMatcher.isWakePhraseMatch("ok venom"))
-        assertTrue(WakeWordMatcher.isWakePhraseMatch("hey venum"))
+        assertTrue(WakeWordMatcher.isWakePhraseMatch("हे वेनम"))
         assertTrue(WakeWordMatcher.isWakePhraseMatch("[unk] hey venom"))
+        assertFalse(WakeWordMatcher.isWakePhraseMatch("hi venom"))
+        assertFalse(WakeWordMatcher.isWakePhraseMatch("ok venom"))
+        assertFalse(WakeWordMatcher.isWakePhraseMatch("hey venum"))
+        assertFalse(WakeWordMatcher.isWakePhraseMatch("hey venom kya haal hai"))
     }
 
     @Test

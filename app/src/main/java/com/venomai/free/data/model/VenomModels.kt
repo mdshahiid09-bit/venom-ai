@@ -158,6 +158,7 @@ data class VenomSettings(
     val wakeWordBackgroundEnabled: Boolean = true,
     val wakeActivationSoundEnabled: Boolean = true,
     val wakeSensitivity: String = "MEDIUM",
+    val wakeSensitivityLevel: Float = 0.5f,
     val wakePopupAnimationEnabled: Boolean = true,
     val wakePopupSilenceTimeoutSec: Int = 8
 ) {

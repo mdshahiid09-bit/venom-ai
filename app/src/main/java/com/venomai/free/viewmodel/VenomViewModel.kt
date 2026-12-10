@@ -4336,7 +4336,9 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 }
             },
             rmsThresholdProvider = {
-                com.venomai.free.data.wakeword.WakeSensitivity.fromId(_uiState.value.settings.wakeSensitivity).rmsThreshold
+                com.venomai.free.data.wakeword.WakeWordMatcher.sensitivityToRmsThreshold(
+                    _uiState.value.settings.wakeSensitivityLevel
+                )
             }
         )
     }

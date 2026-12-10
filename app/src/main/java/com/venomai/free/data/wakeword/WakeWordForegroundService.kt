@@ -14,18 +14,29 @@ import android.content.pm.ServiceInfo
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Build
+import android.os.Bundle
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.SystemClock
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
-import com.venomai.free.MainActivity
 import com.venomai.free.R
 import com.venomai.free.VenomApplication
 import com.venomai.free.config.DeveloperIdentity
 import com.venomai.free.data.assistant.VenomAssistantBridge
+import com.venomai.free.data.chat.GeminiChatClient
 import com.venomai.free.data.storage.SecurePreferences
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -37,7 +48,13 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.buildJsonArray
 import java.io.File
+import java.util.Locale
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 data class WakeWordServiceSnapshot(
     val isServiceRunning: Boolean = false,
@@ -67,20 +84,30 @@ object WakeWordServiceBus {
  * Dedicated 24/7 START_STICKY Microphone Foreground Service that hosts VoskWakeWordEngine
  * independently of MainActivity / VenomViewModel lifecycle.
  *
- * - Survives app close & swipe-kill (via START_STICKY + onTaskRemoved AlarmManager restart).
- * - Stops ONLY when the user explicitly turns Wake Word OFF or taps Stop in notification.
- * - Immediately releases AudioRecord (<20ms) on "Hey Venom", plays chime, shows Gemini-style
- *   floating Wake Popup over any app, and launches Gemini Live / Assistant handoff.
+ * On "Hey Venom":
+ * 1. Never launches MainActivity.
+ * 2. Stops VoskWakeWordEngine first to release AudioRecord.
+ * 3. Shows Compose bottom-sheet overlay over any app.
+ * 4. Speaks "Haan, boliye?" via TextToSpeech (hi-IN) BEFORE turning on SpeechRecognizer.
+ * 5. Listens to user command with live partial text + RMS pulsing orb, destroys SpeechRecognizer,
+ *    queries GeminiChatClient, displays & speaks reply, then closes & resumes wake word after 3s cooldown.
  */
 class WakeWordForegroundService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val geminiChatClient = GeminiChatClient()
+    private val sessionInProgress = AtomicBoolean(false)
+
     private var wakeWordEngine: VoskWakeWordEngine? = null
+    private var activeSessionJob: Job? = null
+    private var activeSpeechRecognizer: SpeechRecognizer? = null
+    private var activeTts: TextToSpeech? = null
 
     @Volatile private var cachedModelDir: File? = null
     @Volatile private var isExplicitStop = false
     @Volatile private var isStartingModel = false
-    @Volatile private var currentNotifText = "Listening offline for 'Hey Venom'"
+    @Volatile private var currentNotifText = "Hey Venom on hai"
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -94,6 +121,8 @@ class WakeWordForegroundService : Service() {
             ACTION_STOP_WAKE_WORD, ACTION_NOTIF_STOP -> {
                 isExplicitStop = true
                 cancelRestartAlarm(this)
+                cancelActiveSessionResources()
+                VenomOverlayController.dismiss("service_stop")
                 runCatching {
                     val prefs = SecurePreferences(this)
                     val cur = prefs.loadSettings()
@@ -158,10 +187,10 @@ class WakeWordForegroundService : Service() {
         }
 
         isExplicitStop = false
-        currentNotifText = if (VenomAssistantBridge.sessionActiveFlag.get()) {
-            "Paused during Gemini Live"
+        currentNotifText = if (VenomAssistantBridge.sessionActiveFlag.get() || sessionInProgress.get()) {
+            "Venom sun raha hai..."
         } else {
-            "Listening offline for 'Hey Venom'"
+            "Hey Venom on hai"
         }
 
         val startedForeground = startForegroundSafely(buildNotification(currentNotifText))
@@ -177,7 +206,7 @@ class WakeWordForegroundService : Service() {
             return START_NOT_STICKY
         }
 
-        if (VenomAssistantBridge.sessionActiveFlag.get()) {
+        if (VenomAssistantBridge.sessionActiveFlag.get() || sessionInProgress.get()) {
             wakeWordEngine?.stopListeningSync(WakeWordListeningStatus.PAUSED_FOR_LIVE)
             WakeWordServiceBus.update {
                 it.copy(
@@ -213,11 +242,11 @@ class WakeWordForegroundService : Service() {
             onStatusChanged = { status ->
                 WakeWordServiceBus.update { it.copy(listeningStatus = status) }
                 val text = when (status) {
-                    WakeWordListeningStatus.LISTENING -> "Listening offline for 'Hey Venom'"
+                    WakeWordListeningStatus.LISTENING -> "Hey Venom on hai"
                     WakeWordListeningStatus.LOADING_MODEL -> "Loading offline Vosk model..."
-                    WakeWordListeningStatus.PAUSED_FOR_LIVE -> "Paused during Gemini Live"
-                    WakeWordListeningStatus.ERROR -> "Wake word error — tap to open"
-                    else -> "Wake word standby"
+                    WakeWordListeningStatus.PAUSED_FOR_LIVE -> "Venom active"
+                    WakeWordListeningStatus.ERROR -> "Wake word error"
+                    else -> "Hey Venom on hai"
                 }
                 if (text != currentNotifText) {
                     currentNotifText = text
@@ -233,13 +262,15 @@ class WakeWordForegroundService : Service() {
                 }
             },
             rmsThresholdProvider = {
-                val sens = runCatching { SecurePreferences(this).loadSettings().wakeSensitivity }.getOrNull()
-                WakeSensitivity.fromId(sens).rmsThreshold
+                val level = runCatching { SecurePreferences(this).loadSettings().wakeSensitivityLevel }
+                    .getOrDefault(0.5f)
+                WakeWordMatcher.sensitivityToRmsThreshold(level)
             }
         ).also { wakeWordEngine = it }
 
         if (engine.isListening()) return
         if (isStartingModel) return
+        if (sessionInProgress.get() || VenomAssistantBridge.sessionActiveFlag.get()) return
         isStartingModel = true
 
         serviceScope.launch {
@@ -250,12 +281,12 @@ class WakeWordForegroundService : Service() {
                     WakeWordServiceBus.update {
                         it.copy(
                             listeningStatus = WakeWordListeningStatus.ERROR,
-                            lastError = "Vosk offline model not found. Open Settings → Voice to download."
+                            lastError = "Vosk offline model not found. Open Settings -> Voice to download."
                         )
                     }
                     return@launch
                 }
-                if (!isExplicitStop && !VenomAssistantBridge.sessionActiveFlag.get()) {
+                if (!isExplicitStop && !sessionInProgress.get() && !VenomAssistantBridge.sessionActiveFlag.get()) {
                     engine.startListening(dir, isTest = false)
                 }
             } finally {
@@ -265,14 +296,21 @@ class WakeWordForegroundService : Service() {
     }
 
     private fun handleServiceWakeDetected(phrase: String) {
-        if (VenomAssistantBridge.sessionActiveFlag.get()) return
-        val settings = runCatching { SecurePreferences(this).loadSettings() }.getOrNull() ?: return
-        val now = System.currentTimeMillis()
+        if (isExplicitStop) return
+        if (VenomAssistantBridge.sessionActiveFlag.get() || VenomOverlayController.isShowing()) return
+        if (!sessionInProgress.compareAndSet(false, true)) return
 
-        if (settings.wakeActivationSoundEnabled) {
-            playActivationBeep()
+        val settings = runCatching { SecurePreferences(this).loadSettings() }.getOrNull()
+        if (settings == null) {
+            sessionInProgress.set(false)
+            return
         }
 
+        // 1. Stop wake word engine synchronously FIRST so AudioRecord is released cleanly.
+        wakeWordEngine?.stopListeningSync(WakeWordListeningStatus.PAUSED_FOR_LIVE)
+        VenomAssistantBridge.sessionActiveFlag.set(true)
+
+        val now = System.currentTimeMillis()
         WakeWordServiceBus.update {
             it.copy(
                 listeningStatus = WakeWordListeningStatus.PAUSED_FOR_LIVE,
@@ -281,48 +319,308 @@ class WakeWordForegroundService : Service() {
                 lastError = ""
             )
         }
-        currentNotifText = "Waking Venom Ai..."
+        currentNotifText = "Venom sun raha hai..."
         updateNotification(currentNotifText)
 
-        // Show Gemini-style floating Wake Popup over any app if Overlay permission is granted
-        val overlayShown = if (VenomOverlayController.canShowOverlay(this)) {
-            VenomOverlayController.show(
-                context = applicationContext,
-                initialStatus = "I'm listening...",
-                animate = settings.wakePopupAnimationEnabled,
-                silenceTimeoutSec = settings.wakePopupSilenceTimeoutSec,
-                onDismissed = { reason ->
-                    wakeWordEngine?.suppressWakeFor(WakeWordMatcher.POST_CLOSE_SUPPRESS_MS)
-                    if (reason == "manual_close" || reason == "silence_timeout") {
-                        VenomAssistantBridge.onStopAssistantSession?.invoke(reason)
-                    }
-                    val latest = runCatching { SecurePreferences(this).loadSettings() }.getOrNull()
-                    if (!isExplicitStop && latest?.wakeWordEnabled == true && latest.wakeWordBackgroundEnabled &&
-                        !VenomAssistantBridge.sessionActiveFlag.get()
-                    ) {
-                        ensureEngineAndStartListening()
-                    }
-                }
-            )
-        } else {
-            false
+        if (!VenomOverlayController.canShowOverlay(this)) {
+            Log.w(TAG, "Overlay permission missing; cannot show wake bottom sheet.")
+            WakeWordServiceBus.update {
+                it.copy(lastError = "Display over other apps permission required for popup.")
+            }
+            finishSessionAndResumeWakeWord()
+            return
         }
 
-        // Handoff to active ViewModel if alive, otherwise bring MainActivity up to run Live Voice / command
-        val activeStarter = VenomAssistantBridge.onStartAssistantSession
-        if (activeStarter != null) {
-            activeStarter.invoke(!overlayShown, "wake_word_service")
-        } else {
-            val launchIntent = Intent(this, MainActivity::class.java).apply {
-                addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                        Intent.FLAG_ACTIVITY_CLEAR_TOP
-                )
-                putExtra(EXTRA_WAKE_WORD_TRIGGERED, true)
-                putExtra(EXTRA_WAKE_PHRASE, phrase)
+        val shown = VenomOverlayController.show(
+            context = applicationContext,
+            initialStatus = "Haan, boliye?",
+            animate = settings.wakePopupAnimationEnabled,
+            silenceTimeoutSec = settings.wakePopupSilenceTimeoutSec,
+            onDismissed = { reason ->
+                Log.d(TAG, "Overlay dismissed: reason=$reason")
+                cancelActiveSessionResources()
+                finishSessionAndResumeWakeWord()
             }
-            runCatching { startActivity(launchIntent) }
+        )
+
+        if (!shown) {
+            finishSessionAndResumeWakeWord()
+            return
+        }
+
+        activeSessionJob?.cancel()
+        activeSessionJob = serviceScope.launch {
+            try {
+                if (settings.wakeActivationSoundEnabled) {
+                    playActivationBeep()
+                }
+
+                // 2. Speak greeting aloud FIRST ("Haan, boliye?") before opening assistant mic
+                VenomOverlayController.updateStage(
+                    stage = OverlayStage.SPEAKING_GREETING,
+                    statusText = "Haan, boliye?",
+                    transcriptText = "",
+                    replyText = ""
+                )
+                speakAndWait("Haan, boliye?", maxWaitMs = 4500L)
+
+                if (!sessionInProgress.get() || !VenomOverlayController.isShowing()) return@launch
+
+                // 3. Only AFTER greeting finishes, turn ON assistant mic (SpeechRecognizer, hi-IN)
+                VenomOverlayController.updateStage(
+                    stage = OverlayStage.LISTENING,
+                    statusText = "Sun raha hu…",
+                    transcriptText = ""
+                )
+                val listenTimeoutMs = (settings.wakePopupSilenceTimeoutSec.coerceIn(5, 20) + 4) * 1000L
+                val spokenCommand = listenForUserCommand(timeoutMs = listenTimeoutMs)
+
+                if (!sessionInProgress.get() || !VenomOverlayController.isShowing()) return@launch
+
+                if (spokenCommand.isNullOrBlank()) {
+                    VenomOverlayController.updateStage(
+                        stage = OverlayStage.ERROR,
+                        statusText = "Kuch sunai nahi diya",
+                        transcriptText = ""
+                    )
+                    delay(1500L)
+                    VenomOverlayController.dismiss("no_speech")
+                    return@launch
+                }
+
+                // 4. Assistant mic is now OFF; query existing GeminiChatClient
+                VenomOverlayController.updateStage(
+                    stage = OverlayStage.THINKING,
+                    statusText = "Soch raha hu…",
+                    transcriptText = spokenCommand
+                )
+
+                val outcome = geminiChatClient.sendMessage(
+                    apiKey = settings.apiKey,
+                    systemInstruction = settings.systemInstruction,
+                    recentContext = emptyList(),
+                    userText = spokenCommand,
+                    attachments = emptyList(),
+                    toolsArray = buildJsonArray { },
+                    onExecuteTools = { emptyList() }
+                )
+
+                if (!sessionInProgress.get() || !VenomOverlayController.isShowing()) return@launch
+
+                val reply = outcome.replyText?.trim().orEmpty()
+                if (reply.isEmpty()) {
+                    val errText = outcome.errorMessage?.takeIf { it.isNotBlank() } ?: "Kuch sunai nahi diya"
+                    VenomOverlayController.updateStage(
+                        stage = OverlayStage.ERROR,
+                        statusText = errText,
+                        transcriptText = spokenCommand
+                    )
+                    delay(1800L)
+                    VenomOverlayController.dismiss("gemini_error")
+                    return@launch
+                }
+
+                // 5. Show Gemini reply in sheet and speak aloud
+                VenomOverlayController.updateStage(
+                    stage = OverlayStage.REPLYING,
+                    statusText = "Venom",
+                    transcriptText = spokenCommand,
+                    replyText = reply
+                )
+                val ttsWaitMs = minOf(30_000L, maxOf(4_000L, reply.length * 85L))
+                speakAndWait(reply, maxWaitMs = ttsWaitMs)
+                delay(600L)
+
+                if (VenomOverlayController.isShowing()) {
+                    VenomOverlayController.dismiss("session_complete")
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Wake session failed: ${e.message}", e)
+                if (VenomOverlayController.isShowing()) {
+                    VenomOverlayController.updateStage(
+                        stage = OverlayStage.ERROR,
+                        statusText = "Kuch sunai nahi diya"
+                    )
+                    delay(1400L)
+                    VenomOverlayController.dismiss("error")
+                }
+            }
+        }
+    }
+
+    private suspend fun speakAndWait(text: String, maxWaitMs: Long) {
+        if (text.isBlank()) return
+        val done = CompletableDeferred<Unit>()
+        val utteranceId = "venom_wake_${UUID.randomUUID()}"
+
+        withContext(Dispatchers.Main) {
+            stopTtsOnMain()
+            var ttsRef: TextToSpeech? = null
+            ttsRef = TextToSpeech(applicationContext) { status ->
+                if (status != TextToSpeech.SUCCESS) {
+                    if (!done.isCompleted) done.complete(Unit)
+                    return@TextToSpeech
+                }
+                val engine = ttsRef ?: run {
+                    if (!done.isCompleted) done.complete(Unit)
+                    return@TextToSpeech
+                }
+                val langRes = engine.setLanguage(Locale("hi", "IN"))
+                if (langRes == TextToSpeech.LANG_MISSING_DATA || langRes == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    engine.language = Locale.getDefault()
+                }
+                engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(id: String?) {}
+                    override fun onDone(id: String?) {
+                        if (!done.isCompleted) done.complete(Unit)
+                    }
+
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(id: String?) {
+                        if (!done.isCompleted) done.complete(Unit)
+                    }
+
+                    override fun onError(id: String?, errorCode: Int) {
+                        if (!done.isCompleted) done.complete(Unit)
+                    }
+                })
+                val res = engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+                if (res == TextToSpeech.ERROR && !done.isCompleted) {
+                    done.complete(Unit)
+                }
+            }
+            activeTts = ttsRef
+        }
+
+        withTimeoutOrNull(maxWaitMs) {
+            done.await()
+        }
+
+        withContext(Dispatchers.Main) {
+            stopTtsOnMain()
+        }
+    }
+
+    private suspend fun listenForUserCommand(timeoutMs: Long): String? {
+        val resultDeferred = CompletableDeferred<String?>()
+
+        withContext(Dispatchers.Main) {
+            destroySpeechRecognizerOnMain()
+            if (!SpeechRecognizer.isRecognitionAvailable(applicationContext)) {
+                if (!resultDeferred.isCompleted) resultDeferred.complete(null)
+                return@withContext
+            }
+
+            val recognizer = SpeechRecognizer.createSpeechRecognizer(applicationContext)
+            activeSpeechRecognizer = recognizer
+            recognizer.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) {}
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(rmsdB: Float) {
+                    val normalized = ((rmsdB + 2f) / 12f).coerceIn(0.08f, 1f)
+                    VenomOverlayController.updateAudioLevel(normalized)
+                }
+
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onEndOfSpeech() {}
+                override fun onError(error: Int) {
+                    Log.w(TAG, "SpeechRecognizer error=$error")
+                    if (!resultDeferred.isCompleted) resultDeferred.complete(null)
+                }
+
+                override fun onResults(results: Bundle?) {
+                    val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    val text = matches?.firstOrNull()?.trim()
+                    if (!resultDeferred.isCompleted) resultDeferred.complete(text)
+                }
+
+                override fun onPartialResults(partialResults: Bundle?) {
+                    val partial = partialResults
+                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()
+                        ?.trim()
+                        .orEmpty()
+                    if (partial.isNotEmpty()) {
+                        VenomOverlayController.updateStage(
+                            stage = OverlayStage.LISTENING,
+                            statusText = "Sun raha hu…",
+                            transcriptText = partial
+                        )
+                    }
+                }
+
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+            })
+
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "hi-IN")
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            }
+            runCatching {
+                recognizer.startListening(intent)
+            }.onFailure {
+                if (!resultDeferred.isCompleted) resultDeferred.complete(null)
+            }
+        }
+
+        val spoken = withTimeoutOrNull(timeoutMs) {
+            resultDeferred.await()
+        }
+
+        withContext(Dispatchers.Main) {
+            destroySpeechRecognizerOnMain()
+        }
+        return spoken
+    }
+
+    private fun stopTtsOnMain() {
+        runCatching {
+            activeTts?.stop()
+            activeTts?.shutdown()
+        }
+        activeTts = null
+    }
+
+    private fun destroySpeechRecognizerOnMain() {
+        runCatching {
+            activeSpeechRecognizer?.cancel()
+            activeSpeechRecognizer?.destroy()
+        }
+        activeSpeechRecognizer = null
+    }
+
+    private fun cancelActiveSessionResources() {
+        activeSessionJob?.cancel()
+        activeSessionJob = null
+        mainHandler.post {
+            stopTtsOnMain()
+            destroySpeechRecognizerOnMain()
+        }
+    }
+
+    private fun finishSessionAndResumeWakeWord() {
+        VenomAssistantBridge.sessionActiveFlag.set(false)
+        sessionInProgress.set(false)
+        wakeWordEngine?.suppressWakeFor(WakeWordMatcher.POST_CLOSE_SUPPRESS_MS)
+
+        serviceScope.launch {
+            delay(400L)
+            val latest = runCatching { SecurePreferences(this@WakeWordForegroundService).loadSettings() }.getOrNull()
+            if (!isExplicitStop &&
+                latest?.wakeWordEnabled == true &&
+                latest.wakeWordBackgroundEnabled &&
+                !VenomAssistantBridge.sessionActiveFlag.get() &&
+                !sessionInProgress.get()
+            ) {
+                currentNotifText = "Hey Venom on hai"
+                updateNotification(currentNotifText)
+                ensureEngineAndStartListening()
+            }
         }
     }
 
@@ -343,16 +641,6 @@ class WakeWordForegroundService : Service() {
     }
 
     private fun buildNotification(statusText: String): Notification {
-        val openIntent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
-        val openPending = PendingIntent.getActivity(
-            this,
-            200,
-            openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
         val stopIntent = Intent(this, WakeWordForegroundService::class.java).apply {
             action = ACTION_NOTIF_STOP
         }
@@ -365,14 +653,13 @@ class WakeWordForegroundService : Service() {
 
         return NotificationCompat.Builder(this, VenomApplication.CHANNEL_LIVE_VOICE)
             .setSmallIcon(R.drawable.ic_venom_notif)
-            .setContentTitle("${DeveloperIdentity.APP_NAME} • Hey Venom Active")
+            .setContentTitle("${DeveloperIdentity.APP_NAME} • Hey Venom")
             .setContentText(statusText)
             .setOngoing(true)
             .setSilent(true)
             .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
-            .setContentIntent(openPending)
             .addAction(R.drawable.ic_close, "Stop", stopPending)
             .build()
     }
@@ -390,6 +677,10 @@ class WakeWordForegroundService : Service() {
         if (!isExplicitStop && settings?.wakeWordEnabled == true && settings.wakeWordBackgroundEnabled) {
             scheduleRestartAlarm(this, delayMs = 900L)
         }
+        cancelActiveSessionResources()
+        VenomOverlayController.dismiss("service_destroy")
+        VenomAssistantBridge.sessionActiveFlag.set(false)
+        sessionInProgress.set(false)
         wakeWordEngine?.shutdown()
         wakeWordEngine = null
         WakeWordServiceBus.update {
@@ -400,6 +691,7 @@ class WakeWordForegroundService : Service() {
     }
 
     companion object {
+        private const val TAG = "VenomWakeWord"
         private const val NOTIFICATION_ID = 4102
         const val ACTION_START_WAKE_WORD = "com.venomai.free.wakeword.ACTION_START"
         const val ACTION_PAUSE_FOR_LIVE = "com.venomai.free.wakeword.ACTION_PAUSE_FOR_LIVE"
@@ -409,8 +701,6 @@ class WakeWordForegroundService : Service() {
         const val ACTION_SUPPRESS_RETRIGGER = "com.venomai.free.wakeword.ACTION_SUPPRESS"
         const val ACTION_RESTART_WAKE_WORD = "com.venomai.free.wakeword.ACTION_RESTART"
 
-        const val EXTRA_WAKE_WORD_TRIGGERED = "venom_wake_word_triggered"
-        const val EXTRA_WAKE_PHRASE = "venom_wake_phrase"
         const val EXTRA_SUPPRESS_MS = "venom_wake_suppress_ms"
 
         fun hasRecordAudioPermission(context: Context): Boolean =

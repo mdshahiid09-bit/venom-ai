@@ -4,6 +4,9 @@ import android.annotation.SuppressLint
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -33,6 +36,7 @@ class VoskWakeWordEngine(
     private val rmsThresholdProvider: () -> Int = { WakeSensitivity.MEDIUM.rmsThreshold }
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val lock = Any()
 
     @Volatile private var voskModel: Model? = null
@@ -166,11 +170,12 @@ class VoskWakeWordEngine(
                     }
                     consecutiveReadErrors = 0
 
-                    val rmsThreshold = rmsThresholdProvider().coerceIn(50, 2000)
+                    val rmsThreshold = rmsThresholdProvider().coerceIn(150, 2000)
                     val rms = computeRms(pcm, nRead)
                     val isFinal = recognizer.acceptWaveForm(pcm, nRead)
-                    val jsonOut = if (isFinal) recognizer.result else recognizer.partialResult
-                    val text = WakeWordMatcher.extractTextFromVoskJson(jsonOut, isPartial = !isFinal)
+                    // Strict final-result only: never act on partial/incomplete speech
+                    if (!isFinal) continue
+                    val text = WakeWordMatcher.extractTextFromVoskJson(recognizer.result, isPartial = false)
 
                     if (text.isNotEmpty()) {
                         val now = System.currentTimeMillis()
@@ -179,9 +184,12 @@ class VoskWakeWordEngine(
                         if (!wasTest && rms < rmsThreshold) continue
                         if (WakeWordMatcher.shouldTriggerWake(text, now, lastTriggerAtMs.get())) {
                             lastTriggerAtMs.set(now)
+                            Log.d("VenomWakeWord", "WAKE_TRIGGER source=VoskWakeWordEngine phrase='$text' rms=${rms.toInt()} threshold=$rmsThreshold")
                             runCatching { recognizer.reset() }
                             stopListeningInternal(activeRecord)
-                            onWakeDetected(text, wasTest)
+                            mainHandler.post {
+                                onWakeDetected(text, wasTest)
+                            }
                             return@launch
                         }
                     }

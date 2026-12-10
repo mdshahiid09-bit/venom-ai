@@ -42,7 +42,6 @@ class WakeWordForegroundServiceTest {
             WakeWordForegroundService.ACTION_RESTART_WAKE_WORD
         )
         assertEquals(7, actions.size)
-        assertEquals("venom_wake_word_triggered", WakeWordForegroundService.EXTRA_WAKE_WORD_TRIGGERED)
-        assertEquals("venom_wake_phrase", WakeWordForegroundService.EXTRA_WAKE_PHRASE)
+        assertEquals("venom_wake_suppress_ms", WakeWordForegroundService.EXTRA_SUPPRESS_MS)
     }
 }

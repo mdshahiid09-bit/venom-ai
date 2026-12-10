@@ -119,8 +119,6 @@ class MainActivity : ComponentActivity() {
                 viewModel.startLiveSession()
             }
         }
-        handleWakeWordLaunchIntent(intent)
-
         setContent {
             val rootState by viewModel.uiState.collectAsStateWithLifecycle()
             VenomAiTheme(
@@ -135,18 +133,6 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleWakeWordLaunchIntent(intent)
-    }
-
-    private fun handleWakeWordLaunchIntent(intent: Intent?) {
-        if (intent?.getBooleanExtra(com.venomai.free.data.wakeword.WakeWordForegroundService.EXTRA_WAKE_WORD_TRIGGERED, false) == true) {
-            intent.removeExtra(com.venomai.free.data.wakeword.WakeWordForegroundService.EXTRA_WAKE_WORD_TRIGGERED)
-            val phrase = intent.getStringExtra(com.venomai.free.data.wakeword.WakeWordForegroundService.EXTRA_WAKE_PHRASE) ?: "Hey Venom"
-            intent.removeExtra(com.venomai.free.data.wakeword.WakeWordForegroundService.EXTRA_WAKE_PHRASE)
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                viewModel.handleExternalWakeWordTrigger(phrase)
-            }
-        }
     }
 }
 
@@ -396,6 +382,16 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                         if (enabled && ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                             pendingWakeWordAction = "enable"
                             wakeWordMicPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        } else if (enabled && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M && !android.provider.Settings.canDrawOverlays(context)) {
+                            viewModel.showSnackbar("Allow 'Display over other apps' so Venom can show the bottom sheet.")
+                            runCatching {
+                                context.startActivity(
+                                    Intent(
+                                        android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                        android.net.Uri.parse("package:${context.packageName}")
+                                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }
                         } else {
                             viewModel.setWakeWordEnabled(enabled)
                         }

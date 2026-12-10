@@ -98,6 +98,7 @@ class SecurePreferences(context: Context) {
         val wakeWordBackgroundEnabled = configPrefs.getBoolean(KEY_WAKE_WORD_BG_ENABLED, true)
         val wakeActivationSoundEnabled = configPrefs.getBoolean(KEY_WAKE_ACTIVATION_SOUND, true)
         val wakeSensitivity = configPrefs.getString(KEY_WAKE_SENSITIVITY, "MEDIUM") ?: "MEDIUM"
+        val wakeSensitivityLevel = configPrefs.getFloat(KEY_WAKE_SENSITIVITY_LEVEL, 0.5f).coerceIn(0.4f, 0.7f)
         val wakePopupAnimationEnabled = configPrefs.getBoolean(KEY_WAKE_POPUP_ANIM, true)
         val wakePopupSilenceTimeoutSec = configPrefs.getInt(KEY_WAKE_SILENCE_TIMEOUT, 8).let {
             if (it in setOf(5, 8, 15)) it else 8
@@ -127,6 +128,7 @@ class SecurePreferences(context: Context) {
             wakeWordBackgroundEnabled = wakeWordBackgroundEnabled,
             wakeActivationSoundEnabled = wakeActivationSoundEnabled,
             wakeSensitivity = wakeSensitivity,
+            wakeSensitivityLevel = wakeSensitivityLevel,
             wakePopupAnimationEnabled = wakePopupAnimationEnabled,
             wakePopupSilenceTimeoutSec = wakePopupSilenceTimeoutSec
         )
@@ -185,6 +187,7 @@ class SecurePreferences(context: Context) {
             .putBoolean(KEY_WAKE_WORD_BG_ENABLED, settings.wakeWordBackgroundEnabled)
             .putBoolean(KEY_WAKE_ACTIVATION_SOUND, settings.wakeActivationSoundEnabled)
             .putString(KEY_WAKE_SENSITIVITY, settings.wakeSensitivity)
+            .putFloat(KEY_WAKE_SENSITIVITY_LEVEL, settings.wakeSensitivityLevel.coerceIn(0.4f, 0.7f))
             .putBoolean(KEY_WAKE_POPUP_ANIM, settings.wakePopupAnimationEnabled)
             .putInt(KEY_WAKE_SILENCE_TIMEOUT, settings.wakePopupSilenceTimeoutSec)
             .apply()
@@ -738,6 +741,7 @@ class SecurePreferences(context: Context) {
         private const val KEY_QUOTA_BACKUP_VOICE_SEC = "venom_quota_backup_voice_sec"
         private const val KEY_QUOTA_BACKUP_GF_SEC = "venom_quota_backup_gf_sec"
 
+        private const val KEY_WAKE_SENSITIVITY_LEVEL = "venom_wake_sensitivity_level"
         private const val MAX_STORED_MESSAGES = 250
     }
 }

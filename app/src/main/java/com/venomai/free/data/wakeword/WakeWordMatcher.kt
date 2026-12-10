@@ -66,22 +66,26 @@ object WakeWordMatcher {
 
     const val WAKE_PHRASE = "Hey Venom"
     const val DEFAULT_COOLDOWN_MS = 3000L
-    const val POST_CLOSE_SUPPRESS_MS = 4000L
+    const val POST_CLOSE_SUPPRESS_MS = 3000L
 
     /**
      * Constrained Vosk grammar JSON: limits decoder search space to wake phrase + close Indian-English
      * phonetic variants + "[unk]" catch-all for dramatically lower CPU/RAM and minimal false triggers.
      */
     const val CONSTRAINED_GRAMMAR_JSON =
-        """["hey venom", "hi venom", "ok venom", "hey venum", "hey benom", "venom", "[unk]"]"""
+        """["hey venom", "[unk]"]"""
 
     private val acceptedExactPhrases = setOf(
         "hey venom",
-        "hi venom",
-        "ok venom",
-        "hey venum",
-        "hey benom"
+        "हे वेनम"
     )
+
+    fun sensitivityToRmsThreshold(sensitivity: Float): Int {
+        val clamped = sensitivity.coerceIn(0.4f, 0.7f)
+        // 0.4 -> 720 (strictest), 0.5 -> 560 (default), 0.6 -> 400, 0.7 -> 260 (max)
+        val t = ((clamped - 0.4f) / 0.3f).coerceIn(0f, 1f)
+        return (720f - (460f * t)).toInt()
+    }
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -154,17 +158,18 @@ object WakeWordMatcher {
      * isolated "venom" (reduces TV/movie false triggers), and rapid duplicate triggers.
      */
     fun isWakePhraseMatch(rawRecognizedText: String): Boolean {
+        val devClean = rawRecognizedText
+            .replace(Regex("[.,!?;:\"'()\\-।]+"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        if (devClean == "हे वेनम") return true
+
         val normalized = normalize(rawRecognizedText)
         if (normalized.isEmpty()) return false
-        val tokens = normalized.split(" ").filter { it.isNotBlank() && it != "[unk]" && it != "unk" }
-        if (tokens.size < 2) return false
-
-        // Slide 2-word window so trailing/leading noise still matches "hey venom" cleanly
-        for (i in 0 until tokens.size - 1) {
-            val pair = "${tokens[i]} ${tokens[i + 1]}"
-            if (pair in acceptedExactPhrases) return true
-        }
-        return false
+        val cleanedTokens = normalized.split(" ").filter { it.isNotBlank() && it != "[unk]" && it != "unk" }
+        if (cleanedTokens.size != 2) return false
+        val exact = cleanedTokens.joinToString(" ")
+        return exact in acceptedExactPhrases
     }
 
     fun shouldTriggerWake(
