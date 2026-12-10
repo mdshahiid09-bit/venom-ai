@@ -59,6 +59,7 @@ import com.venomai.free.data.model.CustomerLicenseState
 import com.venomai.free.data.model.GirlfriendModeConfig
 import com.venomai.free.data.model.LicenseEvaluator
 import com.venomai.free.data.model.PlanEntitlementEngine
+import com.venomai.free.data.model.PlanTier
 import com.venomai.free.data.model.GlobalCustomInstructionsConfig
 import com.venomai.free.data.model.OrbStyle
 import com.venomai.free.data.model.UserPersonalProfile

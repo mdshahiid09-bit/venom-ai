@@ -55,7 +55,7 @@ fun ScreenEdgeSettingsScreen(
     val context = LocalContext.current
     EdgeVisionRepository.init(context)
     val settings by EdgeVisionRepository.settingsFlow.collectAsState()
-    val isPaidPlan = uiState.entitlements.effectivePlan != PlanTier.FREE
+    val isPaidPlan = uiState.currentEntitlements().effectivePlan != PlanTier.FREE
     var selectedStyleId by remember(settings.activeStyleId) { mutableStateOf(settings.activeStyleId) }
     var upgradePromptStyle by remember { mutableStateOf<EdgeAnimationStyle?>(null) }
 

@@ -80,7 +80,7 @@ fun VoiceOverlaySettingsScreen(
     OverlaySettingsRepository.init(context)
 
     val settings by OverlaySettingsRepository.settingsFlow.collectAsState()
-    val isPaidPlan = uiState.entitlements.effectivePlan != PlanTier.FREE
+    val isPaidPlan = uiState.currentEntitlements().effectivePlan != PlanTier.FREE
     var refreshTick by remember { mutableIntStateOf(0) }
     var selectedForPreview by remember(settings.activeStyleId) { mutableStateOf(settings.activeStyleId) }
     var upgradePromptStyle by remember { mutableStateOf<OverlayStyle?>(null) }
@@ -166,7 +166,7 @@ fun VoiceOverlaySettingsScreen(
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "Active: ${activeStyle.name} • Plan: ${uiState.entitlements.effectivePlan.label}",
+                text = "Active: ${activeStyle.name} • Plan: ${uiState.currentEntitlements().effectivePlan.label}",
                 color = VenomColors.CyanAccent,
                 fontSize = 12.sp
             )

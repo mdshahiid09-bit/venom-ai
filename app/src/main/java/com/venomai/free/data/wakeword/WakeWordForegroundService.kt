@@ -655,7 +655,7 @@ class WakeWordForegroundService : Service() {
                     val isPaid = isPaidUserPlan()
                     VenomOverlayController.setOverlayState(
                         OverlayState.Executing(
-                            toolLabel = "Running ${calls.first().name}...",
+                            actionLabel = "Running ${calls.first().name}...",
                             statusText = "Executing..."
                         )
                     )
