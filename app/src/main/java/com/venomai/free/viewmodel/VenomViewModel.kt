@@ -148,6 +148,75 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         imageGenerateController.updateConfig(transform)
     }
 
+    private val transcriptChatModelStore = com.venomai.free.data.chat.TranscriptChatModelStore(appContext)
+    private val _transcriptChatModelConfig = MutableStateFlow(transcriptChatModelStore.load())
+    val transcriptChatModelConfig: StateFlow<com.venomai.free.data.chat.TranscriptChatModelConfig> = _transcriptChatModelConfig.asStateFlow()
+    private val _transcriptFetchedModels = MutableStateFlow<List<String>>(emptyList())
+    val transcriptFetchedModels: StateFlow<List<String>> = _transcriptFetchedModels.asStateFlow()
+    private val _isTranscriptFetchingModels = MutableStateFlow(false)
+    val isTranscriptFetchingModels: StateFlow<Boolean> = _isTranscriptFetchingModels.asStateFlow()
+    private val _isTranscriptTestingConnection = MutableStateFlow(false)
+    val isTranscriptTestingConnection: StateFlow<Boolean> = _isTranscriptTestingConnection.asStateFlow()
+    private val _transcriptModelStatusMessage = MutableStateFlow<String?>(null)
+    val transcriptModelStatusMessage: StateFlow<String?> = _transcriptModelStatusMessage.asStateFlow()
+
+    fun updateTranscriptChatModelConfig(
+        transform: (com.venomai.free.data.chat.TranscriptChatModelConfig) -> com.venomai.free.data.chat.TranscriptChatModelConfig
+    ) {
+        val updated = transform(_transcriptChatModelConfig.value)
+        _transcriptChatModelConfig.value = updated
+        transcriptChatModelStore.save(updated)
+    }
+
+    fun fetchTranscriptLiveModels() {
+        val key = _uiState.value.settings.apiKey.trim()
+        if (key.isBlank()) {
+            _transcriptModelStatusMessage.value = "Gemini API key set nahi hai. Settings -> API Key mein key add karein."
+            return
+        }
+        _isTranscriptFetchingModels.value = true
+        _transcriptModelStatusMessage.value = null
+        viewModelScope.launch {
+            val res = taskAgentOrchestrator.providerClient.fetchLiveModels(
+                com.venomai.free.taskagent.TaskAiProvider.GEMINI,
+                key,
+                ""
+            )
+            _isTranscriptFetchingModels.value = false
+            res.fold(
+                onSuccess = { list ->
+                    val filtered = list.filter { it.contains("gemini", ignoreCase = true) && !it.contains("embedding", ignoreCase = true) }
+                    _transcriptFetchedModels.value = filtered
+                    _transcriptModelStatusMessage.value = "Fetched ${filtered.size} live Gemini models."
+                },
+                onFailure = { err ->
+                    _transcriptModelStatusMessage.value = "Fetch failed: ${err.message}"
+                }
+            )
+        }
+    }
+
+    fun testTranscriptChatConnection() {
+        val key = _uiState.value.settings.apiKey.trim()
+        val model = _transcriptChatModelConfig.value.effectivePrimaryModel()
+        if (key.isBlank()) {
+            _transcriptModelStatusMessage.value = "Gemini API key set nahi hai."
+            return
+        }
+        _isTranscriptTestingConnection.value = true
+        _transcriptModelStatusMessage.value = null
+        viewModelScope.launch {
+            val msg = taskAgentOrchestrator.providerClient.testConnection(
+                provider = com.venomai.free.taskagent.TaskAiProvider.GEMINI,
+                apiKey = key,
+                modelId = model,
+                baseUrl = com.venomai.free.taskagent.TaskAiProvider.GEMINI.defaultBaseUrl
+            )
+            _isTranscriptTestingConnection.value = false
+            _transcriptModelStatusMessage.value = msg
+        }
+    }
+
     fun submitTaskPrompt(prompt: String, attachments: List<com.venomai.free.data.chat.ChatAttachment> = emptyList()) {
         taskAgentOrchestrator.submitUserPrompt(prompt, attachments, fromGeminiLive = false)
     }
@@ -1616,22 +1685,26 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                         usedModelId = visionRes.modelUsed ?: visionCfg.effectiveModel()
                     )
                 } else {
+                    val txCfg = _transcriptChatModelConfig.value
                     chatClient.sendMessage(
                         apiKey = current.settings.apiKey,
                         systemInstruction = systemPrompt,
                         recentContext = historySnapshot,
                         userText = cleaned,
                         attachments = attachments,
+                        chatModelId = txCfg.effectivePrimaryModel(),
+                        fallbackModels = txCfg.effectiveFallbacks(),
                         systemInstructionProvider = { buildTextChatSystemPrompt(historySnapshot) },
                         onExecuteTools = { calls -> executeUnifiedToolBatch(calls, isLiveSession = false) }
                     )
                 }
+                val primaryTxModel = _transcriptChatModelConfig.value.effectivePrimaryModel()
                 _uiState.update {
                     it.copy(
                         liveOutputPreview = "",
                         activeChatModelId = outcome.usedModelId ?: it.activeChatModelId,
                         isUsingFallbackChatModel = outcome.usedModelId != null &&
-                            outcome.usedModelId != com.venomai.free.data.chat.GeminiChatClient.DEFAULT_CHAT_MODEL
+                            outcome.usedModelId != primaryTxModel
                     )
                 }
                 if (outcome.replyText != null) {

@@ -112,6 +112,16 @@ fun SettingsScreen(
             onClick = { onNavigateSection(AppScreen.ImageGenerateSection) }
         )
 
+        // Dedicated Transcript Chat Model & Fallback Settings
+        SectionNavCard(
+            iconRes = R.drawable.ic_chat,
+            accent = VenomColors.CyanAccent,
+            title = "Transcript Chat Models",
+            subtitle = "Configure Live Transcript text-chat primary model, live fetch & fallback chain.",
+            badge = "CHAT AI",
+            onClick = { onNavigateSection(AppScreen.TranscriptChatModelSection) }
+        )
+
         // Voice Overlay (Wake Word Bottom Sheet Styles)
         SectionNavCard(
             iconRes = R.drawable.ic_waveform,

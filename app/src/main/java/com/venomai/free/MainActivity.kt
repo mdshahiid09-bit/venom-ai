@@ -52,6 +52,7 @@ import com.venomai.free.ui.screens.ApiKeySectionScreen
 import com.venomai.free.ui.screens.ChatScreen
 import com.venomai.free.ui.screens.TaskAgentSettingsScreen
 import com.venomai.free.ui.screens.ImageGenerateSettingsScreen
+import com.venomai.free.ui.screens.TranscriptChatModelSettingsScreen
 import com.venomai.free.data.model.UiDesignTheme
 import com.venomai.free.ui.screens.CustomizationScreen
 import com.venomai.free.ui.screens.UiDesignCustomizationScreen
@@ -167,6 +168,11 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
     val taskAgentState by viewModel.taskAgentState.collectAsStateWithLifecycle()
     val imageGenerateConfig by viewModel.imageGenerateConfig.collectAsStateWithLifecycle()
     val imageGenerateStatus by viewModel.imageGenerateStatus.collectAsStateWithLifecycle()
+    val transcriptChatModelConfig by viewModel.transcriptChatModelConfig.collectAsStateWithLifecycle()
+    val transcriptFetchedModels by viewModel.transcriptFetchedModels.collectAsStateWithLifecycle()
+    val isTranscriptFetchingModels by viewModel.isTranscriptFetchingModels.collectAsStateWithLifecycle()
+    val isTranscriptTestingConnection by viewModel.isTranscriptTestingConnection.collectAsStateWithLifecycle()
+    val transcriptModelStatusMessage by viewModel.transcriptModelStatusMessage.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     var showExitConfirmDialog by remember { mutableStateOf(false) }
@@ -504,6 +510,18 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     uiState = uiState,
                     onBack = { viewModel.navigateBack() },
                     onOpenUpgrade = { viewModel.navigateTo(AppScreen.BuyPlanSection) }
+                )
+
+                AppScreen.TranscriptChatModelSection -> TranscriptChatModelSettingsScreen(
+                    config = transcriptChatModelConfig,
+                    fetchedModels = transcriptFetchedModels,
+                    isFetchingModels = isTranscriptFetchingModels,
+                    isTestingConnection = isTranscriptTestingConnection,
+                    statusMessage = transcriptModelStatusMessage,
+                    onBack = { viewModel.navigateBack() },
+                    onUpdateConfig = { viewModel.updateTranscriptChatModelConfig(it) },
+                    onFetchLiveModels = { viewModel.fetchTranscriptLiveModels() },
+                    onTestConnection = { viewModel.testTranscriptChatConnection() }
                 )
 
                 AppScreen.ImageGenerateSection -> ImageGenerateSettingsScreen(

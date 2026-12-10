@@ -157,6 +157,8 @@ data class TaskAgentConfig(
     val fallbackEnabled: Boolean = true,
     val fallbackProvider: TaskAiProvider = TaskAiProvider.GROQ,
     val fallbackModel: String = "llama-3.3-70b-versatile",
+    val temperature: Double = 0.35,
+    val maxTokens: Int = 2048,
 
     // 2. Image & Video Generation (Google Flow / Veo + Imagen / Flux / Custom)
     val imageProvider: ImageGenProvider = ImageGenProvider.GEMINI_IMAGEN,
@@ -300,6 +302,9 @@ data class TaskAgentUiState(
     val hasFallbackKey: Boolean = false,
     val hasImageKey: Boolean = false,
     val hasVideoKey: Boolean = false,
+    val primaryMaskedKey: String = "",
+    val fallbackMaskedKey: String = "",
+    val savedProviders: Set<TaskAiProvider> = emptySet(),
     val fetchedModels: List<String> = emptyList(),
     val isFetchingModels: Boolean = false,
     val isTestingConnection: Boolean = false,

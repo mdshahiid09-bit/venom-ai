@@ -77,3 +77,12 @@
 -keepclasseswithmembers class com.venomai.free.imagegen.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
+
+# Transcript Chat Model Config Serialization (v1.0.144)
+-keep,includedescriptorclasses class com.venomai.free.data.chat.**$$serializer { *; }
+-keepclassmembers class com.venomai.free.data.chat.** {
+    *** Companion;
+}
+-keepclasseswithmembers class com.venomai.free.data.chat.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}

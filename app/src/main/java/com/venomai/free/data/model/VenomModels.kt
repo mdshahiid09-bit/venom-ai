@@ -435,6 +435,7 @@ sealed interface AppScreen {
     data object ScreenEdgeSection : AppScreen
     data object TaskAgentSettingsHub : AppScreen
     data object ImageGenerateSection : AppScreen
+    data object TranscriptChatModelSection : AppScreen
 }
 
 data class VenomUiState(

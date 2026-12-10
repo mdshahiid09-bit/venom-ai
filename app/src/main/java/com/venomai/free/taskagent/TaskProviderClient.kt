@@ -50,11 +50,10 @@ data class AgentConversationTurn(
 )
 
 /**
- * Clean unified multi-provider HTTP client for:
- * - OpenRouter, Groq, OpenAI, DeepSeek, Custom OpenAI-Compatible, & Google Gemini chat/multimodal
- * - Live model list fetching & connection test
- * - Image generation (Google Gemini/Imagen, OpenRouter/Flux, OpenAI, Custom)
- * - Video generation (Google Flow/Veo long-running polling + Custom Video API)
+ * Production multi-provider HTTP client for:
+ * - OpenRouter, Groq, OpenAI, DeepSeek, Custom OpenAI-Compatible, & Google Gemini
+ * - Bulletproof API key sanitization & Authorization header handling (zero HTTP 401 header drops)
+ * - Live model list fetching, connection test, image generation, and Google Flow / Veo video generation
  */
 class TaskProviderClient(context: Context) {
 
@@ -74,20 +73,24 @@ class TaskProviderClient(context: Context) {
         modelId: String,
         baseUrl: String,
         systemPrompt: String,
-        turns: List<AgentConversationTurn>
+        turns: List<AgentConversationTurn>,
+        temperature: Double = 0.35,
+        maxTokens: Int = 2048
     ): TaskCompletionResult = withContext(Dispatchers.IO) {
-        if (apiKey.isBlank()) {
+        val cleanKey = TaskAgentConfigStore.sanitizeApiKey(apiKey)
+        val cleanModel = modelId.trim().ifBlank { provider.defaultFastModel }
+        if (cleanKey.isBlank()) {
             return@withContext TaskCompletionResult(
                 success = false,
                 text = "",
-                usedProviderLabel = "${provider.displayName} • $modelId",
-                errorMessage = "${provider.displayName} API key configured nahi hai. Task Settings -> AI Configuration mein key add karein."
+                usedProviderLabel = "${provider.displayName} • $cleanModel",
+                errorMessage = "${provider.displayName} API key saved nahi hai. Key paste karke Save dabao."
             )
         }
         return@withContext if (provider == TaskAiProvider.GEMINI) {
-            callGeminiGenerateContent(apiKey, modelId, systemPrompt, turns)
+            callGeminiGenerateContent(cleanKey, cleanModel, systemPrompt, turns, temperature, maxTokens)
         } else {
-            callOpenAiCompatibleChat(provider, apiKey, modelId, baseUrl, systemPrompt, turns)
+            callOpenAiCompatibleChat(provider, cleanKey, cleanModel, baseUrl, systemPrompt, turns, temperature, maxTokens)
         }
     }
 
@@ -95,10 +98,12 @@ class TaskProviderClient(context: Context) {
         apiKey: String,
         modelId: String,
         systemPrompt: String,
-        turns: List<AgentConversationTurn>
+        turns: List<AgentConversationTurn>,
+        temperature: Double,
+        maxTokens: Int
     ): TaskCompletionResult {
         val cleanModel = modelId.removePrefix("models/").ifBlank { "gemini-2.5-flash" }
-        val url = "https://generativelanguage.googleapis.com/v1beta/models/$cleanModel:generateContent?key=$apiKey"
+        val url = "https://generativelanguage.googleapis.com/v1beta/models/$cleanModel:generateContent"
         val body = buildJsonObject {
             if (systemPrompt.isNotBlank()) {
                 put("systemInstruction", buildJsonObject {
@@ -107,6 +112,10 @@ class TaskProviderClient(context: Context) {
                     })
                 })
             }
+            put("generationConfig", buildJsonObject {
+                put("temperature", temperature.coerceIn(0.0, 1.5))
+                put("maxOutputTokens", maxTokens.coerceIn(128, 8192))
+            })
             put("contents", buildJsonArray {
                 turns.forEach { turn ->
                     add(buildJsonObject {
@@ -133,6 +142,8 @@ class TaskProviderClient(context: Context) {
 
         val req = Request.Builder()
             .url(url)
+            .addHeader("x-goog-api-key", apiKey)
+            .addHeader("Accept", "application/json")
             .post(body.toString().toRequestBody(jsonMedia))
             .build()
 
@@ -170,7 +181,9 @@ class TaskProviderClient(context: Context) {
         modelId: String,
         baseUrl: String,
         systemPrompt: String,
-        turns: List<AgentConversationTurn>
+        turns: List<AgentConversationTurn>,
+        temperature: Double,
+        maxTokens: Int
     ): TaskCompletionResult {
         val cleanUrl = baseUrl.trim().trimEnd('/').ifBlank { provider.defaultBaseUrl }
         val endpoint = if (cleanUrl.endsWith("/chat/completions")) cleanUrl else "$cleanUrl/chat/completions"
@@ -216,28 +229,34 @@ class TaskProviderClient(context: Context) {
         val body = buildJsonObject {
             put("model", modelId.ifBlank { provider.defaultFastModel })
             put("messages", messagesArray)
-            put("temperature", 0.35)
+            put("temperature", temperature.coerceIn(0.0, 1.5))
+            put("max_tokens", maxTokens.coerceIn(64, 8192))
         }
 
         val reqBuilder = Request.Builder()
             .url(endpoint)
-            .header("Authorization", "Bearer $apiKey")
-            .header("Content-Type", "application/json")
+            .addHeader("Authorization", "Bearer $apiKey")
+            .addHeader("Accept", "application/json")
             .post(body.toString().toRequestBody(jsonMedia))
+
         if (provider == TaskAiProvider.OPENROUTER) {
-            reqBuilder.header("HTTP-Referer", "https://venomai.app")
-            reqBuilder.header("X-Title", "Venom AI Task Agent")
+            reqBuilder.addHeader("HTTP-Referer", "https://venomai.app")
+            reqBuilder.addHeader("X-Title", "Venom AI")
         }
 
         return runCatching {
             httpClient.newCall(reqBuilder.build()).execute().use { resp ->
                 val raw = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
+                    val detail = extractApiError(raw)
+                    val hint = if (resp.code == 401) {
+                        " (Key: ${TaskAgentConfigStore.maskKey(apiKey)} — verify valid ${provider.displayName} API key)"
+                    } else ""
                     return TaskCompletionResult(
                         success = false,
                         text = "",
                         usedProviderLabel = "${provider.displayName} • $modelId",
-                        errorMessage = "${provider.displayName} HTTP ${resp.code}: ${extractApiError(raw)}"
+                        errorMessage = "${provider.displayName} HTTP ${resp.code}: $detail$hint"
                     )
                 }
                 val root = json.parseToJsonElement(raw).jsonObject
@@ -264,10 +283,13 @@ class TaskProviderClient(context: Context) {
         apiKey: String,
         customBaseUrl: String
     ): Result<List<String>> = withContext(Dispatchers.IO) {
-        if (apiKey.isBlank()) return@withContext Result.failure(IllegalArgumentException("API key blank hai."))
+        val cleanKey = TaskAgentConfigStore.sanitizeApiKey(apiKey)
+        if (cleanKey.isBlank() && provider != TaskAiProvider.OPENROUTER) {
+            return@withContext Result.failure(IllegalArgumentException("${provider.displayName} API key blank hai."))
+        }
         runCatching {
             val url = if (provider == TaskAiProvider.GEMINI) {
-                "https://generativelanguage.googleapis.com/v1beta/models?key=$apiKey"
+                "https://generativelanguage.googleapis.com/v1beta/models"
             } else {
                 val base = if (provider == TaskAiProvider.CUSTOM && customBaseUrl.isNotBlank()) {
                     customBaseUrl.trim().trimEnd('/')
@@ -276,9 +298,11 @@ class TaskProviderClient(context: Context) {
                 }
                 "$base/models"
             }
-            val reqBuilder = Request.Builder().url(url).get()
-            if (provider != TaskAiProvider.GEMINI) {
-                reqBuilder.header("Authorization", "Bearer $apiKey")
+            val reqBuilder = Request.Builder().url(url).get().addHeader("Accept", "application/json")
+            if (provider == TaskAiProvider.GEMINI) {
+                reqBuilder.addHeader("x-goog-api-key", cleanKey)
+            } else if (cleanKey.isNotBlank()) {
+                reqBuilder.addHeader("Authorization", "Bearer $cleanKey")
             }
             httpClient.newCall(reqBuilder.build()).execute().use { resp ->
                 val raw = resp.body?.string().orEmpty()
@@ -287,13 +311,20 @@ class TaskProviderClient(context: Context) {
                 val list = if (provider == TaskAiProvider.GEMINI) {
                     root["models"]?.jsonArray?.mapNotNull {
                         it.jsonObject["name"]?.jsonPrimitive?.contentOrNull?.removePrefix("models/")
-                    }.orEmpty()
+                    }.orEmpty().filter { !it.contains("embedding", true) && !it.contains("2.0-flash", true) }
                 } else {
                     root["data"]?.jsonArray?.mapNotNull {
                         it.jsonObject["id"]?.jsonPrimitive?.contentOrNull
                     }.orEmpty()
                 }
-                list.distinct().take(60)
+                val sorted = if (provider == TaskAiProvider.OPENROUTER) {
+                    val free = list.filter { it.endsWith(":free") }
+                    val paid = list.filterNot { it.endsWith(":free") }
+                    (free + paid).distinct().take(200)
+                } else {
+                    list.distinct().take(120)
+                }
+                sorted
             }
         }
     }
@@ -304,14 +335,20 @@ class TaskProviderClient(context: Context) {
         modelId: String,
         baseUrl: String
     ): String {
+        val cleanKey = TaskAgentConfigStore.sanitizeApiKey(apiKey)
+        if (cleanKey.isBlank()) {
+            return "Failed: ${provider.displayName} API key saved nahi hai. Key paste karke Save dabao."
+        }
         val start = System.currentTimeMillis()
         val res = completeChat(
             provider = provider,
-            apiKey = apiKey,
+            apiKey = cleanKey,
             modelId = modelId,
             baseUrl = baseUrl,
             systemPrompt = "Reply with only: OK",
-            turns = listOf(AgentConversationTurn("user", listOf(MultimodalPart(text = "ping"))))
+            turns = listOf(AgentConversationTurn("user", listOf(MultimodalPart(text = "ping")))),
+            temperature = 0.0,
+            maxTokens = 32
         )
         val ms = System.currentTimeMillis() - start
         return if (res.success) {
@@ -328,7 +365,8 @@ class TaskProviderClient(context: Context) {
         apiKey: String,
         prompt: String
     ): MediaGenerationResult = withContext(Dispatchers.IO) {
-        if (apiKey.isBlank()) {
+        val cleanKey = TaskAgentConfigStore.sanitizeApiKey(apiKey)
+        if (cleanKey.isBlank()) {
             return@withContext MediaGenerationResult(
                 success = false,
                 errorMessage = "Image Generation API key missing hai. Task Settings -> Image & Video Generation mein key add karein."
@@ -339,10 +377,10 @@ class TaskProviderClient(context: Context) {
         val outFile = File(outDir, fileName)
 
         return@withContext when (config.imageProvider) {
-            ImageGenProvider.GEMINI_IMAGEN -> generateGeminiOrImagenImage(apiKey, config.imageModel, config.imageAspectRatio, prompt, outFile)
+            ImageGenProvider.GEMINI_IMAGEN -> generateGeminiOrImagenImage(cleanKey, config.imageModel, config.imageAspectRatio, prompt, outFile)
             ImageGenProvider.OPENAI_DALLE,
             ImageGenProvider.OPENROUTER_IMAGE,
-            ImageGenProvider.CUSTOM_IMAGE -> generateOpenAiCompatibleImage(config, apiKey, prompt, outFile)
+            ImageGenProvider.CUSTOM_IMAGE -> generateOpenAiCompatibleImage(config, cleanKey, prompt, outFile)
         }
     }
 
@@ -357,7 +395,7 @@ class TaskProviderClient(context: Context) {
         val isImagen = cleanModel.startsWith("imagen")
         return runCatching {
             val bytes: ByteArray? = if (isImagen) {
-                val url = "https://generativelanguage.googleapis.com/v1beta/models/$cleanModel:predict?key=$apiKey"
+                val url = "https://generativelanguage.googleapis.com/v1beta/models/$cleanModel:predict"
                 val body = buildJsonObject {
                     put("instances", buildJsonArray {
                         add(buildJsonObject { put("prompt", prompt) })
@@ -367,7 +405,7 @@ class TaskProviderClient(context: Context) {
                         put("aspectRatio", aspectRatio)
                     })
                 }
-                val req = Request.Builder().url(url).post(body.toString().toRequestBody(jsonMedia)).build()
+                val req = Request.Builder().url(url).addHeader("x-goog-api-key", apiKey).post(body.toString().toRequestBody(jsonMedia)).build()
                 httpClient.newCall(req).execute().use { resp ->
                     val raw = resp.body?.string().orEmpty()
                     if (!resp.isSuccessful) error("Imagen HTTP ${resp.code}: ${extractApiError(raw)}")
@@ -377,7 +415,7 @@ class TaskProviderClient(context: Context) {
                     b64?.let { Base64.decode(it, Base64.DEFAULT) }
                 }
             } else {
-                val url = "https://generativelanguage.googleapis.com/v1beta/models/$cleanModel:generateContent?key=$apiKey"
+                val url = "https://generativelanguage.googleapis.com/v1beta/models/$cleanModel:generateContent"
                 val body = buildJsonObject {
                     put("contents", buildJsonArray {
                         add(buildJsonObject {
@@ -390,7 +428,7 @@ class TaskProviderClient(context: Context) {
                         put("responseModalities", buildJsonArray { add("TEXT"); add("IMAGE") })
                     })
                 }
-                val req = Request.Builder().url(url).post(body.toString().toRequestBody(jsonMedia)).build()
+                val req = Request.Builder().url(url).addHeader("x-goog-api-key", apiKey).post(body.toString().toRequestBody(jsonMedia)).build()
                 httpClient.newCall(req).execute().use { resp ->
                     val raw = resp.body?.string().orEmpty()
                     if (!resp.isSuccessful) error("Gemini Image HTTP ${resp.code}: ${extractApiError(raw)}")
@@ -452,7 +490,7 @@ class TaskProviderClient(context: Context) {
         }
         val req = Request.Builder()
             .url(endpoint)
-            .header("Authorization", "Bearer $apiKey")
+            .addHeader("Authorization", "Bearer $apiKey")
             .post(body.toString().toRequestBody(jsonMedia))
             .build()
 
@@ -498,7 +536,8 @@ class TaskProviderClient(context: Context) {
         prompt: String,
         onProgress: (String) -> Unit = {}
     ): MediaGenerationResult = withContext(Dispatchers.IO) {
-        if (apiKey.isBlank()) {
+        val cleanKey = TaskAgentConfigStore.sanitizeApiKey(apiKey)
+        if (cleanKey.isBlank()) {
             return@withContext MediaGenerationResult(
                 success = false,
                 errorMessage = "Video Generation API key missing hai. Task Settings -> Image & Video Generation mein key add karein."
@@ -508,8 +547,8 @@ class TaskProviderClient(context: Context) {
         val outFile = File(outDir, "venom_video_${System.currentTimeMillis()}.mp4")
 
         return@withContext when (config.videoProvider) {
-            VideoGenProvider.GOOGLE_VEO_FLOW -> generateGoogleVeoVideo(apiKey, config.videoModel, config.videoAspectRatio, prompt, outFile, onProgress)
-            VideoGenProvider.CUSTOM_VIDEO_API -> generateCustomEndpointVideo(config, apiKey, prompt, outFile, onProgress)
+            VideoGenProvider.GOOGLE_VEO_FLOW -> generateGoogleVeoVideo(cleanKey, config.videoModel, config.videoAspectRatio, prompt, outFile, onProgress)
+            VideoGenProvider.CUSTOM_VIDEO_API -> generateCustomEndpointVideo(config, cleanKey, prompt, outFile, onProgress)
         }
     }
 
@@ -524,7 +563,7 @@ class TaskProviderClient(context: Context) {
         val cleanModel = model.removePrefix("models/").ifBlank { "veo-2.0-generate-001" }
         return runCatching {
             onProgress("Submitting prompt to Google Flow / $cleanModel...")
-            val submitUrl = "https://generativelanguage.googleapis.com/v1beta/models/$cleanModel:predictLongRunning?key=$apiKey"
+            val submitUrl = "https://generativelanguage.googleapis.com/v1beta/models/$cleanModel:predictLongRunning"
             val body = buildJsonObject {
                 put("instances", buildJsonArray {
                     add(buildJsonObject { put("prompt", prompt) })
@@ -533,7 +572,7 @@ class TaskProviderClient(context: Context) {
                     put("aspectRatio", aspectRatio)
                 })
             }
-            val submitReq = Request.Builder().url(submitUrl).post(body.toString().toRequestBody(jsonMedia)).build()
+            val submitReq = Request.Builder().url(submitUrl).addHeader("x-goog-api-key", apiKey).post(body.toString().toRequestBody(jsonMedia)).build()
             val operationName = httpClient.newCall(submitReq).execute().use { resp ->
                 val raw = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) error("Veo HTTP ${resp.code}: ${extractApiError(raw)}")
@@ -546,8 +585,8 @@ class TaskProviderClient(context: Context) {
             for (attempt in 1..28) {
                 delay(5000L)
                 onProgress("Rendering video on Google Veo... (${attempt * 5}s)")
-                val pollUrl = "https://generativelanguage.googleapis.com/v1beta/$operationName?key=$apiKey"
-                val pollReq = Request.Builder().url(pollUrl).get().build()
+                val pollUrl = "https://generativelanguage.googleapis.com/v1beta/$operationName"
+                val pollReq = Request.Builder().url(pollUrl).addHeader("x-goog-api-key", apiKey).get().build()
                 val done = httpClient.newCall(pollReq).execute().use { resp ->
                     val raw = resp.body?.string().orEmpty()
                     if (!resp.isSuccessful) error("Veo poll HTTP ${resp.code}: ${extractApiError(raw)}")
@@ -611,7 +650,7 @@ class TaskProviderClient(context: Context) {
             }
             val req = Request.Builder()
                 .url(endpoint)
-                .header("Authorization", "Bearer $apiKey")
+                .addHeader("Authorization", "Bearer $apiKey")
                 .post(body.toString().toRequestBody(jsonMedia))
                 .build()
             val videoUrl = httpClient.newCall(req).execute().use { resp ->

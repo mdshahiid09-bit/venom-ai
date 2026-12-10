@@ -45,6 +45,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.venomai.free.R
@@ -307,11 +308,16 @@ private fun AiConfigurationSection(
     onFeedback: (String) -> Unit
 ) {
     val cfg = taskState.config
-    var primaryKeyInput by remember { mutableStateOf("") }
-    var fallbackKeyInput by remember { mutableStateOf("") }
+    var primaryKeyInput by remember(cfg.primaryProvider) { mutableStateOf("") }
+    var showPrimaryKey by remember { mutableStateOf(false) }
+    var modelSearchQuery by remember(cfg.primaryProvider) { mutableStateOf("") }
+    var fallbackKeyInput by remember(cfg.fallbackProvider) { mutableStateOf("") }
     var showAdvanced by remember { mutableStateOf(false) }
 
-    SettingsCard(title = "Primary AI Provider", subtitle = "Simple & clean setup — BYOK works on all plans") {
+    SettingsCard(
+        title = "Primary AI Provider",
+        subtitle = "Per-provider encrypted API key vault • BYOK works on all plans"
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -319,20 +325,47 @@ private fun AiConfigurationSection(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             TaskAiProvider.entries.forEach { provider ->
-                SelectableChip(
-                    label = provider.displayName,
-                    selected = cfg.primaryProvider == provider,
-                    onClick = {
-                        onUpdateConfig {
-                            it.copy(
-                                primaryProvider = provider,
-                                primaryModel = provider.defaultFastModel,
-                                fastModel = provider.defaultFastModel,
-                                heavyModel = provider.defaultHeavyModel
-                            )
+                val isSelected = cfg.primaryProvider == provider
+                val hasKey = provider in taskState.savedProviders
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (isSelected) ClayColors.AccentBlue else ClayColors.UserBubbleSky.copy(alpha = 0.65f))
+                        .border(
+                            1.dp,
+                            if (isSelected) ClayColors.AccentBlue else ClayColors.AccentBlue.copy(alpha = 0.25f),
+                            RoundedCornerShape(14.dp)
+                        )
+                        .clickable {
+                            onUpdateConfig {
+                                it.copy(
+                                    primaryProvider = provider,
+                                    primaryModel = provider.defaultFastModel,
+                                    fastModel = provider.defaultFastModel,
+                                    heavyModel = provider.defaultHeavyModel
+                                )
+                            }
                         }
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    if (hasKey) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_check),
+                            contentDescription = "Key Saved",
+                            tint = if (isSelected) Color.White else Color(0xFF10B981),
+                            modifier = Modifier.size(13.dp)
+                        )
                     }
-                )
+                    Text(
+                        text = provider.displayName,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isSelected) Color.White else ClayColors.TextDark,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
             }
         }
 
@@ -346,14 +379,71 @@ private fun AiConfigurationSection(
             )
         }
 
+        // Masked saved key status badge + Clear button
+        if (taskState.primaryMaskedKey.isNotBlank()) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0x1810B981))
+                    .border(1.dp, Color(0x4410B981), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_key),
+                        contentDescription = null,
+                        tint = Color(0xFF10B981),
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = "${cfg.primaryProvider.displayName}: ${taskState.primaryMaskedKey}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ClayColors.TextDark,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Text(
+                    text = "Clear",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFFEF4444),
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clickable {
+                        onSaveApiKey("clear_primary", "")
+                        onFeedback("${cfg.primaryProvider.displayName} API key cleared.")
+                    }
+                )
+            }
+        }
+
         Spacer(modifier = Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 value = primaryKeyInput,
                 onValueChange = { primaryKeyInput = it },
-                label = { Text(if (taskState.hasPrimaryKey) "Primary API Key (Saved — enter to replace)" else "Primary API Key (BYOK)") },
+                label = { Text(if (taskState.hasPrimaryKey) "Replace ${cfg.primaryProvider.displayName} Key" else "${cfg.primaryProvider.displayName} API Key") },
+                placeholder = { Text("Paste key (sk-... / gsk_... / AIza...)") },
                 singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
+                visualTransformation = if (showPrimaryKey) VisualTransformation.None else PasswordVisualTransformation(),
+                trailingIcon = {
+                    Icon(
+                        painter = painterResource(id = if (showPrimaryKey) R.drawable.ic_eye_off else R.drawable.ic_eye),
+                        contentDescription = "Toggle Key Visibility",
+                        tint = ClayColors.TextMuted,
+                        modifier = Modifier
+                            .size(18.dp)
+                            .clickable { showPrimaryKey = !showPrimaryKey }
+                    )
+                },
                 modifier = Modifier.weight(1f),
                 colors = clayTextFieldColors()
             )
@@ -361,7 +451,9 @@ private fun AiConfigurationSection(
                 if (primaryKeyInput.isNotBlank()) {
                     onSaveApiKey("primary", primaryKeyInput)
                     primaryKeyInput = ""
-                    onFeedback("Primary API key saved securely.")
+                    onFeedback("${cfg.primaryProvider.displayName} API key saved securely.")
+                } else {
+                    onFeedback("Pehle API key paste karo.")
                 }
             }
         }
@@ -374,8 +466,23 @@ private fun AiConfigurationSection(
             placeholder = cfg.primaryProvider.defaultFastModel
         )
 
-        val quickModels = (taskState.fetchedModels.take(12) + cfg.primaryProvider.suggestedModels).distinct()
-        if (quickModels.isNotEmpty()) {
+        if (taskState.fetchedModels.size > 10) {
+            Spacer(modifier = Modifier.height(6.dp))
+            ClayTextField(
+                value = modelSearchQuery,
+                onValueChange = { modelSearchQuery = it },
+                label = "Search ${taskState.fetchedModels.size} Live Models",
+                placeholder = "e.g. free, gemini, llama, claude, qwen"
+            )
+        }
+
+        val baseModels = (taskState.fetchedModels + cfg.primaryProvider.suggestedModels).distinct()
+        val filteredModels = if (modelSearchQuery.isBlank()) {
+            baseModels.take(18)
+        } else {
+            baseModels.filter { it.contains(modelSearchQuery.trim(), ignoreCase = true) }.take(24)
+        }
+        if (filteredModels.isNotEmpty()) {
             Spacer(modifier = Modifier.height(8.dp))
             Row(
                 modifier = Modifier
@@ -383,7 +490,7 @@ private fun AiConfigurationSection(
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                quickModels.forEach { m ->
+                filteredModels.forEach { m ->
                     SelectableChip(
                         label = m,
                         selected = cfg.primaryModel == m,
@@ -395,8 +502,20 @@ private fun AiConfigurationSection(
 
         Spacer(modifier = Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            ActionPill(if (taskState.isFetchingModels) "Fetching..." else "Fetch Live Models", onClick = onFetchModels)
-            ActionPill(if (taskState.isTestingConnection) "Testing..." else "Test Connection", onClick = onTestConnection)
+            ActionPill(if (taskState.isFetchingModels) "Fetching..." else "Fetch Live Models") {
+                if (primaryKeyInput.isNotBlank()) {
+                    onSaveApiKey("primary", primaryKeyInput)
+                    primaryKeyInput = ""
+                }
+                onFetchModels()
+            }
+            ActionPill(if (taskState.isTestingConnection) "Testing..." else "Test Connection") {
+                if (primaryKeyInput.isNotBlank()) {
+                    onSaveApiKey("primary", primaryKeyInput)
+                    primaryKeyInput = ""
+                }
+                onTestConnection()
+            }
             if (taskState.isFetchingModels || taskState.isTestingConnection) {
                 CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = ClayColors.AccentBlue)
             }
@@ -413,10 +532,10 @@ private fun AiConfigurationSection(
         }
     }
 
-    // Collapsible Advanced card so default AI Configuration stays clean and uncluttered
+    // Collapsible Advanced card (Fallback, Heavy Model, Temperature & Max Tokens)
     SettingsCard(
-        title = "Advanced: Fallback & Heavy Model",
-        subtitle = if (showAdvanced) "Tap to collapse" else "Auto-fallback & fast/heavy routing (optional)",
+        title = "Advanced: Fallback, Heavy Model & Tuning",
+        subtitle = if (showAdvanced) "Tap to collapse" else "Auto-fallback, fast/heavy routing, temperature & token limit",
         onHeaderClick = { showAdvanced = !showAdvanced }
     ) {
         AnimatedVisibility(visible = showAdvanced) {
@@ -452,7 +571,7 @@ private fun AiConfigurationSection(
                         OutlinedTextField(
                             value = fallbackKeyInput,
                             onValueChange = { fallbackKeyInput = it },
-                            label = { Text(if (taskState.hasFallbackKey) "Fallback API Key (Saved)" else "Fallback API Key") },
+                            label = { Text(if (taskState.hasFallbackKey) "Fallback Key (${taskState.fallbackMaskedKey.ifBlank { "Saved" }})" else "Fallback API Key") },
                             singleLine = true,
                             visualTransformation = PasswordVisualTransformation(),
                             modifier = Modifier.weight(1f),
@@ -462,7 +581,7 @@ private fun AiConfigurationSection(
                             if (fallbackKeyInput.isNotBlank()) {
                                 onSaveApiKey("fallback", fallbackKeyInput)
                                 fallbackKeyInput = ""
-                                onFeedback("Fallback API key saved.")
+                                onFeedback("${cfg.fallbackProvider.displayName} fallback key saved.")
                             }
                         }
                     }
@@ -480,6 +599,28 @@ private fun AiConfigurationSection(
                         label = "Heavy Model ID",
                         placeholder = cfg.primaryProvider.defaultHeavyModel
                     )
+                }
+
+                Text("Temperature", style = MaterialTheme.typography.labelMedium, color = ClayColors.TextDark, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(0.1, 0.35, 0.7, 1.0).forEach { t ->
+                        SelectableChip(
+                            label = "$t",
+                            selected = kotlin.math.abs(cfg.temperature - t) < 0.01,
+                            onClick = { onUpdateConfig { it.copy(temperature = t) } }
+                        )
+                    }
+                }
+
+                Text("Max Output Tokens", style = MaterialTheme.typography.labelMedium, color = ClayColors.TextDark, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(1024, 2048, 4096).forEach { tok ->
+                        SelectableChip(
+                            label = "$tok",
+                            selected = cfg.maxTokens == tok,
+                            onClick = { onUpdateConfig { it.copy(maxTokens = tok) } }
+                        )
+                    }
                 }
             }
         }

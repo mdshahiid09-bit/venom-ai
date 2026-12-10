@@ -59,37 +59,57 @@ class TaskAgentOrchestrator(
                 it.copy(
                     config = cfg,
                     messages = hist,
-                    hasPrimaryKey = configStore.getPrimaryApiKey().isNotBlank(),
-                    hasFallbackKey = configStore.getFallbackApiKey().isNotBlank(),
+                    hasPrimaryKey = configStore.getProviderApiKey(cfg.primaryProvider).isNotBlank(),
+                    hasFallbackKey = configStore.getProviderApiKey(cfg.fallbackProvider).isNotBlank() || configStore.getFallbackApiKey().isNotBlank(),
                     hasImageKey = configStore.getImageApiKey().isNotBlank(),
                     hasVideoKey = configStore.getVideoApiKey().isNotBlank(),
+                    primaryMaskedKey = configStore.getMaskedProviderKey(cfg.primaryProvider),
+                    fallbackMaskedKey = configStore.getMaskedProviderKey(cfg.fallbackProvider).ifBlank { TaskAgentConfigStore.maskKey(configStore.getFallbackApiKey()) },
+                    savedProviders = configStore.getSavedProvidersSet(),
                     trashEntries = trash
                 )
             }
         }
     }
 
+    private fun syncKeyStatus(cfg: TaskAgentConfig) {
+        _uiState.update {
+            it.copy(
+                config = cfg,
+                hasPrimaryKey = configStore.getProviderApiKey(cfg.primaryProvider).isNotBlank(),
+                hasFallbackKey = configStore.getProviderApiKey(cfg.fallbackProvider).isNotBlank() || configStore.getFallbackApiKey().isNotBlank(),
+                hasImageKey = configStore.getImageApiKey().isNotBlank(),
+                hasVideoKey = configStore.getVideoApiKey().isNotBlank(),
+                primaryMaskedKey = configStore.getMaskedProviderKey(cfg.primaryProvider),
+                fallbackMaskedKey = configStore.getMaskedProviderKey(cfg.fallbackProvider).ifBlank { TaskAgentConfigStore.maskKey(configStore.getFallbackApiKey()) },
+                savedProviders = configStore.getSavedProvidersSet()
+            )
+        }
+    }
+
     fun updateConfig(transform: (TaskAgentConfig) -> TaskAgentConfig) {
+        val prevProvider = _uiState.value.config.primaryProvider
         val updated = transform(_uiState.value.config)
-        _uiState.update { it.copy(config = updated) }
+        syncKeyStatus(updated)
+        if (prevProvider != updated.primaryProvider) {
+            _uiState.update { it.copy(fetchedModels = emptyList(), connectionStatusMessage = null) }
+        }
         scope.launch { configStore.saveConfig(updated) }
     }
 
     fun saveApiKey(slot: String, key: String) {
+        val cfg = _uiState.value.config
         when (slot) {
-            "primary" -> configStore.savePrimaryApiKey(key)
-            "fallback" -> configStore.saveFallbackApiKey(key)
+            "primary" -> configStore.saveProviderApiKey(cfg.primaryProvider, key)
+            "clear_primary" -> configStore.clearProviderApiKey(cfg.primaryProvider)
+            "fallback" -> {
+                configStore.saveProviderApiKey(cfg.fallbackProvider, key)
+                configStore.saveFallbackApiKey(key)
+            }
             "image" -> configStore.saveImageApiKey(key)
             "video" -> configStore.saveVideoApiKey(key)
         }
-        _uiState.update {
-            it.copy(
-                hasPrimaryKey = configStore.getPrimaryApiKey().isNotBlank(),
-                hasFallbackKey = configStore.getFallbackApiKey().isNotBlank(),
-                hasImageKey = configStore.getImageApiKey().isNotBlank(),
-                hasVideoKey = configStore.getVideoApiKey().isNotBlank()
-            )
-        }
+        syncKeyStatus(cfg)
     }
 
     fun setInputMode(mode: TaskInputMode) {
@@ -180,12 +200,14 @@ class TaskAgentOrchestrator(
     }
 
     private fun resolvePrimaryKey(cfg: TaskAgentConfig): String {
-        val custom = configStore.getPrimaryApiKey()
+        val custom = configStore.getProviderApiKey(cfg.primaryProvider)
         if (custom.isNotBlank()) return custom
         return if (cfg.primaryProvider == TaskAiProvider.GEMINI) fallbackGeminiKeyProvider() else ""
     }
 
     private fun resolveFallbackKey(cfg: TaskAgentConfig): String {
+        val specific = configStore.getProviderApiKey(cfg.fallbackProvider)
+        if (specific.isNotBlank()) return specific
         val custom = configStore.getFallbackApiKey()
         if (custom.isNotBlank()) return custom
         return if (cfg.fallbackProvider == TaskAiProvider.GEMINI) fallbackGeminiKeyProvider() else ""
@@ -768,7 +790,9 @@ class TaskAgentOrchestrator(
             modelId = modelId,
             baseUrl = cfg.effectiveBaseUrl(cfg.primaryProvider),
             systemPrompt = systemPrompt,
-            turns = turns
+            turns = turns,
+            temperature = cfg.temperature,
+            maxTokens = cfg.maxTokens
         )
         if (primary.success) return primary
         if (cfg.fallbackEnabled) {
@@ -780,7 +804,9 @@ class TaskAgentOrchestrator(
                     modelId = cfg.fallbackModel.ifBlank { cfg.fallbackProvider.defaultFastModel },
                     baseUrl = cfg.effectiveBaseUrl(cfg.fallbackProvider),
                     systemPrompt = systemPrompt,
-                    turns = turns
+                    turns = turns,
+                    temperature = cfg.temperature,
+                    maxTokens = cfg.maxTokens
                 )
             }
         }

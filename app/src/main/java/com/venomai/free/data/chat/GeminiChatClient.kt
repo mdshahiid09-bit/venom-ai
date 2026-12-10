@@ -58,6 +58,7 @@ class GeminiChatClient {
         userText: String,
         attachments: List<ChatAttachment> = emptyList(),
         chatModelId: String = DEFAULT_CHAT_MODEL,
+        fallbackModels: List<String> = FALLBACK_CHAT_MODELS,
         toolsArray: JsonArray = GeminiLiveClient.buildFunctionDeclarationsOnlyJsonArray(),
         systemInstructionProvider: (() -> String)? = null,
         onExecuteTools: suspend (List<LiveFunctionCall>) -> List<OrchestratedToolRun>
@@ -70,7 +71,7 @@ class GeminiChatClient {
             )
         }
 
-        val candidateModels = (listOf(chatModelId) + FALLBACK_CHAT_MODELS).distinct()
+        val candidateModels = (listOf(chatModelId) + fallbackModels).map { it.trim().removePrefix("models/") }.filter { it.isNotBlank() }.distinct()
         var lastError: String? = null
         for (activeModel in candidateModels) {
             val outcome = sendMessageWithModel(
