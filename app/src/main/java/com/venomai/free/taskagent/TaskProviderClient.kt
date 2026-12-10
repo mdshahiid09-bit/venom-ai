@@ -12,6 +12,9 @@ import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import java.io.IOException
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -29,7 +32,15 @@ data class TaskCompletionResult(
     val success: Boolean,
     val text: String,
     val usedProviderLabel: String,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val httpCode: Int = 0
+)
+
+data class TestConnectionOutcome(
+    val success: Boolean,
+    val message: String,
+    val healedModelId: String? = null,
+    val refreshedModels: List<String>? = null
 )
 
 data class MediaGenerationResult(
@@ -79,13 +90,21 @@ class TaskProviderClient(context: Context) {
         maxTokens: Int = 2048
     ): TaskCompletionResult = withContext(Dispatchers.IO) {
         val cleanKey = TaskAgentConfigStore.sanitizeApiKey(apiKey)
-        val cleanModel = modelId.trim().ifBlank { provider.defaultFastModel }
+        val cleanModel = modelId.trim()
         if (cleanKey.isBlank()) {
             return@withContext TaskCompletionResult(
                 success = false,
                 text = "",
-                usedProviderLabel = "${provider.displayName} • $cleanModel",
-                errorMessage = "${provider.displayName} API key saved nahi hai. Key paste karke Save dabao."
+                usedProviderLabel = provider.displayName,
+                errorMessage = "Invalid API key"
+            )
+        }
+        if (cleanModel.isBlank()) {
+            return@withContext TaskCompletionResult(
+                success = false,
+                text = "",
+                usedProviderLabel = provider.displayName,
+                errorMessage = "Model not found — Fetch live models and pick one."
             )
         }
         val detectedOwner = if (provider != TaskAiProvider.CUSTOM) {
@@ -114,7 +133,7 @@ class TaskProviderClient(context: Context) {
         temperature: Double,
         maxTokens: Int
     ): TaskCompletionResult {
-        val cleanModel = modelId.removePrefix("models/").ifBlank { "gemini-2.5-flash" }
+        val cleanModel = modelId.trim().removePrefix("models/")
         val url = "https://generativelanguage.googleapis.com/v1beta/models/$cleanModel:generateContent"
         val body = buildJsonObject {
             if (systemPrompt.isNotBlank()) {
@@ -126,7 +145,7 @@ class TaskProviderClient(context: Context) {
             }
             put("generationConfig", buildJsonObject {
                 put("temperature", temperature.coerceIn(0.0, 1.5))
-                put("maxOutputTokens", maxTokens.coerceIn(128, 8192))
+                put("maxOutputTokens", maxTokens.coerceIn(1, 8192))
             })
             put("contents", buildJsonArray {
                 turns.forEach { turn ->
@@ -167,14 +186,12 @@ class TaskProviderClient(context: Context) {
                     val raw = resp.body?.string().orEmpty()
                     if (!resp.isSuccessful) {
                         val errDetail = extractApiError(raw)
-                        val extraHint = if (resp.code == 404) {
-                            " — Model '$cleanModel' available nahi hai, gemini-2.5-flash ya gemini-2.5-pro select karo."
-                        } else ""
                         return resp.code to TaskCompletionResult(
                             success = false,
                             text = "",
                             usedProviderLabel = "$surfaceLabel • $cleanModel",
-                            errorMessage = "$surfaceLabel HTTP ${resp.code}: $errDetail$extraHint"
+                            errorMessage = mapHttpError(resp.code, errDetail),
+                            httpCode = resp.code
                         )
                     }
                     val root = json.parseToJsonElement(raw).jsonObject
@@ -190,7 +207,7 @@ class TaskProviderClient(context: Context) {
                     )
                 }
             }.getOrElse { err ->
-                0 to TaskCompletionResult(false, "", "$surfaceLabel • $cleanModel", "Network error: ${err.message}")
+                0 to TaskCompletionResult(false, "", "$surfaceLabel • $cleanModel", if (err is IOException) "No internet / host unreachable" else "Network error: ${err.message}", httpCode = 0)
             }
         }
 
@@ -226,6 +243,9 @@ class TaskProviderClient(context: Context) {
         maxTokens: Int
     ): TaskCompletionResult {
         val cleanUrl = baseUrl.trim().trimEnd('/').ifBlank { provider.defaultBaseUrl }
+        if (cleanUrl.isBlank()) {
+            return TaskCompletionResult(false, "", provider.displayName, "Base URL empty hai.", httpCode = 0)
+        }
         val endpoint = if (cleanUrl.endsWith("/chat/completions")) cleanUrl else "$cleanUrl/chat/completions"
 
         val messagesArray = buildJsonArray {
@@ -266,11 +286,12 @@ class TaskProviderClient(context: Context) {
             }
         }
 
+        val trimmedModel = modelId.trim()
         val body = buildJsonObject {
-            put("model", modelId.ifBlank { provider.defaultFastModel })
+            put("model", trimmedModel)
             put("messages", messagesArray)
             put("temperature", temperature.coerceIn(0.0, 1.5))
-            put("max_tokens", maxTokens.coerceIn(64, 8192))
+            put("max_tokens", maxTokens.coerceIn(1, 8192))
         }
 
         val reqBuilder = Request.Builder()
@@ -289,14 +310,12 @@ class TaskProviderClient(context: Context) {
                 val raw = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
                     val detail = extractApiError(raw)
-                    val hint = if (resp.code == 401) {
-                        " (Key: ${TaskAgentConfigStore.maskKey(apiKey)} — verify valid ${provider.displayName} API key)"
-                    } else ""
                     return TaskCompletionResult(
                         success = false,
                         text = "",
-                        usedProviderLabel = "${provider.displayName} • $modelId",
-                        errorMessage = "${provider.displayName} HTTP ${resp.code}: $detail$hint"
+                        usedProviderLabel = "${provider.displayName} • $trimmedModel",
+                        errorMessage = mapHttpError(resp.code, detail),
+                        httpCode = resp.code
                     )
                 }
                 val root = json.parseToJsonElement(raw).jsonObject
@@ -314,7 +333,7 @@ class TaskProviderClient(context: Context) {
                 )
             }
         }.getOrElse { err ->
-            TaskCompletionResult(false, "", "${provider.displayName} • $modelId", "Network error: ${err.message}")
+            TaskCompletionResult(false, "", "${provider.displayName} • $trimmedModel", if (err is IOException) "No internet / host unreachable" else "Network error: ${err.message}", httpCode = 0)
         }
     }
 
@@ -325,17 +344,18 @@ class TaskProviderClient(context: Context) {
     ): Result<List<String>> = withContext(Dispatchers.IO) {
         val cleanKey = TaskAgentConfigStore.sanitizeApiKey(apiKey)
         if (cleanKey.isBlank() && provider != TaskAiProvider.OPENROUTER) {
-            return@withContext Result.failure(IllegalArgumentException("${provider.displayName} API key blank hai."))
+            return@withContext Result.failure(IllegalArgumentException("Invalid API key"))
         }
         runCatching {
             val url = if (provider == TaskAiProvider.GEMINI) {
                 "https://generativelanguage.googleapis.com/v1beta/models"
             } else {
-                val base = if (provider == TaskAiProvider.CUSTOM && customBaseUrl.isNotBlank()) {
+                val base = if (provider == TaskAiProvider.CUSTOM) {
                     customBaseUrl.trim().trimEnd('/')
                 } else {
                     provider.defaultBaseUrl
                 }
+                if (base.isBlank()) error("Base URL empty hai.")
                 "$base/models"
             }
             val reqBuilder = Request.Builder().url(url).get().addHeader("Accept", "application/json")
@@ -344,39 +364,117 @@ class TaskProviderClient(context: Context) {
             } else if (cleanKey.isNotBlank()) {
                 reqBuilder.addHeader("Authorization", "Bearer $cleanKey")
             }
-            httpClient.newCall(reqBuilder.build()).execute().use { resp ->
-                val raw = resp.body?.string().orEmpty()
-                if (!resp.isSuccessful) {
-                    if (provider == TaskAiProvider.GEMINI && TaskAgentConfigStore.isVertexExpressKey(cleanKey) && resp.code in listOf(400, 401, 403)) {
-                        return@runCatching listOf(
-                            "gemini-2.5-flash",
-                            "gemini-2.5-pro",
-                            "gemini-2.5-flash-lite",
-                            "gemini-3.5-flash-lite"
-                        )
+            try {
+                httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                    val raw = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) {
+                        error(mapHttpError(resp.code, extractApiError(raw)))
                     }
-                    error("HTTP ${resp.code}: ${extractApiError(raw)}")
+                    parseAndFilterLiveModels(provider, raw, json)
                 }
-                val root = json.parseToJsonElement(raw).jsonObject
-                val list = if (provider == TaskAiProvider.GEMINI) {
-                    root["models"]?.jsonArray?.mapNotNull {
-                        it.jsonObject["name"]?.jsonPrimitive?.contentOrNull?.removePrefix("models/")
-                    }.orEmpty().filter { !it.contains("embedding", true) && !it.contains("2.0-flash", true) }
-                } else {
-                    root["data"]?.jsonArray?.mapNotNull {
-                        it.jsonObject["id"]?.jsonPrimitive?.contentOrNull
-                    }.orEmpty()
-                }
-                val sorted = if (provider == TaskAiProvider.OPENROUTER) {
-                    val free = list.filter { it.endsWith(":free") }
-                    val paid = list.filterNot { it.endsWith(":free") }
-                    (free + paid).distinct().take(200)
-                } else {
-                    list.distinct().take(120)
-                }
-                sorted
+            } catch (ioe: IOException) {
+                error("No internet / host unreachable")
             }
         }
+    }
+
+    suspend fun testConnectionWithAutoHeal(
+        provider: TaskAiProvider,
+        apiKey: String,
+        modelId: String,
+        baseUrl: String
+    ): TestConnectionOutcome {
+        val cleanKey = TaskAgentConfigStore.sanitizeApiKey(apiKey)
+        if (cleanKey.isBlank()) {
+            return TestConnectionOutcome(false, "Failed: Invalid API key")
+        }
+        val cleanModel = modelId.trim()
+        val start = System.currentTimeMillis()
+
+        // If model ID is currently empty, auto-fetch live models and test the best valid chat model once
+        if (cleanModel.isBlank()) {
+            val live = fetchLiveModels(provider, cleanKey, baseUrl).getOrElse { err ->
+                return TestConnectionOutcome(false, "Failed: ${err.message ?: "No internet / host unreachable"}")
+            }
+            val best = pickBestChatModel(live)
+                ?: return TestConnectionOutcome(false, "Failed: No chat models available on this key.", refreshedModels = live)
+            val retry = completeChat(
+                provider = provider,
+                apiKey = cleanKey,
+                modelId = best,
+                baseUrl = baseUrl,
+                systemPrompt = "",
+                turns = listOf(AgentConversationTurn("user", listOf(MultimodalPart(text = "ping")))),
+                temperature = 0.0,
+                maxTokens = 5
+            )
+            return if (retry.success) {
+                TestConnectionOutcome(
+                    success = true,
+                    message = "Connected — switched to $best",
+                    healedModelId = best,
+                    refreshedModels = live
+                )
+            } else {
+                TestConnectionOutcome(
+                    success = false,
+                    message = "Failed: ${retry.errorMessage ?: "Unknown error"}",
+                    refreshedModels = live
+                )
+            }
+        }
+
+        val first = completeChat(
+            provider = provider,
+            apiKey = cleanKey,
+            modelId = cleanModel,
+            baseUrl = baseUrl,
+            systemPrompt = "",
+            turns = listOf(AgentConversationTurn("user", listOf(MultimodalPart(text = "ping")))),
+            temperature = 0.0,
+            maxTokens = 5
+        )
+        val ms = System.currentTimeMillis() - start
+        if (first.success) {
+            return TestConnectionOutcome(true, "Connected (${ms}ms) • ${first.usedProviderLabel}")
+        }
+
+        val isModelNotFound = first.httpCode == 404 ||
+            (first.errorMessage?.contains("model_not_found", ignoreCase = true) == true) ||
+            (first.errorMessage?.contains("Model not found", ignoreCase = true) == true)
+
+        if (isModelNotFound) {
+            val liveResult = fetchLiveModels(provider, cleanKey, baseUrl)
+            val live = liveResult.getOrNull().orEmpty()
+            val best = pickBestChatModel(live.filterNot { it.equals(cleanModel, ignoreCase = true) })
+            if (best != null) {
+                val retry = completeChat(
+                    provider = provider,
+                    apiKey = cleanKey,
+                    modelId = best,
+                    baseUrl = baseUrl,
+                    systemPrompt = "",
+                    turns = listOf(AgentConversationTurn("user", listOf(MultimodalPart(text = "ping")))),
+                    temperature = 0.0,
+                    maxTokens = 5
+                )
+                if (retry.success) {
+                    return TestConnectionOutcome(
+                        success = true,
+                        message = "Connected — switched to $best",
+                        healedModelId = best,
+                        refreshedModels = live
+                    )
+                }
+                return TestConnectionOutcome(
+                    success = false,
+                    message = "Failed: ${retry.errorMessage ?: "Model not found"}",
+                    refreshedModels = live
+                )
+            }
+        }
+
+        return TestConnectionOutcome(false, "Failed: ${first.errorMessage ?: "Unknown error"}")
     }
 
     suspend fun testConnection(
@@ -384,29 +482,7 @@ class TaskProviderClient(context: Context) {
         apiKey: String,
         modelId: String,
         baseUrl: String
-    ): String {
-        val cleanKey = TaskAgentConfigStore.sanitizeApiKey(apiKey)
-        if (cleanKey.isBlank()) {
-            return "Failed: ${provider.displayName} API key saved nahi hai. Key paste karke Save dabao."
-        }
-        val start = System.currentTimeMillis()
-        val res = completeChat(
-            provider = provider,
-            apiKey = cleanKey,
-            modelId = modelId,
-            baseUrl = baseUrl,
-            systemPrompt = "Reply with only: OK",
-            turns = listOf(AgentConversationTurn("user", listOf(MultimodalPart(text = "ping")))),
-            temperature = 0.0,
-            maxTokens = 32
-        )
-        val ms = System.currentTimeMillis() - start
-        return if (res.success) {
-            "Connected (${ms}ms) • ${res.usedProviderLabel}"
-        } else {
-            "Failed: ${res.errorMessage ?: "Unknown error"}"
-        }
-    }
+    ): String = testConnectionWithAutoHeal(provider, apiKey, modelId, baseUrl).message
 
     // ─── IMAGE GENERATION (Gemini/Imagen, OpenRouter/Flux, OpenAI, Custom) ───────
 
@@ -747,5 +823,113 @@ class TaskProviderClient(context: Context) {
                 ?: obj["message"]?.jsonPrimitive?.contentOrNull
                 ?: raw.take(200)
         }.getOrDefault(raw.take(200))
+    }
+
+    companion object {
+        // Single easy-to-edit filter list for excluding non-chat models from the chat picker
+        val NON_CHAT_MODEL_KEYWORDS = listOf(
+            "whisper",
+            "tts",
+            "guard",
+            "prompt-guard",
+            "embed",
+            "distil-whisper",
+            "playai",
+            "orpheus"
+        )
+
+        fun isChatModel(modelId: String): Boolean {
+            val id = modelId.trim()
+            if (id.isBlank()) return false
+            val lower = id.lowercase()
+            return NON_CHAT_MODEL_KEYWORDS.none { kw -> lower.contains(kw) }
+        }
+
+        fun mapHttpError(code: Int, detail: String): String {
+            return when (code) {
+                401 -> "Invalid API key"
+                403 -> "Model blocked for your account/org"
+                404 -> "Model not found"
+                429 -> "Rate limited, try again"
+                else -> if (detail.isNotBlank()) "HTTP $code: $detail" else "HTTP $code"
+            }
+        }
+
+        fun parseAndFilterLiveModels(
+            provider: TaskAiProvider,
+            rawJson: String,
+            parser: Json = Json { ignoreUnknownKeys = true }
+        ): List<String> {
+            val root = parser.parseToJsonElement(rawJson).jsonObject
+            data class ModelEntry(val id: String, val contextWindow: Int)
+
+            val entries = if (provider == TaskAiProvider.GEMINI) {
+                root["models"]?.jsonArray?.mapNotNull { elem ->
+                    val obj = elem.jsonObject
+                    val id = obj["name"]?.jsonPrimitive?.contentOrNull?.removePrefix("models/")?.trim().orEmpty()
+                    val methods = obj["supportedGenerationMethods"]?.jsonArray
+                        ?.mapNotNull { it.jsonPrimitive.contentOrNull }
+                    val supportsChat = methods == null || methods.any { it.equals("generateContent", ignoreCase = true) }
+                    val ctx = obj["inputTokenLimit"]?.jsonPrimitive?.intOrNull ?: 0
+                    if (supportsChat && isChatModel(id)) ModelEntry(id, ctx) else null
+                }.orEmpty()
+            } else {
+                root["data"]?.jsonArray?.mapNotNull { elem ->
+                    val obj = elem.jsonObject
+                    val id = obj["id"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                    val isActive = obj["active"]?.jsonPrimitive?.booleanOrNull ?: true
+                    val ctx = obj["context_window"]?.jsonPrimitive?.intOrNull
+                        ?: obj["context_length"]?.jsonPrimitive?.intOrNull
+                        ?: 0
+                    if (isActive && isChatModel(id)) ModelEntry(id, ctx) else null
+                }.orEmpty()
+            }
+
+            val deduped = entries.distinctBy { it.id }
+            val sorted = sortChatModelEntries(provider, deduped.map { it.id to it.contextWindow })
+            val limit = if (provider == TaskAiProvider.OPENROUTER) 200 else 120
+            return sorted.take(limit)
+        }
+
+        fun sortChatModels(provider: TaskAiProvider, modelIds: List<String>): List<String> {
+            return sortChatModelEntries(provider, modelIds.distinct().map { it to 0 })
+        }
+
+        private fun sortChatModelEntries(
+            provider: TaskAiProvider,
+            entries: List<Pair<String, Int>>
+        ): List<String> {
+            return entries.sortedWith(
+                compareByDescending<Pair<String, Int>> { (id, _) ->
+                    if (provider == TaskAiProvider.OPENROUTER && id.endsWith(":free", ignoreCase = true)) 1 else 0
+                }.thenByDescending { (id, _) ->
+                    chatModelPriorityScore(id)
+                }.thenByDescending { (_, ctx) ->
+                    ctx
+                }.thenBy { (id, _) ->
+                    id.lowercase()
+                }
+            ).map { it.first }
+        }
+
+        private fun chatModelPriorityScore(modelId: String): Int {
+            val lower = modelId.lowercase()
+            var score = 0
+            if (lower.contains("versatile") || lower.contains("instruct") || lower.contains("chat")) score += 30
+            if (lower.contains("pro") || lower.contains("flash") || lower.contains("sonnet")) score += 20
+            val sizeMatch = Regex("(\d+)b").find(lower)
+            val billions = sizeMatch?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+            score += when {
+                billions >= 70 -> 40
+                billions >= 30 -> 30
+                billions >= 12 -> 20
+                billions >= 7 -> 10
+                else -> 0
+            }
+            if (lower.contains("compound") || lower.contains("preview") || lower.contains("mini")) score += 5
+            return score
+        }
+
+        fun pickBestChatModel(models: List<String>): String? = models.firstOrNull { isChatModel(it) }
     }
 }

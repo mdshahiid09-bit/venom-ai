@@ -52,7 +52,12 @@ class TaskAgentOrchestrator(
 
     init {
         scope.launch {
-            val cfg = configStore.loadConfig()
+            val loadedCfg = configStore.loadConfig()
+            val (cfg, migrated) = configStore.migrateStaleModelsOnce(loadedCfg)
+            if (migrated) {
+                configStore.saveConfig(cfg)
+            }
+            val cached = configStore.loadCachedModels(cfg.primaryProvider)
             val hist = if (cfg.keepTaskHistory) configStore.loadHistory() else emptyList()
             val trash = fileEngine.listTrash()
             _uiState.update {
@@ -66,6 +71,9 @@ class TaskAgentOrchestrator(
                     primaryMaskedKey = configStore.getMaskedProviderKey(cfg.primaryProvider),
                     fallbackMaskedKey = configStore.getMaskedProviderKey(cfg.fallbackProvider).ifBlank { TaskAgentConfigStore.maskKey(configStore.getFallbackApiKey()) },
                     savedProviders = configStore.getSavedProvidersSet(),
+                    primaryKeyMismatchProvider = configStore.getMismatchedDetectedProvider(cfg.primaryProvider),
+                    fetchedModels = cached.models,
+                    fetchedModelsAtMs = cached.fetchedAtMs,
                     trashEntries = trash
                 )
             }
@@ -89,11 +97,27 @@ class TaskAgentOrchestrator(
     }
 
     fun updateConfig(transform: (TaskAgentConfig) -> TaskAgentConfig) {
-        val prevProvider = _uiState.value.config.primaryProvider
-        val updated = transform(_uiState.value.config)
-        syncKeyStatus(updated)
+        val prevCfg = _uiState.value.config
+        val prevProvider = prevCfg.primaryProvider
+        var updated = transform(prevCfg)
         if (prevProvider != updated.primaryProvider) {
-            _uiState.update { it.copy(fetchedModels = emptyList(), connectionStatusMessage = null) }
+            // Restore saved model for the newly selected provider (empty if never selected — zero hardcoded default)
+            val restoredModel = updated.savedModelFor(updated.primaryProvider)
+            updated = updated.copy(primaryModel = restoredModel, fastModel = restoredModel)
+            val cached = configStore.loadCachedModels(updated.primaryProvider)
+            syncKeyStatus(updated)
+            _uiState.update {
+                it.copy(
+                    fetchedModels = cached.models,
+                    fetchedModelsAtMs = cached.fetchedAtMs,
+                    connectionStatusMessage = null
+                )
+            }
+        } else {
+            if (updated.primaryModel != prevCfg.primaryModel) {
+                updated = updated.withSavedModelFor(updated.primaryProvider, updated.primaryModel)
+            }
+            syncKeyStatus(updated)
         }
         scope.launch { configStore.saveConfig(updated) }
     }
@@ -107,17 +131,19 @@ class TaskAgentOrchestrator(
                 } else null
                 if (detected != null && detected != cfg.primaryProvider) {
                     configStore.saveProviderApiKey(detected, key)
+                    val restored = cfg.savedModelFor(detected)
+                    val cached = configStore.loadCachedModels(detected)
                     cfg = cfg.copy(
                         primaryProvider = detected,
-                        primaryModel = detected.defaultFastModel,
-                        fastModel = detected.defaultFastModel,
-                        heavyModel = detected.defaultHeavyModel
+                        primaryModel = restored,
+                        fastModel = restored
                     )
                     scope.launch { configStore.saveConfig(cfg) }
                     _uiState.update {
                         it.copy(
-                            fetchedModels = emptyList(),
-                            connectionStatusMessage = "Connected-ready: ${detected.displayName} key auto-detected & switched to ${detected.displayName}!"
+                            fetchedModels = cached.models,
+                            fetchedModelsAtMs = cached.fetchedAtMs,
+                            connectionStatusMessage = "${detected.displayName} key auto-detected & switched to ${detected.displayName}."
                         )
                     }
                 } else {
@@ -127,16 +153,18 @@ class TaskAgentOrchestrator(
             "move_primary_to_detected" -> {
                 val detected = configStore.getMismatchedDetectedProvider(cfg.primaryProvider)
                 if (detected != null && configStore.moveProviderKey(cfg.primaryProvider, detected)) {
+                    val restored = cfg.savedModelFor(detected)
+                    val cached = configStore.loadCachedModels(detected)
                     cfg = cfg.copy(
                         primaryProvider = detected,
-                        primaryModel = detected.defaultFastModel,
-                        fastModel = detected.defaultFastModel,
-                        heavyModel = detected.defaultHeavyModel
+                        primaryModel = restored,
+                        fastModel = restored
                     )
                     scope.launch { configStore.saveConfig(cfg) }
                     _uiState.update {
                         it.copy(
-                            fetchedModels = emptyList(),
+                            fetchedModels = cached.models,
+                            fetchedModelsAtMs = cached.fetchedAtMs,
                             connectionStatusMessage = "Key moved to ${detected.displayName} successfully."
                         )
                     }
@@ -192,23 +220,53 @@ class TaskAgentOrchestrator(
         _uiState.update { it.copy(isFetchingModels = true, connectionStatusMessage = null) }
         scope.launch {
             val result = providerClient.fetchLiveModels(cfg.primaryProvider, apiKey, cfg.customBaseUrl)
-            _uiState.update { state ->
-                result.fold(
-                    onSuccess = { models ->
+            result.fold(
+                onSuccess = { models ->
+                    val now = System.currentTimeMillis()
+                    configStore.saveCachedModels(cfg.primaryProvider, models, now)
+                    val latestCfg = _uiState.value.config
+                    val currentModel = latestCfg.primaryModel.trim()
+                    val isCurrentValid = currentModel.isNotBlank() &&
+                        models.any { it.equals(currentModel, ignoreCase = true) }
+
+                    var finalCfg = latestCfg
+                    var statusMsg = "Fetched ${models.size} chat models from ${cfg.primaryProvider.displayName}."
+
+                    if (models.isNotEmpty() && !isCurrentValid) {
+                        val best = TaskProviderClient.pickBestChatModel(models)
+                        if (best != null) {
+                            finalCfg = latestCfg.withSavedModelFor(cfg.primaryProvider, best, clearValidationFlag = true)
+                            configStore.saveConfig(finalCfg)
+                            statusMsg = if (currentModel.isNotBlank()) {
+                                "Model $currentModel is not available on your key — switched to $best."
+                            } else {
+                                "Fetched ${models.size} chat models — selected $best."
+                            }
+                        }
+                    } else if (isCurrentValid && cfg.primaryProvider.name in latestCfg.needsValidationProviders) {
+                        finalCfg = latestCfg.withSavedModelFor(cfg.primaryProvider, currentModel, clearValidationFlag = true)
+                        configStore.saveConfig(finalCfg)
+                    }
+
+                    _uiState.update { state ->
                         state.copy(
+                            config = finalCfg,
                             isFetchingModels = false,
                             fetchedModels = models,
-                            connectionStatusMessage = "Fetched ${models.size} live models from ${cfg.primaryProvider.displayName}."
+                            fetchedModelsAtMs = now,
+                            connectionStatusMessage = statusMsg
                         )
-                    },
-                    onFailure = { err ->
+                    }
+                },
+                onFailure = { err ->
+                    _uiState.update { state ->
                         state.copy(
                             isFetchingModels = false,
                             connectionStatusMessage = "Fetch failed: ${err.message}"
                         )
                     }
-                )
-            }
+                }
+            )
         }
     }
 
@@ -217,13 +275,33 @@ class TaskAgentOrchestrator(
         val apiKey = resolvePrimaryKey(cfg)
         _uiState.update { it.copy(isTestingConnection = true, connectionStatusMessage = null) }
         scope.launch {
-            val status = providerClient.testConnection(
+            val outcome = providerClient.testConnectionWithAutoHeal(
                 provider = cfg.primaryProvider,
                 apiKey = apiKey,
-                modelId = cfg.primaryModel,
+                modelId = cfg.primaryModel.trim(),
                 baseUrl = cfg.effectiveBaseUrl(cfg.primaryProvider)
             )
-            _uiState.update { it.copy(isTestingConnection = false, connectionStatusMessage = status) }
+            var finalCfg = _uiState.value.config
+            val now = System.currentTimeMillis()
+            if (outcome.refreshedModels != null) {
+                configStore.saveCachedModels(cfg.primaryProvider, outcome.refreshedModels, now)
+            }
+            if (outcome.healedModelId != null) {
+                finalCfg = finalCfg.withSavedModelFor(cfg.primaryProvider, outcome.healedModelId, clearValidationFlag = true)
+                configStore.saveConfig(finalCfg)
+            } else if (outcome.success && cfg.primaryProvider.name in finalCfg.needsValidationProviders) {
+                finalCfg = finalCfg.withSavedModelFor(cfg.primaryProvider, finalCfg.primaryModel, clearValidationFlag = true)
+                configStore.saveConfig(finalCfg)
+            }
+            _uiState.update { state ->
+                state.copy(
+                    config = finalCfg,
+                    isTestingConnection = false,
+                    fetchedModels = outcome.refreshedModels ?: state.fetchedModels,
+                    fetchedModelsAtMs = if (outcome.refreshedModels != null) now else state.fetchedModelsAtMs,
+                    connectionStatusMessage = outcome.message
+                )
+            }
         }
     }
 
@@ -838,11 +916,15 @@ class TaskAgentOrchestrator(
         if (primary.success) return primary
         if (cfg.fallbackEnabled) {
             val fbKey = resolveFallbackKey(cfg)
-            if (fbKey.isNotBlank()) {
+            val fbModel = cfg.fallbackModel.trim().ifBlank { cfg.savedModelFor(cfg.fallbackProvider) }
+            val fbCached = configStore.loadCachedModels(cfg.fallbackProvider).models
+            val fbModelValid = fbModel.isNotBlank() &&
+                (fbCached.isEmpty() || fbCached.any { it.equals(fbModel, ignoreCase = true) })
+            if (fbKey.isNotBlank() && fbModelValid) {
                 return providerClient.completeChat(
                     provider = cfg.fallbackProvider,
                     apiKey = fbKey,
-                    modelId = cfg.fallbackModel.ifBlank { cfg.fallbackProvider.defaultFastModel },
+                    modelId = fbModel,
                     baseUrl = cfg.effectiveBaseUrl(cfg.fallbackProvider),
                     systemPrompt = systemPrompt,
                     turns = turns,

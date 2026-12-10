@@ -63,6 +63,8 @@ class TaskAgentConfigStore(context: Context) {
         private const val KEY_FALLBACK_API = "fallback_api_key"
         private const val KEY_IMAGE_API = "image_api_key"
         private const val KEY_VIDEO_API = "video_api_key"
+        private const val KEY_CACHED_MODELS_PREFIX = "cached_models_v1_"
+        private const val KEY_STALE_MODEL_MIGRATION_V1 = "stale_model_migration_v1_done"
 
         fun sanitizeApiKey(raw: String?): String {
             if (raw.isNullOrBlank()) return ""
@@ -190,20 +192,66 @@ class TaskAgentConfigStore(context: Context) {
         plainPrefs.edit().remove(KEY_HISTORY_JSON).commit()
     }
 
+    // ─── PER-PROVIDER CACHED LIVE MODELS ────────────────────────────────────────
+
+    fun loadCachedModels(provider: TaskAiProvider): CachedProviderModels {
+        val raw = plainPrefs.getString(KEY_CACHED_MODELS_PREFIX + provider.name, null)
+            ?: return CachedProviderModels()
+        return runCatching { json.decodeFromString<CachedProviderModels>(raw) }
+            .getOrDefault(CachedProviderModels())
+    }
+
+    fun saveCachedModels(provider: TaskAiProvider, models: List<String>, fetchedAtMs: Long = System.currentTimeMillis()) {
+        runCatching {
+            val entry = CachedProviderModels(models = models.distinct(), fetchedAtMs = fetchedAtMs)
+            plainPrefs.edit()
+                .putString(KEY_CACHED_MODELS_PREFIX + provider.name, json.encodeToString(entry))
+                .commit()
+        }
+    }
+
+    /**
+     * One-time migration for existing users: flags known-stale model IDs as needing validation
+     * on next fetch/test without wiping API keys or any other settings.
+     */
+    fun migrateStaleModelsOnce(config: TaskAgentConfig): Pair<TaskAgentConfig, Boolean> {
+        if (plainPrefs.getBoolean(KEY_STALE_MODEL_MIGRATION_V1, false)) {
+            return config to false
+        }
+        val needsValidation = config.needsValidationProviders.toMutableSet()
+        val updatedMap = config.savedModelsByProvider.toMutableMap()
+
+        // Preserve existing primaryModel inside per-provider map if not yet recorded
+        if (config.primaryModel.isNotBlank() && updatedMap[config.primaryProvider.name].isNullOrBlank()) {
+            updatedMap[config.primaryProvider.name] = config.primaryModel.trim()
+        }
+
+        val groqModel = (updatedMap[TaskAiProvider.GROQ.name]
+            ?: if (config.primaryProvider == TaskAiProvider.GROQ) config.primaryModel else "").trim()
+        if (groqModel.equals("llama-3.3-70b-versatile", ignoreCase = true)) {
+            needsValidation.add(TaskAiProvider.GROQ.name)
+        }
+
+        val customModel = (updatedMap[TaskAiProvider.CUSTOM.name]
+            ?: if (config.primaryProvider == TaskAiProvider.CUSTOM) config.primaryModel else "").trim()
+        val isNonOpenAiCustom = config.customBaseUrl.isNotBlank() &&
+            !config.customBaseUrl.contains("api.openai.com", ignoreCase = true)
+        if (customModel.equals("gpt-4o-mini", ignoreCase = true) && isNonOpenAiCustom) {
+            needsValidation.add(TaskAiProvider.CUSTOM.name)
+        }
+
+        plainPrefs.edit().putBoolean(KEY_STALE_MODEL_MIGRATION_V1, true).commit()
+        val migrated = config.copy(
+            savedModelsByProvider = updatedMap,
+            needsValidationProviders = needsValidation
+        )
+        return migrated to (migrated != config)
+    }
+
     // ─── PER-PROVIDER API KEYS ───────────────────────────────────────────────────
 
     fun getProviderApiKey(provider: TaskAiProvider): String {
-        val specific = readKeyInternal(providerKeyName(provider))
-        if (specific.isNotBlank()) return specific
-        // Only fall back to legacy slot if its prefix is compatible with this provider
-        val legacy = readKeyInternal(KEY_LEGACY_PRIMARY_API)
-        if (legacy.isNotBlank()) {
-            val detected = detectProviderFromKey(legacy)
-            if (detected == null || detected == provider) {
-                return legacy
-            }
-        }
-        return ""
+        return readKeyInternal(providerKeyName(provider))
     }
 
     fun saveProviderApiKey(provider: TaskAiProvider, key: String) {

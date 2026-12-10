@@ -8,69 +8,41 @@ import kotlinx.serialization.Serializable
 enum class TaskAiProvider(
     val displayName: String,
     val defaultBaseUrl: String,
-    val defaultFastModel: String,
-    val defaultHeavyModel: String,
-    val suggestedModels: List<String>
+    val defaultFastModel: String = "",
+    val defaultHeavyModel: String = "",
+    val suggestedModels: List<String> = emptyList()
 ) {
     OPENROUTER(
         displayName = "OpenRouter",
-        defaultBaseUrl = "https://openrouter.ai/api/v1",
-        defaultFastModel = "google/gemini-2.5-flash",
-        defaultHeavyModel = "anthropic/claude-3.7-sonnet",
-        suggestedModels = listOf(
-            "google/gemini-2.5-flash",
-            "openai/gpt-4o-mini",
-            "anthropic/claude-3.7-sonnet",
-            "deepseek/deepseek-chat-v3-0324",
-            "meta-llama/llama-3.3-70b-instruct"
-        )
+        defaultBaseUrl = "https://openrouter.ai/api/v1"
     ),
     GROQ(
         displayName = "Groq",
-        defaultBaseUrl = "https://api.groq.com/openai/v1",
-        defaultFastModel = "llama-3.3-70b-versatile",
-        defaultHeavyModel = "llama-3.3-70b-versatile",
-        suggestedModels = listOf(
-            "llama-3.3-70b-versatile",
-            "llama-3.1-8b-instant",
-            "meta-llama/llama-4-scout-17b-16e-instruct",
-            "qwen-qwq-32b"
-        )
+        defaultBaseUrl = "https://api.groq.com/openai/v1"
     ),
     GEMINI(
         displayName = "Google Gemini",
-        defaultBaseUrl = "https://generativelanguage.googleapis.com/v1beta",
-        defaultFastModel = "gemini-2.5-flash",
-        defaultHeavyModel = "gemini-2.5-pro",
-        suggestedModels = listOf(
-            "gemini-2.5-flash",
-            "gemini-2.5-pro",
-            "gemini-2.5-flash-lite",
-            "gemini-3.5-flash-lite"
-        )
+        defaultBaseUrl = "https://generativelanguage.googleapis.com/v1beta"
     ),
     OPENAI(
         displayName = "OpenAI",
-        defaultBaseUrl = "https://api.openai.com/v1",
-        defaultFastModel = "gpt-4o-mini",
-        defaultHeavyModel = "gpt-4o",
-        suggestedModels = listOf("gpt-4o-mini", "gpt-4o", "o3-mini")
+        defaultBaseUrl = "https://api.openai.com/v1"
     ),
     DEEPSEEK(
         displayName = "DeepSeek",
-        defaultBaseUrl = "https://api.deepseek.com/v1",
-        defaultFastModel = "deepseek-chat",
-        defaultHeavyModel = "deepseek-reasoner",
-        suggestedModels = listOf("deepseek-chat", "deepseek-reasoner")
+        defaultBaseUrl = "https://api.deepseek.com/v1"
     ),
     CUSTOM(
         displayName = "Custom OpenAI-Compatible",
-        defaultBaseUrl = "https://api.example.com/v1",
-        defaultFastModel = "gpt-4o-mini",
-        defaultHeavyModel = "gpt-4o",
-        suggestedModels = emptyList()
+        defaultBaseUrl = ""
     )
 }
+
+@Serializable
+data class CachedProviderModels(
+    val models: List<String> = emptyList(),
+    val fetchedAtMs: Long = 0L
+)
 
 @Serializable
 enum class ImageGenProvider(
@@ -147,16 +119,18 @@ data class TaskMacro(
 
 @Serializable
 data class TaskAgentConfig(
-    // 1. AI Configuration (Clean + Simple + Powerful)
+    // 1. AI Configuration (Clean + Simple + Powerful — zero hardcoded model IDs)
     val primaryProvider: TaskAiProvider = TaskAiProvider.GEMINI,
-    val primaryModel: String = "gemini-2.5-flash",
-    val fastModel: String = "gemini-2.5-flash",
-    val heavyModel: String = "gemini-2.5-pro",
+    val primaryModel: String = "",
+    val fastModel: String = "",
+    val heavyModel: String = "",
+    val savedModelsByProvider: Map<String, String> = emptyMap(),
+    val needsValidationProviders: Set<String> = emptySet(),
     val useHeavyModelForComplex: Boolean = false,
     val customBaseUrl: String = "",
     val fallbackEnabled: Boolean = true,
     val fallbackProvider: TaskAiProvider = TaskAiProvider.GROQ,
-    val fallbackModel: String = "llama-3.3-70b-versatile",
+    val fallbackModel: String = "",
     val temperature: Double = 0.35,
     val maxTokens: Int = 2048,
 
@@ -211,10 +185,41 @@ data class TaskAgentConfig(
     val macros: List<TaskMacro> = defaultMacros()
 ) {
     fun effectiveBaseUrl(provider: TaskAiProvider = primaryProvider): String {
-        return if (provider == TaskAiProvider.CUSTOM && customBaseUrl.isNotBlank()) {
+        return if (provider == TaskAiProvider.CUSTOM) {
             customBaseUrl.trim().trimEnd('/')
         } else {
             provider.defaultBaseUrl
+        }
+    }
+
+    fun savedModelFor(provider: TaskAiProvider): String {
+        val fromMap = savedModelsByProvider[provider.name]?.trim().orEmpty()
+        if (fromMap.isNotBlank()) return fromMap
+        return if (provider == primaryProvider) primaryModel.trim() else ""
+    }
+
+    fun withSavedModelFor(provider: TaskAiProvider, modelId: String, clearValidationFlag: Boolean = false): TaskAgentConfig {
+        val trimmed = modelId.trim()
+        val updatedMap = savedModelsByProvider.toMutableMap().apply {
+            if (trimmed.isBlank()) remove(provider.name) else put(provider.name, trimmed)
+        }
+        val updatedValidation = if (clearValidationFlag) {
+            needsValidationProviders - provider.name
+        } else {
+            needsValidationProviders
+        }
+        return if (provider == primaryProvider) {
+            copy(
+                primaryModel = trimmed,
+                fastModel = trimmed,
+                savedModelsByProvider = updatedMap,
+                needsValidationProviders = updatedValidation
+            )
+        } else {
+            copy(
+                savedModelsByProvider = updatedMap,
+                needsValidationProviders = updatedValidation
+            )
         }
     }
 
@@ -307,6 +312,7 @@ data class TaskAgentUiState(
     val savedProviders: Set<TaskAiProvider> = emptySet(),
     val primaryKeyMismatchProvider: TaskAiProvider? = null,
     val fetchedModels: List<String> = emptyList(),
+    val fetchedModelsAtMs: Long = 0L,
     val isFetchingModels: Boolean = false,
     val isTestingConnection: Boolean = false,
     val connectionStatusMessage: String? = null,

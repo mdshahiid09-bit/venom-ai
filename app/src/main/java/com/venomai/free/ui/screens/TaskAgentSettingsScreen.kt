@@ -338,12 +338,7 @@ private fun AiConfigurationSection(
                         )
                         .clickable {
                             onUpdateConfig {
-                                it.copy(
-                                    primaryProvider = provider,
-                                    primaryModel = provider.defaultFastModel,
-                                    fastModel = provider.defaultFastModel,
-                                    heavyModel = provider.defaultHeavyModel
-                                )
+                                it.copy(primaryProvider = provider)
                             }
                         }
                         .padding(horizontal = 12.dp, vertical = 7.dp),
@@ -496,20 +491,34 @@ private fun AiConfigurationSection(
             value = cfg.primaryModel,
             onValueChange = { m -> onUpdateConfig { it.copy(primaryModel = m) } },
             label = "Model ID",
-            placeholder = cfg.primaryProvider.defaultFastModel
+            placeholder = "Fetch live models and pick one"
         )
 
-        if (taskState.fetchedModels.size > 10) {
+        val typedModel = cfg.primaryModel.trim()
+        val showNotInCacheWarning = typedModel.isNotBlank() &&
+            taskState.fetchedModels.isNotEmpty() &&
+            taskState.fetchedModels.none { it.equals(typedModel, ignoreCase = true) }
+        if (showNotInCacheWarning) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Model '$typedModel' is not in the fetched chat models list for ${cfg.primaryProvider.displayName}.",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color(0xFFF59E0B),
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+
+        if (taskState.fetchedModels.size >= 4) {
             Spacer(modifier = Modifier.height(6.dp))
             ClayTextField(
                 value = modelSearchQuery,
                 onValueChange = { modelSearchQuery = it },
-                label = "Search ${taskState.fetchedModels.size} Live Models",
-                placeholder = "e.g. free, gemini, llama, claude, qwen"
+                label = "Search ${taskState.fetchedModels.size} chat models",
+                placeholder = "Filter fetched chat models..."
             )
         }
 
-        val baseModels = (taskState.fetchedModels + cfg.primaryProvider.suggestedModels).distinct()
+        val baseModels = taskState.fetchedModels
         val filteredModels = if (modelSearchQuery.isBlank()) {
             baseModels.take(18)
         } else {
@@ -526,8 +535,8 @@ private fun AiConfigurationSection(
                 filteredModels.forEach { m ->
                     SelectableChip(
                         label = m,
-                        selected = cfg.primaryModel == m,
-                        onClick = { onUpdateConfig { it.copy(primaryModel = m) } }
+                        selected = cfg.primaryModel.trim().equals(m, ignoreCase = true),
+                        onClick = { onUpdateConfig { it.withSavedModelFor(cfg.primaryProvider, m, clearValidationFlag = true) } }
                     )
                 }
             }
@@ -559,7 +568,11 @@ private fun AiConfigurationSection(
             Text(
                 text = taskState.connectionStatusMessage,
                 style = MaterialTheme.typography.labelSmall,
-                color = if (taskState.connectionStatusMessage.startsWith("Connected") || taskState.connectionStatusMessage.startsWith("Fetched")) Color(0xFF10B981) else Color(0xFFEF4444),
+                color = when {
+                    taskState.connectionStatusMessage.startsWith("Connected") || taskState.connectionStatusMessage.startsWith("Fetched") -> Color(0xFF10B981)
+                    taskState.connectionStatusMessage.startsWith("Model ") -> Color(0xFFF59E0B)
+                    else -> Color(0xFFEF4444)
+                },
                 fontWeight = FontWeight.SemiBold
             )
         }
@@ -590,7 +603,7 @@ private fun AiConfigurationSection(
                             SelectableChip(
                                 label = p.displayName,
                                 selected = cfg.fallbackProvider == p,
-                                onClick = { onUpdateConfig { it.copy(fallbackProvider = p, fallbackModel = p.defaultFastModel) } }
+                                onClick = { onUpdateConfig { it.copy(fallbackProvider = p, fallbackModel = it.savedModelFor(p)) } }
                             )
                         }
                     }
@@ -598,7 +611,7 @@ private fun AiConfigurationSection(
                         value = cfg.fallbackModel,
                         onValueChange = { m -> onUpdateConfig { it.copy(fallbackModel = m) } },
                         label = "Fallback Model ID",
-                        placeholder = cfg.fallbackProvider.defaultFastModel
+                        placeholder = "Fetch live models on fallback provider"
                     )
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
@@ -630,7 +643,7 @@ private fun AiConfigurationSection(
                         value = cfg.heavyModel,
                         onValueChange = { m -> onUpdateConfig { it.copy(heavyModel = m) } },
                         label = "Heavy Model ID",
-                        placeholder = cfg.primaryProvider.defaultHeavyModel
+                        placeholder = "Enter a live heavy model ID"
                     )
                 }
 
