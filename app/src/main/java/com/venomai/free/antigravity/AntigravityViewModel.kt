@@ -542,11 +542,11 @@ class AntigravityViewModel(application: Application) : AndroidViewModel(applicat
 
     private fun startOrRefreshPreviewSync(): String {
         val proj = _uiState.value.activeProject ?: return ""
-        val state = previewServer.start(File(proj.rootPath), proj.name)
+        val state = previewServer.start(File(proj.rootPath), proj.id, proj.name)
         _uiState.update {
             it.copy(
                 previewUrl = state.url,
-                isPreviewRunning = state.running
+                isPreviewRunning = state.isRunning
             )
         }
         return state.url

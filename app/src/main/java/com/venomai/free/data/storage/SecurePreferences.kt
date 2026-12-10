@@ -698,7 +698,7 @@ class SecurePreferences(context: Context) {
     }
 
     fun allStoredSecrets(): List<String> = buildList {
-        loadApiKey().takeIf { it.isNotBlank() }?.let(::add)
+        loadSettings().apiKey.takeIf { it.isNotBlank() }?.let(::add)
         val agy = loadAntigravityAccount()
         agy.accessToken.takeIf { it.isNotBlank() }?.let(::add)
         agy.refreshToken.takeIf { it.isNotBlank() }?.let(::add)

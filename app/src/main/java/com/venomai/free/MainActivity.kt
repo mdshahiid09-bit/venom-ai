@@ -581,6 +581,13 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onBackToVenomHome = { viewModel.navigateBack() }
                 )
 
+                AppScreen.UltraBatterySaverSection -> UltraBatterySaverScreen(
+                    uiState = uiState,
+                    onBack = { viewModel.navigateBack() },
+                    onUpdateConfig = { viewModel.updateUltraBatterySaverConfig(it) },
+                    onFeedback = { viewModel.showSnackbar(it) }
+                )
+
                 AppScreen.Main -> {
                     Box(modifier = Modifier.fillMaxSize()) {
                         Crossfade(targetState = uiState.activeTab, label = "tabTransition") { tab ->
