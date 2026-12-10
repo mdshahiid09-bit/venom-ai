@@ -61,7 +61,10 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
@@ -86,9 +89,10 @@ data class VenomOverlayUiState(
     val animate: Boolean = true
 )
 
-private class OverlayLifecycleOwner : LifecycleOwner, SavedStateRegistryOwner {
+private class OverlayLifecycleOwner : LifecycleOwner, SavedStateRegistryOwner, ViewModelStoreOwner {
     private val lifecycleRegistry = LifecycleRegistry(this)
     private val savedStateController = SavedStateRegistryController.create(this)
+    private val store = ViewModelStore()
 
     override val lifecycle: Lifecycle
         get() = lifecycleRegistry
@@ -96,15 +100,18 @@ private class OverlayLifecycleOwner : LifecycleOwner, SavedStateRegistryOwner {
     override val savedStateRegistry: SavedStateRegistry
         get() = savedStateController.savedStateRegistry
 
+    override val viewModelStore: ViewModelStore
+        get() = store
+
     fun onCreate() {
-        savedStateController.performRestore(Bundle())
+        savedStateController.performRestore(null)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
     }
 
     fun onDestroy() {
-        runCatching {
+        try {
             if (lifecycleRegistry.currentState.isAtLeast(Lifecycle.State.STARTED)) {
                 lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
                 lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
@@ -112,6 +119,8 @@ private class OverlayLifecycleOwner : LifecycleOwner, SavedStateRegistryOwner {
             if (lifecycleRegistry.currentState != Lifecycle.State.DESTROYED) {
                 lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
             }
+        } finally {
+            store.clear()
         }
     }
 }
@@ -162,16 +171,20 @@ object VenomOverlayController {
             if (activeComposeView != null) {
                 return@post
             }
-            val appCtx = context.applicationContext
-            val wm = appCtx.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return@post
+            val wm = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+            if (wm == null) {
+                WakeWordDebugTracker.updateStage("S8", DebugStageState.FAIL, "WindowManager service unavailable")
+                return@post
+            }
 
             val owner = OverlayLifecycleOwner()
             owner.onCreate()
 
-            val composeView = ComposeView(appCtx).apply {
+            val composeView = ComposeView(context).apply {
                 setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
                 setViewTreeLifecycleOwner(owner)
                 setViewTreeSavedStateRegistryOwner(owner)
+                setViewTreeViewModelStoreOwner(owner)
                 setContent {
                     val state by uiStateFlow.collectAsState()
                     VenomWakeBottomSheet(
@@ -193,19 +206,24 @@ object VenomOverlayController {
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 overlayType,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.BOTTOM
             }
 
-            runCatching {
+            try {
                 wm.addView(composeView, params)
                 windowManager = wm
                 activeComposeView = composeView
                 activeLifecycleOwner = owner
-            }.onFailure {
+                WakeWordDebugTracker.updateStage("S8", DebugStageState.OK, "WindowManager.addView succeeded")
+            } catch (err: Throwable) {
+                WakeWordDebugTracker.updateStage(
+                    "S8",
+                    DebugStageState.FAIL,
+                    "WindowManager.addView failed: ${err.javaClass.simpleName}: ${err.message}"
+                )
                 owner.onDestroy()
                 activeComposeView = null
                 activeLifecycleOwner = null

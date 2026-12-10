@@ -1195,6 +1195,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 AppScreen.ChatVisionSection,
                 AppScreen.ModelsSection,
                 AppScreen.VoiceAudioSection,
+                AppScreen.WakeWordDebugSection,
                 AppScreen.PersonaSection,
                 AppScreen.TelemetrySection,
                 AppScreen.UpdatesSection,

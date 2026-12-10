@@ -79,6 +79,7 @@ import com.venomai.free.ui.screens.UltraBatterySaverScreen
 import com.venomai.free.ui.screens.AboutSectionScreen
 import com.venomai.free.ui.screens.UpdatesSectionScreen
 import com.venomai.free.ui.screens.VoiceAudioSectionScreen
+import com.venomai.free.ui.screens.WakeWordDebugScreen
 import com.venomai.free.ui.screens.VoiceStudioScreen
 import com.venomai.free.ui.screens.VoicePersonalitySectionScreen
 import com.venomai.free.ui.theme.VenomAiTheme
@@ -409,6 +410,11 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                         }
                     },
                     onStopWakeWordTest = { viewModel.stopWakeWordTest() }
+                )
+
+                AppScreen.WakeWordDebugSection -> WakeWordDebugScreen(
+                    uiState = uiState,
+                    onBack = { viewModel.navigateBack() }
                 )
 
                 AppScreen.PersonaSection -> PersonaSectionScreen(

@@ -2,6 +2,8 @@ package com.venomai.free.data.wakeword
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -151,6 +153,37 @@ object WakeWordMatcher {
             val key = if (isPartial) "partial" else "text"
             obj[key]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
         }.getOrDefault("")
+    }
+
+    /**
+     * Extracts final recognized text and average word confidence from Vosk JSON (when setWords(true) is enabled).
+     * Returns Pair(text, avgConfidence). If word array is absent, defaults confidence to 1.0f.
+     */
+    fun parseVoskResultWithConfidence(voskJson: String): Pair<String, Float> {
+        if (voskJson.isBlank()) return "" to 0f
+        return runCatching {
+            val obj = json.parseToJsonElement(voskJson).jsonObject
+            val text = obj["text"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            val resultArr = obj["result"]?.jsonArray
+            val avgConf = if (resultArr != null && resultArr.isNotEmpty()) {
+                val confs = resultArr.mapNotNull { elem ->
+                    runCatching { elem.jsonObject["conf"]?.jsonPrimitive?.doubleOrNull }.getOrNull()
+                }
+                if (confs.isNotEmpty()) confs.average().toFloat() else 1.0f
+            } else {
+                1.0f
+            }
+            text to avgConf
+        }.getOrDefault("" to 0f)
+    }
+
+    fun isExactHeyVenomTrigger(
+        rawRecognizedText: String,
+        avgConfidence: Float,
+        minConfidence: Float = 0.7f
+    ): Boolean {
+        if (avgConfidence < minConfidence) return false
+        return isWakePhraseMatch(rawRecognizedText)
     }
 
     /**

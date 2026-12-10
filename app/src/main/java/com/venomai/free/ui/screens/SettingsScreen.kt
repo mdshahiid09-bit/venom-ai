@@ -199,6 +199,15 @@ fun SettingsScreen(
             onClick = { onNavigateSection(AppScreen.VoiceAudioSection) }
         )
 
+        SectionNavCard(
+            iconRes = R.drawable.ic_spark,
+            accent = VenomColors.CyanAccent,
+            title = "Wake Word Debug",
+            subtitle = "Live S1–S12 pipeline checks, Test Overlay, Test AI & Simulate Wake Word.",
+            badge = "DEBUG",
+            onClick = { onNavigateSection(AppScreen.WakeWordDebugSection) }
+        )
+
         // Voice Personality Section
         SectionNavCard(
             iconRes = R.drawable.ic_waveform,

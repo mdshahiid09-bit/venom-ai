@@ -118,6 +118,17 @@
             android:foregroundServiceType="microphone"
             android:stopWithTask="false" />
 
+        <service
+            android:name=".data.wakeword.WakeWordTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_venom_notif"
+            android:label="Hey Venom"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
         <receiver
             android:name=".data.wakeword.WakeWordRestartReceiver"
             android:enabled="true"

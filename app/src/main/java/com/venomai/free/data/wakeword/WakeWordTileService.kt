@@ -1,0 +1,63 @@
+package com.venomai.free.data.wakeword
+
+import android.os.Build
+import android.provider.Settings
+import android.service.quicksettings.Tile
+import android.service.quicksettings.TileService
+import androidx.annotation.RequiresApi
+import com.venomai.free.data.storage.SecurePreferences
+
+@RequiresApi(Build.VERSION_CODES.N)
+class WakeWordTileService : TileService() {
+
+    override fun onStartListening() {
+        super.onStartListening()
+        refreshTileState()
+    }
+
+    override fun onClick() {
+        super.onClick()
+        val prefs = SecurePreferences(this)
+        val cur = prefs.loadSettings()
+        val nextEnabled = !cur.wakeWordEnabled
+
+        if (!nextEnabled) {
+            prefs.saveSettings(cur.copy(wakeWordEnabled = false))
+            WakeWordForegroundService.stop(this)
+            WakeWordDebugTracker.setEngineStatus("STOPPED")
+        } else {
+            val micOk = WakeWordForegroundService.hasRecordAudioPermission(this)
+            val overlayOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                Settings.canDrawOverlays(this)
+            } else {
+                true
+            }
+            if (micOk && overlayOk) {
+                prefs.saveSettings(cur.copy(wakeWordEnabled = true, wakeWordBackgroundEnabled = true))
+                WakeWordForegroundService.startOrResume(this)
+            } else {
+                WakeWordDebugTracker.log(
+                    "TILE",
+                    "Cannot enable from Quick Settings: micOk=$micOk overlayOk=$overlayOk",
+                    isError = true
+                )
+            }
+        }
+        refreshTileState()
+    }
+
+    private fun refreshTileState() {
+        val tile = qsTile ?: return
+        val enabled = try {
+            SecurePreferences(this).loadSettings().wakeWordEnabled
+        } catch (_: Throwable) {
+            false
+        }
+        tile.state = if (enabled) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+        tile.label = "Hey Venom"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            tile.subtitle = if (enabled) "Sun raha hai" else "Off"
+        }
+        tile.updateTile()
+    }
+}

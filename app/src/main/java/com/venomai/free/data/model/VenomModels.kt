@@ -409,6 +409,7 @@ sealed interface AppScreen {
     data object ChatVisionSection : AppScreen
     data object ModelsSection : AppScreen
     data object VoiceAudioSection : AppScreen
+    data object WakeWordDebugSection : AppScreen
     data object PersonaSection : AppScreen
     data object TelemetrySection : AppScreen
     data object UpdatesSection : AppScreen
