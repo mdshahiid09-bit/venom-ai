@@ -609,7 +609,7 @@ class SecurePreferences(context: Context) : BuildStudioProviderVault {
         val modelId = configPrefs.getString(KEY_CHAT_VISION_MODEL, provider.defaultModel)
             ?.takeIf { it.isNotBlank() } ?: provider.defaultModel
         val customUrl = configPrefs.getString(KEY_CHAT_VISION_BASE_URL, "") ?: ""
-        val apiKey = encryptedPrefs.getString("${KEY_CHAT_VISION_KEY_PREFIX}${provider.id}", "") ?: ""
+        val apiKey = com.venomai.free.data.chat.ChatVisionClient.sanitizeApiKey(encryptedPrefs.getString("${KEY_CHAT_VISION_KEY_PREFIX}${provider.id}", "") ?: "")
         return ChatVisionConfig(
             provider = provider,
             modelId = modelId,
@@ -626,7 +626,7 @@ class SecurePreferences(context: Context) : BuildStudioProviderVault {
             .putString(KEY_CHAT_VISION_BASE_URL, config.customBaseUrl.trim())
             .apply()
         encryptedPrefs.edit()
-            .putString("${KEY_CHAT_VISION_KEY_PREFIX}${config.provider.id}", config.apiKey.trim())
+            .putString("${KEY_CHAT_VISION_KEY_PREFIX}${config.provider.id}", com.venomai.free.data.chat.ChatVisionClient.sanitizeApiKey(config.apiKey))
             .apply()
     }
 

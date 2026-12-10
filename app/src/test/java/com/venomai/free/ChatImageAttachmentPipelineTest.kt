@@ -163,4 +163,11 @@ class ChatImageAttachmentPipelineTest {
         assertEquals(null, res.replyText)
         assertTrue(res.errorMessage.orEmpty().contains("Groq Vision API key is not configured"))
     }
+
+    @Test
+    fun sanitizeApiKey_stripsBearerPrefixQuotesWhitespaceAndInvisibleChars() {
+        val messy = "  \"Authorization: Bearer sk-or-v1-abc123\u200B\" \n "
+        assertEquals("sk-or-v1-abc123", ChatVisionClient.sanitizeApiKey(messy))
+        assertEquals("gsk_xyz999", ChatVisionClient.sanitizeApiKey("Bearer gsk_xyz999"))
+    }
 }

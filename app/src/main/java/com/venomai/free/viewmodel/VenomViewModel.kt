@@ -3063,19 +3063,29 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun testChatVisionConnection(config: com.venomai.free.data.chat.ChatVisionConfig) {
-        _uiState.update { it.copy(isChatVisionTesting = true, chatVisionTestStatus = "Testing ${config.provider.displayName}...") }
+        val sanitized = config.copy(
+            apiKey = com.venomai.free.data.chat.ChatVisionClient.sanitizeApiKey(config.apiKey)
+        )
+        _uiState.update { it.copy(isChatVisionTesting = true, chatVisionTestStatus = "Testing ${sanitized.provider.displayName}...") }
         viewModelScope.launch {
-            val outcome = chatVisionClient.testConnection(config)
-            val statusMsg = if (!outcome.replyText.isNullOrBlank()) {
-                "OK: ${config.provider.displayName} (${config.effectiveModel()}) responded cleanly."
+            val outcome = chatVisionClient.testConnection(sanitized)
+            if (!outcome.replyText.isNullOrBlank()) {
+                storage.saveChatVisionConfig(sanitized)
+                val reloaded = storage.loadChatVisionConfig()
+                _uiState.update {
+                    it.copy(
+                        chatVisionConfig = reloaded,
+                        isChatVisionTesting = false,
+                        chatVisionTestStatus = "OK: ${reloaded.provider.displayName} (${reloaded.effectiveModel()}) connected & saved!"
+                    )
+                }
             } else {
-                "FAILED: ${outcome.errorMessage ?: "Connection test failed."}"
-            }
-            _uiState.update {
-                it.copy(
-                    isChatVisionTesting = false,
-                    chatVisionTestStatus = statusMsg
-                )
+                _uiState.update {
+                    it.copy(
+                        isChatVisionTesting = false,
+                        chatVisionTestStatus = "FAILED: ${outcome.errorMessage ?: "Connection test failed."}"
+                    )
+                }
             }
         }
     }

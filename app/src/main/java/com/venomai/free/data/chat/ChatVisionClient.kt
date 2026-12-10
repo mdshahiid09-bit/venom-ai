@@ -141,7 +141,7 @@ class ChatVisionClient {
         recentContext: List<String> = emptyList(),
         systemInstruction: String = ""
     ): ChatVisionOutcome = withContext(Dispatchers.IO) {
-        val cleanKey = config.apiKey.trim()
+        val cleanKey = sanitizeApiKey(config.apiKey)
         if (cleanKey.isEmpty()) {
             return@withContext ChatVisionOutcome(
                 errorMessage = "${config.provider.displayName} API key is not configured. Open Settings → Chat Image Vision AI to add your dedicated Vision API key."
@@ -301,14 +301,15 @@ class ChatVisionClient {
             systemInstruction = systemInstruction
         )
         return try {
+            val normalizedKey = sanitizeApiKey(apiKey)
             val req = Request.Builder()
                 .url(endpoint)
-                .addHeader("Authorization", "Bearer $apiKey")
-                .addHeader("Content-Type", "application/json")
+                .header("Authorization", "Bearer $normalizedKey")
+                .header("Accept", "application/json")
                 .apply {
                     if (provider == ChatVisionProviderType.OPENROUTER) {
-                        addHeader("HTTP-Referer", "https://venomai.app")
-                        addHeader("X-Title", "Venom AI")
+                        header("HTTP-Referer", "https://venomai.free")
+                        header("X-Title", "Venom AI")
                     }
                 }
                 .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
@@ -438,6 +439,28 @@ class ChatVisionClient {
                 providerUsed = provider,
                 modelUsed = model
             )
+        }
+    }
+
+    companion object {
+        /**
+         * Cleans copy-pasted API keys so headers are never malformed:
+         * strips "Authorization:", "Bearer ", surrounding quotes, whitespace, newlines,
+         * and zero-width invisible Unicode characters.
+         */
+        fun sanitizeApiKey(raw: String): String {
+            var cleaned = raw
+                .replace(Regex("[\u200B-\u200D\uFEFF\r\n\t]"), "")
+                .trim()
+                .trim('"', '\'', '`')
+                .trim()
+            if (cleaned.startsWith("Authorization:", ignoreCase = true)) {
+                cleaned = cleaned.substringAfter(":").trim()
+            }
+            while (cleaned.startsWith("Bearer ", ignoreCase = true)) {
+                cleaned = cleaned.substring(7).trim()
+            }
+            return cleaned.replace(" ", "")
         }
     }
 }
