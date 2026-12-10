@@ -109,8 +109,10 @@ class GeminiChatClient {
             "https://generativelanguage.googleapis.com/v1beta/models/$chatModelId:generateContent?key=$cleanKey"
         val contents = buildInitialContents(recentContext, userText, attachments).toMutableList()
         val hasImageAttachments = attachments.any { it.isImage && !it.base64Data.isNullOrBlank() }
+        // For direct image inspection/Q&A, omit tool declarations so Gemini Vision focuses 100% on
+        // the attached inlineData image(s) without tool-schema 400 errors or read_screen_tool hijacking.
         val effectiveToolsArray = if (hasImageAttachments) {
-            filterOutScreenTools(toolsArray)
+            JsonArray(emptyList())
         } else {
             toolsArray
         }
@@ -238,32 +240,50 @@ class GeminiChatClient {
         }
     }
 
-    private fun buildInitialContents(
+    internal fun buildInitialContents(
         recentContext: List<String>,
         userText: String,
         attachments: List<ChatAttachment> = emptyList()
     ): List<JsonObject> {
-        val list = mutableListOf<JsonObject>()
+        // Normalize recentContext into strictly alternating user/model turns (Gemini REST requires alternation)
+        val mergedHistory = mutableListOf<Pair<String, MutableList<String>>>()
         recentContext.takeLast(12).forEach { line ->
             val trimmed = line.trim()
-            when {
-                trimmed.startsWith("User:", ignoreCase = true) -> {
-                    val msg = trimmed.substringAfter(":").trim()
-                    if (msg.isNotEmpty()) {
-                        list.add(buildTextTurn("user", msg))
-                    }
-                }
-                trimmed.startsWith("Assistant:", ignoreCase = true) -> {
-                    val msg = trimmed.substringAfter(":").trim()
-                    if (msg.isNotEmpty()) {
-                        list.add(buildTextTurn("model", msg))
-                    }
-                }
+            val (role, msg) = when {
+                trimmed.startsWith("User:", ignoreCase = true) -> "user" to trimmed.substringAfter(":").trim()
+                trimmed.startsWith("Assistant:", ignoreCase = true) -> "model" to trimmed.substringAfter(":").trim()
+                else -> return@forEach
+            }
+            if (msg.isEmpty()) return@forEach
+            // Skip leading model turns since Gemini contents must start with role="user"
+            if (mergedHistory.isEmpty() && role == "model") return@forEach
+            if (mergedHistory.isNotEmpty() && mergedHistory.last().first == role) {
+                mergedHistory.last().second.add(msg)
+            } else {
+                mergedHistory.add(role to mutableListOf(msg))
             }
         }
+
+        // If history ends with an unanswered user turn, drop it into the current user turn context
+        // so we NEVER send two consecutive role="user" objects to Gemini REST API.
+        val trailingUnansweredUserText = if (mergedHistory.lastOrNull()?.first == "user") {
+            mergedHistory.removeAt(mergedHistory.lastIndex).second.joinToString("\n").trim()
+        } else {
+            ""
+        }
+
+        val list = mutableListOf<JsonObject>()
+        mergedHistory.forEach { (role, lines) ->
+            list.add(buildTextTurn(role, lines.joinToString("\n")))
+        }
+
         val cleanText = userText.trim()
         if (attachments.isEmpty()) {
-            list.add(buildTextTurn("user", cleanText))
+            val combined = listOf(trailingUnansweredUserText, cleanText)
+                .filter { it.isNotBlank() }
+                .distinct()
+                .joinToString("\n")
+            list.add(buildTextTurn("user", combined.ifBlank { cleanText }))
         } else {
             list.add(buildJsonObject {
                 put("role", "user")
@@ -286,14 +306,13 @@ class GeminiChatClient {
                     val hasImages = attachments.any { it.isImage && !it.base64Data.isNullOrBlank() }
                     val promptText = cleanText.ifBlank {
                         if (hasImages) {
-                            "Please inspect the attached image(s) carefully and explain what you see in detail."
+                            "Please look closely at the attached image(s) and describe clearly what you see. Answer in the user's language (Hindi/Hinglish if the user speaks Hindi/Hinglish)."
                         } else {
                             "Please read and analyze the attached file(s) clearly."
                         }
                     }
                     val finalTextPart = if (hasImages) {
-                        "[USER ATTACHED ACTUAL IMAGE(S) DIRECTLY IN THIS MESSAGE via inlineData. " +
-                            "Look directly at the attached image(s) to answer. Do NOT call read_screen_tool or ask the user to re-send the image.]\n$promptText"
+                        "[IMAGE ATTACHED DIRECTLY IN THIS TURN via inlineData — Inspect the actual image(s) directly and answer the user's question accurately and naturally. Do NOT say you cannot see the image.]\n$promptText"
                     } else {
                         promptText
                     }
@@ -348,7 +367,7 @@ class GeminiChatClient {
                 }
             }
         }
-        val FALLBACK_CHAT_MODELS = listOf("gemini-2.5-flash-lite", "gemini-2.0-flash")
+        val FALLBACK_CHAT_MODELS = listOf("gemini-2.5-flash-lite", "gemini-2.0-flash", "gemini-2.0-flash-lite")
         const val MAX_TOOL_ROUNDS = 4
 
         fun shouldRetryWithFallbackModel(errorMessage: String?): Boolean {
@@ -360,6 +379,7 @@ class GeminiChatClient {
                 return false
             }
             return errorMessage.contains("429") ||
+                errorMessage.contains("500") ||
                 errorMessage.contains("503") ||
                 errorMessage.contains("404") ||
                 errorMessage.contains("quota", ignoreCase = true) ||

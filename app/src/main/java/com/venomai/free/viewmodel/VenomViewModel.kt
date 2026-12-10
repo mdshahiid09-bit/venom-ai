@@ -198,6 +198,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private var brainAnalysisJob: kotlinx.coroutines.Job? = null
     private var lastSentText: String = ""
     private var lastSentAtMs: Long = 0L
+    private var lastActiveChatImages: List<com.venomai.free.data.chat.ChatAttachment> = emptyList()
+    private var lastActiveChatImagesAtMs: Long = 0L
     private var lastInterruptHandledMs: Long = 0L
     @Volatile private var pendingVoicePreviewPrompt: String? = null
     @Volatile private var pendingLiveReconnectAfterTurnReason: String? = null
@@ -1412,14 +1414,27 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         val liveActiveNow = isLiveSessionActive(state.connectionState)
-        // Always route image & file attachments through native Multimodal Gemini Vision (inlineData)
-        // so the model receives the actual binary image/file bytes reliably in BOTH Live & Idle modes,
-        // never losing the image or mistakenly calling read_screen_tool.
-        if (!liveActiveNow || attachments.isNotEmpty()) {
+        val hasFreshActiveImage = lastActiveChatImages.isNotEmpty() &&
+            (now - lastActiveChatImagesAtMs) <= 10 * 60_000L
+        val isImageFollowUpQuestion = attachments.isEmpty() &&
+            hasFreshActiveImage &&
+            isLikelyImageFollowUpQuery(cleaned, now - lastActiveChatImagesAtMs)
+
+        // Always route image/file attachments AND follow-up questions about recently uploaded images
+        // through native Multimodal Gemini Vision (inlineData) in BOTH Live & Idle modes.
+        if (!liveActiveNow || attachments.isNotEmpty() || isImageFollowUpQuestion) {
+            val effectiveAttachments = if (attachments.isNotEmpty()) {
+                attachments
+            } else if (isImageFollowUpQuestion) {
+                lastActiveChatImages
+            } else {
+                emptyList()
+            }
             sendStandaloneChatText(
                 cleaned = cleaned,
-                attachments = attachments,
-                syncToLiveVoiceContext = liveActiveNow && attachments.isNotEmpty()
+                attachments = effectiveAttachments,
+                showAttachmentInBubble = attachments.isNotEmpty(),
+                syncToLiveVoiceContext = liveActiveNow && effectiveAttachments.isNotEmpty()
             )
             return
         }
@@ -1465,9 +1480,25 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun isLikelyImageFollowUpQuery(text: String, ageMs: Long): Boolean {
+        val lower = text.lowercase(java.util.Locale.ROOT)
+        if (lower.isBlank()) return false
+        val imageKeywords = listOf(
+            "image", "photo", "pic", "picture", "screenshot", "ss", "describe", "explain",
+            "what is this", "what's in", "whats in", "read this", "read it", "tell me about",
+            "kya hai", "kya likha", "isme", "is me", "ye kya", "yeh kya", "batao", "bata",
+            "dikha", "dikh", "detail", "color", "colour", "price", "number", "text", "naam",
+            "इमेज", "फोटो", "तस्वीर", "इसमें", "क्या है", "क्या लिखा", "बताओ", "बता", "डिस्क्राइब", "ये क्या"
+        )
+        if (imageKeywords.any { lower.contains(it) }) return true
+        // Within 90 seconds of uploading an image, treat short direct questions as follow-ups about it
+        return ageMs <= 90_000L && lower.length <= 120
+    }
+
     private fun sendStandaloneChatText(
         cleaned: String,
         attachments: List<com.venomai.free.data.chat.ChatAttachment> = emptyList(),
+        showAttachmentInBubble: Boolean = attachments.isNotEmpty(),
         syncToLiveVoiceContext: Boolean = false
     ) {
         if (chatRequestJob?.isActive == true) {
@@ -1475,7 +1506,11 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val nextUsed = storage.incrementDailyTurnsUsed()
-        val hasImageAttachments = attachments.any { it.isImage }
+        val hasImageAttachments = attachments.any { it.isImage && !it.base64Data.isNullOrBlank() }
+        if (showAttachmentInBubble && hasImageAttachments) {
+            lastActiveChatImages = attachments.filter { it.isImage && !it.base64Data.isNullOrBlank() }
+            lastActiveChatImagesAtMs = System.currentTimeMillis()
+        }
         _uiState.update {
             it.copy(
                 dailyTurnsUsed = nextUsed,
@@ -1487,7 +1522,12 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 }
             )
         }
-        val attachmentRefs = attachments.map { att ->
+        // CRITICAL: Capture prior conversation history BEFORE appending the current user message
+        // so Gemini REST API never receives two consecutive role="user" turns!
+        val historySnapshot = conversationContext.toList()
+
+        val bubbleAttachments = if (showAttachmentInBubble) attachments else emptyList()
+        val attachmentRefs = bubbleAttachments.map { att ->
             TranscriptAttachmentRef(
                 displayName = att.displayName,
                 mimeType = att.mimeType,
@@ -1498,8 +1538,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
         // Only fall back to text badges if an attachment has no visual thumbnail file path
         val hasVisualThumbnails = attachmentRefs.any { it.isImage && !it.localFilePath.isNullOrBlank() }
-        val displayMsg = if (attachments.isNotEmpty() && !hasVisualThumbnails) {
-            val badges = attachments.joinToString(" • ") { att ->
+        val displayMsg = if (bubbleAttachments.isNotEmpty() && !hasVisualThumbnails) {
+            val badges = bubbleAttachments.joinToString(" • ") { att ->
                 val icon = if (att.isImage) "🖼️" else "📎"
                 "$icon ${att.displayName}"
             }
@@ -1512,21 +1552,22 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             text = displayMsg,
             attachments = attachmentRefs
         )
-        val historySnapshot = conversationContext.toList()
 
         chatRequestJob = viewModelScope.launch {
             try {
-                // Bridge coding / project creation / edit commands in Main Chat directly into Build Studio workspace
-                val studioIntent = BuildStudioVoiceCoordinator.detectVoiceIntent(
-                    transcript = cleaned,
-                    awaitingLocalhostConfirmation = _uiState.value.awaitingLocalhostRunConfirmation,
-                    hasActiveWebsite = !_uiState.value.activeWebsiteProjectId.isNullOrBlank()
-                )
-                if (studioIntent != null) {
-                    val studioReply = handleBuildStudioTextBridge(studioIntent)
-                    appendTranscriptMessage(TranscriptRole.VENOM, studioReply)
-                    _uiState.update { it.copy(liveOutputPreview = "") }
-                    return@launch
+                // Bridge coding / project creation / edit commands only when no image/file attachment is being analyzed
+                if (attachments.isEmpty()) {
+                    val studioIntent = BuildStudioVoiceCoordinator.detectVoiceIntent(
+                        transcript = cleaned,
+                        awaitingLocalhostConfirmation = _uiState.value.awaitingLocalhostRunConfirmation,
+                        hasActiveWebsite = !_uiState.value.activeWebsiteProjectId.isNullOrBlank()
+                    )
+                    if (studioIntent != null) {
+                        val studioReply = handleBuildStudioTextBridge(studioIntent)
+                        appendTranscriptMessage(TranscriptRole.VENOM, studioReply)
+                        _uiState.update { it.copy(liveOutputPreview = "") }
+                        return@launch
+                    }
                 }
 
                 val res = aiBrain.processInput(
@@ -1584,6 +1625,12 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                         current.settings.apiKey
                     )
                     addLog("CHAT", errMsg, isError = true)
+                    if (attachments.isNotEmpty()) {
+                        appendTranscriptMessage(
+                            TranscriptRole.VENOM,
+                            "Image analyze karne me error aaya: $errMsg"
+                        )
+                    }
                     _uiState.update { it.copy(errorBanner = errMsg) }
                 }
             } catch (e: CancellationException) {
@@ -3719,6 +3766,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     fun dismissClearChatDialog() = _uiState.update { it.copy(showClearChatDialog = false) }
     fun confirmClearChat() {
         conversationContext.clear()
+        lastActiveChatImages = emptyList()
+        lastActiveChatImagesAtMs = 0L
         storage.clearTranscripts()
         runCatching {
             val attDir = java.io.File(getApplication<Application>().filesDir, "chat_attachments")

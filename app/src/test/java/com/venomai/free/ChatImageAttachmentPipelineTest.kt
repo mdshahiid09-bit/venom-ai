@@ -1,5 +1,6 @@
 package com.venomai.free
 
+import com.venomai.free.data.chat.ChatAttachment
 import com.venomai.free.data.chat.GeminiChatClient
 import com.venomai.free.data.model.TranscriptAttachmentRef
 import com.venomai.free.data.model.TranscriptMessage
@@ -15,6 +16,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -43,6 +45,41 @@ class ChatImageAttachmentPipelineTest {
         assertFalse(names.contains("screen_action_tool"))
         assertTrue(names.contains("web_search_tool"))
         assertTrue(names.contains("save_memory_tool"))
+    }
+
+    @Test
+    fun buildInitialContents_enforcesStrictAlternationAndPlacesInlineDataFirst() {
+        val client = GeminiChatClient()
+        val messyHistory = listOf(
+            "Assistant: Stray leading assistant turn",
+            "User: Hello",
+            "User: Second consecutive user line",
+            "Assistant: Hi there",
+            "User: [Attached: 29530.png]"
+        )
+        val img = ChatAttachment(
+            displayName = "29530.png",
+            mimeType = "image/jpeg",
+            base64Data = "/9j/4AAQSkZJRg==",
+            isImage = true,
+            sizeBytes = 1024L
+        )
+        val contents = client.buildInitialContents(
+            recentContext = messyHistory,
+            userText = "Is image me kya hai?",
+            attachments = listOf(img)
+        )
+
+        // Must start with user and strictly alternate user -> model -> user
+        assertEquals(3, contents.size)
+        assertEquals("user", contents[0]["role"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("model", contents[1]["role"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("user", contents[2]["role"]?.jsonPrimitive?.contentOrNull)
+
+        // Final turn must contain inlineData first, then text
+        val finalParts = contents[2]["parts"]!!.jsonArray
+        assertNotNull(finalParts[0].jsonObject["inlineData"])
+        assertTrue(finalParts[1].jsonObject["text"]!!.jsonPrimitive.content.contains("Is image me kya hai?"))
     }
 
     @Test
