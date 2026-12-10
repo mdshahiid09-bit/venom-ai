@@ -167,7 +167,11 @@ object WakeWordMatcher {
             val resultArr = obj["result"]?.jsonArray
             val avgConf = if (resultArr != null && resultArr.isNotEmpty()) {
                 val confs = resultArr.mapNotNull { elem ->
-                    runCatching { elem.jsonObject["conf"]?.jsonPrimitive?.doubleOrNull }.getOrNull()
+                    runCatching {
+                        val w = elem.jsonObject["word"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                        if (w == "[unk]" || w == "unk") null
+                        else elem.jsonObject["conf"]?.jsonPrimitive?.doubleOrNull
+                    }.getOrNull()
                 }
                 if (confs.isNotEmpty()) confs.average().toFloat() else 1.0f
             } else {
@@ -180,7 +184,7 @@ object WakeWordMatcher {
     fun isExactHeyVenomTrigger(
         rawRecognizedText: String,
         avgConfidence: Float,
-        minConfidence: Float = 0.7f
+        minConfidence: Float = 0.45f
     ): Boolean {
         if (avgConfidence < minConfidence) return false
         return isWakePhraseMatch(rawRecognizedText)

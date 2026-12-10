@@ -192,7 +192,7 @@ class VoskWakeWordEngine(
         val now = System.currentTimeMillis()
         val suppressed = now < suppressWakeUntilMs.get()
         val inCooldown = lastTriggerAtMs.get() > 0L && (now - lastTriggerAtMs.get()) < WakeWordMatcher.DEFAULT_COOLDOWN_MS
-        val exactMatch = WakeWordMatcher.isExactHeyVenomTrigger(text, avgConf, minConfidence = 0.7f)
+        val exactMatch = WakeWordMatcher.isExactHeyVenomTrigger(text, avgConf, minConfidence = 0.45f)
         val shouldFire = exactMatch && !suppressed && !inCooldown
 
         WakeWordDebugTracker.recordVoskResult(text, avgConf, triggered = shouldFire)
