@@ -338,7 +338,7 @@ object VenomPresets {
             "gemini-2.5-flash-native-audio-preview-12-2025" -> "Gemini 2.5 Native"
             "gemini-2.5-flash" -> "Gemini 2.5 Flash"
             "gemini-2.5-flash-lite" -> "Gemini 2.5 Lite"
-            "gemini-2.0-flash" -> "Gemini 2.0 Flash"
+            "gemini-3.5-flash-lite" -> "Gemini 3.5 Lite"
             else -> clean
         }
     }
