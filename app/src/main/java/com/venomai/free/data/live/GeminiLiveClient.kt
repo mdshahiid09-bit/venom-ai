@@ -1097,7 +1097,7 @@ class GeminiLiveClient(
         )
 
         fun getLiveDeclaredToolNames(): List<String> =
-            (buildDeviceAndMemoryDeclarations() + AppToolRegistry.buildFunctionDeclarationsList())
+            (buildDeviceAndMemoryDeclarations() + AppToolRegistry.buildFunctionDeclarationsList() + buildOverlayAndEdgeToolDeclarations())
                 .mapNotNull { it["name"]?.jsonPrimitive?.contentOrNull?.trim() }
                 .filter { it.isNotEmpty() }
                 .distinct()

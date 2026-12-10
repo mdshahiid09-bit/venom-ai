@@ -42,3 +42,13 @@
 -keep class org.vosk.** { *; }
 -dontwarn com.sun.jna.**
 -dontwarn org.vosk.**
+
+# Voice Overlay & Screen Edge Serialization + JNA AWT guard
+-keep,includedescriptorclasses class com.venomai.free.overlay.data.**$$serializer { *; }
+-keepclassmembers class com.venomai.free.overlay.data.** {
+    *** Companion;
+}
+-keepclasseswithmembers class com.venomai.free.overlay.data.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-dontwarn java.awt.**
