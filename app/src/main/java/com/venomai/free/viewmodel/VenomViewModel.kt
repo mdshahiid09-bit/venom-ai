@@ -3541,21 +3541,52 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    @Volatile private var lastAnnouncedUpdateTag: String? = null
+
+    fun skipUpdateForNow() {
+        val cur = _uiState.value.updateState as? UpdateUiState.UpdateRequired ?: return
+        _uiState.update {
+            it.copy(
+                updateState = cur.copy(isBackgroundMode = true),
+                snackbarMessage = "Update skipped — aap baad mein Settings -> Updates se ya AI ko bolkar download kar sakte hain."
+            )
+        }
+    }
+
     fun checkForUpdates(silent: Boolean = false) {
         viewModelScope.launch {
             if (!silent) _uiState.update { it.copy(updateState = UpdateUiState.Checking) }
             val result = updateManager.checkLatestRelease()
             result.onSuccess { release ->
                 if (release != null) {
-                    stopLiveSession()
                     addLog("UPDATE", "New release found: ${release.tagName}")
+                    val curState = _uiState.value.updateState
+                    val keepBackground = curState is UpdateUiState.UpdateRequired &&
+                        curState.release.tagName == release.tagName &&
+                        curState.isBackgroundMode
                     _uiState.update {
                         it.copy(
                             updateState = UpdateUiState.UpdateRequired(
                                 currentVersion = updateManager.currentCleanVersion(),
-                                release = release
-                            )
+                                release = release,
+                                isBackgroundMode = keepBackground
+                            ),
+                            snackbarMessage = "New update ${release.tagName} available!"
                         )
+                    }
+                    if (lastAnnouncedUpdateTag != release.tagName) {
+                        lastAnnouncedUpdateTag = release.tagName
+                        if (isLiveSessionActive(_uiState.value.connectionState)) {
+                            liveClient.injectSilentContext(
+                                "[System Update Notice: Venom AI ${release.tagName} update is now available. " +
+                                    "Announce this to the user and let them know they can say 'download update in background' anytime.]"
+                            )
+                        } else {
+                            speakOfflineFeedback(
+                                "Venom AI ka naya update version ${release.versionName} aa gaya hai. " +
+                                    "Aap chahein toh abhi download karein, skip karein, ya mujhe background mein download karne ko bolein."
+                            )
+                        }
                     }
                 } else if (!silent) {
                     _uiState.update {

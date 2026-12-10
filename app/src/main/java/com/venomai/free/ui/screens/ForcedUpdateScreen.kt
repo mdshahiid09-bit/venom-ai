@@ -68,7 +68,8 @@ import com.venomai.free.ui.theme.VenomColors
 fun ForcedUpdateScreen(
     state: UpdateUiState.UpdateRequired,
     onStartDownload: () -> Unit,
-    onInstallApk: () -> Unit
+    onInstallApk: () -> Unit,
+    onSkip: () -> Unit = {}
 ) {
     val effectiveTotalBytes = state.totalBytes.takeIf { it > 0L } ?: state.release.apkSizeBytes
     val hasKnownSize = effectiveTotalBytes > 0L
@@ -155,7 +156,7 @@ fun ForcedUpdateScreen(
                     modifier = Modifier.size(16.dp)
                 )
                 Text(
-                    text = "REQUIRED SYSTEM UPDATE",
+                    text = "APP UPDATE AVAILABLE",
                     style = MaterialTheme.typography.labelSmall,
                     color = ClayColors.TextDark,
                     fontWeight = FontWeight.Bold
@@ -201,20 +202,22 @@ fun ForcedUpdateScreen(
                         isReadyToInstall -> 360f
                         state.isDownloading && hasKnownSize -> 360f * animatedProgress
                         state.isDownloading -> 95f
-                        else -> 90f
+                        else -> 0f
                     }
-                    val startAngle = if (state.isDownloading && !hasKnownSize) orbitAngle else -90f
-                    drawArc(
-                        brush = Brush.linearGradient(
-                            listOf(ClayColors.AccentCyan, ClayColors.AccentBlue, VenomColors.EmeraldAccent)
-                        ),
-                        startAngle = startAngle,
-                        sweepAngle = sweep,
-                        useCenter = false,
-                        topLeft = Offset(center.x - radius, center.y - radius),
-                        size = Size(radius * 2f, radius * 2f),
-                        style = Stroke(width = 13f, cap = StrokeCap.Round)
-                    )
+                    if (sweep > 0f) {
+                        val startAngle = if (state.isDownloading && !hasKnownSize) orbitAngle else -90f
+                        drawArc(
+                            brush = Brush.linearGradient(
+                                listOf(ClayColors.AccentCyan, ClayColors.AccentBlue, VenomColors.EmeraldAccent)
+                            ),
+                            startAngle = startAngle,
+                            sweepAngle = sweep,
+                            useCenter = false,
+                            topLeft = Offset(center.x - radius, center.y - radius),
+                            size = Size(radius * 2f, radius * 2f),
+                            style = Stroke(width = 13f, cap = StrokeCap.Round)
+                        )
+                    }
                 }
 
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -443,6 +446,29 @@ fun ForcedUpdateScreen(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+            }
+
+            if (!state.isDownloading) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp)
+                        .claySurface(
+                            color = ClayColors.SurfaceWhite,
+                            cornerRadius = 24.dp,
+                            depth = 5.dp
+                        )
+                        .clickable { onSkip() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Skip / Update Later",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = ClayColors.TextMuted,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
         }
     }

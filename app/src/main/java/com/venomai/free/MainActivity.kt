@@ -271,13 +271,13 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
 
     val forcedUpdate = uiState.updateState as? UpdateUiState.UpdateRequired
     if (forcedUpdate != null && !forcedUpdate.isBackgroundMode && uiState.currentScreen != AppScreen.Splash) {
-        // Block back exit during mandatory forced update
-        BackHandler(enabled = true) { }
+        BackHandler(enabled = true) { viewModel.skipUpdateForNow() }
 
         ForcedUpdateScreen(
             state = forcedUpdate,
             onStartDownload = { startUpdateWithNotificationPermission() },
-            onInstallApk = { viewModel.installDownloadedUpdate() }
+            onInstallApk = { viewModel.installDownloadedUpdate() },
+            onSkip = { viewModel.skipUpdateForNow() }
         )
 
         if (uiState.showInstallPermissionDialog) {
