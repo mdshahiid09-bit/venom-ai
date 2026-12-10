@@ -63,7 +63,10 @@ class Phases3To8UpgradeTest {
             "hardware_control_gateway",
             "communication_sos_gateway",
             "productivity_media_gateway",
-            "weather_travel_gateway"
+            "weather_travel_gateway",
+            "task_agent_gateway",
+            "hidden_terminal_gateway",
+            "image_generate"
         )
         assertEquals(expected, VenomToolRegistry.GATEWAY_TOOL_NAMES)
     }
