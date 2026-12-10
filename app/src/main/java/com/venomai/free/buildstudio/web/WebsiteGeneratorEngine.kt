@@ -94,7 +94,7 @@ class WebsiteGeneratorEngine(
         }
 
         val lower = cleaned.lowercase()
-        val forbiddenTooling = listOf("next/head", "vite/client")
+        val forbiddenTooling = listOf("next/head", "import react", "package.json", "vite/client")
         if (forbiddenTooling.any { lower.contains(it) }) {
             return WebsiteValidationResult(
                 isValid = false,
