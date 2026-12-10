@@ -423,6 +423,39 @@ private fun AiConfigurationSection(
                     }
                 )
             }
+            val mismatchOwner = taskState.primaryKeyMismatchProvider
+            if (mismatchOwner != null) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0x22F59E0B))
+                        .border(1.dp, Color(0x66F59E0B), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Ye ${mismatchOwner.displayName} key hai, ${cfg.primaryProvider.displayName} ki nahi.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFFF59E0B),
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.size(8.dp))
+                    Text(
+                        text = "Move to ${mismatchOwner.displayName}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ClayColors.AccentBlue,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clickable {
+                            onSaveApiKey("move_primary_to_detected", "")
+                            onFeedback("Key moved to ${mismatchOwner.displayName}.")
+                        }
+                    )
+                }
+            }
         }
 
         Spacer(modifier = Modifier.height(8.dp))
@@ -431,7 +464,7 @@ private fun AiConfigurationSection(
                 value = primaryKeyInput,
                 onValueChange = { primaryKeyInput = it },
                 label = { Text(if (taskState.hasPrimaryKey) "Replace ${cfg.primaryProvider.displayName} Key" else "${cfg.primaryProvider.displayName} API Key") },
-                placeholder = { Text("Paste key (sk-... / gsk_... / AIza...)") },
+                placeholder = { Text("Paste key (sk-or-... / gsk_... / AIza / AQ.)") },
                 singleLine = true,
                 visualTransformation = if (showPrimaryKey) VisualTransformation.None else PasswordVisualTransformation(),
                 trailingIcon = {

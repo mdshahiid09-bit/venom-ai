@@ -305,6 +305,7 @@ data class TaskAgentUiState(
     val primaryMaskedKey: String = "",
     val fallbackMaskedKey: String = "",
     val savedProviders: Set<TaskAiProvider> = emptySet(),
+    val primaryKeyMismatchProvider: TaskAiProvider? = null,
     val fetchedModels: List<String> = emptyList(),
     val isFetchingModels: Boolean = false,
     val isTestingConnection: Boolean = false,

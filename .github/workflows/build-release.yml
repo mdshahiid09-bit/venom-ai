@@ -138,7 +138,7 @@ jobs:
           fi
           PREV_TAG=$(git tag --sort=-v:refname | grep -vx "$TAG_NAME" | head -n 1 || true)
           NOTES_FILE="release_notes_body.md"
-          if [ -s "RELEASE_NOTES.md" ]; then
+          if [ -s "RELEASE_NOTES.md" ] && grep -q "$TAG_NAME" RELEASE_NOTES.md; then
             cp RELEASE_NOTES.md "$NOTES_FILE"
           else
             echo "## What's Changed" > "$NOTES_FILE"

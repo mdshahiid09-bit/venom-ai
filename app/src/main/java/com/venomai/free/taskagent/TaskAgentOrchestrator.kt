@@ -82,7 +82,8 @@ class TaskAgentOrchestrator(
                 hasVideoKey = configStore.getVideoApiKey().isNotBlank(),
                 primaryMaskedKey = configStore.getMaskedProviderKey(cfg.primaryProvider),
                 fallbackMaskedKey = configStore.getMaskedProviderKey(cfg.fallbackProvider).ifBlank { TaskAgentConfigStore.maskKey(configStore.getFallbackApiKey()) },
-                savedProviders = configStore.getSavedProvidersSet()
+                savedProviders = configStore.getSavedProvidersSet(),
+                primaryKeyMismatchProvider = configStore.getMismatchedDetectedProvider(cfg.primaryProvider)
             )
         }
     }
@@ -98,9 +99,49 @@ class TaskAgentOrchestrator(
     }
 
     fun saveApiKey(slot: String, key: String) {
-        val cfg = _uiState.value.config
+        var cfg = _uiState.value.config
         when (slot) {
-            "primary" -> configStore.saveProviderApiKey(cfg.primaryProvider, key)
+            "primary" -> {
+                val detected = if (cfg.primaryProvider != TaskAiProvider.CUSTOM) {
+                    TaskAgentConfigStore.detectProviderFromKey(key)
+                } else null
+                if (detected != null && detected != cfg.primaryProvider) {
+                    configStore.saveProviderApiKey(detected, key)
+                    cfg = cfg.copy(
+                        primaryProvider = detected,
+                        primaryModel = detected.defaultFastModel,
+                        fastModel = detected.defaultFastModel,
+                        heavyModel = detected.defaultHeavyModel
+                    )
+                    scope.launch { configStore.saveConfig(cfg) }
+                    _uiState.update {
+                        it.copy(
+                            fetchedModels = emptyList(),
+                            connectionStatusMessage = "Connected-ready: ${detected.displayName} key auto-detected & switched to ${detected.displayName}!"
+                        )
+                    }
+                } else {
+                    configStore.saveProviderApiKey(cfg.primaryProvider, key)
+                }
+            }
+            "move_primary_to_detected" -> {
+                val detected = configStore.getMismatchedDetectedProvider(cfg.primaryProvider)
+                if (detected != null && configStore.moveProviderKey(cfg.primaryProvider, detected)) {
+                    cfg = cfg.copy(
+                        primaryProvider = detected,
+                        primaryModel = detected.defaultFastModel,
+                        fastModel = detected.defaultFastModel,
+                        heavyModel = detected.defaultHeavyModel
+                    )
+                    scope.launch { configStore.saveConfig(cfg) }
+                    _uiState.update {
+                        it.copy(
+                            fetchedModels = emptyList(),
+                            connectionStatusMessage = "Key moved to ${detected.displayName} successfully."
+                        )
+                    }
+                }
+            }
             "clear_primary" -> configStore.clearProviderApiKey(cfg.primaryProvider)
             "fallback" -> {
                 configStore.saveProviderApiKey(cfg.fallbackProvider, key)

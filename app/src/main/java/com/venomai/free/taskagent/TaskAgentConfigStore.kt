@@ -12,7 +12,8 @@ import kotlinx.serialization.json.Json
 /**
  * Bulletproof per-provider API key vault + persistent config/history store for Task Agent.
  * - Stores an isolated API key per TaskAiProvider (OpenRouter, Groq, Gemini, OpenAI, DeepSeek, Custom)
- * - Strips invisible Unicode, whitespace, newlines, quotes, and duplicate "Bearer " prefixes
+ * - Auto-detects provider from key prefix (sk-or- -> OpenRouter, gsk_ -> Groq, AIza/AQ. -> Gemini, sk-proj- -> OpenAI)
+ * - Prevents legacy or mismatched keys from leaking across providers
  * - Uses synchronous commit() and automatic recovery if Android Keystore/AEAD fails
  */
 class TaskAgentConfigStore(context: Context) {
@@ -51,6 +52,10 @@ class TaskAgentConfigStore(context: Context) {
         return prefs
     }
 
+    init {
+        migrateLegacyPrimaryKeySafely()
+    }
+
     companion object {
         private const val KEY_CONFIG_JSON = "task_agent_config_json"
         private const val KEY_HISTORY_JSON = "task_agent_history_json"
@@ -78,6 +83,27 @@ class TaskAgentConfigStore(context: Context) {
                 else -> "${clean.take(6)}••••${clean.takeLast(4)}"
             }
         }
+
+        /**
+         * Detects the unmistakable provider from well-known API key prefixes.
+         * Returns null for ambiguous/generic keys (like custom endpoints or DeepSeek/generic sk- keys).
+         */
+        fun detectProviderFromKey(rawKey: String?): TaskAiProvider? {
+            val key = sanitizeApiKey(rawKey)
+            if (key.isBlank()) return null
+            return when {
+                key.startsWith("sk-or-", ignoreCase = true) -> TaskAiProvider.OPENROUTER
+                key.startsWith("gsk_", ignoreCase = true) -> TaskAiProvider.GROQ
+                key.startsWith("AIza") || key.startsWith("AQ.") -> TaskAiProvider.GEMINI
+                key.startsWith("sk-proj-", ignoreCase = true) ||
+                    key.startsWith("sk-svcacct-", ignoreCase = true) -> TaskAiProvider.OPENAI
+                else -> null
+            }
+        }
+
+        fun isVertexExpressKey(rawKey: String?): Boolean {
+            return sanitizeApiKey(rawKey).startsWith("AQ.")
+        }
     }
 
     private fun providerKeyName(provider: TaskAiProvider): String = "provider_api_key_${provider.name}"
@@ -103,6 +129,36 @@ class TaskAgentConfigStore(context: Context) {
                 fallbackPrefs.edit().remove(keyName).commit()
             } else if (!encOk) {
                 fallbackPrefs.edit().putString(keyName, clean).commit()
+            }
+        }
+    }
+
+    /**
+     * Migrates the old single `primary_api_key` slot ONLY to its matching provider
+     * (e.g. `gsk_...` -> Groq, `sk-or-...` -> OpenRouter, `AIza`/`AQ.` -> Gemini)
+     * and removes the legacy slot so it never leaks into other providers.
+     */
+    private fun migrateLegacyPrimaryKeySafely() {
+        runCatching {
+            val legacy = readKeyInternal(KEY_LEGACY_PRIMARY_API)
+            if (legacy.isNotBlank()) {
+                val detected = detectProviderFromKey(legacy)
+                if (detected != null) {
+                    val existing = readKeyInternal(providerKeyName(detected))
+                    if (existing.isBlank()) {
+                        writeKeyInternal(providerKeyName(detected), legacy)
+                    }
+                    writeKeyInternal(KEY_LEGACY_PRIMARY_API, "")
+                }
+            }
+            // Also fix any previously mis-migrated gsk_ key sitting in OPENROUTER slot
+            val orKey = readKeyInternal(providerKeyName(TaskAiProvider.OPENROUTER))
+            val orDetected = detectProviderFromKey(orKey)
+            if (orKey.isNotBlank() && orDetected != null && orDetected != TaskAiProvider.OPENROUTER) {
+                if (readKeyInternal(providerKeyName(orDetected)).isBlank()) {
+                    writeKeyInternal(providerKeyName(orDetected), orKey)
+                }
+                writeKeyInternal(providerKeyName(TaskAiProvider.OPENROUTER), "")
             }
         }
     }
@@ -139,28 +195,57 @@ class TaskAgentConfigStore(context: Context) {
     fun getProviderApiKey(provider: TaskAiProvider): String {
         val specific = readKeyInternal(providerKeyName(provider))
         if (specific.isNotBlank()) return specific
-        // Graceful one-time fallback to legacy single primary key slot if present
-        return readKeyInternal(KEY_LEGACY_PRIMARY_API)
+        // Only fall back to legacy slot if its prefix is compatible with this provider
+        val legacy = readKeyInternal(KEY_LEGACY_PRIMARY_API)
+        if (legacy.isNotBlank()) {
+            val detected = detectProviderFromKey(legacy)
+            if (detected == null || detected == provider) {
+                return legacy
+            }
+        }
+        return ""
     }
 
     fun saveProviderApiKey(provider: TaskAiProvider, key: String) {
         writeKeyInternal(providerKeyName(provider), key)
-        // Also clear legacy slot if user explicitly cleared this key
         if (sanitizeApiKey(key).isBlank()) {
-            writeKeyInternal(KEY_LEGACY_PRIMARY_API, "")
+            val legacy = readKeyInternal(KEY_LEGACY_PRIMARY_API)
+            val detected = detectProviderFromKey(legacy)
+            if (detected == null || detected == provider) {
+                writeKeyInternal(KEY_LEGACY_PRIMARY_API, "")
+            }
         }
     }
 
     fun clearProviderApiKey(provider: TaskAiProvider) {
         writeKeyInternal(providerKeyName(provider), "")
-        writeKeyInternal(KEY_LEGACY_PRIMARY_API, "")
+        val legacy = readKeyInternal(KEY_LEGACY_PRIMARY_API)
+        val detected = detectProviderFromKey(legacy)
+        if (detected == null || detected == provider) {
+            writeKeyInternal(KEY_LEGACY_PRIMARY_API, "")
+        }
+    }
+
+    fun moveProviderKey(from: TaskAiProvider, to: TaskAiProvider): Boolean {
+        val key = getProviderApiKey(from)
+        if (key.isBlank()) return false
+        saveProviderApiKey(to, key)
+        clearProviderApiKey(from)
+        return true
     }
 
     fun getSavedProvidersSet(): Set<TaskAiProvider> {
-        return TaskAiProvider.entries.filter { readKeyInternal(providerKeyName(it)).isNotBlank() }.toSet()
+        return TaskAiProvider.entries.filter { getProviderApiKey(it).isNotBlank() }.toSet()
     }
 
     fun getMaskedProviderKey(provider: TaskAiProvider): String = maskKey(getProviderApiKey(provider))
+
+    fun getMismatchedDetectedProvider(provider: TaskAiProvider): TaskAiProvider? {
+        if (provider == TaskAiProvider.CUSTOM) return null
+        val key = getProviderApiKey(provider)
+        val detected = detectProviderFromKey(key) ?: return null
+        return if (detected != provider) detected else null
+    }
 
     // Backwards-compatible accessors
     fun getPrimaryApiKey(provider: TaskAiProvider? = null): String {

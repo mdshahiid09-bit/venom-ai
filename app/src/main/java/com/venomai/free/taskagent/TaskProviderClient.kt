@@ -21,6 +21,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
+import java.net.URLEncoder
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -87,6 +88,17 @@ class TaskProviderClient(context: Context) {
                 errorMessage = "${provider.displayName} API key saved nahi hai. Key paste karke Save dabao."
             )
         }
+        val detectedOwner = if (provider != TaskAiProvider.CUSTOM) {
+            TaskAgentConfigStore.detectProviderFromKey(cleanKey)
+        } else null
+        if (detectedOwner != null && detectedOwner != provider) {
+            return@withContext TaskCompletionResult(
+                success = false,
+                text = "",
+                usedProviderLabel = "${provider.displayName} • $cleanModel",
+                errorMessage = "Key mismatch: Ye ${detectedOwner.displayName} ki key (${TaskAgentConfigStore.maskKey(cleanKey)}) hai, ${provider.displayName} ki nahi. ${detectedOwner.displayName} select karo ya sahi ${provider.displayName} key paste karo."
+            )
+        }
         return@withContext if (provider == TaskAiProvider.GEMINI) {
             callGeminiGenerateContent(cleanKey, cleanModel, systemPrompt, turns, temperature, maxTokens)
         } else {
@@ -140,39 +152,67 @@ class TaskProviderClient(context: Context) {
             })
         }
 
-        val req = Request.Builder()
-            .url(url)
-            .addHeader("x-goog-api-key", apiKey)
-            .addHeader("Accept", "application/json")
-            .post(body.toString().toRequestBody(jsonMedia))
-            .build()
+        val bodyJson = body.toString()
 
-        return runCatching {
-            httpClient.newCall(req).execute().use { resp ->
-                val raw = resp.body?.string().orEmpty()
-                if (!resp.isSuccessful) {
-                    return TaskCompletionResult(
-                        success = false,
-                        text = "",
-                        usedProviderLabel = "Gemini • $cleanModel",
-                        errorMessage = "Gemini HTTP ${resp.code}: ${extractApiError(raw)}"
+        fun executeGeminiEndpoint(targetUrl: String, useHeaderKey: Boolean, surfaceLabel: String): Pair<Int, TaskCompletionResult> {
+            val rb = Request.Builder()
+                .url(targetUrl)
+                .addHeader("Accept", "application/json")
+                .post(bodyJson.toRequestBody(jsonMedia))
+            if (useHeaderKey) {
+                rb.addHeader("x-goog-api-key", apiKey)
+            }
+            return runCatching {
+                httpClient.newCall(rb.build()).execute().use { resp ->
+                    val raw = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) {
+                        val errDetail = extractApiError(raw)
+                        val extraHint = if (resp.code == 404) {
+                            " — Model '$cleanModel' available nahi hai, gemini-2.5-flash ya gemini-2.5-pro select karo."
+                        } else ""
+                        return resp.code to TaskCompletionResult(
+                            success = false,
+                            text = "",
+                            usedProviderLabel = "$surfaceLabel • $cleanModel",
+                            errorMessage = "$surfaceLabel HTTP ${resp.code}: $errDetail$extraHint"
+                        )
+                    }
+                    val root = json.parseToJsonElement(raw).jsonObject
+                    val text = root["candidates"]?.jsonArray?.firstOrNull()?.jsonObject
+                        ?.get("content")?.jsonObject?.get("parts")?.jsonArray
+                        ?.mapNotNull { it.jsonObject["text"]?.jsonPrimitive?.contentOrNull }
+                        ?.joinToString("\n")?.trim().orEmpty()
+                    resp.code to TaskCompletionResult(
+                        success = text.isNotBlank(),
+                        text = text,
+                        usedProviderLabel = "$surfaceLabel • $cleanModel",
+                        errorMessage = if (text.isBlank()) "Empty response from $surfaceLabel." else null
                     )
                 }
-                val root = json.parseToJsonElement(raw).jsonObject
-                val text = root["candidates"]?.jsonArray?.firstOrNull()?.jsonObject
-                    ?.get("content")?.jsonObject?.get("parts")?.jsonArray
-                    ?.mapNotNull { it.jsonObject["text"]?.jsonPrimitive?.contentOrNull }
-                    ?.joinToString("\n")?.trim().orEmpty()
-                TaskCompletionResult(
-                    success = text.isNotBlank(),
-                    text = text,
-                    usedProviderLabel = "Gemini • $cleanModel",
-                    errorMessage = if (text.isBlank()) "Empty response from Gemini." else null
-                )
+            }.getOrElse { err ->
+                0 to TaskCompletionResult(false, "", "$surfaceLabel • $cleanModel", "Network error: ${err.message}")
             }
-        }.getOrElse { err ->
-            TaskCompletionResult(false, "", "Gemini • $cleanModel", "Network error: ${err.message}")
         }
+
+        val (studioCode, studioResult) = executeGeminiEndpoint(url, useHeaderKey = true, surfaceLabel = "Gemini")
+        if (studioResult.success) return studioResult
+
+        // Google issues AQ.-prefixed keys for BOTH AI Studio and Vertex AI Express Mode.
+        // If AI Studio rejects an AQ. key with 400/401/403, automatically retry on Vertex AI Express Mode.
+        if (TaskAgentConfigStore.isVertexExpressKey(apiKey) && studioCode in listOf(400, 401, 403)) {
+            val encodedKey = URLEncoder.encode(apiKey, "UTF-8")
+            val vertexV1Url = "https://aiplatform.googleapis.com/v1/publishers/google/models/$cleanModel:generateContent?key=$encodedKey"
+            val (v1Code, v1Result) = executeGeminiEndpoint(vertexV1Url, useHeaderKey = false, surfaceLabel = "Gemini Vertex")
+            if (v1Result.success) return v1Result
+            if (v1Code == 404) {
+                val vertexBetaUrl = "https://aiplatform.googleapis.com/v1beta1/publishers/google/models/$cleanModel:generateContent?key=$encodedKey"
+                val (_, betaResult) = executeGeminiEndpoint(vertexBetaUrl, useHeaderKey = false, surfaceLabel = "Gemini Vertex")
+                return betaResult
+            }
+            return v1Result
+        }
+
+        return studioResult
     }
 
     private fun callOpenAiCompatibleChat(
@@ -306,7 +346,17 @@ class TaskProviderClient(context: Context) {
             }
             httpClient.newCall(reqBuilder.build()).execute().use { resp ->
                 val raw = resp.body?.string().orEmpty()
-                if (!resp.isSuccessful) error("HTTP ${resp.code}: ${extractApiError(raw)}")
+                if (!resp.isSuccessful) {
+                    if (provider == TaskAiProvider.GEMINI && TaskAgentConfigStore.isVertexExpressKey(cleanKey) && resp.code in listOf(400, 401, 403)) {
+                        return@runCatching listOf(
+                            "gemini-2.5-flash",
+                            "gemini-2.5-pro",
+                            "gemini-2.5-flash-lite",
+                            "gemini-3.5-flash-lite"
+                        )
+                    }
+                    error("HTTP ${resp.code}: ${extractApiError(raw)}")
+                }
                 val root = json.parseToJsonElement(raw).jsonObject
                 val list = if (provider == TaskAiProvider.GEMINI) {
                     root["models"]?.jsonArray?.mapNotNull {
