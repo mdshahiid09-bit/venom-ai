@@ -18,10 +18,17 @@ enum class WakeSensitivity(val id: String, val label: String, val rmsThreshold: 
     }
 }
 
+enum class MediaPlaybackGuardState {
+    IDLE,
+    LOUDSPEAKER_MEDIA_ACTIVE,
+    HEADSET_MEDIA_ACTIVE
+}
+
 enum class WakeWordListeningStatus(val label: String) {
     OFF("Off"),
     LOADING_MODEL("Loading Model"),
     LISTENING("Listening for 'Hey Venom'"),
+    PAUSED_FOR_MEDIA("Paused (Media Playing)"),
     PAUSED_FOR_LIVE("Paused (Gemini Live Active)"),
     OFFLINE_COMMAND("Listening (Offline Command)"),
     TESTING("Test Mode — Say 'Hey Venom'"),
@@ -59,23 +66,40 @@ data class OfflineWakeCommand(
     val humanLabel: String
 )
 
+data class VoskWakeResult(
+    val text: String,
+    val avgConfidence: Float,
+    val minWordConfidence: Float,
+    val unkCount: Int,
+    val durationSec: Float,
+    val hasWordStats: Boolean
+)
+
 /**
  * Pure Kotlin constrained-grammar wake word matcher & false-trigger filter for "Hey Venom".
- * Uses Vosk constrained grammar with "[unk]" so TV/music/background chatter maps to "[unk]"
- * instead of false-triggering.
+ * Uses a distractor-hardened Vosk grammar + per-word confidence + duration + [unk] noise guard
+ * so YouTube videos, music lyrics, and background chatter do not false-trigger.
  */
 object WakeWordMatcher {
 
     const val WAKE_PHRASE = "Hey Venom"
-    const val DEFAULT_COOLDOWN_MS = 3000L
+    const val DEFAULT_COOLDOWN_MS = 3500L
     const val POST_CLOSE_SUPPRESS_MS = 3000L
+    const val DEFAULT_MIN_AVG_CONFIDENCE = 0.78f
+    const val DEFAULT_MIN_WORD_CONFIDENCE = 0.70f
+    const val HEADSET_MEDIA_MIN_AVG_CONFIDENCE = 0.84f
+    const val HEADSET_MEDIA_MIN_WORD_CONFIDENCE = 0.78f
+    const val MIN_PHRASE_DURATION_SEC = 0.30f
+    const val MAX_PHRASE_DURATION_SEC = 2.20f
 
     /**
-     * Constrained Vosk grammar JSON: limits decoder search space to wake phrase + close Indian-English
-     * phonetic variants + "[unk]" catch-all for dramatically lower CPU/RAM and minimal false triggers.
+     * Distractor-hardened Vosk grammar JSON:
+     * Adding phonetically confusable English/Hindi words gives Kaldi stronger acoustic competitors
+     * than a lone "[unk]", cutting YouTube/music/speech false triggers dramatically while keeping
+     * real "Hey Venom" highly responsive.
      */
     const val CONSTRAINED_GRAMMAR_JSON =
-        """["hey venom", "[unk]"]"""
+        """["hey venom", "hey", "venom", "hey man", "hey then", "hey them", "even", "heaven", "seven", "haven", "having", "when i", "hai na", "hello", "okay", "music", "video", "[unk]"]"""
 
     private val acceptedExactPhrases = setOf(
         "hey venom",
@@ -90,7 +114,6 @@ object WakeWordMatcher {
     }
 
     private val json = Json { ignoreUnknownKeys = true }
-
 
     private val LATIN_CLOSE_PHRASES = setOf(
         "sleep",
@@ -156,35 +179,123 @@ object WakeWordMatcher {
     }
 
     /**
-     * Extracts final recognized text and average word confidence from Vosk JSON (when setWords(true) is enabled).
-     * Returns Pair(text, avgConfidence). If word array is absent, defaults confidence to 1.0f.
+     * Parses Vosk final JSON (with setWords(true)) into full per-word confidence,
+     * [unk] count, and utterance duration for strict anti-media/anti-music verification.
      */
-    fun parseVoskResultWithConfidence(voskJson: String): Pair<String, Float> {
-        if (voskJson.isBlank()) return "" to 0f
+    fun parseVoskDetailedResult(voskJson: String): VoskWakeResult {
+        if (voskJson.isBlank()) {
+            return VoskWakeResult("", 0f, 0f, 0, 0f, false)
+        }
         return runCatching {
             val obj = json.parseToJsonElement(voskJson).jsonObject
             val text = obj["text"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
             val resultArr = obj["result"]?.jsonArray
-            val avgConf = if (resultArr != null && resultArr.isNotEmpty()) {
-                val confs = resultArr.mapNotNull { elem ->
-                    runCatching {
-                        val w = elem.jsonObject["word"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-                        if (w == "[unk]" || w == "unk") null
-                        else elem.jsonObject["conf"]?.jsonPrimitive?.doubleOrNull
-                    }.getOrNull()
-                }
-                if (confs.isNotEmpty()) confs.average().toFloat() else 1.0f
-            } else {
-                1.0f
+            var unkCount = text.lowercase().split(Regex("\\s+")).count { it == "[unk]" || it == "unk" }
+            if (resultArr == null || resultArr.isEmpty()) {
+                return@runCatching VoskWakeResult(
+                    text = text,
+                    avgConfidence = 0f,
+                    minWordConfidence = 0f,
+                    unkCount = unkCount,
+                    durationSec = 0f,
+                    hasWordStats = false
+                )
             }
-            text to avgConf
-        }.getOrDefault("" to 0f)
+
+            val wordConfs = mutableListOf<Double>()
+            var firstStart: Double? = null
+            var lastEnd: Double? = null
+            var unkFromArray = 0
+
+            resultArr.forEach { elem ->
+                runCatching {
+                    val item = elem.jsonObject
+                    val w = item["word"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                    if (w == "[unk]" || w == "unk") {
+                        unkFromArray++
+                    } else {
+                        val conf = item["conf"]?.jsonPrimitive?.doubleOrNull
+                        if (conf != null) wordConfs.add(conf)
+                        val start = item["start"]?.jsonPrimitive?.doubleOrNull
+                        val end = item["end"]?.jsonPrimitive?.doubleOrNull
+                        if (start != null && (firstStart == null || start < firstStart!!)) {
+                            firstStart = start
+                        }
+                        if (end != null && (lastEnd == null || end > lastEnd!!)) {
+                            lastEnd = end
+                        }
+                    }
+                }
+            }
+
+            unkCount = maxOf(unkCount, unkFromArray)
+            val avgConf = if (wordConfs.isNotEmpty()) wordConfs.average().toFloat() else 0f
+            val minConf = if (wordConfs.isNotEmpty()) wordConfs.min().toFloat() else 0f
+            val duration = if (firstStart != null && lastEnd != null && lastEnd!! >= firstStart!!) {
+                (lastEnd!! - firstStart!!).toFloat()
+            } else {
+                0f
+            }
+
+            VoskWakeResult(
+                text = text,
+                avgConfidence = avgConf,
+                minWordConfidence = minConf,
+                unkCount = unkCount,
+                durationSec = duration,
+                hasWordStats = wordConfs.isNotEmpty()
+            )
+        }.getOrDefault(VoskWakeResult("", 0f, 0f, 0, 0f, false))
+    }
+
+    /**
+     * Extracts final recognized text and average word confidence from Vosk JSON (when setWords(true) is enabled).
+     * Returns Pair(text, avgConfidence). Kept for backwards compatibility.
+     */
+    fun parseVoskResultWithConfidence(voskJson: String): Pair<String, Float> {
+        val detailed = parseVoskDetailedResult(voskJson)
+        return detailed.text to detailed.avgConfidence
+    }
+
+    /**
+     * Strict multi-check wake trigger verification:
+     * 1. Exact "hey venom" match (rejects distractors like "hey man", "heaven", "venom", etc.)
+     * 2. Rejects noisy multi-[unk] continuous speech (allows at most 1 stray [unk])
+     * 3. Requires BOTH avgConfidence >= minAvgConfidence AND minWordConfidence >= minWordConfidence
+     * 4. Rejects impossible phrase durations (< 0.30s click/beat or > 2.20s stretched singing)
+     */
+    fun isVerifiedHeyVenomTrigger(
+        result: VoskWakeResult,
+        minAvgConfidence: Float = DEFAULT_MIN_AVG_CONFIDENCE,
+        minWordConfidence: Float = DEFAULT_MIN_WORD_CONFIDENCE
+    ): Pair<Boolean, String> {
+        if (!isWakePhraseMatch(result.text)) {
+            return false to "phrase_mismatch"
+        }
+        if (result.unkCount > 1) {
+            return false to "too_much_background_speech(unk=${result.unkCount})"
+        }
+        if (!result.hasWordStats) {
+            return false to "missing_word_confidence"
+        }
+        if (result.minWordConfidence < minWordConfidence) {
+            return false to "low_word_conf(min=${"%.2f".format(java.util.Locale.US, result.minWordConfidence)})"
+        }
+        if (result.avgConfidence < minAvgConfidence) {
+            return false to "low_avg_conf(avg=${"%.2f".format(java.util.Locale.US, result.avgConfidence)})"
+        }
+        if (result.durationSec > 0f &&
+            (result.durationSec < MIN_PHRASE_DURATION_SEC || result.durationSec > MAX_PHRASE_DURATION_SEC)
+        ) {
+            return false to "invalid_duration(${"%.2f".format(java.util.Locale.US, result.durationSec)}s)"
+        }
+        return true to "verified"
     }
 
     fun isExactHeyVenomTrigger(
         rawRecognizedText: String,
         avgConfidence: Float,
-        minConfidence: Float = 0.45f
+        minConfidence: Float = DEFAULT_MIN_AVG_CONFIDENCE
     ): Boolean {
         if (avgConfidence < minConfidence) return false
         return isWakePhraseMatch(rawRecognizedText)
@@ -192,7 +303,7 @@ object WakeWordMatcher {
 
     /**
      * Evaluates recognized Vosk text against "Hey Venom" while rejecting "[unk]",
-     * isolated "venom" (reduces TV/movie false triggers), and rapid duplicate triggers.
+     * isolated "venom", distractor words, and continuous multi-[unk] sentences.
      */
     fun isWakePhraseMatch(rawRecognizedText: String): Boolean {
         val devClean = rawRecognizedText
@@ -203,7 +314,11 @@ object WakeWordMatcher {
 
         val normalized = normalize(rawRecognizedText)
         if (normalized.isEmpty()) return false
-        val cleanedTokens = normalized.split(" ").filter { it.isNotBlank() && it != "[unk]" && it != "unk" }
+        val allTokens = normalized.split(" ").filter { it.isNotBlank() }
+        val unkTokens = allTokens.count { it == "[unk]" || it == "unk" }
+        // Allow at most 1 stray [unk] (e.g. breath/click before "hey venom"), reject long sentences
+        if (unkTokens > 1) return false
+        val cleanedTokens = allTokens.filter { it != "[unk]" && it != "unk" }
         if (cleanedTokens.size != 2) return false
         val exact = cleanedTokens.joinToString(" ")
         return exact in acceptedExactPhrases

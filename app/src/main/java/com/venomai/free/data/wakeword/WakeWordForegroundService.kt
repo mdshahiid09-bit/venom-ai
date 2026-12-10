@@ -12,6 +12,8 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Build
@@ -338,6 +340,50 @@ class WakeWordForegroundService : Service() {
         }
     }
 
+
+    /**
+     * Detects whether external media/video/music (YouTube, Reels, Spotify, etc.) is currently
+     * playing and distinguishes phone loudspeaker output from wired/Bluetooth headsets.
+     */
+    private fun detectMediaPlaybackGuardState(): MediaPlaybackGuardState {
+        return try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                ?: return MediaPlaybackGuardState.IDLE
+
+            val mediaActiveByConfig = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                am.activePlaybackConfigurations.any { cfg ->
+                    val usage = cfg.audioAttributes.usage
+                    usage == AudioAttributes.USAGE_MEDIA || usage == AudioAttributes.USAGE_GAME
+                }
+            } else {
+                false
+            }
+            val isMediaActive = am.isMusicActive || mediaActiveByConfig
+            if (!isMediaActive) return MediaPlaybackGuardState.IDLE
+
+            val outputs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            val usingHeadset = outputs.any { dev ->
+                when (dev.type) {
+                    AudioDeviceInfo.TYPE_WIRED_HEADSET,
+                    AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+                    AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+                    AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+                    AudioDeviceInfo.TYPE_USB_HEADSET -> true
+                    else -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                        (dev.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                            dev.type == AudioDeviceInfo.TYPE_BLE_SPEAKER)
+                }
+            }
+            if (usingHeadset) {
+                MediaPlaybackGuardState.HEADSET_MEDIA_ACTIVE
+            } else {
+                MediaPlaybackGuardState.LOUDSPEAKER_MEDIA_ACTIVE
+            }
+        } catch (_: Throwable) {
+            MediaPlaybackGuardState.IDLE
+        }
+    }
+
     private fun ensureEngineAndStartListening() {
         val engine = wakeWordEngine ?: VoskWakeWordEngine(
             onWakeDetected = { phrase, _ -> handleServiceWakeDetected(phrase) },
@@ -346,6 +392,7 @@ class WakeWordForegroundService : Service() {
                 val text = when (status) {
                     WakeWordListeningStatus.LISTENING -> "Hey Venom sun raha hai"
                     WakeWordListeningStatus.LOADING_MODEL -> "Loading offline Vosk model..."
+                    WakeWordListeningStatus.PAUSED_FOR_MEDIA -> "Media playing — Wake word paused"
                     WakeWordListeningStatus.PAUSED_FOR_LIVE -> "Venom AI active"
                     WakeWordListeningStatus.ERROR -> "Wake word error"
                     else -> "Hey Venom sun raha hai"
@@ -363,7 +410,8 @@ class WakeWordForegroundService : Service() {
             rmsThresholdProvider = {
                 val level = try { SecurePreferences(this).loadSettings().wakeSensitivityLevel } catch (_: Throwable) { 0.5f }
                 WakeWordMatcher.sensitivityToRmsThreshold(level)
-            }
+            },
+            mediaPlaybackStateProvider = { detectMediaPlaybackGuardState() }
         ).also { wakeWordEngine = it }
 
         if (engine.isListening()) return

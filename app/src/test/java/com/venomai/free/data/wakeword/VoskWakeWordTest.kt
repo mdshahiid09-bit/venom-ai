@@ -146,4 +146,29 @@ class VoskWakeWordTest {
         assertEquals(120, WakeSensitivity.fromId("HIGH").rmsThreshold)
         assertEquals(WakeSensitivity.MEDIUM, WakeSensitivity.fromId("unknown"))
     }
+
+    @Test
+    fun `strict anti-media verification rejects low per-word confidence, distractors, and multi-unk chatter`() {
+        val validJson = """{"result":[{"conf":0.93,"end":0.42,"start":0.10,"word":"hey"},{"conf":0.89,"end":0.86,"start":0.44,"word":"venom"}],"text":"hey venom"}"""
+        val validParsed = WakeWordMatcher.parseVoskDetailedResult(validJson)
+        assertTrue(WakeWordMatcher.isVerifiedHeyVenomTrigger(validParsed).first)
+
+        // Asymmetric confidence: "hey" high, "venom" low (music/speech false match)
+        val weakVenomJson = """{"result":[{"conf":0.96,"end":0.40,"start":0.10,"word":"hey"},{"conf":0.35,"end":0.80,"start":0.42,"word":"venom"}],"text":"hey venom"}"""
+        assertFalse(WakeWordMatcher.isVerifiedHeyVenomTrigger(WakeWordMatcher.parseVoskDetailedResult(weakVenomJson)).first)
+
+        // Continuous video dialogue with multiple [unk] tokens
+        val videoChatterJson = """{"result":[{"conf":1.0,"end":0.2,"start":0.0,"word":"[unk]"},{"conf":1.0,"end":0.4,"start":0.2,"word":"[unk]"},{"conf":0.92,"end":0.7,"start":0.4,"word":"hey"},{"conf":0.90,"end":1.0,"start":0.7,"word":"venom"}],"text":"[unk] [unk] hey venom"}"""
+        assertFalse(WakeWordMatcher.isVerifiedHeyVenomTrigger(WakeWordMatcher.parseVoskDetailedResult(videoChatterJson)).first)
+
+        // Distractor words added to grammar must never trigger
+        assertFalse(WakeWordMatcher.isWakePhraseMatch("hey man"))
+        assertFalse(WakeWordMatcher.isWakePhraseMatch("heaven"))
+        assertFalse(WakeWordMatcher.isWakePhraseMatch("seven"))
+        assertFalse(WakeWordMatcher.isWakePhraseMatch("hai na"))
+
+        // Too-short music beat (< 0.30s)
+        val beatJson = """{"result":[{"conf":0.92,"end":0.18,"start":0.10,"word":"hey"},{"conf":0.91,"end":0.28,"start":0.19,"word":"venom"}],"text":"hey venom"}"""
+        assertFalse(WakeWordMatcher.isVerifiedHeyVenomTrigger(WakeWordMatcher.parseVoskDetailedResult(beatJson)).first)
+    }
 }
