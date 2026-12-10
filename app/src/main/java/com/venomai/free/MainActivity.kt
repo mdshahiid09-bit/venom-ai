@@ -50,6 +50,8 @@ import com.venomai.free.ui.components.GlassConfirmationDialog
 import com.venomai.free.ui.components.VenomBottomBar
 import com.venomai.free.ui.screens.ApiKeySectionScreen
 import com.venomai.free.ui.screens.ChatScreen
+import com.venomai.free.ui.screens.TaskAgentSettingsScreen
+import com.venomai.free.ui.screens.ImageGenerateSettingsScreen
 import com.venomai.free.data.model.UiDesignTheme
 import com.venomai.free.ui.screens.CustomizationScreen
 import com.venomai.free.ui.screens.UiDesignCustomizationScreen
@@ -162,6 +164,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun VenomRootApp(viewModel: VenomViewModel) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val taskAgentState by viewModel.taskAgentState.collectAsStateWithLifecycle()
+    val imageGenerateConfig by viewModel.imageGenerateConfig.collectAsStateWithLifecycle()
+    val imageGenerateStatus by viewModel.imageGenerateStatus.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     var showExitConfirmDialog by remember { mutableStateOf(false) }
@@ -501,6 +506,33 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onOpenUpgrade = { viewModel.navigateTo(AppScreen.BuyPlanSection) }
                 )
 
+                AppScreen.ImageGenerateSection -> ImageGenerateSettingsScreen(
+                    config = imageGenerateConfig,
+                    status = imageGenerateStatus,
+                    onBack = { viewModel.navigateBack() },
+                    onUpdateConfig = { viewModel.updateImageGenerateConfig(it) },
+                    onOpenTaskSettings = { viewModel.navigateTo(AppScreen.TaskAgentSettingsHub) },
+                    onOpenPermissions = { viewModel.navigateTo(AppScreen.PermissionsSection) }
+                )
+
+                AppScreen.TaskAgentSettingsHub -> TaskAgentSettingsScreen(
+                    taskState = taskAgentState,
+                    onBack = { viewModel.navigateBack() },
+                    onUpdateConfig = { viewModel.updateTaskConfig(it) },
+                    onSaveApiKey = { slot, key -> viewModel.saveTaskApiKey(slot, key) },
+                    onFetchModels = { viewModel.fetchTaskModels() },
+                    onTestConnection = { viewModel.testTaskConnection() },
+                    onClearHistory = { viewModel.clearTaskHistory() },
+                    onRefreshTrash = { viewModel.refreshTaskTrash() },
+                    onRestoreTrash = { viewModel.restoreTaskTrash(it) },
+                    onEmptyTrash = { viewModel.emptyTaskTrash() },
+                    onRunMacro = {
+                        viewModel.selectTab(MainTab.CHAT)
+                        viewModel.runTaskMacro(it)
+                    },
+                    onFeedback = { viewModel.showSnackbar(it) }
+                )
+
                 AppScreen.CustomizationSection -> CustomizationScreen(
                     uiState = uiState,
                     onBack = { viewModel.navigateBack() },
@@ -648,7 +680,18 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                                     onRequestClearChat = { viewModel.requestClearChat() },
                                     onStartMic = { requestMicAndToggle() },
                                     onDismissError = { viewModel.dismissErrorBanner() },
-                                    onCopiedFeedback = { viewModel.showSnackbar("Transcript copied to clipboard.") }
+                                    onCopiedFeedback = { viewModel.showSnackbar("Transcript copied to clipboard.") },
+                                    taskState = taskAgentState,
+                                    onOpenTaskSettings = { viewModel.navigateTo(AppScreen.TaskAgentSettingsHub) },
+                                    onSubmitTask = { txt, atts -> viewModel.submitTaskPrompt(txt, atts) },
+                                    onSelectTaskInputMode = { viewModel.setTaskInputMode(it) },
+                                    onConfirmPendingTask = { viewModel.confirmPendingTaskAction() },
+                                    onCancelPendingTask = { viewModel.cancelPendingTaskAction() },
+                                    onRunTaskMacro = { viewModel.runTaskMacro(it) },
+                                    onModifyTaskFileWithAi = { art, ins -> viewModel.modifyTaskFileWithAi(art, ins) },
+                                    onRegenerateTaskMedia = { art, pr -> viewModel.regenerateTaskMedia(art, pr) },
+                                    onClearTaskChat = { viewModel.clearTaskHistory() },
+                                    onTaskFeedback = { viewModel.showSnackbar(it) }
                                 )
 
                                 MainTab.MEMORIES -> MemoriesSectionScreen(

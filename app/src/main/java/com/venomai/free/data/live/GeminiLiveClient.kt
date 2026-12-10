@@ -20,6 +20,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -1225,6 +1226,78 @@ class GeminiLiveClient(
             }
         )
 
+        private fun buildTaskAgentAndTerminalToolDeclarations(): List<JsonObject> = listOf(
+            buildJsonObject {
+                put("name", "task_agent_gateway")
+                put("description", "Dispatch multi-step tasks (folder/file creation, writing detailed content, duplicate APK scans, image/video generation) to the Chat Tasks tab AI provider, inspect live progress, or confirm/cancel pending destructive actions.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("action", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "One of: run_task, inspect_status, confirm_pending, cancel_pending, generate_image, generate_video")
+                        })
+                        put("prompt", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Full task, image, or video instruction from the user")
+                        })
+                    })
+                    put("required", buildJsonArray { add("action") })
+                })
+            },
+            buildJsonObject {
+                put("name", "hidden_terminal_gateway")
+                put("description", "Direct on-demand hidden Android file manager and lightweight shell operations inside /storage/emulated/0. Delete/overwrite requires explicit user confirmation with exact file name and size.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("action", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "One of: list_dir, create_folder, write_file, read_file, rename_move, delete_path, search_files, scan_duplicates, zip_path, unzip_file, restore_trash, run_shell")
+                        })
+                        put("path", buildJsonObject { put("type", "STRING"); put("description", "Target file or folder path") })
+                        put("content", buildJsonObject { put("type", "STRING"); put("description", "File content for write_file") })
+                        put("source", buildJsonObject { put("type", "STRING"); put("description", "Source path for rename_move or zip_path") })
+                        put("dest", buildJsonObject { put("type", "STRING"); put("description", "Destination path for rename_move or unzip_file") })
+                        put("query", buildJsonObject { put("type", "STRING"); put("description", "Search query for search_files") })
+                        put("command", buildJsonObject { put("type", "STRING"); put("description", "Shell command for run_shell") })
+                        put("confirmed", buildJsonObject { put("type", "BOOLEAN"); put("description", "Set true ONLY after user explicitly says Haan/Confirm") })
+                    })
+                    put("required", buildJsonArray { add("action") })
+                })
+            },
+            buildJsonObject {
+                put("name", "image_generate")
+                put("description", "Generate images using the user's selected provider (ChatGPT app, Gemini app, Custom App via Accessibility, or Chat Tasks Tab API), announce progress, analyze the generated image, or switch the active image provider by voice.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("action", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "One of: generate, analyze_last, set_target, get_status")
+                        })
+                        put("prompt", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Detailed image generation prompt when action='generate'")
+                        })
+                        put("target", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Optional target override or new target: chatgpt, gemini, custom_app, tasks_tab")
+                        })
+                        put("custom_package", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Optional Android package name for custom_app")
+                        })
+                        put("custom_app_name", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Optional display name for custom_app")
+                        })
+                    })
+                    put("required", buildJsonArray { add("action") })
+                })
+            }
+        )
+
         fun buildFunctionDeclarationsOnlyJsonArray(): JsonArray = buildAllToolsJsonArray(includeGoogleSearch = false)
 
         fun buildAllToolsJsonArray(
@@ -1243,6 +1316,7 @@ class GeminiLiveClient(
                     buildDeviceAndMemoryDeclarations().forEach { add(decorate(it)) }
                     AppToolRegistry.buildFunctionDeclarationsList().forEach { add(decorate(it)) }
                     buildOverlayAndEdgeToolDeclarations().forEach { add(decorate(it)) }
+                    buildTaskAgentAndTerminalToolDeclarations().forEach { add(decorate(it)) }
                 })
             })
             if (includeGoogleSearch) {

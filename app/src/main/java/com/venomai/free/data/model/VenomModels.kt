@@ -433,6 +433,8 @@ sealed interface AppScreen {
     data object UltraBatterySaverSection : AppScreen
     data object VoiceOverlaySection : AppScreen
     data object ScreenEdgeSection : AppScreen
+    data object TaskAgentSettingsHub : AppScreen
+    data object ImageGenerateSection : AppScreen
 }
 
 data class VenomUiState(

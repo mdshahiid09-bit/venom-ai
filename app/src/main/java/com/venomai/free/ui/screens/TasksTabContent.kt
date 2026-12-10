@@ -1,0 +1,914 @@
+package com.venomai.free.ui.screens
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import com.venomai.free.R
+import com.venomai.free.data.chat.ChatAttachment
+import com.venomai.free.taskagent.TaskAgentUiState
+import com.venomai.free.taskagent.TaskChatMessage
+import com.venomai.free.taskagent.TaskInputMode
+import com.venomai.free.taskagent.TaskMacro
+import com.venomai.free.taskagent.TaskMediaArtifact
+import com.venomai.free.taskagent.TaskMediaExporter
+import com.venomai.free.taskagent.TaskMediaType
+import com.venomai.free.taskagent.TaskMessageRole
+import com.venomai.free.terminal.TerminalFormatters
+import com.venomai.free.ui.components.ClayColors
+import com.venomai.free.ui.components.claySurface
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * Renders the Tasks tab inside ChatScreen using the EXACT same Transcript bubble/chip aesthetic,
+ * plus '+' mode menu (Photo/Camera/File-PDF/Generate Image/Generate Video/Macros),
+ * inline media/file preview/download/modify cards, 2s subtle hidden terminal chip,
+ * and destructive action confirmation card.
+ */
+@Composable
+fun TasksTabBody(
+    taskState: TaskAgentUiState,
+    onSubmitTask: (String, List<ChatAttachment>) -> Unit,
+    onSelectInputMode: (TaskInputMode) -> Unit,
+    onConfirmPending: () -> Unit,
+    onCancelPending: () -> Unit,
+    onRunMacro: (TaskMacro) -> Unit,
+    onModifyFileWithAi: (TaskMediaArtifact, String) -> Unit,
+    onRegenerateMedia: (TaskMediaArtifact, String) -> Unit,
+    onOpenTaskSettings: () -> Unit,
+    onFeedback: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val listState = rememberLazyListState()
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+
+    var inputText by remember { mutableStateOf("") }
+    var pendingAttachments by remember { mutableStateOf<List<ChatAttachment>>(emptyList()) }
+    var showModeMenu by remember { mutableStateOf(false) }
+    var showMacrosRow by remember { mutableStateOf(false) }
+    var isProcessingAttachment by remember { mutableStateOf(false) }
+    var attachNotice by remember { mutableStateOf<String?>(null) }
+    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+    var previewArtifact by remember { mutableStateOf<TaskMediaArtifact?>(null) }
+
+    val imagePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetMultipleContents()
+    ) { uris ->
+        showModeMenu = false
+        if (uris.isNotEmpty()) {
+            isProcessingAttachment = true
+            attachNotice = null
+            scope.launch {
+                val loaded = withContext(Dispatchers.IO) {
+                    uris.take(4).mapNotNull { loadTaskAttachmentFromUri(context, it, forceImage = true) }
+                }
+                isProcessingAttachment = false
+                if (loaded.isNotEmpty()) {
+                    pendingAttachments = (pendingAttachments + loaded).takeLast(4)
+                } else {
+                    attachNotice = "Photo load nahi ho saki."
+                }
+            }
+        }
+    }
+
+    val filePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        showModeMenu = false
+        if (uri != null) {
+            isProcessingAttachment = true
+            attachNotice = null
+            scope.launch {
+                val loaded = withContext(Dispatchers.IO) {
+                    loadTaskAttachmentFromUri(context, uri, forceImage = false)
+                }
+                isProcessingAttachment = false
+                if (loaded != null) {
+                    pendingAttachments = (pendingAttachments + loaded).takeLast(4)
+                } else {
+                    attachNotice = "File read nahi ho saki."
+                }
+            }
+        }
+    }
+
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { ok ->
+        showModeMenu = false
+        val uri = pendingCameraUri
+        pendingCameraUri = null
+        if (ok && uri != null) {
+            isProcessingAttachment = true
+            scope.launch {
+                val loaded = withContext(Dispatchers.IO) {
+                    loadTaskAttachmentFromUri(context, uri, forceImage = true)
+                }
+                isProcessingAttachment = false
+                if (loaded != null) pendingAttachments = (pendingAttachments + loaded).takeLast(4)
+            }
+        }
+    }
+
+    val launchCamera: () -> Unit = {
+        runCatching {
+            val dir = File(context.cacheDir, "task_camera").apply { mkdirs() }
+            val photo = File(dir, "task_cam_${System.currentTimeMillis()}.jpg")
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", photo)
+            pendingCameraUri = uri
+            cameraLauncher.launch(uri)
+        }.onFailure { attachNotice = "Camera open nahi ho saka." }
+    }
+
+    val cameraPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) launchCamera() else attachNotice = "Camera permission chahiye."
+    }
+
+    LaunchedEffect(taskState.messages.size, taskState.isRunning) {
+        if (taskState.messages.isNotEmpty()) {
+            listState.animateScrollToItem(taskState.messages.lastIndex)
+        }
+    }
+
+    Column(modifier = modifier.fillMaxSize()) {
+        // 2-Second Subtle Hidden Terminal Status Chip
+        AnimatedVisibility(
+            visible = !taskState.subtleTerminalChip.isNullOrBlank(),
+            enter = fadeIn(),
+            exit = fadeOut()
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(ClayColors.AccentBlue.copy(alpha = 0.14f))
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_bolt),
+                        contentDescription = null,
+                        tint = ClayColors.AccentBlue,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = taskState.subtleTerminalChip.orEmpty(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ClayColors.AccentBlue,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
+        // Messages Area (Exact same Transcript-style bubble & chip UI)
+        if (taskState.messages.isEmpty() && !taskState.isRunning) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .claySurface(color = ClayColors.SurfaceWhite, cornerRadius = 30.dp, depth = 10.dp)
+                        .padding(22.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_spark),
+                        contentDescription = null,
+                        tint = ClayColors.AccentBlue,
+                        modifier = Modifier.size(32.dp)
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = "Venom Task Agent",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = ClayColors.TextDark,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Ask anything, analyze photos/PDFs, run file & folder tasks via Hidden Terminal, or tap '+' to generate Images & Google Flow Videos.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ClayColors.TextMuted,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = "${taskState.config.primaryProvider.displayName} • ${taskState.config.primaryModel}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ClayColors.AccentBlue,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(ClayColors.AccentBlue.copy(alpha = 0.12f))
+                            .clickable(onClick = onOpenTaskSettings)
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
+            }
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(vertical = 8.dp)
+            ) {
+                items(taskState.messages, key = { it.id }) { msg ->
+                    TaskMessageItem(
+                        msg = msg,
+                        onCopy = {
+                            clipboard.setText(AnnotatedString(msg.text))
+                            onFeedback("Copied to clipboard.")
+                        },
+                        onPreviewArtifact = { previewArtifact = it },
+                        onSaveArtifact = { art ->
+                            scope.launch {
+                                val res = TaskMediaExporter.saveToPublicStorage(context, art)
+                                onFeedback(res.getOrElse { "Save failed: ${it.message}" })
+                            }
+                        },
+                        onShareArtifact = { art ->
+                            TaskMediaExporter.shareArtifact(context, art)
+                                .onFailure { onFeedback("Share failed: ${it.message}") }
+                        }
+                    )
+                }
+
+                if (taskState.isRunning) {
+                    item(key = "task_running_step") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .claySurface(color = ClayColors.SurfaceWhite, cornerRadius = 20.dp, depth = 6.dp)
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = ClayColors.AccentBlue)
+                            Text(
+                                text = taskState.activeStepLabel ?: "Working on task...",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = ClayColors.TextDark,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Destructive Action Confirmation Guard Card (Delete / Overwrite / rm)
+        val pending = taskState.pendingConfirmation
+        if (pending != null) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 6.dp)
+                    .claySurface(color = ClayColors.ChipErrorPink, cornerRadius = 22.dp, depth = 7.dp)
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Confirm ${pending.actionType}: ${pending.fileName}",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = ClayColors.TextDark,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = pending.summaryPrompt,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ClayColors.TextDark
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xFFBE123C))
+                            .clickable(onClick = onConfirmPending)
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("Haan / Confirm", style = MaterialTheme.typography.labelMedium, color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(ClayColors.SurfaceWhite)
+                            .clickable(onClick = onCancelPending)
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("Cancel", style = MaterialTheme.typography.labelMedium, color = ClayColors.TextDark, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        // '+' Mode Menu (Strictly triggers Photo/Camera/File-PDF/Generate Image/Generate Video/Macros)
+        AnimatedVisibility(visible = showModeMenu) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp)
+                    .claySurface(color = ClayColors.SurfaceWhite, cornerRadius = 22.dp, depth = 8.dp)
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ModeTile(R.drawable.ic_camera, "Camera", Color(0x1FF59E0B), Color(0x55F59E0B), Color(0xFFD97706), Modifier.weight(1f)) {
+                        showModeMenu = false
+                        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                        if (granted) launchCamera() else cameraPermLauncher.launch(Manifest.permission.CAMERA)
+                    }
+                    ModeTile(R.drawable.ic_image, "Photo", ClayColors.AccentBlue.copy(alpha = 0.14f), ClayColors.AccentBlue.copy(alpha = 0.35f), ClayColors.AccentBlue, Modifier.weight(1f)) {
+                        imagePicker.launch("image/*")
+                    }
+                    ModeTile(R.drawable.ic_attach_file, "File/PDF", Color(0x1F10B981), Color(0x5510B981), Color(0xFF059669), Modifier.weight(1f)) {
+                        filePicker.launch(arrayOf("*/*"))
+                    }
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ModeTile(R.drawable.ic_spark, "Image Gen", Color(0x1FA855F7), Color(0x55A855F7), Color(0xFF9333EA), Modifier.weight(1f)) {
+                        showModeMenu = false
+                        onSelectInputMode(TaskInputMode.GENERATE_IMAGE)
+                    }
+                    ModeTile(R.drawable.ic_video, "Flow Video", Color(0x1FEC4899), Color(0x55EC4899), Color(0xFFDB2777), Modifier.weight(1f)) {
+                        showModeMenu = false
+                        onSelectInputMode(TaskInputMode.GENERATE_VIDEO)
+                    }
+                    ModeTile(R.drawable.ic_bolt, "Macros", Color(0x1F0EA5E9), Color(0x550EA5E9), Color(0xFF0284C7), Modifier.weight(1f)) {
+                        showModeMenu = false
+                        showMacrosRow = !showMacrosRow
+                    }
+                }
+            }
+        }
+
+        // Quick Macros Strip
+        AnimatedVisibility(visible = showMacrosRow && taskState.config.macros.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                taskState.config.macros.filter { it.enabled }.forEach { macro ->
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(ClayColors.UserBubbleSky)
+                            .border(1.dp, ClayColors.AccentBlue.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                            .clickable {
+                                showMacrosRow = false
+                                onRunMacro(macro)
+                            }
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_bolt),
+                            contentDescription = null,
+                            tint = ClayColors.AccentBlue,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = macro.title,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ClayColors.TextDark,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+
+        // Active Mode Indicator Chip (when Image Gen or Video Gen selected from '+')
+        if (taskState.inputMode != TaskInputMode.ASK_OR_TASK) {
+            Row(
+                modifier = Modifier
+                    .padding(bottom = 6.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(ClayColors.AccentBlue.copy(alpha = 0.16f))
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Mode: ${taskState.inputMode.label}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ClayColors.AccentBlue,
+                    fontWeight = FontWeight.Bold
+                )
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_close),
+                    contentDescription = "Clear Mode",
+                    tint = ClayColors.TextDark,
+                    modifier = Modifier
+                        .size(14.dp)
+                        .clickable { onSelectInputMode(TaskInputMode.ASK_OR_TASK) }
+                )
+            }
+        }
+
+        if (isProcessingAttachment) {
+            Text("Preparing file...", style = MaterialTheme.typography.labelSmall, color = ClayColors.TextMuted, modifier = Modifier.padding(bottom = 4.dp))
+        }
+        if (!attachNotice.isNullOrBlank()) {
+            Text(attachNotice!!, style = MaterialTheme.typography.labelSmall, color = Color(0xFFEF4444), modifier = Modifier.padding(bottom = 4.dp))
+        }
+
+        // Pending Attachments Strip
+        if (pendingAttachments.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                pendingAttachments.forEachIndexed { idx, att ->
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(ClayColors.UserBubbleSky)
+                            .border(1.dp, ClayColors.AccentBlue.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(id = if (att.isImage) R.drawable.ic_image else R.drawable.ic_attach_file),
+                            contentDescription = null,
+                            tint = ClayColors.AccentBlue,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = att.displayName,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ClayColors.TextDark,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_close),
+                            contentDescription = "Remove",
+                            tint = ClayColors.TextMuted,
+                            modifier = Modifier
+                                .size(14.dp)
+                                .clickable {
+                                    pendingAttachments = pendingAttachments.filterIndexed { i, _ -> i != idx }
+                                }
+                        )
+                    }
+                }
+            }
+        }
+
+        // Bottom Input Bar (Same Clay Style as Live Transcript)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(46.dp)
+                    .claySurface(
+                        color = if (showModeMenu) ClayColors.AccentBlue else ClayColors.SurfaceWhite,
+                        cornerRadius = 23.dp,
+                        depth = 7.dp
+                    )
+                    .clickable { showModeMenu = !showModeMenu },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(id = if (showModeMenu) R.drawable.ic_close else R.drawable.ic_add),
+                    contentDescription = if (showModeMenu) "Close Menu" else "Open Modes",
+                    tint = if (showModeMenu) Color.White else ClayColors.TextDark,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
+            OutlinedTextField(
+                value = inputText,
+                onValueChange = { inputText = it },
+                placeholder = {
+                    Text(
+                        text = taskState.inputMode.placeholder,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ClayColors.TextMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(26.dp),
+                modifier = Modifier.weight(1f),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = ClayColors.SurfaceWhite,
+                    unfocusedContainerColor = ClayColors.SurfaceWhite,
+                    focusedTextColor = ClayColors.TextDark,
+                    unfocusedTextColor = ClayColors.TextDark,
+                    focusedBorderColor = ClayColors.AccentBlue,
+                    unfocusedBorderColor = Color.Transparent
+                )
+            )
+
+            Box(
+                modifier = Modifier
+                    .size(46.dp)
+                    .claySurface(color = ClayColors.AccentBlue, cornerRadius = 23.dp, depth = 7.dp)
+                    .clickable {
+                        val txt = inputText.trim()
+                        if (txt.isNotBlank() || pendingAttachments.isNotEmpty()) {
+                            val toSend = pendingAttachments
+                            inputText = ""
+                            pendingAttachments = emptyList()
+                            showModeMenu = false
+                            onSubmitTask(txt, toSend)
+                        }
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_send),
+                    contentDescription = "Send Task",
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+    }
+
+    // Full-screen Media/File Preview, Download & AI Modify Modal
+    val activeArt = previewArtifact
+    if (activeArt != null) {
+        TaskArtifactPreviewDialog(
+            artifact = activeArt,
+            onDismiss = { previewArtifact = null },
+            onFeedback = onFeedback,
+            onRegeneratePrompt = onRegenerateMedia,
+            onModifyFileWithAi = onModifyFileWithAi
+        )
+    }
+}
+
+@Composable
+private fun TaskMessageItem(
+    msg: TaskChatMessage,
+    onCopy: () -> Unit,
+    onPreviewArtifact: (TaskMediaArtifact) -> Unit,
+    onSaveArtifact: (TaskMediaArtifact) -> Unit,
+    onShareArtifact: (TaskMediaArtifact) -> Unit
+) {
+    val timeStr = remember(msg.timestampMs) {
+        SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(msg.timestampMs))
+    }
+
+    if (msg.role == TaskMessageRole.TOOL) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .claySurface(
+                    color = if (msg.isError) ClayColors.ChipErrorPink else ClayColors.ChipSuccessGreen,
+                    cornerRadius = 18.dp,
+                    depth = 5.dp
+                )
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                painter = painterResource(id = if (msg.isError) R.drawable.ic_error else R.drawable.ic_check),
+                contentDescription = null,
+                tint = if (msg.isError) Color(0xFFBE123C) else Color(0xFF047857),
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = "${msg.toolName ?: "tool"}: ${msg.text}",
+                style = MaterialTheme.typography.labelMedium,
+                color = ClayColors.TextDark,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        return
+    }
+
+    val isUser = msg.role == TaskMessageRole.USER
+    val headerLabel = when (msg.role) {
+        TaskMessageRole.USER -> "YOU"
+        TaskMessageRole.INSPECTOR -> "SAFETY GUARD"
+        else -> msg.providerLabel?.uppercase() ?: "TASK AGENT"
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = if (isUser) Alignment.End else Alignment.Start
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+        ) {
+            Text(
+                text = "$headerLabel  $timeStr",
+                style = MaterialTheme.typography.labelSmall,
+                color = ClayColors.TextMuted,
+                fontWeight = FontWeight.SemiBold
+            )
+            Icon(
+                painter = painterResource(id = R.drawable.ic_copy),
+                contentDescription = "Copy",
+                tint = ClayColors.TextMuted,
+                modifier = Modifier
+                    .size(14.dp)
+                    .clickable(onClick = onCopy)
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .claySurface(
+                    color = when {
+                        msg.isError -> ClayColors.ChipErrorPink
+                        isUser -> ClayColors.UserBubbleSky
+                        else -> ClayColors.SurfaceWhite
+                    },
+                    cornerRadius = 22.dp,
+                    depth = 7.dp
+                )
+                .padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (msg.text.isNotBlank()) {
+                Text(
+                    text = msg.text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = ClayColors.TextDark
+                )
+            }
+
+            msg.artifacts.forEach { art ->
+                ArtifactInlineCard(
+                    artifact = art,
+                    onPreview = { onPreviewArtifact(art) },
+                    onSave = { onSaveArtifact(art) },
+                    onShare = { onShareArtifact(art) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArtifactInlineCard(
+    artifact: TaskMediaArtifact,
+    onPreview: () -> Unit,
+    onSave: () -> Unit,
+    onShare: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(ClayColors.UserBubbleSky.copy(alpha = 0.45f))
+            .border(1.dp, ClayColors.AccentBlue.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
+            .clickable(onClick = onPreview)
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        if (artifact.mediaType == TaskMediaType.IMAGE) {
+            val bmp = remember(artifact.localPath) {
+                runCatching { BitmapFactory.decodeFile(artifact.localPath)?.asImageBitmap() }.getOrNull()
+            }
+            if (bmp != null) {
+                Image(
+                    bitmap = bmp,
+                    contentDescription = artifact.displayName,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(170.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                )
+            }
+        }
+
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val iconRes = when (artifact.mediaType) {
+                TaskMediaType.IMAGE -> R.drawable.ic_image
+                TaskMediaType.VIDEO -> R.drawable.ic_video
+                TaskMediaType.PDF -> R.drawable.ic_document
+                TaskMediaType.FILE -> R.drawable.ic_attach_file
+            }
+            Icon(
+                painter = painterResource(id = iconRes),
+                contentDescription = artifact.mediaType.name,
+                tint = ClayColors.AccentBlue,
+                modifier = Modifier.size(22.dp)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = artifact.displayName,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = ClayColors.TextDark,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "${artifact.mediaType.name} • ${TerminalFormatters.formatBytes(artifact.sizeBytes)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ClayColors.TextMuted
+                )
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MiniCardButton(
+                label = when (artifact.mediaType) {
+                    TaskMediaType.VIDEO -> "Play"
+                    TaskMediaType.IMAGE -> "Preview"
+                    else -> "Open / Modify"
+                },
+                onClick = onPreview
+            )
+            MiniCardButton("Download", onClick = onSave)
+            MiniCardButton("Share", onClick = onShare)
+        }
+    }
+}
+
+@Composable
+private fun MiniCardButton(label: String, onClick: () -> Unit) {
+    Text(
+        text = label,
+        style = MaterialTheme.typography.labelSmall,
+        color = ClayColors.AccentBlue,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(ClayColors.SurfaceWhite)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 5.dp)
+    )
+}
+
+@Composable
+private fun ModeTile(
+    iconRes: Int,
+    label: String,
+    bg: Color,
+    border: Color,
+    iconTint: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(bg)
+            .border(1.dp, border, RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)
+    ) {
+        Icon(
+            painter = painterResource(id = iconRes),
+            contentDescription = label,
+            tint = iconTint,
+            modifier = Modifier.size(15.dp)
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = ClayColors.TextDark,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+private fun loadTaskAttachmentFromUri(
+    context: android.content.Context,
+    uri: Uri,
+    forceImage: Boolean
+): ChatAttachment? {
+    return runCatching {
+        val resolver = context.contentResolver
+        val mime = resolver.getType(uri) ?: if (forceImage) "image/jpeg" else "application/octet-stream"
+        val displayName = runCatching {
+            resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        }.getOrNull() ?: "file_${System.currentTimeMillis()}"
+
+        val dir = File(context.cacheDir, "task_attachments").apply { mkdirs() }
+        val localFile = File(dir, "${System.currentTimeMillis()}_${displayName.replace(Regex("[^a-zA-Z0-9._-]"), "_")}")
+        resolver.openInputStream(uri)?.use { input ->
+            localFile.outputStream().use { output -> input.copyTo(output) }
+        } ?: return null
+
+        val isImg = forceImage || mime.startsWith("image/")
+        val b64 = if (isImg && localFile.length() <= 6 * 1024 * 1024) {
+            android.util.Base64.encodeToString(localFile.readBytes(), android.util.Base64.NO_WRAP)
+        } else {
+            ""
+        }
+
+        ChatAttachment(
+            displayName = displayName,
+            mimeType = mime,
+            base64Data = b64,
+            isImage = isImg,
+            localFilePath = localFile.absolutePath
+        )
+    }.getOrNull()
+}

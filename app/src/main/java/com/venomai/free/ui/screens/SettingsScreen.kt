@@ -102,6 +102,16 @@ fun SettingsScreen(
             onClick = { onNavigateSection(AppScreen.ChatVisionSection) }
         )
 
+        // Dedicated Image Generate Tool Settings (ChatGPT / Gemini / Custom App / Tasks Tab)
+        SectionNavCard(
+            iconRes = R.drawable.ic_spark,
+            accent = VenomColors.VioletAccent,
+            title = "Image Generate Studio",
+            subtitle = "Choose ChatGPT, Gemini, Custom App, or Tasks Tab API for voice image generation.",
+            badge = "IMAGE GEN",
+            onClick = { onNavigateSection(AppScreen.ImageGenerateSection) }
+        )
+
         // Voice Overlay (Wake Word Bottom Sheet Styles)
         SectionNavCard(
             iconRes = R.drawable.ic_waveform,

@@ -1,0 +1,1082 @@
+package com.venomai.free.ui.screens
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.Settings
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.venomai.free.R
+import com.venomai.free.taskagent.ImageGenProvider
+import com.venomai.free.taskagent.TaskAgentConfig
+import com.venomai.free.taskagent.TaskAgentUiState
+import com.venomai.free.taskagent.TaskAiProvider
+import com.venomai.free.taskagent.TaskMacro
+import com.venomai.free.taskagent.TaskOutputStyle
+import com.venomai.free.taskagent.VideoGenProvider
+import com.venomai.free.terminal.TerminalFormatters
+import com.venomai.free.ui.components.ClayColors
+import com.venomai.free.ui.components.claySurface
+import java.util.UUID
+
+private enum class TaskSettingsPage(val title: String, val subtitle: String, val badge: String) {
+    HUB("Task Agent Settings", "Configure AI providers, media generation, storage & safety", ""),
+    AI_CONFIG("1. AI Configuration", "OpenRouter, Groq, Gemini, OpenAI, DeepSeek & Custom", "Core"),
+    MEDIA_GEN("2. Image & Video Generation", "Google Flow / Veo, Imagen, Flux & Custom APIs", "Studio"),
+    WORKSPACE("3. Workspace & Storage Paths", "Default root (/storage/emulated/0) & protected folders", "Storage"),
+    SAFETY("4. Safety & Confirmation Rules", "Delete/overwrite guard & blocked shell commands", "Guard"),
+    TERMINAL("5. Hidden Terminal & Tool Controls", "File ops, shell, APK/ZIP/PDF/OCR & timeout", "Engine"),
+    INSPECTOR("6. Gemini Live Inspector & Summary", "Real-time inspection & automatic voice summary", "Live"),
+    LIMITS("7. Task Execution Limits & Logs", "Max steps, auto-retry & task chat history", "Limits"),
+    SAFE_TRASH("8. Safe Trash & Undo Recovery", "Restore accidentally deleted files (.venom_trash)", "Undo"),
+    PROMPT_STYLE("9. Task Prompt & Output Style", "Writing style, language, extension & custom rules", "Prompt"),
+    MACROS("10. Quick Task Macros & Workflows", "1-tap saved automations for Tasks tab", "Macros")
+}
+
+@Composable
+fun TaskAgentSettingsScreen(
+    taskState: TaskAgentUiState,
+    onBack: () -> Unit,
+    onUpdateConfig: ((TaskAgentConfig) -> TaskAgentConfig) -> Unit,
+    onSaveApiKey: (slot: String, key: String) -> Unit,
+    onFetchModels: () -> Unit,
+    onTestConnection: () -> Unit,
+    onClearHistory: () -> Unit,
+    onRefreshTrash: () -> Unit,
+    onRestoreTrash: (String?) -> Unit,
+    onEmptyTrash: () -> Unit,
+    onRunMacro: (TaskMacro) -> Unit,
+    onFeedback: (String) -> Unit
+) {
+    var activePage by remember { mutableStateOf(TaskSettingsPage.HUB) }
+    val cfg = taskState.config
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .padding(horizontal = 18.dp, vertical = 12.dp)
+    ) {
+        // Header
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .claySurface(color = ClayColors.SurfaceWhite, cornerRadius = 22.dp, depth = 7.dp)
+                    .clickable {
+                        if (activePage == TaskSettingsPage.HUB) onBack() else activePage = TaskSettingsPage.HUB
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_arrow_back),
+                    contentDescription = "Back",
+                    tint = ClayColors.TextDark,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = activePage.title,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = ClayColors.TextDark,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = activePage.subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ClayColors.TextMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            when (activePage) {
+                TaskSettingsPage.HUB -> {
+                    // Quick status summary banner
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .claySurface(color = ClayColors.UserBubbleSky, cornerRadius = 22.dp, depth = 7.dp)
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "Active Task AI: ${cfg.primaryProvider.displayName} • ${cfg.primaryModel}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = ClayColors.TextDark,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Image: ${cfg.imageProvider.displayName}  •  Video: ${cfg.videoProvider.displayName}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ClayColors.TextMuted
+                        )
+                        Text(
+                            text = "Storage Root: ${cfg.defaultWorkingDir}  •  BYOK: ${if (taskState.hasPrimaryKey) "Custom Key Active" else "Using Default/Gemini Key"}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ClayColors.AccentBlue,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    TaskSettingsPage.entries.filter { it != TaskSettingsPage.HUB }.forEach { page ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .claySurface(color = ClayColors.SurfaceWhite, cornerRadius = 20.dp, depth = 7.dp)
+                                .clickable {
+                                    if (page == TaskSettingsPage.SAFE_TRASH) onRefreshTrash()
+                                    activePage = page
+                                }
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = page.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = ClayColors.TextDark,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = page.subtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ClayColors.TextMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (page.badge.isNotBlank()) {
+                                Text(
+                                    text = page.badge,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ClayColors.AccentBlue,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(ClayColors.AccentBlue.copy(alpha = 0.12f))
+                                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_chevron_right),
+                                contentDescription = null,
+                                tint = ClayColors.TextMuted,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+
+                TaskSettingsPage.AI_CONFIG -> AiConfigurationSection(
+                    taskState = taskState,
+                    onUpdateConfig = onUpdateConfig,
+                    onSaveApiKey = onSaveApiKey,
+                    onFetchModels = onFetchModels,
+                    onTestConnection = onTestConnection,
+                    onFeedback = onFeedback
+                )
+
+                TaskSettingsPage.MEDIA_GEN -> MediaGenerationSection(
+                    taskState = taskState,
+                    onUpdateConfig = onUpdateConfig,
+                    onSaveApiKey = onSaveApiKey,
+                    onFeedback = onFeedback
+                )
+
+                TaskSettingsPage.WORKSPACE -> WorkspacePathsSection(
+                    cfg = cfg,
+                    onUpdateConfig = onUpdateConfig,
+                    onFeedback = onFeedback
+                )
+
+                TaskSettingsPage.SAFETY -> SafetyRulesSection(
+                    cfg = cfg,
+                    onUpdateConfig = onUpdateConfig
+                )
+
+                TaskSettingsPage.TERMINAL -> HiddenTerminalControlsSection(
+                    cfg = cfg,
+                    onUpdateConfig = onUpdateConfig
+                )
+
+                TaskSettingsPage.INSPECTOR -> InspectorVoiceSection(
+                    cfg = cfg,
+                    onUpdateConfig = onUpdateConfig
+                )
+
+                TaskSettingsPage.LIMITS -> ExecutionLimitsSection(
+                    cfg = cfg,
+                    messageCount = taskState.messages.size,
+                    onUpdateConfig = onUpdateConfig,
+                    onClearHistory = onClearHistory,
+                    onFeedback = onFeedback
+                )
+
+                TaskSettingsPage.SAFE_TRASH -> SafeTrashSection(
+                    taskState = taskState,
+                    onUpdateConfig = onUpdateConfig,
+                    onRestoreTrash = onRestoreTrash,
+                    onEmptyTrash = onEmptyTrash
+                )
+
+                TaskSettingsPage.PROMPT_STYLE -> PromptOutputStyleSection(
+                    cfg = cfg,
+                    onUpdateConfig = onUpdateConfig
+                )
+
+                TaskSettingsPage.MACROS -> QuickMacrosSection(
+                    cfg = cfg,
+                    onUpdateConfig = onUpdateConfig,
+                    onRunMacro = { macro ->
+                        onBack()
+                        onRunMacro(macro)
+                    }
+                )
+            }
+            Spacer(modifier = Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+private fun AiConfigurationSection(
+    taskState: TaskAgentUiState,
+    onUpdateConfig: ((TaskAgentConfig) -> TaskAgentConfig) -> Unit,
+    onSaveApiKey: (String, String) -> Unit,
+    onFetchModels: () -> Unit,
+    onTestConnection: () -> Unit,
+    onFeedback: (String) -> Unit
+) {
+    val cfg = taskState.config
+    var primaryKeyInput by remember { mutableStateOf("") }
+    var fallbackKeyInput by remember { mutableStateOf("") }
+    var showAdvanced by remember { mutableStateOf(false) }
+
+    SettingsCard(title = "Primary AI Provider", subtitle = "Simple & clean setup — BYOK works on all plans") {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            TaskAiProvider.entries.forEach { provider ->
+                SelectableChip(
+                    label = provider.displayName,
+                    selected = cfg.primaryProvider == provider,
+                    onClick = {
+                        onUpdateConfig {
+                            it.copy(
+                                primaryProvider = provider,
+                                primaryModel = provider.defaultFastModel,
+                                fastModel = provider.defaultFastModel,
+                                heavyModel = provider.defaultHeavyModel
+                            )
+                        }
+                    }
+                )
+            }
+        }
+
+        if (cfg.primaryProvider == TaskAiProvider.CUSTOM) {
+            Spacer(modifier = Modifier.height(8.dp))
+            ClayTextField(
+                value = cfg.customBaseUrl,
+                onValueChange = { url -> onUpdateConfig { it.copy(customBaseUrl = url) } },
+                label = "Custom Base URL (OpenAI-Compatible)",
+                placeholder = "https://api.example.com/v1"
+            )
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = primaryKeyInput,
+                onValueChange = { primaryKeyInput = it },
+                label = { Text(if (taskState.hasPrimaryKey) "Primary API Key (Saved — enter to replace)" else "Primary API Key (BYOK)") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.weight(1f),
+                colors = clayTextFieldColors()
+            )
+            ActionPill("Save") {
+                if (primaryKeyInput.isNotBlank()) {
+                    onSaveApiKey("primary", primaryKeyInput)
+                    primaryKeyInput = ""
+                    onFeedback("Primary API key saved securely.")
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+        ClayTextField(
+            value = cfg.primaryModel,
+            onValueChange = { m -> onUpdateConfig { it.copy(primaryModel = m) } },
+            label = "Model ID",
+            placeholder = cfg.primaryProvider.defaultFastModel
+        )
+
+        val quickModels = (taskState.fetchedModels.take(12) + cfg.primaryProvider.suggestedModels).distinct()
+        if (quickModels.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                quickModels.forEach { m ->
+                    SelectableChip(
+                        label = m,
+                        selected = cfg.primaryModel == m,
+                        onClick = { onUpdateConfig { it.copy(primaryModel = m) } }
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            ActionPill(if (taskState.isFetchingModels) "Fetching..." else "Fetch Live Models", onClick = onFetchModels)
+            ActionPill(if (taskState.isTestingConnection) "Testing..." else "Test Connection", onClick = onTestConnection)
+            if (taskState.isFetchingModels || taskState.isTestingConnection) {
+                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = ClayColors.AccentBlue)
+            }
+        }
+
+        if (!taskState.connectionStatusMessage.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = taskState.connectionStatusMessage,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (taskState.connectionStatusMessage.startsWith("Connected") || taskState.connectionStatusMessage.startsWith("Fetched")) Color(0xFF10B981) else Color(0xFFEF4444),
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+    }
+
+    // Collapsible Advanced card so default AI Configuration stays clean and uncluttered
+    SettingsCard(
+        title = "Advanced: Fallback & Heavy Model",
+        subtitle = if (showAdvanced) "Tap to collapse" else "Auto-fallback & fast/heavy routing (optional)",
+        onHeaderClick = { showAdvanced = !showAdvanced }
+    ) {
+        AnimatedVisibility(visible = showAdvanced) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                ToggleRow(
+                    title = "Auto-Fallback Provider",
+                    subtitle = "Switch automatically if Primary provider fails",
+                    checked = cfg.fallbackEnabled,
+                    onCheckedChange = { v -> onUpdateConfig { it.copy(fallbackEnabled = v) } }
+                )
+                if (cfg.fallbackEnabled) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        TaskAiProvider.entries.forEach { p ->
+                            SelectableChip(
+                                label = p.displayName,
+                                selected = cfg.fallbackProvider == p,
+                                onClick = { onUpdateConfig { it.copy(fallbackProvider = p, fallbackModel = p.defaultFastModel) } }
+                            )
+                        }
+                    }
+                    ClayTextField(
+                        value = cfg.fallbackModel,
+                        onValueChange = { m -> onUpdateConfig { it.copy(fallbackModel = m) } },
+                        label = "Fallback Model ID",
+                        placeholder = cfg.fallbackProvider.defaultFastModel
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = fallbackKeyInput,
+                            onValueChange = { fallbackKeyInput = it },
+                            label = { Text(if (taskState.hasFallbackKey) "Fallback API Key (Saved)" else "Fallback API Key") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            modifier = Modifier.weight(1f),
+                            colors = clayTextFieldColors()
+                        )
+                        ActionPill("Save") {
+                            if (fallbackKeyInput.isNotBlank()) {
+                                onSaveApiKey("fallback", fallbackKeyInput)
+                                fallbackKeyInput = ""
+                                onFeedback("Fallback API key saved.")
+                            }
+                        }
+                    }
+                }
+                ToggleRow(
+                    title = "Use Heavy Model for Complex Tasks",
+                    subtitle = "Route long/code tasks to Heavy model automatically",
+                    checked = cfg.useHeavyModelForComplex,
+                    onCheckedChange = { v -> onUpdateConfig { it.copy(useHeavyModelForComplex = v) } }
+                )
+                if (cfg.useHeavyModelForComplex) {
+                    ClayTextField(
+                        value = cfg.heavyModel,
+                        onValueChange = { m -> onUpdateConfig { it.copy(heavyModel = m) } },
+                        label = "Heavy Model ID",
+                        placeholder = cfg.primaryProvider.defaultHeavyModel
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MediaGenerationSection(
+    taskState: TaskAgentUiState,
+    onUpdateConfig: ((TaskAgentConfig) -> TaskAgentConfig) -> Unit,
+    onSaveApiKey: (String, String) -> Unit,
+    onFeedback: (String) -> Unit
+) {
+    val cfg = taskState.config
+    var imgKeyInput by remember { mutableStateOf("") }
+    var vidKeyInput by remember { mutableStateOf("") }
+
+    SettingsCard(title = "Image Generation", subtitle = "Google Imagen/Gemini, OpenRouter/Flux, OpenAI or Custom") {
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            ImageGenProvider.entries.forEach { p ->
+                SelectableChip(
+                    label = p.displayName,
+                    selected = cfg.imageProvider == p,
+                    onClick = { onUpdateConfig { it.copy(imageProvider = p, imageModel = p.defaultModel) } }
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        ClayTextField(
+            value = cfg.imageModel,
+            onValueChange = { m -> onUpdateConfig { it.copy(imageModel = m) } },
+            label = "Image Model ID",
+            placeholder = cfg.imageProvider.defaultModel
+        )
+        if (cfg.imageProvider == ImageGenProvider.CUSTOM_IMAGE) {
+            Spacer(modifier = Modifier.height(8.dp))
+            ClayTextField(
+                value = cfg.customImageBaseUrl,
+                onValueChange = { u -> onUpdateConfig { it.copy(customImageBaseUrl = u) } },
+                label = "Custom Image Endpoint Base URL",
+                placeholder = "https://api.example.com/v1"
+            )
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("1:1", "16:9", "9:16").forEach { ar ->
+                SelectableChip(label = ar, selected = cfg.imageAspectRatio == ar, onClick = {
+                    onUpdateConfig { it.copy(imageAspectRatio = ar) }
+                })
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = imgKeyInput,
+                onValueChange = { imgKeyInput = it },
+                label = { Text(if (taskState.hasImageKey) "Image API Key (Saved)" else "Dedicated Image API Key (optional)") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.weight(1f),
+                colors = clayTextFieldColors()
+            )
+            ActionPill("Save") {
+                if (imgKeyInput.isNotBlank()) {
+                    onSaveApiKey("image", imgKeyInput)
+                    imgKeyInput = ""
+                    onFeedback("Image API key saved.")
+                }
+            }
+        }
+    }
+
+    SettingsCard(title = "Video Generation (Google Flow / Veo & Custom)", subtitle = "Generate videos directly inside Tasks tab") {
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            VideoGenProvider.entries.forEach { p ->
+                SelectableChip(
+                    label = p.displayName,
+                    selected = cfg.videoProvider == p,
+                    onClick = { onUpdateConfig { it.copy(videoProvider = p, videoModel = p.defaultModel) } }
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        ClayTextField(
+            value = cfg.videoModel,
+            onValueChange = { m -> onUpdateConfig { it.copy(videoModel = m) } },
+            label = "Video Model ID",
+            placeholder = cfg.videoProvider.defaultModel
+        )
+        if (cfg.videoProvider == VideoGenProvider.CUSTOM_VIDEO_API) {
+            Spacer(modifier = Modifier.height(8.dp))
+            ClayTextField(
+                value = cfg.customVideoEndpointUrl,
+                onValueChange = { u -> onUpdateConfig { it.copy(customVideoEndpointUrl = u) } },
+                label = "Custom Video Endpoint URL (Replicate/Fal/Kling)",
+                placeholder = "https://api.example.com/v1/video/generate"
+            )
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("16:9", "9:16").forEach { ar ->
+                SelectableChip(label = ar, selected = cfg.videoAspectRatio == ar, onClick = {
+                    onUpdateConfig { it.copy(videoAspectRatio = ar) }
+                })
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = vidKeyInput,
+                onValueChange = { vidKeyInput = it },
+                label = { Text(if (taskState.hasVideoKey) "Video API Key (Saved)" else "Video API Key (optional if Gemini key set)") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.weight(1f),
+                colors = clayTextFieldColors()
+            )
+            ActionPill("Save") {
+                if (vidKeyInput.isNotBlank()) {
+                    onSaveApiKey("video", vidKeyInput)
+                    vidKeyInput = ""
+                    onFeedback("Video API key saved.")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WorkspacePathsSection(
+    cfg: TaskAgentConfig,
+    onUpdateConfig: ((TaskAgentConfig) -> TaskAgentConfig) -> Unit,
+    onFeedback: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val hasAllFiles = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) Environment.isExternalStorageManager() else true
+
+    SettingsCard(title = "All Files Storage Access", subtitle = "Required to manage /storage/emulated/0 folders & duplicate APKs") {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = if (hasAllFiles) "Granted (Full Internal Storage)" else "Not Granted",
+                style = MaterialTheme.typography.labelLarge,
+                color = if (hasAllFiles) Color(0xFF10B981) else Color(0xFFEF4444),
+                fontWeight = FontWeight.Bold
+            )
+            if (!hasAllFiles && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                ActionPill("Grant Access") {
+                    runCatching {
+                        val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+                            data = Uri.parse("package:${context.packageName}")
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        context.startActivity(intent)
+                    }.onFailure { onFeedback("Open Android Settings -> All Files Access manually.") }
+                }
+            }
+        }
+    }
+
+    SettingsCard(title = "Default Paths", subtitle = "Where Hidden Terminal & File Manager operate") {
+        ClayTextField(
+            value = cfg.defaultWorkingDir,
+            onValueChange = { p -> onUpdateConfig { it.copy(defaultWorkingDir = p) } },
+            label = "Default Working Directory",
+            placeholder = "/storage/emulated/0"
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        ClayTextField(
+            value = cfg.defaultOutputSubfolder,
+            onValueChange = { f -> onUpdateConfig { it.copy(defaultOutputSubfolder = f) } },
+            label = "Default Output Subfolder",
+            placeholder = "VenomTasks"
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        ClayTextField(
+            value = cfg.protectedFolders.joinToString(", "),
+            onValueChange = { raw ->
+                val list = raw.split(",").map { it.trim() }.filter { it.isNotBlank() }
+                onUpdateConfig { it.copy(protectedFolders = list) }
+            },
+            label = "Protected Folders (comma-separated)",
+            placeholder = "Android/data, DCIM/Camera"
+        )
+    }
+}
+
+@Composable
+private fun SafetyRulesSection(
+    cfg: TaskAgentConfig,
+    onUpdateConfig: ((TaskAgentConfig) -> TaskAgentConfig) -> Unit
+) {
+    SettingsCard(title = "Confirmation & Safety Guards", subtitle = "Prevents accidental file loss or destructive commands") {
+        ToggleRow(
+            title = "Confirm Before Delete",
+            subtitle = "Show exact file name + size and wait for 'Haan / Confirm'",
+            checked = cfg.requireDeleteConfirmation,
+            onCheckedChange = { v -> onUpdateConfig { it.copy(requireDeleteConfirmation = v) } }
+        )
+        ToggleRow(
+            title = "Confirm Before Overwrite",
+            subtitle = "Ask confirmation before replacing existing files",
+            checked = cfg.requireOverwriteConfirmation,
+            onCheckedChange = { v -> onUpdateConfig { it.copy(requireOverwriteConfirmation = v) } }
+        )
+        ToggleRow(
+            title = "Block Catastrophic Shell Commands",
+            subtitle = "Hard-blocks rm -rf /, mkfs, dd, reboot, etc.",
+            checked = cfg.blockDestructiveShell,
+            onCheckedChange = { v -> onUpdateConfig { it.copy(blockDestructiveShell = v) } }
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        ClayTextField(
+            value = cfg.customBlockedKeywords.joinToString(", "),
+            onValueChange = { raw ->
+                onUpdateConfig { it.copy(customBlockedKeywords = raw.split(",").map { s -> s.trim() }.filter { s -> s.isNotBlank() }) }
+            },
+            label = "Extra Blocked Keywords",
+            placeholder = "format, wipe, factory"
+        )
+    }
+}
+
+@Composable
+private fun HiddenTerminalControlsSection(
+    cfg: TaskAgentConfig,
+    onUpdateConfig: ((TaskAgentConfig) -> TaskAgentConfig) -> Unit
+) {
+    SettingsCard(title = "Hidden Terminal Capabilities", subtitle = "Runs silently on-demand without any visible terminal menu") {
+        ToggleRow(
+            title = "File Manager Operations",
+            subtitle = "Create, edit, rename, move, delete, search & scan duplicates",
+            checked = cfg.enableFileOps,
+            onCheckedChange = { v -> onUpdateConfig { it.copy(enableFileOps = v) } }
+        )
+        ToggleRow(
+            title = "Real Android Shell (/system/bin/sh)",
+            subtitle = "Allow shell commands when required by multi-step tasks",
+            checked = cfg.enableShellCommands,
+            onCheckedChange = { v -> onUpdateConfig { it.copy(enableShellCommands = v) } }
+        )
+        ToggleRow(
+            title = "APK / ZIP / PDF / Image OCR Inspector",
+            subtitle = "Read APK package info, ZIP contents, PDF pages & image text",
+            checked = cfg.enableApkZipPdfOcr,
+            onCheckedChange = { v -> onUpdateConfig { it.copy(enableApkZipPdfOcr = v) } }
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Text("Command Timeout (seconds)", style = MaterialTheme.typography.labelMedium, color = ClayColors.TextDark, fontWeight = FontWeight.Bold)
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(10, 15, 30, 45).forEach { sec ->
+                SelectableChip(label = "${sec}s", selected = cfg.commandTimeoutSec == sec, onClick = {
+                    onUpdateConfig { it.copy(commandTimeoutSec = sec) }
+                })
+            }
+        }
+    }
+}
+
+@Composable
+private fun InspectorVoiceSection(
+    cfg: TaskAgentConfig,
+    onUpdateConfig: ((TaskAgentConfig) -> TaskAgentConfig) -> Unit
+) {
+    SettingsCard(title = "Gemini Live Inspector & Summary", subtitle = "Controls how Gemini Live monitors Tasks tab work") {
+        ToggleRow(
+            title = "Gemini Live Real-Time Inspection",
+            subtitle = "Allow Gemini Live to inspect ongoing steps in Tasks tab",
+            checked = cfg.liveInspectionEnabled,
+            onCheckedChange = { v -> onUpdateConfig { it.copy(liveInspectionEnabled = v) } }
+        )
+        ToggleRow(
+            title = "Auto Voice Summary on Completion",
+            subtitle = "Gemini Live summarizes finished tasks automatically",
+            checked = cfg.autoVoiceSummaryEnabled,
+            onCheckedChange = { v -> onUpdateConfig { it.copy(autoVoiceSummaryEnabled = v) } }
+        )
+        ToggleRow(
+            title = "2-Second Subtle Terminal Chip",
+            subtitle = "Briefly flash command status while hidden terminal runs",
+            checked = cfg.showSubtleTerminalChip,
+            onCheckedChange = { v -> onUpdateConfig { it.copy(showSubtleTerminalChip = v) } }
+        )
+    }
+}
+
+@Composable
+private fun ExecutionLimitsSection(
+    cfg: TaskAgentConfig,
+    messageCount: Int,
+    onUpdateConfig: ((TaskAgentConfig) -> TaskAgentConfig) -> Unit,
+    onClearHistory: () -> Unit,
+    onFeedback: (String) -> Unit
+) {
+    SettingsCard(title = "Execution Limits & History", subtitle = "Control agent loop depth and saved Task chat logs") {
+        Text("Max Steps Per Task", style = MaterialTheme.typography.labelMedium, color = ClayColors.TextDark, fontWeight = FontWeight.Bold)
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(4, 8, 12, 15).forEach { steps ->
+                SelectableChip(label = "$steps steps", selected = cfg.maxStepsPerTask == steps, onClick = {
+                    onUpdateConfig { it.copy(maxStepsPerTask = steps) }
+                })
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        ToggleRow(
+            title = "Auto-Retry on Transient Error",
+            subtitle = "Retry or switch to fallback provider automatically",
+            checked = cfg.autoRetryOnError,
+            onCheckedChange = { v -> onUpdateConfig { it.copy(autoRetryOnError = v) } }
+        )
+        ToggleRow(
+            title = "Persist Task Chat History",
+            subtitle = "Keep task messages and artifact cards across restarts",
+            checked = cfg.keepTaskHistory,
+            onCheckedChange = { v -> onUpdateConfig { it.copy(keepTaskHistory = v) } }
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text("Saved Messages: $messageCount", style = MaterialTheme.typography.labelMedium, color = ClayColors.TextMuted)
+            ActionPill("Clear Task History", tint = Color(0xFFBE123C)) {
+                onClearHistory()
+                onFeedback("Task chat history cleared.")
+            }
+        }
+    }
+}
+
+@Composable
+private fun SafeTrashSection(
+    taskState: TaskAgentUiState,
+    onUpdateConfig: ((TaskAgentConfig) -> TaskAgentConfig) -> Unit,
+    onRestoreTrash: (String?) -> Unit,
+    onEmptyTrash: () -> Unit
+) {
+    val cfg = taskState.config
+    SettingsCard(title = "Safe Trash (.venom_trash)", subtitle = "Undo accidental deletes with 1 tap or voice") {
+        ToggleRow(
+            title = "Enable Safe Trash Recovery",
+            subtitle = "Move deleted files to hidden backup instead of permanent rm",
+            checked = cfg.safeTrashEnabled,
+            onCheckedChange = { v -> onUpdateConfig { it.copy(safeTrashEnabled = v) } }
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Deleted Items (${taskState.trashEntries.size})", style = MaterialTheme.typography.labelLarge, color = ClayColors.TextDark, fontWeight = FontWeight.Bold)
+            if (taskState.trashEntries.isNotEmpty()) {
+                ActionPill("Empty Trash", tint = Color(0xFFBE123C)) { onEmptyTrash() }
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        if (taskState.trashEntries.isEmpty()) {
+            Text("Safe Trash is empty.", style = MaterialTheme.typography.bodySmall, color = ClayColors.TextMuted)
+        } else {
+            taskState.trashEntries.forEach { entry ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(ClayColors.UserBubbleSky.copy(alpha = 0.55f))
+                        .padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(entry.fileName, style = MaterialTheme.typography.labelLarge, color = ClayColors.TextDark, fontWeight = FontWeight.Bold)
+                        Text(TerminalFormatters.formatBytes(entry.sizeBytes), style = MaterialTheme.typography.labelSmall, color = ClayColors.TextMuted)
+                    }
+                    ActionPill("Restore") { onRestoreTrash(entry.id) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PromptOutputStyleSection(
+    cfg: TaskAgentConfig,
+    onUpdateConfig: ((TaskAgentConfig) -> TaskAgentConfig) -> Unit
+) {
+    SettingsCard(title = "Task Prompt & Output Style", subtitle = "How Task AI writes files, notes, and summaries") {
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            TaskOutputStyle.entries.forEach { style ->
+                SelectableChip(label = style.displayName, selected = cfg.outputStyle == style, onClick = {
+                    onUpdateConfig { it.copy(outputStyle = style) }
+                })
+            }
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        Text("Preferred Language", style = MaterialTheme.typography.labelMedium, color = ClayColors.TextDark, fontWeight = FontWeight.Bold)
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Hinglish", "English", "Hindi").forEach { lang ->
+                SelectableChip(label = lang, selected = cfg.preferredLanguage == lang, onClick = {
+                    onUpdateConfig { it.copy(preferredLanguage = lang) }
+                })
+            }
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        Text("Default File Extension", style = MaterialTheme.typography.labelMedium, color = ClayColors.TextDark, fontWeight = FontWeight.Bold)
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(".md", ".txt", ".json", ".html").forEach { ext ->
+                SelectableChip(label = ext, selected = cfg.defaultFileExtension == ext, onClick = {
+                    onUpdateConfig { it.copy(defaultFileExtension = ext) }
+                })
+            }
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        ClayTextField(
+            value = cfg.customSystemInstructions,
+            onValueChange = { ins -> onUpdateConfig { it.copy(customSystemInstructions = ins) } },
+            label = "Custom System Instructions (optional)",
+            placeholder = "e.g., Always organize files inside /VenomTasks with clear headings"
+        )
+    }
+}
+
+@Composable
+private fun QuickMacrosSection(
+    cfg: TaskAgentConfig,
+    onUpdateConfig: ((TaskAgentConfig) -> TaskAgentConfig) -> Unit,
+    onRunMacro: (TaskMacro) -> Unit
+) {
+    var newTitle by remember { mutableStateOf("") }
+    var newPrompt by remember { mutableStateOf("") }
+
+    SettingsCard(title = "Saved Workflows & Macros", subtitle = "Tap Run to execute immediately in Tasks tab") {
+        cfg.macros.forEach { macro ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(ClayColors.UserBubbleSky.copy(alpha = 0.55f))
+                    .padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(macro.title, style = MaterialTheme.typography.labelLarge, color = ClayColors.TextDark, fontWeight = FontWeight.Bold)
+                    Text(macro.prompt, style = MaterialTheme.typography.bodySmall, color = ClayColors.TextMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                ActionPill("Run") { onRunMacro(macro) }
+                ActionPill("Del", tint = Color(0xFFBE123C)) {
+                    onUpdateConfig { it.copy(macros = it.macros.filterNot { m -> m.id == macro.id }) }
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        ClayTextField(value = newTitle, onValueChange = { newTitle = it }, label = "New Macro Title", placeholder = "e.g., Clean Downloads")
+        Spacer(modifier = Modifier.height(6.dp))
+        ClayTextField(value = newPrompt, onValueChange = { newPrompt = it }, label = "Macro Prompt", placeholder = "What should Task AI do?")
+        Spacer(modifier = Modifier.height(8.dp))
+        ActionPill("Add Macro") {
+            if (newTitle.isNotBlank() && newPrompt.isNotBlank()) {
+                val added = TaskMacro(UUID.randomUUID().toString(), newTitle.trim(), newPrompt.trim())
+                onUpdateConfig { it.copy(macros = it.macros + added) }
+                newTitle = ""
+                newPrompt = ""
+            }
+        }
+    }
+}
+
+// ─── REUSABLE CLEAN CLAY COMPONENTS ──────────────────────────────────────────────
+
+@Composable
+private fun SettingsCard(
+    title: String,
+    subtitle: String,
+    onHeaderClick: (() -> Unit)? = null,
+    content: @Composable () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .claySurface(color = ClayColors.SurfaceWhite, cornerRadius = 22.dp, depth = 7.dp)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (onHeaderClick != null) Modifier.clickable(onClick = onHeaderClick) else Modifier)
+        ) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = ClayColors.TextDark, fontWeight = FontWeight.Bold)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = ClayColors.TextMuted)
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        content()
+    }
+}
+
+@Composable
+private fun ToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.labelLarge, color = ClayColors.TextDark, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = ClayColors.TextMuted)
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = ClayColors.AccentBlue)
+        )
+    }
+}
+
+@Composable
+private fun SelectableChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (selected) ClayColors.AccentBlue else ClayColors.UserBubbleSky.copy(alpha = 0.65f))
+            .border(1.dp, if (selected) ClayColors.AccentBlue else ClayColors.AccentBlue.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 7.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (selected) Color.White else ClayColors.TextDark,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun ActionPill(label: String, tint: Color = ClayColors.AccentBlue, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(tint)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+    ) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = Color.White, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun ClayTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    placeholder: String
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        placeholder = { Text(placeholder) },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+        colors = clayTextFieldColors()
+    )
+}
+
+@Composable
+private fun clayTextFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = ClayColors.TextDark,
+    unfocusedTextColor = ClayColors.TextDark,
+    focusedBorderColor = ClayColors.AccentBlue,
+    unfocusedBorderColor = ClayColors.TextMuted.copy(alpha = 0.35f)
+)

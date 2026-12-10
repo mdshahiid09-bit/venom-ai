@@ -1,0 +1,308 @@
+package com.venomai.free.taskagent
+
+import com.venomai.free.terminal.PendingDestructiveAction
+import com.venomai.free.terminal.TrashEntry
+import kotlinx.serialization.Serializable
+
+@Serializable
+enum class TaskAiProvider(
+    val displayName: String,
+    val defaultBaseUrl: String,
+    val defaultFastModel: String,
+    val defaultHeavyModel: String,
+    val suggestedModels: List<String>
+) {
+    OPENROUTER(
+        displayName = "OpenRouter",
+        defaultBaseUrl = "https://openrouter.ai/api/v1",
+        defaultFastModel = "google/gemini-2.5-flash",
+        defaultHeavyModel = "anthropic/claude-3.7-sonnet",
+        suggestedModels = listOf(
+            "google/gemini-2.5-flash",
+            "openai/gpt-4o-mini",
+            "anthropic/claude-3.7-sonnet",
+            "deepseek/deepseek-chat-v3-0324",
+            "meta-llama/llama-3.3-70b-instruct"
+        )
+    ),
+    GROQ(
+        displayName = "Groq",
+        defaultBaseUrl = "https://api.groq.com/openai/v1",
+        defaultFastModel = "llama-3.3-70b-versatile",
+        defaultHeavyModel = "llama-3.3-70b-versatile",
+        suggestedModels = listOf(
+            "llama-3.3-70b-versatile",
+            "llama-3.1-8b-instant",
+            "meta-llama/llama-4-scout-17b-16e-instruct",
+            "qwen-qwq-32b"
+        )
+    ),
+    GEMINI(
+        displayName = "Google Gemini",
+        defaultBaseUrl = "https://generativelanguage.googleapis.com/v1beta",
+        defaultFastModel = "gemini-2.5-flash",
+        defaultHeavyModel = "gemini-2.5-pro",
+        suggestedModels = listOf(
+            "gemini-2.5-flash",
+            "gemini-2.5-pro",
+            "gemini-2.5-flash-lite",
+            "gemini-2.0-flash"
+        )
+    ),
+    OPENAI(
+        displayName = "OpenAI",
+        defaultBaseUrl = "https://api.openai.com/v1",
+        defaultFastModel = "gpt-4o-mini",
+        defaultHeavyModel = "gpt-4o",
+        suggestedModels = listOf("gpt-4o-mini", "gpt-4o", "o3-mini")
+    ),
+    DEEPSEEK(
+        displayName = "DeepSeek",
+        defaultBaseUrl = "https://api.deepseek.com/v1",
+        defaultFastModel = "deepseek-chat",
+        defaultHeavyModel = "deepseek-reasoner",
+        suggestedModels = listOf("deepseek-chat", "deepseek-reasoner")
+    ),
+    CUSTOM(
+        displayName = "Custom OpenAI-Compatible",
+        defaultBaseUrl = "https://api.example.com/v1",
+        defaultFastModel = "gpt-4o-mini",
+        defaultHeavyModel = "gpt-4o",
+        suggestedModels = emptyList()
+    )
+}
+
+@Serializable
+enum class ImageGenProvider(
+    val displayName: String,
+    val defaultModel: String,
+    val suggestedModels: List<String>
+) {
+    GEMINI_IMAGEN(
+        displayName = "Google Gemini / Imagen",
+        defaultModel = "imagen-3.0-generate-002",
+        suggestedModels = listOf(
+            "imagen-3.0-generate-002",
+            "gemini-2.0-flash-exp-image-generation",
+            "gemini-2.5-flash-image-preview"
+        )
+    ),
+    OPENROUTER_IMAGE(
+        displayName = "OpenRouter / Flux",
+        defaultModel = "black-forest-labs/flux-1.1-pro",
+        suggestedModels = listOf(
+            "black-forest-labs/flux-1.1-pro",
+            "black-forest-labs/flux-schnell",
+            "openai/gpt-image-1"
+        )
+    ),
+    OPENAI_DALLE(
+        displayName = "OpenAI Image",
+        defaultModel = "gpt-image-1",
+        suggestedModels = listOf("gpt-image-1", "dall-e-3")
+    ),
+    CUSTOM_IMAGE(
+        displayName = "Custom Image Endpoint",
+        defaultModel = "flux-pro",
+        suggestedModels = emptyList()
+    )
+}
+
+@Serializable
+enum class VideoGenProvider(
+    val displayName: String,
+    val defaultModel: String,
+    val suggestedModels: List<String>
+) {
+    GOOGLE_VEO_FLOW(
+        displayName = "Google Flow / Veo (Gemini API)",
+        defaultModel = "veo-2.0-generate-001",
+        suggestedModels = listOf(
+            "veo-2.0-generate-001",
+            "veo-3.0-generate-preview"
+        )
+    ),
+    CUSTOM_VIDEO_API(
+        displayName = "Custom Video API (Replicate / Fal / Kling)",
+        defaultModel = "kling-v1.6",
+        suggestedModels = listOf("kling-v1.6", "luma-ray-2", "runway-gen3")
+    )
+}
+
+@Serializable
+enum class TaskOutputStyle(val displayName: String, val instruction: String) {
+    BALANCED("Balanced", "Be clear, practical, and well-structured."),
+    DETAILED("Detailed", "Write thorough, rich, well-organized content with clear headings and examples."),
+    CONCISE("Concise", "Keep answers and files short, crisp, and straight to the point."),
+    DEVELOPER("Developer / Code", "Focus on clean code, technical accuracy, and structured markdown.")
+}
+
+@Serializable
+data class TaskMacro(
+    val id: String,
+    val title: String,
+    val prompt: String,
+    val enabled: Boolean = true
+)
+
+@Serializable
+data class TaskAgentConfig(
+    // 1. AI Configuration (Clean + Simple + Powerful)
+    val primaryProvider: TaskAiProvider = TaskAiProvider.GEMINI,
+    val primaryModel: String = "gemini-2.5-flash",
+    val fastModel: String = "gemini-2.5-flash",
+    val heavyModel: String = "gemini-2.5-pro",
+    val useHeavyModelForComplex: Boolean = false,
+    val customBaseUrl: String = "",
+    val fallbackEnabled: Boolean = true,
+    val fallbackProvider: TaskAiProvider = TaskAiProvider.GROQ,
+    val fallbackModel: String = "llama-3.3-70b-versatile",
+
+    // 2. Image & Video Generation (Google Flow / Veo + Imagen / Flux / Custom)
+    val imageProvider: ImageGenProvider = ImageGenProvider.GEMINI_IMAGEN,
+    val imageModel: String = "imagen-3.0-generate-002",
+    val imageAspectRatio: String = "1:1",
+    val customImageBaseUrl: String = "",
+    val videoProvider: VideoGenProvider = VideoGenProvider.GOOGLE_VEO_FLOW,
+    val videoModel: String = "veo-2.0-generate-001",
+    val videoAspectRatio: String = "16:9",
+    val customVideoEndpointUrl: String = "",
+
+    // 3. Workspace & Storage Paths
+    val defaultWorkingDir: String = "/storage/emulated/0",
+    val defaultOutputSubfolder: String = "VenomTasks",
+    val protectedFolders: List<String> = listOf("Android/data", "Android/obb", "DCIM/Camera"),
+
+    // 4. Safety & Confirmation Rules
+    val requireDeleteConfirmation: Boolean = true,
+    val requireOverwriteConfirmation: Boolean = true,
+    val blockDestructiveShell: Boolean = true,
+    val customBlockedKeywords: List<String> = listOf("format", "factory", "wipe"),
+
+    // 5. Hidden Terminal & Tool Controls
+    val enableFileOps: Boolean = true,
+    val enableShellCommands: Boolean = true,
+    val enableApkZipPdfOcr: Boolean = true,
+    val commandTimeoutSec: Int = 15,
+
+    // 6. Gemini Live Inspector & Voice Summary
+    val liveInspectionEnabled: Boolean = true,
+    val autoVoiceSummaryEnabled: Boolean = true,
+    val showSubtleTerminalChip: Boolean = true,
+
+    // 7. Task Execution Limits & Logs
+    val maxStepsPerTask: Int = 8,
+    val autoRetryOnError: Boolean = true,
+    val keepTaskHistory: Boolean = true,
+
+    // 8. Safe Trash & Undo Recovery
+    val safeTrashEnabled: Boolean = true,
+    val trashRetentionDays: Int = 7,
+
+    // 9. Task Prompt & Output Style
+    val outputStyle: TaskOutputStyle = TaskOutputStyle.BALANCED,
+    val preferredLanguage: String = "Hinglish",
+    val defaultFileExtension: String = ".md",
+    val customSystemInstructions: String = "",
+
+    // 10. Quick Task Macros & Saved Workflows
+    val macros: List<TaskMacro> = defaultMacros()
+) {
+    fun effectiveBaseUrl(provider: TaskAiProvider = primaryProvider): String {
+        return if (provider == TaskAiProvider.CUSTOM && customBaseUrl.isNotBlank()) {
+            customBaseUrl.trim().trimEnd('/')
+        } else {
+            provider.defaultBaseUrl
+        }
+    }
+
+    companion object {
+        fun defaultMacros(): List<TaskMacro> = listOf(
+            TaskMacro(
+                id = "macro_dup_apk",
+                title = "Duplicate APK Scan",
+                prompt = "Mere storage mein duplicate APKs aur badi junk files scan karo aur exact size report do (kuch delete mat karna bina confirm kiye)."
+            ),
+            TaskMacro(
+                id = "macro_downloads_audit",
+                title = "Downloads Storage Audit",
+                prompt = "Download folder list karo aur sabse badi files aur file types ka summary batao."
+            ),
+            TaskMacro(
+                id = "macro_large_files",
+                title = "Large Files (>50MB)",
+                prompt = "50 MB se badi saari files scan karke path aur size ke saath list banao."
+            ),
+            TaskMacro(
+                id = "macro_new_project",
+                title = "Create VenomTasks Folder",
+                prompt = "VenomTasks folder banao aur usmein README.md create karo aaj ke date ke saath."
+            )
+        )
+    }
+}
+
+enum class TaskInputMode(val label: String, val placeholder: String) {
+    ASK_OR_TASK("Ask / Task", "Ask anything, attach file, or run a task..."),
+    GENERATE_IMAGE("Generate Image", "Describe the image to generate..."),
+    GENERATE_VIDEO("Generate Video (Flow)", "Describe the video scene (Google Flow / Veo)...")
+}
+
+@Serializable
+enum class TaskMediaType {
+    IMAGE,
+    VIDEO,
+    PDF,
+    FILE
+}
+
+@Serializable
+data class TaskMediaArtifact(
+    val id: String,
+    val displayName: String,
+    val localPath: String,
+    val mimeType: String,
+    val mediaType: TaskMediaType,
+    val sizeBytes: Long = 0L,
+    val promptUsed: String? = null,
+    val createdAtMs: Long = System.currentTimeMillis()
+)
+
+@Serializable
+enum class TaskMessageRole {
+    USER,
+    ASSISTANT,
+    TOOL,
+    INSPECTOR
+}
+
+@Serializable
+data class TaskChatMessage(
+    val id: String,
+    val role: TaskMessageRole,
+    val text: String,
+    val timestampMs: Long = System.currentTimeMillis(),
+    val providerLabel: String? = null,
+    val toolName: String? = null,
+    val isError: Boolean = false,
+    val artifacts: List<TaskMediaArtifact> = emptyList()
+)
+
+data class TaskAgentUiState(
+    val config: TaskAgentConfig = TaskAgentConfig(),
+    val messages: List<TaskChatMessage> = emptyList(),
+    val isRunning: Boolean = false,
+    val activeStepLabel: String? = null,
+    val subtleTerminalChip: String? = null,
+    val inputMode: TaskInputMode = TaskInputMode.ASK_OR_TASK,
+    val pendingConfirmation: PendingDestructiveAction? = null,
+    val hasPrimaryKey: Boolean = false,
+    val hasFallbackKey: Boolean = false,
+    val hasImageKey: Boolean = false,
+    val hasVideoKey: Boolean = false,
+    val fetchedModels: List<String> = emptyList(),
+    val isFetchingModels: Boolean = false,
+    val isTestingConnection: Boolean = false,
+    val connectionStatusMessage: String? = null,
+    val trashEntries: List<TrashEntry> = emptyList()
+)

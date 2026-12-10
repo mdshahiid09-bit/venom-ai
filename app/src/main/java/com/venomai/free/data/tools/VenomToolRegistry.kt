@@ -28,7 +28,10 @@ class VenomToolRegistry(context: Context) {
             "hardware_control_gateway",
             "communication_sos_gateway",
             "productivity_media_gateway",
-            "weather_travel_gateway"
+            "weather_travel_gateway",
+            "task_agent_gateway",
+            "hidden_terminal_gateway",
+            "image_generate"
         )
     }
 
@@ -47,6 +50,9 @@ class VenomToolRegistry(context: Context) {
             "communication_sos_gateway" -> executeCommunicationSos(args)
             "productivity_media_gateway" -> executeProductivityMedia(args, latestCameraJpegProvider)
             "weather_travel_gateway" -> executeWeatherTravel(args)
+            "task_agent_gateway" -> executeTaskAgentGateway(args)
+            "hidden_terminal_gateway" -> executeHiddenTerminalGateway(args)
+            "image_generate" -> executeImageGenerateTool(args, liveFrameSender)
             else -> ToolExecutionResult(
                 responseText = "Unknown gateway tool: $toolName",
                 chatNotice = "Unknown tool",
@@ -324,5 +330,109 @@ class VenomToolRegistry(context: Context) {
             chatNotice = notice,
             isError = isError
         )
+    }
+
+    // ─── TASK AGENT & HIDDEN TERMINAL GATEWAYS (v1.0.143) ───────────────────────
+
+    private fun getOrCreateTaskOrchestrator(): com.venomai.free.taskagent.TaskAgentOrchestrator {
+        return com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator
+            ?: com.venomai.free.taskagent.TaskAgentOrchestrator(
+                context = appContext,
+                fallbackGeminiKeyProvider = { "" },
+                isPaidPlanProvider = { true }
+            ).also { com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator = it }
+    }
+
+    private suspend fun executeTaskAgentGateway(args: JsonObject): ToolExecutionResult {
+        val action = args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+        val prompt = args["prompt"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val orch = getOrCreateTaskOrchestrator()
+        return when (action) {
+            "run_task" -> {
+                if (prompt.isBlank()) return ToolExecutionResult("prompt is required for run_task", "Missing prompt", isError = true)
+                val summary = orch.executePromptSuspend(prompt, emptyList(), com.venomai.free.taskagent.TaskInputMode.ASK_OR_TASK, fromGeminiLive = true)
+                ToolExecutionResult(summary, "Task executed")
+            }
+            "generate_image" -> {
+                if (prompt.isBlank()) return ToolExecutionResult("prompt is required for generate_image", "Missing prompt", isError = true)
+                val summary = orch.executePromptSuspend(prompt, emptyList(), com.venomai.free.taskagent.TaskInputMode.GENERATE_IMAGE, fromGeminiLive = true)
+                ToolExecutionResult(summary, "Image generated")
+            }
+            "generate_video" -> {
+                if (prompt.isBlank()) return ToolExecutionResult("prompt is required for generate_video", "Missing prompt", isError = true)
+                val summary = orch.executePromptSuspend(prompt, emptyList(), com.venomai.free.taskagent.TaskInputMode.GENERATE_VIDEO, fromGeminiLive = true)
+                ToolExecutionResult(summary, "Video generated")
+            }
+            "inspect_status" -> {
+                val status = orch.getInspectorStatusSummary()
+                ToolExecutionResult(status, "Task inspected")
+            }
+            "confirm_pending" -> {
+                val msg = orch.confirmPendingActionSuspend()
+                ToolExecutionResult(msg, "Confirmed")
+            }
+            "cancel_pending" -> {
+                val msg = orch.cancelPendingAction()
+                ToolExecutionResult(msg, "Cancelled")
+            }
+            else -> ToolExecutionResult("Unknown task_agent_gateway action: $action", "Invalid action", isError = true)
+        }
+    }
+
+    private suspend fun executeHiddenTerminalGateway(args: JsonObject): ToolExecutionResult {
+        val action = args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+        val confirmed = args["confirmed"]?.jsonPrimitive?.booleanOrNull ?: false
+        val orch = getOrCreateTaskOrchestrator()
+        val cfg = orch.uiState.value.config
+        val res = orch.executeHiddenTool(cfg, action, args, confirmed)
+        val combined = buildString {
+            append(res.message)
+            if (!res.contentPreview.isNullOrBlank()) {
+                append("\n")
+                append(res.contentPreview.take(4000))
+            }
+        }
+        return ToolExecutionResult(
+            responseText = combined,
+            chatNotice = if (res.requiresConfirmation) "Confirm required" else "Terminal: $action",
+            isError = !res.success && !res.requiresConfirmation
+        )
+    }
+
+    private fun getOrCreateImageGenController(): com.venomai.free.imagegen.ImageGenerateController {
+        return com.venomai.free.imagegen.ImageGenerateRuntimeBridge.controller
+            ?: com.venomai.free.imagegen.ImageGenerateController(appContext).also {
+                com.venomai.free.imagegen.ImageGenerateRuntimeBridge.controller = it
+            }
+    }
+
+    private suspend fun executeImageGenerateTool(
+        args: JsonObject,
+        liveFrameSender: ((ByteArray) -> Boolean)?
+    ): ToolExecutionResult {
+        val action = args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+        val prompt = args["prompt"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val target = args["target"]?.jsonPrimitive?.contentOrNull?.trim()
+        val customPkg = args["custom_package"]?.jsonPrimitive?.contentOrNull?.trim()
+        val customName = args["custom_app_name"]?.jsonPrimitive?.contentOrNull?.trim()
+        val ctrl = getOrCreateImageGenController()
+        return when (action) {
+            "generate" -> {
+                val res = ctrl.generateImage(prompt, target, liveFrameSender)
+                ToolExecutionResult(res, "Image Generate")
+            }
+            "analyze_last" -> {
+                val res = ctrl.analyzeLastGeneratedImage(liveFrameSender)
+                ToolExecutionResult(res, "Image Analyzed")
+            }
+            "set_target" -> {
+                val res = ctrl.setTargetByVoice(target ?: "", customPkg, customName)
+                ToolExecutionResult(res, "Provider Updated")
+            }
+            "get_status" -> {
+                ToolExecutionResult(ctrl.getStatusSummary(), "Image Gen Status")
+            }
+            else -> ToolExecutionResult("Unknown image_generate action: $action", "Invalid action", isError = true)
+        }
     }
 }

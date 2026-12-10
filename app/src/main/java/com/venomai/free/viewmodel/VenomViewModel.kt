@@ -123,6 +123,63 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private val _uiState = MutableStateFlow(VenomUiState())
     val uiState: StateFlow<VenomUiState> = _uiState.asStateFlow()
 
+    val taskAgentOrchestrator = com.venomai.free.taskagent.TaskAgentOrchestrator(
+        context = appContext,
+        fallbackGeminiKeyProvider = { _uiState.value.settings.apiKey },
+        isPaidPlanProvider = { _uiState.value.currentEntitlements().effectivePlan != PlanTier.FREE },
+        onLiveInspectorMessage = { summary ->
+            appendTranscriptMessage(
+                role = TranscriptRole.VENOM,
+                text = summary
+            )
+        }
+    ).also {
+        com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator = it
+    }
+    val taskAgentState: StateFlow<com.venomai.free.taskagent.TaskAgentUiState> = taskAgentOrchestrator.uiState
+
+    val imageGenerateController = com.venomai.free.imagegen.ImageGenerateController(appContext).also {
+        com.venomai.free.imagegen.ImageGenerateRuntimeBridge.controller = it
+    }
+    val imageGenerateConfig: StateFlow<com.venomai.free.imagegen.ImageGenerateConfig> = imageGenerateController.config
+    val imageGenerateStatus: StateFlow<com.venomai.free.imagegen.ImageGenerateStatus> = imageGenerateController.status
+
+    fun updateImageGenerateConfig(transform: (com.venomai.free.imagegen.ImageGenerateConfig) -> com.venomai.free.imagegen.ImageGenerateConfig) {
+        imageGenerateController.updateConfig(transform)
+    }
+
+    fun submitTaskPrompt(prompt: String, attachments: List<com.venomai.free.data.chat.ChatAttachment> = emptyList()) {
+        taskAgentOrchestrator.submitUserPrompt(prompt, attachments, fromGeminiLive = false)
+    }
+
+    fun updateTaskConfig(transform: (com.venomai.free.taskagent.TaskAgentConfig) -> com.venomai.free.taskagent.TaskAgentConfig) {
+        taskAgentOrchestrator.updateConfig(transform)
+    }
+
+    fun saveTaskApiKey(slot: String, key: String) = taskAgentOrchestrator.saveApiKey(slot, key)
+    fun setTaskInputMode(mode: com.venomai.free.taskagent.TaskInputMode) = taskAgentOrchestrator.setInputMode(mode)
+    fun confirmPendingTaskAction() = taskAgentOrchestrator.confirmPendingAction { msg -> showSnackbar(msg) }
+    fun cancelPendingTaskAction() = showSnackbar(taskAgentOrchestrator.cancelPendingAction())
+    fun clearTaskHistory() = taskAgentOrchestrator.clearHistory()
+    fun fetchTaskModels() = taskAgentOrchestrator.fetchModelsForPrimary()
+    fun testTaskConnection() = taskAgentOrchestrator.testPrimaryConnection()
+    fun refreshTaskTrash() = taskAgentOrchestrator.refreshTrash()
+    fun restoreTaskTrash(entryId: String?) = taskAgentOrchestrator.restoreTrash(entryId) { msg -> showSnackbar(msg) }
+    fun emptyTaskTrash() = taskAgentOrchestrator.emptyTrash { msg -> showSnackbar(msg) }
+    fun runTaskMacro(macro: com.venomai.free.taskagent.TaskMacro) = taskAgentOrchestrator.submitUserPrompt(macro.prompt, emptyList(), fromGeminiLive = false)
+    fun modifyTaskFileWithAi(artifact: com.venomai.free.taskagent.TaskMediaArtifact, instruction: String) =
+        taskAgentOrchestrator.modifyFileWithAi(artifact, instruction)
+
+    fun regenerateTaskMedia(artifact: com.venomai.free.taskagent.TaskMediaArtifact, newPrompt: String) {
+        val mode = if (artifact.mediaType == com.venomai.free.taskagent.TaskMediaType.VIDEO) {
+            com.venomai.free.taskagent.TaskInputMode.GENERATE_VIDEO
+        } else {
+            com.venomai.free.taskagent.TaskInputMode.GENERATE_IMAGE
+        }
+        taskAgentOrchestrator.setInputMode(mode)
+        taskAgentOrchestrator.submitUserPrompt(newPrompt, emptyList(), fromGeminiLive = false)
+    }
+
     private val transcriptLock = Any()
     private val pendingUserTranscript = StringBuilder()
     private var lastCommittedUserText: String = ""

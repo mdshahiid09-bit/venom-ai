@@ -52,3 +52,28 @@
     kotlinx.serialization.KSerializer serializer(...);
 }
 -dontwarn java.awt.**
+
+# Task Agent & Hidden Terminal Serialization (v1.0.143)
+-keep,includedescriptorclasses class com.venomai.free.taskagent.**$$serializer { *; }
+-keepclassmembers class com.venomai.free.taskagent.** {
+    *** Companion;
+}
+-keepclasseswithmembers class com.venomai.free.taskagent.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keep,includedescriptorclasses class com.venomai.free.terminal.**$$serializer { *; }
+-keepclassmembers class com.venomai.free.terminal.** {
+    *** Companion;
+}
+-keepclasseswithmembers class com.venomai.free.terminal.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+
+# Image Generate Studio Serialization (v1.0.143)
+-keep,includedescriptorclasses class com.venomai.free.imagegen.**$$serializer { *; }
+-keepclassmembers class com.venomai.free.imagegen.** {
+    *** Companion;
+}
+-keepclasseswithmembers class com.venomai.free.imagegen.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}

@@ -109,8 +109,20 @@ fun ChatScreen(
     onStartMic: () -> Unit,
     onDismissError: () -> Unit,
     onCopiedFeedback: () -> Unit,
+    taskState: com.venomai.free.taskagent.TaskAgentUiState = com.venomai.free.taskagent.TaskAgentUiState(),
+    onOpenTaskSettings: () -> Unit = onOpenSettings,
+    onSubmitTask: (String, List<ChatAttachment>) -> Unit = { _, _ -> },
+    onSelectTaskInputMode: (com.venomai.free.taskagent.TaskInputMode) -> Unit = {},
+    onConfirmPendingTask: () -> Unit = {},
+    onCancelPendingTask: () -> Unit = {},
+    onRunTaskMacro: (com.venomai.free.taskagent.TaskMacro) -> Unit = {},
+    onModifyTaskFileWithAi: (com.venomai.free.taskagent.TaskMediaArtifact, String) -> Unit = { _, _ -> },
+    onRegenerateTaskMedia: (com.venomai.free.taskagent.TaskMediaArtifact, String) -> Unit = { _, _ -> },
+    onClearTaskChat: () -> Unit = {},
+    onTaskFeedback: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    var selectedChatTab by remember { mutableStateOf(0) } // 0 = Live Transcript, 1 = Tasks
     val listState = rememberLazyListState()
     var inputText by remember { mutableStateOf("") }
     var pendingAttachments by remember { mutableStateOf<List<ChatAttachment>>(emptyList()) }
@@ -257,31 +269,22 @@ fun ChatScreen(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    text = "Live Transcript",
+                    text = if (selectedChatTab == 0) "Live Transcript" else "Tasks",
                     style = MaterialTheme.typography.titleLarge,
                     color = ClayColors.TextDark,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                val isLiveHeader = uiState.connectionState != LiveConnectionState.IDLE &&
-                    uiState.connectionState != LiveConnectionState.ERROR
-                val activeHeaderModel = if (isLiveHeader) {
+                val activeHeaderModel = if (selectedChatTab == 0) {
                     val m = com.venomai.free.data.model.VenomPresets.shortModelDisplayName(
                         uiState.activeLiveModelId ?: uiState.settings.modelId
                     )
                     if (uiState.isUsingFallbackLiveModel) "$m (Fallback)" else m
                 } else {
-                    val m = com.venomai.free.data.model.VenomPresets.shortModelDisplayName(
-                        uiState.activeChatModelId ?: com.venomai.free.data.chat.GeminiChatClient.DEFAULT_CHAT_MODEL
-                    )
-                    if (uiState.isUsingFallbackChatModel) "$m (Fallback)" else m
+                    "${taskState.config.primaryProvider.displayName} • ${taskState.config.primaryModel}"
                 }
-                val isFallbackShown = if (isLiveHeader) {
-                    uiState.isUsingFallbackLiveModel
-                } else {
-                    uiState.isUsingFallbackChatModel
-                }
+                val isFallbackShown = selectedChatTab == 0 && uiState.isUsingFallbackLiveModel
                 Text(
                     text = activeHeaderModel,
                     style = MaterialTheme.typography.labelSmall,
@@ -296,7 +299,7 @@ fun ChatScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (uiState.transcripts.isNotEmpty()) {
+                if (selectedChatTab == 0 && uiState.transcripts.isNotEmpty()) {
                     ClayCircleIconButton(
                         iconRes = R.drawable.ic_trash,
                         contentDescription = "Clear Transcript",
@@ -304,14 +307,70 @@ fun ChatScreen(
                         color = ClayColors.ChipErrorPink,
                         onClick = onRequestClearChat
                     )
+                } else if (selectedChatTab == 1 && taskState.messages.isNotEmpty()) {
+                    ClayCircleIconButton(
+                        iconRes = R.drawable.ic_trash,
+                        contentDescription = "Clear Tasks",
+                        tint = Color(0xFFBE123C),
+                        color = ClayColors.ChipErrorPink,
+                        onClick = onClearTaskChat
+                    )
                 }
                 ClayCircleIconButton(
                     iconRes = R.drawable.ic_settings,
-                    contentDescription = "Open Settings",
+                    contentDescription = if (selectedChatTab == 0) "Open Settings" else "Open Task Settings",
                     tint = ClayColors.TextDark,
-                    onClick = onOpenSettings
+                    onClick = if (selectedChatTab == 0) onOpenSettings else onOpenTaskSettings
                 )
             }
+        }
+
+        // Compact Transcript | Tasks Tab Switcher (leaves Live Transcript UI 100% untouched)
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .claySurface(color = ClayColors.SurfaceWhite, cornerRadius = 22.dp, depth = 5.dp)
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            listOf("Transcript" to 0, "Tasks" to 1).forEach { (tabTitle, idx) ->
+                val active = selectedChatTab == idx
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(if (active) ClayColors.AccentBlue else Color.Transparent)
+                        .clickable { selectedChatTab = idx }
+                        .padding(vertical = 7.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = tabTitle,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (active) Color.White else ClayColors.TextMuted,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
+        if (selectedChatTab == 1) {
+            Spacer(modifier = Modifier.height(8.dp))
+            TasksTabBody(
+                taskState = taskState,
+                onSubmitTask = onSubmitTask,
+                onSelectInputMode = onSelectTaskInputMode,
+                onConfirmPending = onConfirmPendingTask,
+                onCancelPending = onCancelPendingTask,
+                onRunMacro = onRunTaskMacro,
+                onModifyFileWithAi = onModifyTaskFileWithAi,
+                onRegenerateMedia = onRegenerateTaskMedia,
+                onOpenTaskSettings = onOpenTaskSettings,
+                onFeedback = onTaskFeedback,
+                modifier = Modifier.weight(1f)
+            )
+            return
         }
 
         if (uiState.errorBanner != null) {

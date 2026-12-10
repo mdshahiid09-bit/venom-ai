@@ -15,4 +15,10 @@
     <cache-path
         name="camera_captures"
         path="camera_captures/" />
+    <cache-path
+        name="task_camera"
+        path="task_camera/" />
+    <cache-path
+        name="shared_task_media"
+        path="shared_task_media/" />
 </paths>

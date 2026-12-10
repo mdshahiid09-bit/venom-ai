@@ -1,0 +1,914 @@
+package com.venomai.free.taskagent
+
+import android.content.Context
+import com.venomai.free.data.chat.ChatAttachment
+import com.venomai.free.terminal.FileOperationResult
+import com.venomai.free.terminal.PendingDestructiveAction
+import com.venomai.free.terminal.TerminalFormatters
+import com.venomai.free.terminal.VenomFileManagerEngine
+import com.venomai.free.terminal.VenomTerminalEngine
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import java.io.File
+import java.util.UUID
+
+/**
+ * Central orchestrator for Venom AI's Tasks Tab, Multi-Provider AI Agent,
+ * Hidden Terminal + File Manager automation, Multimodal Analysis, and Image/Video Generation.
+ * Exposes live state for ChatScreen (Tasks tab) and TaskAgentSettingsScreen,
+ * and bridges Gemini Live voice commands via TaskAgentRuntimeBridge.
+ */
+class TaskAgentOrchestrator(
+    context: Context,
+    private val fallbackGeminiKeyProvider: () -> String,
+    private val isPaidPlanProvider: () -> Boolean,
+    private val onLiveInspectorMessage: (String) -> Unit = {}
+) {
+    private val appContext = context.applicationContext
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val json = Json { ignoreUnknownKeys = true }
+
+    val configStore = TaskAgentConfigStore(appContext)
+    val providerClient = TaskProviderClient(appContext)
+    val fileEngine = VenomFileManagerEngine(appContext)
+    val terminalEngine = VenomTerminalEngine()
+
+    private val _uiState = MutableStateFlow(TaskAgentUiState())
+    val uiState: StateFlow<TaskAgentUiState> = _uiState.asStateFlow()
+
+    init {
+        scope.launch {
+            val cfg = configStore.loadConfig()
+            val hist = if (cfg.keepTaskHistory) configStore.loadHistory() else emptyList()
+            val trash = fileEngine.listTrash()
+            _uiState.update {
+                it.copy(
+                    config = cfg,
+                    messages = hist,
+                    hasPrimaryKey = configStore.getPrimaryApiKey().isNotBlank(),
+                    hasFallbackKey = configStore.getFallbackApiKey().isNotBlank(),
+                    hasImageKey = configStore.getImageApiKey().isNotBlank(),
+                    hasVideoKey = configStore.getVideoApiKey().isNotBlank(),
+                    trashEntries = trash
+                )
+            }
+        }
+    }
+
+    fun updateConfig(transform: (TaskAgentConfig) -> TaskAgentConfig) {
+        val updated = transform(_uiState.value.config)
+        _uiState.update { it.copy(config = updated) }
+        scope.launch { configStore.saveConfig(updated) }
+    }
+
+    fun saveApiKey(slot: String, key: String) {
+        when (slot) {
+            "primary" -> configStore.savePrimaryApiKey(key)
+            "fallback" -> configStore.saveFallbackApiKey(key)
+            "image" -> configStore.saveImageApiKey(key)
+            "video" -> configStore.saveVideoApiKey(key)
+        }
+        _uiState.update {
+            it.copy(
+                hasPrimaryKey = configStore.getPrimaryApiKey().isNotBlank(),
+                hasFallbackKey = configStore.getFallbackApiKey().isNotBlank(),
+                hasImageKey = configStore.getImageApiKey().isNotBlank(),
+                hasVideoKey = configStore.getVideoApiKey().isNotBlank()
+            )
+        }
+    }
+
+    fun setInputMode(mode: TaskInputMode) {
+        _uiState.update { it.copy(inputMode = mode) }
+    }
+
+    fun clearHistory() {
+        _uiState.update { it.copy(messages = emptyList(), pendingConfirmation = null) }
+        scope.launch { configStore.clearHistory() }
+    }
+
+    fun refreshTrash() {
+        scope.launch {
+            val list = fileEngine.listTrash()
+            _uiState.update { it.copy(trashEntries = list) }
+        }
+    }
+
+    fun restoreTrash(entryId: String? = null, onDone: (String) -> Unit = {}) {
+        scope.launch {
+            val res = fileEngine.restoreTrashEntry(entryId)
+            val list = fileEngine.listTrash()
+            _uiState.update { it.copy(trashEntries = list) }
+            onDone(res.message)
+        }
+    }
+
+    fun emptyTrash(onDone: (String) -> Unit = {}) {
+        scope.launch {
+            val count = fileEngine.emptyTrash()
+            _uiState.update { it.copy(trashEntries = emptyList()) }
+            onDone("Safe Trash cleared ($count items removed).")
+        }
+    }
+
+    fun fetchModelsForPrimary() {
+        val cfg = _uiState.value.config
+        val apiKey = resolvePrimaryKey(cfg)
+        _uiState.update { it.copy(isFetchingModels = true, connectionStatusMessage = null) }
+        scope.launch {
+            val result = providerClient.fetchLiveModels(cfg.primaryProvider, apiKey, cfg.customBaseUrl)
+            _uiState.update { state ->
+                result.fold(
+                    onSuccess = { models ->
+                        state.copy(
+                            isFetchingModels = false,
+                            fetchedModels = models,
+                            connectionStatusMessage = "Fetched ${models.size} live models from ${cfg.primaryProvider.displayName}."
+                        )
+                    },
+                    onFailure = { err ->
+                        state.copy(
+                            isFetchingModels = false,
+                            connectionStatusMessage = "Fetch failed: ${err.message}"
+                        )
+                    }
+                )
+            }
+        }
+    }
+
+    fun testPrimaryConnection() {
+        val cfg = _uiState.value.config
+        val apiKey = resolvePrimaryKey(cfg)
+        _uiState.update { it.copy(isTestingConnection = true, connectionStatusMessage = null) }
+        scope.launch {
+            val status = providerClient.testConnection(
+                provider = cfg.primaryProvider,
+                apiKey = apiKey,
+                modelId = cfg.primaryModel,
+                baseUrl = cfg.effectiveBaseUrl(cfg.primaryProvider)
+            )
+            _uiState.update { it.copy(isTestingConnection = false, connectionStatusMessage = status) }
+        }
+    }
+
+    // ─── BYOK PLAN GATING ────────────────────────────────────────────────────────
+
+    private fun canUseAdvancedFeature(needsKeySlot: String = "primary"): Pair<Boolean, String?> {
+        val hasByok = when (needsKeySlot) {
+            "image" -> configStore.getImageApiKey().isNotBlank() || configStore.getPrimaryApiKey().isNotBlank()
+            "video" -> configStore.getVideoApiKey().isNotBlank() || configStore.getPrimaryApiKey().isNotBlank()
+            else -> configStore.hasAnyByokKey()
+        }
+        if (hasByok) return true to null
+        if (isPaidPlanProvider()) return true to null
+        return false to "Ye feature PRO/MAX plan mein unlocked hai — ya Task Settings -> AI Configuration mein apni free BYOK API key add karke turant use karein."
+    }
+
+    private fun resolvePrimaryKey(cfg: TaskAgentConfig): String {
+        val custom = configStore.getPrimaryApiKey()
+        if (custom.isNotBlank()) return custom
+        return if (cfg.primaryProvider == TaskAiProvider.GEMINI) fallbackGeminiKeyProvider() else ""
+    }
+
+    private fun resolveFallbackKey(cfg: TaskAgentConfig): String {
+        val custom = configStore.getFallbackApiKey()
+        if (custom.isNotBlank()) return custom
+        return if (cfg.fallbackProvider == TaskAiProvider.GEMINI) fallbackGeminiKeyProvider() else ""
+    }
+
+    private fun resolveImageKey(cfg: TaskAgentConfig): String {
+        configStore.getImageApiKey().takeIf { it.isNotBlank() }?.let { return it }
+        if (cfg.imageProvider == ImageGenProvider.GEMINI_IMAGEN) {
+            if (cfg.primaryProvider == TaskAiProvider.GEMINI && configStore.getPrimaryApiKey().isNotBlank()) {
+                return configStore.getPrimaryApiKey()
+            }
+            return fallbackGeminiKeyProvider()
+        }
+        return configStore.getPrimaryApiKey()
+    }
+
+    private fun resolveVideoKey(cfg: TaskAgentConfig): String {
+        configStore.getVideoApiKey().takeIf { it.isNotBlank() }?.let { return it }
+        if (cfg.videoProvider == VideoGenProvider.GOOGLE_VEO_FLOW) {
+            if (cfg.primaryProvider == TaskAiProvider.GEMINI && configStore.getPrimaryApiKey().isNotBlank()) {
+                return configStore.getPrimaryApiKey()
+            }
+            return fallbackGeminiKeyProvider()
+        }
+        return configStore.getPrimaryApiKey()
+    }
+
+    // ─── MAIN SUBMISSION ENTRYPOINT ──────────────────────────────────────────────
+
+    fun submitUserPrompt(
+        prompt: String,
+        attachments: List<ChatAttachment> = emptyList(),
+        fromGeminiLive: Boolean = false
+    ) {
+        val cleanPrompt = prompt.trim()
+        if (cleanPrompt.isBlank() && attachments.isEmpty()) return
+
+        val mode = if (fromGeminiLive) TaskInputMode.ASK_OR_TASK else _uiState.value.inputMode
+        scope.launch {
+            executePromptSuspend(cleanPrompt, attachments, mode, fromGeminiLive)
+        }
+    }
+
+    suspend fun executePromptSuspend(
+        prompt: String,
+        attachments: List<ChatAttachment> = emptyList(),
+        mode: TaskInputMode = TaskInputMode.ASK_OR_TASK,
+        fromGeminiLive: Boolean = false
+    ): String {
+        val cfg = _uiState.value.config
+        val userArtifacts = attachments.mapNotNull { att ->
+            val path = att.localFilePath ?: return@mapNotNull null
+            val mediaType = when {
+                att.isImage -> TaskMediaType.IMAGE
+                att.mimeType.contains("pdf", ignoreCase = true) -> TaskMediaType.PDF
+                att.mimeType.startsWith("video/") -> TaskMediaType.VIDEO
+                else -> TaskMediaType.FILE
+            }
+            TaskMediaArtifact(
+                id = UUID.randomUUID().toString(),
+                displayName = att.displayName,
+                localPath = path,
+                mimeType = att.mimeType,
+                mediaType = mediaType,
+                sizeBytes = File(path).takeIf { it.exists() }?.length() ?: 0L
+            )
+        }
+
+        appendMessage(
+            TaskChatMessage(
+                id = UUID.randomUUID().toString(),
+                role = TaskMessageRole.USER,
+                text = prompt.ifBlank { "Analyze attached file(s)" },
+                providerLabel = if (fromGeminiLive) "Dispatched by Gemini Live" else null,
+                artifacts = userArtifacts
+            )
+        )
+
+        // Reset mode after submission so user returns smoothly to default Ask/Task
+        if (!fromGeminiLive && mode != TaskInputMode.ASK_OR_TASK) {
+            _uiState.update { it.copy(inputMode = TaskInputMode.ASK_OR_TASK) }
+        }
+
+        return when (mode) {
+            TaskInputMode.GENERATE_IMAGE -> runImageGeneration(cfg, prompt, fromGeminiLive)
+            TaskInputMode.GENERATE_VIDEO -> runVideoGeneration(cfg, prompt, fromGeminiLive)
+            TaskInputMode.ASK_OR_TASK -> runMultiStepTaskAgent(cfg, prompt, attachments, fromGeminiLive)
+        }
+    }
+
+    private suspend fun runImageGeneration(
+        cfg: TaskAgentConfig,
+        prompt: String,
+        fromGeminiLive: Boolean
+    ): String {
+        val (allowed, reason) = canUseAdvancedFeature("image")
+        if (!allowed) {
+            appendAssistant(reason!!, isError = true)
+            return reason
+        }
+        _uiState.update { it.copy(isRunning = true, activeStepLabel = "Generating image (${cfg.imageProvider.displayName})...") }
+        val res = providerClient.generateImage(cfg, resolveImageKey(cfg), prompt)
+        _uiState.update { it.copy(isRunning = false, activeStepLabel = null) }
+
+        return if (res.success && res.artifact != null) {
+            appendMessage(
+                TaskChatMessage(
+                    id = UUID.randomUUID().toString(),
+                    role = TaskMessageRole.ASSISTANT,
+                    text = res.caption,
+                    providerLabel = "${cfg.imageProvider.displayName} • ${cfg.imageModel}",
+                    artifacts = listOf(res.artifact)
+                )
+            )
+            if (fromGeminiLive && cfg.autoVoiceSummaryEnabled) {
+                onLiveInspectorMessage("Image generate ho gayi hai aur Tasks tab mein preview ke liye ready hai.")
+            }
+            res.caption
+        } else {
+            val err = res.errorMessage ?: "Image generation failed."
+            appendAssistant(err, isError = true)
+            err
+        }
+    }
+
+    private suspend fun runVideoGeneration(
+        cfg: TaskAgentConfig,
+        prompt: String,
+        fromGeminiLive: Boolean
+    ): String {
+        val (allowed, reason) = canUseAdvancedFeature("video")
+        if (!allowed) {
+            appendAssistant(reason!!, isError = true)
+            return reason
+        }
+        _uiState.update { it.copy(isRunning = true, activeStepLabel = "Starting Google Flow / Veo video render...") }
+        val res = providerClient.generateVideo(cfg, resolveVideoKey(cfg), prompt) { step ->
+            _uiState.update { it.copy(activeStepLabel = step) }
+        }
+        _uiState.update { it.copy(isRunning = false, activeStepLabel = null) }
+
+        return if (res.success && res.artifact != null) {
+            appendMessage(
+                TaskChatMessage(
+                    id = UUID.randomUUID().toString(),
+                    role = TaskMessageRole.ASSISTANT,
+                    text = res.caption,
+                    providerLabel = "${cfg.videoProvider.displayName} • ${cfg.videoModel}",
+                    artifacts = listOf(res.artifact)
+                )
+            )
+            if (fromGeminiLive && cfg.autoVoiceSummaryEnabled) {
+                onLiveInspectorMessage("Video generate ho gayi hai aur Tasks tab mein player ke saath ready hai.")
+            }
+            res.caption
+        } else {
+            val err = res.errorMessage ?: "Video generation failed."
+            appendAssistant(err, isError = true)
+            err
+        }
+    }
+
+    // ─── MULTI-STEP AGENT LOOP (TASK AI + HIDDEN TERMINAL + FILE ENGINE) ─────────
+
+    private suspend fun runMultiStepTaskAgent(
+        cfg: TaskAgentConfig,
+        prompt: String,
+        attachments: List<ChatAttachment>,
+        fromGeminiLive: Boolean
+    ): String {
+        _uiState.update { it.copy(isRunning = true, activeStepLabel = "Thinking with ${cfg.primaryProvider.displayName}...") }
+
+        val systemPrompt = buildTaskAgentSystemPrompt(cfg)
+        val initialParts = mutableListOf<MultimodalPart>()
+        val attachmentContext = StringBuilder()
+
+        attachments.forEach { att ->
+            if (att.isImage && !att.base64Data.isNullOrBlank()) {
+                initialParts.add(MultimodalPart(imageBase64 = att.base64Data, mimeType = att.mimeType))
+                attachmentContext.append("\n[Attached Image: ${att.displayName}, path=${att.localFilePath ?: "memory"}]")
+            } else if (!att.localFilePath.isNullOrBlank()) {
+                val readRes = fileEngine.readFileSmart(att.localFilePath, cfg.defaultWorkingDir, cfg.enableApkZipPdfOcr)
+                attachmentContext.append("\n[Attached File: ${att.displayName}, path=${att.localFilePath}]\n${readRes.contentPreview?.take(8000) ?: readRes.message}\n")
+            }
+        }
+
+        val combinedUserPrompt = buildString {
+            append(prompt.ifBlank { "Analyze the attached content carefully." })
+            if (attachmentContext.isNotBlank()) {
+                append("\n\n--- ATTACHED FILES ---\n")
+                append(attachmentContext)
+            }
+        }
+        initialParts.add(0, MultimodalPart(text = combinedUserPrompt))
+
+        val conversation = mutableListOf(AgentConversationTurn("user", initialParts))
+        val createdArtifacts = mutableListOf<TaskMediaArtifact>()
+        var lastProviderLabel = "${cfg.primaryProvider.displayName} • ${cfg.primaryModel}"
+        val maxSteps = cfg.maxStepsPerTask.coerceIn(1, 15)
+
+        val isComplex = prompt.length > 140 || prompt.contains("detail", ignoreCase = true) || prompt.contains("code", ignoreCase = true)
+        val selectedModel = if (cfg.useHeavyModelForComplex && isComplex && cfg.heavyModel.isNotBlank()) {
+            cfg.heavyModel
+        } else {
+            cfg.primaryModel.ifBlank { cfg.fastModel }
+        }
+
+        for (step in 1..maxSteps) {
+            _uiState.update { it.copy(activeStepLabel = "Step $step/$maxSteps • ${cfg.primaryProvider.displayName}...") }
+            val completion = callProviderWithFallback(cfg, selectedModel, systemPrompt, conversation)
+            lastProviderLabel = completion.usedProviderLabel
+
+            if (!completion.success) {
+                _uiState.update { it.copy(isRunning = false, activeStepLabel = null) }
+                val err = completion.errorMessage ?: "Task AI provider error."
+                appendAssistant(err, providerLabel = lastProviderLabel, isError = true)
+                return err
+            }
+
+            val rawReply = completion.text.trim()
+            val parsedTool = tryParseToolCall(rawReply)
+
+            if (parsedTool == null) {
+                // Direct natural final answer
+                _uiState.update { it.copy(isRunning = false, activeStepLabel = null) }
+                appendMessage(
+                    TaskChatMessage(
+                        id = UUID.randomUUID().toString(),
+                        role = TaskMessageRole.ASSISTANT,
+                        text = rawReply,
+                        providerLabel = lastProviderLabel,
+                        artifacts = createdArtifacts
+                    )
+                )
+                if (fromGeminiLive && cfg.liveInspectionEnabled && cfg.autoVoiceSummaryEnabled) {
+                    onLiveInspectorMessage(rawReply.take(400))
+                }
+                return rawReply
+            }
+
+            val (toolName, toolArgs) = parsedTool
+            if (toolName == "final_answer") {
+                val summary = toolArgs["summary"]?.jsonPrimitive?.contentOrNull
+                    ?: toolArgs["text"]?.jsonPrimitive?.contentOrNull
+                    ?: rawReply
+                _uiState.update { it.copy(isRunning = false, activeStepLabel = null) }
+                appendMessage(
+                    TaskChatMessage(
+                        id = UUID.randomUUID().toString(),
+                        role = TaskMessageRole.ASSISTANT,
+                        text = summary,
+                        providerLabel = lastProviderLabel,
+                        artifacts = createdArtifacts
+                    )
+                )
+                if (fromGeminiLive && cfg.liveInspectionEnabled && cfg.autoVoiceSummaryEnabled) {
+                    onLiveInspectorMessage(summary.take(400))
+                }
+                return summary
+            }
+
+            // Execute hidden terminal / file engine tool
+            if (cfg.showSubtleTerminalChip) {
+                flashSubtleTerminalChip("Terminal: $toolName")
+            }
+            _uiState.update { it.copy(activeStepLabel = "Running $toolName (Step $step/$maxSteps)...") }
+            val toolOutcome = executeHiddenTool(cfg, toolName, toolArgs, confirmed = false)
+
+            appendMessage(
+                TaskChatMessage(
+                    id = UUID.randomUUID().toString(),
+                    role = TaskMessageRole.TOOL,
+                    text = toolOutcome.message,
+                    toolName = toolName,
+                    isError = !toolOutcome.success && !toolOutcome.requiresConfirmation
+                )
+            )
+
+            // Track newly created or edited files as previewable/downloadable artifacts
+            if (toolOutcome.success && !toolOutcome.affectedPath.isNullOrBlank() &&
+                toolName in setOf("write_file", "zip_path")
+            ) {
+                val f = File(toolOutcome.affectedPath)
+                if (f.exists() && f.isFile) {
+                    createdArtifacts.add(
+                        TaskMediaArtifact(
+                            id = UUID.randomUUID().toString(),
+                            displayName = f.name,
+                            localPath = f.absolutePath,
+                            mimeType = guessMimeType(f.extension),
+                            mediaType = if (f.extension.equals("pdf", true)) TaskMediaType.PDF else TaskMediaType.FILE,
+                            sizeBytes = f.length()
+                        )
+                    )
+                }
+            }
+
+            // If destructive action requires user confirmation -> pause cleanly and ask user!
+            if (toolOutcome.requiresConfirmation && toolOutcome.pendingAction != null) {
+                _uiState.update {
+                    it.copy(
+                        isRunning = false,
+                        activeStepLabel = null,
+                        pendingConfirmation = toolOutcome.pendingAction
+                    )
+                }
+                appendMessage(
+                    TaskChatMessage(
+                        id = UUID.randomUUID().toString(),
+                        role = TaskMessageRole.INSPECTOR,
+                        text = toolOutcome.pendingAction.summaryPrompt,
+                        providerLabel = "Safety Guard"
+                    )
+                )
+                return toolOutcome.pendingAction.summaryPrompt
+            }
+
+            // Feed tool result back into conversation for next step
+            conversation.add(AgentConversationTurn("assistant", listOf(MultimodalPart(text = rawReply))))
+            val obs = buildString {
+                append("TOOL_RESULT ($toolName): success=${toolOutcome.success}\n")
+                append(toolOutcome.message)
+                if (!toolOutcome.contentPreview.isNullOrBlank()) {
+                    append("\nOUTPUT:\n")
+                    append(toolOutcome.contentPreview.take(8000))
+                }
+            }
+            conversation.add(AgentConversationTurn("user", listOf(MultimodalPart(text = obs))))
+        }
+
+        _uiState.update { it.copy(isRunning = false, activeStepLabel = null) }
+        val maxMsg = "Task $maxSteps steps ke baad complete/stop hua."
+        appendAssistant(maxMsg, providerLabel = lastProviderLabel, artifacts = createdArtifacts)
+        return maxMsg
+    }
+
+    // ─── CONFIRM / CANCEL PENDING DESTRUCTIVE ACTION ─────────────────────────────
+
+    fun confirmPendingAction(onResult: (String) -> Unit = {}) {
+        scope.launch {
+            val result = confirmPendingActionSuspend()
+            onResult(result)
+        }
+    }
+
+    suspend fun confirmPendingActionSuspend(): String {
+        val pending = _uiState.value.pendingConfirmation
+            ?: return "Koi pending confirmation action nahi hai."
+        val cfg = _uiState.value.config
+        _uiState.update { it.copy(pendingConfirmation = null, isRunning = true, activeStepLabel = "Executing confirmed action...") }
+
+        val res = when (pending.actionType) {
+            "DELETE" -> fileEngine.deletePath(
+                rawPath = pending.targetPath,
+                workingDir = cfg.defaultWorkingDir,
+                requireConfirmation = false,
+                confirmed = true,
+                useSafeTrash = cfg.safeTrashEnabled,
+                protectedFolders = cfg.protectedFolders
+            )
+            "OVERWRITE" -> {
+                if (!pending.destPath.isNullOrBlank()) {
+                    fileEngine.renameOrMove(
+                        sourceRaw = pending.targetPath,
+                        destRaw = pending.destPath,
+                        workingDir = cfg.defaultWorkingDir,
+                        requireOverwriteConfirmation = false,
+                        confirmed = true,
+                        protectedFolders = cfg.protectedFolders
+                    )
+                } else {
+                    fileEngine.writeFile(
+                        rawPath = pending.targetPath,
+                        content = pending.newContent.orEmpty(),
+                        workingDir = cfg.defaultWorkingDir,
+                        append = false,
+                        requireOverwriteConfirmation = false,
+                        confirmed = true,
+                        protectedFolders = cfg.protectedFolders
+                    )
+                }
+            }
+            "SHELL_DESTRUCTIVE" -> {
+                val cmdRes = terminalEngine.executeShell(
+                    command = pending.rawCommand.orEmpty(),
+                    workingDir = cfg.defaultWorkingDir,
+                    timeoutSec = cfg.commandTimeoutSec,
+                    blockDestructiveShell = cfg.blockDestructiveShell,
+                    customBlockedKeywords = cfg.customBlockedKeywords,
+                    requireConfirmationForDelete = false,
+                    confirmed = true
+                )
+                FileOperationResult(
+                    success = cmdRes.isSuccess,
+                    message = if (cmdRes.isSuccess) "Shell command executed: ${cmdRes.stdout.ifBlank { "OK" }}" else "Shell failed: ${cmdRes.stderr}"
+                )
+            }
+            else -> FileOperationResult(false, "Unknown pending action.")
+        }
+
+        val trash = fileEngine.listTrash()
+        _uiState.update { it.copy(isRunning = false, activeStepLabel = null, trashEntries = trash) }
+        appendMessage(
+            TaskChatMessage(
+                id = UUID.randomUUID().toString(),
+                role = TaskMessageRole.ASSISTANT,
+                text = res.message,
+                providerLabel = "Confirmed Action",
+                isError = !res.success
+            )
+        )
+        return res.message
+    }
+
+    fun cancelPendingAction(): String {
+        val pending = _uiState.value.pendingConfirmation ?: return "Koi pending action nahi tha."
+        _uiState.update { it.copy(pendingConfirmation = null) }
+        val msg = "Cancelled: '${pending.fileName}' ko touch nahi kiya gaya."
+        appendAssistant(msg, providerLabel = "Safety Guard")
+        return msg
+    }
+
+    // ─── AI FILE MODIFICATION HELPER ─────────────────────────────────────────────
+
+    fun modifyFileWithAi(
+        artifact: TaskMediaArtifact,
+        instruction: String
+    ) {
+        scope.launch {
+            val prompt = "File '${artifact.localPath}' ko read karo, usmein ye modification karo: \"$instruction\", aur updated file save karo (agar overwrite ho to safe tarike se updated file save karo)."
+            executePromptSuspend(prompt, emptyList(), TaskInputMode.ASK_OR_TASK, fromGeminiLive = false)
+        }
+    }
+
+    // ─── HIDDEN TOOL ROUTER ──────────────────────────────────────────────────────
+
+    suspend fun executeHiddenTool(
+        cfg: TaskAgentConfig,
+        toolName: String,
+        args: JsonObject,
+        confirmed: Boolean
+    ): FileOperationResult {
+        val isWriteOrShell = toolName in setOf("create_folder", "write_file", "rename_move", "delete_path", "zip_path", "unzip_file", "run_shell")
+        if (isWriteOrShell) {
+            val (allowed, reason) = canUseAdvancedFeature("primary")
+            if (!allowed) return FileOperationResult(false, reason!!)
+        }
+        val root = cfg.defaultWorkingDir.ifBlank { VenomFileManagerEngine.DEFAULT_ROOT }
+        return when (toolName) {
+            "list_dir" -> {
+                if (!cfg.enableFileOps) return FileOperationResult(false, "File ops disabled in Task Settings.")
+                val path = args["path"]?.jsonPrimitive?.contentOrNull ?: "."
+                fileEngine.listDirectory(path, root)
+            }
+            "create_folder" -> {
+                if (!cfg.enableFileOps) return FileOperationResult(false, "File ops disabled in Task Settings.")
+                val path = args["path"]?.jsonPrimitive?.contentOrNull ?: return FileOperationResult(false, "path missing")
+                fileEngine.createFolder(path, root)
+            }
+            "write_file" -> {
+                if (!cfg.enableFileOps) return FileOperationResult(false, "File ops disabled in Task Settings.")
+                val path = args["path"]?.jsonPrimitive?.contentOrNull ?: return FileOperationResult(false, "path missing")
+                val content = args["content"]?.jsonPrimitive?.contentOrNull ?: ""
+                val append = args["append"]?.jsonPrimitive?.booleanOrNull ?: false
+                fileEngine.writeFile(
+                    rawPath = path,
+                    content = content,
+                    workingDir = root,
+                    append = append,
+                    requireOverwriteConfirmation = cfg.requireOverwriteConfirmation,
+                    confirmed = confirmed,
+                    protectedFolders = cfg.protectedFolders
+                )
+            }
+            "read_file" -> {
+                if (!cfg.enableFileOps) return FileOperationResult(false, "File ops disabled in Task Settings.")
+                val path = args["path"]?.jsonPrimitive?.contentOrNull ?: return FileOperationResult(false, "path missing")
+                fileEngine.readFileSmart(path, root, cfg.enableApkZipPdfOcr)
+            }
+            "rename_move" -> {
+                if (!cfg.enableFileOps) return FileOperationResult(false, "File ops disabled in Task Settings.")
+                val src = args["source"]?.jsonPrimitive?.contentOrNull ?: return FileOperationResult(false, "source missing")
+                val dst = args["dest"]?.jsonPrimitive?.contentOrNull ?: return FileOperationResult(false, "dest missing")
+                fileEngine.renameOrMove(src, dst, root, cfg.requireOverwriteConfirmation, confirmed, cfg.protectedFolders)
+            }
+            "delete_path" -> {
+                if (!cfg.enableFileOps) return FileOperationResult(false, "File ops disabled in Task Settings.")
+                val path = args["path"]?.jsonPrimitive?.contentOrNull ?: return FileOperationResult(false, "path missing")
+                fileEngine.deletePath(
+                    rawPath = path,
+                    workingDir = root,
+                    requireConfirmation = cfg.requireDeleteConfirmation,
+                    confirmed = confirmed,
+                    useSafeTrash = cfg.safeTrashEnabled,
+                    protectedFolders = cfg.protectedFolders
+                )
+            }
+            "search_files" -> {
+                val query = args["query"]?.jsonPrimitive?.contentOrNull ?: ""
+                val ext = args["extension"]?.jsonPrimitive?.contentOrNull
+                val dir = args["path"]?.jsonPrimitive?.contentOrNull?.let { fileEngine.resolvePath(it, root).absolutePath } ?: root
+                fileEngine.searchFiles(query, dir, ext)
+            }
+            "scan_duplicates" -> {
+                val dir = args["path"]?.jsonPrimitive?.contentOrNull?.let { fileEngine.resolvePath(it, root).absolutePath } ?: root
+                val largeMb = args["large_mb"]?.jsonPrimitive?.intOrNull ?: 50
+                val report = fileEngine.scanDuplicateApksAndLargeFiles(dir, largeMb)
+                val summary = buildString {
+                    append("Scanned ${report.totalFilesScanned} files in ${report.scannedDir}\n")
+                    append("Reclaimable Space: ${TerminalFormatters.formatBytes(report.totalReclaimableBytes)}\n\n")
+                    if (report.duplicateApkGroups.isNotEmpty()) {
+                        append("Duplicate APKs (${report.duplicateApkGroups.size} groups):\n")
+                        report.duplicateApkGroups.take(12).forEach { grp ->
+                            append("- ${grp.label} (${grp.items.size} copies, save ${TerminalFormatters.formatBytes(grp.reclaimableBytes)}):\n")
+                            grp.items.forEach { item ->
+                                append("   • ${item.fileName} v${item.versionName} (${TerminalFormatters.formatBytes(item.sizeBytes)}) -> ${item.filePath}\n")
+                            }
+                        }
+                    } else {
+                        append("Duplicate APKs: None found.\n")
+                    }
+                    if (report.largeFiles.isNotEmpty()) {
+                        append("\nLarge Files (>= ${largeMb}MB):\n")
+                        report.largeFiles.take(10).forEach {
+                            append("- ${it.fileName} (${TerminalFormatters.formatBytes(it.sizeBytes)}) -> ${it.filePath}\n")
+                        }
+                    }
+                    if (report.junkFiles.isNotEmpty()) {
+                        append("\nTemp/Junk Files (${report.junkFiles.size} found)\n")
+                    }
+                }
+                FileOperationResult(true, "Scan complete (${report.duplicateApkGroups.size} duplicate APK groups, ${report.largeFiles.size} large files)", dir, contentPreview = summary)
+            }
+            "zip_path" -> {
+                val src = args["source"]?.jsonPrimitive?.contentOrNull ?: return FileOperationResult(false, "source missing")
+                val out = args["output_zip"]?.jsonPrimitive?.contentOrNull ?: return FileOperationResult(false, "output_zip missing")
+                fileEngine.zipPath(src, out, root)
+            }
+            "unzip_file" -> {
+                val zip = args["zip_path"]?.jsonPrimitive?.contentOrNull ?: return FileOperationResult(false, "zip_path missing")
+                val dst = args["dest_dir"]?.jsonPrimitive?.contentOrNull ?: return FileOperationResult(false, "dest_dir missing")
+                fileEngine.unzipFile(zip, dst, root)
+            }
+            "restore_trash" -> {
+                fileEngine.restoreTrashEntry(args["id"]?.jsonPrimitive?.contentOrNull)
+            }
+            "run_shell" -> {
+                if (!cfg.enableShellCommands) return FileOperationResult(false, "Hidden shell commands disabled in Task Settings.")
+                val cmd = args["command"]?.jsonPrimitive?.contentOrNull ?: return FileOperationResult(false, "command missing")
+                val res = terminalEngine.executeShell(
+                    command = cmd,
+                    workingDir = root,
+                    timeoutSec = cfg.commandTimeoutSec,
+                    blockDestructiveShell = cfg.blockDestructiveShell,
+                    customBlockedKeywords = cfg.customBlockedKeywords,
+                    requireConfirmationForDelete = cfg.requireDeleteConfirmation,
+                    confirmed = confirmed
+                )
+                FileOperationResult(
+                    success = res.isSuccess,
+                    message = if (res.isSuccess) "Shell OK (exit 0, ${res.durationMs}ms)" else res.stderr.ifBlank { "Exit code ${res.exitCode}" },
+                    contentPreview = res.stdout.ifBlank { res.stderr },
+                    requiresConfirmation = res.requiresConfirmation,
+                    pendingAction = res.pendingAction
+                )
+            }
+            else -> FileOperationResult(false, "Unknown tool: $toolName")
+        }
+    }
+
+    private suspend fun callProviderWithFallback(
+        cfg: TaskAgentConfig,
+        modelId: String,
+        systemPrompt: String,
+        turns: List<AgentConversationTurn>
+    ): TaskCompletionResult {
+        val primary = providerClient.completeChat(
+            provider = cfg.primaryProvider,
+            apiKey = resolvePrimaryKey(cfg),
+            modelId = modelId,
+            baseUrl = cfg.effectiveBaseUrl(cfg.primaryProvider),
+            systemPrompt = systemPrompt,
+            turns = turns
+        )
+        if (primary.success) return primary
+        if (cfg.fallbackEnabled) {
+            val fbKey = resolveFallbackKey(cfg)
+            if (fbKey.isNotBlank()) {
+                return providerClient.completeChat(
+                    provider = cfg.fallbackProvider,
+                    apiKey = fbKey,
+                    modelId = cfg.fallbackModel.ifBlank { cfg.fallbackProvider.defaultFastModel },
+                    baseUrl = cfg.effectiveBaseUrl(cfg.fallbackProvider),
+                    systemPrompt = systemPrompt,
+                    turns = turns
+                )
+            }
+        }
+        return primary
+    }
+
+    private fun buildTaskAgentSystemPrompt(cfg: TaskAgentConfig): String {
+        return buildString {
+            append("You are Venom Task Agent — an autonomous Android file manager, hidden terminal, and multimodal assistant.\n")
+            append("Preferred language: ${cfg.preferredLanguage}. Output style: ${cfg.outputStyle.instruction}\n")
+            append("Default working directory: ${cfg.defaultWorkingDir}. Default new folder/output subfolder when user doesn't specify a path: ${cfg.defaultWorkingDir}/${cfg.defaultOutputSubfolder}.\n")
+            append("Default file extension if unspecified: ${cfg.defaultFileExtension}.\n")
+            if (cfg.customSystemInstructions.isNotBlank()) {
+                append("User Custom Instructions: ${cfg.customSystemInstructions}\n")
+            }
+            append(
+                """
+When you need to perform a file manager or terminal action, respond with ONLY a single raw JSON object (no markdown fences) in this exact schema:
+{"action":"tool_call","tool":"<TOOL_NAME>","args":{...}}
+
+Available tools:
+- create_folder: {"path":"..."}
+- write_file: {"path":"...","content":"...","append":false}
+- read_file: {"path":"..."} (supports text, code, JSON, MD, PDF, APK metadata, ZIP list, Image OCR)
+- list_dir: {"path":"."}
+- rename_move: {"source":"...","dest":"..."}
+- delete_path: {"path":"..."} (ALWAYS triggers safety confirmation with file name + size)
+- search_files: {"query":"...","extension":"apk","path":"."}
+- scan_duplicates: {"path":".","large_mb":50}
+- zip_path: {"source":"...","output_zip":"..."}
+- unzip_file: {"zip_path":"...","dest_dir":"..."}
+- restore_trash: {}
+- run_shell: {"command":"..."}
+
+When the task is complete (or for normal Q&A / photo / file analysis that needs no tool), respond directly in natural ${cfg.preferredLanguage} text (or {"action":"final_answer","summary":"..."}). Never fabricate file paths or claim a file was created unless write_file returned success=true.
+                """.trimIndent()
+            )
+        }
+    }
+
+    private fun tryParseToolCall(raw: String): Pair<String, JsonObject>? {
+        val cleaned = raw
+            .removePrefix("```json")
+            .removePrefix("```")
+            .removeSuffix("```")
+            .trim()
+        if (!cleaned.startsWith("{") || !cleaned.endsWith("}")) return null
+        return runCatching {
+            val obj = json.parseToJsonElement(cleaned).jsonObject
+            val action = obj["action"]?.jsonPrimitive?.contentOrNull ?: return null
+            if (action == "final_answer") return "final_answer" to obj
+            if (action != "tool_call") return null
+            val tool = obj["tool"]?.jsonPrimitive?.contentOrNull ?: return null
+            val args = obj["args"]?.jsonObject ?: JsonObject(emptyMap())
+            tool to args
+        }.getOrNull()
+    }
+
+    private fun flashSubtleTerminalChip(label: String) {
+        _uiState.update { it.copy(subtleTerminalChip = label) }
+        scope.launch {
+            delay(2000L)
+            _uiState.update { state ->
+                if (state.subtleTerminalChip == label) state.copy(subtleTerminalChip = null) else state
+            }
+        }
+    }
+
+    private fun appendAssistant(
+        text: String,
+        providerLabel: String? = null,
+        isError: Boolean = false,
+        artifacts: List<TaskMediaArtifact> = emptyList()
+    ) {
+        appendMessage(
+            TaskChatMessage(
+                id = UUID.randomUUID().toString(),
+                role = TaskMessageRole.ASSISTANT,
+                text = text,
+                providerLabel = providerLabel,
+                isError = isError,
+                artifacts = artifacts
+            )
+        )
+    }
+
+    private fun appendMessage(msg: TaskChatMessage) {
+        val updated = (_uiState.value.messages + msg).takeLast(80)
+        _uiState.update { it.copy(messages = updated) }
+        if (_uiState.value.config.keepTaskHistory) {
+            scope.launch { configStore.saveHistory(updated) }
+        }
+    }
+
+    fun getInspectorStatusSummary(): String {
+        val st = _uiState.value
+        val pending = st.pendingConfirmation
+        return when {
+            pending != null -> "Waiting for user confirmation: ${pending.summaryPrompt}"
+            st.isRunning -> "Task running: ${st.activeStepLabel ?: "Working..."} (Provider: ${st.config.primaryProvider.displayName} • ${st.config.primaryModel})"
+            st.messages.isEmpty() -> "No active task in Tasks tab."
+            else -> {
+                val last = st.messages.lastOrNull { it.role == TaskMessageRole.ASSISTANT }
+                "Idle. Last completed result: ${last?.text?.take(300) ?: "None"}"
+            }
+        }
+    }
+
+    private fun guessMimeType(ext: String): String = when (ext.lowercase()) {
+        "png" -> "image/png"
+        "jpg", "jpeg" -> "image/jpeg"
+        "webp" -> "image/webp"
+        "mp4" -> "video/mp4"
+        "pdf" -> "application/pdf"
+        "zip" -> "application/zip"
+        "apk" -> "application/vnd.android.package-archive"
+        "json" -> "application/json"
+        "md" -> "text/markdown"
+        "html" -> "text/html"
+        else -> "text/plain"
+    }
+}
+
+/**
+ * Lightweight singleton bridge so VenomToolRegistry (used by both VenomViewModel
+ * and WakeWordForegroundService) can dispatch, inspect, and confirm tasks cleanly.
+ */
+object TaskAgentRuntimeBridge {
+    @Volatile
+    var orchestrator: TaskAgentOrchestrator? = null
+}
