@@ -234,6 +234,10 @@ object VenomOverlayController {
         uiStateFlow.update { it.copy(statusText = statusLabel) }
     }
 
+    fun resetSilenceTimer() {
+        // Silence timeout is managed by the active session / SpeechRecognizer.
+    }
+
     fun updateAudioLevel(level: Float) {
         uiStateFlow.update { it.copy(voiceLevel = level.coerceIn(0.05f, 1f)) }
     }
