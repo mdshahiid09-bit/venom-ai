@@ -428,7 +428,6 @@ sealed interface AppScreen {
     data object InterruptBargeInSection : AppScreen
     data object FavoriteContactsSection : AppScreen
     data object FavoriteContactsSettingsSection : AppScreen
-    data object AntigravityWorkspaceSection : AppScreen
     data object UltraBatterySaverSection : AppScreen
 }
 

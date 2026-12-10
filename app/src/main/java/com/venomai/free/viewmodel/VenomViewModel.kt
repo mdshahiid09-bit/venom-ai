@@ -1208,7 +1208,6 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 AppScreen.BuyPlanSection,
                 AppScreen.OwnerVoiceIdSection,
                 AppScreen.InterruptBargeInSection,
-                AppScreen.AntigravityWorkspaceSection,
                 AppScreen.PermissionsSection,
                 AppScreen.MemoriesSection,
                 AppScreen.LogsSection,
@@ -3696,7 +3695,6 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         storage.clearUserProfile()
         storage.clearGirlfriendMode()
         storage.clearCustomerLicenseState()
-        storage.clearAntigravityAccount()
         memoryStore.clearAll()
         _uiState.update {
             it.copy(

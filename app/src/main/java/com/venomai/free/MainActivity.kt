@@ -48,7 +48,6 @@ import com.venomai.free.ui.components.AmbientGlassBackground
 import com.venomai.free.ui.components.ClayPastelBackground
 import com.venomai.free.ui.components.GlassConfirmationDialog
 import com.venomai.free.ui.components.VenomBottomBar
-import com.venomai.free.antigravity.ui.AntigravityWorkspaceRoot
 import com.venomai.free.ui.screens.ApiKeySectionScreen
 import com.venomai.free.ui.screens.ChatScreen
 import com.venomai.free.data.model.UiDesignTheme
@@ -222,9 +221,8 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
     }
 
     val systemDark = isSystemInDarkTheme()
-    val isAntigravityScreen = uiState.currentScreen == AppScreen.AntigravityWorkspaceSection
     val activeUiDesign = UiDesignTheme.fromId(uiState.settings.uiDesignThemeId)
-    val useDarkStatusBar = uiState.appDarkMode || isAntigravityScreen || (activeUiDesign != UiDesignTheme.DEFAULT && activeUiDesign.spec.isDark)
+    val useDarkStatusBar = uiState.appDarkMode || (activeUiDesign != UiDesignTheme.DEFAULT && activeUiDesign.spec.isDark)
     LaunchedEffect(useDarkStatusBar) {
         val window = (context as? Activity)?.window ?: return@LaunchedEffect
         val controller = WindowCompat.getInsetsController(window, window.decorView)
@@ -577,10 +575,6 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onFeedback = { viewModel.showSnackbar(it) }
                 )
 
-                AppScreen.AntigravityWorkspaceSection -> AntigravityWorkspaceRoot(
-                    onBackToVenomHome = { viewModel.navigateBack() }
-                )
-
                 AppScreen.UltraBatterySaverSection -> UltraBatterySaverScreen(
                     uiState = uiState,
                     onBack = { viewModel.navigateBack() },
@@ -597,7 +591,6 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                                     onOpenMenu = { viewModel.selectTab(MainTab.MODULES) },
                                     onOpenSettings = { viewModel.navigateTo(AppScreen.SettingsHub) },
                                     onOpenOwnerVoiceId = { viewModel.navigateTo(AppScreen.OwnerVoiceIdSection) },
-                                    onOpenAntigravity = { viewModel.navigateTo(AppScreen.AntigravityWorkspaceSection) },
                                     onOrbTap = { requestMicAndToggle() },
                                     onToggleMute = { viewModel.toggleMute() },
                                     onMinimizeApp = { (context as? Activity)?.moveTaskToBack(true) },

@@ -1,6 +1,5 @@
 package com.venomai.free.ui.screens
 import com.venomai.free.config.DeveloperIdentity
-import com.venomai.free.ui.theme.VenomColors
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -70,7 +69,6 @@ fun HomeScreen(
     onOpenMenu: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenOwnerVoiceId: () -> Unit = {},
-    onOpenAntigravity: () -> Unit = {},
     onOrbTap: () -> Unit,
     onToggleMute: () -> Unit,
     onMinimizeApp: () -> Unit,
@@ -266,13 +264,6 @@ fun HomeScreen(
                     contentDescription = if (uiState.isLiveCameraEnabled) "Turn Off Live Camera" else "Turn On Live Camera",
                     tint = if (uiState.isLiveCameraEnabled) Color(0xFF10B981) else ClayColors.TextDark,
                     onClick = onToggleCamera
-                )
-
-                ClayCircleIconButton(
-                    iconRes = R.drawable.ic_layers,
-                    contentDescription = "Antigravity Coding Workspace",
-                    tint = VenomColors.VioletAccent,
-                    onClick = onOpenAntigravity
                 )
 
                 ClayCircleIconButton(

@@ -24,15 +24,6 @@ fun MenuHubScreen(
         extraBottomPadding = extraBottomPadding
     ) {
         SectionNavCard(
-            iconRes = R.drawable.ic_layers,
-            accent = VenomColors.CyanAccent,
-            title = "Antigravity Coding Workspace",
-            subtitle = "Full-stack autonomous CLI agent, in-app shell & unpacker, Chrome Google OAuth, real quota & live preview.",
-            badge = "AGENT",
-            onClick = { onNavigateSection(AppScreen.AntigravityWorkspaceSection) }
-        )
-
-        SectionNavCard(
             iconRes = R.drawable.ic_spark,
             accent = VenomColors.VioletAccent,
             title = "Customization",

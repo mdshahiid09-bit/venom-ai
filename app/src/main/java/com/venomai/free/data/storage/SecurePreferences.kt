@@ -618,35 +618,6 @@ class SecurePreferences(context: Context) {
             .apply()
     }
 
-    // --- Antigravity Coding Workspace Account & Model Storage ---
-
-    fun loadAntigravityModelId(): String =
-        configPrefs.getString(KEY_ANTIGRAVITY_MODEL_ID, "gemini-2.5-flash") ?: "gemini-2.5-flash"
-
-    fun saveAntigravityModelId(modelId: String) {
-        configPrefs.edit().putString(KEY_ANTIGRAVITY_MODEL_ID, modelId).apply()
-    }
-
-    fun loadAntigravityAccount(): com.venomai.free.antigravity.AntigravityAccountState {
-        val raw = encryptedPrefs.getString(KEY_ANTIGRAVITY_ACCOUNT_JSON, null)
-            ?: return com.venomai.free.antigravity.AntigravityAccountState()
-        return try {
-            json.decodeFromString<com.venomai.free.antigravity.AntigravityAccountState>(raw)
-        } catch (_: Exception) {
-            com.venomai.free.antigravity.AntigravityAccountState()
-        }
-    }
-
-    fun saveAntigravityAccount(account: com.venomai.free.antigravity.AntigravityAccountState) {
-        encryptedPrefs.edit()
-            .putString(KEY_ANTIGRAVITY_ACCOUNT_JSON, json.encodeToString(account))
-            .apply()
-    }
-
-    fun clearAntigravityAccount() {
-        encryptedPrefs.edit().remove(KEY_ANTIGRAVITY_ACCOUNT_JSON).apply()
-    }
-
     fun loadDismissedAnnouncements(): Map<String, DismissedAnnouncementRecord> {
         val raw = configPrefs.getString(KEY_DISMISSED_ANNOUNCEMENTS_JSON, null) ?: return emptyMap()
         return try {
@@ -699,11 +670,6 @@ class SecurePreferences(context: Context) {
 
     fun allStoredSecrets(): List<String> = buildList {
         loadSettings().apiKey.takeIf { it.isNotBlank() }?.let(::add)
-        val agy = loadAntigravityAccount()
-        agy.accessToken.takeIf { it.isNotBlank() }?.let(::add)
-        agy.refreshToken.takeIf { it.isNotBlank() }?.let(::add)
-        agy.freeApiKey.takeIf { it.isNotBlank() }?.let(::add)
-        agy.oauthClientSecret.takeIf { it.isNotBlank() }?.let(::add)
     }
 
     companion object {
@@ -747,8 +713,6 @@ class SecurePreferences(context: Context) {
         private const val KEY_WAKE_SENSITIVITY = "venom_wake_sensitivity"
         private const val KEY_WAKE_POPUP_ANIM = "venom_wake_popup_anim"
         private const val KEY_WAKE_SILENCE_TIMEOUT = "venom_wake_silence_timeout_sec"
-        private const val KEY_ANTIGRAVITY_ACCOUNT_JSON = "venom_antigravity_account_json"
-        private const val KEY_ANTIGRAVITY_MODEL_ID = "venom_antigravity_model_id"
         private const val KEY_BACKUP_SCHEDULE_FREQ = "venom_backup_schedule_freq"
         private const val KEY_LAST_SCHEDULED_BACKUP_MS = "venom_last_scheduled_backup_ms"
         private const val KEY_DISMISSED_ANNOUNCEMENTS_JSON = "venom_dismissed_announcements_json"
