@@ -442,10 +442,14 @@ class WakeWordForegroundService : Service() {
         val overlayCallbacks = OverlayActionCallbacks(
             onDismiss = { reason -> VenomOverlayController.dismiss(reason) },
             onStopSession = { VenomOverlayController.dismiss("stop_button") },
-            onToggleKeyboard = { enabled -> VenomOverlayController.setKeyboardMode(enabled) },
+            onToggleKeyboard = { enabled ->
+                if (enabled) silenceCloseJob?.cancel()
+                VenomOverlayController.setKeyboardMode(enabled)
+            },
             onSubmitText = { typedText ->
                 val trimmed = typedText.trim()
                 if (trimmed.isNotEmpty()) {
+                    silenceCloseJob?.cancel()
                     VenomOverlayController.setOverlayState(
                         OverlayState.Processing(transcript = trimmed, statusText = "Thinking...")
                     )
@@ -510,11 +514,15 @@ class WakeWordForegroundService : Service() {
         startRealGeminiLiveOverlaySession(settings)
     }
 
-    private fun startRealGeminiLiveOverlaySession(settings: com.venomai.free.data.model.VenomSettings) {
+    private fun startRealGeminiLiveOverlaySession(
+        settings: com.venomai.free.data.model.VenomSettings,
+        isFallbackRetry: Boolean = false
+    ) {
         teardownLiveSession()
         liveSetupReady.set(false)
         liveAiSpeaking.set(false)
         liveTurnCount.set(0)
+        var triedFallback = isFallbackRetry
 
         val memoryStore = MemoryStore(this)
         val memories = try { memoryStore.all() } catch (_: Throwable) { emptyList() }
@@ -531,11 +539,15 @@ class WakeWordForegroundService : Service() {
 
         fun scheduleSilenceAutoClose(delayMs: Long) {
             silenceCloseJob?.cancel()
+            val safeDelay = delayMs.coerceAtLeast(15_000L)
             silenceCloseJob = serviceScope.launch {
-                delay(delayMs)
-                if (VenomOverlayController.isShowing()) {
-                    VenomOverlayController.dismiss("silence_timeout")
+                delay(safeDelay)
+                if (!VenomOverlayController.isShowing()) return@launch
+                if (VenomOverlayController.isKeyboardMode() || liveAiSpeaking.get()) {
+                    scheduleSilenceAutoClose(safeDelay)
+                    return@launch
                 }
+                VenomOverlayController.dismiss("silence_timeout")
             }
         }
 
@@ -595,6 +607,7 @@ class WakeWordForegroundService : Service() {
             ) {
                 liveAiSpeaking.set(true)
                 liveAudioEngine?.enqueueOutputPcm(pcmBytes)
+                scheduleSilenceAutoClose(20_000L)
             }
 
             override fun onInputTranscription(text: String) {
@@ -729,24 +742,59 @@ class WakeWordForegroundService : Service() {
             }
 
             override fun onDisconnected(code: Int, reason: String) {
+                connectTimeoutJob?.cancel()
                 WakeWordDebugTracker.log("LIVE", "GeminiLive disconnected ($code: $reason)")
-                if (VenomOverlayController.isShowing() && sessionInProgress.get()) {
-                    VenomOverlayController.dismiss("disconnected")
+                if (!VenomOverlayController.isShowing() || !sessionInProgress.get()) return
+                if (!liveSetupReady.get() && !triedFallback) {
+                    triedFallback = true
+                    WakeWordDebugTracker.log("LIVE", "Retrying overlay Gemini Live with fallback model...")
+                    VenomOverlayController.updateStage(
+                        stage = OverlayStage.LISTENING,
+                        statusText = "Reconnecting..."
+                    )
+                    serviceScope.launch {
+                        delay(300L)
+                        if (VenomOverlayController.isShowing() && sessionInProgress.get()) {
+                            val fallbackSettings = settings.copy(modelId = "gemini-2.5-flash-native-audio-preview-12-2025")
+                            startRealGeminiLiveOverlaySession(fallbackSettings, isFallbackRetry = true)
+                        }
+                    }
+                    return
                 }
+                // Keep overlay open with Retry button instead of abruptly closing!
+                silenceCloseJob?.cancel()
+                VenomOverlayController.updateStage(
+                    stage = OverlayStage.ERROR,
+                    statusText = "Connection lost — Retry dabayein",
+                    replyText = reason.ifBlank { "Gemini Live disconnected ($code)" }
+                )
             }
 
             override fun onError(message: String) {
                 connectTimeoutJob?.cancel()
                 WakeWordDebugTracker.updateStage("S11", DebugStageState.FAIL, "GeminiLive error: $message")
+                if (!liveSetupReady.get() && !triedFallback && VenomOverlayController.isShowing() && sessionInProgress.get()) {
+                    triedFallback = true
+                    VenomOverlayController.updateStage(
+                        stage = OverlayStage.LISTENING,
+                        statusText = "Reconnecting..."
+                    )
+                    serviceScope.launch {
+                        delay(300L)
+                        if (VenomOverlayController.isShowing() && sessionInProgress.get()) {
+                            val fallbackSettings = settings.copy(modelId = "gemini-2.5-flash-native-audio-preview-12-2025")
+                            startRealGeminiLiveOverlaySession(fallbackSettings, isFallbackRetry = true)
+                        }
+                    }
+                    return
+                }
+                // Keep overlay open with Retry button instead of auto-closing!
+                silenceCloseJob?.cancel()
                 VenomOverlayController.updateStage(
                     stage = OverlayStage.ERROR,
-                    statusText = "Network error, dobara try karo",
+                    statusText = "Network error, Retry dabayein",
                     replyText = message
                 )
-                serviceScope.launch {
-                    delay(2600L)
-                    VenomOverlayController.dismiss("gemini_error")
-                }
             }
         })
         liveClient = client
@@ -759,23 +807,27 @@ class WakeWordForegroundService : Service() {
         )
         audioEngine.setMuted(true)
 
-        // Safety timeout if WebSocket setup hangs
+        // Safety timeout if WebSocket setup hangs (show Retry instead of closing sheet)
         connectTimeoutJob = serviceScope.launch {
-            delay(10_000L)
+            delay(12_000L)
             if (!liveSetupReady.get() && VenomOverlayController.isShowing()) {
-                WakeWordDebugTracker.updateStage("S9", DebugStageState.FAIL, "Gemini Live setup timeout (10s)")
+                WakeWordDebugTracker.updateStage("S9", DebugStageState.FAIL, "Gemini Live setup timeout (12s)")
                 VenomOverlayController.updateStage(
                     stage = OverlayStage.ERROR,
-                    statusText = "Network error, dobara try karo"
+                    statusText = "Connection slow — Retry dabayein"
                 )
-                delay(2000L)
-                VenomOverlayController.dismiss("connect_timeout")
             }
         }
 
+        val prefs = try { SecurePreferences(this) } catch (_: Throwable) { null }
         client.connect(
             settings = settings,
-            memories = memories
+            memories = memories,
+            userProfile = prefs?.loadUserProfile() ?: com.venomai.free.data.model.UserPersonalProfile(),
+            customInstructions = prefs?.loadCustomInstructions() ?: com.venomai.free.data.model.GlobalCustomInstructionsConfig(),
+            girlfriendMode = prefs?.loadGirlfriendMode() ?: com.venomai.free.data.model.GirlfriendModeConfig(),
+            licenseState = prefs?.loadCustomerLicenseState() ?: com.venomai.free.data.model.CustomerLicenseState(),
+            includeGoogleSearch = false
         )
     }
 
@@ -804,7 +856,7 @@ class WakeWordForegroundService : Service() {
     private fun finishSessionAndResumeWakeWord() {
         VenomAssistantBridge.sessionActiveFlag.set(false)
         sessionInProgress.set(false)
-        wakeWordEngine?.suppressWakeFor(WakeWordMatcher.POST_CLOSE_SUPPRESS_MS)
+        wakeWordEngine?.suppressWakeFor(maxOf(WakeWordMatcher.POST_CLOSE_SUPPRESS_MS, 3500L))
 
         serviceScope.launch {
             delay(450L)

@@ -33,10 +33,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
@@ -100,8 +104,11 @@ object VenomOverlayController {
     private val isDemoModeFlow = MutableStateFlow(false)
     private val overrideStyleIdFlow = MutableStateFlow<String?>(null)
     private val activeCallbacksFlow = MutableStateFlow(OverlayActionCallbacks())
+    private val isOverlayActive = AtomicBoolean(false)
+    private val overlaySessionToken = AtomicLong(0L)
 
-    fun isShowing(): Boolean = activeComposeView != null
+    fun isShowing(): Boolean = isOverlayActive.get() || activeComposeView != null
+    fun isKeyboardMode(): Boolean = isKeyboardModeFlow.value
 
     fun canShowOverlay(context: Context): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -119,7 +126,7 @@ object VenomOverlayController {
     fun showDemoPreview(
         context: Context,
         styleId: String,
-        durationMs: Long = 10_000L
+        durationMs: Long = 0L
     ): Boolean {
         if (!canShowOverlay(context)) return false
         OverlaySettingsRepository.init(context)
@@ -212,12 +219,24 @@ object VenomOverlayController {
         onDismissed: (reason: String) -> Unit
     ): Boolean {
         val appCtx = context.applicationContext
+        val token = overlaySessionToken.incrementAndGet()
+        isOverlayActive.set(true)
         onDismissedCallback = onDismissed
 
         mainHandler.post {
-            if (activeComposeView != null) return@post
+            if (overlaySessionToken.get() != token) return@post
+            // If a previous view is still attached, cleanly detach it without triggering old callback
+            activeComposeView?.let { oldView ->
+                runCatching { windowManager?.removeViewImmediate(oldView) }
+                    .onFailure { runCatching { windowManager?.removeView(oldView) } }
+                activeLifecycleOwner?.onDestroy()
+                activeComposeView = null
+                activeLayoutParams = null
+                activeLifecycleOwner = null
+            }
             val wm = appCtx.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
             if (wm == null) {
+                isOverlayActive.set(false)
                 WakeWordDebugTracker.updateStage("S8", DebugStageState.FAIL, "WindowManager service unavailable")
                 return@post
             }
@@ -277,6 +296,7 @@ object VenomOverlayController {
                     "WindowManager.addView failed: ${err.javaClass.simpleName}: ${err.message}"
                 )
                 owner.onDestroy()
+                isOverlayActive.set(false)
                 activeComposeView = null
                 activeLayoutParams = null
                 activeLifecycleOwner = null
@@ -366,12 +386,15 @@ object VenomOverlayController {
     }
 
     fun dismiss(reason: String = "programmatic") {
+        val token = overlaySessionToken.incrementAndGet()
+        isOverlayActive.set(false)
         demoWaveJob?.cancel()
         demoWaveJob = null
         isDemoModeFlow.value = false
         overrideStyleIdFlow.value = null
         isKeyboardModeFlow.value = false
         mainHandler.post {
+            if (overlaySessionToken.get() != token) return@post
             val view = activeComposeView
             val owner = activeLifecycleOwner
             val wm = windowManager
@@ -386,8 +409,8 @@ object VenomOverlayController {
                 runCatching { wm?.removeViewImmediate(view) }
                     .onFailure { runCatching { wm?.removeView(view) } }
                 owner?.onDestroy()
-                cb?.invoke(reason)
             }
+            cb?.invoke(reason)
         }
     }
 }
@@ -416,6 +439,7 @@ private fun VenomOverlayHost(
     LaunchedEffect(Unit) { visible = true }
 
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    val dismissThresholdPx = with(LocalDensity.current) { 120.dp.toPx() }
 
     AnimatedVisibility(
         visible = visible,
@@ -437,10 +461,10 @@ private fun VenomOverlayHost(
                 .navigationBarsPadding()
                 .imePadding()
                 .padding(horizontal = 10.dp, vertical = 10.dp)
-                .pointerInput(Unit) {
+                .pointerInput(dismissThresholdPx) {
                     detectVerticalDragGestures(
                         onDragEnd = {
-                            if (dragOffsetY > 110f) {
+                            if (dragOffsetY > dismissThresholdPx) {
                                 onSwipeDismiss()
                             } else {
                                 dragOffsetY = 0f
@@ -456,14 +480,7 @@ private fun VenomOverlayHost(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 0.dp)
-                    .let { mod ->
-                        if (dragOffsetY > 0f) {
-                            mod.padding(top = 0.dp)
-                        } else {
-                            mod
-                        }
-                    }
+                    .offset { IntOffset(0, dragOffsetY.roundToInt()) }
             ) {
                 val renderParams = OverlayRenderParams(
                     state = state,

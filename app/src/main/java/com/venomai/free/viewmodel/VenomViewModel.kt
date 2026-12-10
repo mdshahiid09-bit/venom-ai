@@ -1241,6 +1241,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun startLiveSession() {
+        stopUpdateVoiceAnnouncement()
         // Atomic mic handoff: release Vosk AudioRecord BEFORE Gemini Live acquires microphone
         pauseWakeWordForLiveSession()
         val currentState = _uiState.value
@@ -3593,16 +3594,13 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     if (lastAnnouncedUpdateTag != release.tagName) {
                         lastAnnouncedUpdateTag = release.tagName
+                        val geminiUpdatePrompt =
+                            "System notice: Venom AI ka naya update version ${release.versionName} (${release.tagName}) aa gaya hai. " +
+                                "Speak a brief, warm 1-2 sentence Hindi/Hinglish voice announcement telling the user that Venom AI ${release.versionName} update is available and they can download it now, skip it, or ask you to download it in the background."
                         if (isLiveSessionActive(_uiState.value.connectionState)) {
-                            liveClient.injectSilentContext(
-                                "[System Update Notice: Venom AI ${release.tagName} update is now available. " +
-                                    "Announce this to the user and let them know they can say 'download update in background' anytime.]"
-                            )
+                            liveClient.sendTextMessage(geminiUpdatePrompt)
                         } else {
-                            speakOfflineFeedback(
-                                "Venom AI ka naya update version ${release.versionName} aa gaya hai. " +
-                                    "Aap chahein toh abhi download karein, skip karein, ya mujhe background mein download karne ko bolein."
-                            )
+                            announceUpdateWithGeminiVoice(geminiUpdatePrompt)
                         }
                     }
                 } else if (!silent) {
@@ -4363,7 +4361,10 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     @Volatile private var isClearingViewModel = false
-    private var offlineTts: android.speech.tts.TextToSpeech? = null
+    private var updateAnnounceClient: GeminiLiveClient? = null
+    private var updateAnnounceTrack: android.media.AudioTrack? = null
+    private var updateAnnounceTimeoutJob: kotlinx.coroutines.Job? = null
+    private val updateAnnounceAudioLock = Any()
     @Volatile private var cachedVoskModelDir: java.io.File? = null
 
     private val wakeWordEngine: com.venomai.free.data.wakeword.VoskWakeWordEngine by lazy {
@@ -4407,23 +4408,120 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
     }.getOrDefault(false)
 
-    private fun speakOfflineFeedback(text: String) {
-        if (text.isBlank()) return
-        runCatching {
-            val existing = offlineTts
-            if (existing != null) {
-                existing.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "venom_offline_wake")
-            } else {
-                var engine: android.speech.tts.TextToSpeech? = null
-                engine = android.speech.tts.TextToSpeech(appContext) { status ->
-                    if (status == android.speech.tts.TextToSpeech.SUCCESS) {
-                        engine?.language = java.util.Locale("en", "IN")
-                        engine?.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "venom_offline_wake")
-                    }
-                }
-                offlineTts = engine
+    private fun stopUpdateVoiceAnnouncement() {
+        updateAnnounceTimeoutJob?.cancel()
+        updateAnnounceTimeoutJob = null
+        runCatching { updateAnnounceClient?.disconnect() }
+        updateAnnounceClient = null
+        synchronized(updateAnnounceAudioLock) {
+            runCatching {
+                updateAnnounceTrack?.pause()
+                updateAnnounceTrack?.flush()
+                updateAnnounceTrack?.release()
             }
+            updateAnnounceTrack = null
         }
+    }
+
+    /**
+     * Announces an incoming app update using real Gemini Live native AI voice
+     * (output-only AudioTrack, zero mic usage, zero Android local TTS).
+     */
+    private fun announceUpdateWithGeminiVoice(prompt: String) {
+        val state = _uiState.value
+        val settings = state.settings
+        if (prompt.isBlank() || settings.apiKey.isBlank() || !isInternetConnected()) return
+        if (isLiveSessionActive(state.connectionState) || isClearingViewModel) return
+
+        stopUpdateVoiceAnnouncement()
+
+        val track = runCatching {
+            val minBuf = android.media.AudioTrack.getMinBufferSize(
+                LiveAudioEngine.OUTPUT_SAMPLE_RATE,
+                android.media.AudioFormat.CHANNEL_OUT_MONO,
+                android.media.AudioFormat.ENCODING_PCM_16BIT
+            ).coerceAtLeast(4800)
+            android.media.AudioTrack.Builder()
+                .setAudioAttributes(
+                    android.media.AudioAttributes.Builder()
+                        .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                .setAudioFormat(
+                    android.media.AudioFormat.Builder()
+                        .setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(LiveAudioEngine.OUTPUT_SAMPLE_RATE)
+                        .setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO)
+                        .build()
+                )
+                .setBufferSizeInBytes(minBuf * 2)
+                .setTransferMode(android.media.AudioTrack.MODE_STREAM)
+                .build()
+                .apply { play() }
+        }.getOrNull() ?: return
+
+        synchronized(updateAnnounceAudioLock) {
+            updateAnnounceTrack = track
+        }
+
+        val announcer = GeminiLiveClient(object : GeminiLiveClient.Listener {
+            override fun onSetupComplete(sessionId: Long, handshakeLatencyMs: Long) {
+                updateAnnounceClient?.sendTextMessage(prompt)
+            }
+
+            override fun onAudioChunkReceived(
+                sessionId: Long,
+                responseId: String,
+                chunkIndex: Int,
+                pcmBytes: ByteArray
+            ) {
+                synchronized(updateAnnounceAudioLock) {
+                    val activeTrack = updateAnnounceTrack ?: return
+                    runCatching { activeTrack.write(pcmBytes, 0, pcmBytes.size) }
+                }
+            }
+
+            override fun onInputTranscription(text: String) {}
+            override fun onOutputTranscription(text: String) {}
+            override fun onModelTextPart(text: String) {}
+            override fun onToolCalls(calls: List<LiveFunctionCall>) {}
+            override fun onInterrupted(sessionId: Long, responseId: String?) {}
+
+            override fun onTurnComplete(sessionId: Long, responseId: String?) {
+                viewModelScope.launch {
+                    kotlinx.coroutines.delay(1400L)
+                    stopUpdateVoiceAnnouncement()
+                }
+            }
+
+            override fun onDisconnected(code: Int, reason: String) {
+                stopUpdateVoiceAnnouncement()
+            }
+
+            override fun onError(message: String) {
+                addLog("UPDATE_VOICE", "Gemini update announcement skipped: $message")
+                stopUpdateVoiceAnnouncement()
+            }
+        })
+
+        updateAnnounceClient = announcer
+        updateAnnounceTimeoutJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(18_000L)
+            stopUpdateVoiceAnnouncement()
+        }
+
+        announcer.connect(
+            settings = settings,
+            memories = emptyList(),
+            userProfile = state.userProfile,
+            customInstructions = state.customInstructions,
+            girlfriendMode = state.girlfriendMode,
+            licenseState = state.licenseState,
+            freePlanPolicy = state.freePlanPolicy,
+            featureFlags = state.featureFlags,
+            includeGoogleSearch = false
+        )
     }
 
     fun refreshVoskModelStatus(autoStartIfEnabled: Boolean = false) {
@@ -4783,7 +4881,9 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             var lastLabel = ""
             uiState.collect { st ->
                 val active = isLiveSessionActive(st.connectionState)
-                com.venomai.free.data.assistant.VenomAssistantBridge.sessionActiveFlag.set(active)
+                com.venomai.free.data.assistant.VenomAssistantBridge.sessionActiveFlag.set(
+                    active || com.venomai.free.data.wakeword.VenomOverlayController.isShowing()
+                )
                 val label = when (st.connectionState) {
                     LiveConnectionState.SPEAKING -> "Venom is speaking..."
                     LiveConnectionState.THINKING, LiveConnectionState.CONNECTING -> "Thinking..."
@@ -4899,7 +4999,6 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     snackbarMessage = "Offline Wake: 'Hey Venom' detected — speak an offline command (torch, battery, time, volume, mute...)"
                 )
             }
-            speakOfflineFeedback("Yes? Offline mode active.")
             val dir = cachedVoskModelDir
             if (dir != null) {
                 wakeWordEngine.captureOfflineCommand(dir, timeoutMs = 5500L) { spoken ->
@@ -4924,7 +5023,6 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                                     snackbarMessage = msg
                                 )
                             }
-                            speakOfflineFeedback(result.responseText)
                         } else {
                             val msg = if (spoken.isBlank()) {
                                 "Offline mode: No command heard. Internet is required for Gemini Live."
@@ -4938,7 +5036,6 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                                     snackbarMessage = msg
                                 )
                             }
-                            speakOfflineFeedback(if (spoken.isBlank()) "No offline command heard." else "Internet is needed for Gemini Live.")
                         }
                         resumeWakeWordIfEligible()
                     }
@@ -4959,8 +5056,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         com.venomai.free.data.assistant.VenomAssistantBridge.onStopAssistantSession = null
         com.venomai.free.data.assistant.VenomAssistantBridge.sessionActiveFlag.set(false)
         wakeWordEngine.shutdown()
-        runCatching { offlineTts?.stop(); offlineTts?.shutdown() }
-        offlineTts = null
+        stopUpdateVoiceAnnouncement()
         unregisterBatteryMonitorReceiver()
         pendingFallbackSwitchDeferred?.complete(false)
         pendingFallbackSwitchDeferred = null
