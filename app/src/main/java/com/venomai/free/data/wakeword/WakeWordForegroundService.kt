@@ -608,6 +608,7 @@ class WakeWordForegroundService : Service() {
                         } catch (err: Throwable) {
                             com.venomai.free.data.tools.ToolExecutionResult(
                                 responseText = "Tool error: ${err.message}",
+                                chatNotice = "Tool error",
                                 isError = true
                             )
                         }
