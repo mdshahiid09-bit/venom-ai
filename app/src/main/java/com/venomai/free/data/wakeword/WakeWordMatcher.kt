@@ -83,7 +83,7 @@ data class VoskWakeResult(
 object WakeWordMatcher {
 
     const val WAKE_PHRASE = "Hey Venom"
-    const val DEFAULT_COOLDOWN_MS = 3500L
+    const val DEFAULT_COOLDOWN_MS = 3000L
     const val POST_CLOSE_SUPPRESS_MS = 3000L
     const val DEFAULT_MIN_AVG_CONFIDENCE = 0.78f
     const val DEFAULT_MIN_WORD_CONFIDENCE = 0.70f

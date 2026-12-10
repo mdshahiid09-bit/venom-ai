@@ -148,7 +148,7 @@ class VoskWakeWordTest {
     }
 
     @Test
-    fun `strict anti-media verification rejects low per-word confidence, distractors, and multi-unk chatter`() {
+    fun strictAntiMediaVerificationRejectsFalseTriggers() {
         val validJson = """{"result":[{"conf":0.93,"end":0.42,"start":0.10,"word":"hey"},{"conf":0.89,"end":0.86,"start":0.44,"word":"venom"}],"text":"hey venom"}"""
         val validParsed = WakeWordMatcher.parseVoskDetailedResult(validJson)
         assertTrue(WakeWordMatcher.isVerifiedHeyVenomTrigger(validParsed).first)
