@@ -4518,8 +4518,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             customInstructions = state.customInstructions,
             girlfriendMode = state.girlfriendMode,
             licenseState = state.licenseState,
-            freePlanPolicy = state.freePlanPolicy,
-            featureFlags = state.featureFlags,
+            freePlanPolicy = state.rtdbState.snapshot.freePlanPolicy,
+            featureFlags = state.rtdbState.snapshot.featureFlags,
             includeGoogleSearch = false
         )
     }
