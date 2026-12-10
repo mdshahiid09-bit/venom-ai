@@ -39,15 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.venomai.free.buildstudio.ui.BuildStudioAiProvidersScreen
-import com.venomai.free.buildstudio.ui.BuildStudioAndroidBuilderScreen
-import com.venomai.free.buildstudio.ui.BuildStudioBackupScreen
-import com.venomai.free.buildstudio.ui.BuildStudioDeployScreen
-import com.venomai.free.buildstudio.ui.BuildStudioProjectsScreen
-import com.venomai.free.buildstudio.ui.BuildStudioScreen
-import com.venomai.free.buildstudio.ui.BuildStudioWebsiteBuilderScreen
 import com.venomai.free.data.model.AppScreen
-import com.venomai.free.data.model.BuildStudioThemeMode
 import com.venomai.free.data.model.LiveConnectionState
 import com.venomai.free.data.model.MainTab
 import com.venomai.free.data.model.UpdateUiState
@@ -56,6 +48,7 @@ import com.venomai.free.ui.components.AmbientGlassBackground
 import com.venomai.free.ui.components.ClayPastelBackground
 import com.venomai.free.ui.components.GlassConfirmationDialog
 import com.venomai.free.ui.components.VenomBottomBar
+import com.venomai.free.antigravity.ui.AntigravityWorkspaceRoot
 import com.venomai.free.ui.screens.ApiKeySectionScreen
 import com.venomai.free.ui.screens.ChatScreen
 import com.venomai.free.data.model.UiDesignTheme
@@ -121,7 +114,6 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
         )
-        viewModel.handleBuildStudioNotificationIntent(intent)
         if (intent?.getBooleanExtra("venom_auto_start_live", false) == true) {
             intent.removeExtra("venom_auto_start_live")
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
@@ -144,7 +136,6 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        viewModel.handleBuildStudioNotificationIntent(intent)
         handleWakeWordLaunchIntent(intent)
     }
 
@@ -231,19 +222,9 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
     }
 
     val systemDark = isSystemInDarkTheme()
-    val isBuildStudioScreen = uiState.currentScreen == AppScreen.BuildStudioSection ||
-        uiState.currentScreen == AppScreen.BuildStudioAiProvidersSection ||
-        uiState.currentScreen == AppScreen.BuildStudioProjectsSection ||
-        uiState.currentScreen == AppScreen.BuildStudioWebsiteBuilderSection ||
-        uiState.currentScreen == AppScreen.BuildStudioAndroidBuilderSection ||
-        uiState.currentScreen == AppScreen.BuildStudioDeploySection ||
-        uiState.currentScreen == AppScreen.BuildStudioBackupSection
+    val isAntigravityScreen = uiState.currentScreen == AppScreen.AntigravityWorkspaceSection
     val activeUiDesign = UiDesignTheme.fromId(uiState.settings.uiDesignThemeId)
-    val useDarkStatusBar = uiState.appDarkMode || (activeUiDesign != UiDesignTheme.DEFAULT && activeUiDesign.spec.isDark) || (isBuildStudioScreen && when (uiState.settings.buildStudioThemeMode) {
-        BuildStudioThemeMode.DARK -> true
-        BuildStudioThemeMode.LIGHT -> false
-        BuildStudioThemeMode.SYSTEM -> systemDark
-    })
+    val useDarkStatusBar = uiState.appDarkMode || isAntigravityScreen || (activeUiDesign != UiDesignTheme.DEFAULT && activeUiDesign.spec.isDark)
     LaunchedEffect(useDarkStatusBar) {
         val window = (context as? Activity)?.window ?: return@LaunchedEffect
         val controller = WindowCompat.getInsetsController(window, window.decorView)
@@ -596,251 +577,8 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onFeedback = { viewModel.showSnackbar(it) }
                 )
 
-                AppScreen.BuildStudioSection -> BuildStudioScreen(
-                    uiState = uiState,
-                    onBack = { viewModel.navigateBack() },
-                    onSelectThemeMode = { mode ->
-                        viewModel.updateSettings("Build Studio theme: ${mode.label}") {
-                            it.copy(buildStudioThemeMode = mode)
-                        }
-                    },
-                    onSelectChatTarget = { target -> viewModel.selectStudioChatTarget(target) },
-                    onSelectWorkspaceProject = { id -> viewModel.selectStudioWorkspaceProject(id) },
-                    onImportZipToWorkspace = { name, bytes -> viewModel.importZipToStudioWorkspace(name, bytes) },
-                    onExportWorkspaceZip = { viewModel.exportActiveWorkspaceZip() },
-                    onRollbackWorkspace = { viewModel.rollbackStudioWorkspaceCheckpoint() },
-                    onExecuteWorkspaceCommand = { cmd -> viewModel.executeStudioWorkspaceCommand(cmd) },
-                    onStartLocalhost = { viewModel.startLocalhostForActiveWebsite(openInChrome = true) },
-                    onRestartLocalhost = { viewModel.restartLocalhostServer() },
-                    onStopLocalhost = { viewModel.stopLocalhostServer() },
-                    onOpenLocalhostChrome = { url -> viewModel.launchUrlInChrome(url) },
-                    onSendChatMessage = { prompt -> viewModel.sendBuildStudioChatMessage(prompt) },
-                    onStopChatGeneration = { viewModel.stopBuildStudioChatGeneration() },
-                    onRegenerateLast = { viewModel.regenerateLastStudioResponse() },
-                    onContinueLast = { viewModel.continueStudioResponse() },
-                    onEditAndResubmit = { id, newText -> viewModel.editAndResubmitStudioPrompt(id, newText) },
-                    onNewConversation = { viewModel.createNewStudioConversation() },
-                    onSelectConversation = { id -> viewModel.selectStudioConversation(id) },
-                    onRenameConversation = { id, title -> viewModel.renameStudioConversation(id, title) },
-                    onDeleteConversation = { id -> viewModel.deleteStudioConversation(id) },
-                    onClearChat = { viewModel.clearBuildStudioChat() },
-                    onUpdateArtifact = { id, bytes, preview, pages ->
-                        viewModel.updateStudioArtifact(id, bytes, preview, pages)
-                    },
-                    onRenameArtifact = { id, newName -> viewModel.renameStudioArtifact(id, newName) },
-                    onDeleteArtifact = { id -> viewModel.deleteStudioArtifact(id) },
-                    onPauseOrResumeTask = { id -> viewModel.pauseOrResumeStudioTask(id) },
-                    onCancelTask = { id -> viewModel.cancelStudioTask(id) },
-                    onRetryTask = { id -> viewModel.retryStudioTask(id) },
-                    onClearFinishedTasks = { viewModel.clearFinishedStudioTasks() },
-                    onExportDownloads = { fileName, mimeType, bytes ->
-                        viewModel.exportBytesToDownloads(fileName, mimeType, bytes)
-                    },
-                    onExportSafUri = { uri, bytes ->
-                        viewModel.exportBytesToSafUri(uri, bytes)
-                    },
-                    onCreateShareIntent = { fileName, mimeType, bytes ->
-                        viewModel.createProjectShareIntent(fileName, mimeType, bytes)
-                    },
-                    onResolveFallbackPrompt = { approved ->
-                        viewModel.resolvePendingFallbackSwitch(approved)
-                    },
-                    onOpenPlansLicense = { viewModel.navigateTo(AppScreen.PlansLicenseSection) },
-                    onOpenBuyPlan = { viewModel.navigateTo(AppScreen.BuyPlanSection) },
-                    onOpenApiKey = { viewModel.navigateTo(AppScreen.ApiKeySection) },
-                    onOpenAiProviders = { viewModel.navigateTo(AppScreen.BuildStudioAiProvidersSection) },
-                    onOpenProjects = {
-                        viewModel.refreshBuildStudioProjects()
-                        viewModel.navigateTo(AppScreen.BuildStudioProjectsSection)
-                    },
-                    onOpenWebsiteBuilder = { viewModel.navigateTo(AppScreen.BuildStudioWebsiteBuilderSection) },
-                    onOpenAndroidBuilder = { viewModel.navigateTo(AppScreen.BuildStudioAndroidBuilderSection) },
-                    onOpenDeploy = { viewModel.navigateTo(AppScreen.BuildStudioDeploySection) },
-                    onOpenBackup = { viewModel.navigateTo(AppScreen.BuildStudioBackupSection) },
-                    onGetProjectFiles = { id -> viewModel.getBuildStudioProjectFiles(id) },
-                    onSaveProjectFile = { id, path, content ->
-                        viewModel.saveProjectFileInExplorer(id, path, content)
-                    },
-                    onToggleAutoVerify = { viewModel.toggleStudioAutoVerify(it) },
-                    onToggleAutoCheckpoint = { viewModel.toggleStudioAutoCheckpoint(it) },
-                    onToggleAutoExportZip = { viewModel.toggleStudioAutoExportZip(it) },
-                    onToggleAutoRunWebsite = { viewModel.toggleAutoRunWebsite(it) },
-                    onRenameProjectFile = { id, oldPath, newPath ->
-                        viewModel.renameProjectFileInExplorer(id, oldPath, newPath)
-                    },
-                    onDeleteProjectFile = { id, filePath ->
-                        viewModel.deleteProjectFileInExplorer(id, filePath)
-                    },
-                    onClearTerminal = { viewModel.clearStudioTerminalHistory() },
-                    onCreateStarterProject = { name, tpl -> viewModel.createStarterStudioProject(name, tpl) },
-                    onRenameProject = { id, newName -> viewModel.renameBuildStudioProject(id, newName, false) },
-                    onDeleteProject = { id -> viewModel.deleteBuildStudioProject(id) },
-                    onStartLocalhostInApp = { viewModel.startLocalhostForActiveWebsite(openInChrome = false) },
-                    shellManager = viewModel.persistentShellManager,
-                    getActiveWorkspaceDir = { viewModel.getActiveWorkspaceDirectory() }
-                )
-
-                AppScreen.BuildStudioProjectsSection -> BuildStudioProjectsScreen(
-                    uiState = uiState,
-                    onBack = { viewModel.navigateBack() },
-                    onOpenProject = { viewModel.openBuildStudioProject(it) },
-                    onRenameProject = { id, newName, allowOverwrite ->
-                        viewModel.renameBuildStudioProject(id, newName, allowOverwrite)
-                    },
-                    onDuplicateProject = { viewModel.duplicateBuildStudioProject(it) },
-                    onDeleteProject = { viewModel.deleteBuildStudioProject(it) },
-                    onToggleFavorite = { viewModel.toggleBuildStudioProjectFavorite(it) },
-                    onUpdateFolderTags = { id, folder, tags ->
-                        viewModel.updateBuildStudioProjectMeta(id, folder, tags)
-                    },
-                    onInspectIntelligence = { id -> viewModel.inspectProjectIntelligence(id) },
-                    onSaveIntelligenceNotes = { id, purpose, pendingCsv ->
-                        viewModel.updateProjectIntelligenceNotes(id, purpose, pendingCsv)
-                    },
-                    onClearIntelligence = { id -> viewModel.clearProjectIntelligenceMemory(id) },
-                    onCreateProject = { name, type, folder ->
-                        viewModel.createEmptyBuildStudioProject(name, type, folder)
-                    },
-                    onGetProjectFiles = { id -> viewModel.getBuildStudioProjectFiles(id) },
-                    onSaveProjectFile = { id, path, content ->
-                        viewModel.saveProjectFileInExplorer(id, path, content)
-                    },
-                    onDeleteProjectFile = { id, path ->
-                        viewModel.deleteProjectFileInExplorer(id, path)
-                    },
-                    onRenameProjectFile = { id, oldPath, newPath ->
-                        viewModel.renameProjectFileInExplorer(id, oldPath, newPath)
-                    }
-                )
-
-                AppScreen.BuildStudioDeploySection -> BuildStudioDeployScreen(
-                    uiState = uiState,
-                    onBack = { viewModel.navigateBack() },
-                    onSelectProvider = { provider -> viewModel.selectDeployProvider(provider) },
-                    onSaveAndVerifyUrl = { projectId, provider, siteUrl, customDomain ->
-                        viewModel.saveAndVerifyHostingUrl(projectId, provider, siteUrl, customDomain)
-                    }
-                )
-
-                AppScreen.BuildStudioBackupSection -> BuildStudioBackupScreen(
-                    uiState = uiState,
-                    onBack = { viewModel.navigateBack() },
-                    onCreateBackup = { password, sections ->
-                        viewModel.createEncryptedBackup(password, sections)
-                    },
-                    onSetSchedule = { freq -> viewModel.setBackupScheduleFrequency(freq) },
-                    onPreviewFromBytes = { bytes, password ->
-                        viewModel.previewEncryptedBackup(bytes, password)
-                    },
-                    onPreviewHistoryFile = { fileName, password ->
-                        viewModel.previewBackupHistoryItem(fileName, password)
-                    },
-                    onExecuteRestore = { sections ->
-                        viewModel.executeRestoreFromPreview(sections)
-                    },
-                    onDeleteBackup = { id -> viewModel.deleteBackupHistoryEntry(id) },
-                    onGetBackupBytes = { fileName -> viewModel.getBackupBytesForExport(fileName) },
-                    onExportDownloads = { fileName, bytes ->
-                        viewModel.exportBytesToDownloads(fileName, "application/zip", bytes)
-                    },
-                    onCreateShareIntent = { fileName, bytes ->
-                        viewModel.createProjectShareIntent(fileName, "application/zip", bytes)
-                    },
-                    onOpenPlansLicense = { viewModel.navigateTo(AppScreen.PlansLicenseSection) },
-                    onOpenBuyPlan = { viewModel.navigateTo(AppScreen.BuyPlanSection) }
-                )
-
-                AppScreen.BuildStudioWebsiteBuilderSection -> BuildStudioWebsiteBuilderScreen(
-                    uiState = uiState,
-                    onBack = { viewModel.navigateBack() },
-                    onStartGeneration = { name, prompt -> viewModel.startWebsiteGeneration(name, prompt) },
-                    onCancelGeneration = { viewModel.cancelWebsiteGeneration() },
-                    onRetryGeneration = { name -> viewModel.retryWebsiteGeneration(name) },
-                    onApplyAiPatch = { instruction, element ->
-                        viewModel.applyAiWebsitePatch(instruction, element)
-                    },
-                    onUndo = { viewModel.undoWebsiteEdit() },
-                    onRedo = { viewModel.redoWebsiteEdit() },
-                    onRestoreVersion = { ver -> viewModel.restoreWebsiteVersion(ver) },
-                    onExportDownloads = { fileName, bytes ->
-                        viewModel.exportBytesToDownloads(fileName, "text/html", bytes)
-                    },
-                    onExportSafUri = { uri, bytes ->
-                        viewModel.exportBytesToSafUri(uri, bytes)
-                    },
-                    onOpenChromeIntent = { html -> viewModel.openWebsiteInChrome(html) },
-                    onCreateShareIntent = { fileName, bytes ->
-                        viewModel.createProjectShareIntent(fileName, "text/html", bytes)
-                    },
-                    onResolveFallbackPrompt = { approved -> viewModel.resolvePendingFallbackSwitch(approved) },
-                    onOpenPlansLicense = { viewModel.navigateTo(AppScreen.PlansLicenseSection) },
-                    onOpenBuyPlan = { viewModel.navigateTo(AppScreen.BuyPlanSection) },
-                    onRunLocalhost = { openChrome -> viewModel.startLocalhostForActiveWebsite(openChrome) },
-                    onStopLocalhost = { viewModel.stopLocalhostServer() },
-                    onRefreshLocalhost = { viewModel.restartLocalhostServer() },
-                    onToggleAutoRunWebsite = { enabled -> viewModel.toggleAutoRunWebsite(enabled) }
-                )
-
-                AppScreen.BuildStudioAndroidBuilderSection -> BuildStudioAndroidBuilderScreen(
-                    uiState = uiState,
-                    onBack = { viewModel.navigateBack() },
-                    onStartGeneration = { name, prompt -> viewModel.startAndroidZipGeneration(name, prompt) },
-                    onCancelGeneration = { viewModel.cancelAndroidZipGeneration() },
-                    onRetryGeneration = { name -> viewModel.retryAndroidZipGeneration(name) },
-                    onExportDownloads = { fileName, bytes ->
-                        viewModel.exportBytesToDownloads(fileName, "application/zip", bytes)
-                    },
-                    onExportSafUri = { uri, bytes ->
-                        viewModel.exportBytesToSafUri(uri, bytes)
-                    },
-                    onCreateShareIntent = { fileName, bytes ->
-                        viewModel.createProjectShareIntent(fileName, "application/zip", bytes)
-                    },
-                    onResolveFallbackPrompt = { approved -> viewModel.resolvePendingFallbackSwitch(approved) },
-                    onOpenPlansLicense = { viewModel.navigateTo(AppScreen.PlansLicenseSection) },
-                    onOpenBuyPlan = { viewModel.navigateTo(AppScreen.BuyPlanSection) }
-                )
-
-                AppScreen.UltraBatterySaverSection -> UltraBatterySaverScreen(
-                    uiState = uiState,
-                    onBack = { viewModel.navigateBack() },
-                    onUpdateConfig = { viewModel.updateUltraBatterySaverConfig(it) },
-                    onFeedback = { viewModel.showSnackbar(it) }
-                )
-
-                AppScreen.BuildStudioAiProvidersSection -> BuildStudioAiProvidersScreen(
-                    uiState = uiState,
-                    loadSecrets = { target, provider -> viewModel.loadBuildStudioProviderSecrets(target, provider) },
-                    onBack = { viewModel.navigateBack() },
-                    onSelectTarget = { viewModel.selectBuildStudioTarget(it) },
-                    onSelectProvider = { viewModel.selectBuildStudioEditingProvider(it) },
-                    onSaveConfig = { slot, key, headers, setPrimary ->
-                        viewModel.saveBuildStudioProviderConfig(slot, key, headers, setPrimary)
-                    },
-                    onFetchModels = { slot, key, headers ->
-                        viewModel.fetchBuildStudioProviderModels(slot, key, headers)
-                    },
-                    onTestConnection = { slot, key, headers ->
-                        viewModel.testBuildStudioProviderConnection(slot, key, headers)
-                    },
-                    onApplyModel = { target, provider, modelId, alias ->
-                        viewModel.applyBuildStudioProviderModel(target, provider, modelId, alias)
-                    },
-                    onSetPrimary = { target, provider ->
-                        viewModel.setBuildStudioPrimaryProvider(target, provider)
-                    },
-                    onUpdateTargetSettings = { target, msg, fn ->
-                        viewModel.updateBuildStudioTargetSettings(target, msg, fn)
-                    },
-                    onMovePriority = { target, provider, moveUp ->
-                        viewModel.moveBuildStudioPriority(target, provider, moveUp)
-                    },
-                    onRunInferenceTest = { target, prompt ->
-                        viewModel.runBuildStudioInferenceTest(target, prompt)
-                    },
-                    onResolveFallbackPrompt = { approved ->
-                        viewModel.resolvePendingFallbackSwitch(approved)
-                    }
+                AppScreen.AntigravityWorkspaceSection -> AntigravityWorkspaceRoot(
+                    onBackToVenomHome = { viewModel.navigateBack() }
                 )
 
                 AppScreen.Main -> {
@@ -852,6 +590,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                                     onOpenMenu = { viewModel.selectTab(MainTab.MODULES) },
                                     onOpenSettings = { viewModel.navigateTo(AppScreen.SettingsHub) },
                                     onOpenOwnerVoiceId = { viewModel.navigateTo(AppScreen.OwnerVoiceIdSection) },
+                                    onOpenAntigravity = { viewModel.navigateTo(AppScreen.AntigravityWorkspaceSection) },
                                     onOrbTap = { requestMicAndToggle() },
                                     onToggleMute = { viewModel.toggleMute() },
                                     onMinimizeApp = { (context as? Activity)?.moveTaskToBack(true) },

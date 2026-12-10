@@ -8,14 +8,7 @@ import androidx.security.crypto.MasterKey
 import com.venomai.free.BuildConfig
 import com.venomai.free.data.chat.ChatVisionConfig
 import com.venomai.free.data.chat.ChatVisionProviderType
-import com.venomai.free.buildstudio.backup.BackupScheduleFrequency
-import com.venomai.free.buildstudio.providers.BuildProviderType
-import com.venomai.free.buildstudio.providers.BuildStudioAiConfigStorage
-import com.venomai.free.buildstudio.providers.BuildStudioProviderVault
-import com.venomai.free.buildstudio.providers.BuildTargetType
-import com.venomai.free.buildstudio.providers.ProviderSecretPreview
 import com.venomai.free.data.model.BargeInSensitivity
-import com.venomai.free.data.model.BuildStudioThemeMode
 import com.venomai.free.data.model.TranscriptMessage
 import com.venomai.free.data.model.OrbStyle
 import com.venomai.free.data.model.UiDesignTheme
@@ -35,7 +28,7 @@ import java.security.MessageDigest
 import java.time.LocalDate
 import java.util.UUID
 
-class SecurePreferences(context: Context) : BuildStudioProviderVault {
+class SecurePreferences(context: Context) {
 
     private val appContext = context.applicationContext
     private val json = Json {
@@ -100,9 +93,6 @@ class SecurePreferences(context: Context) : BuildStudioProviderVault {
         val uiDesignThemeId = UiDesignTheme.fromId(configPrefs.getString(KEY_UI_DESIGN_THEME, UiDesignTheme.DEFAULT.id)).id
         val rawGfVoice = configPrefs.getString(KEY_GIRLFRIEND_VOICE, VoiceCatalog.DEFAULT_GIRLFRIEND_VOICE_ID)
         val girlfriendVoice = if (VoiceCatalog.isAllowedForGirlfriendMode(rawGfVoice)) rawGfVoice!! else VoiceCatalog.DEFAULT_GIRLFRIEND_VOICE_ID
-        val buildStudioThemeMode = BuildStudioThemeMode.fromId(
-            configPrefs.getString(KEY_BUILD_STUDIO_THEME, BuildStudioThemeMode.SYSTEM.id)
-        )
         val autoRunWebsite = configPrefs.getBoolean(KEY_AUTO_RUN_WEBSITE, false)
         val wakeWordEnabled = configPrefs.getBoolean(KEY_WAKE_WORD_ENABLED, false)
         val wakeWordBackgroundEnabled = configPrefs.getBoolean(KEY_WAKE_WORD_BG_ENABLED, true)
@@ -132,7 +122,6 @@ class SecurePreferences(context: Context) : BuildStudioProviderVault {
             orbStyleId = orbStyleId,
             uiDesignThemeId = uiDesignThemeId,
             girlfriendVoiceName = girlfriendVoice,
-            buildStudioThemeMode = buildStudioThemeMode,
             autoRunWebsite = autoRunWebsite,
             wakeWordEnabled = wakeWordEnabled,
             wakeWordBackgroundEnabled = wakeWordBackgroundEnabled,
@@ -191,7 +180,6 @@ class SecurePreferences(context: Context) : BuildStudioProviderVault {
             .putString(KEY_ORB_STYLE, nextOrb)
             .putString(KEY_UI_DESIGN_THEME, UiDesignTheme.fromId(settings.uiDesignThemeId).id)
             .putString(KEY_GIRLFRIEND_VOICE, if (VoiceCatalog.isAllowedForGirlfriendMode(settings.girlfriendVoiceName)) settings.girlfriendVoiceName else VoiceCatalog.DEFAULT_GIRLFRIEND_VOICE_ID)
-            .putString(KEY_BUILD_STUDIO_THEME, settings.buildStudioThemeMode.id)
             .putBoolean(KEY_AUTO_RUN_WEBSITE, settings.autoRunWebsite)
             .putBoolean(KEY_WAKE_WORD_ENABLED, settings.wakeWordEnabled)
             .putBoolean(KEY_WAKE_WORD_BG_ENABLED, settings.wakeWordBackgroundEnabled)
@@ -630,101 +618,33 @@ class SecurePreferences(context: Context) : BuildStudioProviderVault {
             .apply()
     }
 
-    // --- Build Studio AI Providers (Part 2/10) — Strictly isolated from KEY_API_KEY (Live Voice) ---
+    // --- Antigravity Coding Workspace Account & Model Storage ---
 
-    fun loadBuildStudioAiConfig(): BuildStudioAiConfigStorage {
-        val raw = configPrefs.getString(KEY_BUILD_STUDIO_AI_CONFIG_JSON, null)
-            ?: return BuildStudioAiConfigStorage().normalized()
+    fun loadAntigravityModelId(): String =
+        configPrefs.getString(KEY_ANTIGRAVITY_MODEL_ID, "gemini-2.5-flash") ?: "gemini-2.5-flash"
+
+    fun saveAntigravityModelId(modelId: String) {
+        configPrefs.edit().putString(KEY_ANTIGRAVITY_MODEL_ID, modelId).apply()
+    }
+
+    fun loadAntigravityAccount(): com.venomai.free.antigravity.AntigravityAccountState {
+        val raw = encryptedPrefs.getString(KEY_ANTIGRAVITY_ACCOUNT_JSON, null)
+            ?: return com.venomai.free.antigravity.AntigravityAccountState()
         return try {
-            json.decodeFromString<BuildStudioAiConfigStorage>(raw).normalized()
+            json.decodeFromString<com.venomai.free.antigravity.AntigravityAccountState>(raw)
         } catch (_: Exception) {
-            BuildStudioAiConfigStorage().normalized()
+            com.venomai.free.antigravity.AntigravityAccountState()
         }
     }
 
-    fun saveBuildStudioAiConfig(config: BuildStudioAiConfigStorage) {
-        configPrefs.edit()
-            .putString(KEY_BUILD_STUDIO_AI_CONFIG_JSON, json.encodeToString(config.normalized()))
-            .apply()
-    }
-
-    fun clearBuildStudioAiConfig() {
-        configPrefs.edit().remove(KEY_BUILD_STUDIO_AI_CONFIG_JSON).apply()
-        val edit = encryptedPrefs.edit()
-        BuildTargetType.entries.forEach { target ->
-            BuildProviderType.entries.forEach { provider ->
-                edit.remove(bsKeyPref(target, provider))
-                edit.remove(bsHeadersPref(target, provider))
-            }
-        }
-        edit.apply()
-    }
-
-    override fun loadProviderApiKey(target: BuildTargetType, provider: BuildProviderType): String {
-        // NEVER falls back to KEY_API_KEY (Gemini Live voice key).
-        return encryptedPrefs.getString(bsKeyPref(target, provider), "")?.trim().orEmpty()
-    }
-
-    override fun saveProviderApiKey(
-        target: BuildTargetType,
-        provider: BuildProviderType,
-        apiKey: String
-    ) {
+    fun saveAntigravityAccount(account: com.venomai.free.antigravity.AntigravityAccountState) {
         encryptedPrefs.edit()
-            .putString(bsKeyPref(target, provider), apiKey.trim())
+            .putString(KEY_ANTIGRAVITY_ACCOUNT_JSON, json.encodeToString(account))
             .apply()
     }
 
-    override fun loadCustomHeaders(target: BuildTargetType, provider: BuildProviderType): String {
-        return encryptedPrefs.getString(bsHeadersPref(target, provider), "")?.trim().orEmpty()
-    }
-
-    override fun saveCustomHeaders(
-        target: BuildTargetType,
-        provider: BuildProviderType,
-        headersRaw: String
-    ) {
-        encryptedPrefs.edit()
-            .putString(bsHeadersPref(target, provider), headersRaw.trim())
-            .apply()
-    }
-
-    override fun allStoredSecrets(): List<String> {
-        val out = mutableListOf<String>()
-        BuildTargetType.entries.forEach { target ->
-            BuildProviderType.entries.forEach { provider ->
-                val k = loadProviderApiKey(target, provider)
-                if (k.length >= 6) out.add(k)
-            }
-        }
-        return out.distinct()
-    }
-
-    fun loadAllBuildStudioSecretPreviews(): Map<Pair<BuildTargetType, BuildProviderType>, ProviderSecretPreview> {
-        val map = mutableMapOf<Pair<BuildTargetType, BuildProviderType>, ProviderSecretPreview>()
-        BuildTargetType.entries.forEach { target ->
-            BuildProviderType.entries.forEach { provider ->
-                map[target to provider] = secretPreview(target, provider)
-            }
-        }
-        return map
-    }
-
-    fun loadBackupScheduleFrequency(): BackupScheduleFrequency {
-        return BackupScheduleFrequency.fromId(
-            configPrefs.getString(KEY_BACKUP_SCHEDULE_FREQ, BackupScheduleFrequency.OFF.id)
-        )
-    }
-
-    fun saveBackupScheduleFrequency(freq: BackupScheduleFrequency) {
-        configPrefs.edit().putString(KEY_BACKUP_SCHEDULE_FREQ, freq.id).apply()
-    }
-
-    fun loadLastScheduledBackupAtMs(): Long =
-        configPrefs.getLong(KEY_LAST_SCHEDULED_BACKUP_MS, 0L)
-
-    fun saveLastScheduledBackupAtMs(ts: Long) {
-        configPrefs.edit().putLong(KEY_LAST_SCHEDULED_BACKUP_MS, ts).apply()
+    fun clearAntigravityAccount() {
+        encryptedPrefs.edit().remove(KEY_ANTIGRAVITY_ACCOUNT_JSON).apply()
     }
 
     fun loadDismissedAnnouncements(): Map<String, DismissedAnnouncementRecord> {
@@ -817,7 +737,6 @@ class SecurePreferences(context: Context) : BuildStudioProviderVault {
         private const val KEY_PREVIOUS_SYSTEM_INSTRUCTION = "venom_previous_system_instruction"
         private const val KEY_PREVIOUS_VOICE_PERSONALITY = "venom_previous_voice_personality"
         private const val KEY_GIRLFRIEND_VOICE = "venom_girlfriend_voice"
-        private const val KEY_BUILD_STUDIO_THEME = "venom_build_studio_theme"
         private const val KEY_AUTO_RUN_WEBSITE = "venom_auto_run_website"
         private const val KEY_WAKE_WORD_ENABLED = "venom_wake_word_enabled"
         private const val KEY_WAKE_WORD_BG_ENABLED = "venom_wake_word_bg_enabled"
@@ -825,7 +744,8 @@ class SecurePreferences(context: Context) : BuildStudioProviderVault {
         private const val KEY_WAKE_SENSITIVITY = "venom_wake_sensitivity"
         private const val KEY_WAKE_POPUP_ANIM = "venom_wake_popup_anim"
         private const val KEY_WAKE_SILENCE_TIMEOUT = "venom_wake_silence_timeout_sec"
-        private const val KEY_BUILD_STUDIO_AI_CONFIG_JSON = "venom_build_studio_ai_config_json"
+        private const val KEY_ANTIGRAVITY_ACCOUNT_JSON = "venom_antigravity_account_json"
+        private const val KEY_ANTIGRAVITY_MODEL_ID = "venom_antigravity_model_id"
         private const val KEY_BACKUP_SCHEDULE_FREQ = "venom_backup_schedule_freq"
         private const val KEY_LAST_SCHEDULED_BACKUP_MS = "venom_last_scheduled_backup_ms"
         private const val KEY_DISMISSED_ANNOUNCEMENTS_JSON = "venom_dismissed_announcements_json"

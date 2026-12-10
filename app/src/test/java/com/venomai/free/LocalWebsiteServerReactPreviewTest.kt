@@ -1,6 +1,6 @@
 package com.venomai.free
 
-import com.venomai.free.buildstudio.web.LocalWebsiteServer
+import com.venomai.free.antigravity.runtime.LocalWebsiteServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

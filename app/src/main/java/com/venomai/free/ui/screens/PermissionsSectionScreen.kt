@@ -52,7 +52,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.venomai.free.R
-import com.venomai.free.buildstudio.storage.BuildStudioStoragePermissions
+import com.venomai.free.data.storage.AppStoragePermissions
 import com.venomai.free.data.tools.VenomAccessibilityService
 import com.venomai.free.data.tools.VenomNotificationListenerService
 import com.venomai.free.ui.components.GlassCard
@@ -189,7 +189,7 @@ fun PermissionsSectionScreen(
     }
 
     val storageState = remember(refreshTick) {
-        BuildStudioStoragePermissions.inspect(context)
+        AppStoragePermissions.inspect(context)
     }
 
     fun openAppDetails(ctx: Context) {
@@ -405,12 +405,12 @@ fun PermissionsSectionScreen(
             onAction = {
                 if (storageState.isAllFilesAccessRequired) {
                     try {
-                        context.startActivity(BuildStudioStoragePermissions.createAllFilesAccessIntent(context))
+                        context.startActivity(AppStoragePermissions.createAllFilesAccessIntent(context))
                     } catch (_: Exception) {
                         openAppDetails(context)
                     }
                 } else {
-                    val perms = BuildStudioStoragePermissions.legacyRuntimePermissions()
+                    val perms = AppStoragePermissions.legacyRuntimePermissions()
                     if (perms.isNotEmpty() && !storageState.hasDirectExternalAccess) {
                         multiPermissionLauncher.launch(perms)
                     } else {

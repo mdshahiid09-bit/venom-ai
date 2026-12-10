@@ -19,7 +19,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.venomai.free.data.model.BuildStudioThemeMode
 import com.venomai.free.data.model.UiDesignTheme
 import com.venomai.free.data.model.VenomUiThemeSpec
 
@@ -257,180 +256,55 @@ fun VenomAiTheme(
 }
 
 @Immutable
-data class BuildStudioPalette(
-    val isDark: Boolean,
-    val bgTop: Color,
-    val bgBottom: Color,
-    val surface: Color,
-    val surfaceElevated: Color,
-    val surfaceSubtle: Color,
-    val border: Color,
-    val textPrimary: Color,
-    val textSecondary: Color,
-    val primary: Color,
-    val secondary: Color,
-    val success: Color,
-    val warning: Color,
-    val danger: Color
-)
-
-private val BuildStudioLightPalette = BuildStudioPalette(
-    isDark = false,
-    bgTop = Color(0xFFF3F6FF),
-    bgBottom = Color(0xFFE7EEFC),
-    surface = Color(0xFFFFFFFF),
-    surfaceElevated = Color(0xFFF8FAFF),
-    surfaceSubtle = Color(0xFFEDF2FC),
-    border = Color(0xFFD0DCF5),
-    textPrimary = Color(0xFF172038),
-    textSecondary = Color(0xFF4C5A7A),
-    primary = Color(0xFF4763E4),
-    secondary = Color(0xFF0284C7),
-    success = Color(0xFF059669),
-    warning = Color(0xFFD97706),
-    danger = Color(0xFFDC2626)
-)
-
-private val BuildStudioDarkPalette = BuildStudioPalette(
-    isDark = true,
-    bgTop = Color(0xFF0A0F1E),
-    bgBottom = Color(0xFF11192E),
-    surface = Color(0xFF161F36),
-    surfaceElevated = Color(0xFF1D2844),
-    surfaceSubtle = Color(0xFF121A2E),
-    border = Color(0xFF2B3B63),
-    textPrimary = Color(0xFFF1F5FF),
-    textSecondary = Color(0xFF9FB0D6),
-    primary = Color(0xFF7B93FF),
-    secondary = Color(0xFF38BDF8),
-    success = Color(0xFF34D399),
-    warning = Color(0xFFFBBF24),
-    danger = Color(0xFFFB7185)
-)
-
-private val BuildStudioLightColorScheme = lightColorScheme(
-    primary = BuildStudioLightPalette.primary,
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFDFE5FF),
-    onPrimaryContainer = Color(0xFF15235E),
-    secondary = BuildStudioLightPalette.secondary,
-    onSecondary = Color.White,
-    secondaryContainer = Color(0xFFD6F0FF),
-    onSecondaryContainer = Color(0xFF063754),
-    tertiary = BuildStudioLightPalette.success,
-    background = BuildStudioLightPalette.bgTop,
-    onBackground = BuildStudioLightPalette.textPrimary,
-    surface = BuildStudioLightPalette.surface,
-    onSurface = BuildStudioLightPalette.textPrimary,
-    surfaceVariant = BuildStudioLightPalette.surfaceSubtle,
-    onSurfaceVariant = BuildStudioLightPalette.textSecondary,
-    outline = BuildStudioLightPalette.border,
-    error = BuildStudioLightPalette.danger,
-    onError = Color.White
-)
-
-private val BuildStudioDarkColorScheme = darkColorScheme(
-    primary = BuildStudioDarkPalette.primary,
-    onPrimary = Color(0xFF091336),
-    primaryContainer = Color(0xFF283A75),
-    onPrimaryContainer = Color(0xFFE3E9FF),
-    secondary = BuildStudioDarkPalette.secondary,
-    onSecondary = Color(0xFF06253A),
-    secondaryContainer = Color(0xFF0E3F5E),
-    onSecondaryContainer = Color(0xFFD2F1FF),
-    tertiary = BuildStudioDarkPalette.success,
-    background = BuildStudioDarkPalette.bgTop,
-    onBackground = BuildStudioDarkPalette.textPrimary,
-    surface = BuildStudioDarkPalette.surface,
-    onSurface = BuildStudioDarkPalette.textPrimary,
-    surfaceVariant = BuildStudioDarkPalette.surfaceSubtle,
-    onSurfaceVariant = BuildStudioDarkPalette.textSecondary,
-    outline = BuildStudioDarkPalette.border,
-    error = BuildStudioDarkPalette.danger,
-    onError = Color(0xFF360612)
-)
-
-val LocalBuildStudioPalette = staticCompositionLocalOf { BuildStudioLightPalette }
-
 @Composable
-fun VenomBuildStudioTheme(
-    themeMode: BuildStudioThemeMode,
-    systemInDarkTheme: Boolean = isSystemInDarkTheme(),
+fun VenomAiTheme(
+    darkMode: Boolean = false,
+    designTheme: UiDesignTheme = UiDesignTheme.DEFAULT,
     content: @Composable () -> Unit
 ) {
-    // Always honor the active Venom AI UI Design Theme (VenomColors) so Build Studio matches the whole app seamlessly!
-    val hasCustomAppDesign = VenomColors.activeDesignTheme != UiDesignTheme.DEFAULT
-    val useDark = if (hasCustomAppDesign) {
-        VenomColors.activeDesignTheme.spec.isDark
-    } else {
-        when (themeMode) {
-            BuildStudioThemeMode.DARK -> true
-            BuildStudioThemeMode.LIGHT -> false
-            BuildStudioThemeMode.SYSTEM -> VenomColors.isDarkMode || systemInDarkTheme
-        }
-    }
+    val effectiveDark = if (designTheme != UiDesignTheme.DEFAULT) designTheme.spec.isDark else darkMode
+    VenomColors.activeDesignTheme = designTheme
+    VenomColors.isDarkMode = effectiveDark
 
-    val palette = if (hasCustomAppDesign) {
-        val spec = VenomColors.activeDesignTheme.spec
-        BuildStudioPalette(
-            isDark = spec.isDark,
-            bgTop = spec.bgTop,
-            bgBottom = spec.bgBottom,
-            surface = spec.surface,
-            surfaceElevated = spec.surfaceSoft,
-            surfaceSubtle = spec.bgBottom,
-            border = spec.borderColor,
-            textPrimary = spec.textPrimary,
-            textSecondary = spec.textSecondary,
-            primary = spec.accentPrimary,
-            secondary = spec.accentSecondary,
-            success = if (spec.isDark) Color(0xFF34D399) else Color(0xFF059669),
-            warning = if (spec.isDark) Color(0xFFFBBF24) else Color(0xFFD97706),
-            danger = if (spec.isDark) Color(0xFFFB7185) else Color(0xFFDC2626)
+    val colorScheme = when {
+        designTheme != UiDesignTheme.DEFAULT && designTheme.spec.isDark -> darkColorScheme(
+            primary = designTheme.spec.accentPrimary,
+            onPrimary = VenomColors.onAccent(designTheme.spec.accentPrimary),
+            secondary = designTheme.spec.accentSecondary,
+            onSecondary = VenomColors.onAccent(designTheme.spec.accentSecondary),
+            tertiary = Color(0xFF34D399),
+            background = designTheme.spec.bgTop,
+            onBackground = designTheme.spec.textPrimary,
+            surface = designTheme.spec.surface,
+            onSurface = designTheme.spec.textPrimary,
+            surfaceVariant = designTheme.spec.surfaceSoft,
+            onSurfaceVariant = designTheme.spec.textSecondary,
+            error = Color(0xFFFB7185),
+            onError = Color(0xFF0A0F1E)
         )
-    } else if (useDark) {
-        BuildStudioDarkPalette
-    } else {
-        BuildStudioLightPalette
-    }
-
-    val colorScheme = if (palette.isDark) {
-        darkColorScheme(
-            primary = palette.primary,
-            onPrimary = VenomColors.onAccent(palette.primary),
-            secondary = palette.secondary,
-            onSecondary = VenomColors.onAccent(palette.secondary),
-            tertiary = palette.success,
-            background = palette.bgTop,
-            onBackground = palette.textPrimary,
-            surface = palette.surface,
-            onSurface = palette.textPrimary,
-            surfaceVariant = palette.surfaceElevated,
-            onSurfaceVariant = palette.textSecondary,
-            outline = palette.border,
-            error = palette.danger,
+        designTheme != UiDesignTheme.DEFAULT -> lightColorScheme(
+            primary = designTheme.spec.accentPrimary,
+            onPrimary = VenomColors.onAccent(designTheme.spec.accentPrimary),
+            secondary = designTheme.spec.accentSecondary,
+            onSecondary = VenomColors.onAccent(designTheme.spec.accentSecondary),
+            tertiary = Color(0xFF10B981),
+            background = designTheme.spec.bgTop,
+            onBackground = designTheme.spec.textPrimary,
+            surface = designTheme.spec.surface,
+            onSurface = designTheme.spec.textPrimary,
+            surfaceVariant = designTheme.spec.surfaceSoft,
+            onSurfaceVariant = designTheme.spec.textSecondary,
+            error = Color(0xFFE11D48),
             onError = Color.White
         )
-    } else {
-        lightColorScheme(
-            primary = palette.primary,
-            onPrimary = VenomColors.onAccent(palette.primary),
-            secondary = palette.secondary,
-            onSecondary = VenomColors.onAccent(palette.secondary),
-            tertiary = palette.success,
-            background = palette.bgTop,
-            onBackground = palette.textPrimary,
-            surface = palette.surface,
-            onSurface = palette.textPrimary,
-            surfaceVariant = palette.surfaceElevated,
-            onSurfaceVariant = palette.textSecondary,
-            outline = palette.border,
-            error = palette.danger,
-            onError = Color.White
-        )
+        effectiveDark -> VenomDarkColorScheme
+        else -> VenomClayColorScheme
     }
 
-    CompositionLocalProvider(LocalBuildStudioPalette provides palette) {
+    CompositionLocalProvider(
+        LocalVenomDarkMode provides effectiveDark,
+        LocalVenomUiThemeSpec provides designTheme.spec
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = VenomTypography,
@@ -438,3 +312,5 @@ fun VenomBuildStudioTheme(
         )
     }
 }
+
+@Immutable

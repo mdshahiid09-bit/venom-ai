@@ -23,18 +23,13 @@ fun MenuHubScreen(
         onBack = onBack,
         extraBottomPadding = extraBottomPadding
     ) {
-        val buildEnt = uiState.currentEntitlements()
         SectionNavCard(
             iconRes = R.drawable.ic_layers,
-            accent = VenomColors.VioletAccent,
-            title = "Build Studio",
-            subtitle = if (buildEnt.buildStudioBuildersUnlocked) {
-                "Material 3 Studio workspace (${uiState.settings.buildStudioThemeMode.label} theme) • Paid builders unlocked."
-            } else {
-                "Material 3 Studio shell (${uiState.settings.buildStudioThemeMode.label} theme) • Builders unlock on paid plans."
-            },
-            badge = if (buildEnt.buildStudioBuildersUnlocked) "STUDIO" else "LOCKED",
-            onClick = { onNavigateSection(AppScreen.BuildStudioSection) }
+            accent = VenomColors.CyanAccent,
+            title = "Antigravity Coding Workspace",
+            subtitle = "Full-stack autonomous CLI agent, in-app shell & unpacker, Chrome Google OAuth, real quota & live preview.",
+            badge = "AGENT",
+            onClick = { onNavigateSection(AppScreen.AntigravityWorkspaceSection) }
         )
 
         SectionNavCard(

@@ -1,30 +1,7 @@
 package com.venomai.free.data.model
 
-import com.venomai.free.buildstudio.androidbuilder.AndroidBuildStage
-import com.venomai.free.buildstudio.androidbuilder.AndroidZipGenerationOutcome
-import com.venomai.free.buildstudio.backup.BackupHistoryEntry
-import com.venomai.free.buildstudio.backup.BackupScheduleFrequency
-import com.venomai.free.buildstudio.backup.RestorePreviewResult
-import com.venomai.free.buildstudio.chat.PersistedStudioTask
-import com.venomai.free.buildstudio.chat.StudioChatMessage
-import com.venomai.free.buildstudio.chat.StudioConversation
-import com.venomai.free.buildstudio.chat.StudioExecutionStep
-import com.venomai.free.buildstudio.chat.WorkspaceCommandRun
-import com.venomai.free.buildstudio.deploy.HostingProviderOption
-import com.venomai.free.buildstudio.deploy.LiveUrlVerificationResult
-import com.venomai.free.buildstudio.providers.BuildProviderType
 import com.venomai.free.data.contacts.FavoriteContact
 import com.venomai.free.data.contacts.FavoriteContactsSettings
-import com.venomai.free.buildstudio.providers.BuildStudioAiConfigStorage
-import com.venomai.free.buildstudio.providers.BuildTargetType
-import com.venomai.free.buildstudio.providers.PendingFallbackSwitchPrompt
-import com.venomai.free.buildstudio.providers.ProviderSecretPreview
-import com.venomai.free.buildstudio.storage.BuildStudioProject
-import com.venomai.free.buildstudio.storage.BuildStudioStorageUsage
-import com.venomai.free.buildstudio.web.DiffLine
-import com.venomai.free.buildstudio.web.EditableHtmlElement
-import com.venomai.free.buildstudio.web.LocalServerState
-import com.venomai.free.buildstudio.web.WebsiteBuildStage
 import com.venomai.free.data.remote.RtdbUiState
 import kotlinx.serialization.Serializable
 
@@ -132,19 +109,6 @@ data class AppLogEntry(
     val isError: Boolean = false
 )
 
-enum class BuildStudioThemeMode(val id: String, val label: String) {
-    SYSTEM("system", "System"),
-    LIGHT("light", "Light"),
-    DARK("dark", "Dark");
-
-    companion object {
-        fun fromId(raw: String?): BuildStudioThemeMode {
-            val cleaned = raw?.trim()?.lowercase().orEmpty()
-            return entries.firstOrNull { it.id == cleaned } ?: SYSTEM
-        }
-    }
-}
-
 enum class BargeInSensitivity(
     val id: String,
     val label: String,
@@ -189,7 +153,6 @@ data class VenomSettings(
     val orbStyleId: String = OrbStyle.DEFAULT.id,
     val uiDesignThemeId: String = UiDesignTheme.DEFAULT.id,
     val girlfriendVoiceName: String = VoiceCatalog.DEFAULT_GIRLFRIEND_VOICE_ID,
-    val buildStudioThemeMode: BuildStudioThemeMode = BuildStudioThemeMode.SYSTEM,
     val autoRunWebsite: Boolean = false,
     val wakeWordEnabled: Boolean = false,
     val wakeWordBackgroundEnabled: Boolean = true,
@@ -465,13 +428,7 @@ sealed interface AppScreen {
     data object InterruptBargeInSection : AppScreen
     data object FavoriteContactsSection : AppScreen
     data object FavoriteContactsSettingsSection : AppScreen
-    data object BuildStudioSection : AppScreen
-    data object BuildStudioAiProvidersSection : AppScreen
-    data object BuildStudioProjectsSection : AppScreen
-    data object BuildStudioWebsiteBuilderSection : AppScreen
-    data object BuildStudioAndroidBuilderSection : AppScreen
-    data object BuildStudioDeploySection : AppScreen
-    data object BuildStudioBackupSection : AppScreen
+    data object AntigravityWorkspaceSection : AppScreen
     data object UltraBatterySaverSection : AppScreen
 }
 
@@ -483,52 +440,6 @@ data class VenomUiState(
     val chatVisionConfig: com.venomai.free.data.chat.ChatVisionConfig = com.venomai.free.data.chat.ChatVisionConfig(),
     val isChatVisionTesting: Boolean = false,
     val chatVisionTestStatus: String? = null,
-    val buildStudioAiConfig: BuildStudioAiConfigStorage = BuildStudioAiConfigStorage(),
-    val buildStudioSelectedTarget: BuildTargetType = BuildTargetType.WEBSITE,
-    val buildStudioEditingProvider: BuildProviderType = BuildProviderType.GEMINI,
-    val buildStudioSecretPreviews: Map<Pair<BuildTargetType, BuildProviderType>, ProviderSecretPreview> = emptyMap(),
-    val buildStudioInferenceOutput: String = "",
-    val buildStudioInferenceStatus: String = "",
-    val isBuildStudioProviderBusy: Boolean = false,
-    val pendingFallbackSwitchPrompt: PendingFallbackSwitchPrompt? = null,
-    val buildStudioProjects: List<BuildStudioProject> = emptyList(),
-    val buildStudioStorageUsage: BuildStudioStorageUsage? = null,
-    val activeWebsiteProjectId: String? = null,
-    val activeWebsiteHtml: String = "",
-    val websiteBuildStage: WebsiteBuildStage = WebsiteBuildStage.IDLE,
-    val websiteDetectedSections: List<String> = emptyList(),
-    val websiteBackendNotice: String? = null,
-    val websiteBuildError: String? = null,
-    val websiteEditableElements: List<EditableHtmlElement> = emptyList(),
-    val lastPatchDiffLines: List<DiffLine> = emptyList(),
-    val activeAndroidProjectId: String? = null,
-    val androidBuildStage: AndroidBuildStage = AndroidBuildStage.IDLE,
-    val androidLastOutcome: AndroidZipGenerationOutcome? = null,
-    val androidBuildError: String? = null,
-    val studioChatTarget: BuildTargetType = BuildTargetType.WEBSITE,
-    val activeStudioWorkspaceProjectId: String? = null,
-    val studioChatMessages: List<StudioChatMessage> = emptyList(),
-    val studioConversations: List<StudioConversation> = emptyList(),
-    val activeStudioConversationId: String = "",
-    val studioLiveExecutionSteps: List<StudioExecutionStep> = emptyList(),
-    val studioTaskQueue: List<PersistedStudioTask> = emptyList(),
-    val studioTerminalHistory: List<WorkspaceCommandRun> = emptyList(),
-    val studioDownloadHistory: List<String> = emptyList(),
-    val studioAutoVerifyFiles: Boolean = true,
-    val studioAutoCheckpoint: Boolean = true,
-    val studioAutoExportZip: Boolean = true,
-    val isStudioChatBusy: Boolean = false,
-    val localServerState: LocalServerState = LocalServerState(),
-    val awaitingLocalhostRunConfirmation: Boolean = false,
-    val liveSummaryText: String = "",
-    val selectedDeployProvider: HostingProviderOption = HostingProviderOption.FIREBASE_HOSTING,
-    val liveUrlVerificationResult: LiveUrlVerificationResult? = null,
-    val isVerifyingLiveUrl: Boolean = false,
-    val backupHistory: List<BackupHistoryEntry> = emptyList(),
-    val backupScheduleFrequency: BackupScheduleFrequency = BackupScheduleFrequency.OFF,
-    val restorePreview: RestorePreviewResult? = null,
-    val backupStatusMessage: String = "",
-    val isBackupBusy: Boolean = false,
     val userProfile: UserPersonalProfile = UserPersonalProfile(),
     val customInstructions: GlobalCustomInstructionsConfig = GlobalCustomInstructionsConfig(),
     val girlfriendMode: GirlfriendModeConfig = GirlfriendModeConfig(),
