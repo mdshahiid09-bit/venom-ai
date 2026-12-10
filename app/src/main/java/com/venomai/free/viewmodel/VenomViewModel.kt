@@ -89,6 +89,7 @@ import com.venomai.free.data.model.LiveTelemetry
 import com.venomai.free.data.model.MainTab
 import com.venomai.free.data.model.ToolChipStatus
 import com.venomai.free.data.model.TranscriptMessage
+import com.venomai.free.data.model.TranscriptAttachmentRef
 import com.venomai.free.data.model.TranscriptRole
 import com.venomai.free.data.model.UpdateUiState
 import com.venomai.free.data.model.VenomSettings
@@ -1410,30 +1411,16 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        val hasNonImageAttachment = attachments.any { !it.isImage }
-        if (!isLiveSessionActive(state.connectionState) || hasNonImageAttachment) {
-            sendStandaloneChatText(cleaned, attachments)
-            return
-        }
-
-        if (attachments.isNotEmpty()) {
-            // Live voice is active & user sent image(s): stream image frame(s) directly to Gemini Live Vision
-            attachments.forEach { att ->
-                att.base64Data?.let { b64 ->
-                    runCatching {
-                        val bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
-                        if (bytes.isNotEmpty()) liveClient.sendVideoFrame(bytes, bypassCameraGate = true)
-                    }
-                }
-            }
-            val livePrompt = cleaned.ifBlank { "Please look at this image I just sent and explain what you see." }
-            val badgeLine = attachments.joinToString(" • ") { "🖼️ ${it.displayName}" }
-            if (liveClient.sendTextMessage(livePrompt)) {
-                lastLiveTextExchangeAtMs = System.currentTimeMillis()
-                val nextUsed = storage.incrementDailyTurnsUsed()
-                _uiState.update { it.copy(dailyTurnsUsed = nextUsed) }
-                appendTranscriptMessage(TranscriptRole.USER, "$badgeLine\n$livePrompt")
-            }
+        val liveActiveNow = isLiveSessionActive(state.connectionState)
+        // Always route image & file attachments through native Multimodal Gemini Vision (inlineData)
+        // so the model receives the actual binary image/file bytes reliably in BOTH Live & Idle modes,
+        // never losing the image or mistakenly calling read_screen_tool.
+        if (!liveActiveNow || attachments.isNotEmpty()) {
+            sendStandaloneChatText(
+                cleaned = cleaned,
+                attachments = attachments,
+                syncToLiveVoiceContext = liveActiveNow && attachments.isNotEmpty()
+            )
             return
         }
 
@@ -1480,22 +1467,38 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun sendStandaloneChatText(
         cleaned: String,
-        attachments: List<com.venomai.free.data.chat.ChatAttachment> = emptyList()
+        attachments: List<com.venomai.free.data.chat.ChatAttachment> = emptyList(),
+        syncToLiveVoiceContext: Boolean = false
     ) {
         if (chatRequestJob?.isActive == true) {
             _uiState.update { it.copy(snackbarMessage = "Waiting for previous AI Chat reply...") }
             return
         }
-        val state = _uiState.value
         val nextUsed = storage.incrementDailyTurnsUsed()
+        val hasImageAttachments = attachments.any { it.isImage }
         _uiState.update {
             it.copy(
                 dailyTurnsUsed = nextUsed,
                 errorBanner = null,
-                liveOutputPreview = if (attachments.isNotEmpty()) "Analyzing attachment..." else "Thinking..."
+                liveOutputPreview = when {
+                    hasImageAttachments -> "Analyzing image..."
+                    attachments.isNotEmpty() -> "Analyzing attachment..."
+                    else -> "Thinking..."
+                }
             )
         }
-        val displayMsg = if (attachments.isNotEmpty()) {
+        val attachmentRefs = attachments.map { att ->
+            TranscriptAttachmentRef(
+                displayName = att.displayName,
+                mimeType = att.mimeType,
+                localFilePath = att.localFilePath,
+                isImage = att.isImage,
+                sizeBytes = att.sizeBytes
+            )
+        }
+        // Only fall back to text badges if an attachment has no visual thumbnail file path
+        val hasVisualThumbnails = attachmentRefs.any { it.isImage && !it.localFilePath.isNullOrBlank() }
+        val displayMsg = if (attachments.isNotEmpty() && !hasVisualThumbnails) {
             val badges = attachments.joinToString(" • ") { att ->
                 val icon = if (att.isImage) "🖼️" else "📎"
                 "$icon ${att.displayName}"
@@ -1504,7 +1507,11 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             cleaned
         }
-        appendTranscriptMessage(TranscriptRole.USER, displayMsg)
+        appendTranscriptMessage(
+            role = TranscriptRole.USER,
+            text = displayMsg,
+            attachments = attachmentRefs
+        )
         val historySnapshot = conversationContext.toList()
 
         chatRequestJob = viewModelScope.launch {
@@ -1557,6 +1564,20 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     val formatted = aiBrain.formatAndValidateAssistantText(outcome.replyText)
                         ?: outcome.replyText.trim()
                     appendTranscriptMessage(TranscriptRole.VENOM, formatted)
+                    if (syncToLiveVoiceContext && isLiveSessionActive(_uiState.value.connectionState)) {
+                        attachments.filter { it.isImage && !it.base64Data.isNullOrBlank() }.forEach { att ->
+                            runCatching {
+                                val bytes = android.util.Base64.decode(att.base64Data, android.util.Base64.DEFAULT)
+                                if (bytes.isNotEmpty()) liveClient.sendVideoFrame(bytes, bypassCameraGate = true)
+                            }
+                        }
+                        val names = attachments.joinToString(", ") { it.displayName }
+                        liveClient.injectSilentContext(
+                            "[Context update: The user just sent image/file attachment(s) ($names) in chat. " +
+                                "User prompt: ${cleaned.ifBlank { "(image only)" }}. " +
+                                "Verified visual analysis already shown to user: $formatted]"
+                        )
+                    }
                 } else {
                     val errMsg = aiBrain.handleFailure(
                         outcome.errorMessage ?: "AI Chat request failed.",
@@ -2868,26 +2889,31 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         conversationContext.addLast(cleaned)
     }
 
-    private fun appendTranscriptMessage(role: TranscriptRole, text: String): Boolean {
+    private fun appendTranscriptMessage(
+        role: TranscriptRole,
+        text: String,
+        attachments: List<TranscriptAttachmentRef> = emptyList()
+    ): Boolean {
         val cleaned = text.trim()
-        if (cleaned.isEmpty()) return false
+        if (cleaned.isEmpty() && attachments.isEmpty()) return false
         val now = System.currentTimeMillis()
+        val dedupKey = if (attachments.isEmpty()) cleaned else "${cleaned}|att:${attachments.joinToString(",") { it.localFilePath ?: it.displayName }}"
         val isDuplicate = synchronized(transcriptLock) {
             when (role) {
                 TranscriptRole.USER -> {
-                    if (cleaned.equals(lastCommittedUserText, ignoreCase = true) && now - lastCommittedUserAtMs < 5000L) {
+                    if (dedupKey.equals(lastCommittedUserText, ignoreCase = true) && now - lastCommittedUserAtMs < 5000L) {
                         true
                     } else {
-                        lastCommittedUserText = cleaned
+                        lastCommittedUserText = dedupKey
                         lastCommittedUserAtMs = now
                         false
                     }
                 }
                 TranscriptRole.VENOM -> {
-                    if (cleaned.equals(lastCommittedModelText, ignoreCase = true) && now - lastCommittedModelAtMs < 5000L) {
+                    if (dedupKey.equals(lastCommittedModelText, ignoreCase = true) && now - lastCommittedModelAtMs < 5000L) {
                         true
                     } else {
-                        lastCommittedModelText = cleaned
+                        lastCommittedModelText = dedupKey
                         lastCommittedModelAtMs = now
                         false
                     }
@@ -2897,17 +2923,25 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (isDuplicate) return false
 
+        val contextSummary = when {
+            cleaned.isNotEmpty() && attachments.isNotEmpty() ->
+                "[Attached: ${attachments.joinToString(", ") { it.displayName }}] $cleaned"
+            attachments.isNotEmpty() ->
+                "[Attached: ${attachments.joinToString(", ") { it.displayName }}]"
+            else -> cleaned
+        }
         if (role == TranscriptRole.USER) {
-            pushConversationContext("User: $cleaned")
+            pushConversationContext("User: $contextSummary")
         } else if (role == TranscriptRole.VENOM) {
-            pushConversationContext("Assistant: $cleaned")
+            pushConversationContext("Assistant: $contextSummary")
         }
         val msg = TranscriptMessage(
             id = UUID.randomUUID().toString(),
             role = role,
             text = text,
             timestampMs = System.currentTimeMillis(),
-            isFinal = true
+            isFinal = true,
+            attachments = attachments
         )
         _uiState.update { state ->
             val updated = state.transcripts + msg
@@ -3686,6 +3720,10 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     fun confirmClearChat() {
         conversationContext.clear()
         storage.clearTranscripts()
+        runCatching {
+            val attDir = java.io.File(getApplication<Application>().filesDir, "chat_attachments")
+            if (attDir.exists()) attDir.deleteRecursively()
+        }
         pendingUserTranscript.clear()
         pendingModelTranscript.clear()
         _uiState.update {

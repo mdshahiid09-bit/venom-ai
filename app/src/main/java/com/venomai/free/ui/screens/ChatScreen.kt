@@ -26,19 +26,41 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import com.venomai.free.data.chat.ChatAttachment
+import com.venomai.free.data.model.TranscriptAttachmentRef
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.UUID
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -93,21 +115,82 @@ fun ChatScreen(
     var pendingAttachments by remember { mutableStateOf<List<ChatAttachment>>(emptyList()) }
     var showAttachMenu by remember { mutableStateOf(false) }
     var attachNotice by remember { mutableStateOf<String?>(null) }
+    var isProcessingAttachment by remember { mutableStateOf(false) }
+    var fullscreenImageAttachment by remember { mutableStateOf<TranscriptAttachmentRef?>(null) }
+    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
     val appContext = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val uiScope = rememberCoroutineScope()
 
     val imagePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
+        contract = ActivityResultContracts.GetMultipleContents()
+    ) { uris: List<Uri> ->
         showAttachMenu = false
-        if (uri != null) {
-            val loaded = loadChatAttachmentFromUri(appContext, uri, forceImage = true)
-            if (loaded != null) {
-                pendingAttachments = (pendingAttachments + loaded).takeLast(4)
-                attachNotice = null
-            } else {
-                attachNotice = "Could not load selected image."
+        if (uris.isNotEmpty()) {
+            isProcessingAttachment = true
+            attachNotice = null
+            uiScope.launch {
+                val loaded = withContext(Dispatchers.IO) {
+                    uris.take(4).mapNotNull { loadChatAttachmentFromUri(appContext, it, forceImage = true) }
+                }
+                isProcessingAttachment = false
+                if (loaded.isNotEmpty()) {
+                    pendingAttachments = (pendingAttachments + loaded).takeLast(4)
+                    attachNotice = null
+                } else {
+                    attachNotice = "Could not load selected image(s)."
+                }
             }
+        }
+    }
+
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success: Boolean ->
+        showAttachMenu = false
+        val capturedUri = pendingCameraUri
+        pendingCameraUri = null
+        if (success && capturedUri != null) {
+            isProcessingAttachment = true
+            attachNotice = null
+            uiScope.launch {
+                val loaded = withContext(Dispatchers.IO) {
+                    loadChatAttachmentFromUri(appContext, capturedUri, forceImage = true)
+                }
+                isProcessingAttachment = false
+                if (loaded != null) {
+                    pendingAttachments = (pendingAttachments + loaded).takeLast(4)
+                    attachNotice = null
+                } else {
+                    attachNotice = "Could not process captured photo."
+                }
+            }
+        }
+    }
+
+    val launchCameraCapture: () -> Unit = {
+        runCatching {
+            val captureDir = File(appContext.cacheDir, "camera_captures").apply { mkdirs() }
+            val photoFile = File(captureDir, "cam_${System.currentTimeMillis()}.jpg")
+            val uri = FileProvider.getUriForFile(
+                appContext,
+                "${appContext.packageName}.fileprovider",
+                photoFile
+            )
+            pendingCameraUri = uri
+            cameraLauncher.launch(uri)
+        }.onFailure {
+            attachNotice = "Camera could not be opened on this device."
+        }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted: Boolean ->
+        if (granted) {
+            launchCameraCapture()
+        } else {
+            attachNotice = "Camera permission is needed to take a photo."
         }
     }
 
@@ -116,12 +199,19 @@ fun ChatScreen(
     ) { uri: Uri? ->
         showAttachMenu = false
         if (uri != null) {
-            val loaded = loadChatAttachmentFromUri(appContext, uri, forceImage = false)
-            if (loaded != null) {
-                pendingAttachments = (pendingAttachments + loaded).takeLast(4)
-                attachNotice = null
-            } else {
-                attachNotice = "File could not be read (max 4 MB for PDF/images)."
+            isProcessingAttachment = true
+            attachNotice = null
+            uiScope.launch {
+                val loaded = withContext(Dispatchers.IO) {
+                    loadChatAttachmentFromUri(appContext, uri, forceImage = false)
+                }
+                isProcessingAttachment = false
+                if (loaded != null) {
+                    pendingAttachments = (pendingAttachments + loaded).takeLast(4)
+                    attachNotice = null
+                } else {
+                    attachNotice = "File could not be read (max 4 MB for PDF/documents)."
+                }
             }
         }
     }
@@ -335,7 +425,8 @@ fun ChatScreen(
                                 onCopy = {
                                     clipboard.setText(AnnotatedString(msg.text))
                                     onCopiedFeedback()
-                                }
+                                },
+                                onImageClick = { attRef -> fullscreenImageAttachment = attRef }
                             )
                         }
                     }
@@ -377,17 +468,47 @@ fun ChatScreen(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Attachment Picker Menu (Images & Files) triggered by '+' button
+        // Attachment Picker Menu (Camera, Photo, File) triggered by '+' button
         AnimatedVisibility(visible = showAttachMenu) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 8.dp)
                     .claySurface(color = ClayColors.SurfaceWhite, cornerRadius = 22.dp, depth = 8.dp)
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color(0x1FF59E0B))
+                        .border(1.dp, Color(0x55F59E0B), RoundedCornerShape(16.dp))
+                        .clickable {
+                            showAttachMenu = false
+                            val hasCamPerm = ContextCompat.checkSelfPermission(
+                                appContext,
+                                Manifest.permission.CAMERA
+                            ) == PackageManager.PERMISSION_GRANTED
+                            if (hasCamPerm) {
+                                launchCameraCapture()
+                            } else {
+                                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                            }
+                        }
+                        .padding(horizontal = 8.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "📷 Camera",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = ClayColors.TextDark,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -395,12 +516,12 @@ fun ChatScreen(
                         .background(ClayColors.AccentBlue.copy(alpha = 0.14f))
                         .border(1.dp, ClayColors.AccentBlue.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
                         .clickable { imagePickerLauncher.launch("image/*") }
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(horizontal = 8.dp, vertical = 10.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "🖼️ Photo / Image",
-                        style = MaterialTheme.typography.labelLarge,
+                        text = "🖼️ Photo",
+                        style = MaterialTheme.typography.labelMedium,
                         color = ClayColors.TextDark,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -414,18 +535,37 @@ fun ChatScreen(
                         .background(Color(0x1F10B981))
                         .border(1.dp, Color(0x5510B981), RoundedCornerShape(16.dp))
                         .clickable { filePickerLauncher.launch(arrayOf("*/*")) }
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(horizontal = 8.dp, vertical = 10.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "📎 Upload File",
-                        style = MaterialTheme.typography.labelLarge,
+                        text = "📎 File",
+                        style = MaterialTheme.typography.labelMedium,
                         color = ClayColors.TextDark,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+            }
+        }
+
+        if (isProcessingAttachment) {
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(14.dp),
+                    strokeWidth = 2.dp,
+                    color = ClayColors.AccentCyan
+                )
+                Text(
+                    text = "Preparing image...",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ClayColors.TextMuted
+                )
             }
         }
 
@@ -438,7 +578,7 @@ fun ChatScreen(
             )
         }
 
-        // Pending Attachments Preview Strip
+        // Pending Attachments Preview Strip (Real Image Thumbnails + File Chips)
         if (pendingAttachments.isNotEmpty()) {
             Row(
                 modifier = Modifier
@@ -449,32 +589,70 @@ fun ChatScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 pendingAttachments.forEachIndexed { idx, att ->
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(ClayColors.UserBubbleSky)
-                            .border(1.dp, ClayColors.AccentBlue.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = "${if (att.isImage) "🖼️" else "📎"} ${att.displayName}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = ClayColors.TextDark,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "✕",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFFEF4444),
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.clickable {
-                                pendingAttachments = pendingAttachments.filterIndexed { i, _ -> i != idx }
+                    val thumbBitmap = remember(att.localFilePath, att.base64Data) {
+                        if (att.isImage) loadThumbnailImageBitmap(att.localFilePath, att.base64Data, maxSidePx = 220) else null
+                    }
+                    if (att.isImage && thumbBitmap != null) {
+                        Box(
+                            modifier = Modifier
+                                .size(68.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .border(1.5.dp, ClayColors.AccentBlue.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                        ) {
+                            Image(
+                                bitmap = thumbBitmap,
+                                contentDescription = att.displayName,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(3.dp)
+                                    .size(20.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xCC111827))
+                                    .clickable {
+                                        pendingAttachments = pendingAttachments.filterIndexed { i, _ -> i != idx }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "✕",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
-                        )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(ClayColors.UserBubbleSky)
+                                .border(1.dp, ClayColors.AccentBlue.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "${if (att.isImage) "🖼️" else "📎"} ${att.displayName}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ClayColors.TextDark,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "✕",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFFEF4444),
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.clickable {
+                                    pendingAttachments = pendingAttachments.filterIndexed { i, _ -> i != idx }
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -580,13 +758,22 @@ fun ChatScreen(
             }
         }
     }
+
+    // Full-screen zoomable image preview when user taps any sent image in chat
+    fullscreenImageAttachment?.let { attRef ->
+        FullScreenChatImageDialog(
+            attachment = attRef,
+            onDismiss = { fullscreenImageAttachment = null }
+        )
+    }
 }
 
 @Composable
 private fun ClayTranscriptBubble(
     message: TranscriptMessage,
     assistantLabel: String,
-    onCopy: () -> Unit
+    onCopy: () -> Unit,
+    onImageClick: (TranscriptAttachmentRef) -> Unit = {}
 ) {
     val isUser = message.role == TranscriptRole.USER
     val bubbleColor = if (isUser) ClayColors.UserBubbleSky else ClayColors.AssistantBubbleWhite
@@ -633,11 +820,113 @@ private fun ClayTranscriptBubble(
                 .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = message.text,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = ClayColors.TextDark
-                )
+                val imageAttachments = message.attachments.filter { it.isImage && !it.localFilePath.isNullOrBlank() }
+                val fileAttachments = message.attachments.filter { !it.isImage || it.localFilePath.isNullOrBlank() }
+
+                if (imageAttachments.isNotEmpty()) {
+                    if (imageAttachments.size == 1) {
+                        val att = imageAttachments.first()
+                        val bmp = remember(att.localFilePath) {
+                            loadThumbnailImageBitmap(att.localFilePath, null, maxSidePx = 900)
+                        }
+                        if (bmp != null) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 120.dp, max = 240.dp)
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(18.dp))
+                                    .clickable { onImageClick(att) }
+                            ) {
+                                Image(
+                                    bitmap = bmp,
+                                    contentDescription = att.displayName,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomStart)
+                                        .padding(8.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0x99000000))
+                                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                                ) {
+                                    Text(
+                                        text = att.displayName,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            imageAttachments.forEach { att ->
+                                val bmp = remember(att.localFilePath) {
+                                    loadThumbnailImageBitmap(att.localFilePath, null, maxSidePx = 480)
+                                }
+                                if (bmp != null) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(152.dp)
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(16.dp))
+                                            .clickable { onImageClick(att) }
+                                    ) {
+                                        Image(
+                                            bitmap = bmp,
+                                            contentDescription = att.displayName,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (fileAttachments.isNotEmpty() && imageAttachments.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        fileAttachments.forEach { att ->
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(ClayColors.AccentBlue.copy(alpha = 0.14f))
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = "📎 ${att.displayName}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ClayColors.TextDark,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (message.text.isNotBlank()) {
+                    Text(
+                        text = message.text,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = ClayColors.TextDark
+                    )
+                }
                 if (!message.searchQuery.isNullOrBlank()) {
                     val context = LocalContext.current
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -775,30 +1064,71 @@ private fun loadChatAttachmentFromUri(
     val isImage = forceImage || detectedMime.startsWith("image/", ignoreCase = true)
     if (isImage) {
         val rawBytes = resolver.openInputStream(uri)?.use { it.readBytes() } ?: return@runCatching null
-        val bmp = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size) ?: return@runCatching null
-        val maxDim = 1024
-        val scale = minOf(1f, maxDim.toFloat() / maxOf(bmp.width, bmp.height).toFloat())
+        if (rawBytes.isEmpty()) return@runCatching null
+
+        val rotationDegrees = runCatching {
+            val exif = ExifInterface(ByteArrayInputStream(rawBytes))
+            when (exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                else -> 0f
+            }
+        }.getOrDefault(0f)
+
+        val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, boundsOpts)
+        val rawMax = maxOf(boundsOpts.outWidth, boundsOpts.outHeight).coerceAtLeast(1)
+        var sampleSize = 1
+        while (rawMax / (sampleSize * 2) >= 1600) {
+            sampleSize *= 2
+        }
+        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, decodeOpts)
+            ?: return@runCatching null
+
+        val upright = if (rotationDegrees != 0f) {
+            val matrix = Matrix().apply { postRotate(rotationDegrees) }
+            val rotated = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+            if (rotated !== decoded) decoded.recycle()
+            rotated
+        } else {
+            decoded
+        }
+
+        val maxDim = 1600
+        val scale = minOf(1f, maxDim.toFloat() / maxOf(upright.width, upright.height).toFloat())
         val scaled = if (scale < 1f) {
             Bitmap.createScaledBitmap(
-                bmp,
-                (bmp.width * scale).toInt().coerceAtLeast(1),
-                (bmp.height * scale).toInt().coerceAtLeast(1),
+                upright,
+                (upright.width * scale).toInt().coerceAtLeast(1),
+                (upright.height * scale).toInt().coerceAtLeast(1),
                 true
             )
         } else {
-            bmp
+            upright
         }
         val out = ByteArrayOutputStream()
-        scaled.compress(Bitmap.CompressFormat.JPEG, 82, out)
-        if (scaled !== bmp) scaled.recycle()
-        bmp.recycle()
+        scaled.compress(Bitmap.CompressFormat.JPEG, 86, out)
+        if (scaled !== upright) scaled.recycle()
+        upright.recycle()
         val jpegBytes = out.toByteArray()
+
+        // Save persistent local copy so chat bubbles show the REAL image across app restarts
+        val savedPath = runCatching {
+            val dir = File(context.filesDir, "chat_attachments").apply { mkdirs() }
+            val target = File(dir, "img_${UUID.randomUUID()}.jpg")
+            target.writeBytes(jpegBytes)
+            target.absolutePath
+        }.getOrNull()
+
         return@runCatching ChatAttachment(
             displayName = displayName,
             mimeType = "image/jpeg",
             base64Data = Base64.encodeToString(jpegBytes, Base64.NO_WRAP),
             isImage = true,
-            sizeBytes = jpegBytes.size.toLong()
+            sizeBytes = jpegBytes.size.toLong(),
+            localFilePath = savedPath
         )
     }
 
@@ -840,4 +1170,105 @@ private fun loadChatAttachmentFromUri(
         isImage = false,
         sizeBytes = rawBytes.size.toLong()
     )
+}.getOrNull()
+
+@Composable
+private fun FullScreenChatImageDialog(
+    attachment: TranscriptAttachmentRef,
+    onDismiss: () -> Unit
+) {
+    val fullBitmap = remember(attachment.localFilePath) {
+        loadThumbnailImageBitmap(attachment.localFilePath, null, maxSidePx = 1800)
+    }
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xF005070D))
+                .clickable(onClick = onDismiss)
+        ) {
+            if (fullBitmap != null) {
+                Image(
+                    bitmap = fullBitmap,
+                    contentDescription = attachment.displayName,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 12.dp, vertical = 56.dp)
+                        .align(Alignment.Center)
+                )
+            } else {
+                Text(
+                    text = "Image file is no longer available on device.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White,
+                    modifier = Modifier.align(Alignment.Center)
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = attachment.displayName,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = Color.White,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(Color(0x66FFFFFF))
+                        .clickable(onClick = onDismiss),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "✕",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun loadThumbnailImageBitmap(
+    localFilePath: String?,
+    base64Fallback: String?,
+    maxSidePx: Int = 720
+): ImageBitmap? = runCatching {
+    if (!localFilePath.isNullOrBlank()) {
+        val file = File(localFilePath)
+        if (file.exists() && file.length() > 0L) {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, bounds)
+            val maxDim = maxOf(bounds.outWidth, bounds.outHeight).coerceAtLeast(1)
+            var sample = 1
+            while (maxDim / (sample * 2) >= maxSidePx) {
+                sample *= 2
+            }
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            val bmp = BitmapFactory.decodeFile(file.absolutePath, opts) ?: return@runCatching null
+            return@runCatching bmp.asImageBitmap()
+        }
+    }
+    if (!base64Fallback.isNullOrBlank()) {
+        val bytes = Base64.decode(base64Fallback, Base64.DEFAULT)
+        val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@runCatching null
+        return@runCatching bmp.asImageBitmap()
+    }
+    null
 }.getOrNull()

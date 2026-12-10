@@ -9,4 +9,10 @@
     <files-path
         name="buildstudio_projects"
         path="buildstudio/" />
+    <files-path
+        name="chat_attachments"
+        path="chat_attachments/" />
+    <cache-path
+        name="camera_captures"
+        path="camera_captures/" />
 </paths>

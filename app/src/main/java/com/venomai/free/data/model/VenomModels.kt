@@ -58,6 +58,15 @@ data class SearchSourceLink(
 )
 
 @Serializable
+data class TranscriptAttachmentRef(
+    val displayName: String,
+    val mimeType: String,
+    val localFilePath: String? = null,
+    val isImage: Boolean = false,
+    val sizeBytes: Long = 0L
+)
+
+@Serializable
 data class TranscriptMessage(
     val id: String,
     val role: TranscriptRole,
@@ -67,7 +76,8 @@ data class TranscriptMessage(
     val toolName: String? = null,
     val toolStatus: ToolChipStatus? = null,
     val searchQuery: String? = null,
-    val searchSources: List<SearchSourceLink> = emptyList()
+    val searchSources: List<SearchSourceLink> = emptyList(),
+    val attachments: List<TranscriptAttachmentRef> = emptyList()
 )
 
 @Serializable

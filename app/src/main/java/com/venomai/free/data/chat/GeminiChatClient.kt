@@ -28,7 +28,8 @@ data class ChatAttachment(
     val base64Data: String? = null,
     val extractedText: String? = null,
     val isImage: Boolean = false,
-    val sizeBytes: Long = 0L
+    val sizeBytes: Long = 0L,
+    val localFilePath: String? = null
 )
 
 data class GeminiChatOutcome(
@@ -45,9 +46,9 @@ class GeminiChatClient {
 
     private val json = Json { ignoreUnknownKeys = true }
     private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .writeTimeout(15, TimeUnit.SECONDS)
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(45, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
         .build()
 
     suspend fun sendMessage(
@@ -107,6 +108,12 @@ class GeminiChatClient {
         val endpoint =
             "https://generativelanguage.googleapis.com/v1beta/models/$chatModelId:generateContent?key=$cleanKey"
         val contents = buildInitialContents(recentContext, userText, attachments).toMutableList()
+        val hasImageAttachments = attachments.any { it.isImage && !it.base64Data.isNullOrBlank() }
+        val effectiveToolsArray = if (hasImageAttachments) {
+            filterOutScreenTools(toolsArray)
+        } else {
+            toolsArray
+        }
 
         try {
             repeat(MAX_TOOL_ROUNDS) {
@@ -120,7 +127,9 @@ class GeminiChatClient {
                     put("contents", buildJsonArray {
                         contents.forEach { add(it) }
                     })
-                    put("tools", toolsArray)
+                    if (effectiveToolsArray.isNotEmpty()) {
+                        put("tools", effectiveToolsArray)
+                    }
                     put("generationConfig", buildJsonObject {
                         put("temperature", 0.45)
                     })
@@ -274,14 +283,21 @@ class GeminiChatClient {
                             })
                         }
                     }
+                    val hasImages = attachments.any { it.isImage && !it.base64Data.isNullOrBlank() }
                     val promptText = cleanText.ifBlank {
-                        if (attachments.any { it.isImage }) {
-                            "Please inspect the attached image(s) carefully and describe or answer clearly."
+                        if (hasImages) {
+                            "Please inspect the attached image(s) carefully and explain what you see in detail."
                         } else {
                             "Please read and analyze the attached file(s) clearly."
                         }
                     }
-                    add(buildJsonObject { put("text", promptText) })
+                    val finalTextPart = if (hasImages) {
+                        "[USER ATTACHED ACTUAL IMAGE(S) DIRECTLY IN THIS MESSAGE via inlineData. " +
+                            "Look directly at the attached image(s) to answer. Do NOT call read_screen_tool or ask the user to re-send the image.]\n$promptText"
+                    } else {
+                        promptText
+                    }
+                    add(buildJsonObject { put("text", finalTextPart) })
                 })
             })
         }
@@ -297,6 +313,41 @@ class GeminiChatClient {
 
     companion object {
         const val DEFAULT_CHAT_MODEL = "gemini-2.5-flash"
+
+        /**
+         * Strips screen-reading tools when the user directly attaches image(s) via inlineData
+         * so the model inspects the actual uploaded photo instead of scanning the chat screen.
+         */
+        fun filterOutScreenTools(toolsArray: JsonArray): JsonArray {
+            val blockedNames = setOf("read_screen_tool", "screen_action_tool")
+            return buildJsonArray {
+                toolsArray.forEach { entry ->
+                    val obj = runCatching { entry.jsonObject }.getOrNull() ?: return@forEach
+                    val decls = obj["functionDeclarations"]?.jsonArray
+                    if (decls == null) {
+                        add(obj)
+                    } else {
+                        val kept = decls.filter { decl ->
+                            val name = runCatching {
+                                decl.jsonObject["name"]?.jsonPrimitive?.contentOrNull
+                            }.getOrNull().orEmpty()
+                            name !in blockedNames
+                        }
+                        if (kept.isNotEmpty()) {
+                            add(buildJsonObject {
+                                obj.forEach { (k, v) ->
+                                    if (k == "functionDeclarations") {
+                                        put("functionDeclarations", JsonArray(kept))
+                                    } else {
+                                        put(k, v)
+                                    }
+                                }
+                            })
+                        }
+                    }
+                }
+            }
+        }
         val FALLBACK_CHAT_MODELS = listOf("gemini-2.5-flash-lite", "gemini-2.0-flash")
         const val MAX_TOOL_ROUNDS = 4
 

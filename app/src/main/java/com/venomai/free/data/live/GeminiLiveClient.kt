@@ -333,6 +333,30 @@ class GeminiLiveClient(
         return ws.send(payload.toString())
     }
 
+    /**
+     * Injects verified visual/file context into an active Live session with turnComplete = false
+     * so follow-up voice questions immediately understand attached images without triggering a
+     * duplicate spoken response.
+     */
+    fun injectSilentContext(contextText: String): Boolean {
+        val ws = webSocket ?: return false
+        if (!isSetupCompleted.get() || contextText.isBlank()) return false
+        val payload = buildJsonObject {
+            put("clientContent", buildJsonObject {
+                put("turns", buildJsonArray {
+                    add(buildJsonObject {
+                        put("role", "user")
+                        put("parts", buildJsonArray {
+                            add(buildJsonObject { put("text", contextText.take(2400)) })
+                        })
+                    })
+                })
+                put("turnComplete", false)
+            })
+        }
+        return ws.send(payload.toString())
+    }
+
     private fun handleServerJson(raw: String, sessionId: Long) {
         if (sessionId != activeSessionId.get()) return
         try {
