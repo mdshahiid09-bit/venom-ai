@@ -1675,7 +1675,6 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 },
                 customAppToolExecutor = { call ->
                     when {
-                        call.name == "run_website" -> executeRunWebsiteTool(call)
                         call.name == "set_ui_design_tool" -> executeSetUiDesignTool(call)
                         phaseToolRegistry.handles(call.name) -> phaseToolRegistry.execute(
                             toolName = call.name,

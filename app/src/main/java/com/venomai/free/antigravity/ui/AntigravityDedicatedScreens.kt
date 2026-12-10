@@ -318,7 +318,7 @@ fun AntigravityChatScreen(
     if (showFilePicker) {
         AlertDialog(
             onDismissRequest = { showFilePicker = false },
-            containerColor = VenomColors.BgBottom,
+            containerColor = VenomColors.DeepSpace,
             title = { Text("Attach Workspace File (@file)", color = VenomColors.TextPrimary) },
             text = {
                 Column(
@@ -582,7 +582,7 @@ fun AntigravityProjectsScreen(state: AntigravityUiState, viewModel: AntigravityV
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .background(if (picked) VenomColors.CyanAccent.copy(alpha = 0.16f) else VenomColors.BgBottom.copy(alpha = 0.5f))
+                            .background(if (picked) VenomColors.CyanAccent.copy(alpha = 0.16f) else VenomColors.DeepSpace.copy(alpha = 0.5f))
                             .border(1.dp, if (picked) VenomColors.CyanAccent else VenomColors.GlassBorder, RoundedCornerShape(12.dp))
                             .clickable { selectedTemplate = tpl }
                             .padding(10.dp)
@@ -858,7 +858,7 @@ fun AntigravityFilesEditorScreen(state: AntigravityUiState, viewModel: Antigravi
     if (showNewFileDialog) {
         AlertDialog(
             onDismissRequest = { showNewFileDialog = false },
-            containerColor = VenomColors.BgBottom,
+            containerColor = VenomColors.DeepSpace,
             title = { Text("Create New File", color = VenomColors.TextPrimary) },
             text = {
                 OutlinedTextField(
@@ -1112,7 +1112,7 @@ fun AntigravityAccountQuotaScreen(state: AntigravityUiState, viewModel: Antigrav
                                 progress = { (q.remainingPercent / 100f).coerceIn(0f, 1f) },
                                 modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(999.dp)),
                                 color = VenomColors.EmeraldAccent,
-                                trackColor = VenomColors.BgBottom
+                                trackColor = VenomColors.DeepSpace
                             )
                         }
                     }
@@ -1129,8 +1129,7 @@ fun AntigravityAccountQuotaScreen(state: AntigravityUiState, viewModel: Antigrav
                     ) {
                         Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                             Text(
-                                text = b.logs.takeLast(50).joinToString("
-"),
+                                text = b.logs.takeLast(50).joinToString("\n"),
                                 style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color(0xFFD0D7DE))
                             )
                         }
@@ -1219,7 +1218,7 @@ fun AntigravityAccountQuotaScreen(state: AntigravityUiState, viewModel: Antigrav
                     progress = { usageProgress },
                     modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp)),
                     color = VenomColors.CyanAccent,
-                    trackColor = VenomColors.BgBottom
+                    trackColor = VenomColors.DeepSpace
                 )
                 Text(
                     text = "All-Time: ${u.totalRequestsAllTime} req • ${u.totalTokensAllTime} tok • Last HTTP: ${if (u.lastHttpStatus > 0) u.lastHttpStatus else "-"} (${u.lastRequestLatencyMs}ms)",
@@ -1395,7 +1394,7 @@ fun AntigravityPermissionsConfigScreen(state: AntigravityUiState, viewModel: Ant
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("ANDROID SYSTEM PERMISSIONS", style = MaterialTheme.typography.labelMedium, fontFamily = FontFamily.Monospace, color = VenomColors.CyanAccent, fontWeight = FontWeight.Bold)
-                PermissionStatusRow("All Files / Storage", storageState.isSatisfied) {
+                PermissionStatusRow("All Files / Storage", storageState.hasDirectExternalAccess) {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                         runCatching { context.startActivity(AppStoragePermissions.createAllFilesAccessIntent(context)) }
                     } else {

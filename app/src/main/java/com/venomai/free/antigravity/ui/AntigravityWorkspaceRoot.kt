@@ -86,7 +86,7 @@ fun AntigravityWorkspaceRoot(
         drawerState = drawerState,
         drawerContent = {
             ModalDrawerSheet(
-                drawerContainerColor = VenomColors.BgBottom,
+                drawerContainerColor = VenomColors.DeepSpace,
                 drawerContentColor = VenomColors.TextPrimary,
                 modifier = Modifier.width(300.dp)
             ) {
@@ -243,7 +243,7 @@ fun AntigravityWorkspaceRoot(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(VenomColors.BgBottom.copy(alpha = 0.92f))
+                        .background(VenomColors.DeepSpace.copy(alpha = 0.92f))
                         .statusBarsPadding()
                         .padding(horizontal = 10.dp, vertical = 8.dp)
                 ) {
@@ -365,7 +365,7 @@ fun AntigravityWorkspaceRoot(
     if (showModelPicker) {
         AlertDialog(
             onDismissRequest = { showModelPicker = false },
-            containerColor = VenomColors.BgBottom,
+            containerColor = VenomColors.DeepSpace,
             title = {
                 Text(
                     "Select Free Antigravity Model",

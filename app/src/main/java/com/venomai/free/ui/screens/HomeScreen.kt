@@ -270,7 +270,7 @@ fun HomeScreen(
                 ClayCircleIconButton(
                     iconRes = R.drawable.ic_layers,
                     contentDescription = "Antigravity Coding Workspace",
-                    tint = ClayColors.Primary,
+                    tint = VenomColors.VioletAccent,
                     onClick = onOpenAntigravity
                 )
 

@@ -697,11 +697,14 @@ class SecurePreferences(context: Context) {
         configPrefs.edit().putInt(KEY_SAVED_MEDIA_VOL, vol).apply()
     }
 
-    private fun bsKeyPref(target: BuildTargetType, provider: BuildProviderType): String =
-        "bs_provider_key_${target.id}_${provider.id}"
-
-    private fun bsHeadersPref(target: BuildTargetType, provider: BuildProviderType): String =
-        "bs_provider_headers_${target.id}_${provider.id}"
+    fun allStoredSecrets(): List<String> = buildList {
+        loadApiKey().takeIf { it.isNotBlank() }?.let(::add)
+        val agy = loadAntigravityAccount()
+        agy.accessToken.takeIf { it.isNotBlank() }?.let(::add)
+        agy.refreshToken.takeIf { it.isNotBlank() }?.let(::add)
+        agy.freeApiKey.takeIf { it.isNotBlank() }?.let(::add)
+        agy.oauthClientSecret.takeIf { it.isNotBlank() }?.let(::add)
+    }
 
     companion object {
         private const val SECURE_PREFS_NAME = "venom_ai_secure_vault"
