@@ -861,7 +861,6 @@ class TaskProviderClient(context: Context) {
             parser: Json = Json { ignoreUnknownKeys = true }
         ): List<String> {
             val root = parser.parseToJsonElement(rawJson).jsonObject
-            data class ModelEntry(val id: String, val contextWindow: Int)
 
             val entries = if (provider == TaskAiProvider.GEMINI) {
                 root["models"]?.jsonArray?.mapNotNull { elem ->
@@ -871,7 +870,7 @@ class TaskProviderClient(context: Context) {
                         ?.mapNotNull { it.jsonPrimitive.contentOrNull }
                     val supportsChat = methods == null || methods.any { it.equals("generateContent", ignoreCase = true) }
                     val ctx = obj["inputTokenLimit"]?.jsonPrimitive?.intOrNull ?: 0
-                    if (supportsChat && isChatModel(id)) ModelEntry(id, ctx) else null
+                    if (supportsChat && isChatModel(id)) (id to ctx) else null
                 }.orEmpty()
             } else {
                 root["data"]?.jsonArray?.mapNotNull { elem ->
@@ -881,12 +880,12 @@ class TaskProviderClient(context: Context) {
                     val ctx = obj["context_window"]?.jsonPrimitive?.intOrNull
                         ?: obj["context_length"]?.jsonPrimitive?.intOrNull
                         ?: 0
-                    if (isActive && isChatModel(id)) ModelEntry(id, ctx) else null
+                    if (isActive && isChatModel(id)) (id to ctx) else null
                 }.orEmpty()
             }
 
-            val deduped = entries.distinctBy { it.id }
-            val sorted = sortChatModelEntries(provider, deduped.map { it.id to it.contextWindow })
+            val deduped = entries.distinctBy { it.first }
+            val sorted = sortChatModelEntries(provider, deduped)
             val limit = if (provider == TaskAiProvider.OPENROUTER) 200 else 120
             return sorted.take(limit)
         }
@@ -917,7 +916,7 @@ class TaskProviderClient(context: Context) {
             var score = 0
             if (lower.contains("versatile") || lower.contains("instruct") || lower.contains("chat")) score += 30
             if (lower.contains("pro") || lower.contains("flash") || lower.contains("sonnet")) score += 20
-            val sizeMatch = Regex("(\d+)b").find(lower)
+            val sizeMatch = Regex("""(\d+)b""").find(lower)
             val billions = sizeMatch?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
             score += when {
                 billions >= 70 -> 40
