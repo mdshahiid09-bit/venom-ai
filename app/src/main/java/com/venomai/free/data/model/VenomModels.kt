@@ -442,6 +442,7 @@ sealed interface AppScreen {
     data object SettingsHub : AppScreen
     data object MenuHub : AppScreen
     data object ApiKeySection : AppScreen
+    data object ChatVisionSection : AppScreen
     data object ModelsSection : AppScreen
     data object VoiceAudioSection : AppScreen
     data object PersonaSection : AppScreen
@@ -479,6 +480,9 @@ data class VenomUiState(
     val previousScreen: AppScreen = AppScreen.Main,
     val activeTab: MainTab = MainTab.HOME,
     val settings: VenomSettings = VenomSettings(),
+    val chatVisionConfig: com.venomai.free.data.chat.ChatVisionConfig = com.venomai.free.data.chat.ChatVisionConfig(),
+    val isChatVisionTesting: Boolean = false,
+    val chatVisionTestStatus: String? = null,
     val buildStudioAiConfig: BuildStudioAiConfigStorage = BuildStudioAiConfigStorage(),
     val buildStudioSelectedTarget: BuildTargetType = BuildTargetType.WEBSITE,
     val buildStudioEditingProvider: BuildProviderType = BuildProviderType.GEMINI,

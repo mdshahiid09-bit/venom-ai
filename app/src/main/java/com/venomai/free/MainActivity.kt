@@ -79,6 +79,7 @@ import com.venomai.free.ui.screens.BuyPlanScreen
 import com.venomai.free.ui.screens.OwnerVoiceIdScreen
 import com.venomai.free.ui.screens.PlansLicenseScreen
 import com.venomai.free.ui.screens.PersonaSectionScreen
+import com.venomai.free.ui.screens.ChatVisionSettingsScreen
 import com.venomai.free.ui.screens.SettingsScreen
 import com.venomai.free.ui.screens.SplashScreen
 import com.venomai.free.ui.screens.TelemetrySectionScreen
@@ -380,6 +381,13 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onBack = { viewModel.navigateBack() },
                     onSaveApiKey = { viewModel.saveApiKey(it) },
                     onOpenAiStudio = { openGoogleAiStudio() }
+                )
+
+                AppScreen.ChatVisionSection -> ChatVisionSettingsScreen(
+                    uiState = uiState,
+                    onBack = { viewModel.navigateBack() },
+                    onSaveConfig = { viewModel.saveChatVisionConfig(it) },
+                    onTestConnection = { viewModel.testChatVisionConnection(it) }
                 )
 
                 AppScreen.ModelsSection -> ModelsSectionScreen(
@@ -830,6 +838,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                                     uiState = uiState,
                                     onOpenMenu = { viewModel.selectTab(MainTab.MODULES) },
                                     onOpenSettings = { viewModel.navigateTo(AppScreen.SettingsHub) },
+                                    onOpenVisionSettings = { viewModel.navigateTo(AppScreen.ChatVisionSection) },
                                     onOpenOwnerVoiceId = { viewModel.navigateTo(AppScreen.OwnerVoiceIdSection) },
                                     onOrbTap = { requestMicAndToggle() },
                                     onToggleMute = { viewModel.toggleMute() },

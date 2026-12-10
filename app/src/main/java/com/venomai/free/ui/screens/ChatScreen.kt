@@ -102,6 +102,7 @@ fun ChatScreen(
     uiState: VenomUiState,
     onOpenMenu: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenVisionSettings: () -> Unit = onOpenSettings,
     onSendText: (String) -> Unit,
     onSendTextWithAttachments: (String, List<ChatAttachment>) -> Unit = { txt, _ -> onSendText(txt) },
     onRequestClearChat: () -> Unit,
@@ -468,14 +469,51 @@ fun ChatScreen(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Attachment Picker Menu (Camera, Photo, File) triggered by '+' button
+        // Attachment Picker Menu (Camera, Photo, File + Dedicated Vision AI Selector) triggered by '+' button
         AnimatedVisibility(visible = showAttachMenu) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 8.dp)
                     .claySurface(color = ClayColors.SurfaceWhite, cornerRadius = 22.dp, depth = 8.dp)
                     .padding(horizontal = 10.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(
+                            if (uiState.chatVisionConfig.hasApiKey()) ClayColors.AccentBlue.copy(alpha = 0.12f)
+                            else Color(0x22F59E0B)
+                        )
+                        .clickable {
+                            showAttachMenu = false
+                            onOpenVisionSettings()
+                        }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val vCfg = uiState.chatVisionConfig
+                    Text(
+                        text = "👁️ Vision AI: ${vCfg.provider.displayName} • ${vCfg.effectiveModel()}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ClayColors.TextDark,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = if (vCfg.hasApiKey()) "Change" else "Setup Key",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (vCfg.hasApiKey()) ClayColors.AccentBlue else Color(0xFFD97706),
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -547,6 +585,7 @@ fun ChatScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+            }
             }
         }
 

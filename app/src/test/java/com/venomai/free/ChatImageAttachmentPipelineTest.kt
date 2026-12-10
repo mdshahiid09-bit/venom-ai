@@ -1,6 +1,10 @@
 package com.venomai.free
 
 import com.venomai.free.data.chat.ChatAttachment
+import com.venomai.free.data.chat.ChatVisionClient
+import com.venomai.free.data.chat.ChatVisionConfig
+import com.venomai.free.data.chat.ChatVisionProviderType
+import kotlinx.coroutines.runBlocking
 import com.venomai.free.data.chat.GeminiChatClient
 import com.venomai.free.data.model.TranscriptAttachmentRef
 import com.venomai.free.data.model.TranscriptMessage
@@ -109,5 +113,54 @@ class ChatImageAttachmentPipelineTest {
         val legacyDecoded = json.decodeFromString<TranscriptMessage>(legacyJson)
         assertEquals("Hello", legacyDecoded.text)
         assertTrue(legacyDecoded.attachments.isEmpty())
+    }
+
+    @Test
+    fun chatVisionClient_buildsValidGroqOpenAiMultimodalPayload() {
+        val client = ChatVisionClient()
+        val img = ChatAttachment(
+            displayName = "photo.jpg",
+            mimeType = "image/jpeg",
+            base64Data = "/9j/4AAQSkZJRg==",
+            isImage = true,
+            sizeBytes = 512L
+        )
+        val payloadStr = client.buildOpenAiVisionPayload(
+            model = ChatVisionProviderType.GROQ.defaultModel,
+            userText = "Is photo me kya hai?",
+            attachments = listOf(img),
+            recentContext = listOf("User: Hi", "Assistant: Hello"),
+            systemInstruction = ""
+        )
+        val obj = json.parseToJsonElement(payloadStr).jsonObject
+        assertEquals(ChatVisionProviderType.GROQ.defaultModel, obj["model"]?.jsonPrimitive?.contentOrNull)
+        val msgs = obj["messages"]!!.jsonArray
+        val lastMsg = msgs.last().jsonObject
+        assertEquals("user", lastMsg["role"]?.jsonPrimitive?.contentOrNull)
+        val parts = lastMsg["content"]!!.jsonArray
+        assertEquals("text", parts[0].jsonObject["type"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("image_url", parts[1].jsonObject["type"]?.jsonPrimitive?.contentOrNull)
+        val url = parts[1].jsonObject["image_url"]!!.jsonObject["url"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        assertTrue(url.startsWith("data:image/jpeg;base64,"))
+    }
+
+    @Test
+    fun chatVisionClient_requiresDedicatedKeyWithoutFallingBackToGemini() = runBlocking {
+        val client = ChatVisionClient()
+        val cfg = ChatVisionConfig(
+            provider = ChatVisionProviderType.GROQ,
+            modelId = ChatVisionProviderType.GROQ.defaultModel,
+            apiKey = ""
+        )
+        val img = ChatAttachment(
+            displayName = "photo.jpg",
+            mimeType = "image/jpeg",
+            base64Data = "/9j/4AAQSkZJRg==",
+            isImage = true,
+            sizeBytes = 512L
+        )
+        val res = client.analyzeImages(cfg, "Describe this", listOf(img))
+        assertEquals(null, res.replyText)
+        assertTrue(res.errorMessage.orEmpty().contains("Groq Vision API key is not configured"))
     }
 }

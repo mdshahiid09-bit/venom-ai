@@ -171,6 +171,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private var retryAttempts = 0
     private var userRequestedStop = false
     private val chatClient = GeminiChatClient()
+    private val chatVisionClient = com.venomai.free.data.chat.ChatVisionClient()
     private val buildStudioProviderClient = BuildStudioProviderClient(aiBrain.validator)
     private val buildStudioFallbackExecutor = BuildStudioFallbackExecutor(buildStudioProviderClient, storage)
     private val projectRepository = BuildStudioProjectRepository(File(appContext.filesDir, "buildstudio"))
@@ -813,6 +814,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             it.copy(
                 settings = loadedSettings,
+                chatVisionConfig = storage.loadChatVisionConfig(),
                 favoriteContacts = loadedFavContacts,
                 favoriteContactsSettings = loadedFavSettings,
                 buildStudioAiConfig = storage.loadBuildStudioAiConfig(),
@@ -1224,6 +1226,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             val target = when (state.currentScreen) {
                 AppScreen.SettingsHub, AppScreen.MenuHub -> AppScreen.Main
                 AppScreen.ApiKeySection,
+                AppScreen.ChatVisionSection,
                 AppScreen.ModelsSection,
                 AppScreen.VoiceAudioSection,
                 AppScreen.PersonaSection,
@@ -1408,7 +1411,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         lastSentText = cleaned
         lastSentAtMs = now
         val state = _uiState.value
-        if (!state.settings.hasApiKey) {
+        val hasDedicatedVisionReady = attachments.any { it.isImage } && state.chatVisionConfig.hasApiKey()
+        if (!state.settings.hasApiKey && !hasDedicatedVisionReady) {
             _uiState.update { it.copy(showApiKeyMissingDialog = true) }
             return
         }
@@ -1584,15 +1588,35 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 val current = _uiState.value
                 val systemPrompt = buildTextChatSystemPrompt(historySnapshot)
-                val outcome = chatClient.sendMessage(
-                    apiKey = current.settings.apiKey,
-                    systemInstruction = systemPrompt,
-                    recentContext = historySnapshot,
-                    userText = cleaned,
-                    attachments = attachments,
-                    systemInstructionProvider = { buildTextChatSystemPrompt(historySnapshot) },
-                    onExecuteTools = { calls -> executeUnifiedToolBatch(calls, isLiveSession = false) }
-                )
+                val outcome = if (hasImageAttachments) {
+                    val visionCfg = current.chatVisionConfig
+                    addLog(
+                        "CHAT_VISION",
+                        "Routing image(s) to dedicated Vision AI: ${visionCfg.provider.displayName} (${visionCfg.effectiveModel()})"
+                    )
+                    val visionRes = chatVisionClient.analyzeImages(
+                        config = visionCfg,
+                        userText = cleaned,
+                        attachments = attachments,
+                        recentContext = historySnapshot,
+                        systemInstruction = systemPrompt
+                    )
+                    com.venomai.free.data.chat.GeminiChatOutcome(
+                        replyText = visionRes.replyText,
+                        errorMessage = visionRes.errorMessage,
+                        usedModelId = visionRes.modelUsed ?: visionCfg.effectiveModel()
+                    )
+                } else {
+                    chatClient.sendMessage(
+                        apiKey = current.settings.apiKey,
+                        systemInstruction = systemPrompt,
+                        recentContext = historySnapshot,
+                        userText = cleaned,
+                        attachments = attachments,
+                        systemInstructionProvider = { buildTextChatSystemPrompt(historySnapshot) },
+                        onExecuteTools = { calls -> executeUnifiedToolBatch(calls, isLiveSession = false) }
+                    )
+                }
                 _uiState.update {
                     it.copy(
                         liveOutputPreview = "",
@@ -3022,6 +3046,37 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             }
             storage.saveTranscripts(updated)
             state.copy(transcripts = updated)
+        }
+    }
+
+    fun saveChatVisionConfig(config: com.venomai.free.data.chat.ChatVisionConfig) {
+        storage.saveChatVisionConfig(config)
+        val reloaded = storage.loadChatVisionConfig()
+        _uiState.update {
+            it.copy(
+                chatVisionConfig = reloaded,
+                chatVisionTestStatus = null,
+                snackbarMessage = "Chat Image Vision AI saved (${reloaded.provider.displayName} • ${reloaded.effectiveModel()})."
+            )
+        }
+        addLog("VISION", "Updated Chat Vision AI -> ${reloaded.provider.displayName} (${reloaded.effectiveModel()})")
+    }
+
+    fun testChatVisionConnection(config: com.venomai.free.data.chat.ChatVisionConfig) {
+        _uiState.update { it.copy(isChatVisionTesting = true, chatVisionTestStatus = "Testing ${config.provider.displayName}...") }
+        viewModelScope.launch {
+            val outcome = chatVisionClient.testConnection(config)
+            val statusMsg = if (!outcome.replyText.isNullOrBlank()) {
+                "OK: ${config.provider.displayName} (${config.effectiveModel()}) responded cleanly."
+            } else {
+                "FAILED: ${outcome.errorMessage ?: "Connection test failed."}"
+            }
+            _uiState.update {
+                it.copy(
+                    isChatVisionTesting = false,
+                    chatVisionTestStatus = statusMsg
+                )
+            }
         }
     }
 

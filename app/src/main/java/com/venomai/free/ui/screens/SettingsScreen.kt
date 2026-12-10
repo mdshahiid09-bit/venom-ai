@@ -91,6 +91,17 @@ fun SettingsScreen(
             onClick = { onNavigateSection(AppScreen.ApiKeySection) }
         )
 
+        // Dedicated Chat Image Vision AI Provider (Groq / OpenRouter / OpenAI / Gemini / Custom)
+        val visionCfg = uiState.chatVisionConfig
+        SectionNavCard(
+            iconRes = R.drawable.ic_spark,
+            accent = if (visionCfg.hasApiKey()) VenomColors.CyanAccent else VenomColors.AmberAccent,
+            title = "Chat Image Vision AI",
+            subtitle = "Dedicated image analyzer (${visionCfg.provider.displayName} • ${visionCfg.effectiveModel()}).",
+            badge = if (visionCfg.hasApiKey()) "VISION" else "SETUP",
+            onClick = { onNavigateSection(AppScreen.ChatVisionSection) }
+        )
+
         // Customization (Premium ORB Styles)
         SectionNavCard(
             iconRes = R.drawable.ic_spark,

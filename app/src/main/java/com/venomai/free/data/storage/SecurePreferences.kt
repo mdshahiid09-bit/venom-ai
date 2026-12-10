@@ -6,6 +6,8 @@ import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.venomai.free.BuildConfig
+import com.venomai.free.data.chat.ChatVisionConfig
+import com.venomai.free.data.chat.ChatVisionProviderType
 import com.venomai.free.buildstudio.backup.BackupScheduleFrequency
 import com.venomai.free.buildstudio.providers.BuildProviderType
 import com.venomai.free.buildstudio.providers.BuildStudioAiConfigStorage
@@ -598,6 +600,36 @@ class SecurePreferences(context: Context) : BuildStudioProviderVault {
         }
     }
 
+    // --- Dedicated Chat Image Vision AI Provider (Strictly isolated from Live Voice & main Gemini Chat) ---
+
+    fun loadChatVisionConfig(): ChatVisionConfig {
+        val provider = ChatVisionProviderType.fromId(
+            configPrefs.getString(KEY_CHAT_VISION_PROVIDER, ChatVisionProviderType.GROQ.id)
+        )
+        val modelId = configPrefs.getString(KEY_CHAT_VISION_MODEL, provider.defaultModel)
+            ?.takeIf { it.isNotBlank() } ?: provider.defaultModel
+        val customUrl = configPrefs.getString(KEY_CHAT_VISION_BASE_URL, "") ?: ""
+        val apiKey = encryptedPrefs.getString("${KEY_CHAT_VISION_KEY_PREFIX}${provider.id}", "") ?: ""
+        return ChatVisionConfig(
+            provider = provider,
+            modelId = modelId,
+            customBaseUrl = customUrl,
+            apiKey = apiKey.trim()
+        )
+    }
+
+    fun saveChatVisionConfig(config: ChatVisionConfig) {
+        val cleanModel = config.modelId.trim().ifBlank { config.provider.defaultModel }
+        configPrefs.edit()
+            .putString(KEY_CHAT_VISION_PROVIDER, config.provider.id)
+            .putString(KEY_CHAT_VISION_MODEL, cleanModel)
+            .putString(KEY_CHAT_VISION_BASE_URL, config.customBaseUrl.trim())
+            .apply()
+        encryptedPrefs.edit()
+            .putString("${KEY_CHAT_VISION_KEY_PREFIX}${config.provider.id}", config.apiKey.trim())
+            .apply()
+    }
+
     // --- Build Studio AI Providers (Part 2/10) — Strictly isolated from KEY_API_KEY (Live Voice) ---
 
     fun loadBuildStudioAiConfig(): BuildStudioAiConfigStorage {
@@ -757,6 +789,10 @@ class SecurePreferences(context: Context) : BuildStudioProviderVault {
         private const val CONFIG_PREFS_NAME = "venom_ai_config"
 
         private const val KEY_API_KEY = "gemini_api_key"
+        private const val KEY_CHAT_VISION_PROVIDER = "venom_chat_vision_provider"
+        private const val KEY_CHAT_VISION_MODEL = "venom_chat_vision_model"
+        private const val KEY_CHAT_VISION_BASE_URL = "venom_chat_vision_base_url"
+        private const val KEY_CHAT_VISION_KEY_PREFIX = "venom_chat_vision_api_key_"
         private const val KEY_MODEL_ID = "gemini_live_model_id"
         private const val KEY_VOICE_NAME = "gemini_live_voice"
         private const val KEY_LANGUAGE_CODE = "gemini_live_locale"
