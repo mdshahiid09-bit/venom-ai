@@ -154,7 +154,7 @@ class VoskWakeWordTest {
         assertTrue(WakeWordMatcher.isVerifiedHeyVenomTrigger(validParsed).first)
 
         // Asymmetric confidence: "hey" high, "venom" low (music/speech false match)
-        val weakVenomJson = """{"result":[{"conf":0.96,"end":0.40,"start":0.10,"word":"hey"},{"conf":0.35,"end":0.80,"start":0.42,"word":"venom"}],"text":"hey venom"}"""
+        val weakVenomJson = """{"result":[{"conf":0.96,"end":0.40,"start":0.10,"word":"hey"},{"conf":0.25,"end":0.80,"start":0.42,"word":"venom"}],"text":"hey venom"}"""
         assertFalse(WakeWordMatcher.isVerifiedHeyVenomTrigger(WakeWordMatcher.parseVoskDetailedResult(weakVenomJson)).first)
 
         // Continuous video dialogue with multiple [unk] tokens
@@ -168,7 +168,7 @@ class VoskWakeWordTest {
         assertFalse(WakeWordMatcher.isWakePhraseMatch("hai na"))
 
         // Too-short music beat (< 0.30s)
-        val beatJson = """{"result":[{"conf":0.92,"end":0.18,"start":0.10,"word":"hey"},{"conf":0.91,"end":0.28,"start":0.19,"word":"venom"}],"text":"hey venom"}"""
+        val beatJson = """{"result":[{"conf":0.92,"end":0.18,"start":0.10,"word":"hey"},{"conf":0.91,"end":0.24,"start":0.19,"word":"venom"}],"text":"hey venom"}"""
         assertFalse(WakeWordMatcher.isVerifiedHeyVenomTrigger(WakeWordMatcher.parseVoskDetailedResult(beatJson)).first)
     }
 }

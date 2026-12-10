@@ -4,8 +4,6 @@ import android.annotation.SuppressLint
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
-import android.media.audiofx.AcousticEchoCanceler
-import android.media.audiofx.NoiseSuppressor
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -20,25 +18,24 @@ import org.vosk.LibVosk
 import org.vosk.LogLevel
 import org.vosk.Model
 import org.vosk.Recognizer
+import org.vosk.android.RecognitionListener
+import org.vosk.android.SpeechService
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
-import kotlin.math.sqrt
 
 /**
  * Real offline microphone-based Vosk Wake Word Engine for "Hey Venom".
  *
- * Anti-YouTube / Anti-Music / Anti-False-Trigger Architecture:
- * 1. Direct AudioRecord with hardware AcousticEchoCanceler (AEC) + NoiseSuppressor (NS)
- * 2. Real-time Loudspeaker Media Playback Guard (pauses recognition during speaker YouTube/music
- *    with a 1.5s echo-tail grace period, while keeping headset/Bluetooth listening active)
- * 3. Distractor-hardened Vosk constrained grammar
- * 4. Strict per-word confidence + duration + [unk] ratio + RMS energy verification on FINAL results only
+ * Uses Vosk's proven SpeechService (VOICE_RECOGNITION) + hardened constrained grammar
+ * + real-time Loudspeaker Media Playback Guard (pauses Vosk while YouTube/music plays
+ * on phone speaker, resumes automatically when paused/stopped).
  */
 class VoskWakeWordEngine(
     private val onWakeDetected: (phrase: String, isTestMode: Boolean) -> Unit,
     private val onStatusChanged: (WakeWordListeningStatus) -> Unit,
     private val onError: (String) -> Unit,
+    @Suppress("UNUSED_PARAMETER")
     private val rmsThresholdProvider: () -> Int = { WakeSensitivity.MEDIUM.rmsThreshold },
     private val mediaPlaybackStateProvider: () -> MediaPlaybackGuardState = { MediaPlaybackGuardState.IDLE }
 ) {
@@ -48,11 +45,13 @@ class VoskWakeWordEngine(
 
     @Volatile private var voskModel: Model? = null
     @Volatile private var loadedModelPath: String? = null
+    @Volatile private var speechService: SpeechService? = null
     @Volatile private var activeRecognizer: Recognizer? = null
+
+    // Used for media-guard watcher and captureOfflineCommand()
     @Volatile private var audioRecord: AudioRecord? = null
-    @Volatile private var echoCanceler: AcousticEchoCanceler? = null
-    @Volatile private var noiseSuppressor: NoiseSuppressor? = null
     @Volatile private var activeJob: Job? = null
+    @Volatile private var mediaGuardJob: Job? = null
 
     private val running = AtomicBoolean(false)
     private val testMode = AtomicBoolean(false)
@@ -89,14 +88,14 @@ class VoskWakeWordEngine(
     }
 
     /**
-     * Starts real offline microphone capture with hardware AEC + NS + Media Playback Guard
-     * + distractor-hardened Vosk grammar for "Hey Venom".
+     * Starts real offline microphone capture via Vosk SpeechService + constrained grammar for "Hey Venom",
+     * guarded against loudspeaker YouTube/music playback.
      */
     @SuppressLint("MissingPermission")
     fun startListening(modelDir: File, isTest: Boolean = false): Boolean {
         if (!loadModel(modelDir)) return false
 
-        // Always stop any prior capture cleanly before opening AudioRecord
+        // Always stop any prior capture cleanly before opening SpeechService
         stopListeningSync()
 
         val model = synchronized(lock) { voskModel } ?: run {
@@ -119,210 +118,114 @@ class VoskWakeWordEngine(
         WakeWordDebugTracker.updateStage(
             "S4",
             DebugStageState.OK,
-            "Model + hardened grammar Recognizer ready (${modelDir.name})"
+            "Model + grammar Recognizer ready (${modelDir.name})"
         )
 
-        val record = createProtectedAudioRecord()
-        if (record == null) {
-            try { recognizer.close() } catch (_: Throwable) {}
-            val msg = "AudioRecord init failed (microphone busy or unavailable)"
+        val service = try {
+            SpeechService(recognizer, SAMPLE_RATE.toFloat())
+        } catch (err: Throwable) {
+            try {
+                recognizer.close()
+            } catch (_: Throwable) {
+            }
+            val msg = "Vosk SpeechService init failed: ${err.javaClass.simpleName}: ${err.message}"
             WakeWordDebugTracker.updateStage("S5", DebugStageState.FAIL, msg)
             WakeWordDebugTracker.setEngineStatus("ERROR: $msg")
             onError(msg)
             return false
         }
 
-        val sessionId = record.audioSessionId
-        val aec = attachAcousticEchoCanceler(sessionId)
-        val ns = attachNoiseSuppressor(sessionId)
-
         synchronized(lock) {
             activeRecognizer = recognizer
-            audioRecord = record
-            echoCanceler = aec
-            noiseSuppressor = ns
+            speechService = service
         }
         testMode.set(isTest)
         running.set(true)
 
-        try {
-            record.startRecording()
+        val started = try {
+            service.startListening(object : RecognitionListener {
+                override fun onPartialResult(hypothesis: String?) {
+                    // Never trigger on partial results — prevents normal speech false triggers
+                }
+
+                override fun onResult(hypothesis: String?) {
+                    handleVoskFinalJson(hypothesis)
+                }
+
+                override fun onFinalResult(hypothesis: String?) {
+                    handleVoskFinalJson(hypothesis)
+                }
+
+                override fun onError(exception: Exception?) {
+                    val msg = "Vosk SpeechService error: ${exception?.javaClass?.simpleName}: ${exception?.message}"
+                    WakeWordDebugTracker.updateStage("S5", DebugStageState.FAIL, msg)
+                    WakeWordDebugTracker.setEngineStatus("ERROR: $msg")
+                    if (running.get()) {
+                        this@VoskWakeWordEngine.onError(msg)
+                    }
+                }
+
+                override fun onTimeout() {
+                    WakeWordDebugTracker.log("S5", "Vosk SpeechService timeout; keeping engine state")
+                }
+            })
         } catch (err: Throwable) {
-            val msg = "AudioRecord.startRecording failed: ${err.javaClass.simpleName}: ${err.message}"
+            val msg = "SpeechService.startListening threw ${err.javaClass.simpleName}: ${err.message}"
             WakeWordDebugTracker.updateStage("S5", DebugStageState.FAIL, msg)
             WakeWordDebugTracker.setEngineStatus("ERROR: $msg")
             stopListeningSync(WakeWordListeningStatus.ERROR)
             onError(msg)
-            return false
+            false
         }
 
-        val aecLabel = if (aec != null) "AEC+NS" else "Std"
-        WakeWordDebugTracker.updateStage(
-            "S5",
-            DebugStageState.OK,
-            "Vosk listening (16kHz $aecLabel + Media Guard)"
-        )
-        WakeWordDebugTracker.setEngineStatus(if (isTest) "TESTING" else "RUNNING")
-        onStatusChanged(if (isTest) WakeWordListeningStatus.TESTING else WakeWordListeningStatus.LISTENING)
-
-        activeJob = scope.launch {
-            val pcm = ShortArray(FRAME_SAMPLES)
-            var isMediaPaused = false
-            var lastMediaCheckMs = 0L
-            var currentMediaState = MediaPlaybackGuardState.IDLE
-            var consecutiveSilentFrames = 0
-
-            try {
-                while (isActive && running.get()) {
-                    val now = System.currentTimeMillis()
-                    if (!isTest && (now - lastMediaCheckMs) >= MEDIA_CHECK_INTERVAL_MS) {
-                        lastMediaCheckMs = now
-                        currentMediaState = runCatching { mediaPlaybackStateProvider() }
-                            .getOrDefault(MediaPlaybackGuardState.IDLE)
-                        if (currentMediaState == MediaPlaybackGuardState.LOUDSPEAKER_MEDIA_ACTIVE) {
-                            lastLoudspeakerMediaMs.set(now)
-                        }
-                    }
-
-                    val inMediaGraceWindow = !isTest && (
-                        currentMediaState == MediaPlaybackGuardState.LOUDSPEAKER_MEDIA_ACTIVE ||
-                            (lastLoudspeakerMediaMs.get() > 0L && (now - lastLoudspeakerMediaMs.get()) < MEDIA_ECHO_TAIL_MS)
-                        )
-
-                    if (inMediaGraceWindow) {
-                        if (!isMediaPaused) {
-                            isMediaPaused = true
-                            runCatching { recognizer.reset() }
-                            WakeWordDebugTracker.log("S5", "Loudspeaker media detected — wake word paused")
-                            onStatusChanged(WakeWordListeningStatus.PAUSED_FOR_MEDIA)
-                        }
-                        // Drain mic buffer cleanly without feeding Vosk so playback speech never queues up
-                        record.read(pcm, 0, pcm.size)
-                        delay(40L)
-                        continue
-                    } else if (isMediaPaused) {
-                        isMediaPaused = false
-                        runCatching { recognizer.reset() }
-                        WakeWordDebugTracker.log("S5", "Media stopped — wake word resumed")
-                        onStatusChanged(WakeWordListeningStatus.LISTENING)
-                    }
-
-                    val nRead = record.read(pcm, 0, pcm.size)
-                    if (nRead <= 0) {
-                        if (nRead == AudioRecord.ERROR_INVALID_OPERATION || nRead == AudioRecord.ERROR_BAD_VALUE) {
-                            break
-                        }
-                        continue
-                    }
-
-                    // RMS energy gate: ignore near-silent ambient noise to prevent low-level false decodes
-                    val rms = computeRms(pcm, nRead)
-                    val threshold = rmsThresholdProvider().coerceIn(80, 900)
-                    if (rms < (threshold * 0.45).toInt()) {
-                        consecutiveSilentFrames++
-                        // Feed a few trailing silent frames so Vosk can finalize end-of-utterance,
-                        // then skip continuous silence to save CPU and prevent drift.
-                        if (consecutiveSilentFrames > 14) {
-                            continue
-                        }
-                    } else {
-                        consecutiveSilentFrames = 0
-                    }
-
-                    val isFinal = try {
-                        recognizer.acceptWaveForm(pcm, nRead)
-                    } catch (err: Throwable) {
-                        WakeWordDebugTracker.log("S5", "acceptWaveForm error: ${err.message}", isError = true)
-                        false
-                    }
-
-                    if (isFinal) {
-                        val resultJson = try { recognizer.result } catch (_: Throwable) { "" }
-                        handleVoskFinalJson(resultJson, currentMediaState)
-                    }
-                }
-            } catch (err: Throwable) {
-                if (running.get()) {
-                    val msg = "Vosk capture loop error: ${err.javaClass.simpleName}: ${err.message}"
-                    WakeWordDebugTracker.updateStage("S5", DebugStageState.FAIL, msg)
-                    WakeWordDebugTracker.setEngineStatus("ERROR: $msg")
-                    onError(msg)
-                }
+        if (started) {
+            WakeWordDebugTracker.updateStage("S5", DebugStageState.OK, "Vosk SpeechService listening (16kHz + Media Guard)")
+            WakeWordDebugTracker.setEngineStatus(if (isTest) "TESTING" else "RUNNING")
+            onStatusChanged(if (isTest) WakeWordListeningStatus.TESTING else WakeWordListeningStatus.LISTENING)
+            if (!isTest) {
+                startMediaGuardWatcher(service, recognizer)
             }
-        }
-        return true
-    }
-
-    @SuppressLint("MissingPermission")
-    private fun createProtectedAudioRecord(): AudioRecord? {
-        val minBuf = AudioRecord.getMinBufferSize(
-            SAMPLE_RATE,
-            AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT
-        )
-        if (minBuf <= 0) return null
-        val bufferBytes = maxOf(minBuf * 2, SAMPLE_RATE / 2)
-
-        // Prefer VOICE_COMMUNICATION when hardware AEC is available so Android HAL cancels
-        // phone loudspeaker output (YouTube/music/Reels) before PCM reaches Vosk.
-        val sources = if (AcousticEchoCanceler.isAvailable()) {
-            listOf(
-                MediaRecorder.AudioSource.VOICE_COMMUNICATION,
-                MediaRecorder.AudioSource.VOICE_RECOGNITION,
-                MediaRecorder.AudioSource.MIC
-            )
         } else {
-            listOf(
-                MediaRecorder.AudioSource.VOICE_RECOGNITION,
-                MediaRecorder.AudioSource.MIC
-            )
+            WakeWordDebugTracker.updateStage("S5", DebugStageState.FAIL, "SpeechService.startListening returned false")
+            WakeWordDebugTracker.setEngineStatus("ERROR: startListening returned false")
+            stopListeningSync(WakeWordListeningStatus.ERROR)
         }
+        return started
+    }
 
-        for (source in sources) {
-            val rec = runCatching {
-                AudioRecord(
-                    source,
-                    SAMPLE_RATE,
-                    AudioFormat.CHANNEL_IN_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT,
-                    bufferBytes
-                )
-            }.getOrNull()
-            if (rec != null && rec.state == AudioRecord.STATE_INITIALIZED) {
-                return rec
+    private fun startMediaGuardWatcher(service: SpeechService, recognizer: Recognizer) {
+        mediaGuardJob?.cancel()
+        mediaGuardJob = scope.launch {
+            var isMediaPaused = false
+            while (isActive && running.get()) {
+                val now = System.currentTimeMillis()
+                val mediaState = runCatching { mediaPlaybackStateProvider() }
+                    .getOrDefault(MediaPlaybackGuardState.IDLE)
+                if (mediaState == MediaPlaybackGuardState.LOUDSPEAKER_MEDIA_ACTIVE) {
+                    lastLoudspeakerMediaMs.set(now)
+                }
+                val shouldPause = mediaState == MediaPlaybackGuardState.LOUDSPEAKER_MEDIA_ACTIVE ||
+                    (lastLoudspeakerMediaMs.get() > 0L && (now - lastLoudspeakerMediaMs.get()) < MEDIA_ECHO_TAIL_MS)
+
+                if (shouldPause && !isMediaPaused) {
+                    isMediaPaused = true
+                    runCatching { service.setPause(true) }
+                    runCatching { recognizer.reset() }
+                    WakeWordDebugTracker.log("S5", "Loudspeaker media playing — wake word paused")
+                    onStatusChanged(WakeWordListeningStatus.PAUSED_FOR_MEDIA)
+                } else if (!shouldPause && isMediaPaused) {
+                    isMediaPaused = false
+                    runCatching { recognizer.reset() }
+                    runCatching { service.setPause(false) }
+                    WakeWordDebugTracker.log("S5", "Media stopped — wake word resumed")
+                    onStatusChanged(WakeWordListeningStatus.LISTENING)
+                }
+                delay(MEDIA_CHECK_INTERVAL_MS)
             }
-            runCatching { rec?.release() }
         }
-        return null
     }
 
-    private fun attachAcousticEchoCanceler(sessionId: Int): AcousticEchoCanceler? {
-        return runCatching {
-            if (AcousticEchoCanceler.isAvailable()) {
-                AcousticEchoCanceler.create(sessionId)?.apply { enabled = true }
-            } else null
-        }.getOrNull()
-    }
-
-    private fun attachNoiseSuppressor(sessionId: Int): NoiseSuppressor? {
-        return runCatching {
-            if (NoiseSuppressor.isAvailable()) {
-                NoiseSuppressor.create(sessionId)?.apply { enabled = true }
-            } else null
-        }.getOrNull()
-    }
-
-    private fun computeRms(pcm: ShortArray, count: Int): Int {
-        if (count <= 0) return 0
-        var sumSq = 0.0
-        for (i in 0 until count) {
-            val s = pcm[i].toDouble()
-            sumSq += s * s
-        }
-        return sqrt(sumSq / count).toInt()
-    }
-
-    private fun handleVoskFinalJson(hypothesis: String?, mediaState: MediaPlaybackGuardState) {
+    private fun handleVoskFinalJson(hypothesis: String?) {
         if (!running.get() || hypothesis.isNullOrBlank()) return
         val detailed = WakeWordMatcher.parseVoskDetailedResult(hypothesis)
         if (detailed.text.isBlank()) return
@@ -332,9 +235,8 @@ class VoskWakeWordEngine(
         val suppressed = now < suppressWakeUntilMs.get()
         val inCooldown = lastTriggerAtMs.get() > 0L && (now - lastTriggerAtMs.get()) < WakeWordMatcher.DEFAULT_COOLDOWN_MS
 
-        // Double-check live media state right at trigger time so sudden YouTube start never leaks through
         val liveMediaState = if (isTest) MediaPlaybackGuardState.IDLE
-        else runCatching { mediaPlaybackStateProvider() }.getOrDefault(mediaState)
+        else runCatching { mediaPlaybackStateProvider() }.getOrDefault(MediaPlaybackGuardState.IDLE)
 
         if (!isTest && liveMediaState == MediaPlaybackGuardState.LOUDSPEAKER_MEDIA_ACTIVE) {
             lastLoudspeakerMediaMs.set(now)
@@ -372,13 +274,13 @@ class VoskWakeWordEngine(
 
         if (shouldFire) {
             lastTriggerAtMs.set(now)
-            Log.d(TAG, "WAKE_TRIGGER phrase='${detailed.text}' avgConf=${detailed.avgConfidence} minConf=${detailed.minWordConfidence} dur=${detailed.durationSec}s")
+            Log.d(TAG, "WAKE_TRIGGER phrase='${detailed.text}' avgConf=${detailed.avgConfidence} minConf=${detailed.minWordConfidence}")
             WakeWordDebugTracker.updateStage(
                 "S6",
                 DebugStageState.OK,
-                "Detected '${detailed.text}' (avg=${String.format(java.util.Locale.US, "%.2f", detailed.avgConfidence)}, min=${String.format(java.util.Locale.US, "%.2f", detailed.minWordConfidence)})"
+                "Detected '${detailed.text}' (avg=${String.format(java.util.Locale.US, "%.2f", detailed.avgConfidence)})"
             )
-            // Post to Main Thread -> release AudioRecord/AEC/NS synchronously -> start session
+            // Post to Main Thread -> stop() + shutdown() SpeechService -> start session
             mainHandler.post {
                 stopListeningSync(WakeWordListeningStatus.PAUSED_FOR_LIVE)
                 onWakeDetected(detailed.text, isTest)
@@ -440,10 +342,7 @@ class VoskWakeWordEngine(
             return
         }
 
-        synchronized(lock) {
-            audioRecord = record
-            activeRecognizer = recognizer
-        }
+        audioRecord = record
         running.set(true)
         onStatusChanged(WakeWordListeningStatus.OFFLINE_COMMAND)
 
@@ -478,47 +377,47 @@ class VoskWakeWordEngine(
     }
 
     /**
-     * Synchronously stops and releases AudioRecord, AEC, NS, and Vosk Recognizer so Gemini Live
-     * can acquire the microphone cleanly with zero contention.
+     * Synchronously stops and releases SpeechService/mic so Gemini Live can acquire it cleanly.
      */
     fun stopListeningSync(newStatus: WakeWordListeningStatus? = null) {
         val wasRunning = running.getAndSet(false)
         testMode.set(false)
 
-        activeJob?.cancel()
-        activeJob = null
+        mediaGuardJob?.cancel()
+        mediaGuardJob = null
 
+        val svc: SpeechService?
         val rec: Recognizer?
-        val ar: AudioRecord?
-        val aec: AcousticEchoCanceler?
-        val ns: NoiseSuppressor?
         synchronized(lock) {
+            svc = speechService
+            speechService = null
             rec = activeRecognizer
             activeRecognizer = null
-            ar = audioRecord
-            audioRecord = null
-            aec = echoCanceler
-            echoCanceler = null
-            ns = noiseSuppressor
-            noiseSuppressor = null
         }
 
-        if (ar != null) {
-            try { ar.stop() } catch (_: Throwable) {}
-            try { ar.release() } catch (_: Throwable) {}
-        }
-        if (aec != null) {
-            try { aec.release() } catch (_: Throwable) {}
-        }
-        if (ns != null) {
-            try { ns.release() } catch (_: Throwable) {}
+        if (svc != null) {
+            try { svc.stop() } catch (e: Throwable) {
+                WakeWordDebugTracker.log("S7", "SpeechService.stop() error: ${e.message}", isError = true)
+            }
+            try { svc.shutdown() } catch (e: Throwable) {
+                WakeWordDebugTracker.log("S7", "SpeechService.shutdown() error: ${e.message}", isError = true)
+            }
         }
         if (rec != null) {
             try { rec.close() } catch (_: Throwable) {}
         }
 
-        if (wasRunning || ar != null) {
-            WakeWordDebugTracker.updateStage("S7", DebugStageState.OK, "Vosk AudioRecord + AEC/NS stopped & mic released")
+        val ar = audioRecord
+        audioRecord = null
+        if (ar != null) {
+            try { ar.stop() } catch (_: Throwable) {}
+            try { ar.release() } catch (_: Throwable) {}
+        }
+        activeJob?.cancel()
+        activeJob = null
+
+        if (wasRunning || svc != null) {
+            WakeWordDebugTracker.updateStage("S7", DebugStageState.OK, "Vosk SpeechService stopped & mic released")
         }
         if (newStatus != null) {
             if (newStatus == WakeWordListeningStatus.OFF) {
@@ -546,10 +445,8 @@ class VoskWakeWordEngine(
 
     private fun stopOfflineAudioRecordInternal(record: AudioRecord) {
         running.set(false)
-        synchronized(lock) {
-            if (audioRecord === record) {
-                audioRecord = null
-            }
+        if (audioRecord === record) {
+            audioRecord = null
         }
         try { record.stop() } catch (_: Throwable) {}
         try { record.release() } catch (_: Throwable) {}
@@ -558,8 +455,7 @@ class VoskWakeWordEngine(
     companion object {
         private const val TAG = "VenomWake"
         const val SAMPLE_RATE = 16000
-        private const val FRAME_SAMPLES = 2048 // ~128ms @ 16kHz
-        private const val MEDIA_CHECK_INTERVAL_MS = 160L
-        private const val MEDIA_ECHO_TAIL_MS = 1500L
+        private const val MEDIA_CHECK_INTERVAL_MS = 300L
+        private const val MEDIA_ECHO_TAIL_MS = 1200L
     }
 }

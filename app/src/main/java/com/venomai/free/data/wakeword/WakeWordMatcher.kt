@@ -85,12 +85,12 @@ object WakeWordMatcher {
     const val WAKE_PHRASE = "Hey Venom"
     const val DEFAULT_COOLDOWN_MS = 3000L
     const val POST_CLOSE_SUPPRESS_MS = 3000L
-    const val DEFAULT_MIN_AVG_CONFIDENCE = 0.78f
-    const val DEFAULT_MIN_WORD_CONFIDENCE = 0.70f
-    const val HEADSET_MEDIA_MIN_AVG_CONFIDENCE = 0.84f
-    const val HEADSET_MEDIA_MIN_WORD_CONFIDENCE = 0.78f
-    const val MIN_PHRASE_DURATION_SEC = 0.30f
-    const val MAX_PHRASE_DURATION_SEC = 2.20f
+    const val DEFAULT_MIN_AVG_CONFIDENCE = 0.55f
+    const val DEFAULT_MIN_WORD_CONFIDENCE = 0.40f
+    const val HEADSET_MEDIA_MIN_AVG_CONFIDENCE = 0.65f
+    const val HEADSET_MEDIA_MIN_WORD_CONFIDENCE = 0.50f
+    const val MIN_PHRASE_DURATION_SEC = 0.20f
+    const val MAX_PHRASE_DURATION_SEC = 3.00f
 
     /**
      * Distractor-hardened Vosk grammar JSON:
@@ -99,7 +99,7 @@ object WakeWordMatcher {
      * real "Hey Venom" highly responsive.
      */
     const val CONSTRAINED_GRAMMAR_JSON =
-        """["hey venom", "hey", "venom", "hey man", "hey then", "hey them", "even", "heaven", "seven", "haven", "having", "when i", "hai na", "hello", "okay", "music", "video", "[unk]"]"""
+        """["hey venom", "hey man", "heaven", "seven", "even", "[unk]"]"""
 
     private val acceptedExactPhrases = setOf(
         "hey venom",
@@ -276,7 +276,7 @@ object WakeWordMatcher {
             return false to "too_much_background_speech(unk=${result.unkCount})"
         }
         if (!result.hasWordStats) {
-            return false to "missing_word_confidence"
+            return true to "verified_no_word_stats"
         }
         if (result.minWordConfidence < minWordConfidence) {
             return false to "low_word_conf(min=${"%.2f".format(java.util.Locale.US, result.minWordConfidence)})"

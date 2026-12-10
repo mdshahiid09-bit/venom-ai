@@ -350,16 +350,8 @@ class WakeWordForegroundService : Service() {
             val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
                 ?: return MediaPlaybackGuardState.IDLE
 
-            val mediaActiveByConfig = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                am.activePlaybackConfigurations.any { cfg ->
-                    val usage = cfg.audioAttributes.usage
-                    usage == AudioAttributes.USAGE_MEDIA || usage == AudioAttributes.USAGE_GAME
-                }
-            } else {
-                false
-            }
-            val isMediaActive = am.isMusicActive || mediaActiveByConfig
-            if (!isMediaActive) return MediaPlaybackGuardState.IDLE
+            // Use isMusicActive ONLY — activePlaybackConfigurations stays non-empty even when YouTube is paused
+            if (!am.isMusicActive) return MediaPlaybackGuardState.IDLE
 
             val outputs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
             val usingHeadset = outputs.any { dev ->
