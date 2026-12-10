@@ -1,6 +1,5 @@
-## v1.0.147 (Build 148) — Anti-YouTube / Anti-Music Wake Word Fix
+## v1.0.148 (Build 149) — Hey Venom Wake Word & Live AI Provider Fix
 
-- **Hardware Echo Cancellation (AEC) & Noise Suppression**: Replaced raw Vosk `SpeechService` with direct `AudioRecord` (`VOICE_COMMUNICATION` + `AcousticEchoCanceler` + `NoiseSuppressor`) so speaker playback is cancelled before reaching Vosk.
-- **Smart Loudspeaker Media Playback Guard**: Automatically pauses wake-word triggers while YouTube, Reels, or music plays on the phone speaker (with a 1.5s echo-tail grace period and instant auto-resume on pause), while keeping wake-word active on wired/Bluetooth headsets with stricter confidence.
-- **Distractor-Hardened Grammar & Per-Word Verification**: Added confusable English/Hindi distractors (`hey man`, `heaven`, `seven`, `even`, `hai na`, etc.), strict per-word confidence (`>= 0.70` each word, `>= 0.78` avg), utterance duration bounds (`0.30s–2.20s`), and multi-`[unk]` chatter rejection.
-- **Includes v1.0.146 Fixes**: Smart AI provider key auto-detection, Google Gemini `AQ.` Vertex AI Express Mode fallback, and auto-fresh release notes.
+- **Restored Reliable "Hey Venom" Wake Word + YouTube Guard**: Restored proven Vosk `SpeechService` capture, fixed `isMusicActive` loudspeaker media pause/resume (no longer stuck paused when YouTube is paused in background), tuned Indian-English confidence thresholds (`0.55` avg / `0.40` min-word), and cleaned grammar (`hey venom` no longer split).
+- **Zero Hardcoded Chat Models & Live Filtering**: Removed all hardcoded chat models across OpenRouter, Groq, Gemini, OpenAI, DeepSeek, and Custom; filters out non-chat models (`whisper`, `tts`, `guard`, `prompt-guard`, `embed`, `playai`, `orpheus`) and inactive models.
+- **Per-Provider Live Model Cache & 404 Auto-Heal**: Caches fetched chat models per provider across restarts, auto-switches on stale/404 models during Fetch or Test Connection (single retry), and shows clear `401`/`403`/`404`/`429`/offline error messages.
