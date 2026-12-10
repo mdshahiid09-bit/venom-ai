@@ -100,7 +100,7 @@ fun WakeWordDebugScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(VenomColors.BgDeep)
+            .background(VenomColors.DeepSpace)
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -150,7 +150,7 @@ fun WakeWordDebugScreen(
                     text = "Wake Engine Status: ${debugState.engineStatus}",
                     color = when {
                         debugState.engineStatus == "RUNNING" -> VenomColors.EmeraldAccent
-                        debugState.engineStatus.startsWith("ERROR") -> VenomColors.RoseAccent
+                        debugState.engineStatus.startsWith("ERROR") -> VenomColors.CrimsonAccent
                         else -> VenomColors.AmberAccent
                     },
                     fontWeight = FontWeight.Bold,
@@ -164,7 +164,7 @@ fun WakeWordDebugScreen(
                 if (serviceSnap.lastError.isNotBlank()) {
                     Text(
                         text = "Last Error: ${serviceSnap.lastError}",
-                        color = VenomColors.RoseAccent,
+                        color = VenomColors.CrimsonAccent,
                         fontSize = 12.sp
                     )
                 }
@@ -304,7 +304,7 @@ fun WakeWordDebugScreen(
         debugState.stages.forEach { st ->
             val badgeColor = when (st.state) {
                 DebugStageState.OK -> VenomColors.EmeraldAccent
-                DebugStageState.FAIL -> VenomColors.RoseAccent
+                DebugStageState.FAIL -> VenomColors.CrimsonAccent
                 DebugStageState.ACTIVE -> VenomColors.CyanAccent
                 DebugStageState.PENDING -> VenomColors.TextMuted
             }
@@ -333,7 +333,7 @@ fun WakeWordDebugScreen(
                     )
                     Text(
                         text = st.detail + if (st.updatedAt.isNotBlank()) " (${st.updatedAt})" else "",
-                        color = if (st.state == DebugStageState.FAIL) VenomColors.RoseAccent else VenomColors.TextSecondary,
+                        color = if (st.state == DebugStageState.FAIL) VenomColors.CrimsonAccent else VenomColors.TextSecondary,
                         fontSize = 11.sp
                     )
                 }
@@ -360,7 +360,7 @@ fun WakeWordDebugScreen(
             )
             Text(
                 text = "Clear",
-                color = VenomColors.RoseAccent,
+                color = VenomColors.CrimsonAccent,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.clickable { WakeWordDebugTracker.clearLogs() }
