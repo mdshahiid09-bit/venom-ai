@@ -128,6 +128,7 @@ class MainActivity : ComponentActivity() {
                 viewModel.startLiveSession()
             }
         }
+        handleWakeWordLaunchIntent(intent)
 
         setContent {
             val rootState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -144,6 +145,18 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         viewModel.handleBuildStudioNotificationIntent(intent)
+        handleWakeWordLaunchIntent(intent)
+    }
+
+    private fun handleWakeWordLaunchIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(com.venomai.free.data.wakeword.WakeWordForegroundService.EXTRA_WAKE_WORD_TRIGGERED, false) == true) {
+            intent.removeExtra(com.venomai.free.data.wakeword.WakeWordForegroundService.EXTRA_WAKE_WORD_TRIGGERED)
+            val phrase = intent.getStringExtra(com.venomai.free.data.wakeword.WakeWordForegroundService.EXTRA_WAKE_PHRASE) ?: "Hey Venom"
+            intent.removeExtra(com.venomai.free.data.wakeword.WakeWordForegroundService.EXTRA_WAKE_PHRASE)
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                viewModel.handleExternalWakeWordTrigger(phrase)
+            }
+        }
     }
 }
 

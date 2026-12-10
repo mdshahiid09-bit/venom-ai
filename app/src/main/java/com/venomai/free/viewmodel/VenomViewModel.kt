@@ -1069,6 +1069,28 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
+        viewModelScope.launch {
+            com.venomai.free.data.wakeword.WakeWordServiceBus.state.collect { svc ->
+                val st = _uiState.value
+                if (st.settings.wakeWordEnabled && st.settings.wakeWordBackgroundEnabled && !st.wakeWord.isTestingWakeWord) {
+                    _uiState.update { cur ->
+                        cur.copy(
+                            wakeWord = cur.wakeWord.copy(
+                                listeningStatus = svc.listeningStatus,
+                                lastDetectedPhrase = svc.lastDetectedPhrase.ifBlank { cur.wakeWord.lastDetectedPhrase },
+                                lastWakeAtMs = if (svc.lastWakeAtMs > 0L) svc.lastWakeAtMs else cur.wakeWord.lastWakeAtMs
+                            )
+                        )
+                    }
+                }
+            }
+        }
+        viewModelScope.launch {
+            com.venomai.free.data.wakeword.WakeWordServiceBus.stopEvents.collect {
+                setWakeWordEnabled(false)
+            }
+        }
+
         // Phase 9: Check Vosk offline wake-word model status & auto-resume if user enabled wake word
         refreshVoskModelStatus(autoStartIfEnabled = true)
         setupAssistantAndOverlayBridge()
@@ -3898,9 +3920,14 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
         playbackController.endSession()
         audioEngine.stop()
-        val shouldKeepWakeWord = _uiState.value.settings.wakeWordEnabled && !isClearingViewModel
-        if (shouldKeepWakeWord) {
+        val settings = _uiState.value.settings
+        val shouldKeepWakeWordInApp = settings.wakeWordEnabled && !isClearingViewModel
+        val shouldKeepBgWakeService = settings.wakeWordEnabled && settings.wakeWordBackgroundEnabled
+        if (shouldKeepWakeWordInApp) {
             resumeWakeWordIfEligible()
+        } else if (shouldKeepBgWakeService) {
+            LiveSessionService.stop(appContext)
+            com.venomai.free.data.wakeword.WakeWordForegroundService.startOrResume(appContext)
         } else {
             LiveSessionService.stop(appContext)
         }
@@ -4718,6 +4745,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         if (!enabled) {
             updateSettings("Offline Wake Word ('Hey Venom') turned OFF.") { it.copy(wakeWordEnabled = false) }
             wakeWordEngine.shutdown()
+            com.venomai.free.data.wakeword.WakeWordForegroundService.stop(appContext)
             if (!isLiveSessionActive(_uiState.value.connectionState)) {
                 LiveSessionService.stop(appContext)
             }
@@ -4764,14 +4792,19 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setWakeWordBackgroundEnabled(enabled: Boolean) {
         updateSettings(
-            if (enabled) "Background Wake Word listening enabled." else "Background Wake Word listening disabled."
+            if (enabled) "24/7 Background Wake Word listening enabled." else "Background Wake Word disabled (app-only)."
         ) { it.copy(wakeWordBackgroundEnabled = enabled) }
         if (_uiState.value.settings.wakeWordEnabled && !isLiveSessionActive(_uiState.value.connectionState)) {
             if (enabled) {
-                LiveSessionService.startWakeWordStandby(appContext, "Listening offline for 'Hey Venom'")
-            } else {
+                wakeWordEngine.stopListeningSync(com.venomai.free.data.wakeword.WakeWordListeningStatus.OFF)
                 LiveSessionService.stop(appContext)
+                com.venomai.free.data.wakeword.WakeWordForegroundService.startOrResume(appContext)
+            } else {
+                com.venomai.free.data.wakeword.WakeWordForegroundService.stop(appContext)
+                resumeWakeWordIfEligible()
             }
+        } else if (!enabled) {
+            com.venomai.free.data.wakeword.WakeWordForegroundService.stop(appContext)
         }
     }
 
@@ -4804,6 +4837,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update { it.copy(snackbarMessage = "Vosk model not found. Import vosk-model-small-en-in-0.4 first.") }
                 return@launch
             }
+            com.venomai.free.data.wakeword.WakeWordForegroundService.pauseForLive(appContext)
             _uiState.update {
                 it.copy(
                     wakeWord = it.wakeWord.copy(
@@ -4843,6 +4877,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun dismissWakeOverlayAndSuppress(stopSession: Boolean, reason: String) {
         wakeWordEngine.suppressWakeFor(com.venomai.free.data.wakeword.WakeWordMatcher.POST_CLOSE_SUPPRESS_MS)
+        com.venomai.free.data.wakeword.WakeWordForegroundService.suppressRetrigger(appContext)
         com.venomai.free.data.wakeword.VenomOverlayController.dismiss(reason)
         if (stopSession && isLiveSessionActive(_uiState.value.connectionState)) {
             stopLiveSession()
@@ -4911,14 +4946,18 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun pauseWakeWordForLiveSession() {
-        if (wakeWordEngine.isListening() || _uiState.value.settings.wakeWordEnabled) {
+        val enabled = _uiState.value.settings.wakeWordEnabled
+        if (wakeWordEngine.isListening() || enabled) {
             wakeWordEngine.stopListeningSync(
-                if (_uiState.value.settings.wakeWordEnabled) {
+                if (enabled) {
                     com.venomai.free.data.wakeword.WakeWordListeningStatus.PAUSED_FOR_LIVE
                 } else {
                     com.venomai.free.data.wakeword.WakeWordListeningStatus.OFF
                 }
             )
+        }
+        if (enabled) {
+            com.venomai.free.data.wakeword.WakeWordForegroundService.pauseForLive(appContext)
             addLog("WAKE", "Released Vosk microphone for Gemini Live handoff")
         }
     }
@@ -4932,12 +4971,24 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         val dir = cachedVoskModelDir ?: return
 
         if (state.settings.wakeWordBackgroundEnabled) {
-            LiveSessionService.startWakeWordStandby(appContext, "Listening offline for 'Hey Venom'")
+            if (wakeWordEngine.isListening()) {
+                wakeWordEngine.stopListeningSync(com.venomai.free.data.wakeword.WakeWordListeningStatus.OFF)
+            }
+            com.venomai.free.data.wakeword.WakeWordForegroundService.startOrResume(appContext)
+            addLog("WAKE", "24/7 Background Wake Word service active ('Hey Venom')")
+        } else {
+            com.venomai.free.data.wakeword.WakeWordForegroundService.stop(appContext)
+            val started = wakeWordEngine.startListening(dir, isTest = false)
+            if (started) {
+                addLog("WAKE", "Resumed in-app Vosk offline wake word ('Hey Venom')")
+            }
         }
-        val started = wakeWordEngine.startListening(dir, isTest = false)
-        if (started) {
-            addLog("WAKE", "Resumed Vosk offline wake word ('Hey Venom')")
-        }
+    }
+
+    fun handleExternalWakeWordTrigger(phrase: String = "Hey Venom") {
+        if (!hasRecordAudioPermission()) return
+        if (isLiveSessionActive(_uiState.value.connectionState)) return
+        handleWakeWordDetected(phrase, isTestMode = false)
     }
 
     private fun handleWakeWordDetected(phrase: String, isTestMode: Boolean) {
@@ -5041,7 +5092,10 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         isClearingViewModel = true
-        com.venomai.free.data.wakeword.VenomOverlayController.dismiss("viewmodel_cleared")
+        val keepBgWake = _uiState.value.settings.wakeWordEnabled && _uiState.value.settings.wakeWordBackgroundEnabled
+        if (!keepBgWake) {
+            com.venomai.free.data.wakeword.VenomOverlayController.dismiss("viewmodel_cleared")
+        }
         com.venomai.free.data.assistant.VenomAssistantBridge.onStartAssistantSession = null
         com.venomai.free.data.assistant.VenomAssistantBridge.onStopAssistantSession = null
         com.venomai.free.data.assistant.VenomAssistantBridge.sessionActiveFlag.set(false)

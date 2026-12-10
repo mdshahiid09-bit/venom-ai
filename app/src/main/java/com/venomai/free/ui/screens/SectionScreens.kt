@@ -862,12 +862,37 @@ fun VoiceAudioSectionScreen(
                     android.Manifest.permission.RECORD_AUDIO
                 ) == android.content.pm.PackageManager.PERMISSION_GRANTED
             }
-            Text(
-                text = "Overlay: ${if (overlayGranted) "Granted" else "Off"} • Mic: ${if (micGranted) "Granted" else "Denied"} • Battery: ${if (batteryIgnored) "Unrestricted" else "Optimized"}",
-                style = MaterialTheme.typography.labelSmall,
-                color = VenomColors.TextSecondary
-            )
-            Spacer(modifier = Modifier.height(6.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(VenomColors.GlassFillStrong)
+                    .border(
+                        1.dp,
+                        if (overlayGranted && batteryIgnored && micGranted) VenomColors.EmeraldAccent.copy(alpha = 0.55f) else VenomColors.AmberAccent.copy(alpha = 0.55f),
+                        RoundedCornerShape(12.dp)
+                    )
+                    .padding(10.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = if (overlayGranted && batteryIgnored && micGranted) {
+                            "24/7 Background Wake Ready ✓"
+                        } else {
+                            "24/7 Background Wake Setup (Recommended)"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (overlayGranted && batteryIgnored && micGranted) VenomColors.EmeraldAccent else VenomColors.AmberAccent,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Overlay: ${if (overlayGranted) "Granted ✓" else "Off (Tap Overlay Setup)"} • Mic: ${if (micGranted) "Granted ✓" else "Denied"} • Battery: ${if (batteryIgnored) "Unrestricted ✓" else "Optimized (May Kill)"}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = VenomColors.TextSecondary
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -884,10 +909,14 @@ fun VoiceAudioSectionScreen(
                         }
                     },
                     modifier = Modifier.weight(1f),
-                    border = BorderStroke(1.dp, VenomColors.GlassBorder),
+                    border = BorderStroke(1.dp, if (overlayGranted) VenomColors.EmeraldAccent.copy(alpha = 0.55f) else VenomColors.AmberAccent.copy(alpha = 0.7f)),
                     shape = RoundedCornerShape(12.dp)
                 ) {
-                    Text(if (overlayGranted) "Overlay ✓" else "Overlay Setup", color = VenomColors.TextPrimary, style = MaterialTheme.typography.labelSmall)
+                    Text(
+                        if (overlayGranted) "Overlay ✓" else "1-Tap Overlay Setup",
+                        color = if (overlayGranted) VenomColors.EmeraldAccent else VenomColors.TextPrimary,
+                        style = MaterialTheme.typography.labelSmall
+                    )
                 }
                 OutlinedButton(
                     onClick = {
@@ -906,28 +935,46 @@ fun VoiceAudioSectionScreen(
                 }
             }
             Spacer(modifier = Modifier.height(6.dp))
-            OutlinedButton(
+            Button(
                 onClick = {
-                    runCatching {
-                        wakeCtx.startActivity(
-                            android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                        )
+                    val openedDirect = if (!batteryIgnored) {
+                        runCatching {
+                            wakeCtx.startActivity(
+                                android.content.Intent(
+                                    android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                    android.net.Uri.parse("package:${wakeCtx.packageName}")
+                                ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                            true
+                        }.getOrDefault(false)
+                    } else {
+                        false
+                    }
+                    if (!openedDirect) {
+                        runCatching {
+                            wakeCtx.startActivity(
+                                android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),
-                border = BorderStroke(1.dp, VenomColors.GlassBorder),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (batteryIgnored) VenomColors.GlassFillStrong else VenomColors.EmeraldAccent,
+                    contentColor = if (batteryIgnored) VenomColors.EmeraldAccent else VenomColors.onAccent(VenomColors.EmeraldAccent)
+                ),
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Text(
-                    if (batteryIgnored) "Battery Optimization: Unrestricted ✓" else "Battery Optimization Settings",
-                    color = VenomColors.TextPrimary,
-                    style = MaterialTheme.typography.labelSmall
+                    if (batteryIgnored) "Battery Unrestricted: Enabled ✓" else "1-Tap Allow Battery Unrestricted",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold
                 )
             }
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "Voice close commands: 'sleep', 'so jao', 'band ho jao', 'chale jao', 'band karo', 'bye', 'good night'. Note: Android 14+ & OEM lock-screen policies may restrict background mic listening.",
+                text = "24/7 Tip: Keep 'Battery Unrestricted' & 'Overlay' ON so 'Hey Venom' auto-restarts even after closing the app. On Xiaomi/Oppo/Realme/Vivo, also lock Venom Ai in Recents or enable Autostart. Voice close commands: 'sleep', 'so jao', 'band ho jao', 'chale jao', 'band karo', 'bye'.",
                 style = MaterialTheme.typography.labelSmall,
                 color = VenomColors.TextMuted
             )
