@@ -26,10 +26,20 @@ data class ScreenUiElement(
 object ScreenVisionManager {
 
     fun captureScreenSummary(service: AccessibilityService, maxElements: Int = 65): String {
-        val root = service.rootInActiveWindow
-            ?: service.windows?.firstOrNull { it.isActive }?.root
-            ?: service.windows?.firstOrNull()?.root
-            ?: return "Unable to read screen: no active window found. Ensure Venom Accessibility Service is enabled."
+        val nonVenomAppRoot = runCatching {
+            service.windows
+                ?.filter { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION }
+                ?.sortedByDescending { it.layer }
+                ?.mapNotNull { it.root }
+                ?.firstOrNull { it.packageName?.toString() != "com.venomai.free" }
+        }.getOrNull()
+        val activeRoot = service.rootInActiveWindow
+        val root = when {
+            activeRoot != null && activeRoot.packageName?.toString() != "com.venomai.free" -> activeRoot
+            nonVenomAppRoot != null -> nonVenomAppRoot
+            activeRoot != null -> activeRoot
+            else -> service.windows?.firstOrNull { it.isActive }?.root ?: service.windows?.firstOrNull()?.root
+        } ?: return "Unable to read screen: no active window found. Ensure Venom Accessibility Service is enabled."
         val pkg = root.packageName?.toString().orEmpty().ifBlank { "unknown" }
         val elements = mutableListOf<ScreenUiElement>()
         collectNodes(root, elements, maxElements)

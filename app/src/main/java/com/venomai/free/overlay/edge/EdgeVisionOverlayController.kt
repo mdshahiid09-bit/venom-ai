@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.util.DisplayMetrics
 import android.view.Gravity
 import android.view.RoundedCorner
 import android.view.WindowManager
@@ -54,8 +55,8 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Displays a touch-pass-through 4-side thin running neon border across the entire phone screen
- * while Venom AI is actively viewing/scanning the screen (or during live style preview).
+ * Displays a touch-pass-through 4-side thin running neon border with rich inward glow
+ * fitted pixel-perfectly to the physical screen bounds & rounded corners of any Android phone.
  */
 object EdgeVisionOverlayController {
 
@@ -65,12 +66,12 @@ object EdgeVisionOverlayController {
     private var edgeView: ComposeView? = null
     private var lifecycleOwner: OverlayLifecycleOwner? = null
     private var autoHideJob: Job? = null
-    private val cornerRadiusPxFlow = MutableStateFlow(44f)
+    private val cornerRadiusPxFlow = MutableStateFlow(56f)
     private val previewOverrideStyleIdFlow = MutableStateFlow<String?>(null)
 
     fun show(
         context: Context,
-        durationMs: Long = 3500L,
+        durationMs: Long = 4500L,
         overrideStyleId: String? = null
     ): Boolean {
         val appCtx = context.applicationContext
@@ -94,6 +95,8 @@ object EdgeVisionOverlayController {
             val wm = appCtx.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return@post
             cornerRadiusPxFlow.value = detectDeviceCornerRadiusPx(wm, appCtx)
             if (edgeView != null) return@post
+
+            val (realW, realH) = getPhysicalScreenBounds(wm)
 
             val owner = OverlayLifecycleOwner().apply { onCreate() }
             val composeView = ComposeView(appCtx).apply {
@@ -121,8 +124,8 @@ object EdgeVisionOverlayController {
             }
 
             val params = WindowManager.LayoutParams(
-                WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.MATCH_PARENT,
+                realW,
+                realH,
                 overlayType,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
@@ -131,7 +134,12 @@ object EdgeVisionOverlayController {
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.TOP or Gravity.START
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                x = 0
+                y = 0
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    fitInsetsTypes = 0
+                    layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                     layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
                 }
             }
@@ -169,10 +177,26 @@ object EdgeVisionOverlayController {
         }
     }
 
+    private fun getPhysicalScreenBounds(wm: WindowManager): Pair<Int, Int> {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val b = wm.maximumWindowMetrics.bounds
+            val w = b.width().takeIf { it > 0 } ?: WindowManager.LayoutParams.MATCH_PARENT
+            val h = b.height().takeIf { it > 0 } ?: WindowManager.LayoutParams.MATCH_PARENT
+            w to h
+        } else {
+            val dm = DisplayMetrics()
+            @Suppress("DEPRECATION")
+            wm.defaultDisplay?.getRealMetrics(dm)
+            val w = dm.widthPixels.takeIf { it > 0 } ?: WindowManager.LayoutParams.MATCH_PARENT
+            val h = dm.heightPixels.takeIf { it > 0 } ?: WindowManager.LayoutParams.MATCH_PARENT
+            w to h
+        }
+    }
+
     private fun detectDeviceCornerRadiusPx(wm: WindowManager, context: Context): Float {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             runCatching {
-                val insets = wm.currentWindowMetrics.windowInsets
+                val insets = wm.maximumWindowMetrics.windowInsets
                 val tl = insets.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)?.radius ?: 0
                 val tr = insets.getRoundedCorner(RoundedCorner.POSITION_TOP_RIGHT)?.radius ?: 0
                 val bl = insets.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_LEFT)?.radius ?: 0
@@ -181,7 +205,7 @@ object EdgeVisionOverlayController {
                 if (best > 0) return best.toFloat()
             }
         }
-        return 26f * context.resources.displayMetrics.density
+        return 30f * context.resources.displayMetrics.density
     }
 }
 
@@ -199,7 +223,7 @@ private fun EdgeNeonOverlayCanvas(
         val customHex = settings.customPrimaryHex
         if (customHex != null && overrideStyleId == null) {
             val primary = Color(customHex)
-            listOf(primary, style.colors.getOrElse(1) { primary }, primary.copy(alpha = 0.75f), primary)
+            listOf(primary, style.colors.getOrElse(1) { primary }, primary.copy(alpha = 0.8f), primary)
         } else {
             style.colors
         }
@@ -217,7 +241,7 @@ private fun EdgeNeonOverlayCanvas(
         label = "edgePhase"
     )
     val pulse by transition.animateFloat(
-        initialValue = 0.55f,
+        initialValue = 0.62f,
         targetValue = 1.0f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = (durationMs * 0.65f).toInt().coerceAtLeast(450)),
@@ -253,30 +277,44 @@ private fun EdgeNeonOverlayCanvas(
 
             val alphaMod = when (style.motionMode) {
                 EdgeMotionMode.BREATHING_NEON -> pulse
-                EdgeMotionMode.PULSE_CHASE -> 0.7f + 0.3f * pulse
-                else -> 0.96f
+                EdgeMotionMode.PULSE_CHASE -> 0.75f + 0.25f * pulse
+                else -> 0.98f
             }
 
-            val inset = strokePx * 0.55f
-            val corner = (deviceCornerRadiusPx - inset).coerceAtLeast(12f)
-            val rectSize = Size(w - inset * 2f, h - inset * 2f)
+            val maxCorner = minOf(w, h) * 0.14f
+            val baseCorner = deviceCornerRadiusPx.coerceIn(18f, maxCorner)
 
-            // Outer soft neon glow halo
+            // Layer 1: Wide soft inward neon bloom (inset safely so 0px clips off-screen)
+            val bloomStroke = strokePx * 4.2f
+            val bloomInset = bloomStroke * 0.5f + 1f
             drawRoundRect(
                 brush = brush,
-                topLeft = Offset(inset, inset),
-                size = rectSize,
-                cornerRadius = CornerRadius(corner, corner),
-                alpha = 0.34f * settings.glowIntensity * alphaMod,
-                style = Stroke(width = strokePx * 3.1f, cap = StrokeCap.Round)
+                topLeft = Offset(bloomInset, bloomInset),
+                size = Size((w - bloomInset * 2f).coerceAtLeast(1f), (h - bloomInset * 2f).coerceAtLeast(1f)),
+                cornerRadius = CornerRadius((baseCorner - bloomInset * 0.5f).coerceAtLeast(10f)),
+                alpha = 0.22f * settings.glowIntensity * alphaMod,
+                style = Stroke(width = bloomStroke, cap = StrokeCap.Round)
             )
 
-            // Crisp thin inner neon core line
+            // Layer 2: Medium vibrant neon halo
+            val haloStroke = strokePx * 2.2f
+            val haloInset = haloStroke * 0.5f + 1f
             drawRoundRect(
                 brush = brush,
-                topLeft = Offset(inset, inset),
-                size = rectSize,
-                cornerRadius = CornerRadius(corner, corner),
+                topLeft = Offset(haloInset, haloInset),
+                size = Size((w - haloInset * 2f).coerceAtLeast(1f), (h - haloInset * 2f).coerceAtLeast(1f)),
+                cornerRadius = CornerRadius((baseCorner - haloInset * 0.4f).coerceAtLeast(10f)),
+                alpha = 0.44f * settings.glowIntensity * alphaMod,
+                style = Stroke(width = haloStroke, cap = StrokeCap.Round)
+            )
+
+            // Layer 3: Crisp thin running neon core right along all 4 physical edges
+            val coreInset = strokePx * 0.5f + 1.5f
+            drawRoundRect(
+                brush = brush,
+                topLeft = Offset(coreInset, coreInset),
+                size = Size((w - coreInset * 2f).coerceAtLeast(1f), (h - coreInset * 2f).coerceAtLeast(1f)),
+                cornerRadius = CornerRadius((baseCorner - coreInset * 0.3f).coerceAtLeast(10f)),
                 alpha = alphaMod,
                 style = Stroke(width = strokePx, cap = StrokeCap.Round)
             )

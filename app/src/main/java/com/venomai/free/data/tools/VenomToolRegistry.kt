@@ -69,19 +69,54 @@ class VenomToolRegistry(context: Context) {
                 isError = true
             )
         }
-        com.venomai.free.overlay.edge.EdgeVisionOverlayController.show(appContext, durationMs = 3500L)
+        com.venomai.free.overlay.edge.EdgeVisionOverlayController.show(appContext, durationMs = 4500L)
         val jpeg = VenomAccessibilityService.captureScreenJpegFast(maxDim = 1080, quality = 82)
         val pushedVisual = if (jpeg != null && liveFrameSender != null) {
             liveFrameSender.invoke(jpeg)
         } else {
             false
         }
+        val ocrText = if (jpeg != null) extractFastOcrFromJpeg(jpeg) else ""
         val summary = VenomAccessibilityService.captureScreenSummary(maxElements)
-        val prefix = if (pushedVisual) "[Visual screenshot + live UI tree captured] " else ""
+        val sb = StringBuilder()
+        if (pushedVisual) sb.append("[Visual phone screenshot sent to Gemini + live UI tree captured]\n")
+        sb.append(summary)
+        if (ocrText.isNotBlank()) {
+            sb.append("\n\n[Visible Screen Text (OCR)]:\n").append(ocrText.take(1200))
+        }
         return ToolExecutionResult(
-            responseText = prefix + summary,
-            chatNotice = if (pushedVisual) "Screen seen (Visual+UI)" else "Screen scanned"
+            responseText = sb.toString().trim(),
+            chatNotice = if (pushedVisual) "Screen seen (Visual+OCR+UI)" else if (ocrText.isNotBlank()) "Screen scanned (OCR+UI)" else "Screen scanned"
         )
+    }
+
+    private suspend fun extractFastOcrFromJpeg(jpegBytes: ByteArray): String {
+        return kotlinx.coroutines.withTimeoutOrNull(900L) {
+            val bmp = runCatching {
+                android.graphics.BitmapFactory.decodeByteArray(jpegBytes, 0, jpegBytes.size)
+            }.getOrNull() ?: return@withTimeoutOrNull ""
+            try {
+                val deferred = kotlinx.coroutines.CompletableDeferred<String>()
+                val recognizer = com.google.mlkit.vision.text.TextRecognition.getClient(
+                    com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS
+                )
+                val input = com.google.mlkit.vision.common.InputImage.fromBitmap(bmp, 0)
+                recognizer.process(input)
+                    .addOnSuccessListener { result ->
+                        deferred.complete(result.text.trim())
+                        runCatching { recognizer.close() }
+                    }
+                    .addOnFailureListener {
+                        deferred.complete("")
+                        runCatching { recognizer.close() }
+                    }
+                deferred.await()
+            } catch (_: Throwable) {
+                ""
+            } finally {
+                runCatching { bmp.recycle() }
+            }
+        }.orEmpty()
     }
 
     private fun executeScreenAction(args: JsonObject): ToolExecutionResult {
