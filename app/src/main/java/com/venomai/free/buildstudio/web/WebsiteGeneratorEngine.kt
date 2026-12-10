@@ -47,7 +47,7 @@ class WebsiteGeneratorEngine(
             STRICT OUTPUT RULES:
             1. Output ONE complete self-contained `index.html` file ONLY (`<!DOCTYPE html>` through `</html>`).
             2. Embed ALL CSS inside `<style>` and ALL JavaScript inside `<script>`.
-            3. NEVER use React, Next.js, npm, JSX, TypeScript, Vite, webpack, or external build tools.
+            3. NEVER build fake/dummy/placeholder demos, Lorem Ipsum, or dead buttons — fulfill EVERY detail of the user's Master Plan, brand, sections, and interactive features faithfully. If the user asks for React 18, embed React 18 + ReactDOM 18 + Babel Standalone CDN inside index.html so it runs directly in Android WebView and Chrome without npm/build tools; otherwise use clean vanilla HTML/CSS/JS.
             4. Design must be modern, responsive (mobile, tablet, desktop), accessible (`aria-label`, semantic landmarks, strong contrast), SEO-ready (`<title>`, `<meta name="description">`, `<meta name="viewport">`), and fast.
             5. Include real working navigation, interactive buttons, forms (client-side validation + honest confirmation), and smooth CSS animations.
             6. If the user requests server-side persistence, user accounts, database storage, or real payment processing, implement clean client-side UI + explain honestly inside a short `<!-- BACKEND_NOTICE: ... -->` HTML comment why a real backend/API is required (never fake real server/payment success).
@@ -94,7 +94,7 @@ class WebsiteGeneratorEngine(
         }
 
         val lower = cleaned.lowercase()
-        val forbiddenTooling = listOf("react-dom", "next/head", "import react", "package.json", "vite/client")
+        val forbiddenTooling = listOf("next/head", "vite/client")
         if (forbiddenTooling.any { lower.contains(it) }) {
             return WebsiteValidationResult(
                 isValid = false,

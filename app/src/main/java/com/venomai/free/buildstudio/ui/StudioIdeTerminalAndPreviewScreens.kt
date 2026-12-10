@@ -5,6 +5,7 @@ import android.webkit.ConsoleMessage
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.BorderStroke
@@ -564,6 +565,11 @@ fun StudioLivePreviewIdeScreen(
                             WebView(ctx).apply {
                                 settings.javaScriptEnabled = true
                                 settings.domStorageEnabled = true
+                                settings.databaseEnabled = true
+                                settings.allowFileAccess = true
+                                settings.allowContentAccess = true
+                                settings.javaScriptCanOpenWindowsAutomatically = true
+                                settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                                 settings.loadWithOverviewMode = true
                                 settings.useWideViewPort = true
                                 webViewClient = object : WebViewClient() {
@@ -593,6 +599,7 @@ fun StudioLivePreviewIdeScreen(
                             val key = "${serverState.url}_${viewport.name}_$reloadNonce"
                             if (webView.tag != key) {
                                 webView.tag = key
+                                runtimeErrors.clear()
                                 webView.loadUrl(serverState.url)
                             }
                         }

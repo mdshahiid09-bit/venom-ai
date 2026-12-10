@@ -170,11 +170,18 @@ class LocalWebsiteServer {
                 return
             }
 
-            val bytes = targetFile.readBytes()
+            val rawBytes = targetFile.readBytes()
+            val bytes = if (targetFile.name.equals("index.html", ignoreCase = true)) {
+                val htmlStr = String(rawBytes, Charsets.UTF_8)
+                transformHtmlForBrowserPreview(htmlStr, canonicalRoot).toByteArray(Charsets.UTF_8)
+            } else {
+                rawBytes
+            }
             val mime = guessMimeType(targetFile.name)
             val hdr = "HTTP/1.1 200 OK\r\n" +
                 "Content-Type: $mime\r\n" +
                 "Content-Length: ${bytes.size}\r\n" +
+                "Access-Control-Allow-Origin: *\r\n" +
                 "Cache-Control: no-store\r\n" +
                 "Connection: close\r\n\r\n"
             sock.getOutputStream().write(hdr.toByteArray(Charsets.UTF_8) + bytes)
@@ -197,6 +204,129 @@ class LocalWebsiteServer {
             "jpg", "jpeg" -> "image/jpeg"
             "txt", "md" -> "text/plain; charset=utf-8"
             else -> URLConnection.guessContentTypeFromName(fileName) ?: "application/octet-stream"
+        }
+    }
+
+    companion object {
+        private val VITE_JSX_ENTRY_REGEX = Regex(
+            "<script[^>]*type\\s*=\\s*[\"']module[\"'][^>]*src\\s*=\\s*[\"']([^\"']+\\.(?:jsx|tsx))[\"'][^>]*>\\s*</script>",
+            RegexOption.IGNORE_CASE
+        )
+
+        /**
+         * If a React 18 / Vite project's index.html uses a raw `<script type="module" src="/src/main.jsx">`
+         * without an in-browser JSX transpiler, automatically bridges it to React 18 + Babel Standalone
+         * so BOTH Android In-App Live Preview and Chrome render the real React app without a Node build step.
+         */
+        fun transformHtmlForBrowserPreview(html: String, rootDir: File): String {
+            val lower = html.lowercase()
+            // Already has Babel standalone or React UMD — serve untouched
+            if (lower.contains("@babel/standalone") || lower.contains("babel.min.js") || lower.contains("react.production.min.js")) {
+                return html
+            }
+            val match = VITE_JSX_ENTRY_REGEX.find(html) ?: return html
+            val entrySrc = match.groupValues[1].trimStart('/')
+
+            // Collect CSS files inside src/ so styles load automatically even if imported inside JSX
+            val cssLinks = buildString {
+                val srcDir = File(rootDir, "src")
+                if (srcDir.exists() && srcDir.isDirectory) {
+                    srcDir.walkTopDown()
+                        .filter { it.isFile && it.extension.equals("css", ignoreCase = true) }
+                        .sortedBy { it.path }
+                        .forEach { cssFile ->
+                            val rel = cssFile.relativeTo(rootDir).invariantSeparatorsPath
+                            if (!html.contains(rel)) {
+                                append("  <link rel=\"stylesheet\" href=\"/$rel\" />\n")
+                            }
+                        }
+                }
+            }
+
+            // Collect all JS/JSX/TS/TSX source files under src/ for local relative module resolution
+            val moduleListJson = buildString {
+                append("[")
+                val srcDir = File(rootDir, "src")
+                val files = if (srcDir.exists() && srcDir.isDirectory) {
+                    srcDir.walkTopDown()
+                        .filter { it.isFile && it.extension.lowercase() in setOf("jsx", "tsx", "js", "ts") }
+                        .map { "/" + it.relativeTo(rootDir).invariantSeparatorsPath }
+                        .sorted()
+                        .toList()
+                } else {
+                    listOf("/$entrySrc")
+                }
+                append(files.joinToString(",") { "\"$it\"" })
+                append("]")
+            }
+
+            val runtimeBootstrap = """
+$cssLinks  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script>
+  (async function() {
+    const ENTRY = "/$entrySrc";
+    const KNOWN_FILES = $moduleListJson;
+    const sources = {};
+    await Promise.all(KNOWN_FILES.map(async (p) => {
+      try {
+        const res = await fetch(p, { cache: "no-store" });
+        if (res.ok) sources[p] = await res.text();
+      } catch (e) {}
+    }));
+    const moduleCache = {};
+    function resolvePath(fromPath, spec) {
+      if (!spec.startsWith(".")) return spec;
+      const baseParts = fromPath.split("/").slice(0, -1);
+      for (const seg of spec.split("/")) {
+        if (!seg || seg === ".") continue;
+        if (seg === "..") baseParts.pop();
+        else baseParts.push(seg);
+      }
+      const joined = "/" + baseParts.filter(Boolean).join("/");
+      const candidates = [joined, joined + ".jsx", joined + ".tsx", joined + ".js", joined + ".ts", joined + "/index.jsx", joined + "/index.js"];
+      return candidates.find(c => sources[c] !== undefined) || joined;
+    }
+    function localRequire(fromPath, spec) {
+      if (spec === "react") return Object.assign({ default: window.React }, window.React);
+      if (spec === "react-dom") return Object.assign({ default: window.ReactDOM }, window.ReactDOM);
+      if (spec === "react-dom/client") return { default: window.ReactDOM, createRoot: window.ReactDOM.createRoot, hydrateRoot: window.ReactDOM.hydrateRoot };
+      if (spec.endsWith(".css")) return {};
+      const resolved = resolvePath(fromPath, spec);
+      if (moduleCache[resolved]) return moduleCache[resolved].exports;
+      const code = sources[resolved];
+      if (!code) throw new Error("Module not found: " + spec + " (from " + fromPath + ")");
+      const transformed = window.Babel.transform(code, {
+        filename: resolved,
+        presets: [["env", { modules: "commonjs" }], "react"]
+      }).code;
+      const mod = { exports: {} };
+      moduleCache[resolved] = mod;
+      const fn = new Function("require", "module", "exports", "React", "ReactDOM", transformed);
+      fn((s) => localRequire(resolved, s), mod, mod.exports, window.React, window.ReactDOM);
+      return mod.exports;
+    }
+    try {
+      const entryMod = localRequire("/", ENTRY);
+      const rootEl = document.getElementById("root");
+      if (rootEl && rootEl.childNodes.length === 0) {
+        const AppComp = entryMod.default || entryMod.App;
+        if (AppComp && window.ReactDOM && window.ReactDOM.createRoot) {
+          window.ReactDOM.createRoot(rootEl).render(window.React.createElement(AppComp));
+        }
+      }
+    } catch (err) {
+      console.error("React Preview Runtime Error:", err);
+      const rootEl = document.getElementById("root");
+      if (rootEl) {
+        rootEl.innerHTML = '<div style="font-family:monospace;padding:16px;color:#fecdd3;background:#1f0d14;border:1px solid #f43f5e;border-radius:12px;margin:12px;"><strong>React Runtime Error</strong><pre style="white-space:pre-wrap;margin-top:8px;">' + String(err && err.stack ? err.stack : err) + '</pre></div>';
+      }
+    }
+  })();
+  </script>
+"""
+            return html.replace(match.value, runtimeBootstrap)
         }
     }
 }
