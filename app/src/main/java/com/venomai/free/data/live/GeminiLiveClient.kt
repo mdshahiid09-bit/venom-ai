@@ -79,10 +79,19 @@ class GeminiLiveClient(
     private val responseSequence = AtomicLong(0L)
     @Volatile private var activeResponseId: String? = null
     @Volatile private var activeChunkIndex: Int = 0
+    @Volatile private var pendingLocalInterruptRotation: Boolean = false
     private var connectStartMs: Long = 0L
 
     fun currentSessionId(): Long = activeSessionId.get()
     fun currentTurnId(): Long = currentTurnId.get()
+
+    /**
+     * Marks that the user interrupted playback locally so the next user turn cleanly allocates
+     * a fresh responseId even if the server did not emit an explicit `interrupted` packet.
+     */
+    fun notifyLocalInterrupt() {
+        pendingLocalInterruptRotation = true
+    }
 
     fun connect(settings: VenomSettings, memories: List<MemoryEntry>, recentContext: List<String> = emptyList(), userProfile: UserPersonalProfile = UserPersonalProfile(), customInstructions: GlobalCustomInstructionsConfig = GlobalCustomInstructionsConfig(), girlfriendMode: GirlfriendModeConfig = GirlfriendModeConfig(), licenseState: CustomerLicenseState = CustomerLicenseState(), supportLinks: RemoteSupportLinks = RemoteSupportLinks(), freePlanPolicy: RemoteFreePlanPolicy = RemoteFreePlanPolicy(), adminDiagnosticContext: String = "", plans: List<com.venomai.free.data.remote.RemotePlanCatalogItem> = emptyList(), featureFlags: com.venomai.free.data.remote.RemoteFeatureFlags = com.venomai.free.data.remote.RemoteFeatureFlags(), appName: String = com.venomai.free.config.DeveloperIdentity.APP_NAME, developerName: String = com.venomai.free.config.DeveloperIdentity.DEVELOPER_NAME, includeGoogleSearch: Boolean = true) {
         disconnect()
@@ -102,6 +111,7 @@ class GeminiLiveClient(
         responseSequence.set(0L)
         activeResponseId = null
         activeChunkIndex = 0
+        pendingLocalInterruptRotation = false
         isExplicitClose.set(false)
         isSetupCompleted.set(false)
         connectStartMs = System.currentTimeMillis()
@@ -343,6 +353,11 @@ class GeminiLiveClient(
     fun sendAudioStreamEnd(): Boolean {
         val ws = webSocket ?: return false
         if (!isSetupCompleted.get()) return false
+        if (pendingLocalInterruptRotation) {
+            activeResponseId = null
+            activeChunkIndex = 0
+            pendingLocalInterruptRotation = false
+        }
         val payload = buildJsonObject {
             put("realtimeInput", buildJsonObject {
                 put("audioStreamEnd", true)
@@ -354,6 +369,11 @@ class GeminiLiveClient(
     fun sendTextMessage(text: String): Boolean {
         val ws = webSocket ?: return false
         if (!isSetupCompleted.get()) return false
+        if (pendingLocalInterruptRotation) {
+            activeResponseId = null
+            activeChunkIndex = 0
+            pendingLocalInterruptRotation = false
+        }
         val payload = buildJsonObject {
             put("realtimeInput", buildJsonObject { put("text", text) })
         }
@@ -419,7 +439,14 @@ class GeminiLiveClient(
             }
 
             serverContent["inputTranscription"]?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull?.let { txt ->
-                if (txt.isNotEmpty()) listener.onInputTranscription(txt)
+                if (txt.isNotEmpty()) {
+                    if (pendingLocalInterruptRotation) {
+                        activeResponseId = null
+                        activeChunkIndex = 0
+                        pendingLocalInterruptRotation = false
+                    }
+                    listener.onInputTranscription(txt)
+                }
             }
 
             serverContent["outputTranscription"]?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull?.let { txt ->

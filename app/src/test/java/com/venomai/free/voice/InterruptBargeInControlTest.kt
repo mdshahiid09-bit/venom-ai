@@ -96,4 +96,41 @@ class InterruptBargeInControlTest {
         assertEquals(BargeInSensitivity.HIGH, BargeInSensitivity.fromId("HIGH"))
         assertEquals(BargeInSensitivity.BALANCED, BargeInSensitivity.fromId("unknown"))
     }
+
+    @Test
+    fun adaptiveEchoRatioGuard_preventsLoudspeakerSelfInterruptWithoutHardwareAec() {
+        val loudspeakerEcho = VadFrameAnalysis(
+            rms = 0.12f,
+            noiseFloor = 0.02f,
+            snrRatio = 6.0f,
+            voiceBandRatio = 0.60f,
+            zeroCrossingRate = 0.10f,
+            crestFactor = 2.6f,
+            voicingScore = 0.55f,
+            speechConfidence = 0.72f,
+            isTransientImpulse = false,
+            isVoicedSpeech = true,
+            isSpeechCandidate = true
+        )
+        // Without hardware AEC and loud speaker output (0.40 RMS), 0.12 mic RMS is speaker echo -> suppressed
+        assertFalse(
+            LiveAudioEngine.shouldConfirmBargeInFrame(
+                analysis = loudspeakerEcho,
+                sensitivity = BargeInSensitivity.BALANCED,
+                antiSelfInterruptGuard = true,
+                speakerOutputRms = 0.40f,
+                aecActive = false
+            )
+        )
+        // Loud direct user voice (0.28 RMS > 0.40 * 0.55 = 0.22) still interrupts cleanly
+        assertTrue(
+            LiveAudioEngine.shouldConfirmBargeInFrame(
+                analysis = loudspeakerEcho.copy(rms = 0.28f),
+                sensitivity = BargeInSensitivity.BALANCED,
+                antiSelfInterruptGuard = true,
+                speakerOutputRms = 0.40f,
+                aecActive = false
+            )
+        )
+    }
 }

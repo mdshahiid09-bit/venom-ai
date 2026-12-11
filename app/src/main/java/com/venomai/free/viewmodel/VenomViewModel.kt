@@ -454,6 +454,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             if (isExplicitStopCommand) {
                 val st = _uiState.value.connectionState
                 if (st == LiveConnectionState.SPEAKING || st == LiveConnectionState.THINKING) {
+                    liveClient.notifyLocalInterrupt()
                     playbackController.cancelActiveResponse(liveClient.currentSessionId(), null, "voice_stop_word")
                     audioEngine.flushPlayback()
                     _uiState.update {
@@ -913,9 +914,20 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         },
         onSpeechTurnEnded = {
             liveClient.sendAudioStreamEnd()
+            _uiState.update { state ->
+                if (state.connectionState == LiveConnectionState.INTERRUPTED) {
+                    state.copy(
+                        connectionState = LiveConnectionState.THINKING,
+                        statusMessage = "Thinking..."
+                    )
+                } else {
+                    state
+                }
+            }
         },
         onUserBargeIn = {
             lastInterruptHandledMs = System.currentTimeMillis()
+            liveClient.notifyLocalInterrupt()
             playbackController.cancelActiveResponse(liveClient.currentSessionId(), null, "user_barge_in")
             commitPendingModelTurnIfNeeded()
             addLog("AUDIO", "Confirmed speech barge-in — flushed AI playback")
@@ -5454,6 +5466,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
     fun manualInterruptCurrentSpeech() {
         lastInterruptHandledMs = System.currentTimeMillis()
+        liveClient.notifyLocalInterrupt()
         audioEngine.flushPlayback()
         audioEngine.recordExternalInterrupt("Manual Tap Interrupt")
         playbackController.cancelActiveResponse(liveClient.currentSessionId(), null, "manual_tap_interrupt")

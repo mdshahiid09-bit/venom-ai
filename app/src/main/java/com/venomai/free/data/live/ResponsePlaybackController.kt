@@ -112,6 +112,8 @@ class ResponsePlaybackController(
         }
 
         if (activeResponseId == null) {
+            // Brand-new genuine response: release any residual barge-in drop hold so its audio plays immediately
+            clearBargeInGate()
             activeResponseId = responseId
             activeState = ResponsePlaybackState.ACTIVE
             activeChunksPlayed = 0

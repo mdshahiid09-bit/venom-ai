@@ -56,7 +56,9 @@ class LiveAudioEngine(
 
     private var audioFocusRequest: AudioFocusRequest? = null
     private var audioRecord: AudioRecord? = null
-    private var audioTrack: AudioTrack? = null
+    private val audioTrackLock = Any()
+    @Volatile private var audioTrack: AudioTrack? = null
+    private val lastOutputRmsBits = AtomicInteger(0)
     private var echoCanceler: AcousticEchoCanceler? = null
     private var noiseSuppressor: NoiseSuppressor? = null
     private var automaticGainControl: AutomaticGainControl? = null
@@ -174,38 +176,15 @@ class LiveAudioEngine(
             aecActiveFlag.set(aecEnabled)
             onAudioEffectsStatus(aecEnabled, nsEnabled, agcEnabled, loudspeakerEnabled)
 
-            val minPlayBuf = AudioTrack.getMinBufferSize(
-                OUTPUT_SAMPLE_RATE,
-                AudioFormat.CHANNEL_OUT_MONO,
-                AudioFormat.ENCODING_PCM_16BIT
-            ).coerceAtLeast(3840)
-
-            // USAGE_VOICE_COMMUNICATION + CONTENT_TYPE_SPEECH enables Android hardware AEC reference
-            val track = AudioTrack.Builder()
-                .setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                        .build()
-                )
-                .setAudioFormat(
-                    AudioFormat.Builder()
-                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                        .setSampleRate(OUTPUT_SAMPLE_RATE)
-                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                        .build()
-                )
-                .setTransferMode(AudioTrack.MODE_STREAM)
-                .setBufferSizeInBytes(minPlayBuf)
-                .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
-                .build()
-
-            audioTrack = track
-            track.play()
+            val track = createOutputAudioTrack()
+            synchronized(audioTrackLock) {
+                audioTrack = track
+                track.play()
+            }
             record.startRecording()
 
             startCaptureLoop(record, micGainBoostEnabled)
-            startPlaybackLoop(track)
+            startPlaybackLoop()
         } catch (e: Exception) {
             stop()
             onAudioError(e.localizedMessage ?: "Audio engine startup failed.")
@@ -363,10 +342,12 @@ class LiveAudioEngine(
 
                     when {
                         isInBargeInHold -> {
-                            // User confirmed barge-in: stream full voice cleanly so Gemini hears 'Stop'/'Ruko'/command
+                            // User confirmed barge-in: stream speech cleanly and close turn immediately once user stops talking
                             bargeInConfirmFrames = 0
                             bargeInVoicedFrames = 0
                             bargePreBuffer.clear()
+                            val bargeSpeechActive = sustainedTalkFrame ||
+                                (analysis.isSpeechCandidate && !analysis.isTransientImpulse && analysis.rms >= maxOf(0.020f, analysis.noiseFloor * 1.5f))
                             if (sustainedTalkFrame) {
                                 talkConfirmStreak++
                                 if (talkConfirmStreak >= TALK_CONFIRM_CONSECUTIVE_FRAMES) {
@@ -375,21 +356,41 @@ class LiveAudioEngine(
                             } else {
                                 talkConfirmStreak = 0
                             }
-                            onSpeechConfidenceFrame(sustainedTalkFrame, analysis.speechConfidence)
-                            if (micGainBoostEnabled) {
-                                applySoftMicGain(data, read, gain = 1.24f)
+                            if (bargeSpeechActive) {
+                                postSpeechSilenceFrames = 0
+                                wasStreamingUserSpeech = true
+                                onSpeechConfidenceFrame(true, analysis.speechConfidence)
+                                if (micGainBoostEnabled) {
+                                    applySoftMicGain(data, read, gain = 1.24f)
+                                }
+                                onInputAmplitude(analysis.rms)
+                                onPcmCaptured(data)
+                            } else {
+                                onSpeechConfidenceFrame(false, analysis.speechConfidence)
+                                onInputAmplitude(0f)
+                                if (wasStreamingUserSpeech) {
+                                    postSpeechSilenceFrames++
+                                    if (postSpeechSilenceFrames <= 8) {
+                                        onPcmCaptured(if (read == CAPTURE_CHUNK_BYTES) silenceChunk else ByteArray(read))
+                                    } else {
+                                        // User finished interrupting speech -> release hold & signal turn end immediately
+                                        bargeInHoldUntilMs.set(0L)
+                                        wasStreamingUserSpeech = false
+                                        postSpeechSilenceFrames = 0
+                                        onSpeechTurnEnded()
+                                    }
+                                }
                             }
-                            wasStreamingUserSpeech = true
-                            postSpeechSilenceFrames = 0
-                            onInputAmplitude(analysis.rms)
-                            onPcmCaptured(data)
                         }
 
                         isActivelyPlaying -> {
+                            val currentSpeakerRms = java.lang.Float.intBitsToFloat(lastOutputRmsBits.get())
                             val strongUserSpeech = shouldConfirmBargeInFrame(
                                 analysis = analysis,
                                 sensitivity = sensitivity,
-                                antiSelfInterruptGuard = strictEchoGuard
+                                antiSelfInterruptGuard = strictEchoGuard,
+                                speakerOutputRms = currentSpeakerRms,
+                                aecActive = aecActiveFlag.get()
                             )
                             if (bargeInEnabledFlag.get() && now >= bargeInCooldownUntilMs.get() && strongUserSpeech) {
                                 bargeInConfirmFrames++
@@ -612,7 +613,55 @@ class LiveAudioEngine(
         }
     }
 
-    private fun startPlaybackLoop(track: AudioTrack) {
+    private fun createOutputAudioTrack(): AudioTrack {
+        val minPlayBuf = AudioTrack.getMinBufferSize(
+            OUTPUT_SAMPLE_RATE,
+            AudioFormat.CHANNEL_OUT_MONO,
+            AudioFormat.ENCODING_PCM_16BIT
+        ).coerceAtLeast(4800)
+        val bufferSize = (minPlayBuf * 2).coerceAtLeast(9600)
+        // USAGE_VOICE_COMMUNICATION + CONTENT_TYPE_SPEECH enables Android hardware AEC reference
+        return AudioTrack.Builder()
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(OUTPUT_SAMPLE_RATE)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .build()
+            )
+            .setTransferMode(AudioTrack.MODE_STREAM)
+            .setBufferSizeInBytes(bufferSize)
+            .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+            .build()
+    }
+
+    private fun recreateAudioTrackLocked(): AudioTrack? {
+        try {
+            audioTrack?.let { old ->
+                try { old.pause() } catch (_: Exception) {}
+                try { old.flush() } catch (_: Exception) {}
+                try { old.stop() } catch (_: Exception) {}
+                try { old.release() } catch (_: Exception) {}
+            }
+        } catch (_: Exception) {}
+        return try {
+            val fresh = createOutputAudioTrack()
+            fresh.play()
+            audioTrack = fresh
+            fresh
+        } catch (_: Exception) {
+            audioTrack = null
+            null
+        }
+    }
+
+    private fun startPlaybackLoop() {
         playbackJob = scope.launch {
             Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
             while (isActive && isRunning.get()) {
@@ -623,14 +672,56 @@ class LiveAudioEngine(
                     if (System.currentTimeMillis() < bargeInHoldUntilMs.get()) {
                         continue
                     }
+                    val rms = calculateNormalizedRms(chunk, chunk.size)
+                    lastOutputRmsBits.set(java.lang.Float.floatToRawIntBits(rms))
                     lastPlaybackActiveMs.set(System.currentTimeMillis())
-                    onOutputAmplitude(calculateNormalizedRms(chunk, chunk.size))
-                    track.write(chunk, 0, chunk.size, AudioTrack.WRITE_BLOCKING)
-                    // Only refresh lastPlaybackActiveMs if flushPlayback() did not run during track.write()
+                    onOutputAmplitude(rms)
+
+                    // Write in 40ms sub-chunks (1920 bytes @ 24kHz 16-bit mono) so flushPlayback() interrupts in <40ms without AudioTrack lock contention
+                    var offset = 0
+                    while (offset < chunk.size && isRunning.get()) {
+                        if (playbackGeneration.get() != gen || System.currentTimeMillis() < bargeInHoldUntilMs.get()) {
+                            break
+                        }
+                        val subLen = minOf(PLAYBACK_SUBCHUNK_BYTES, chunk.size - offset) and 1.inv()
+                        if (subLen < 2) break
+
+                        val written = synchronized(audioTrackLock) {
+                            var track = audioTrack
+                            if (track == null || track.state != AudioTrack.STATE_INITIALIZED) {
+                                track = recreateAudioTrackLocked()
+                            }
+                            if (track == null) return@synchronized -1
+                            if (track.playState != AudioTrack.PLAYSTATE_PLAYING) {
+                                try {
+                                    track.play()
+                                } catch (_: Exception) {
+                                    track = recreateAudioTrackLocked() ?: return@synchronized -1
+                                }
+                            }
+                            val res = track.write(chunk, offset, subLen, AudioTrack.WRITE_BLOCKING)
+                            if (res < 0) {
+                                // Self-heal AudioTrack on ERROR_DEAD_OBJECT / HAL reset so voice never goes silent
+                                val healed = recreateAudioTrackLocked()
+                                if (healed != null) {
+                                    healed.write(chunk, offset, subLen, AudioTrack.WRITE_BLOCKING)
+                                } else {
+                                    res
+                                }
+                            } else {
+                                res
+                            }
+                        }
+                        if (written <= 0) break
+                        offset += written
+                    }
+
+                    // Only refresh lastPlaybackActiveMs if flushPlayback() did not run during write
                     if (playbackGeneration.get() == gen && System.currentTimeMillis() >= bargeInHoldUntilMs.get()) {
                         lastPlaybackActiveMs.set(System.currentTimeMillis())
                     }
                     if (playbackQueue.isEmpty()) {
+                        lastOutputRmsBits.set(0)
                         onOutputAmplitude(0f)
                     }
                 } catch (_: InterruptedException) {
@@ -793,17 +884,22 @@ class LiveAudioEngine(
         playbackGeneration.incrementAndGet()
         playbackQueue.clear()
         lastPlaybackActiveMs.set(0L)
+        lastOutputRmsBits.set(0)
         onOutputAmplitude(0f)
-        try {
-            audioTrack?.let { track ->
-                if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
-                    track.pause()
-                    track.flush()
-                    track.play()
+        synchronized(audioTrackLock) {
+            try {
+                audioTrack?.let { track ->
+                    if (track.state == AudioTrack.STATE_INITIALIZED) {
+                        if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                            track.pause()
+                        }
+                        track.flush()
+                        track.play()
+                    }
                 }
+            } catch (_: Exception) {
+                recreateAudioTrackLocked()
             }
-        } catch (_: Exception) {
-            // Ignore
         }
     }
 
@@ -875,8 +971,10 @@ class LiveAudioEngine(
         // Active playback window & post-speech echo tail
         private const val ACTIVE_PLAYBACK_WINDOW_MS = 180L
         private const val ECHO_GATE_TAIL_MS = 420L
-        // Drop residual server audio packets for up to 1.6s after local barge-in until server confirms interrupted/turnComplete
-        private const val BARGE_IN_DROP_HOLD_MS = 1600L
+        // 40ms of 24kHz 16-bit mono PCM = 1920 bytes for sub-40ms interrupt latency
+        private const val PLAYBACK_SUBCHUNK_BYTES = 1920
+        // Drop residual server audio packets briefly (650ms) after local barge-in; auto-cleared immediately on new responseId
+        private const val BARGE_IN_DROP_HOLD_MS = 650L
         // Keep up to 3 frames (120ms) pre-speech buffer so initial syllables are never clipped
         private const val MAX_PRE_BUFFER_FRAMES = 5
         private const val BARGE_IN_COOLDOWN_MS = 650L
@@ -898,13 +996,19 @@ class LiveAudioEngine(
         fun shouldConfirmBargeInFrame(
             analysis: VadFrameAnalysis,
             sensitivity: BargeInSensitivity,
-            antiSelfInterruptGuard: Boolean
+            antiSelfInterruptGuard: Boolean,
+            speakerOutputRms: Float = 0f,
+            aecActive: Boolean = true
         ): Boolean {
             if (!analysis.isSpeechCandidate || analysis.isTransientImpulse) return false
-            val minRms = if (antiSelfInterruptGuard) {
+            var minRms = if (antiSelfInterruptGuard) {
                 maxOf(sensitivity.minRmsFloor * 1.15f, analysis.noiseFloor * 2.8f)
             } else {
                 maxOf(sensitivity.minRmsFloor * 0.85f, analysis.noiseFloor * 2.1f)
+            }
+            // Adaptive echo-ratio protection when hardware AEC is unavailable on loudspeaker
+            if (antiSelfInterruptGuard && !aecActive && speakerOutputRms > 0.04f) {
+                minRms = maxOf(minRms, speakerOutputRms * 0.55f)
             }
             val minConf = if (antiSelfInterruptGuard) 0.64f else 0.48f
             return analysis.rms >= minRms && analysis.speechConfidence >= minConf

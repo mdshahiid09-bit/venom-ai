@@ -1,3 +1,13 @@
+## v1.0.162 (Build 163) — Production Live Audio Playback & Voice Interrupt (Barge-In) Fix
+- **Fixed "Transcript Shows But Voice Doesn't Speak" Bug (`docs/LIVE_AUDIO_AND_INTERRUPT_PIPELINE.md`)**:
+  - `ResponsePlaybackController` now automatically clears any residual barge-in drop hold the instant a brand-new `responseId` begins playback so fast Gemini Live responses are never silently dropped while transcripts appear on screen.
+  - `LiveAudioEngine` now uses a thread-safe, self-healing `AudioTrack` (`audioTrackLock`, 200ms smooth jitter buffer, 40ms sub-chunk writes) that automatically verifies `PLAYSTATE_PLAYING` before every write and rebuilds `AudioTrack` on `ERROR_DEAD_OBJECT` or OEM HAL resets so audio output never goes silent mid-session.
+  - `GeminiLiveClient.notifyLocalInterrupt()` cleanly rotates `activeResponseId` on local barge-in, voice stop-word, and manual tap interrupt so the next AI turn is never rejected as finalized.
+- **Production Voice Interrupt (Barge-In) Hardening**:
+  - Reduced `BARGE_IN_DROP_HOLD_MS` from `1600ms` to `650ms` and added end-of-speech turn-closing (`sendAudioStreamEnd()`) during barge-in hold so Venom A.I. responds immediately after you interrupt instead of stalling on trailing silence.
+  - Added adaptive speaker echo-ratio protection when hardware AEC is unavailable on loudspeaker, preventing false self-interrupts while keeping real user barge-in crisp and responsive.
+- **Unit Tests**: Added `test11_newResponseAfterLocalBargeInAutoClearsGateAndPlaysImmediately` and `adaptiveEchoRatioGuard_preventsLoudspeakerSelfInterruptWithoutHardwareAec`.
+
 ## v1.0.161 (Build 162) — Voice Overlay Bottom Sheet Fix + Unit Test Build Fix
 - **Voice Overlay Bottom Sheet Action Bar Fix (`docs/VOICE_OVERLAY_BOTTOM_SHEET.md`)**:
   - Permanently fixed squashed/broken bottom sheet action icons across all 11 overlay styles by locking `OverlayBottomActionBar` to `requiredHeight(56.dp)`, side buttons (`Chat`, `Close`, `Settings`, `Mic`) to circular `requiredSize(44.dp)` with crisp `20.dp` vector icons, and the center Stop button to `requiredSize(52.dp)`.

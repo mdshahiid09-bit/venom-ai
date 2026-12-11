@@ -234,4 +234,36 @@ class ResponsePlaybackControllerTest {
 
         assertEquals(3, playedChunks.size)
     }
+
+    @Test
+    fun test11_newResponseAfterLocalBargeInAutoClearsGateAndPlaysImmediately() {
+        var bargeInGateHeld = false
+        var playedCount = 0
+        val controller = ResponsePlaybackController(
+            enqueueToAudioEngine = {
+                if (bargeInGateHeld) return@ResponsePlaybackController false
+                playedCount++
+                true
+            },
+            flushAudioEngine = {},
+            clearBargeInGate = { bargeInGateHeld = false }
+        )
+        controller.beginSession(1L)
+        assertEquals(PlaybackDispatchResult.PLAYED, controller.enqueueAudioChunk(1L, "s1-r1", 0, makePcm(1)))
+
+        // Simulate local barge-in cancelling s1-r1 and activating bargeInHoldUntilMs
+        bargeInGateHeld = true
+        assertTrue(controller.cancelActiveResponse(1L, "s1-r1", "user_barge_in"))
+
+        // Late chunk from cancelled s1-r1 must still be rejected
+        assertEquals(
+            PlaybackDispatchResult.REJECTED_RESPONSE_ALREADY_FINALIZED,
+            controller.enqueueAudioChunk(1L, "s1-r1", 1, makePcm(2))
+        )
+
+        // Brand-new response s1-r2 arrives while bargeInGateHeld is still true -> must auto-clear gate and play!
+        assertEquals(PlaybackDispatchResult.PLAYED, controller.enqueueAudioChunk(1L, "s1-r2", 0, makePcm(3)))
+        assertFalse(bargeInGateHeld)
+        assertEquals(2, playedCount)
+    }
 }
