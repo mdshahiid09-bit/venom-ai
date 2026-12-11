@@ -343,6 +343,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     @Volatile private var recentPeakSpeechConfidence: Float = 0f
     @Volatile private var lastModelAudioAtMs: Long = 0L
     @Volatile private var liveDisableGoogleSearchForSession: Boolean = false
+    @Volatile private var liveCompatSetupMode: Boolean = false
     @Volatile private var liveFallbackModelOverride: String? = null
     private val triedLiveFallbackModels = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     private val sentAudioPacketCounter = java.util.concurrent.atomic.AtomicLong(0L)
@@ -669,6 +670,29 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 reason.contains("not found", ignoreCase = true) ||
                 reason.contains("not supported", ignoreCase = true)
             val curModel = liveFallbackModelOverride ?: _uiState.value.settings.modelId
+            val isExplicitNotFoundOrQuota = reason.contains("not found", ignoreCase = true) ||
+                reason.contains("quota", ignoreCase = true) ||
+                reason.contains("RESOURCE_EXHAUSTED", ignoreCase = true)
+            // Stage 1: Retry the EXACT SAME model (e.g. gemini-3.8-live, gemini-4-live, or Custom Model) in clean compat setup mode before falling back
+            if (!userRequestedStop && (code == 1007 || code == 1008 || reason.contains("not supported", ignoreCase = true)) && !liveCompatSetupMode && !isExplicitNotFoundOrQuota) {
+                liveCompatSetupMode = true
+                liveDisableGoogleSearchForSession = true
+                addLog("LIVE", "Retrying $curModel in clean compatibility setup mode (code=$code)")
+                _uiState.update {
+                    it.copy(
+                        connectionState = LiveConnectionState.RECONNECTING,
+                        statusMessage = "Optimizing $curModel...",
+                        activeLiveModelId = curModel,
+                        errorBanner = null
+                    )
+                }
+                retryJob?.cancel()
+                retryJob = viewModelScope.launch {
+                    delay(350L)
+                    if (!userRequestedStop) connectLiveWithState()
+                }
+                return
+            }
             if (liveDisableGoogleSearchForSession) triedLiveFallbackModels.add(curModel)
             val nextFallback = nextLiveFallbackModel(curModel, liveDisableGoogleSearchForSession)
             if (!userRequestedStop && isQuotaOrUnsupported && nextFallback != null) {
@@ -1500,6 +1524,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
         userRequestedStop = false
         liveDisableGoogleSearchForSession = false
+        liveCompatSetupMode = false
         liveFallbackModelOverride = null
         triedLiveFallbackModels.clear()
         _uiState.update {
@@ -1553,6 +1578,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         commitPendingUserTurnIfNeeded()
         commitPendingModelTurnIfNeeded()
         liveDisableGoogleSearchForSession = false
+        liveCompatSetupMode = false
         liveFallbackModelOverride = null
         triedLiveFallbackModels.clear()
         _uiState.update {
@@ -3299,6 +3325,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
         userRequestedStop = false
         liveDisableGoogleSearchForSession = false
+        liveCompatSetupMode = false
         liveFallbackModelOverride = null
         triedLiveFallbackModels.clear()
         _uiState.update {
@@ -3748,7 +3775,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             featureFlags = current.rtdbState.snapshot.featureFlags,
             appName = current.effectiveAppName(),
             developerName = current.effectiveDeveloperName(),
-            includeGoogleSearch = !liveDisableGoogleSearchForSession
+            includeGoogleSearch = !liveDisableGoogleSearchForSession,
+            compatSetupMode = liveCompatSetupMode
         )
     }
 
@@ -3911,14 +3939,36 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             }
             return
         }
-        val updated = rawUpdated
+        val prevModelId = _uiState.value.settings.modelId
+        val updated = rawUpdated.copy(
+            modelId = VenomPresets.normalizeCustomModelId(rawUpdated.modelId).ifBlank { prevModelId }
+        )
+        val modelChanged = updated.modelId != prevModelId
+        if (modelChanged) {
+            liveFallbackModelOverride = null
+            liveDisableGoogleSearchForSession = false
+            liveCompatSetupMode = false
+            triedLiveFallbackModels.clear()
+        }
         storage.saveSettings(updated)
+        val currentConn = _uiState.value.connectionState
+        val isLiveActive = currentConn == LiveConnectionState.LISTENING ||
+            currentConn == LiveConnectionState.SPEAKING ||
+            currentConn == LiveConnectionState.THINKING ||
+            currentConn == LiveConnectionState.INTERRUPTED
         _uiState.update {
             it.copy(
                 settings = updated,
                 isBargeInEnabled = updated.bargeInEnabled,
-                snackbarMessage = feedback
+                activeLiveModelId = if (modelChanged) updated.modelId else it.activeLiveModelId,
+                isUsingFallbackLiveModel = if (modelChanged) false else it.isUsingFallbackLiveModel,
+                snackbarMessage = if (modelChanged && isLiveActive) "$feedback — reconnecting Live session..." else feedback
             )
+        }
+        if (modelChanged && isLiveActive && updated.hasApiKey) {
+            stopAudioAndService()
+            liveClient.disconnect()
+            connectLiveWithState(settings = updated)
         }
     }
 

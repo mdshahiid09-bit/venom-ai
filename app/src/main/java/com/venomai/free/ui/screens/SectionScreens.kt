@@ -493,7 +493,7 @@ fun ModelsSectionScreen(
                 OptionTile(
                     title = model.label,
                     subtitle = "${model.id} • ${model.subtitle}",
-                    selected = uiState.settings.modelId == model.id,
+                    selected = uiState.settings.modelId.equals(model.id, ignoreCase = true),
                     onClick = {
                         onUpdateSettings("Switched model to ${model.label}") {
                             it.copy(modelId = model.id)
@@ -501,6 +501,131 @@ fun ModelsSectionScreen(
                     }
                 )
                 Spacer(modifier = Modifier.height(8.dp))
+            }
+        }
+
+        // Custom Live Model ID manual configuration card
+        val isCustomActive = VenomPresets.isCustomModelId(uiState.settings.modelId)
+        var customModelInput by remember(uiState.settings.modelId) {
+            mutableStateOf(if (isCustomActive) uiState.settings.modelId else "")
+        }
+        var customModelError by remember { mutableStateOf<String?>(null) }
+
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            borderAccent = if (isCustomActive) VenomColors.CyanAccent.copy(alpha = 0.75f) else VenomColors.VioletAccent.copy(alpha = 0.55f)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Custom Live Model ID",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = VenomColors.TextPrimary
+                )
+                if (isCustomActive) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(VenomColors.CyanAccent.copy(alpha = 0.18f))
+                            .border(1.dp, VenomColors.CyanAccent.copy(alpha = 0.6f), RoundedCornerShape(999.dp))
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = "CUSTOM ACTIVE",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = VenomColors.CyanAccent,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Manually enter any Gemini Live API model ID (with or without 'models/' prefix). Uses automatic WebSocket schema & compatibility retry.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = VenomColors.TextSecondary
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            OutlinedTextField(
+                value = customModelInput,
+                onValueChange = {
+                    customModelInput = it
+                    customModelError = null
+                },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("Custom Model ID") },
+                placeholder = { Text("e.g. gemini-4-live or gemini-3.1-flash-live-preview") },
+                isError = customModelError != null,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = VenomColors.CyanAccent,
+                    unfocusedBorderColor = VenomColors.GlassBorderSubtle,
+                    focusedTextColor = VenomColors.TextPrimary,
+                    unfocusedTextColor = VenomColors.TextPrimary,
+                    focusedLabelColor = VenomColors.CyanAccent,
+                    unfocusedLabelColor = VenomColors.TextSecondary,
+                    cursorColor = VenomColors.CyanAccent
+                ),
+                shape = RoundedCornerShape(14.dp)
+            )
+            if (customModelError != null) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = customModelError!!,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = VenomColors.CrimsonAccent
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Button(
+                    onClick = {
+                        val cleaned = VenomPresets.normalizeCustomModelId(customModelInput)
+                        if (!VenomPresets.isValidCustomModelId(cleaned)) {
+                            customModelError = "Enter a valid model ID (letters, numbers, '.', '-', '_' only)."
+                        } else {
+                            customModelError = null
+                            onUpdateSettings("Applied Live model: $cleaned") {
+                                it.copy(modelId = cleaned)
+                            }
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = VenomColors.CyanAccent,
+                        contentColor = Color.Black
+                    ),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text(
+                        text = "Apply Custom Model",
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                if (isCustomActive) {
+                    OutlinedButton(
+                        onClick = {
+                            customModelInput = ""
+                            customModelError = null
+                            onUpdateSettings("Reset to Gemini 3.8 Live") {
+                                it.copy(modelId = "gemini-3.8-live")
+                            }
+                        },
+                        border = BorderStroke(1.dp, VenomColors.GlassBorderSubtle),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text(
+                            text = "Reset",
+                            color = VenomColors.TextPrimary
+                        )
+                    }
+                }
             }
         }
 

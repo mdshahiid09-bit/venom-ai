@@ -93,7 +93,7 @@ class GeminiLiveClient(
         pendingLocalInterruptRotation = true
     }
 
-    fun connect(settings: VenomSettings, memories: List<MemoryEntry>, recentContext: List<String> = emptyList(), userProfile: UserPersonalProfile = UserPersonalProfile(), customInstructions: GlobalCustomInstructionsConfig = GlobalCustomInstructionsConfig(), girlfriendMode: GirlfriendModeConfig = GirlfriendModeConfig(), licenseState: CustomerLicenseState = CustomerLicenseState(), supportLinks: RemoteSupportLinks = RemoteSupportLinks(), freePlanPolicy: RemoteFreePlanPolicy = RemoteFreePlanPolicy(), adminDiagnosticContext: String = "", plans: List<com.venomai.free.data.remote.RemotePlanCatalogItem> = emptyList(), featureFlags: com.venomai.free.data.remote.RemoteFeatureFlags = com.venomai.free.data.remote.RemoteFeatureFlags(), appName: String = com.venomai.free.config.DeveloperIdentity.APP_NAME, developerName: String = com.venomai.free.config.DeveloperIdentity.DEVELOPER_NAME, includeGoogleSearch: Boolean = true) {
+    fun connect(settings: VenomSettings, memories: List<MemoryEntry>, recentContext: List<String> = emptyList(), userProfile: UserPersonalProfile = UserPersonalProfile(), customInstructions: GlobalCustomInstructionsConfig = GlobalCustomInstructionsConfig(), girlfriendMode: GirlfriendModeConfig = GirlfriendModeConfig(), licenseState: CustomerLicenseState = CustomerLicenseState(), supportLinks: RemoteSupportLinks = RemoteSupportLinks(), freePlanPolicy: RemoteFreePlanPolicy = RemoteFreePlanPolicy(), adminDiagnosticContext: String = "", plans: List<com.venomai.free.data.remote.RemotePlanCatalogItem> = emptyList(), featureFlags: com.venomai.free.data.remote.RemoteFeatureFlags = com.venomai.free.data.remote.RemoteFeatureFlags(), appName: String = com.venomai.free.config.DeveloperIdentity.APP_NAME, developerName: String = com.venomai.free.config.DeveloperIdentity.DEVELOPER_NAME, includeGoogleSearch: Boolean = true, compatSetupMode: Boolean = false) {
         disconnect()
         val apiKey = settings.apiKey.trim()
         if (apiKey.isEmpty()) {
@@ -127,7 +127,7 @@ class GeminiLiveClient(
                     webSocket.close(1000, "Stale session")
                     return
                 }
-                webSocket.send(buildSetupPayload(settings, memories, recentContext, userProfile, customInstructions, girlfriendMode, licenseState, supportLinks, freePlanPolicy, adminDiagnosticContext, plans, featureFlags, appName, developerName, includeGoogleSearch))
+                webSocket.send(buildSetupPayload(settings, memories, recentContext, userProfile, customInstructions, girlfriendMode, licenseState, supportLinks, freePlanPolicy, adminDiagnosticContext, plans, featureFlags, appName, developerName, includeGoogleSearch, compatSetupMode))
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -175,9 +175,11 @@ class GeminiLiveClient(
 
     private fun buildTools(includeGoogleSearch: Boolean = true): JsonArray = buildAllToolsJsonArray(includeGoogleSearch)
 
-    private fun buildSetupPayload(settings: VenomSettings, memories: List<MemoryEntry>, recentContext: List<String>, userProfile: UserPersonalProfile, customInstructions: GlobalCustomInstructionsConfig, girlfriendMode: GirlfriendModeConfig, licenseState: CustomerLicenseState, supportLinks: RemoteSupportLinks, freePlanPolicy: RemoteFreePlanPolicy, adminDiagnosticContext: String, plans: List<com.venomai.free.data.remote.RemotePlanCatalogItem>, featureFlags: com.venomai.free.data.remote.RemoteFeatureFlags, appName: String = com.venomai.free.config.DeveloperIdentity.APP_NAME, developerName: String = com.venomai.free.config.DeveloperIdentity.DEVELOPER_NAME, includeGoogleSearch: Boolean = true): String {
-        val modelMeta = VenomPresets.modelById(settings.modelId)
-        val modelPath = if (settings.modelId.startsWith("models/")) settings.modelId else "models/${settings.modelId}"
+    private fun buildSetupPayload(settings: VenomSettings, memories: List<MemoryEntry>, recentContext: List<String>, userProfile: UserPersonalProfile, customInstructions: GlobalCustomInstructionsConfig, girlfriendMode: GirlfriendModeConfig, licenseState: CustomerLicenseState, supportLinks: RemoteSupportLinks, freePlanPolicy: RemoteFreePlanPolicy, adminDiagnosticContext: String, plans: List<com.venomai.free.data.remote.RemotePlanCatalogItem>, featureFlags: com.venomai.free.data.remote.RemoteFeatureFlags, appName: String = com.venomai.free.config.DeveloperIdentity.APP_NAME, developerName: String = com.venomai.free.config.DeveloperIdentity.DEVELOPER_NAME, includeGoogleSearch: Boolean = true, compatSetupMode: Boolean = false): String {
+        val cleanModelId = VenomPresets.normalizeCustomModelId(settings.modelId).ifBlank { "gemini-3.8-live" }
+        val modelMeta = VenomPresets.modelById(cleanModelId)
+        val modelPath = "models/$cleanModelId"
+        val isNextGenNativeVad = isNextGenNativeVadModel(cleanModelId)
         val startSensitivity = if (settings.highSpeechSensitivity) "START_SENSITIVITY_HIGH" else "START_SENSITIVITY_LOW"
 
         val fullSystemPrompt = promptEngine.assemble(
@@ -208,20 +210,24 @@ class GeminiLiveClient(
                 }
                 put("generationConfig", buildJsonObject {
                     put("responseModalities", buildJsonArray { add(JsonPrimitive("AUDIO")) })
-                    // Steady temperature prevents Gemini Live native-audio voice/accent drift across turns
-                    put("temperature", 0.45)
+                    // Gemini 3.8 Live & 4 Live use calibrated native-audio defaults; only set temperature on legacy/non-compat models
+                    if (!compatSetupMode && !isNextGenNativeVad) {
+                        put("temperature", 0.45)
+                    }
                     put("speechConfig", buildJsonObject {
                         put("voiceConfig", buildJsonObject {
                             put("prebuiltVoiceConfig", buildJsonObject {
                                 put("voiceName", safeVoiceName)
                             })
                         })
-                        if (modelMeta.supportsLanguageCode && settings.languageCode.isNotBlank()) {
+                        if (!compatSetupMode && modelMeta.supportsLanguageCode && settings.languageCode.isNotBlank()) {
                             put("languageCode", settings.languageCode)
                         }
                     })
-                    buildThinkingConfigForModel(settings.modelId)?.let { thinkingCfg ->
-                        put("thinkingConfig", thinkingCfg)
+                    if (!compatSetupMode) {
+                        buildThinkingConfigForModel(cleanModelId)?.let { thinkingCfg ->
+                            put("thinkingConfig", thinkingCfg)
+                        }
                     }
                 })
                 put("systemInstruction", buildJsonObject {
@@ -229,18 +235,27 @@ class GeminiLiveClient(
                         add(buildJsonObject { put("text", fullSystemPrompt) })
                     })
                 })
-                val requiresNonBlockingTools = settings.modelId.contains("extended-thinking", ignoreCase = true)
-                put("tools", buildAllToolsJsonArray(includeGoogleSearch = includeGoogleSearch, nonBlockingTools = requiresNonBlockingTools))
+                val requiresNonBlockingTools = cleanModelId.contains("extended-thinking", ignoreCase = true)
+                put(
+                    "tools",
+                    buildAllToolsJsonArray(
+                        includeGoogleSearch = includeGoogleSearch && !compatSetupMode,
+                        nonBlockingTools = requiresNonBlockingTools
+                    )
+                )
                 put("inputAudioTranscription", buildJsonObject {})
                 put("outputAudioTranscription", buildJsonObject {})
                 put("realtimeInputConfig", buildJsonObject {
-                    put("automaticActivityDetection", buildJsonObject {
-                        put("disabled", false)
-                        put("startOfSpeechSensitivity", startSensitivity)
-                        put("endOfSpeechSensitivity", "END_SENSITIVITY_HIGH")
-                        put("prefixPaddingMs", 120)
-                        put("silenceDurationMs", settings.vadSilenceMs.coerceIn(240, 1200))
-                    })
+                    // Gemini 3.8 Live & 4 Live use native calibrated telephony VAD; overriding prefixPaddingMs/silenceDurationMs can stall turns or trigger 1007
+                    if (!compatSetupMode && !isNextGenNativeVad) {
+                        put("automaticActivityDetection", buildJsonObject {
+                            put("disabled", false)
+                            put("startOfSpeechSensitivity", startSensitivity)
+                            put("endOfSpeechSensitivity", "END_SENSITIVITY_HIGH")
+                            put("prefixPaddingMs", 120)
+                            put("silenceDurationMs", settings.vadSilenceMs.coerceIn(240, 1200))
+                        })
+                    }
                     put(
                         "activityHandling",
                         if (settings.bargeInEnabled) "START_OF_ACTIVITY_INTERRUPTS" else "NO_INTERRUPTION"
@@ -549,6 +564,16 @@ class GeminiLiveClient(
          * - gemini-4-live: null (omitted = Fast Default Mode, 3x faster Time to First Audio)
          * - gemini-3.8-live: null (thinkingConfig unsupported on 3.8 Live; omitting avoids 1007)
          */
+        /**
+         * Returns true for Gemini 3.8 Live / Gemini 4 Live family models that use native calibrated
+         * telephony VAD and default native-audio temperature (omitting legacy overrides prevents
+         * 1007 setup errors and stuck ACTIVITY_START turns).
+         */
+        fun isNextGenNativeVadModel(modelId: String): Boolean {
+            val normalized = modelId.removePrefix("models/").trim().lowercase()
+            return normalized.startsWith("gemini-3.8-live") || normalized.startsWith("gemini-4-live")
+        }
+
         fun buildThinkingConfigForModel(modelId: String): JsonObject? {
             val normalized = modelId.removePrefix("models/").trim().lowercase()
             return when {

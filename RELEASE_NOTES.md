@@ -1,3 +1,13 @@
+## v1.0.163 (Build 164) — Custom Live Model ID Entry + Gemini 3.8 Live & Gemini 4 Live Reliability Fix
+- **Manual Custom Live Model ID (`ModelsSectionScreen` + `docs/CUSTOM_LIVE_MODELS.md`)**:
+  - Added a dedicated **Custom Live Model ID** configuration card inside **Live Models & Speed** so you can manually enter any Gemini Live API model ID (automatically strips accidental `models/` prefix and whitespace, validates format, persists in settings, and shows a live `CUSTOM ACTIVE` badge with one-tap `Apply Custom Model` and `Reset` controls).
+  - Updated `PlanEntitlementEngine` so valid user-entered custom Live model IDs are never silently overwritten by plan sanitization while keeping paid built-in presets gated as configured.
+  - Switching presets or applying a custom Live model ID now reconnects any active Live Voice session immediately so the new model takes effect right away.
+- **Fixed `gemini-3.8-live` & `gemini-4-live` WebSocket Setup Bugs (All 5 Presets Kept Intact)**:
+  - Aligned `GeminiLiveClient` WebSocket setup with Google's official `v1beta BidiGenerateContent` schema for next-gen native-VAD Live models (`gemini-3.8-live`, `gemini-4-live`), omitting incompatible legacy `temperature` and `automaticActivityDetection` overrides that caused `1007`/`1008` rejections or stalled turns.
+  - Added Stage-1 same-model compatibility retry (`compatSetupMode`) in `VenomViewModel` before falling back, so `gemini-3.8-live`, `gemini-4-live`, and custom Live models retry cleanly with a minimal native setup payload if the endpoint rejects optional setup fields.
+- **Unit Tests**: Added `customLiveModelNormalization_andNextGenNativeVadDetectionWorkCleanly` in `QuotaFallbackAndRedactionTest.kt`.
+
 ## v1.0.162 (Build 163) — Production Live Audio Playback & Voice Interrupt (Barge-In) Fix
 - **Fixed "Transcript Shows But Voice Doesn't Speak" Bug (`docs/LIVE_AUDIO_AND_INTERRUPT_PIPELINE.md`)**:
   - `ResponsePlaybackController` now automatically clears any residual barge-in drop hold the instant a brand-new `responseId` begins playback so fast Gemini Live responses are never silently dropped while transcripts appear on screen.

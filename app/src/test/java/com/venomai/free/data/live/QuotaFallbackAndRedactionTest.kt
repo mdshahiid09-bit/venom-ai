@@ -1,6 +1,8 @@
 package com.venomai.free.data.live
 
 import com.venomai.free.data.chat.GeminiChatClient
+import com.venomai.free.data.model.PlanEntitlementEngine
+import com.venomai.free.data.model.UserPlan
 import com.venomai.free.data.model.VenomPresets
 import com.venomai.free.viewmodel.VenomViewModel
 import kotlinx.serialization.json.intOrNull
@@ -130,5 +132,32 @@ class QuotaFallbackAndRedactionTest {
         fnDecls.forEach { decl ->
             assertEquals("NON_BLOCKING", decl.jsonObject["behavior"]?.jsonPrimitive?.content)
         }
+    }
+
+    @Test
+    fun customLiveModelNormalization_andNextGenNativeVadDetectionWorkCleanly() {
+        assertEquals("gemini-3.8-live", VenomPresets.normalizeCustomModelId("  models/gemini-3.8-live  "))
+        assertTrue(VenomPresets.isValidCustomModelId("gemini-4-live-custom-preview"))
+        assertFalse(VenomPresets.isValidCustomModelId("bad model id with spaces!"))
+        assertTrue(VenomPresets.isCustomModelId("gemini-4-live-custom-preview"))
+        assertFalse(VenomPresets.isCustomModelId("gemini-4-live"))
+
+        val resolved = VenomPresets.modelById("models/gemini-custom-live-2026")
+        assertEquals("gemini-custom-live-2026", resolved.id)
+        assertFalse(resolved.supportsLanguageCode)
+
+        // Next-gen native-VAD detection keeps gemini-3.8-live and gemini-4-live on clean native setup
+        assertTrue(GeminiLiveClient.isNextGenNativeVadModel("gemini-3.8-live"))
+        assertTrue(GeminiLiveClient.isNextGenNativeVadModel("gemini-4-live"))
+        assertFalse(GeminiLiveClient.isNextGenNativeVadModel("gemini-2.5-flash-native-audio-preview-12-2025"))
+
+        // Custom user-entered Live model IDs stay allowed on all plans without unlocking paid built-in presets
+        val freeEnt = PlanEntitlementEngine.resolve(UserPlan.FREE)
+        assertTrue(freeEnt.isModelAllowed("gemini-custom-live-2026"))
+        assertEquals(
+            "gemini-custom-live-2026",
+            PlanEntitlementEngine.sanitizeModelForPlan("gemini-custom-live-2026", freeEnt)
+        )
+        assertFalse(freeEnt.isModelAllowed("gemini-4-live"))
     }
 }

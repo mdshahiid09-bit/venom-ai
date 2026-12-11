@@ -347,8 +347,32 @@ object VenomPresets {
         }
     }
 
+    private val VALID_MODEL_ID_REGEX = Regex("^[A-Za-z0-9][A-Za-z0-9._-]{1,127}$")
+
+    fun normalizeCustomModelId(raw: String): String {
+        return raw.trim().removePrefix("models/").trim()
+    }
+
+    fun isValidCustomModelId(raw: String): Boolean {
+        val clean = normalizeCustomModelId(raw)
+        return VALID_MODEL_ID_REGEX.matches(clean)
+    }
+
+    fun isCustomModelId(id: String): Boolean {
+        val clean = normalizeCustomModelId(id)
+        return clean.isNotBlank() && models.none { it.id.equals(clean, ignoreCase = true) }
+    }
+
     fun modelById(id: String): ModelOption {
-        return models.firstOrNull { it.id == id } ?: models.first()
+        val clean = normalizeCustomModelId(id)
+        if (clean.isBlank()) return models.first()
+        return models.firstOrNull { it.id.equals(clean, ignoreCase = true) } ?: ModelOption(
+            id = clean,
+            label = "Custom: $clean",
+            subtitle = "Manually configured Gemini Live model",
+            supportsLanguageCode = false,
+            supportsThinkingLevel = clean.contains("extended-thinking", ignoreCase = true)
+        )
     }
 }
 

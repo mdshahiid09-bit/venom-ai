@@ -44,7 +44,13 @@ data class PlanEntitlements(
     val buildStudioBuildersUnlocked: Boolean
         get() = buildStudioWebsiteBuilderAllowed && buildStudioAndroidZipBuilderAllowed
 
-    fun isModelAllowed(modelId: String): Boolean = modelId in allowedModelIds
+    fun isModelAllowed(modelId: String): Boolean {
+        val clean = VenomPresets.normalizeCustomModelId(modelId)
+        if (clean.isBlank()) return false
+        if (clean in allowedModelIds) return true
+        // Allow user-entered custom Live model IDs not in the paid-only built-in preset list
+        return clean !in PlanEntitlementEngine.BUILT_IN_PRESET_MODELS && VenomPresets.isValidCustomModelId(clean)
+    }
 
     fun isVoiceAllowed(voiceId: String): Boolean =
         allowedVoiceIds.any { it.equals(voiceId.trim(), ignoreCase = true) }
@@ -150,6 +156,7 @@ object PlanEntitlementEngine {
         "gemini-4-live",
         "gemini-3.8-live-extended-thinking"
     )
+    val BUILT_IN_PRESET_MODELS: Set<String> = ALL_MODELS
 
     private val FREE_VOICES = setOf(VoiceCatalog.DEFAULT_VOICE_ID, VoiceCatalog.DEFAULT_GIRLFRIEND_VOICE_ID)
     private val ALL_VOICES = VoiceCatalog.allVoices.map { it.id }.toSet()
