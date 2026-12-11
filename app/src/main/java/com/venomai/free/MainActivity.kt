@@ -79,6 +79,7 @@ import com.venomai.free.ui.screens.ChatVisionSettingsScreen
 import com.venomai.free.ui.screens.SettingsScreen
 import com.venomai.free.settings.overlay.VoiceOverlaySettingsScreen
 import com.venomai.free.settings.overlay.ScreenEdgeSettingsScreen
+import com.venomai.free.settings.overlay.ScreenVisionGlowStudioScreen
 import com.venomai.free.ui.screens.SplashScreen
 import com.venomai.free.ui.screens.TelemetrySectionScreen
 import com.venomai.free.ui.screens.UltraBatterySaverScreen
@@ -512,6 +513,11 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     uiState = uiState,
                     onBack = { viewModel.navigateBack() },
                     onOpenUpgrade = { viewModel.navigateTo(AppScreen.BuyPlanSection) }
+                )
+
+                AppScreen.ScreenVisionGlowStudioSection -> ScreenVisionGlowStudioScreen(
+                    onBack = { viewModel.navigateBack() },
+                    onShowMessage = { viewModel.showSnackbar(it) }
                 )
 
                 AppScreen.TranscriptChatModelSection -> TranscriptChatModelSettingsScreen(

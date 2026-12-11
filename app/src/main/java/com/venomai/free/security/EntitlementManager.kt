@@ -193,7 +193,7 @@ class VenomEntitlementManager(
             PaidFeature.BUILD_STUDIO_ANDROID_ZIP_BUILDER -> planEnt.buildStudioAndroidZipBuilderAllowed
             PaidFeature.BUILD_STUDIO_BACKUP_RESTORE -> planEnt.buildStudioBackupRestoreAllowed
             PaidFeature.PREMIUM_OVERLAY_STYLES -> current.isPaidSubscription
-            PaidFeature.PREMIUM_EDGE_STYLES -> current.isPaidSubscription
+            PaidFeature.PREMIUM_EDGE_STYLES -> true // Screen Vision Edge Glow Studio is 100% FREE on all plans
             PaidFeature.PREMIUM_UI_THEMES -> current.isPaidSubscription || planEnt.isUiDesignAllowed("cyberpunk_neon")
             PaidFeature.PREMIUM_ORBS -> current.isPaidSubscription || planEnt.isOrbAllowed("quantum_singularity")
             PaidFeature.PREMIUM_VOICES -> current.isPaidSubscription || planEnt.isVoiceAllowed("Kore")
@@ -308,6 +308,9 @@ class VenomEntitlementManager(
         private val FREE_ALWAYS_ALLOWED_TOOLS = setOf(
             "list_overlay_styles",
             "list_edge_styles",
+            "set_edge_style",
+            "update_edge_setting",
+            "preview_edge_style",
             "reset_overlay_style",
             "manage_app_update"
         )

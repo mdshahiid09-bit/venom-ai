@@ -122,6 +122,15 @@ fun MenuHubScreen(
         )
 
         SectionNavCard(
+            iconRes = R.drawable.ic_eye,
+            accent = VenomColors.EmeraldAccent,
+            title = "Screen Vision Glow Studio",
+            subtitle = "Customize 20 FREE 4-side screen glow animations whenever Venom AI watches your screen.",
+            badge = "20 FREE",
+            onClick = { onNavigateSection(AppScreen.ScreenVisionGlowStudioSection) }
+        )
+
+        SectionNavCard(
             iconRes = R.drawable.ic_key,
             accent = VenomColors.EmeraldAccent,
             title = "Plans & License",

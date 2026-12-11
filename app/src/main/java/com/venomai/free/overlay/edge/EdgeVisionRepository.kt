@@ -28,6 +28,11 @@ object EdgeVisionRepository {
     private val KEY_SPEED = floatPreferencesKey("edge_speed")
     private val KEY_GLOW = floatPreferencesKey("edge_glow")
     private val KEY_CUSTOM_COLOR = longPreferencesKey("edge_custom_primary_hex")
+    private val KEY_CUSTOM_SECONDARY = longPreferencesKey("edge_custom_secondary_hex")
+    private val KEY_CUSTOM_TERTIARY = longPreferencesKey("edge_custom_tertiary_hex")
+    private val KEY_CORNER_RADIUS_DP = floatPreferencesKey("edge_corner_radius_dp")
+    private val KEY_DIRECTION = stringPreferencesKey("edge_direction")
+    private val KEY_VOICE_TRIGGER = booleanPreferencesKey("edge_trigger_voice_listening")
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _settingsFlow = MutableStateFlow(EdgeVisionSettings())
@@ -35,6 +40,10 @@ object EdgeVisionRepository {
 
     @Volatile
     private var initialized = false
+
+    private fun parseDirection(raw: String?): EdgeGlowDirection =
+        EdgeGlowDirection.entries.firstOrNull { it.name.equals(raw, ignoreCase = true) }
+            ?: EdgeGlowDirection.CLOCKWISE
 
     fun init(context: Context) {
         if (initialized) return
@@ -46,10 +55,15 @@ object EdgeVisionRepository {
                     enabled = prefs[KEY_ENABLED] ?: true,
                     activeStyleId = prefs[KEY_ACTIVE_STYLE] ?: EdgeStyleRegistry.DEFAULT_STYLE_ID,
                     savedPremiumStyleId = prefs[KEY_SAVED_PREMIUM],
-                    thicknessDp = (prefs[KEY_THICKNESS] ?: 3.5f).coerceIn(2f, 8f),
+                    thicknessDp = (prefs[KEY_THICKNESS] ?: 3.5f).coerceIn(2f, 10f),
                     speedMultiplier = (prefs[KEY_SPEED] ?: 1.0f).coerceIn(0.4f, 2.5f),
                     glowIntensity = (prefs[KEY_GLOW] ?: 0.85f).coerceIn(0.1f, 1.0f),
-                    customPrimaryHex = prefs[KEY_CUSTOM_COLOR]
+                    customPrimaryHex = prefs[KEY_CUSTOM_COLOR],
+                    customSecondaryHex = prefs[KEY_CUSTOM_SECONDARY],
+                    customTertiaryHex = prefs[KEY_CUSTOM_TERTIARY],
+                    cornerRadiusOverrideDp = prefs[KEY_CORNER_RADIUS_DP] ?: -1f,
+                    direction = parseDirection(prefs[KEY_DIRECTION]),
+                    triggerOnVoiceListening = prefs[KEY_VOICE_TRIGGER] ?: false
                 )
             }.collect { loaded ->
                 _settingsFlow.value = loaded
@@ -64,10 +78,15 @@ object EdgeVisionRepository {
                 enabled = prefs[KEY_ENABLED] ?: true,
                 activeStyleId = prefs[KEY_ACTIVE_STYLE] ?: EdgeStyleRegistry.DEFAULT_STYLE_ID,
                 savedPremiumStyleId = prefs[KEY_SAVED_PREMIUM],
-                thicknessDp = (prefs[KEY_THICKNESS] ?: 3.5f).coerceIn(2f, 8f),
+                thicknessDp = (prefs[KEY_THICKNESS] ?: 3.5f).coerceIn(2f, 10f),
                 speedMultiplier = (prefs[KEY_SPEED] ?: 1.0f).coerceIn(0.4f, 2.5f),
                 glowIntensity = (prefs[KEY_GLOW] ?: 0.85f).coerceIn(0.1f, 1.0f),
-                customPrimaryHex = prefs[KEY_CUSTOM_COLOR]
+                customPrimaryHex = prefs[KEY_CUSTOM_COLOR],
+                customSecondaryHex = prefs[KEY_CUSTOM_SECONDARY],
+                customTertiaryHex = prefs[KEY_CUSTOM_TERTIARY],
+                cornerRadiusOverrideDp = prefs[KEY_CORNER_RADIUS_DP] ?: -1f,
+                direction = parseDirection(prefs[KEY_DIRECTION]),
+                triggerOnVoiceListening = prefs[KEY_VOICE_TRIGGER] ?: false
             )
         }
     }
@@ -86,7 +105,7 @@ object EdgeVisionRepository {
                 } else {
                     prefs.remove(KEY_SAVED_PREMIUM)
                 }
-                prefs[KEY_THICKNESS] = updated.thicknessDp.coerceIn(2f, 8f)
+                prefs[KEY_THICKNESS] = updated.thicknessDp.coerceIn(2f, 10f)
                 prefs[KEY_SPEED] = updated.speedMultiplier.coerceIn(0.4f, 2.5f)
                 prefs[KEY_GLOW] = updated.glowIntensity.coerceIn(0.1f, 1.0f)
                 if (updated.customPrimaryHex != null) {
@@ -94,27 +113,29 @@ object EdgeVisionRepository {
                 } else {
                     prefs.remove(KEY_CUSTOM_COLOR)
                 }
+                if (updated.customSecondaryHex != null) {
+                    prefs[KEY_CUSTOM_SECONDARY] = updated.customSecondaryHex
+                } else {
+                    prefs.remove(KEY_CUSTOM_SECONDARY)
+                }
+                if (updated.customTertiaryHex != null) {
+                    prefs[KEY_CUSTOM_TERTIARY] = updated.customTertiaryHex
+                } else {
+                    prefs.remove(KEY_CUSTOM_TERTIARY)
+                }
+                prefs[KEY_CORNER_RADIUS_DP] = updated.cornerRadiusOverrideDp
+                prefs[KEY_DIRECTION] = updated.direction.name
+                prefs[KEY_VOICE_TRIGGER] = updated.triggerOnVoiceListening
             }
         }
     }
 
+    /**
+     * All 20 Screen Vision Edge Glow animations are 100% FREE across all plans (FREE / PRO / MAX),
+     * so no downgrade or locking is applied.
+     */
     fun enforcePlanEntitlement(context: Context, isPaidPlan: Boolean) {
         init(context)
-        val current = _settingsFlow.value
-        val active = EdgeStyleRegistry.getOrDefault(current.activeStyleId)
-        if (!isPaidPlan && active.isPremium) {
-            update(context) {
-                it.copy(
-                    savedPremiumStyleId = active.id,
-                    activeStyleId = EdgeStyleRegistry.DEFAULT_STYLE_ID
-                )
-            }
-        } else if (isPaidPlan && current.activeStyleId == EdgeStyleRegistry.DEFAULT_STYLE_ID && current.savedPremiumStyleId != null) {
-            val restore = EdgeStyleRegistry.getOrDefault(current.savedPremiumStyleId)
-            if (restore.isPremium) {
-                update(context) { it.copy(activeStyleId = restore.id) }
-            }
-        }
     }
 
     fun resetToDefault(context: Context) {

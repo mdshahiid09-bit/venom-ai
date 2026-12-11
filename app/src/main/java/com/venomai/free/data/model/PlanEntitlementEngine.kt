@@ -131,13 +131,10 @@ data class PlanEntitlements(
             "hidden_terminal_gateway",
             "image_generate",
             "whatsapp_automation_gateway",
-            // Premium overlay & edge mutation tools (6)
+            // Premium overlay mutation tools (3) — Screen Vision Edge Glow tools are 100% FREE on all plans
             "set_overlay_style",
             "update_overlay_setting",
-            "preview_overlay_style",
-            "set_edge_style",
-            "update_edge_setting",
-            "preview_edge_style"
+            "preview_overlay_style"
         )
     }
 }

@@ -1,3 +1,11 @@
+## v1.0.157 (Build 158) — Dedicated Screen Vision Glow Studio (20 FREE Styles) & Venom A.I. Pronunciation Fix
+- **Dedicated Screen Vision Glow Studio (`ScreenVisionGlowStudioScreen.kt` + `docs/SCREEN_VISION_GLOW_STUDIO.md`)**: Brand-new dedicated section accessible from Menu Hub and Settings, 100% FREE across all plans (FREE / PRO / MAX).
+- **20 FREE 4-Side Screen Glow Animations**: Expanded to 20 styles across 10 motion modes (`Running Dual Comet`, `Aurora Flow`, `Lightning Spark`, `Corner Radar`, `Liquid Rainbow`, `Cyber Pulse`, `Breathing`, `Prism Sweep`, `Pulse Chase`, `Orbit Wave`).
+- **Deep Customization & Triggers**: Added **Corner Radius** (Auto or 0–64dp), **Direction** (`Clockwise`, `Reverse`, `Dual Opposite`), **3-Color Custom Gradient Picker**, **Thickness / Speed / Glow Intensity** sliders, **Live Full-Screen Preview**, and an optional **Hey Venom / Voice Listening** glow trigger.
+- **100% FREE AI Voice/Chat Edge Tools**: Unlocked `list_edge_styles`, `set_edge_style`, `update_edge_setting`, and `preview_edge_style` on all plans.
+- **Bug Fix — "Venom A.I." Pronunciation**: Fixed live voice & update announcement pronunciation in `SystemPromptEngine.kt` and `VenomViewModel.kt` so the assistant always pronounces **"Venom A.I." ("वेनम ए-आई")** clearly with separate letters A and I.
+- **Zero Regressions**: WhatsApp Automation, Paid Plan Security Hardening (`v1.0.156`), wake word, Vosk, and Build Studio untouched.
+
 ## v1.0.156 (Build 157) — Critical Paid Plan & Entitlement Security Hardening
 - **Security Audit Report (`docs/SECURITY_AUDIT_PAID_PLAN.md`)**: Documented all entitlement bypass vectors, remediation steps, and 7 manual verification scenarios.
 - **Single Source of Truth (`security/EntitlementManager.kt`)**: Centralized `AccessSource` (`Free`, `PaidSubscription`, `UserOwnApiKey`), `EntitlementTier`, `PaidFeature`, and read-only `StateFlow<Entitlement>` with zero AI-callable mutation methods.

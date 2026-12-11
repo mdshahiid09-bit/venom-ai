@@ -3864,8 +3864,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     if (lastAnnouncedUpdateTag != release.tagName) {
                         lastAnnouncedUpdateTag = release.tagName
                         val geminiUpdatePrompt =
-                            "System notice: Venom AI ka naya update version ${release.versionName} (${release.tagName}) aa gaya hai. " +
-                                "Speak a brief, warm 1-2 sentence Hindi/Hinglish voice announcement telling the user that Venom AI ${release.versionName} update is available and they can download it now, skip it, or ask you to download it in the background."
+                            "System notice: Venom A.I. (pronounced 'Venom ए-आई', clearly saying the letters A and I separately) ka naya update version ${release.versionName} (${release.tagName}) aa gaya hai. " +
+                                "Speak a brief, warm 1-2 sentence Hindi/Hinglish voice announcement telling the user that Venom A.I. (say 'Venom ए-आई' clearly, never 'Venom eye') version ${release.versionName} update is available and they can download it now, skip it, or ask you to download it in the background."
                         if (isLiveSessionActive(_uiState.value.connectionState)) {
                             liveClient.sendTextMessage(geminiUpdatePrompt)
                         } else {
@@ -5090,6 +5090,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun playWakeActivationBeep() {
+        com.venomai.free.overlay.edge.EdgeVisionOverlayController.showIfVoiceTriggerEnabled(appContext, durationMs = 3500L)
         if (!_uiState.value.settings.wakeActivationSoundEnabled) return
         runCatching {
             val tg = android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION, 75)

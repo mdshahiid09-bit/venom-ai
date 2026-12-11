@@ -148,14 +148,14 @@ fun SettingsScreen(
             onClick = { onNavigateSection(AppScreen.VoiceOverlaySection) }
         )
 
-        // Screen Vision & 4-Side Edge Neon Glow
+        // Dedicated Screen Vision Glow Studio (20 FREE Animations — All Plans)
         SectionNavCard(
             iconRes = R.drawable.ic_eye,
             accent = VenomColors.EmeraldAccent,
-            title = "Screen Vision & Edge Glow",
-            subtitle = "4-side thin running neon border when Venom AI views your screen.",
-            badge = "EDGE",
-            onClick = { onNavigateSection(AppScreen.ScreenEdgeSection) }
+            title = "Screen Vision Glow Studio",
+            subtitle = "20 FREE 4-side screen glow animations, corner radius, direction & custom multi-color gradients.",
+            badge = "20 FREE",
+            onClick = { onNavigateSection(AppScreen.ScreenVisionGlowStudioSection) }
         )
 
         // Customization (Premium ORB Styles)

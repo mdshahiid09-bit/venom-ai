@@ -51,12 +51,14 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Displays a touch-pass-through 4-side thin running neon border with rich inward glow
+ * Displays a touch-pass-through 4-side animated neon border with rich inward glow
  * fitted pixel-perfectly to the physical screen bounds & rounded corners of any Android phone.
+ * Supports 10 futuristic motion modes, 3 directions, manual/auto corner radius, and multi-color gradients.
  */
 object EdgeVisionOverlayController {
 
@@ -158,6 +160,17 @@ object EdgeVisionOverlayController {
         return true
     }
 
+    /**
+     * Convenience helper for optional Hey Venom / Voice Listening trigger.
+     */
+    fun showIfVoiceTriggerEnabled(context: Context, durationMs: Long = 3500L): Boolean {
+        val appCtx = context.applicationContext
+        EdgeVisionRepository.init(appCtx)
+        val settings = EdgeVisionRepository.settingsFlow.value
+        if (!settings.enabled || !settings.triggerOnVoiceListening) return false
+        return show(appCtx, durationMs = durationMs)
+    }
+
     fun hide() {
         autoHideJob?.cancel()
         autoHideJob = null
@@ -219,19 +232,26 @@ private fun EdgeNeonOverlayCanvas(
     LaunchedEffect(Unit) { visible = true }
 
     val style = EdgeStyleRegistry.getOrDefault(overrideStyleId ?: settings.activeStyleId)
-    val baseColors = remember(style.id, settings.customPrimaryHex) {
-        val customHex = settings.customPrimaryHex
-        if (customHex != null && overrideStyleId == null) {
-            val primary = Color(customHex)
-            listOf(primary, style.colors.getOrElse(1) { primary }, primary.copy(alpha = 0.8f), primary)
+    val baseColors = remember(
+        style.id,
+        overrideStyleId,
+        settings.customPrimaryHex,
+        settings.customSecondaryHex,
+        settings.customTertiaryHex
+    ) {
+        if (overrideStyleId == null && (settings.customPrimaryHex != null || settings.customSecondaryHex != null || settings.customTertiaryHex != null)) {
+            val c1 = settings.customPrimaryHex?.let { Color(it) } ?: style.colors.first()
+            val c2 = settings.customSecondaryHex?.let { Color(it) } ?: style.colors.getOrElse(1) { c1 }
+            val c3 = settings.customTertiaryHex?.let { Color(it) } ?: style.colors.getOrElse(2) { c2 }
+            listOf(c1, c2, c3, c1)
         } else {
             style.colors
         }
     }
 
-    val durationMs = (2400f / settings.speedMultiplier.coerceIn(0.4f, 2.5f)).toInt().coerceIn(700, 6000)
+    val durationMs = (2400f / settings.speedMultiplier.coerceIn(0.4f, 2.5f)).toInt().coerceIn(650, 6000)
     val transition = rememberInfiniteTransition(label = "edgeNeonTransition")
-    val phase by transition.animateFloat(
+    val rawPhase by transition.animateFloat(
         initialValue = 0f,
         targetValue = 6.2831855f,
         animationSpec = infiniteRepeatable(
@@ -241,17 +261,28 @@ private fun EdgeNeonOverlayCanvas(
         label = "edgePhase"
     )
     val pulse by transition.animateFloat(
-        initialValue = 0.62f,
+        initialValue = 0.58f,
         targetValue = 1.0f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = (durationMs * 0.65f).toInt().coerceAtLeast(450)),
+            animation = tween(durationMillis = (durationMs * 0.65f).toInt().coerceAtLeast(420)),
             repeatMode = RepeatMode.Reverse
         ),
         label = "edgePulse"
     )
 
+    val phase = when (settings.direction) {
+        EdgeGlowDirection.CLOCKWISE -> rawPhase
+        EdgeGlowDirection.REVERSE -> -rawPhase
+        EdgeGlowDirection.DUAL_OPPOSITE -> rawPhase
+    }
+
     val density = LocalDensity.current
-    val strokePx = with(density) { settings.thicknessDp.coerceIn(2f, 8f).dp.toPx() }
+    val strokePx = with(density) { settings.thicknessDp.coerceIn(2f, 10f).dp.toPx() }
+    val manualCornerPx = if (settings.cornerRadiusOverrideDp >= 0f) {
+        with(density) { settings.cornerRadiusOverrideDp.coerceIn(0f, 64f).dp.toPx() }
+    } else {
+        deviceCornerRadiusPx
+    }
 
     AnimatedVisibility(
         visible = visible,
@@ -269,30 +300,55 @@ private fun EdgeNeonOverlayCanvas(
             val start = Offset(cx + cos(phase) * radius, cy + sin(phase) * radius)
             val end = Offset(cx - cos(phase) * radius, cy - sin(phase) * radius)
 
-            val brush = Brush.linearGradient(
-                colors = baseColors,
-                start = start,
-                end = end
-            )
+            val primaryBrush = when (style.motionMode) {
+                EdgeMotionMode.AURORA_FLOW, EdgeMotionMode.LIQUID_RAINBOW -> {
+                    val shiftX = cos(phase) * w * 0.35f
+                    val shiftY = sin(phase) * h * 0.35f
+                    Brush.linearGradient(
+                        colors = baseColors,
+                        start = Offset(shiftX, shiftY),
+                        end = Offset(w - shiftX, h - shiftY)
+                    )
+                }
+                EdgeMotionMode.CORNER_RADAR -> {
+                    val rx = cx + cos(phase * 1.5f) * w * 0.65f
+                    val ry = cy + sin(phase * 1.5f) * h * 0.65f
+                    Brush.radialGradient(
+                        colors = baseColors,
+                        center = Offset(rx, ry),
+                        radius = maxOf(w, h) * 0.78f
+                    )
+                }
+                else -> Brush.linearGradient(colors = baseColors, start = start, end = end)
+            }
+
+            val secondaryBrush = if (settings.direction == EdgeGlowDirection.DUAL_OPPOSITE) {
+                val revStart = Offset(cx + cos(-rawPhase) * radius, cy + sin(-rawPhase) * radius)
+                val revEnd = Offset(cx - cos(-rawPhase) * radius, cy - sin(-rawPhase) * radius)
+                Brush.linearGradient(colors = baseColors.reversed(), start = revStart, end = revEnd)
+            } else null
 
             val alphaMod = when (style.motionMode) {
                 EdgeMotionMode.BREATHING_NEON -> pulse
-                EdgeMotionMode.PULSE_CHASE -> 0.75f + 0.25f * pulse
+                EdgeMotionMode.PULSE_CHASE -> 0.72f + 0.28f * pulse
+                EdgeMotionMode.LIGHTNING_SPARK -> 0.68f + 0.32f * abs(sin(rawPhase * 4f))
+                EdgeMotionMode.CYBER_PULSE -> 0.60f + 0.40f * abs(sin(rawPhase * 2f))
+                EdgeMotionMode.AURORA_FLOW -> 0.85f + 0.15f * pulse
                 else -> 0.98f
             }
 
-            val maxCorner = minOf(w, h) * 0.14f
-            val baseCorner = deviceCornerRadiusPx.coerceIn(18f, maxCorner)
+            val maxCorner = minOf(w, h) * 0.22f
+            val baseCorner = manualCornerPx.coerceIn(0f, maxCorner)
 
-            // Layer 1: Wide soft inward neon bloom (inset safely so 0px clips off-screen)
-            val bloomStroke = strokePx * 4.2f
+            // Layer 1: Wide soft inward neon bloom
+            val bloomStroke = strokePx * 4.4f
             val bloomInset = bloomStroke * 0.5f + 1f
             drawRoundRect(
-                brush = brush,
+                brush = primaryBrush,
                 topLeft = Offset(bloomInset, bloomInset),
                 size = Size((w - bloomInset * 2f).coerceAtLeast(1f), (h - bloomInset * 2f).coerceAtLeast(1f)),
-                cornerRadius = CornerRadius((baseCorner - bloomInset * 0.5f).coerceAtLeast(10f)),
-                alpha = 0.22f * settings.glowIntensity * alphaMod,
+                cornerRadius = CornerRadius((baseCorner - bloomInset * 0.45f).coerceAtLeast(0f)),
+                alpha = 0.24f * settings.glowIntensity * alphaMod,
                 style = Stroke(width = bloomStroke, cap = StrokeCap.Round)
             )
 
@@ -300,21 +356,21 @@ private fun EdgeNeonOverlayCanvas(
             val haloStroke = strokePx * 2.2f
             val haloInset = haloStroke * 0.5f + 1f
             drawRoundRect(
-                brush = brush,
+                brush = secondaryBrush ?: primaryBrush,
                 topLeft = Offset(haloInset, haloInset),
                 size = Size((w - haloInset * 2f).coerceAtLeast(1f), (h - haloInset * 2f).coerceAtLeast(1f)),
-                cornerRadius = CornerRadius((baseCorner - haloInset * 0.4f).coerceAtLeast(10f)),
-                alpha = 0.44f * settings.glowIntensity * alphaMod,
+                cornerRadius = CornerRadius((baseCorner - haloInset * 0.35f).coerceAtLeast(0f)),
+                alpha = 0.46f * settings.glowIntensity * alphaMod,
                 style = Stroke(width = haloStroke, cap = StrokeCap.Round)
             )
 
-            // Layer 3: Crisp thin running neon core right along all 4 physical edges
+            // Layer 3: Crisp running neon core along all 4 physical edges
             val coreInset = strokePx * 0.5f + 1.5f
             drawRoundRect(
-                brush = brush,
+                brush = primaryBrush,
                 topLeft = Offset(coreInset, coreInset),
                 size = Size((w - coreInset * 2f).coerceAtLeast(1f), (h - coreInset * 2f).coerceAtLeast(1f)),
-                cornerRadius = CornerRadius((baseCorner - coreInset * 0.3f).coerceAtLeast(10f)),
+                cornerRadius = CornerRadius((baseCorner - coreInset * 0.25f).coerceAtLeast(0f)),
                 alpha = alphaMod,
                 style = Stroke(width = strokePx, cap = StrokeCap.Round)
             )

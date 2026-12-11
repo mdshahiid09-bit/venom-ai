@@ -195,15 +195,26 @@ object OverlayAiToolHandler {
             "update_edge_setting" -> {
                 val key = args["key"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
                 val value = args["value"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-                if (!isPaidPlan && key != "enabled") {
-                    onOpenUpgrade()
-                    return ToolExecutionResult(
-                        responseText = "Customizing edge '$key' requires a PRO or MAX plan. Opened Plans & License.",
-                        chatNotice = "PRO required",
-                        isError = true
-                    )
-                }
                 when (key) {
+                    "direction" -> {
+                        val dir = com.venomai.free.overlay.edge.EdgeGlowDirection.entries.firstOrNull {
+                            it.name.equals(value, ignoreCase = true) || it.label.equals(value, ignoreCase = true)
+                        } ?: return invalidValue(key, value)
+                        EdgeVisionRepository.update(context) { it.copy(direction = dir) }
+                        EdgeVisionOverlayController.show(context, durationMs = 2600L)
+                        ToolExecutionResult("Screen glow direction set to ${dir.label}.", "Direction -> ${dir.label}")
+                    }
+                    "corner_radius" -> {
+                        val r = if (value.equals("auto", ignoreCase = true)) -1f else value.toFloatOrNull()?.coerceIn(0f, 64f) ?: return invalidValue(key, value)
+                        EdgeVisionRepository.update(context) { it.copy(cornerRadiusOverrideDp = r) }
+                        EdgeVisionOverlayController.show(context, durationMs = 2600L)
+                        ToolExecutionResult("Screen glow corner radius updated to ${if (r < 0f) "Auto" else "${r.toInt()}dp"}.", "Corner radius updated")
+                    }
+                    "voice_trigger" -> {
+                        val b = value.toBooleanStrictOrNull() ?: return invalidValue(key, value)
+                        EdgeVisionRepository.update(context) { it.copy(triggerOnVoiceListening = b) }
+                        ToolExecutionResult("Voice listening edge glow trigger turned ${if (b) "ON" else "OFF"}.", "Voice glow ${if (b) "ON" else "OFF"}")
+                    }
                     "enabled" -> {
                         val b = value.toBooleanStrictOrNull() ?: return invalidValue(key, value)
                         EdgeVisionRepository.update(context) { it.copy(enabled = b) }
