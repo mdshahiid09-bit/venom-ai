@@ -499,7 +499,10 @@ data class VenomUiState(
     val dismissedAnnouncementKeys: Set<String> = emptySet(),
     val dismissedAnnouncements: Map<String, com.venomai.free.data.remote.DismissedAnnouncementRecord> = emptyMap(),
     val serverTimeOffsetMs: Long = 0L,
-    val bypassedMaintenanceUpdatedAtMs: Long? = null
+    val bypassedMaintenanceUpdatedAtMs: Long? = null,
+    val isApiKeyLiveVerified: Boolean = false,
+    val isTestingApiKey: Boolean = false,
+    val apiKeyVerificationMessage: String? = null
 ) {
     fun effectiveAppName(): String =
         rtdbState.snapshot.appConfig.displayAppName.trim().ifBlank {

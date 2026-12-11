@@ -292,6 +292,7 @@ fun ApiKeySectionScreen(
     uiState: VenomUiState,
     onBack: () -> Unit,
     onSaveApiKey: (String) -> Unit,
+    onTestApiKey: (String) -> Unit = {},
     onOpenAiStudio: () -> Unit
 ) {
     var apiKeyDraft by remember(uiState.settings.apiKey) { mutableStateOf(uiState.settings.apiKey) }
@@ -317,14 +318,23 @@ fun ApiKeySectionScreen(
                     color = VenomColors.TextPrimary
                 )
                 Text(
-                    text = if (uiState.settings.hasApiKey) {
-                        val last4 = uiState.settings.apiKey.takeLast(4)
-                        "ACTIVE (••••$last4)"
-                    } else {
-                        "NOT CONFIGURED"
+                    text = when {
+                        uiState.settings.hasApiKey && uiState.isApiKeyLiveVerified -> {
+                            val last4 = uiState.settings.apiKey.takeLast(4)
+                            "LIVE VERIFIED (••••$last4)"
+                        }
+                        uiState.settings.hasApiKey -> {
+                            val last4 = uiState.settings.apiKey.takeLast(4)
+                            "UNVERIFIED (••••$last4)"
+                        }
+                        else -> "NOT CONFIGURED"
                     },
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (uiState.settings.hasApiKey) VenomColors.EmeraldAccent else VenomColors.AmberAccent,
+                    color = when {
+                        uiState.settings.hasApiKey && uiState.isApiKeyLiveVerified -> VenomColors.EmeraldAccent
+                        uiState.settings.hasApiKey -> VenomColors.CyanAccent
+                        else -> VenomColors.AmberAccent
+                    },
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -379,6 +389,37 @@ fun ApiKeySectionScreen(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("Save Gemini API Key", fontWeight = FontWeight.Bold)
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            OutlinedButton(
+                onClick = { onTestApiKey(apiKeyDraft) },
+                enabled = !uiState.isTestingApiKey && apiKeyDraft.isNotBlank(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+                border = BorderStroke(1.dp, VenomColors.EmeraldAccent),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_shield),
+                    contentDescription = null,
+                    tint = VenomColors.EmeraldAccent,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = if (uiState.isTestingApiKey) "Verifying Live Connection..." else "Test & Verify Connection",
+                    color = VenomColors.TextPrimary,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            if (!uiState.apiKeyVerificationMessage.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = uiState.apiKeyVerificationMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (uiState.isApiKeyLiveVerified) VenomColors.EmeraldAccent else VenomColors.AmberAccent
+                )
             }
         }
 

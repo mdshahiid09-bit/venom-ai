@@ -393,6 +393,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     uiState = uiState,
                     onBack = { viewModel.navigateBack() },
                     onSaveApiKey = { viewModel.saveApiKey(it) },
+                    onTestApiKey = { viewModel.testAndVerifyGeminiApiKey(it) },
                     onOpenAiStudio = { openGoogleAiStudio() }
                 )
 

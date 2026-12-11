@@ -1,3 +1,11 @@
+## v1.0.156 (Build 157) — Critical Paid Plan & Entitlement Security Hardening
+- **Security Audit Report (`docs/SECURITY_AUDIT_PAID_PLAN.md`)**: Documented all entitlement bypass vectors, remediation steps, and 7 manual verification scenarios.
+- **Single Source of Truth (`security/EntitlementManager.kt`)**: Centralized `AccessSource` (`Free`, `PaidSubscription`, `UserOwnApiKey`), `EntitlementTier`, `PaidFeature`, and read-only `StateFlow<Entitlement>` with zero AI-callable mutation methods.
+- **Live API Key Verification (`security/ApiKeyVerificationService.kt`)**: Enforced per-provider format validation + real lightweight HTTP validation + SHA-256 fingerprint persistence in encrypted storage + immediate HTTP `401/403` revocation and downgrade.
+- **AI & Tool Layer Lockdown**: Expanded `PlanEntitlementEngine.ALL_LOCKED_TOOLS` from 23 to all 50 paid tools, enforced code-level `entitlementManager.canUseTool(...)` before tool execution in `VenomViewModel`, injected read-only `[APP-VERIFIED ENTITLEMENT STATE]` guard into `SystemPromptEngine`, gated overlay/edge setting updates, and updated `ApiKeySectionScreen` with live verification badge + `Test & Verify Connection` button.
+- **Automated Security Tests (`EntitlementSecurityTest.kt`)**: Added 7 unit tests covering repeated chat lies, fake keys, live-verified BYOK keys, 401 revocation, prompt injection, paid subscribers, and app restarts.
+- **Zero Regressions**: WhatsApp Automation (Parts 1–4), wake word, Vosk, Build Studio UI, and all existing features untouched.
+
 # Release Notes — Venom Ai v1.0.155
 
 ## What's New & Fixed (WhatsApp Baileys v7.2.0 `bad-request` Fix + Part 4 Complete)

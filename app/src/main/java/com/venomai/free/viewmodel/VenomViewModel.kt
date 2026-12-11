@@ -59,6 +59,13 @@ import com.venomai.free.data.model.CustomerLicenseState
 import com.venomai.free.data.model.GirlfriendModeConfig
 import com.venomai.free.data.model.LicenseEvaluator
 import com.venomai.free.data.model.PlanEntitlementEngine
+import com.venomai.free.security.ApiKeyVerificationResult
+import com.venomai.free.security.ApiKeyVerificationService
+import com.venomai.free.security.Entitlement
+import com.venomai.free.security.EntitlementManager
+import com.venomai.free.security.PaidFeature
+import com.venomai.free.security.VenomEntitlementManager
+import com.venomai.free.security.VerifiedEntitlementSnapshot
 import com.venomai.free.data.model.PlanTier
 import com.venomai.free.data.model.GlobalCustomInstructionsConfig
 import com.venomai.free.data.model.OrbStyle
@@ -123,18 +130,60 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private val _uiState = MutableStateFlow(VenomUiState())
     val uiState: StateFlow<VenomUiState> = _uiState.asStateFlow()
 
+    private val apiKeyVerificationService = ApiKeyVerificationService()
+
     val taskAgentOrchestrator = com.venomai.free.taskagent.TaskAgentOrchestrator(
         context = appContext,
         fallbackGeminiKeyProvider = { _uiState.value.settings.apiKey },
-        isPaidPlanProvider = { _uiState.value.currentEntitlements().effectivePlan != PlanTier.FREE },
+        isPaidPlanProvider = { entitlementManager.entitlement.value.isPaidSubscription },
         onLiveInspectorMessage = { summary ->
             appendTranscriptMessage(
                 role = TranscriptRole.VENOM,
                 text = summary
             )
-        }
+        },
+        isByokVerifiedProvider = { entitlementManager.entitlement.value.isUserOwnApiKeyVerified },
+        onVerificationChanged = { refreshEntitlementsNow() }
     ).also {
         com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator = it
+    }
+
+    val entitlementManager: VenomEntitlementManager = VenomEntitlementManager(
+        snapshotProvider = {
+            val st = _uiState.value
+            val taskCfg = taskAgentOrchestrator.uiState.value.config
+            val primaryProv = taskCfg.primaryProvider
+            VerifiedEntitlementSnapshot(
+                licenseState = st.licenseState,
+                freePlanPolicy = st.rtdbState.snapshot.freePlanPolicy,
+                featureFlags = st.rtdbState.snapshot.featureFlags,
+                activeProviderId = "GEMINI",
+                activeBaseUrl = "https://generativelanguage.googleapis.com/v1beta",
+                activeModelId = st.settings.modelId,
+                activeRawApiKey = st.settings.apiKey,
+                storedKeyRecord = storage.loadApiKeyVerificationRecord(),
+                secondaryProviderId = primaryProv.name,
+                secondaryBaseUrl = taskCfg.effectiveBaseUrl(primaryProv),
+                secondaryModelId = taskCfg.primaryModel,
+                secondaryRawApiKey = taskAgentOrchestrator.configStore.getProviderApiKey(primaryProv),
+                secondaryKeyRecord = taskAgentOrchestrator.configStore.loadProviderVerificationRecord(primaryProv)
+            )
+        },
+        onInvalidateStoredKeyRecord = { providerId, reason ->
+            if (providerId.equals("GEMINI", ignoreCase = true) || providerId.isBlank()) {
+                storage.clearApiKeyVerificationRecord(reason)
+            }
+            com.venomai.free.taskagent.TaskAiProvider.entries
+                .firstOrNull { it.name.equals(providerId, ignoreCase = true) }
+                ?.let { prov -> taskAgentOrchestrator.configStore.clearProviderVerificationRecord(prov, reason) }
+        }
+    )
+    val entitlement: StateFlow<Entitlement> = entitlementManager.entitlement
+
+    fun refreshEntitlementsNow() {
+        entitlementManager.refreshNow()
+        val entNow = entitlementManager.entitlement.value
+        _uiState.update { it.copy(isApiKeyLiveVerified = entNow.isUserOwnApiKeyVerified) }
     }
     val taskAgentState: StateFlow<com.venomai.free.taskagent.TaskAgentUiState> = taskAgentOrchestrator.uiState
 
@@ -712,6 +761,17 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 message.contains("API key", ignoreCase = true) ||
                 isQuotaOrUnsupported
 
+            if (message.contains("401") || message.contains("403")) {
+                val httpCode = if (message.contains("403")) 403 else 401
+                entitlementManager.onAuthFailure("GEMINI", httpCode, "Gemini API key rejected (HTTP $httpCode).")
+                _uiState.update {
+                    it.copy(
+                        isApiKeyLiveVerified = false,
+                        apiKeyVerificationMessage = "API key rejected (HTTP $httpCode). Access downgraded to FREE until re-verified."
+                    )
+                }
+            }
+
             if (!userRequestedStop && !isAuthError && retryAttempts < MAX_AUTO_RETRIES) {
                 retryAttempts++
                 val attempt = retryAttempts
@@ -829,7 +889,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             if (adapted != target.embedding) {
                 val updatedList = ownerVoiceStore.upsertOwner(target.copy(embedding = adapted))
                 _uiState.update { it.copy(enrolledOwners = updatedList) }
-                syncAudioEngineOwnerGate()
+                refreshEntitlementsNow()
+        syncAudioEngineOwnerGate()
         com.venomai.free.overlay.data.OverlaySettingsRepository.init(appContext)
         com.venomai.free.overlay.edge.EdgeVisionRepository.init(appContext)
         val initialPaid = _uiState.value.currentEntitlements().effectivePlan != PlanTier.FREE
@@ -1773,7 +1834,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             plans = current.rtdbState.snapshot.plans,
             featureFlags = current.rtdbState.snapshot.featureFlags,
             appName = current.effectiveAppName(),
-            developerName = current.effectiveDeveloperName()
+            developerName = current.effectiveDeveloperName(),
+            verifiedEntitlement = entitlementManager.entitlement.value
         )
     }
 
@@ -1792,10 +1854,16 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 state.rtdbState.snapshot.freePlanPolicy,
                 state.rtdbState.snapshot.featureFlags
             )
+            refreshEntitlementsNow()
+            val effectiveBlockedTools = if (entitlementManager.canUse(PaidFeature.ALL_DEVICE_TOOLS)) {
+                emptySet()
+            } else {
+                ent.blockedTools
+            }
             val runs = aiBrain.toolOrchestrator.executeBatch(
                 calls = standardAndAppCalls,
                 maxToolsOverride = ent.maxToolsPerTurn,
-                blockedTools = ent.blockedTools,
+                blockedTools = effectiveBlockedTools,
                 planLabel = ent.effectivePlan.name,
                 lockMessageOverride = ent.freeLockMessage,
                 onToolStarted = { call ->
@@ -1813,7 +1881,16 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     addLog("TOOL", "${call.name} -> ${res.chatNotice}", isError = res.isError)
                 },
                 customAppToolExecutor = { call ->
-                    when {
+                    if (!entitlementManager.canUseTool(call.name)) {
+                        navigateTo(AppScreen.PlansLicenseSection)
+                        ToolExecutionResult(
+                            responseText = ent.freeLockMessage.ifBlank {
+                                "${call.name} requires an active PRO/MAX plan or a live-verified API key in Settings -> AI Configuration."
+                            },
+                            chatNotice = "Plan or verified key required",
+                            isError = true
+                        )
+                    } else when {
                         call.name == "set_ui_design_tool" -> executeSetUiDesignTool(call)
                         com.venomai.free.overlay.data.OverlayAiToolHandler.handles(call.name) -> {
                             val isPaid = _uiState.value.currentEntitlements().effectivePlan != PlanTier.FREE
@@ -3085,8 +3162,68 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 settings = updated,
                 errorBanner = null,
-                snackbarMessage = if (cleaned.isNotEmpty()) "Gemini API key saved securely." else "Gemini API key cleared."
+                isApiKeyLiveVerified = false,
+                apiKeyVerificationMessage = if (cleaned.isNotEmpty()) {
+                    "Key saved securely. Tap 'Test & Verify Connection' to validate it live."
+                } else null,
+                snackbarMessage = if (cleaned.isNotEmpty()) "Gemini API key saved. Tap Test & Verify to activate." else "Gemini API key cleared."
             )
+        }
+        refreshEntitlementsNow()
+    }
+
+    fun testAndVerifyGeminiApiKey(rawKeyOverride: String? = null) {
+        val candidate = (rawKeyOverride ?: _uiState.value.settings.apiKey).trim()
+        if (candidate != _uiState.value.settings.apiKey) {
+            storage.saveApiKey(candidate)
+            _uiState.update { it.copy(settings = it.settings.copy(apiKey = candidate)) }
+        }
+        val modelId = _uiState.value.settings.modelId
+        _uiState.update {
+            it.copy(
+                isTestingApiKey = true,
+                apiKeyVerificationMessage = "Testing live connection..."
+            )
+        }
+        viewModelScope.launch {
+            val result = apiKeyVerificationService.verifyLive(
+                providerId = "GEMINI",
+                rawKey = candidate,
+                baseUrl = "https://generativelanguage.googleapis.com/v1beta",
+                modelId = modelId
+            )
+            when (result) {
+                is ApiKeyVerificationResult.Valid -> {
+                    storage.saveApiKeyVerificationRecord(result.record)
+                    refreshEntitlementsNow()
+                    addLog("VAULT", "Gemini API key live verification succeeded (masked)")
+                    _uiState.update {
+                        it.copy(
+                            isTestingApiKey = false,
+                            isApiKeyLiveVerified = true,
+                            apiKeyVerificationMessage = result.message,
+                            snackbarMessage = "API key verified live!"
+                        )
+                    }
+                }
+                is ApiKeyVerificationResult.Invalid -> {
+                    storage.clearApiKeyVerificationRecord(result.reason)
+                    if (result.httpCode == 401 || result.httpCode == 403) {
+                        entitlementManager.onAuthFailure("GEMINI", result.httpCode, result.reason)
+                    } else {
+                        refreshEntitlementsNow()
+                    }
+                    addLog("VAULT", "Gemini API key live verification failed: ${result.reason}", isError = true)
+                    _uiState.update {
+                        it.copy(
+                            isTestingApiKey = false,
+                            isApiKeyLiveVerified = false,
+                            apiKeyVerificationMessage = result.reason,
+                            snackbarMessage = result.reason
+                        )
+                    }
+                }
+            }
         }
     }
 

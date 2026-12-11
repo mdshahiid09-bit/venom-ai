@@ -84,6 +84,7 @@ data class PlanEntitlements(
             "Pehle license key activate karo — tools aur advanced features unlock karne ke liye Plans & License mein apni key daalein."
 
         val ALL_LOCKED_TOOLS = setOf(
+            // Core device & memory tools (23)
             "set_torch",
             "get_time",
             "get_battery",
@@ -106,7 +107,37 @@ data class PlanEntitlements(
             "call_contact",
             "get_recent_notifications",
             "manage_favorite_contacts",
-            "run_website"
+            "run_website",
+            // Phase 1 utility & system tools (11)
+            "screenshot_capture_tool",
+            "battery_saver_mode_tool",
+            "dark_mode_tool",
+            "mute_on_off_tool",
+            "lock_screen_tool",
+            "reading_mode_tool",
+            "vibrate_mode_tool",
+            "ultra_battery_saver_mode_tool",
+            "lock_orientation_mode_tool",
+            "web_search_tool",
+            "set_ui_design_tool",
+            // Smart Gateway & automation tools (10)
+            "read_screen_tool",
+            "screen_action_tool",
+            "hardware_control_gateway",
+            "communication_sos_gateway",
+            "productivity_media_gateway",
+            "weather_travel_gateway",
+            "task_agent_gateway",
+            "hidden_terminal_gateway",
+            "image_generate",
+            "whatsapp_automation_gateway",
+            // Premium overlay & edge mutation tools (6)
+            "set_overlay_style",
+            "update_overlay_setting",
+            "preview_overlay_style",
+            "set_edge_style",
+            "update_edge_setting",
+            "preview_edge_style"
         )
     }
 }

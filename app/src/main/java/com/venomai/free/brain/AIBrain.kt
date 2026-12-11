@@ -83,7 +83,8 @@ class AIBrain(
         plans: List<RemotePlanCatalogItem> = emptyList(),
         featureFlags: RemoteFeatureFlags = RemoteFeatureFlags(),
         appName: String = com.venomai.free.config.DeveloperIdentity.APP_NAME,
-        developerName: String = com.venomai.free.config.DeveloperIdentity.DEVELOPER_NAME
+        developerName: String = com.venomai.free.config.DeveloperIdentity.DEVELOPER_NAME,
+        verifiedEntitlement: com.venomai.free.security.Entitlement? = null
     ): String {
         val boundedHistory = AIContextProvider.assembleBoundedContext(recentContext)
         val safeMemories = if (settings.memoryPaused) emptyList() else memories
@@ -102,7 +103,8 @@ class AIBrain(
             plans = plans,
             featureFlags = featureFlags,
             appName = appName,
-            developerName = developerName
+            developerName = developerName,
+            verifiedEntitlement = verifiedEntitlement
         )
     }
 

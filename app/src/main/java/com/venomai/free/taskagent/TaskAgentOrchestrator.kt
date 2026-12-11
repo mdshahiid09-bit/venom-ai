@@ -36,7 +36,9 @@ class TaskAgentOrchestrator(
     context: Context,
     private val fallbackGeminiKeyProvider: () -> String,
     private val isPaidPlanProvider: () -> Boolean,
-    private val onLiveInspectorMessage: (String) -> Unit = {}
+    private val onLiveInspectorMessage: (String) -> Unit = {},
+    private val isByokVerifiedProvider: () -> Boolean = { false },
+    private val onVerificationChanged: () -> Unit = {}
 ) {
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -119,6 +121,7 @@ class TaskAgentOrchestrator(
             }
             syncKeyStatus(updated)
         }
+        onVerificationChanged()
         scope.launch { configStore.saveConfig(updated) }
     }
 
@@ -293,6 +296,21 @@ class TaskAgentOrchestrator(
                 finalCfg = finalCfg.withSavedModelFor(cfg.primaryProvider, finalCfg.primaryModel, clearValidationFlag = true)
                 configStore.saveConfig(finalCfg)
             }
+            if (outcome.success && apiKey.isNotBlank()) {
+                val verifiedRecord = com.venomai.free.security.ApiKeyVerificationRecord(
+                    providerId = cfg.primaryProvider.name,
+                    baseUrl = finalCfg.effectiveBaseUrl(cfg.primaryProvider),
+                    modelId = finalCfg.primaryModel.trim(),
+                    keyFingerprint = com.venomai.free.security.ApiKeyFingerprinter.sha256Hex(apiKey),
+                    validated = true,
+                    validatedAt = now,
+                    lastFailureReason = ""
+                )
+                configStore.saveProviderVerificationRecord(cfg.primaryProvider, verifiedRecord)
+            } else {
+                configStore.clearProviderVerificationRecord(cfg.primaryProvider, outcome.message)
+            }
+            onVerificationChanged()
             _uiState.update { state ->
                 state.copy(
                     config = finalCfg,
@@ -308,14 +326,9 @@ class TaskAgentOrchestrator(
     // ─── BYOK PLAN GATING ────────────────────────────────────────────────────────
 
     private fun canUseAdvancedFeature(needsKeySlot: String = "primary"): Pair<Boolean, String?> {
-        val hasByok = when (needsKeySlot) {
-            "image" -> configStore.getImageApiKey().isNotBlank() || configStore.getPrimaryApiKey().isNotBlank()
-            "video" -> configStore.getVideoApiKey().isNotBlank() || configStore.getPrimaryApiKey().isNotBlank()
-            else -> configStore.hasAnyByokKey()
-        }
-        if (hasByok) return true to null
         if (isPaidPlanProvider()) return true to null
-        return false to "Ye feature PRO/MAX plan mein unlocked hai — ya Task Settings -> AI Configuration mein apni free BYOK API key add karke turant use karein."
+        if (isByokVerifiedProvider()) return true to null
+        return false to "Ye feature PRO/MAX plan mein unlocked hai — ya Settings -> AI Configuration mein apni valid API key add karke Test Connection verify karein."
     }
 
     private fun resolvePrimaryKey(cfg: TaskAgentConfig): String {

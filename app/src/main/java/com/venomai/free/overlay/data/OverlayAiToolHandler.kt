@@ -108,6 +108,14 @@ object OverlayAiToolHandler {
                         isError = true
                     )
                 }
+                if (!isPaidPlan && key != "enabled") {
+                    onOpenUpgrade()
+                    return ToolExecutionResult(
+                        responseText = "Customizing overlay '$key' requires a PRO or MAX plan. Opened Plans & License.",
+                        chatNotice = "PRO required",
+                        isError = true
+                    )
+                }
                 handleOverlaySettingUpdate(context, key, value)
             }
 
@@ -187,6 +195,14 @@ object OverlayAiToolHandler {
             "update_edge_setting" -> {
                 val key = args["key"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
                 val value = args["value"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                if (!isPaidPlan && key != "enabled") {
+                    onOpenUpgrade()
+                    return ToolExecutionResult(
+                        responseText = "Customizing edge '$key' requires a PRO or MAX plan. Opened Plans & License.",
+                        chatNotice = "PRO required",
+                        isError = true
+                    )
+                }
                 when (key) {
                     "enabled" -> {
                         val b = value.toBooleanStrictOrNull() ?: return invalidValue(key, value)

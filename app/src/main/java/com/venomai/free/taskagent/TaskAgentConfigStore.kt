@@ -7,6 +7,7 @@ import androidx.security.crypto.MasterKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
+import com.venomai.free.security.ApiKeyVerificationRecord
 import kotlinx.serialization.json.Json
 
 /**
@@ -255,8 +256,13 @@ class TaskAgentConfigStore(context: Context) {
     }
 
     fun saveProviderApiKey(provider: TaskAiProvider, key: String) {
-        writeKeyInternal(providerKeyName(provider), key)
-        if (sanitizeApiKey(key).isBlank()) {
+        val previous = readKeyInternal(providerKeyName(provider))
+        val cleaned = sanitizeApiKey(key)
+        writeKeyInternal(providerKeyName(provider), cleaned)
+        if (cleaned != previous || cleaned.isBlank()) {
+            clearProviderVerificationRecord(provider, "API key changed; live verification required.")
+        }
+        if (cleaned.isBlank()) {
             val legacy = readKeyInternal(KEY_LEGACY_PRIMARY_API)
             val detected = detectProviderFromKey(legacy)
             if (detected == null || detected == provider) {
@@ -267,6 +273,7 @@ class TaskAgentConfigStore(context: Context) {
 
     fun clearProviderApiKey(provider: TaskAiProvider) {
         writeKeyInternal(providerKeyName(provider), "")
+        clearProviderVerificationRecord(provider, "API key cleared.")
         val legacy = readKeyInternal(KEY_LEGACY_PRIMARY_API)
         val detected = detectProviderFromKey(legacy)
         if (detected == null || detected == provider) {
@@ -280,6 +287,41 @@ class TaskAgentConfigStore(context: Context) {
         saveProviderApiKey(to, key)
         clearProviderApiKey(from)
         return true
+    }
+
+    private fun verificationKeyName(provider: TaskAiProvider): String =
+        "provider_key_verification_v1_${provider.name}"
+
+    fun loadProviderVerificationRecord(provider: TaskAiProvider): ApiKeyVerificationRecord? {
+        val raw = runCatching { getSecurePrefs().getString(verificationKeyName(provider), null) }.getOrNull()
+            ?: return null
+        return runCatching { json.decodeFromString<ApiKeyVerificationRecord>(raw) }.getOrNull()
+    }
+
+    fun saveProviderVerificationRecord(provider: TaskAiProvider, record: ApiKeyVerificationRecord) {
+        runCatching {
+            getSecurePrefs().edit()
+                .putString(verificationKeyName(provider), json.encodeToString(record))
+                .commit()
+        }
+    }
+
+    fun clearProviderVerificationRecord(provider: TaskAiProvider, reason: String = "") {
+        runCatching {
+            if (reason.isBlank()) {
+                getSecurePrefs().edit().remove(verificationKeyName(provider)).commit()
+            } else {
+                val invalidated = ApiKeyVerificationRecord(
+                    providerId = provider.name,
+                    validated = false,
+                    validatedAt = 0L,
+                    lastFailureReason = reason
+                )
+                getSecurePrefs().edit()
+                    .putString(verificationKeyName(provider), json.encodeToString(invalidated))
+                    .commit()
+            }
+        }
     }
 
     fun getSavedProvidersSet(): Set<TaskAiProvider> {

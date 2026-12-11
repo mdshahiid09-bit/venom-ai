@@ -19,6 +19,7 @@ import com.venomai.free.data.model.UltraBatterySaverConfig
 import com.venomai.free.data.model.UserPersonalProfile
 import com.venomai.free.data.model.VoiceCatalog
 import com.venomai.free.data.model.VenomSettings
+import com.venomai.free.security.ApiKeyVerificationRecord
 import com.venomai.free.data.remote.DismissedAnnouncementRecord
 import com.venomai.free.data.remote.RemoteFreePlanPolicy
 import kotlinx.serialization.encodeToString
@@ -135,7 +136,50 @@ class SecurePreferences(context: Context) {
     }
 
     fun saveApiKey(apiKey: String) {
-        encryptedPrefs.edit().putString(KEY_API_KEY, apiKey.trim()).apply()
+        val cleaned = apiKey.trim()
+        val previous = encryptedPrefs.getString(KEY_API_KEY, "")?.trim().orEmpty()
+        encryptedPrefs.edit().putString(KEY_API_KEY, cleaned).apply()
+        if (cleaned != previous || cleaned.isEmpty()) {
+            clearApiKeyVerificationRecord("API key changed; live verification required.")
+        }
+    }
+
+    fun loadApiKeyVerificationRecord(): ApiKeyVerificationRecord? {
+        val raw = encryptedPrefs.getString(KEY_API_KEY_VERIFICATION_JSON, null) ?: return null
+        return try {
+            json.decodeFromString<ApiKeyVerificationRecord>(raw)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun saveApiKeyVerificationRecord(record: ApiKeyVerificationRecord) {
+        try {
+            encryptedPrefs.edit()
+                .putString(KEY_API_KEY_VERIFICATION_JSON, json.encodeToString(record))
+                .apply()
+        } catch (_: Exception) {
+            // Non-fatal
+        }
+    }
+
+    fun clearApiKeyVerificationRecord(reason: String = "") {
+        try {
+            if (reason.isBlank()) {
+                encryptedPrefs.edit().remove(KEY_API_KEY_VERIFICATION_JSON).apply()
+            } else {
+                val invalidated = ApiKeyVerificationRecord(
+                    validated = false,
+                    validatedAt = 0L,
+                    lastFailureReason = reason
+                )
+                encryptedPrefs.edit()
+                    .putString(KEY_API_KEY_VERIFICATION_JSON, json.encodeToString(invalidated))
+                    .apply()
+            }
+        } catch (_: Exception) {
+            // Non-fatal
+        }
     }
 
     fun saveSettings(settings: VenomSettings) {
@@ -681,6 +725,7 @@ class SecurePreferences(context: Context) {
         private const val CONFIG_PREFS_NAME = "venom_ai_config"
 
         private const val KEY_API_KEY = "gemini_api_key"
+        private const val KEY_API_KEY_VERIFICATION_JSON = "venom_api_key_verification_v1"
         private const val KEY_CHAT_VISION_PROVIDER = "venom_chat_vision_provider"
         private const val KEY_CHAT_VISION_MODEL = "venom_chat_vision_model"
         private const val KEY_CHAT_VISION_BASE_URL = "venom_chat_vision_base_url"
