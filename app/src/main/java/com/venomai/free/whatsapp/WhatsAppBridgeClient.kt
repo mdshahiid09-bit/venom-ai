@@ -2,6 +2,7 @@ package com.venomai.free.whatsapp
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -14,29 +15,71 @@ class WhatsAppBridgeClient {
 
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
     private val http = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(45, TimeUnit.SECONDS)
-        .writeTimeout(25, TimeUnit.SECONDS)
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(35, TimeUnit.SECONDS)
+        .writeTimeout(20, TimeUnit.SECONDS)
+        .followRedirects(false)
         .build()
+
+    fun validateBridgeInputs(rawUrl: String, rawToken: String): String? {
+        val url = rawUrl.trim().trimEnd('/')
+        val token = rawToken.trim()
+
+        if (url.isBlank()) {
+            return "Render Bridge URL is required."
+        }
+        val parsed = url.toHttpUrlOrNull()
+            ?: return "Invalid Bridge URL format. Use a full URL like https://your-bridge.onrender.com"
+
+        if (parsed.scheme != "https" && parsed.scheme != "http") {
+            return "Bridge URL must start with https://"
+        }
+        val host = parsed.host.lowercase()
+        if (host.isBlank() || !host.contains(".") && host != "localhost") {
+            return "Invalid Bridge host '$host'. Enter your real deployed Render URL."
+        }
+        if (url.contains("<") || url.contains(">") || host.contains("example.com")) {
+            return "Placeholder URL detected. Enter your real Render Bridge URL."
+        }
+        if (token.isBlank()) {
+            return "Bridge Auth Token is required."
+        }
+        if (token.length < 8) {
+            return "Bridge Auth Token is too short (minimum 8 characters)."
+        }
+        if (token.startsWith("replace-with", ignoreCase = true) || token.contains("<")) {
+            return "Placeholder Auth Token detected. Enter your real BRIDGE_AUTH_TOKEN from Render."
+        }
+        return null
+    }
 
     private fun cleanBase(url: String): String = url.trim().trimEnd('/')
 
     private fun parseError(body: String, code: Int): String {
-        return runCatching {
+        val parsedMsg = runCatching {
             val obj = JSONObject(body)
-            obj.optString("error").ifBlank { "HTTP $code" }
-        }.getOrElse { "HTTP $code: ${body.take(140)}" }
+            obj.optString("error").takeIf { it.isNotBlank() }
+        }.getOrNull()
+
+        return when (code) {
+            401 -> parsedMsg ?: "Invalid Bridge Auth Token (HTTP 401 Unauthorized)."
+            403 -> parsedMsg ?: "Access denied by Bridge server (HTTP 403 Forbidden)."
+            404 -> parsedMsg ?: "Venom WhatsApp Bridge API not found at this URL (HTTP 404)."
+            502, 503, 504 -> parsedMsg ?: "Bridge server is waking up or unavailable (HTTP $code). Retry in 20 seconds."
+            else -> parsedMsg ?: "Bridge request failed (HTTP $code)."
+        }
     }
 
     suspend fun checkHealth(baseUrl: String): Result<WhatsAppBridgeHealth> = withContext(Dispatchers.IO) {
         val base = cleanBase(baseUrl)
-        if (base.isBlank()) {
-            return@withContext Result.failure(IllegalArgumentException("Bridge URL is empty."))
-        }
+        val parsedUrl = "$base/health".toHttpUrlOrNull()
+            ?: return@withContext Result.failure(IllegalArgumentException("Invalid Bridge URL format."))
+
         runCatching {
             val req = Request.Builder()
-                .url("$base/health")
+                .url(parsedUrl)
                 .header("Cache-Control", "no-cache")
+                .header("Accept", "application/json")
                 .get()
                 .build()
             http.newCall(req).execute().use { resp ->
@@ -44,11 +87,28 @@ class WhatsAppBridgeClient {
                 if (!resp.isSuccessful) {
                     throw IllegalStateException(parseError(raw, resp.code))
                 }
-                val obj = JSONObject(raw)
+                val obj = runCatching { JSONObject(raw) }.getOrElse {
+                    throw IllegalStateException("Server did not return valid JSON. Check that this URL is your Venom WhatsApp Bridge.")
+                }
+                val service = obj.optString("service", "")
+                val ok = obj.optBoolean("ok", false)
+                if (!ok || service != WhatsAppBridgeHealth.EXPECTED_SERVICE_NAME) {
+                    throw IllegalStateException(
+                        "Not a valid Venom WhatsApp Bridge server (received service='${service.ifBlank { "unknown" }}')."
+                    )
+                }
+                val dbConnected = obj.optBoolean("dbConnected", false)
+                if (!dbConnected) {
+                    throw IllegalStateException(
+                        "Bridge server is online, but MongoDB Atlas is NOT connected. Check MONGODB_URI and 0.0.0.0/0 Network Access."
+                    )
+                }
                 WhatsAppBridgeHealth(
-                    ok = obj.optBoolean("ok", false),
-                    status = obj.optString("status", "unknown"),
-                    dbConnected = obj.optBoolean("dbConnected", false),
+                    ok = true,
+                    service = service,
+                    status = obj.optString("status", "alive"),
+                    dbConnected = true,
+                    authVerified = false,
                     activeSessions = obj.optInt("activeSessions", 0),
                     uptimeSec = obj.optLong("uptimeSec", 0L)
                 )
@@ -67,18 +127,27 @@ class WhatsAppBridgeClient {
         userId: String
     ): Result<AccountsListResponse> = withContext(Dispatchers.IO) {
         val base = cleanBase(baseUrl)
+        val url = if (userId.isNotBlank()) "$base/api/accounts?userId=$userId" else "$base/api/accounts"
+        val parsedUrl = url.toHttpUrlOrNull()
+            ?: return@withContext Result.failure(IllegalArgumentException("Invalid Bridge URL."))
+
         runCatching {
-            val url = if (userId.isNotBlank()) "$base/api/accounts?userId=$userId" else "$base/api/accounts"
             val req = Request.Builder()
-                .url(url)
+                .url(parsedUrl)
                 .header("Authorization", "Bearer ${token.trim()}")
                 .header("Cache-Control", "no-cache")
+                .header("Accept", "application/json")
                 .get()
                 .build()
             http.newCall(req).execute().use { resp ->
                 val raw = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) throw IllegalStateException(parseError(raw, resp.code))
-                val obj = JSONObject(raw)
+                val obj = runCatching { JSONObject(raw) }.getOrElse {
+                    throw IllegalStateException("Invalid JSON response from /api/accounts.")
+                }
+                if (!obj.optBoolean("ok", false)) {
+                    throw IllegalStateException(obj.optString("error").ifBlank { "Bridge rejected request." })
+                }
                 val arr = obj.optJSONArray("accounts") ?: JSONArray()
                 val list = mutableListOf<WhatsAppAccount>()
                 for (i in 0 until arr.length()) {
@@ -117,10 +186,15 @@ class WhatsAppBridgeClient {
                 val raw = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) throw IllegalStateException(parseError(raw, resp.code))
                 val obj = JSONObject(raw)
+                val code = obj.optString("pairingCode").trim()
+                val accountId = obj.optString("accountId").trim()
+                if (code.isBlank() || accountId.isBlank()) {
+                    throw IllegalStateException("Bridge did not return a valid 8-digit pairing code.")
+                }
                 WhatsAppPairingSession(
-                    accountId = obj.optString("accountId"),
+                    accountId = accountId,
                     phoneNumber = obj.optString("phoneNumber"),
-                    pairingCode = obj.optString("pairingCode"),
+                    pairingCode = code,
                     status = obj.optString("status", "PAIRING"),
                     isPolling = true
                 )
@@ -322,8 +396,8 @@ class WhatsAppBridgeClient {
     private fun parseHealth(obj: JSONObject?): WhatsAppAntiBanHealth {
         if (obj == null) return WhatsAppAntiBanHealth()
         return WhatsAppAntiBanHealth(
-            score = obj.optInt("score", 100),
-            status = obj.optString("status", "HEALTHY"),
+            score = obj.optInt("score", 0),
+            status = obj.optString("status", "UNKNOWN"),
             sentLastMinute = obj.optInt("sentLastMinute", 0),
             maxPerMinute = obj.optInt("maxPerMinute", 6),
             sentLastDay = obj.optInt("sentLastDay", 0),

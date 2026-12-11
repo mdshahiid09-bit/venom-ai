@@ -12,12 +12,21 @@ data class WhatsAppBridgeConfig(
 
 data class WhatsAppBridgeHealth(
     val ok: Boolean = false,
+    val service: String = "",
     val status: String = "disconnected",
     val dbConnected: Boolean = false,
+    val authVerified: Boolean = false,
     val activeSessions: Int = 0,
     val uptimeSec: Long = 0L,
     val error: String? = null
-)
+) {
+    fun isFullyVerified(): Boolean =
+        ok && service == EXPECTED_SERVICE_NAME && dbConnected && authVerified
+
+    companion object {
+        const val EXPECTED_SERVICE_NAME = "venom-whatsapp-bridge"
+    }
+}
 
 data class WhatsAppToggles(
     val masterEnabled: Boolean = true,
@@ -31,8 +40,8 @@ data class WhatsAppToggles(
 )
 
 data class WhatsAppAntiBanHealth(
-    val score: Int = 100,
-    val status: String = "HEALTHY", // HEALTHY | CAUTION | THROTTLED
+    val score: Int = 0,
+    val status: String = "UNKNOWN", // HEALTHY | CAUTION | THROTTLED
     val sentLastMinute: Int = 0,
     val maxPerMinute: Int = 6,
     val sentLastDay: Int = 0,
@@ -74,6 +83,7 @@ data class WhatsAppLogEntry(
 data class WhatsAppAutomationUiState(
     val config: WhatsAppBridgeConfig = WhatsAppBridgeConfig(),
     val bridgeHealth: WhatsAppBridgeHealth = WhatsAppBridgeHealth(),
+    val isBridgeVerified: Boolean = false,
     val killSwitchActive: Boolean = false,
     val accounts: List<WhatsAppAccount> = emptyList(),
     val activePairing: WhatsAppPairingSession? = null,
@@ -81,9 +91,11 @@ data class WhatsAppAutomationUiState(
     val selectedAccountHealth: WhatsAppAntiBanHealth? = null,
     val logs: List<WhatsAppLogEntry> = emptyList(),
     val isLoading: Boolean = false,
+    val isLoadingLogs: Boolean = false,
     val isPairingRequesting: Boolean = false,
     val isTestingBridge: Boolean = false,
     val isSendingTest: Boolean = false,
     val statusBanner: String? = null,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val logsErrorMessage: String? = null
 )

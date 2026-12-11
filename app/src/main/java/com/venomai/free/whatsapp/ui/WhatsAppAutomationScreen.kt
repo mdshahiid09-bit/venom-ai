@@ -85,7 +85,7 @@ fun WhatsAppAutomationScreen(
     }
 
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = Accounts & Pairing, 1 = Live Logs & Health
-    var showBridgeConfig by remember { mutableStateOf(!state.config.isConfigured()) }
+    var showBridgeConfig by remember { mutableStateOf(!state.isBridgeVerified) }
     var bridgeUrlInput by remember(state.config.bridgeBaseUrl) { mutableStateOf(state.config.bridgeBaseUrl) }
     var bridgeTokenInput by remember(state.config.bridgeAuthToken) { mutableStateOf(state.config.bridgeAuthToken) }
     var showTokenPlain by remember { mutableStateOf(false) }
@@ -136,7 +136,10 @@ fun WhatsAppAutomationScreen(
                     color = VenomColors.TextSecondary
                 )
             }
-            IconButton(onClick = { controller.refreshAll() }) {
+            IconButton(
+                onClick = { controller.refreshAll() },
+                enabled = !state.isTestingBridge
+            ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_refresh),
                     contentDescription = "Refresh",
@@ -153,7 +156,7 @@ fun WhatsAppAutomationScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Owner Admin Kill-Switch Warning
-            if (state.killSwitchActive) {
+            if (state.isBridgeVerified && state.killSwitchActive) {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = VenomColors.CrimsonAccent.copy(alpha = 0.14f),
@@ -180,7 +183,7 @@ fun WhatsAppAutomationScreen(
                 }
             }
 
-            // Global Master Control + Bridge Connection Summary Card
+            // Global Master Control + Verified Bridge Connection Card
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -197,9 +200,13 @@ fun WhatsAppAutomationScreen(
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(
-                                painter = painterResource(R.drawable.ic_bolt),
+                                painter = painterResource(if (state.isBridgeVerified) R.drawable.ic_bolt else R.drawable.ic_warning),
                                 contentDescription = null,
-                                tint = if (state.config.masterEnabled) VenomColors.EmeraldAccent else VenomColors.TextMuted,
+                                tint = when {
+                                    state.isBridgeVerified && state.config.masterEnabled -> VenomColors.EmeraldAccent
+                                    state.isBridgeVerified -> VenomColors.AmberAccent
+                                    else -> VenomColors.CrimsonAccent
+                                },
                                 modifier = Modifier.size(22.dp)
                             )
                             Column {
@@ -210,24 +217,24 @@ fun WhatsAppAutomationScreen(
                                     color = VenomColors.TextPrimary
                                 )
                                 Text(
-                                    text = if (state.bridgeHealth.ok && state.bridgeHealth.dbConnected) {
-                                        "Bridge Online • MongoDB Connected (${state.bridgeHealth.activeSessions} active)"
-                                    } else if (state.config.isConfigured()) {
-                                        "Bridge Offline or Sleeping — tap Refresh"
-                                    } else {
-                                        "Bridge URL & Auth Token not configured yet"
+                                    text = when {
+                                        state.isTestingBridge -> "Verifying Bridge URL, MongoDB & Auth Token..."
+                                        state.isBridgeVerified -> "Verified Online • MongoDB OK • ${state.bridgeHealth.activeSessions} active"
+                                        state.config.isConfigured() -> "Connection Failed — Check Bridge URL & Auth Token"
+                                        else -> "Not Connected — Enter your real Render Bridge URL & Token"
                                     },
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = if (state.bridgeHealth.ok && state.bridgeHealth.dbConnected) {
-                                        VenomColors.EmeraldAccent
-                                    } else {
-                                        VenomColors.TextSecondary
+                                    color = when {
+                                        state.isTestingBridge -> VenomColors.CyanAccent
+                                        state.isBridgeVerified -> VenomColors.EmeraldAccent
+                                        else -> VenomColors.CrimsonAccent
                                     }
                                 )
                             }
                         }
                         Switch(
-                            checked = state.config.masterEnabled,
+                            checked = state.isBridgeVerified && state.config.masterEnabled,
+                            enabled = state.isBridgeVerified,
                             onCheckedChange = { controller.toggleGlobalMaster(it) },
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = Color.White,
@@ -256,13 +263,13 @@ fun WhatsAppAutomationScreen(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = if (showBridgeConfig) "Hide Bridge Setup" else "Bridge Setup",
+                                text = if (showBridgeConfig) "Hide Setup" else "Bridge Setup",
                                 color = VenomColors.CyanAccent
                             )
                         }
                     }
 
-                    if (showBridgeConfig) {
+                    if (showBridgeConfig || !state.isBridgeVerified) {
                         OutlinedTextField(
                             value = bridgeUrlInput,
                             onValueChange = { bridgeUrlInput = it },
@@ -276,7 +283,7 @@ fun WhatsAppAutomationScreen(
                             value = bridgeTokenInput,
                             onValueChange = { bridgeTokenInput = it },
                             label = { Text("Bridge Auth Token") },
-                            placeholder = { Text("BRIDGE_AUTH_TOKEN from Render") },
+                            placeholder = { Text("Exact BRIDGE_AUTH_TOKEN from Render") },
                             singleLine = true,
                             visualTransformation = if (showTokenPlain) VisualTransformation.None else PasswordVisualTransformation(),
                             trailingIcon = {
@@ -298,8 +305,11 @@ fun WhatsAppAutomationScreen(
                         ) {
                             Button(
                                 onClick = {
-                                    controller.saveBridgeConfig(bridgeUrlInput, bridgeTokenInput)
-                                    showBridgeConfig = false
+                                    controller.saveAndVerifyBridgeConfig(
+                                        baseUrl = bridgeUrlInput,
+                                        authToken = bridgeTokenInput,
+                                        onVerified = { showBridgeConfig = false }
+                                    )
                                 },
                                 enabled = !state.isTestingBridge,
                                 colors = ButtonDefaults.buttonColors(containerColor = VenomColors.EmeraldAccent),
@@ -312,28 +322,53 @@ fun WhatsAppAutomationScreen(
                                         color = Color.White
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Verifying...", color = Color.White)
+                                } else {
+                                    Text("Verify & Connect", color = Color.White)
                                 }
-                                Text("Save & Test Bridge", color = Color.White)
+                            }
+                            if (state.config.isConfigured() || bridgeUrlInput.isNotBlank() || bridgeTokenInput.isNotBlank()) {
+                                OutlinedButton(
+                                    onClick = {
+                                        bridgeUrlInput = ""
+                                        bridgeTokenInput = ""
+                                        controller.clearBridgeConfig()
+                                    },
+                                    enabled = !state.isTestingBridge
+                                ) {
+                                    Text("Clear")
+                                }
                             }
                         }
                     }
                 }
             }
 
-            // Status / Error Banner
+            // Real Error / Status Banner
             if (!state.errorMessage.isNullOrBlank()) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = VenomColors.CrimsonAccent.copy(alpha = 0.12f),
-                    border = BorderStroke(1.dp, VenomColors.CrimsonAccent.copy(alpha = 0.35f)),
+                    color = VenomColors.CrimsonAccent.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, VenomColors.CrimsonAccent.copy(alpha = 0.45f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = state.errorMessage.orEmpty(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = VenomColors.CrimsonAccent,
-                        modifier = Modifier.padding(12.dp)
-                    )
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_error),
+                            contentDescription = null,
+                            tint = VenomColors.CrimsonAccent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = state.errorMessage.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = VenomColors.CrimsonAccent
+                        )
+                    }
                 }
             } else if (!state.statusBanner.isNullOrBlank()) {
                 Surface(
@@ -342,209 +377,260 @@ fun WhatsAppAutomationScreen(
                     border = BorderStroke(1.dp, VenomColors.EmeraldAccent.copy(alpha = 0.35f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = state.statusBanner.orEmpty(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = VenomColors.EmeraldAccent,
-                        modifier = Modifier.padding(12.dp)
-                    )
-                }
-            }
-
-            // Tab Switcher (Screen 1: Accounts & Pairing | Screen 9: Live Logs & Anti-Ban Health)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                WaTabChip(
-                    label = "Accounts & Pairing (${state.accounts.size})",
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    modifier = Modifier.weight(1f)
-                )
-                WaTabChip(
-                    label = "Live Logs & Health",
-                    selected = selectedTab == 1,
-                    onClick = {
-                        selectedTab = 1
-                        controller.refreshLogsAndHealth()
-                    },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            if (selectedTab == 0) {
-                // Active 8-Digit Pairing Code Card
-                state.activePairing?.let { pairing ->
-                    PairingCodeCard(
-                        session = pairing,
-                        onCopy = {
-                            copyToClipboard(context, pairing.pairingCode)
-                            onFeedback("Pairing code ${pairing.pairingCode} copied.")
-                        },
-                        onOpenWhatsApp = {
-                            openWhatsAppApp(context, onFeedback)
-                        },
-                        onDismiss = { controller.dismissPairingCard() }
-                    )
-                }
-
-                // Add New WhatsApp Account (8-Digit Pairing)
-                GlassCard(modifier = Modifier.fillMaxWidth()) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_check),
+                            contentDescription = null,
+                            tint = VenomColors.EmeraldAccent,
+                            modifier = Modifier.size(18.dp)
+                        )
                         Text(
-                            text = "Link New WhatsApp Account (8-Digit Code)",
+                            text = state.statusBanner.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = VenomColors.EmeraldAccent
+                        )
+                    }
+                }
+            }
+
+            // Strict Gate: Do NOT show fake/empty pairing or health controls until Bridge + MongoDB + Auth Token are genuinely verified
+            if (!state.isBridgeVerified) {
+                EmptyOrLockedStateCard(
+                    iconRes = R.drawable.ic_shield,
+                    accent = VenomColors.AmberAccent,
+                    title = "Bridge Verification Required",
+                    body = "Enter your real Render Free Bridge URL and BRIDGE_AUTH_TOKEN above, then tap Verify & Connect. Venom AI verifies /health, MongoDB Atlas status, and your Bearer token before unlocking WhatsApp pairing and live logs."
+                )
+            } else {
+                // Tab Switcher (Screen 1: Accounts & Pairing | Screen 9: Live Logs & Anti-Ban Health)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    WaTabChip(
+                        label = "Accounts & Pairing (${state.accounts.size})",
+                        selected = selectedTab == 0,
+                        onClick = { selectedTab = 0 },
+                        modifier = Modifier.weight(1f)
+                    )
+                    WaTabChip(
+                        label = "Live Logs & Health",
+                        selected = selectedTab == 1,
+                        onClick = {
+                            selectedTab = 1
+                            controller.refreshLogsAndHealth()
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                if (selectedTab == 0) {
+                    // Active 8-Digit Pairing Code Card
+                    state.activePairing?.let { pairing ->
+                        PairingCodeCard(
+                            session = pairing,
+                            onCopy = {
+                                copyToClipboard(context, pairing.pairingCode)
+                                onFeedback("Pairing code ${pairing.pairingCode} copied.")
+                            },
+                            onOpenWhatsApp = {
+                                openWhatsAppApp(context, onFeedback)
+                            },
+                            onDismiss = { controller.dismissPairingCard() }
+                        )
+                    }
+
+                    // Add New WhatsApp Account (8-Digit Pairing)
+                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = "Link New WhatsApp Account (8-Digit Code)",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = VenomColors.TextPrimary
+                            )
+                            Text(
+                                text = "Enter your WhatsApp number with country code (10–15 digits, e.g. 919876543210) to request an official 8-digit Linked Devices code from WhatsApp.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = VenomColors.TextSecondary
+                            )
+                            OutlinedTextField(
+                                value = accountLabelInput,
+                                onValueChange = { accountLabelInput = it },
+                                label = { Text("Account Label") },
+                                placeholder = { Text("Personal / Business Support") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = waTextFieldColors()
+                            )
+                            OutlinedTextField(
+                                value = phoneInput,
+                                onValueChange = { phoneInput = it },
+                                label = { Text("WhatsApp Number (with Country Code)") },
+                                placeholder = { Text("919876543210") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = waTextFieldColors()
+                            )
+                            Button(
+                                onClick = {
+                                    controller.requestPairingCode(
+                                        label = accountLabelInput,
+                                        phoneNumber = phoneInput,
+                                        planTier = planTierName
+                                    )
+                                },
+                                enabled = !state.isPairingRequesting && !state.killSwitchActive && phoneInput.filter { it.isDigit() }.length >= 10,
+                                colors = ButtonDefaults.buttonColors(containerColor = VenomColors.CyanAccent),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                if (state.isPairingRequesting) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp,
+                                        color = Color.White
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Requesting Real 8-Digit Code...", color = Color.White)
+                                } else {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_add),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                        tint = Color.White
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Generate 8-Digit Pairing Code", color = Color.White)
+                                }
+                            }
+                        }
+                    }
+
+                    // Connected Accounts List
+                    Text(
+                        text = "Connected Accounts",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = VenomColors.TextPrimary
+                    )
+
+                    if (state.isLoading && state.accounts.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(24.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(color = VenomColors.CyanAccent)
+                        }
+                    } else if (state.accounts.isEmpty()) {
+                        EmptyOrLockedStateCard(
+                            iconRes = R.drawable.ic_chat,
+                            accent = VenomColors.CyanAccent,
+                            title = "No WhatsApp Accounts Linked Yet",
+                            body = "Your bridge is verified and ready. Enter your WhatsApp number above to generate an 8-digit Linked Devices pairing code."
+                        )
+                    } else {
+                        state.accounts.forEach { acc ->
+                            AccountItemCard(
+                                account = acc,
+                                onToggleMaster = { enabled -> controller.toggleAccountMaster(acc.accountId, enabled) },
+                                onPauseResume = { pause -> controller.setAccountPaused(acc.accountId, pause) },
+                                onLogout = { controller.logoutAccount(acc.accountId) },
+                                onTestSend = {
+                                    testSendTargetAccount = acc
+                                    testSendPhone = acc.phoneNumber
+                                },
+                                onOpenLogs = {
+                                    controller.selectAccountForLogs(acc.accountId)
+                                    selectedTab = 1
+                                }
+                            )
+                        }
+                    }
+                } else {
+                    // TAB 2: LIVE ACTIVITY LOGS & ANTI-BAN HEALTH DASHBOARD (Screen 9)
+                    if (state.accounts.isEmpty()) {
+                        EmptyOrLockedStateCard(
+                            iconRes = R.drawable.ic_shield,
+                            accent = VenomColors.CyanAccent,
+                            title = "No Account Selected",
+                            body = "Link at least one WhatsApp account first to view real Anti-Ban Health metrics and live activity logs."
+                        )
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            state.accounts.forEach { acc ->
+                                WaTabChip(
+                                    label = "${acc.label} (${acc.status})",
+                                    selected = acc.accountId == state.selectedLogAccountId,
+                                    onClick = { controller.selectAccountForLogs(acc.accountId) }
+                                )
+                            }
+                        }
+
+                        if (!state.logsErrorMessage.isNullOrBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = VenomColors.CrimsonAccent.copy(alpha = 0.14f),
+                                border = BorderStroke(1.dp, VenomColors.CrimsonAccent.copy(alpha = 0.4f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "Failed to load live health/logs: ${state.logsErrorMessage}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = VenomColors.CrimsonAccent,
+                                    modifier = Modifier.padding(12.dp)
+                                )
+                            }
+                        }
+
+                        if (state.isLoadingLogs && state.selectedAccountHealth == null) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(20.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator(color = VenomColors.CyanAccent)
+                            }
+                        } else if (state.selectedAccountHealth != null) {
+                            AntiBanHealthCard(
+                                health = state.selectedAccountHealth!!,
+                                onRefresh = { controller.refreshLogsAndHealth() }
+                            )
+                        }
+
+                        Text(
+                            text = "Live Activity Logs (${state.logs.size})",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = VenomColors.TextPrimary
                         )
-                        Text(
-                            text = "No QR scanner needed. Enter your WhatsApp number with country code (e.g. 919876543210) to get an official 8-digit Linked Devices pairing code.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = VenomColors.TextSecondary
-                        )
-                        OutlinedTextField(
-                            value = accountLabelInput,
-                            onValueChange = { accountLabelInput = it },
-                            label = { Text("Account Label") },
-                            placeholder = { Text("Personal / Business Support") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = waTextFieldColors()
-                        )
-                        OutlinedTextField(
-                            value = phoneInput,
-                            onValueChange = { phoneInput = it },
-                            label = { Text("WhatsApp Number (with Country Code)") },
-                            placeholder = { Text("919876543210") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = waTextFieldColors()
-                        )
-                        Button(
-                            onClick = {
-                                controller.requestPairingCode(
-                                    label = accountLabelInput,
-                                    phoneNumber = phoneInput,
-                                    planTier = planTierName
-                                )
-                            },
-                            enabled = !state.isPairingRequesting && phoneInput.trim().length >= 10,
-                            colors = ButtonDefaults.buttonColors(containerColor = VenomColors.CyanAccent),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            if (state.isPairingRequesting) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    strokeWidth = 2.dp,
-                                    color = Color.White
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Generating 8-Digit Code...", color = Color.White)
-                            } else {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_add),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                    tint = Color.White
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Generate 8-Digit Pairing Code", color = Color.White)
-                            }
-                        }
-                    }
-                }
 
-                // Connected Accounts List
-                Text(
-                    text = "Connected Accounts",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = VenomColors.TextPrimary
-                )
-
-                if (state.isLoading && state.accounts.isEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(24.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator(color = VenomColors.CyanAccent)
-                    }
-                } else if (state.accounts.isEmpty()) {
-                    GlassCard(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = "No WhatsApp accounts linked yet. Configure your Render Free Bridge URL above and generate an 8-digit pairing code to link your first account.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = VenomColors.TextSecondary,
-                            modifier = Modifier.padding(16.dp)
-                        )
-                    }
-                } else {
-                    state.accounts.forEach { acc ->
-                        AccountItemCard(
-                            account = acc,
-                            onToggleMaster = { enabled -> controller.toggleAccountMaster(acc.accountId, enabled) },
-                            onPauseResume = { pause -> controller.setAccountPaused(acc.accountId, pause) },
-                            onLogout = { controller.logoutAccount(acc.accountId) },
-                            onTestSend = {
-                                testSendTargetAccount = acc
-                                testSendPhone = acc.phoneNumber
-                            },
-                            onOpenLogs = {
-                                controller.selectAccountForLogs(acc.accountId)
-                                selectedTab = 1
-                            }
-                        )
-                    }
-                }
-            } else {
-                // TAB 2: LIVE ACTIVITY LOGS & ANTI-BAN HEALTH DASHBOARD (Screen 9)
-                if (state.accounts.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        state.accounts.forEach { acc ->
-                            WaTabChip(
-                                label = "${acc.label} (${acc.status})",
-                                selected = acc.accountId == state.selectedLogAccountId,
-                                onClick = { controller.selectAccountForLogs(acc.accountId) }
+                        if (state.logs.isEmpty()) {
+                            EmptyOrLockedStateCard(
+                                iconRes = R.drawable.ic_info,
+                                accent = VenomColors.TextSecondary,
+                                title = "No Activity Logs Yet",
+                                body = "Real-time events (pairing, incoming messages, rules, AI replies, human handover, and anti-ban limits) will appear here automatically."
                             )
+                        } else {
+                            state.logs.forEach { entry ->
+                                LogEntryCard(entry = entry)
+                            }
                         }
-                    }
-                }
-
-                AntiBanHealthCard(
-                    health = state.selectedAccountHealth ?: WhatsAppAntiBanHealth(),
-                    onRefresh = { controller.refreshLogsAndHealth() }
-                )
-
-                Text(
-                    text = "Live Activity Logs (${state.logs.size})",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = VenomColors.TextPrimary
-                )
-
-                if (state.logs.isEmpty()) {
-                    GlassCard(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = "No activity logs yet for this account. Logs appear automatically as pairing, messages, rules, handover, and anti-ban events happen.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = VenomColors.TextSecondary,
-                            modifier = Modifier.padding(16.dp)
-                        )
-                    }
-                } else {
-                    state.logs.forEach { entry ->
-                        LogEntryCard(entry = entry)
                     }
                 }
             }
@@ -587,7 +673,7 @@ fun WhatsAppAutomationScreen(
                         controller.sendTestMessage(acc.accountId, testSendPhone, testSendMessage)
                         testSendTargetAccount = null
                     },
-                    enabled = testSendPhone.trim().length >= 10 && testSendMessage.isNotBlank()
+                    enabled = testSendPhone.filter { it.isDigit() }.length >= 10 && testSendMessage.isNotBlank()
                 ) {
                     Text("Send")
                 }
@@ -598,6 +684,42 @@ fun WhatsAppAutomationScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun EmptyOrLockedStateCard(
+    iconRes: Int,
+    accent: Color,
+    title: String,
+    body: String
+) {
+    GlassCard(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(22.dp)
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = VenomColors.TextPrimary
+                )
+                Text(
+                    text = body,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = VenomColors.TextSecondary
+                )
+            }
+        }
     }
 }
 

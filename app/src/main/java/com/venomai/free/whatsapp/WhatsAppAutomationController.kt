@@ -27,127 +27,206 @@ class WhatsAppAutomationController(context: Context) {
 
     init {
         if (_state.value.config.isConfigured()) {
-            refreshAll()
+            verifyAndRefresh(_state.value.config.bridgeBaseUrl, _state.value.config.bridgeAuthToken, persistOnSuccess = false)
         }
     }
 
-    fun saveBridgeConfig(baseUrl: String, authToken: String) {
-        val updated = _state.value.config.copy(
-            bridgeBaseUrl = baseUrl.trim().trimEnd('/'),
-            bridgeAuthToken = authToken.trim()
-        )
-        store.save(updated)
-        _state.update {
-            it.copy(
-                config = updated,
-                errorMessage = null,
-                statusBanner = "Bridge settings saved. Testing connection..."
-            )
-        }
-        refreshAll()
-    }
-
-    fun toggleGlobalMaster(enabled: Boolean) {
-        val updated = _state.value.config.copy(masterEnabled = enabled)
-        store.save(updated)
-        _state.update {
-            it.copy(
-                config = updated,
-                statusBanner = if (enabled) "WhatsApp Automation enabled." else "WhatsApp Automation paused globally on this device."
-            )
-        }
-        // Propagate master toggle to all connected accounts on bridge
-        if (updated.isConfigured()) {
-            scope.launch {
-                _state.value.accounts.forEach { acc ->
-                    if (acc.status != "LOGGED_OUT") {
-                        client.setAccountPaused(updated.bridgeBaseUrl, updated.bridgeAuthToken, acc.accountId, !enabled)
-                    }
-                }
-                refreshAccounts()
+    /**
+     * Strictly validates URL format, real Venom Bridge `/health` + MongoDB status,
+     * AND authenticated Bearer token via `/api/accounts` BEFORE saving or marking verified.
+     * Fake/dummy URLs or wrong tokens are strictly rejected with real error messages.
+     */
+    fun saveAndVerifyBridgeConfig(
+        baseUrl: String,
+        authToken: String,
+        onVerified: () -> Unit = {}
+    ) {
+        val validationError = client.validateBridgeInputs(baseUrl, authToken)
+        if (validationError != null) {
+            _state.update {
+                it.copy(
+                    isBridgeVerified = false,
+                    isTestingBridge = false,
+                    bridgeHealth = WhatsAppBridgeHealth(ok = false, status = "invalid", error = validationError),
+                    accounts = emptyList(),
+                    logs = emptyList(),
+                    selectedAccountHealth = null,
+                    statusBanner = null,
+                    errorMessage = validationError
+                )
             }
+            return
+        }
+        verifyAndRefresh(baseUrl.trim().trimEnd('/'), authToken.trim(), persistOnSuccess = true, onVerified = onVerified)
+    }
+
+    fun clearBridgeConfig() {
+        pairingPollJob?.cancel()
+        val cleared = _state.value.config.copy(
+            bridgeBaseUrl = "",
+            bridgeAuthToken = "",
+            selectedAccountId = ""
+        )
+        store.save(cleared)
+        _state.update {
+            WhatsAppAutomationUiState(
+                config = cleared,
+                statusBanner = "Bridge credentials cleared."
+            )
         }
     }
 
     fun refreshAll() {
         val cfg = _state.value.config
-        if (!cfg.isConfigured()) {
-            _state.update { it.copy(errorMessage = "Enter your Render Bridge URL and Bridge Auth Token first.") }
+        val validationError = client.validateBridgeInputs(cfg.bridgeBaseUrl, cfg.bridgeAuthToken)
+        if (validationError != null) {
+            _state.update {
+                it.copy(
+                    isBridgeVerified = false,
+                    accounts = emptyList(),
+                    logs = emptyList(),
+                    selectedAccountHealth = null,
+                    statusBanner = null,
+                    errorMessage = validationError
+                )
+            }
             return
         }
+        verifyAndRefresh(cfg.bridgeBaseUrl, cfg.bridgeAuthToken, persistOnSuccess = false)
+    }
+
+    private fun verifyAndRefresh(
+        baseUrl: String,
+        authToken: String,
+        persistOnSuccess: Boolean,
+        onVerified: () -> Unit = {}
+    ) {
         scope.launch {
-            _state.update { it.copy(isTestingBridge = true, errorMessage = null) }
-            client.checkHealth(cfg.bridgeBaseUrl).fold(
-                onSuccess = { health ->
-                    _state.update {
-                        it.copy(
-                            bridgeHealth = health,
-                            isTestingBridge = false,
-                            statusBanner = if (health.dbConnected) {
-                                "Bridge Online (${health.activeSessions} active sessions)"
-                            } else {
-                                "Bridge reachable, waiting for MongoDB Atlas connection."
-                            }
-                        )
-                    }
-                    refreshAccounts()
-                },
-                onFailure = { err ->
-                    _state.update {
-                        it.copy(
-                            bridgeHealth = WhatsAppBridgeHealth(ok = false, status = "offline", error = err.message),
-                            isTestingBridge = false,
-                            errorMessage = "Bridge unreachable: ${err.message}"
-                        )
-                    }
+            _state.update {
+                it.copy(
+                    isTestingBridge = true,
+                    isLoading = true,
+                    errorMessage = null,
+                    statusBanner = null
+                )
+            }
+
+            // Step 1: Verify real Venom WhatsApp Bridge /health & MongoDB connection
+            val healthResult = client.checkHealth(baseUrl)
+            val health = healthResult.getOrElse { err ->
+                val msg = err.message ?: "Could not reach WhatsApp Bridge."
+                _state.update {
+                    it.copy(
+                        isTestingBridge = false,
+                        isLoading = false,
+                        isBridgeVerified = false,
+                        bridgeHealth = WhatsAppBridgeHealth(ok = false, status = "offline", error = msg),
+                        accounts = emptyList(),
+                        logs = emptyList(),
+                        selectedAccountHealth = null,
+                        statusBanner = null,
+                        errorMessage = msg
+                    )
                 }
+                return@launch
+            }
+
+            // Step 2: Verify real Bearer Auth Token via authenticated /api/accounts call
+            val userId = _state.value.config.userId
+            val accountsResult = client.fetchAccounts(baseUrl, authToken, userId)
+            val accountsResp = accountsResult.getOrElse { err ->
+                val msg = err.message ?: "Bridge authentication failed."
+                _state.update {
+                    it.copy(
+                        isTestingBridge = false,
+                        isLoading = false,
+                        isBridgeVerified = false,
+                        bridgeHealth = health.copy(authVerified = false, error = msg),
+                        accounts = emptyList(),
+                        logs = emptyList(),
+                        selectedAccountHealth = null,
+                        statusBanner = null,
+                        errorMessage = msg
+                    )
+                }
+                return@launch
+            }
+
+            // Both /health (service + MongoDB) AND Bearer Auth Token genuinely succeeded!
+            val verifiedHealth = health.copy(authVerified = true, error = null)
+            val updatedConfig = _state.value.config.copy(
+                bridgeBaseUrl = baseUrl,
+                bridgeAuthToken = authToken
             )
+            if (persistOnSuccess) {
+                store.save(updatedConfig)
+            }
+
+            val currentSelected = _state.value.selectedLogAccountId
+            val nextSelected = if (accountsResp.accounts.any { it.accountId == currentSelected }) {
+                currentSelected
+            } else {
+                accountsResp.accounts.firstOrNull()?.accountId.orEmpty()
+            }
+
+            _state.update {
+                it.copy(
+                    config = updatedConfig,
+                    bridgeHealth = verifiedHealth,
+                    isBridgeVerified = verifiedHealth.isFullyVerified(),
+                    killSwitchActive = accountsResp.killSwitch,
+                    accounts = accountsResp.accounts,
+                    selectedLogAccountId = nextSelected,
+                    selectedAccountHealth = if (nextSelected.isBlank()) null else it.selectedAccountHealth,
+                    logs = if (nextSelected.isBlank()) emptyList() else it.logs,
+                    isTestingBridge = false,
+                    isLoading = false,
+                    errorMessage = null,
+                    statusBanner = "Bridge verified & connected (MongoDB OK, ${verifiedHealth.activeSessions} active sessions)."
+                )
+            }
+            onVerified()
+            if (nextSelected.isNotBlank()) {
+                refreshLogsAndHealth(nextSelected)
+            }
         }
     }
 
-    fun refreshAccounts() {
-        val cfg = _state.value.config
-        if (!cfg.isConfigured()) return
-        scope.launch {
-            _state.update { it.copy(isLoading = true, errorMessage = null) }
-            client.fetchAccounts(cfg.bridgeBaseUrl, cfg.bridgeAuthToken, cfg.userId).fold(
-                onSuccess = { resp ->
-                    val currentSelected = _state.value.selectedLogAccountId
-                    val nextSelected = if (resp.accounts.any { it.accountId == currentSelected }) {
-                        currentSelected
-                    } else {
-                        resp.accounts.firstOrNull()?.accountId.orEmpty()
-                    }
-                    _state.update {
-                        it.copy(
-                            isLoading = false,
-                            killSwitchActive = resp.killSwitch,
-                            accounts = resp.accounts,
-                            selectedLogAccountId = nextSelected
-                        )
-                    }
-                    if (nextSelected.isNotBlank()) {
-                        refreshLogsAndHealth(nextSelected)
-                    }
-                },
-                onFailure = { err ->
-                    _state.update {
-                        it.copy(
-                            isLoading = false,
-                            errorMessage = "Failed loading accounts: ${err.message}"
-                        )
-                    }
-                }
+    fun toggleGlobalMaster(enabled: Boolean) {
+        if (!_state.value.isBridgeVerified) {
+            _state.update { it.copy(errorMessage = "Connect and verify your Render Bridge first.") }
+            return
+        }
+        val updated = _state.value.config.copy(masterEnabled = enabled)
+        store.save(updated)
+        _state.update {
+            it.copy(
+                config = updated,
+                errorMessage = null,
+                statusBanner = if (enabled) "WhatsApp Automation enabled." else "WhatsApp Automation paused globally."
             )
+        }
+        scope.launch {
+            _state.value.accounts.forEach { acc ->
+                if (acc.status != "LOGGED_OUT") {
+                    client.setAccountPaused(updated.bridgeBaseUrl, updated.bridgeAuthToken, acc.accountId, !enabled)
+                }
+            }
+            refreshAll()
         }
     }
 
     fun requestPairingCode(label: String, phoneNumber: String, planTier: String) {
-        val cfg = _state.value.config
-        if (!cfg.isConfigured()) {
-            _state.update { it.copy(errorMessage = "Configure Render Bridge URL and Auth Token first.") }
+        if (!_state.value.isBridgeVerified) {
+            _state.update { it.copy(errorMessage = "Bridge is not verified. Save and verify your real Render URL & Auth Token first.") }
             return
         }
+        val digits = phoneNumber.filter { it.isDigit() }
+        if (digits.length < 10 || digits.length > 15) {
+            _state.update { it.copy(errorMessage = "Enter a valid WhatsApp phone number with country code (10–15 digits, e.g. 919876543210).") }
+            return
+        }
+        val cfg = _state.value.config
         scope.launch {
             _state.update { it.copy(isPairingRequesting = true, errorMessage = null, statusBanner = null) }
             client.requestPairingCode(
@@ -155,7 +234,7 @@ class WhatsAppAutomationController(context: Context) {
                 token = cfg.bridgeAuthToken,
                 userId = cfg.userId,
                 label = label,
-                phoneNumber = phoneNumber,
+                phoneNumber = digits,
                 plan = planTier
             ).fold(
                 onSuccess = { session ->
@@ -163,7 +242,7 @@ class WhatsAppAutomationController(context: Context) {
                         it.copy(
                             isPairingRequesting = false,
                             activePairing = session,
-                            statusBanner = "8-digit code generated. Enter it in WhatsApp -> Linked Devices."
+                            statusBanner = "Real 8-digit pairing code generated. Enter it in WhatsApp -> Linked Devices."
                         )
                     }
                     startPairingPoller(session.accountId)
@@ -184,7 +263,7 @@ class WhatsAppAutomationController(context: Context) {
         pairingPollJob?.cancel()
         pairingPollJob = scope.launch {
             val cfg = _state.value.config
-            repeat(40) { // Poll up to ~2 minutes (every 3s)
+            repeat(40) {
                 if (!isActive) return@launch
                 delay(3000L)
                 val res = client.fetchAccountStatus(cfg.bridgeBaseUrl, cfg.bridgeAuthToken, accountId)
@@ -196,20 +275,23 @@ class WhatsAppAutomationController(context: Context) {
                             statusBanner = "WhatsApp account connected and ONLINE."
                         )
                     }
-                    refreshAccounts()
+                    refreshAll()
                     return@launch
                 } else if (status == "LOGGED_OUT" || status == "ERROR") {
                     _state.update {
                         it.copy(
                             activePairing = it.activePairing?.copy(status = status, isPolling = false),
-                            errorMessage = res.getOrNull()?.account?.lastError ?: "Pairing stopped ($status)."
+                            errorMessage = res.getOrNull()?.account?.lastError ?: "Pairing failed ($status)."
                         )
                     }
                     return@launch
                 }
             }
             _state.update {
-                it.copy(activePairing = it.activePairing?.copy(isPolling = false))
+                it.copy(
+                    activePairing = it.activePairing?.copy(isPolling = false),
+                    errorMessage = "Pairing code timed out before WhatsApp confirmed. Generate a fresh code to retry."
+                )
             }
         }
     }
@@ -217,83 +299,92 @@ class WhatsAppAutomationController(context: Context) {
     fun dismissPairingCard() {
         pairingPollJob?.cancel()
         _state.update { it.copy(activePairing = null) }
-        refreshAccounts()
+        if (_state.value.isBridgeVerified) refreshAll()
     }
 
     fun toggleAccountMaster(accountId: String, enabled: Boolean) {
+        if (!_state.value.isBridgeVerified) return
         val cfg = _state.value.config
-        if (!cfg.isConfigured()) return
         scope.launch {
             client.updateAccountMasterToggle(cfg.bridgeBaseUrl, cfg.bridgeAuthToken, accountId, enabled).fold(
                 onSuccess = {
-                    _state.update { it.copy(statusBanner = if (enabled) "Account automation ON." else "Account automation OFF.") }
-                    refreshAccounts()
+                    _state.update { it.copy(statusBanner = if (enabled) "Account automation ON." else "Account automation OFF.", errorMessage = null) }
+                    refreshAll()
                 },
                 onFailure = { err ->
-                    _state.update { it.copy(errorMessage = err.message) }
+                    _state.update { it.copy(errorMessage = err.message, statusBanner = null) }
                 }
             )
         }
     }
 
     fun setAccountPaused(accountId: String, pause: Boolean) {
+        if (!_state.value.isBridgeVerified) return
         val cfg = _state.value.config
-        if (!cfg.isConfigured()) return
         scope.launch {
             client.setAccountPaused(cfg.bridgeBaseUrl, cfg.bridgeAuthToken, accountId, pause).fold(
                 onSuccess = {
-                    _state.update { it.copy(statusBanner = if (pause) "Account paused." else "Account resumed.") }
-                    refreshAccounts()
+                    _state.update { it.copy(statusBanner = if (pause) "Account paused." else "Account resumed.", errorMessage = null) }
+                    refreshAll()
                 },
                 onFailure = { err ->
-                    _state.update { it.copy(errorMessage = err.message) }
+                    _state.update { it.copy(errorMessage = err.message, statusBanner = null) }
                 }
             )
         }
     }
 
     fun logoutAccount(accountId: String) {
+        if (!_state.value.isBridgeVerified) return
         val cfg = _state.value.config
-        if (!cfg.isConfigured()) return
         scope.launch {
             client.logoutAccount(cfg.bridgeBaseUrl, cfg.bridgeAuthToken, accountId).fold(
                 onSuccess = {
-                    _state.update { it.copy(statusBanner = "WhatsApp session logged out cleanly.") }
-                    refreshAccounts()
+                    _state.update { it.copy(statusBanner = "WhatsApp session logged out cleanly.", errorMessage = null) }
+                    refreshAll()
                 },
                 onFailure = { err ->
-                    _state.update { it.copy(errorMessage = err.message) }
+                    _state.update { it.copy(errorMessage = err.message, statusBanner = null) }
                 }
             )
         }
     }
 
     fun selectAccountForLogs(accountId: String) {
-        _state.update { it.copy(selectedLogAccountId = accountId) }
+        _state.update { it.copy(selectedLogAccountId = accountId, selectedAccountHealth = null, logs = emptyList(), logsErrorMessage = null) }
         refreshLogsAndHealth(accountId)
     }
 
     fun refreshLogsAndHealth(accountId: String = _state.value.selectedLogAccountId) {
+        if (!_state.value.isBridgeVerified || accountId.isBlank()) return
         val cfg = _state.value.config
-        if (!cfg.isConfigured() || accountId.isBlank()) return
         scope.launch {
+            _state.update { it.copy(isLoadingLogs = true, logsErrorMessage = null) }
             val statusRes = client.fetchAccountStatus(cfg.bridgeBaseUrl, cfg.bridgeAuthToken, accountId)
             val logsRes = client.fetchLogs(cfg.bridgeBaseUrl, cfg.bridgeAuthToken, accountId)
+            val errMsg = statusRes.exceptionOrNull()?.message ?: logsRes.exceptionOrNull()?.message
             _state.update {
                 it.copy(
-                    selectedAccountHealth = statusRes.getOrNull()?.health ?: it.selectedAccountHealth,
-                    logs = logsRes.getOrNull() ?: it.logs
+                    isLoadingLogs = false,
+                    selectedAccountHealth = statusRes.getOrNull()?.health,
+                    logs = logsRes.getOrNull() ?: emptyList(),
+                    logsErrorMessage = errMsg
                 )
             }
         }
     }
 
     fun sendTestMessage(accountId: String, toPhone: String, message: String) {
+        if (!_state.value.isBridgeVerified) return
+        val digits = toPhone.filter { it.isDigit() }
+        if (digits.length < 10 || digits.length > 15) {
+            _state.update { it.copy(errorMessage = "Enter a valid recipient number with country code (10–15 digits).") }
+            return
+        }
         val cfg = _state.value.config
-        if (!cfg.isConfigured()) return
         scope.launch {
-            _state.update { it.copy(isSendingTest = true, errorMessage = null) }
-            client.sendTestMessage(cfg.bridgeBaseUrl, cfg.bridgeAuthToken, accountId, toPhone, message).fold(
+            _state.update { it.copy(isSendingTest = true, errorMessage = null, statusBanner = null) }
+            client.sendTestMessage(cfg.bridgeBaseUrl, cfg.bridgeAuthToken, accountId, digits, message).fold(
                 onSuccess = { jid ->
                     _state.update {
                         it.copy(

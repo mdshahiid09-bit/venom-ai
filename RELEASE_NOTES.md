@@ -1,8 +1,7 @@
-# Release Notes — Venom Ai v1.0.151
+# Release Notes — Venom Ai v1.0.152
 
-## What's New (WhatsApp Automation — Part 2)
-- **Settings → Automations and Management → WhatsApp Automation**: Added a dedicated, isolated Material 3 WhatsApp Automation hub using pure Android SVG icons.
-- **Global Master Switch & Bridge Setup**: Save your Render Free Bridge URL and `BRIDGE_AUTH_TOKEN`, test live Bridge + MongoDB Atlas health, and toggle automation globally or per account.
-- **Screen 1 — Connected Accounts & 8-Digit Pairing Hub**: Generate official 8-digit WhatsApp Linked Devices pairing codes (no QR code needed), 1-tap Copy Code, 1-tap Open WhatsApp, automatic 3-second connection polling until ONLINE, per-account Pause/Resume/Logout, and quick Test Send.
-- **Screen 9 — Live Activity Logs & Anti-Ban Health Dashboard**: Monitor real-time Anti-Ban Health score (`0–100`), per-minute & daily rate usage, throttled events, and live account logs.
-- **Zero Impact on Core Features**: Hey Venom Wake Word, 1-Tap Pause/Resume Mic, Task Agent, and Live Voice remain untouched.
+## What's Fixed (WhatsApp Automation — Strict Real Verification, Empty & Error States)
+- **Zero Fake/Dummy Bridge Acceptance**: `Verify & Connect` now strictly validates URL format, rejects placeholder/demo URLs or short tokens, verifies `service == "venom-whatsapp-bridge"` + `dbConnected == true` on `/health`, AND verifies the exact `BRIDGE_AUTH_TOKEN` via authenticated `/api/accounts` before saving or unlocking the screen.
+- **Real Error States**: Wrong URLs, non-Venom servers, disconnected MongoDB Atlas, or wrong Auth Tokens (`HTTP 401`) now keep the Bridge Setup card open, clear stale data, and display the exact real error banner.
+- **Real Empty & Locked States**: Removed default `100/100 HEALTHY` dummy metrics when unverified or when no account is linked; pairing and live logs stay cleanly locked behind real bridge verification.
+- **Unit Tests**: Added `WhatsAppBridgeValidationTest` verifying strict input & health-gate checks.
