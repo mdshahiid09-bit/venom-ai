@@ -88,7 +88,7 @@ class SystemPromptEngine {
             // 6C. Verified Plan, Free Policy & Live Plans Catalog
             append(licenseState.toPromptContextSection(supportLinks, freePlanPolicy, plans)).append("\n\n")
             // 6D. Build Studio & Plan Entitlements Matrix
-            append(buildPlanMatrixAndStudioSection(entitlements, verifiedEntitlement)).append("\n\n")
+            append(buildPlanMatrixAndStudioSection(entitlements, freePlanPolicy, verifiedEntitlement)).append("\n\n")
             if (adminDiagnosticContext.isNotBlank() && licenseState.isAdminLicense()) {
                 append(adminDiagnosticContext).append("\n\n")
             }
@@ -222,6 +222,7 @@ class SystemPromptEngine {
 
     private fun buildPlanMatrixAndStudioSection(
         ent: PlanEntitlements,
+        freePlanPolicy: RemoteFreePlanPolicy = RemoteFreePlanPolicy(),
         verifiedEntitlement: Entitlement? = null
     ): String {
         val verifiedPlanLabel = verifiedEntitlement?.tier?.name ?: if (ent.effectivePlan.name == "FREE") "FREE" else "PAID"
@@ -249,7 +250,25 @@ class SystemPromptEngine {
             append("Plan Breakdown (Explain accurately if user asks what they can do on FREE / PRO / MAX):\n")
             val liveToolCount = GeminiLiveClient.getTotalDeclaredToolCount()
             val totalOrbCount = OrbStyle.entries.size
-            append("- FREE: 1h/day voice chat (BYOK), Owner Voice ID, basic 3 Live models, 8 Free Orbs, Build Studio Shell & AI Provider config; Website Builder, Android ZIP Builder, Encrypted Backup & Restore, Custom Instructions, 22 PRO Orbs, and $liveToolCount tools are LOCKED (unless unlocked by Owner).\n")
+            val freeVoiceMins = freePlanPolicy.dailyVoiceMinutes.coerceIn(1, 1440)
+            val freeVoiceLabel = PlanEntitlementEngine.formatMinutesShort(freeVoiceMins)
+            val freeGfMins = freePlanPolicy.freeGirlfriendDailyMinutes.coerceIn(0, 1440)
+            val freeGfLabel = if (freePlanPolicy.allowGirlfriendModeOnFree && freeGfMins > 0) {
+                "${PlanEntitlementEngine.formatMinutesShort(freeGfMins)}/day (UNLOCKED by Admin)"
+            } else {
+                "LOCKED"
+            }
+            val freeToolsLabel = if (freePlanPolicy.allowToolsOnFree) "UNLOCKED by Admin" else "LOCKED"
+            val freePremiumLabel = if (freePlanPolicy.allowPremiumFeaturesOnFree) {
+                "UNLOCKED by Admin (all models, voices, orbs & custom instructions)"
+            } else {
+                "basic 3 Live models, 8 Free Orbs (22 PRO Orbs & Custom Instructions LOCKED)"
+            }
+            append("[LIVE ADMIN-CONFIGURED FREE TIER POLICY — AUTHORITATIVE]: ")
+            append("Daily Free Voice Allowance: $freeVoiceLabel/day ($freeVoiceMins minutes/day). ")
+            append("Free Plan Tools: $freeToolsLabel | Free Plan Premium Perks: $freePremiumLabel | Free Plan Girlfriend Mode: $freeGfLabel | Screen Vision Glow Studio: 20 Styles 100% FREE on all plans. ")
+            append("MEMORY RULE: ALWAYS quote this exact live Admin-configured Free voice limit ($freeVoiceLabel/day / $freeVoiceMins minutes/day) when the user asks about Free tier time or features — NEVER hardcode '1h/day' if Admin changed it.\n")
+            append("- FREE (Live Admin Policy): $freeVoiceLabel/day ($freeVoiceMins min/day) voice chat (BYOK), Owner Voice ID, 20 FREE Screen Vision Glow Studio styles, $freePremiumLabel, Build Studio Shell & AI Provider config; Tools ($liveToolCount): $freeToolsLabel; Girlfriend Mode: $freeGfLabel; Website Builder, Android ZIP Builder, and Encrypted Backup & Restore require PRO/MAX.\n")
             append("- PRO (30 Days): Unlimited voice, ALL $liveToolCount device/app/gateway tools + Google Search, 2500-char Custom Instructions, Girlfriend Mode, Full-Screen Live Camera Vision, Chat Image/File Vision, ALL 5 models/8 voices/$totalOrbCount Orbs (8 Free + 22 PRO), plus Build Studio Website Builder, AI Patch Editor, Android ZIP Builder, Deployment Assistant & Encrypted Backup & Restore.\n")
             append("- MAX (365 Days): All PRO features + all upcoming future Venom AI features included.\n")
             append("Build Studio Separation: Gemini Live voice API key is NEVER used for Build Studio coding generation; Build Studio uses its own isolated AI Providers.")

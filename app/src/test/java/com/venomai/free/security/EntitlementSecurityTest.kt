@@ -308,4 +308,28 @@ class EntitlementSecurityTest {
         assertFalse(restartedManager.entitlement.value.apiKeyVerified)
         assertFalse(restartedManager.canUse(PaidFeature.TASK_AGENT_ADVANCED))
     }
+
+    // Test 8: Admin-configured Free Tier limit (e.g. 3 hours = 180 min/day) is dynamically injected into AI prompt memory.
+    @Test
+    fun adminConfiguredFreeTierPolicyIsDynamicallyInjectedIntoAiPrompt() {
+        val adminFreePolicy = com.venomai.free.data.remote.RemoteFreePlanPolicy(
+            dailyVoiceMinutes = 180,
+            allowToolsOnFree = true,
+            allowPremiumFeaturesOnFree = false,
+            allowGirlfriendModeOnFree = true,
+            freeGirlfriendDailyMinutes = 30
+        )
+        val promptEngine = SystemPromptEngine()
+        val prompt = promptEngine.assemble(
+            settings = VenomSettings(),
+            memories = emptyList(),
+            recentContext = emptyList(),
+            licenseState = CustomerLicenseState(planTier = PlanTier.FREE, status = LicenseStatus.FREE),
+            freePlanPolicy = adminFreePolicy
+        )
+        assertTrue(prompt.contains("3h/day (180 minutes/day)"))
+        assertTrue(prompt.contains("Free Plan Tools: UNLOCKED by Admin"))
+        assertTrue(prompt.contains("30m/day (UNLOCKED by Admin)"))
+        assertFalse(prompt.contains("- FREE: 1h/day"))
+    }
 }

@@ -1,3 +1,8 @@
+## v1.0.159 (Build 160) — Live Admin-Configured Free Tier AI Memory Sync
+- **Dynamic Free Tier Memory (`SystemPromptEngine.kt`)**: Removed hardcoded `1h/day` Free plan text and injected live Admin Panel `/public/free_plan_policy` values (`dailyVoiceMinutes`, `allowToolsOnFree`, `allowPremiumFeaturesOnFree`, `allowGirlfriendModeOnFree`, `freeGirlfriendDailyMinutes`) directly into both Gemini Live Voice and Text Chat prompts so Venom AI always remembers and quotes the exact live limit (e.g. `3h/day` / `180 minutes/day`).
+- **Documentation (`docs/ADMIN_FREE_TIER_AI_SYNC.md`)**: Documented the full Admin Panel → Firebase RTDB → `PlanEntitlementEngine` → `SystemPromptEngine` live sync flow.
+- **Unit Test (`EntitlementSecurityTest.kt`)**: Added Test 8 verifying dynamic 3-hour (`180 min/day`) Admin policy injection.
+
 ## v1.0.157 (Build 158) — Dedicated Screen Vision Glow Studio (20 FREE Styles) & Venom A.I. Pronunciation Fix
 - **Dedicated Screen Vision Glow Studio (`ScreenVisionGlowStudioScreen.kt` + `docs/SCREEN_VISION_GLOW_STUDIO.md`)**: Brand-new dedicated section accessible from Menu Hub and Settings, 100% FREE across all plans (FREE / PRO / MAX).
 - **20 FREE 4-Side Screen Glow Animations**: Expanded to 20 styles across 10 motion modes (`Running Dual Comet`, `Aurora Flow`, `Lightning Spark`, `Corner Radar`, `Liquid Rainbow`, `Cyber Pulse`, `Breathing`, `Prism Sweep`, `Pulse Chase`, `Orbit Wave`).
