@@ -85,6 +85,15 @@ fun WhatsAppAutomationScreen(
         controller.applyRemoteConfig(remoteConfig)
     }
 
+    LaunchedEffect(state.statusBanner) {
+        val msg = state.statusBanner
+        if (!msg.isNullOrBlank()) onFeedback(msg)
+    }
+    LaunchedEffect(state.errorMessage) {
+        val err = state.errorMessage
+        if (!err.isNullOrBlank()) onFeedback(err)
+    }
+
     DisposableEffect(controller) {
         onDispose { controller.close() }
     }
@@ -107,6 +116,7 @@ fun WhatsAppAutomationScreen(
     var selectedSection by remember { mutableIntStateOf(0) }
 
     var accountLabelInput by remember { mutableStateOf("") }
+    var countryCodeInput by remember { mutableStateOf("91") }
     var phoneInput by remember { mutableStateOf("") }
 
     var testSendTargetAccount by remember { mutableStateOf<WhatsAppAccount?>(null) }
@@ -381,24 +391,41 @@ fun WhatsAppAutomationScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     colors = waTextFieldColors()
                                 )
-                                OutlinedTextField(
-                                    value = phoneInput,
-                                    onValueChange = { phoneInput = it },
-                                    label = { Text("WhatsApp Number (with Country Code)") },
-                                    placeholder = { Text("919876543210") },
-                                    singleLine = true,
+                                Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    colors = waTextFieldColors()
-                                )
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedTextField(
+                                        value = countryCodeInput,
+                                        onValueChange = { countryCodeInput = it.filter { ch -> ch.isDigit() }.take(4) },
+                                        label = { Text("Code") },
+                                        prefix = { Text("+") },
+                                        singleLine = true,
+                                        modifier = Modifier.width(96.dp),
+                                        colors = waTextFieldColors()
+                                    )
+                                    OutlinedTextField(
+                                        value = phoneInput,
+                                        onValueChange = { phoneInput = it.filter { ch -> ch.isDigit() }.take(15) },
+                                        label = { Text("WhatsApp Number") },
+                                        placeholder = { Text("9876543210") },
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f),
+                                        colors = waTextFieldColors()
+                                    )
+                                }
                                 Button(
                                     onClick = {
+                                        val cc = countryCodeInput.filter { it.isDigit() }
+                                        val rawNum = phoneInput.filter { it.isDigit() }
+                                        val fullPhone = if (rawNum.length >= 11 && cc.isNotEmpty() && rawNum.startsWith(cc)) rawNum else "$cc$rawNum"
                                         controller.requestPairingCode(
                                             label = accountLabelInput,
-                                            phoneNumber = phoneInput,
+                                            phoneNumber = fullPhone,
                                             planTier = planTierName
                                         )
                                     },
-                                    enabled = !state.isPairingRequesting && state.remoteConfig.pairingEnabled && phoneInput.filter { it.isDigit() }.length >= 10,
+                                    enabled = !state.isPairingRequesting && state.remoteConfig.pairingEnabled && countryCodeInput.filter { it.isDigit() }.isNotEmpty() && phoneInput.filter { it.isDigit() }.length >= 7,
                                     colors = ButtonDefaults.buttonColors(containerColor = VenomColors.CyanAccent),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
@@ -429,6 +456,7 @@ fun WhatsAppAutomationScreen(
                                     onToggleMaster = { enabled -> controller.updateToggles(acc.accountId, acc.toggles.copy(masterEnabled = enabled)) },
                                     onPauseResume = { pause -> controller.setAccountPaused(acc.accountId, pause) },
                                     onLogout = { controller.logoutAccount(acc.accountId) },
+                                    onDelete = { controller.deleteAccount(acc.accountId) },
                                     onTestSend = {
                                         testSendTargetAccount = acc
                                         testSendPhone = acc.phoneNumber
@@ -662,6 +690,7 @@ private fun AccountItemCard(
     onToggleMaster: (Boolean) -> Unit,
     onPauseResume: (Boolean) -> Unit,
     onLogout: () -> Unit,
+    onDelete: () -> Unit,
     onTestSend: () -> Unit,
     onOpenLogs: () -> Unit
 ) {
@@ -705,8 +734,14 @@ private fun AccountItemCard(
                     }
                 }
                 OutlinedButton(onClick = onOpenLogs) { Text("Logs") }
-                OutlinedButton(onClick = onLogout, border = BorderStroke(1.dp, VenomColors.CrimsonAccent.copy(alpha = 0.6f))) {
-                    Text("Logout", color = VenomColors.CrimsonAccent)
+                if (account.status == "LOGGED_OUT" || account.status == "ERROR" || account.status == "PAIRING") {
+                    OutlinedButton(onClick = onDelete, border = BorderStroke(1.dp, VenomColors.CrimsonAccent.copy(alpha = 0.6f))) {
+                        Text("Remove", color = VenomColors.CrimsonAccent)
+                    }
+                } else {
+                    OutlinedButton(onClick = onLogout, border = BorderStroke(1.dp, VenomColors.CrimsonAccent.copy(alpha = 0.6f))) {
+                        Text("Logout", color = VenomColors.CrimsonAccent)
+                    }
                 }
             }
         }

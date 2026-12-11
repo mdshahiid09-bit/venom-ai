@@ -1,3 +1,13 @@
+# Release Notes — Venom Ai v1.0.154
+
+## What's Fixed (WhatsApp Automation — Real Delivery, Country Code & Instant Feedback)
+- **Baileys JID & Self-Message Fix (`whatsapp-bridge`)**: `sendTextMessage` now resolves canonical self-JID via `jidNormalizedUser(sock.user.id)` for self-tests and verifies external numbers via `sock.onWhatsApp(...)`, returning real errors if a number is not on WhatsApp.
+- **Instant Snackbar Feedback**: Every Test Send, rule/persona save, and error now pops up immediately as a Snackbar even when scrolled down.
+- **Dedicated Country Code (`+91`) Input**: Split Country Code (`+91` default, editable) and Phone Number fields in the 8-digit pairing card, plus strict 11–15 digit country-code validation on both app and bridge so Indian numbers never accidentally pair under `+92` or wrong country codes.
+- **1-Tap Remove for Logged-Out / Failed Cards**: Added `DELETE /api/accounts/:accountId` on the bridge and a `Remove` button on `LOGGED_OUT` / `PAIRING` / `ERROR` cards.
+
+---
+
 # Release Notes — Venom Ai v1.0.153
 
 ## What's New (WhatsApp Automation Part 3 + Zero-Setup Firebase RTDB Auto-Config)

@@ -223,8 +223,8 @@ class WhatsAppAutomationController(context: Context) {
             return
         }
         val digits = phoneNumber.filter { it.isDigit() }
-        if (digits.length < 10 || digits.length > 15) {
-            _state.update { it.copy(errorMessage = "Enter a valid WhatsApp number with country code (10–15 digits, e.g. 919876543210).") }
+        if (digits.length < 11 || digits.length > 15) {
+            _state.update { it.copy(errorMessage = "Include country code before your number (e.g., 91 + 10-digit Indian number).") }
             return
         }
         val cfg = _state.value.config
@@ -515,21 +515,35 @@ class WhatsAppAutomationController(context: Context) {
         }
     }
 
+    fun deleteAccount(accountId: String) {
+        val cfg = _state.value.config
+        scope.launch {
+            client.deleteAccount(cfg.bridgeBaseUrl, cfg.bridgeAuthToken, accountId).fold(
+                onSuccess = {
+                    _state.update { it.copy(statusBanner = "Account entry removed.") }
+                    refreshAll()
+                },
+                onFailure = { err -> _state.update { it.copy(errorMessage = err.message) } }
+            )
+        }
+    }
+
     fun sendTestMessage(accountId: String, toPhone: String, message: String) {
         val digits = toPhone.filter { it.isDigit() }
-        if (digits.length < 10 || digits.length > 15) {
-            _state.update { it.copy(errorMessage = "Enter a valid 10–15 digit recipient number with country code.") }
+        if (digits.length < 11 || digits.length > 15) {
+            _state.update { it.copy(errorMessage = "Enter recipient number with country code (e.g., 919876543210).") }
             return
         }
         val cfg = _state.value.config
         scope.launch {
-            _state.update { it.copy(isSendingTest = true, errorMessage = null) }
+            _state.update { it.copy(isSendingTest = true, errorMessage = null, statusBanner = null) }
             client.sendTestMessage(cfg.bridgeBaseUrl, cfg.bridgeAuthToken, accountId, digits, message).fold(
                 onSuccess = { jid ->
-                    _state.update { it.copy(isSendingTest = false, statusBanner = "Message sent to $jid.") }
+                    val display = jid.substringBefore("@").substringBefore(":")
+                    _state.update { it.copy(isSendingTest = false, statusBanner = "WhatsApp message sent to +$display.") }
                     refreshAccountDetails(accountId)
                 },
-                onFailure = { err -> _state.update { it.copy(isSendingTest = false, errorMessage = err.message) } }
+                onFailure = { err -> _state.update { it.copy(isSendingTest = false, errorMessage = err.message ?: "Failed to send message.") } }
             )
         }
     }

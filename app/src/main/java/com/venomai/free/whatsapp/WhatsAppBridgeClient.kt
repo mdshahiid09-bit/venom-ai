@@ -650,6 +650,22 @@ class WhatsAppBridgeClient {
             }
         }
 
+    suspend fun deleteAccount(baseUrl: String, token: String, accountId: String): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            val base = cleanBase(baseUrl)
+            runCatching {
+                val req = Request.Builder()
+                    .url("$base/api/accounts/$accountId")
+                    .header("Authorization", "Bearer ${token.trim()}")
+                    .delete()
+                    .build()
+                http.newCall(req).execute().use { resp ->
+                    val raw = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) throw IllegalStateException(parseError(raw, resp.code))
+                }
+            }
+        }
+
     suspend fun sendTestMessage(baseUrl: String, token: String, accountId: String, toPhone: String, message: String): Result<String> =
         withContext(Dispatchers.IO) {
             val base = cleanBase(baseUrl)

@@ -1,7 +1,8 @@
 import makeWASocket, {
   Browsers,
   DisconnectReason,
-  fetchLatestBaileysVersion
+  fetchLatestBaileysVersion,
+  jidNormalizedUser
 } from '@whiskeysockets/baileys';
 import crypto from 'crypto';
 import pino from 'pino';
@@ -161,9 +162,9 @@ export class WhatsAppManager {
     }
 
     const digits = normalizePhoneDigits(phoneNumber);
-    if (digits.length < 10 || digits.length > 15) {
+    if (digits.length < 11 || digits.length > 15) {
       throw new Error(
-        'Invalid phone number. Include country code without + (e.g., 919876543210).'
+        'Include your country code before the phone number (e.g., 91 before a 10-digit Indian number -> 919876543210).'
       );
     }
 
@@ -679,10 +680,32 @@ export class WhatsAppManager {
       throw new Error('WhatsApp account is not online.');
     }
 
-    const jid = toWhatsAppJid(phoneOrJid);
+    let jid = toWhatsAppJid(phoneOrJid);
     if (!jid) throw new Error('Invalid recipient phone number or JID.');
     const cleanText = String(text || '').trim();
     if (!cleanText) throw new Error('Message text cannot be empty.');
+
+    if (!jid.endsWith('@g.us')) {
+      const targetDigits = extractPhoneFromJid(jid);
+      const selfDigits = extractPhoneFromJid(runtime.sock.user?.id || '');
+      if (targetDigits && selfDigits && targetDigits === selfDigits && runtime.sock.user?.id) {
+        jid = jidNormalizedUser(runtime.sock.user.id);
+      } else if (!isAutoReply && targetDigits) {
+        try {
+          const results = await runtime.sock.onWhatsApp(targetDigits);
+          const match = Array.isArray(results) ? results[0] : null;
+          if (match && match.exists === false) {
+            throw new Error(`Number +${targetDigits} is not registered on WhatsApp.`);
+          }
+          if (match?.jid) {
+            jid = match.jid;
+          }
+        } catch (lookupErr) {
+          if (lookupErr.message?.includes('not registered on WhatsApp')) throw lookupErr;
+          this.logger.warn({ accountId, targetDigits, err: lookupErr.message }, 'onWhatsApp lookup skipped');
+        }
+      }
+    }
 
     const account = await db.collection(COLLECTIONS.ACCOUNTS).findOne({ accountId });
     const limits = {
@@ -760,6 +783,20 @@ export class WhatsAppManager {
       jid,
       source
     };
+  }
+
+  async deleteAccount(accountId) {
+    const db = getDb();
+    await this.stopSession(accountId, false);
+    await clearMongoAuthState(db, accountId);
+    await Promise.all([
+      db.collection(COLLECTIONS.ACCOUNTS).deleteOne({ accountId }),
+      db.collection(COLLECTIONS.RULES).deleteMany({ accountId }),
+      db.collection(COLLECTIONS.MEMORIES).deleteMany({ accountId }),
+      db.collection(COLLECTIONS.SCHEDULES).deleteMany({ accountId }),
+      db.collection(COLLECTIONS.LOGS).deleteMany({ accountId })
+    ]);
+    return { ok: true, deleted: accountId };
   }
 
   getAccountHealth(accountId, account) {

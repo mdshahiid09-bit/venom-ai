@@ -231,6 +231,15 @@ app.post('/api/accounts/:accountId/resume', requireBridgeAuth, async (req, res) 
   }
 });
 
+app.delete('/api/accounts/:accountId', requireBridgeAuth, async (req, res) => {
+  try {
+    const result = await waManager.deleteAccount(req.params.accountId);
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
 app.post('/api/accounts/:accountId/logout', requireBridgeAuth, async (req, res) => {
   try {
     await waManager.logoutAccount(req.params.accountId, 'Logged out by user');
