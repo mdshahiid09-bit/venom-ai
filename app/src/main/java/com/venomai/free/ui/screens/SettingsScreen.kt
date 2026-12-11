@@ -172,6 +172,15 @@ fun SettingsScreen(
             onClick = { onNavigateSection(AppScreen.IdentityLanguageStudioSection) }
         )
 
+        SectionNavCard(
+            iconRes = R.drawable.ic_shield,
+            accent = VenomColors.EmeraldAccent,
+            title = "Backup & Restore",
+            subtitle = "Safe .json export (${uiState.memories.size} memories • ${uiState.transcripts.size} chats • ${uiState.favoriteContacts.size} contacts) & merge-only restore.",
+            badge = "JSON • FREE",
+            onClick = { onNavigateSection(AppScreen.BackupRestoreSection) }
+        )
+
         // Customization (Premium ORB Styles)
         SectionNavCard(
             iconRes = R.drawable.ic_spark,

@@ -189,6 +189,10 @@ class FavoriteContactsRepository(private val prefs: SharedPreferences) {
         }.trim()
     }
 
+    fun replaceAllContactsSafely(contacts: List<FavoriteContact>) {
+        persistContacts(contacts)
+    }
+
     private fun persistContacts(contacts: List<FavoriteContact>) {
         prefs.edit().putString(KEY_CONTACTS, json.encodeToString(contacts)).apply()
     }

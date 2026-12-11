@@ -1,3 +1,17 @@
+## v1.0.165 (Build 166) — Dedicated Backup & Restore Studio (.json Export/Share & Full-Screen Animated Merge-Only Restore — 100% FREE)
+- **Dedicated Backup & Restore Screen (`BackupRestoreScreen.kt` + `docs/BACKUP_AND_RESTORE.md`)**:
+  - Accessible from both **Menu Hub** and **Settings** (100% FREE across all plans).
+  - **Backs up 100% real device data**: **Memories**, **Conversations** (Text Chat + Live Voice transcripts), and **Favourite Contacts**.
+  - **Privacy Guaranteed**: **API keys**, **License**, and **Owner Voice Print** are strictly excluded so `.json` files are safe to store on Google Drive or share over WhatsApp.
+- **Export & Share (`.json` + SHA-256 Checksum)**:
+  - **Save backup file** (Android Storage Access Framework `application/json`) and **Share backup file** (`FileProvider` Share Sheet for WhatsApp / Drive / another device).
+- **Advanced `.json`-Only Merge-Only Restore**:
+  - Strictly validates `.json` extension, JSON syntax, Venom AI schema v1, and **SHA-256 payload checksum** with real error cards for invalid, empty, foreign, or tampered files.
+  - Real preview card showing **New vs Already Present** counts with **3 selective checkboxes** (*Memories*, *Conversations*, *Favourite Contacts*).
+  - **Merge-Only & Idempotent**: Never deletes existing device data; importing the same `.json` file twice adds `0` duplicates.
+  - **Full-Screen Animated Real-Progress Overlay**: Glowing orbital progress ring + 5 live pipeline stages driven by real restore progress, ending on a real completion summary.
+- **Unit Tests**: Added `VenomBackupRestoreEngineTest.kt`.
+
 ## v1.0.164 (Build 165) — Microphone Coexistence Guard (External App Mic Auto-Yield & Resume)
 - **Fixed `"Gemini can't start when another app is using the microphone"` Conflict (`docs/MICROPHONE_COEXISTENCE_GUARD.md`)**:
   - Added pure-Kotlin `MicrophoneCoexistencePolicy` + `AudioManager.AudioRecordingCallback` inside `WakeWordForegroundService`: whenever another foreground app (Google Gemini, WhatsApp Voice Notes/Calls, Phone Calls, Voice Recorder, Camera) takes or silences the microphone (`isClientSilenced`, concurrent recording, or `MODE_IN_CALL`/`MODE_IN_COMMUNICATION`), Venom AI immediately stops and releases its background Vosk `AudioRecord` and automatically resumes `"Hey Venom"` listening 2.0 seconds after the external app releases the mic.

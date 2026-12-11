@@ -80,6 +80,11 @@ import com.venomai.free.data.remote.RemoteLicenseStatusSnapshot
 import com.venomai.free.data.remote.RtdbConnectionState
 import com.venomai.free.data.remote.VenomAnalytics
 import com.venomai.free.data.storage.MemoryAddOutcome
+import com.venomai.free.data.backup.BackupRestoreResult
+import com.venomai.free.data.backup.BackupRestoreUiPhase
+import com.venomai.free.data.backup.BackupValidationOutcome
+import com.venomai.free.data.backup.RestoreStage
+import com.venomai.free.data.backup.VenomBackupRestoreEngine
 import com.venomai.free.data.storage.MemoryStore
 import com.venomai.free.data.storage.SecurePreferences
 import com.venomai.free.data.model.UiDesignTheme
@@ -3459,6 +3464,212 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             stopAudioAndService()
             liveClient.disconnect()
             connectLiveWithState(userProfile = clean)
+        }
+    }
+
+    private val _backupRestorePhase = MutableStateFlow<BackupRestoreUiPhase>(BackupRestoreUiPhase.Idle)
+    val backupRestorePhase: StateFlow<BackupRestoreUiPhase> = _backupRestorePhase.asStateFlow()
+
+    fun buildCurrentBackupJson(): String {
+        val memories = memoryStore.all()
+        val conversations = storage.loadTranscripts().ifEmpty { _uiState.value.transcripts }
+        val contacts = favoriteContactsRepo.getContacts()
+        addLog("BACKUP", "Exporting JSON backup (memories=${memories.size}, conversations=${conversations.size}, contacts=${contacts.size})")
+        return VenomBackupRestoreEngine.buildExportJson(
+            memories = memories,
+            conversations = conversations,
+            favoriteContacts = contacts,
+            appVersionName = com.venomai.free.BuildConfig.VERSION_NAME
+        )
+    }
+
+    fun notifyBackupExportMessage(message: String) {
+        addLog("BACKUP", message)
+        _uiState.update { it.copy(snackbarMessage = message) }
+    }
+
+    fun reportBackupError(title: String, message: String) {
+        addLog("BACKUP", "$title: $message")
+        _backupRestorePhase.value = BackupRestoreUiPhase.Error(title = title, message = message)
+    }
+
+    fun resetBackupRestorePhase() {
+        _backupRestorePhase.value = BackupRestoreUiPhase.Idle
+    }
+
+    fun inspectBackupJson(fileName: String, fileSizeBytes: Long, rawJson: String) {
+        _backupRestorePhase.value = BackupRestoreUiPhase.Inspecting(fileName)
+        viewModelScope.launch(Dispatchers.IO) {
+            val existingMemories = memoryStore.all()
+            val existingConversations = storage.loadTranscripts().ifEmpty { _uiState.value.transcripts }
+            val existingContacts = favoriteContactsRepo.getContacts()
+            val outcome = VenomBackupRestoreEngine.parseAndValidateBackupJson(
+                rawJson = rawJson,
+                fileName = fileName,
+                fileSizeBytes = fileSizeBytes,
+                existingMemories = existingMemories,
+                existingConversations = existingConversations,
+                existingContacts = existingContacts
+            )
+            when (outcome) {
+                is BackupValidationOutcome.Valid -> {
+                    addLog("BACKUP", "Validated ${outcome.preview.fileName} (SHA-256 ${outcome.preview.sha256Short})")
+                    _backupRestorePhase.value = BackupRestoreUiPhase.PreviewReady(preview = outcome.preview)
+                }
+                is BackupValidationOutcome.Invalid -> {
+                    addLog("BACKUP", "Validation failed (${outcome.title}): ${outcome.message}")
+                    _backupRestorePhase.value = BackupRestoreUiPhase.Error(
+                        title = outcome.title,
+                        message = outcome.message
+                    )
+                }
+            }
+        }
+    }
+
+    fun toggleBackupRestoreCategories(memories: Boolean, conversations: Boolean, contacts: Boolean) {
+        val cur = _backupRestorePhase.value as? BackupRestoreUiPhase.PreviewReady ?: return
+        _backupRestorePhase.value = cur.copy(
+            includeMemories = memories,
+            includeConversations = conversations,
+            includeContacts = contacts
+        )
+    }
+
+    fun executeBackupRestoreNow() {
+        val ready = _backupRestorePhase.value as? BackupRestoreUiPhase.PreviewReady ?: return
+        if (!ready.anySelected) return
+        val preview = ready.preview
+        val envelope = preview.envelope
+
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val done = mutableSetOf<RestoreStage>()
+
+                // Stage 1: Real SHA-256 & payload integrity check
+                _backupRestorePhase.value = BackupRestoreUiPhase.Restoring(
+                    fileName = preview.fileName,
+                    currentStage = RestoreStage.VALIDATING_JSON,
+                    completedStages = done.toSet(),
+                    progressFraction = 0.16f,
+                    statusLine = "Verifying SHA-256 checksum (${preview.sha256Short})..."
+                )
+                val recomputedHash = VenomBackupRestoreEngine.computePayloadSha256(envelope.payload)
+                if (!recomputedHash.equals(envelope.sha256.trim(), ignoreCase = true)) {
+                    _backupRestorePhase.value = BackupRestoreUiPhase.Error(
+                        title = "Integrity Verification Failed",
+                        message = "SHA-256 checksum mismatch during restore. No device data was modified."
+                    )
+                    return@launch
+                }
+                delay(280L)
+                done.add(RestoreStage.VALIDATING_JSON)
+
+                // Stage 2: Merge Memories (merge-only, idempotent)
+                _backupRestorePhase.value = BackupRestoreUiPhase.Restoring(
+                    fileName = preview.fileName,
+                    currentStage = RestoreStage.MERGING_MEMORIES,
+                    completedStages = done.toSet(),
+                    progressFraction = 0.38f,
+                    statusLine = if (ready.includeMemories) "Merging ${envelope.payload.memories.size} memories..." else "Skipping memories (unchecked)..."
+                )
+                var addedMem = 0
+                var skippedMem = 0
+                if (ready.includeMemories && envelope.payload.memories.isNotEmpty()) {
+                    val existingMem = memoryStore.all()
+                    val (mergedMem, stats) = VenomBackupRestoreEngine.mergeMemories(existingMem, envelope.payload.memories)
+                    if (stats.added > 0) {
+                        memoryStore.replaceAllSafely(mergedMem)
+                    }
+                    addedMem = stats.added
+                    skippedMem = stats.skippedDuplicates
+                }
+                delay(280L)
+                done.add(RestoreStage.MERGING_MEMORIES)
+
+                // Stage 3: Merge Conversations (merge-only, idempotent)
+                _backupRestorePhase.value = BackupRestoreUiPhase.Restoring(
+                    fileName = preview.fileName,
+                    currentStage = RestoreStage.MERGING_CONVERSATIONS,
+                    completedStages = done.toSet(),
+                    progressFraction = 0.62f,
+                    statusLine = if (ready.includeConversations) "Merging ${envelope.payload.conversations.size} conversations..." else "Skipping conversations (unchecked)..."
+                )
+                var addedConv = 0
+                var skippedConv = 0
+                if (ready.includeConversations && envelope.payload.conversations.isNotEmpty()) {
+                    val existingConv = storage.loadTranscripts().ifEmpty { _uiState.value.transcripts }
+                    val (mergedConv, stats) = VenomBackupRestoreEngine.mergeConversations(existingConv, envelope.payload.conversations)
+                    if (stats.added > 0) {
+                        storage.saveTranscripts(mergedConv)
+                    }
+                    addedConv = stats.added
+                    skippedConv = stats.skippedDuplicates
+                }
+                delay(280L)
+                done.add(RestoreStage.MERGING_CONVERSATIONS)
+
+                // Stage 4: Merge Favourite Contacts (merge-only, idempotent)
+                _backupRestorePhase.value = BackupRestoreUiPhase.Restoring(
+                    fileName = preview.fileName,
+                    currentStage = RestoreStage.MERGING_CONTACTS,
+                    completedStages = done.toSet(),
+                    progressFraction = 0.84f,
+                    statusLine = if (ready.includeContacts) "Merging ${envelope.payload.favoriteContacts.size} favourite contacts..." else "Skipping contacts (unchecked)..."
+                )
+                var addedContacts = 0
+                var skippedContacts = 0
+                if (ready.includeContacts && envelope.payload.favoriteContacts.isNotEmpty()) {
+                    val existingContacts = favoriteContactsRepo.getContacts()
+                    val (mergedContacts, stats) = VenomBackupRestoreEngine.mergeFavoriteContacts(existingContacts, envelope.payload.favoriteContacts)
+                    if (stats.added > 0) {
+                        favoriteContactsRepo.replaceAllContactsSafely(mergedContacts)
+                    }
+                    addedContacts = stats.added
+                    skippedContacts = stats.skippedDuplicates
+                }
+                delay(280L)
+                done.add(RestoreStage.MERGING_CONTACTS)
+
+                // Stage 5: Commit & refresh live UI state
+                _backupRestorePhase.value = BackupRestoreUiPhase.Restoring(
+                    fileName = preview.fileName,
+                    currentStage = RestoreStage.COMMITTING_STATE,
+                    completedStages = done.toSet(),
+                    progressFraction = 0.96f,
+                    statusLine = "Syncing restored data with Venom AI..."
+                )
+                val refreshedMemories = memoryStore.all()
+                val refreshedTranscripts = storage.loadTranscripts()
+                val refreshedContacts = favoriteContactsRepo.getContacts()
+                _uiState.update {
+                    it.copy(
+                        memories = refreshedMemories,
+                        transcripts = refreshedTranscripts,
+                        favoriteContacts = refreshedContacts
+                    )
+                }
+                delay(260L)
+                done.add(RestoreStage.COMMITTING_STATE)
+
+                val result = BackupRestoreResult(
+                    fileName = preview.fileName,
+                    addedMemories = addedMem,
+                    skippedMemories = skippedMem,
+                    addedConversations = addedConv,
+                    skippedConversations = skippedConv,
+                    addedContacts = addedContacts,
+                    skippedContacts = skippedContacts
+                )
+                addLog("BACKUP", "Restore complete: +${result.totalAdded} added, ${result.totalSkipped} duplicates skipped")
+                _backupRestorePhase.value = BackupRestoreUiPhase.RestoreSuccess(result)
+            } catch (err: Exception) {
+                addLog("BACKUP", "Restore error: ${err.message}")
+                _backupRestorePhase.value = BackupRestoreUiPhase.Error(
+                    title = "Restore Failed",
+                    message = err.localizedMessage ?: "An unexpected error occurred while restoring the backup."
+                )
+            }
         }
     }
 

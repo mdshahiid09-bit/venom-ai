@@ -144,6 +144,15 @@ fun MenuHubScreen(
         )
 
         SectionNavCard(
+            iconRes = R.drawable.ic_shield,
+            accent = VenomColors.EmeraldAccent,
+            title = "Backup & Restore",
+            subtitle = "Export/Share safe .json (${uiState.memories.size} memories • ${uiState.transcripts.size} chats • ${uiState.favoriteContacts.size} contacts) & merge-only restore.",
+            badge = "JSON • FREE",
+            onClick = { onNavigateSection(AppScreen.BackupRestoreSection) }
+        )
+
+        SectionNavCard(
             iconRes = R.drawable.ic_key,
             accent = VenomColors.EmeraldAccent,
             title = "Plans & License",

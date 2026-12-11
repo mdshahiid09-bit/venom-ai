@@ -87,6 +87,7 @@ import com.venomai.free.ui.screens.AboutSectionScreen
 import com.venomai.free.ui.screens.UpdatesSectionScreen
 import com.venomai.free.ui.screens.VoiceAudioSectionScreen
 import com.venomai.free.ui.screens.WakeWordDebugScreen
+import com.venomai.free.ui.screens.BackupRestoreScreen
 import com.venomai.free.ui.screens.IdentityLanguageStudioScreen
 import com.venomai.free.ui.screens.VoiceStudioScreen
 import com.venomai.free.ui.screens.VoicePersonalitySectionScreen
@@ -168,6 +169,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun VenomRootApp(viewModel: VenomViewModel) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val backupRestorePhase by viewModel.backupRestorePhase.collectAsStateWithLifecycle()
     val taskAgentState by viewModel.taskAgentState.collectAsStateWithLifecycle()
     val imageGenerateConfig by viewModel.imageGenerateConfig.collectAsStateWithLifecycle()
     val imageGenerateStatus by viewModel.imageGenerateStatus.collectAsStateWithLifecycle()
@@ -519,6 +521,24 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                 AppScreen.ScreenVisionGlowStudioSection -> ScreenVisionGlowStudioScreen(
                     onBack = { viewModel.navigateBack() },
                     onShowMessage = { viewModel.showSnackbar(it) }
+                )
+
+                AppScreen.BackupRestoreSection -> BackupRestoreScreen(
+                    memoriesCount = uiState.memories.size,
+                    conversationsCount = uiState.transcripts.size,
+                    favoriteContactsCount = uiState.favoriteContacts.size,
+                    phase = backupRestorePhase,
+                    onBuildBackupJson = { viewModel.buildCurrentBackupJson() },
+                    onExportStatusMessage = { viewModel.notifyBackupExportMessage(it) },
+                    onInspectBackupJson = { name, size, raw -> viewModel.inspectBackupJson(name, size, raw) },
+                    onReportInvalidFile = { title, msg -> viewModel.reportBackupError(title, msg) },
+                    onToggleCategory = { m, c, f -> viewModel.toggleBackupRestoreCategories(m, c, f) },
+                    onStartRestoreNow = { viewModel.executeBackupRestoreNow() },
+                    onResetPhase = { viewModel.resetBackupRestorePhase() },
+                    onBack = {
+                        viewModel.resetBackupRestorePhase()
+                        viewModel.navigateBack()
+                    }
                 )
 
                 AppScreen.IdentityLanguageStudioSection -> IdentityLanguageStudioScreen(

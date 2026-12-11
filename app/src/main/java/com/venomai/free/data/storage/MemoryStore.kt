@@ -227,6 +227,10 @@ class MemoryStore internal constructor(
         }
     }
 
+    fun replaceAllSafely(entries: List<MemoryEntry>) = synchronized(lock) {
+        writeAtomic(entries)
+    }
+
     private fun writeAtomic(entries: List<MemoryEntry>) {
         try {
             val encoded = json.encodeToString(entries)

@@ -463,6 +463,7 @@ sealed interface AppScreen {
     data object ScreenEdgeSection : AppScreen
     data object ScreenVisionGlowStudioSection : AppScreen
     data object IdentityLanguageStudioSection : AppScreen
+    data object BackupRestoreSection : AppScreen
     data object TaskAgentSettingsHub : AppScreen
     data object ImageGenerateSection : AppScreen
     data object TranscriptChatModelSection : AppScreen
