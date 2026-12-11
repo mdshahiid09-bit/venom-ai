@@ -1,0 +1,22 @@
+{
+  "name": "venom-whatsapp-bridge",
+  "version": "1.0.0",
+  "description": "100% Free 24/7 Multi-Device WhatsApp Automation Bridge for Venom AI (Baileys + MongoDB Atlas Free M0 + Render Free)",
+  "type": "module",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test test/core.test.js"
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "^6.7.16",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "mongodb": "^6.12.0",
+    "pino": "^9.6.0"
+  }
+}

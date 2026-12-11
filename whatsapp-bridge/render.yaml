@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: venom-whatsapp-bridge
+    runtime: node
+    plan: free
+    rootDir: whatsapp-bridge
+    buildCommand: npm install --omit=dev
+    startCommand: npm start
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: MONGODB_URI
+        sync: false
+      - key: MONGODB_DB_NAME
+        value: venom_whatsapp_bridge
+      - key: BRIDGE_AUTH_TOKEN
+        sync: false
+      - key: OWNER_ADMIN_TOKEN
+        sync: false
+      - key: DEFAULT_TIMEZONE
+        value: Asia/Kolkata
+      - key: LOG_LEVEL
+        value: info
