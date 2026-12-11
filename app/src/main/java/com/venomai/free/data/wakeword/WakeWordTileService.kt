@@ -42,7 +42,7 @@ class WakeWordTileService : TileService() {
 
     private fun startWakeWordIfPermitted(
         prefs: SecurePreferences,
-        cur: com.venomai.free.data.model.AppSettings
+        cur: com.venomai.free.data.model.VenomSettings
     ) {
         val micOk = WakeWordForegroundService.hasRecordAudioPermission(this)
         val overlayOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
