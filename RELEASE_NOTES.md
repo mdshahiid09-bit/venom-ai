@@ -1,5 +1,5 @@
-## v1.0.148 (Build 149) — Hey Venom Wake Word & Live AI Provider Fix
+## v1.0.149 (Build 150) — Live Image/Video Models & Auto-Heal Fix
 
-- **Restored Reliable "Hey Venom" Wake Word + YouTube Guard**: Restored proven Vosk `SpeechService` capture, fixed `isMusicActive` loudspeaker media pause/resume (no longer stuck paused when YouTube is paused in background), tuned Indian-English confidence thresholds (`0.55` avg / `0.40` min-word), and cleaned grammar (`hey venom` no longer split).
-- **Zero Hardcoded Chat Models & Live Filtering**: Removed all hardcoded chat models across OpenRouter, Groq, Gemini, OpenAI, DeepSeek, and Custom; filters out non-chat models (`whisper`, `tts`, `guard`, `prompt-guard`, `embed`, `playai`, `orpheus`) and inactive models.
-- **Per-Provider Live Model Cache & 404 Auto-Heal**: Caches fetched chat models per provider across restarts, auto-switches on stale/404 models during Fetch or Test Connection (single retry), and shows clear `401`/`403`/`404`/`429`/offline error messages.
+- **Zero Hardcoded Image/Video Models**: Removed retired `imagen-3.0-generate-002` and `veo-2.0-generate-001` defaults across `ImageGenProvider` & `VideoGenProvider`.
+- **Fetch Live Image & Video Models + 404 Auto-Heal**: Added live model fetching in **Task Settings → 2. Image & Video Generation** (Gemini/Imagen, OpenRouter/Flux, OpenAI, Custom, and Google Veo) plus automatic 1-retry 404 auto-heal in Tasks tab image generation (`:predict` for Imagen and `:generateContent` with `responseModalities: ["TEXT", "IMAGE"]` for Gemini image models, plus OpenRouter `chat/completions` image modalities).
+- **Wake Word Passing Baseline Documented**: Saved `docs/WAKE_WORD_PASS.md` locking the verified passing Hey Venom wake word configuration.

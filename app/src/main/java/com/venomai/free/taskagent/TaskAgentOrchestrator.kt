@@ -334,24 +334,96 @@ class TaskAgentOrchestrator(
 
     private fun resolveImageKey(cfg: TaskAgentConfig): String {
         configStore.getImageApiKey().takeIf { it.isNotBlank() }?.let { return it }
-        if (cfg.imageProvider == ImageGenProvider.GEMINI_IMAGEN) {
-            if (cfg.primaryProvider == TaskAiProvider.GEMINI && configStore.getPrimaryApiKey().isNotBlank()) {
-                return configStore.getPrimaryApiKey()
-            }
-            return fallbackGeminiKeyProvider()
+        return when (cfg.imageProvider) {
+            ImageGenProvider.GEMINI_IMAGEN -> configStore.getProviderApiKey(TaskAiProvider.GEMINI).ifBlank { fallbackGeminiKeyProvider() }
+            ImageGenProvider.OPENROUTER_IMAGE -> configStore.getProviderApiKey(TaskAiProvider.OPENROUTER)
+            ImageGenProvider.OPENAI_DALLE -> configStore.getProviderApiKey(TaskAiProvider.OPENAI)
+            ImageGenProvider.CUSTOM_IMAGE -> configStore.getProviderApiKey(TaskAiProvider.CUSTOM)
         }
-        return configStore.getPrimaryApiKey()
     }
 
     private fun resolveVideoKey(cfg: TaskAgentConfig): String {
         configStore.getVideoApiKey().takeIf { it.isNotBlank() }?.let { return it }
-        if (cfg.videoProvider == VideoGenProvider.GOOGLE_VEO_FLOW) {
-            if (cfg.primaryProvider == TaskAiProvider.GEMINI && configStore.getPrimaryApiKey().isNotBlank()) {
-                return configStore.getPrimaryApiKey()
-            }
-            return fallbackGeminiKeyProvider()
+        return when (cfg.videoProvider) {
+            VideoGenProvider.GOOGLE_VEO_FLOW -> configStore.getProviderApiKey(TaskAiProvider.GEMINI).ifBlank { fallbackGeminiKeyProvider() }
+            VideoGenProvider.CUSTOM_VIDEO_API -> configStore.getProviderApiKey(TaskAiProvider.CUSTOM)
         }
-        return configStore.getPrimaryApiKey()
+    }
+
+    fun fetchImageModels() {
+        val cfg = _uiState.value.config
+        val apiKey = resolveImageKey(cfg)
+        _uiState.update { it.copy(isFetchingImageModels = true, mediaStatusMessage = null) }
+        scope.launch {
+            val res = providerClient.fetchLiveImageModels(cfg.imageProvider, apiKey, cfg.customImageBaseUrl)
+            res.fold(
+                onSuccess = { models ->
+                    val latest = _uiState.value.config
+                    val cur = latest.imageModel.trim()
+                    val valid = cur.isNotBlank() && models.any { it.equals(cur, ignoreCase = true) }
+                    val updatedCfg = if (models.isNotEmpty() && !valid) {
+                        latest.copy(imageModel = models.first()).also { configStore.saveConfig(it) }
+                    } else latest
+                    val msg = when {
+                        models.isEmpty() -> "No image models found on this key."
+                        !valid && cur.isNotBlank() -> "Image model $cur unavailable — switched to ${models.first()}."
+                        !valid -> "Fetched ${models.size} image models — selected ${models.first()}."
+                        else -> "Fetched ${models.size} live image models."
+                    }
+                    _uiState.update {
+                        it.copy(
+                            config = updatedCfg,
+                            isFetchingImageModels = false,
+                            fetchedImageModels = models,
+                            mediaStatusMessage = msg
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(
+                            isFetchingImageModels = false,
+                            mediaStatusMessage = "Image model fetch failed: ${err.message}"
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun fetchVideoModels() {
+        val cfg = _uiState.value.config
+        val apiKey = resolveVideoKey(cfg)
+        _uiState.update { it.copy(isFetchingVideoModels = true, mediaStatusMessage = null) }
+        scope.launch {
+            val res = providerClient.fetchLiveVideoModels(cfg.videoProvider, apiKey)
+            res.fold(
+                onSuccess = { models ->
+                    val latest = _uiState.value.config
+                    val cur = latest.videoModel.trim()
+                    val valid = cur.isNotBlank() && models.any { it.equals(cur, ignoreCase = true) }
+                    val updatedCfg = if (models.isNotEmpty() && !valid) {
+                        latest.copy(videoModel = models.first()).also { configStore.saveConfig(it) }
+                    } else latest
+                    _uiState.update {
+                        it.copy(
+                            config = updatedCfg,
+                            isFetchingVideoModels = false,
+                            fetchedVideoModels = models,
+                            mediaStatusMessage = if (models.isEmpty()) "No video models found on this key." else "Fetched ${models.size} live video models."
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(
+                            isFetchingVideoModels = false,
+                            mediaStatusMessage = "Video model fetch failed: ${err.message}"
+                        )
+                    }
+                }
+            )
+        }
     }
 
     // ─── MAIN SUBMISSION ENTRYPOINT ──────────────────────────────────────────────
@@ -431,13 +503,19 @@ class TaskAgentOrchestrator(
         val res = providerClient.generateImage(cfg, resolveImageKey(cfg), prompt)
         _uiState.update { it.copy(isRunning = false, activeStepLabel = null) }
 
+        val usedModel = res.healedModelId ?: cfg.imageModel
+        if (res.healedModelId != null) {
+            val healedCfg = _uiState.value.config.copy(imageModel = res.healedModelId)
+            _uiState.update { it.copy(config = healedCfg) }
+            configStore.saveConfig(healedCfg)
+        }
         return if (res.success && res.artifact != null) {
             appendMessage(
                 TaskChatMessage(
                     id = UUID.randomUUID().toString(),
                     role = TaskMessageRole.ASSISTANT,
                     text = res.caption,
-                    providerLabel = "${cfg.imageProvider.displayName} • ${cfg.imageModel}",
+                    providerLabel = "${cfg.imageProvider.displayName} • $usedModel",
                     artifacts = listOf(res.artifact)
                 )
             )

@@ -82,6 +82,8 @@ fun TaskAgentSettingsScreen(
     onUpdateConfig: ((TaskAgentConfig) -> TaskAgentConfig) -> Unit,
     onSaveApiKey: (slot: String, key: String) -> Unit,
     onFetchModels: () -> Unit,
+    onFetchImageModels: () -> Unit = {},
+    onFetchVideoModels: () -> Unit = {},
     onTestConnection: () -> Unit,
     onClearHistory: () -> Unit,
     onRefreshTrash: () -> Unit,
@@ -240,6 +242,8 @@ fun TaskAgentSettingsScreen(
                     taskState = taskState,
                     onUpdateConfig = onUpdateConfig,
                     onSaveApiKey = onSaveApiKey,
+                    onFetchImageModels = onFetchImageModels,
+                    onFetchVideoModels = onFetchVideoModels,
                     onFeedback = onFeedback
                 )
 
@@ -678,6 +682,8 @@ private fun MediaGenerationSection(
     taskState: TaskAgentUiState,
     onUpdateConfig: ((TaskAgentConfig) -> TaskAgentConfig) -> Unit,
     onSaveApiKey: (String, String) -> Unit,
+    onFetchImageModels: () -> Unit,
+    onFetchVideoModels: () -> Unit,
     onFeedback: (String) -> Unit
 ) {
     val cfg = taskState.config
@@ -693,7 +699,7 @@ private fun MediaGenerationSection(
                 SelectableChip(
                     label = p.displayName,
                     selected = cfg.imageProvider == p,
-                    onClick = { onUpdateConfig { it.copy(imageProvider = p, imageModel = p.defaultModel) } }
+                    onClick = { onUpdateConfig { it.copy(imageProvider = p, imageModel = "") } }
                 )
             }
         }
@@ -702,8 +708,36 @@ private fun MediaGenerationSection(
             value = cfg.imageModel,
             onValueChange = { m -> onUpdateConfig { it.copy(imageModel = m) } },
             label = "Image Model ID",
-            placeholder = cfg.imageProvider.defaultModel
+            placeholder = "Fetch live image models and pick one"
         )
+        if (taskState.fetchedImageModels.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                taskState.fetchedImageModels.take(18).forEach { m ->
+                    SelectableChip(
+                        label = m,
+                        selected = cfg.imageModel.trim().equals(m, ignoreCase = true),
+                        onClick = { onUpdateConfig { it.copy(imageModel = m) } }
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            ActionPill(if (taskState.isFetchingImageModels) "Fetching..." else "Fetch Live Image Models") {
+                if (imgKeyInput.isNotBlank()) {
+                    onSaveApiKey("image", imgKeyInput)
+                    imgKeyInput = ""
+                }
+                onFetchImageModels()
+            }
+            if (taskState.isFetchingImageModels) {
+                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = ClayColors.AccentBlue)
+            }
+        }
         if (cfg.imageProvider == ImageGenProvider.CUSTOM_IMAGE) {
             Spacer(modifier = Modifier.height(8.dp))
             ClayTextField(
@@ -751,7 +785,7 @@ private fun MediaGenerationSection(
                 SelectableChip(
                     label = p.displayName,
                     selected = cfg.videoProvider == p,
-                    onClick = { onUpdateConfig { it.copy(videoProvider = p, videoModel = p.defaultModel) } }
+                    onClick = { onUpdateConfig { it.copy(videoProvider = p, videoModel = "") } }
                 )
             }
         }
@@ -760,8 +794,45 @@ private fun MediaGenerationSection(
             value = cfg.videoModel,
             onValueChange = { m -> onUpdateConfig { it.copy(videoModel = m) } },
             label = "Video Model ID",
-            placeholder = cfg.videoProvider.defaultModel
+            placeholder = "Fetch live video models and pick one"
         )
+        if (taskState.fetchedVideoModels.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                taskState.fetchedVideoModels.take(12).forEach { m ->
+                    SelectableChip(
+                        label = m,
+                        selected = cfg.videoModel.trim().equals(m, ignoreCase = true),
+                        onClick = { onUpdateConfig { it.copy(videoModel = m) } }
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            ActionPill(if (taskState.isFetchingVideoModels) "Fetching..." else "Fetch Live Video Models") {
+                if (vidKeyInput.isNotBlank()) {
+                    onSaveApiKey("video", vidKeyInput)
+                    vidKeyInput = ""
+                }
+                onFetchVideoModels()
+            }
+            if (taskState.isFetchingVideoModels) {
+                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = ClayColors.AccentBlue)
+            }
+        }
+        if (!taskState.mediaStatusMessage.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = taskState.mediaStatusMessage,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (taskState.mediaStatusMessage.startsWith("Fetched")) Color(0xFF10B981) else Color(0xFFF59E0B),
+                fontWeight = FontWeight.SemiBold
+            )
+        }
         if (cfg.videoProvider == VideoGenProvider.CUSTOM_VIDEO_API) {
             Spacer(modifier = Modifier.height(8.dp))
             ClayTextField(

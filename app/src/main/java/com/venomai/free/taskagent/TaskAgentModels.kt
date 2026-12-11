@@ -47,58 +47,23 @@ data class CachedProviderModels(
 @Serializable
 enum class ImageGenProvider(
     val displayName: String,
-    val defaultModel: String,
-    val suggestedModels: List<String>
+    val defaultModel: String = "",
+    val suggestedModels: List<String> = emptyList()
 ) {
-    GEMINI_IMAGEN(
-        displayName = "Google Gemini / Imagen",
-        defaultModel = "imagen-3.0-generate-002",
-        suggestedModels = listOf(
-            "imagen-3.0-generate-002",
-            "gemini-2.0-flash-exp-image-generation",
-            "gemini-2.5-flash-image-preview"
-        )
-    ),
-    OPENROUTER_IMAGE(
-        displayName = "OpenRouter / Flux",
-        defaultModel = "black-forest-labs/flux-1.1-pro",
-        suggestedModels = listOf(
-            "black-forest-labs/flux-1.1-pro",
-            "black-forest-labs/flux-schnell",
-            "openai/gpt-image-1"
-        )
-    ),
-    OPENAI_DALLE(
-        displayName = "OpenAI Image",
-        defaultModel = "gpt-image-1",
-        suggestedModels = listOf("gpt-image-1", "dall-e-3")
-    ),
-    CUSTOM_IMAGE(
-        displayName = "Custom Image Endpoint",
-        defaultModel = "flux-pro",
-        suggestedModels = emptyList()
-    )
+    GEMINI_IMAGEN(displayName = "Google Gemini / Imagen"),
+    OPENROUTER_IMAGE(displayName = "OpenRouter / Flux"),
+    OPENAI_DALLE(displayName = "OpenAI Image"),
+    CUSTOM_IMAGE(displayName = "Custom Image Endpoint")
 }
 
 @Serializable
 enum class VideoGenProvider(
     val displayName: String,
-    val defaultModel: String,
-    val suggestedModels: List<String>
+    val defaultModel: String = "",
+    val suggestedModels: List<String> = emptyList()
 ) {
-    GOOGLE_VEO_FLOW(
-        displayName = "Google Flow / Veo (Gemini API)",
-        defaultModel = "veo-2.0-generate-001",
-        suggestedModels = listOf(
-            "veo-2.0-generate-001",
-            "veo-3.0-generate-preview"
-        )
-    ),
-    CUSTOM_VIDEO_API(
-        displayName = "Custom Video API (Replicate / Fal / Kling)",
-        defaultModel = "kling-v1.6",
-        suggestedModels = listOf("kling-v1.6", "luma-ray-2", "runway-gen3")
-    )
+    GOOGLE_VEO_FLOW(displayName = "Google Flow / Veo (Gemini API)"),
+    CUSTOM_VIDEO_API(displayName = "Custom Video API (Replicate / Fal / Kling)")
 }
 
 @Serializable
@@ -136,11 +101,11 @@ data class TaskAgentConfig(
 
     // 2. Image & Video Generation (Google Flow / Veo + Imagen / Flux / Custom)
     val imageProvider: ImageGenProvider = ImageGenProvider.GEMINI_IMAGEN,
-    val imageModel: String = "imagen-3.0-generate-002",
+    val imageModel: String = "",
     val imageAspectRatio: String = "1:1",
     val customImageBaseUrl: String = "",
     val videoProvider: VideoGenProvider = VideoGenProvider.GOOGLE_VEO_FLOW,
-    val videoModel: String = "veo-2.0-generate-001",
+    val videoModel: String = "",
     val videoAspectRatio: String = "16:9",
     val customVideoEndpointUrl: String = "",
 
@@ -316,5 +281,10 @@ data class TaskAgentUiState(
     val isFetchingModels: Boolean = false,
     val isTestingConnection: Boolean = false,
     val connectionStatusMessage: String? = null,
+    val fetchedImageModels: List<String> = emptyList(),
+    val fetchedVideoModels: List<String> = emptyList(),
+    val isFetchingImageModels: Boolean = false,
+    val isFetchingVideoModels: Boolean = false,
+    val mediaStatusMessage: String? = null,
     val trashEntries: List<TrashEntry> = emptyList()
 )

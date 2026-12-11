@@ -539,6 +539,8 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onUpdateConfig = { viewModel.updateTaskConfig(it) },
                     onSaveApiKey = { slot, key -> viewModel.saveTaskApiKey(slot, key) },
                     onFetchModels = { viewModel.fetchTaskModels() },
+                    onFetchImageModels = { viewModel.fetchTaskImageModels() },
+                    onFetchVideoModels = { viewModel.fetchTaskVideoModels() },
                     onTestConnection = { viewModel.testTaskConnection() },
                     onClearHistory = { viewModel.clearTaskHistory() },
                     onRefreshTrash = { viewModel.refreshTaskTrash() },

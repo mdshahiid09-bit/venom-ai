@@ -231,6 +231,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     fun cancelPendingTaskAction() = showSnackbar(taskAgentOrchestrator.cancelPendingAction())
     fun clearTaskHistory() = taskAgentOrchestrator.clearHistory()
     fun fetchTaskModels() = taskAgentOrchestrator.fetchModelsForPrimary()
+    fun fetchTaskImageModels() = taskAgentOrchestrator.fetchImageModels()
+    fun fetchTaskVideoModels() = taskAgentOrchestrator.fetchVideoModels()
     fun testTaskConnection() = taskAgentOrchestrator.testPrimaryConnection()
     fun refreshTaskTrash() = taskAgentOrchestrator.refreshTrash()
     fun restoreTaskTrash(entryId: String?) = taskAgentOrchestrator.restoreTrash(entryId) { msg -> showSnackbar(msg) }

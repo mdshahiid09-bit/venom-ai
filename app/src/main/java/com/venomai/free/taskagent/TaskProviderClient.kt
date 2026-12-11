@@ -47,7 +47,8 @@ data class MediaGenerationResult(
     val success: Boolean,
     val artifact: TaskMediaArtifact? = null,
     val caption: String = "",
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val healedModelId: String? = null
 )
 
 data class MultimodalPart(
@@ -510,83 +511,232 @@ class TaskProviderClient(context: Context) {
         }
     }
 
-    private fun generateGeminiOrImagenImage(
+    suspend fun fetchLiveImageModels(
+        provider: ImageGenProvider,
+        apiKey: String,
+        customBaseUrl: String
+    ): Result<List<String>> = withContext(Dispatchers.IO) {
+        val cleanKey = TaskAgentConfigStore.sanitizeApiKey(apiKey)
+        if (cleanKey.isBlank() && provider != ImageGenProvider.OPENROUTER_IMAGE) {
+            return@withContext Result.failure(IllegalArgumentException("Image API key missing hai."))
+        }
+        runCatching {
+            val url = when (provider) {
+                ImageGenProvider.GEMINI_IMAGEN -> "https://generativelanguage.googleapis.com/v1beta/models"
+                ImageGenProvider.OPENROUTER_IMAGE -> "https://openrouter.ai/api/v1/models"
+                ImageGenProvider.OPENAI_DALLE -> "https://api.openai.com/v1/models"
+                ImageGenProvider.CUSTOM_IMAGE -> {
+                    val base = customBaseUrl.trim().trimEnd('/')
+                    if (base.isBlank()) error("Custom Image Base URL empty hai.")
+                    "$base/models"
+                }
+            }
+            val rb = Request.Builder().url(url).get().addHeader("Accept", "application/json")
+            if (provider == ImageGenProvider.GEMINI_IMAGEN) {
+                rb.addHeader("x-goog-api-key", cleanKey)
+            } else if (cleanKey.isNotBlank()) {
+                rb.addHeader("Authorization", "Bearer $cleanKey")
+            }
+            httpClient.newCall(rb.build()).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) error(mapHttpError(resp.code, extractApiError(raw)))
+                val root = json.parseToJsonElement(raw).jsonObject
+                when (provider) {
+                    ImageGenProvider.GEMINI_IMAGEN -> {
+                        root["models"]?.jsonArray?.mapNotNull { elem ->
+                            val obj = elem.jsonObject
+                            val id = obj["name"]?.jsonPrimitive?.contentOrNull?.removePrefix("models/")?.trim().orEmpty()
+                            val methods = obj["supportedGenerationMethods"]?.jsonArray
+                                ?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
+                            val lower = id.lowercase()
+                            val isImg = (lower.contains("imagen") && methods.any { it.equals("predict", true) }) ||
+                                (lower.contains("image") && (methods.isEmpty() || methods.any { it.equals("generateContent", true) }))
+                            if (isImg) id else null
+                        }.orEmpty().distinct().sortedWith(
+                            compareByDescending<String> { if (it.contains("gemini", true)) 2 else 1 }
+                                .thenByDescending { it }
+                        )
+                    }
+                    ImageGenProvider.OPENROUTER_IMAGE -> {
+                        root["data"]?.jsonArray?.mapNotNull { elem ->
+                            val obj = elem.jsonObject
+                            val id = obj["id"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                            val outMods = obj["architecture"]?.jsonObject?.get("output_modalities")?.jsonArray
+                                ?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
+                            val lower = id.lowercase()
+                            val isImg = outMods.any { it.equals("image", true) } ||
+                                lower.contains("flux") || lower.contains("image") || lower.contains("dall-e") || lower.contains("recraft")
+                            if (isImg && id.isNotBlank()) id else null
+                        }.orEmpty().distinct().take(100)
+                    }
+                    ImageGenProvider.OPENAI_DALLE -> {
+                        root["data"]?.jsonArray?.mapNotNull { elem ->
+                            val id = elem.jsonObject["id"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                            val lower = id.lowercase()
+                            if (lower.contains("image") || lower.contains("dall-e")) id else null
+                        }.orEmpty().distinct()
+                    }
+                    ImageGenProvider.CUSTOM_IMAGE -> {
+                        root["data"]?.jsonArray?.mapNotNull { elem ->
+                            elem.jsonObject["id"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotBlank() }
+                        }.orEmpty().distinct().take(100)
+                    }
+                }
+            }
+        }
+    }
+
+    suspend fun fetchLiveVideoModels(
+        provider: VideoGenProvider,
+        apiKey: String
+    ): Result<List<String>> = withContext(Dispatchers.IO) {
+        val cleanKey = TaskAgentConfigStore.sanitizeApiKey(apiKey)
+        if (provider == VideoGenProvider.CUSTOM_VIDEO_API) {
+            return@withContext Result.failure(IllegalArgumentException("Custom Video API ka model ID manually enter karein."))
+        }
+        if (cleanKey.isBlank()) {
+            return@withContext Result.failure(IllegalArgumentException("Video API key missing hai."))
+        }
+        runCatching {
+            val req = Request.Builder()
+                .url("https://generativelanguage.googleapis.com/v1beta/models")
+                .get()
+                .addHeader("x-goog-api-key", cleanKey)
+                .addHeader("Accept", "application/json")
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) error(mapHttpError(resp.code, extractApiError(raw)))
+                val root = json.parseToJsonElement(raw).jsonObject
+                root["models"]?.jsonArray?.mapNotNull { elem ->
+                    val obj = elem.jsonObject
+                    val id = obj["name"]?.jsonPrimitive?.contentOrNull?.removePrefix("models/")?.trim().orEmpty()
+                    val methods = obj["supportedGenerationMethods"]?.jsonArray
+                        ?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
+                    if (id.contains("veo", true) || methods.any { it.equals("predictLongRunning", true) }) id else null
+                }.orEmpty().distinct().sortedDescending()
+            }
+        }
+    }
+
+    private suspend fun generateGeminiOrImagenImage(
         apiKey: String,
         model: String,
         aspectRatio: String,
         prompt: String,
         outFile: File
     ): MediaGenerationResult {
-        val cleanModel = model.removePrefix("models/").ifBlank { "imagen-3.0-generate-002" }
-        val isImagen = cleanModel.startsWith("imagen")
-        return runCatching {
-            val bytes: ByteArray? = if (isImagen) {
-                val url = "https://generativelanguage.googleapis.com/v1beta/models/$cleanModel:predict"
-                val body = buildJsonObject {
-                    put("instances", buildJsonArray {
-                        add(buildJsonObject { put("prompt", prompt) })
-                    })
-                    put("parameters", buildJsonObject {
-                        put("sampleCount", 1)
-                        put("aspectRatio", aspectRatio)
-                    })
-                }
-                val req = Request.Builder().url(url).addHeader("x-goog-api-key", apiKey).post(body.toString().toRequestBody(jsonMedia)).build()
-                httpClient.newCall(req).execute().use { resp ->
-                    val raw = resp.body?.string().orEmpty()
-                    if (!resp.isSuccessful) error("Imagen HTTP ${resp.code}: ${extractApiError(raw)}")
-                    val root = json.parseToJsonElement(raw).jsonObject
-                    val b64 = root["predictions"]?.jsonArray?.firstOrNull()?.jsonObject
-                        ?.get("bytesBase64Encoded")?.jsonPrimitive?.contentOrNull
-                    b64?.let { Base64.decode(it, Base64.DEFAULT) }
-                }
-            } else {
-                val url = "https://generativelanguage.googleapis.com/v1beta/models/$cleanModel:generateContent"
-                val body = buildJsonObject {
-                    put("contents", buildJsonArray {
-                        add(buildJsonObject {
-                            put("parts", buildJsonArray {
-                                add(buildJsonObject { put("text", prompt) })
+        fun tryModel(targetModel: String): Pair<Int, MediaGenerationResult> {
+            val cleanModel = targetModel.trim().removePrefix("models/")
+            val isImagen = cleanModel.startsWith("imagen", ignoreCase = true)
+            return runCatching {
+                var statusCode = 200
+                val bytes: ByteArray? = if (isImagen) {
+                    val url = "https://generativelanguage.googleapis.com/v1beta/models/$cleanModel:predict"
+                    val body = buildJsonObject {
+                        put("instances", buildJsonArray {
+                            add(buildJsonObject { put("prompt", prompt) })
+                        })
+                        put("parameters", buildJsonObject {
+                            put("sampleCount", 1)
+                            put("aspectRatio", aspectRatio)
+                        })
+                    }
+                    val req = Request.Builder().url(url).addHeader("x-goog-api-key", apiKey).post(body.toString().toRequestBody(jsonMedia)).build()
+                    httpClient.newCall(req).execute().use { resp ->
+                        statusCode = resp.code
+                        val raw = resp.body?.string().orEmpty()
+                        if (!resp.isSuccessful) {
+                            return statusCode to MediaGenerationResult(false, errorMessage = "Imagen HTTP ${resp.code}: ${extractApiError(raw)}")
+                        }
+                        val root = json.parseToJsonElement(raw).jsonObject
+                        val b64 = root["predictions"]?.jsonArray?.firstOrNull()?.jsonObject
+                            ?.get("bytesBase64Encoded")?.jsonPrimitive?.contentOrNull
+                        b64?.let { Base64.decode(it, Base64.DEFAULT) }
+                    }
+                } else {
+                    val url = "https://generativelanguage.googleapis.com/v1beta/models/$cleanModel:generateContent"
+                    val body = buildJsonObject {
+                        put("contents", buildJsonArray {
+                            add(buildJsonObject {
+                                put("parts", buildJsonArray {
+                                    add(buildJsonObject { put("text", prompt) })
+                                })
                             })
                         })
-                    })
-                    put("generationConfig", buildJsonObject {
-                        put("responseModalities", buildJsonArray { add("TEXT"); add("IMAGE") })
-                    })
-                }
-                val req = Request.Builder().url(url).addHeader("x-goog-api-key", apiKey).post(body.toString().toRequestBody(jsonMedia)).build()
-                httpClient.newCall(req).execute().use { resp ->
-                    val raw = resp.body?.string().orEmpty()
-                    if (!resp.isSuccessful) error("Gemini Image HTTP ${resp.code}: ${extractApiError(raw)}")
-                    val root = json.parseToJsonElement(raw).jsonObject
-                    val parts = root["candidates"]?.jsonArray?.firstOrNull()?.jsonObject
-                        ?.get("content")?.jsonObject?.get("parts")?.jsonArray
-                    val b64 = parts?.firstNotNullOfOrNull {
-                        it.jsonObject["inlineData"]?.jsonObject?.get("data")?.jsonPrimitive?.contentOrNull
+                        put("generationConfig", buildJsonObject {
+                            put("responseModalities", buildJsonArray { add("TEXT"); add("IMAGE") })
+                        })
                     }
-                    b64?.let { Base64.decode(it, Base64.DEFAULT) }
+                    val req = Request.Builder().url(url).addHeader("x-goog-api-key", apiKey).post(body.toString().toRequestBody(jsonMedia)).build()
+                    httpClient.newCall(req).execute().use { resp ->
+                        statusCode = resp.code
+                        val raw = resp.body?.string().orEmpty()
+                        if (!resp.isSuccessful) {
+                            return statusCode to MediaGenerationResult(false, errorMessage = "Gemini Image HTTP ${resp.code}: ${extractApiError(raw)}")
+                        }
+                        val root = json.parseToJsonElement(raw).jsonObject
+                        val parts = root["candidates"]?.jsonArray?.firstOrNull()?.jsonObject
+                            ?.get("content")?.jsonObject?.get("parts")?.jsonArray
+                        val b64 = parts?.firstNotNullOfOrNull {
+                            it.jsonObject["inlineData"]?.jsonObject?.get("data")?.jsonPrimitive?.contentOrNull
+                        }
+                        b64?.let { Base64.decode(it, Base64.DEFAULT) }
+                    }
                 }
-            }
 
-            if (bytes == null || bytes.isEmpty()) {
-                return MediaGenerationResult(false, errorMessage = "Model ne koi image return nahi ki.")
+                if (bytes == null || bytes.isEmpty()) {
+                    return statusCode to MediaGenerationResult(false, errorMessage = "Model '$cleanModel' ne koi image return nahi ki.")
+                }
+                outFile.writeBytes(bytes)
+                statusCode to MediaGenerationResult(
+                    success = true,
+                    artifact = TaskMediaArtifact(
+                        id = UUID.randomUUID().toString(),
+                        displayName = outFile.name,
+                        localPath = outFile.absolutePath,
+                        mimeType = "image/png",
+                        mediaType = TaskMediaType.IMAGE,
+                        sizeBytes = outFile.length(),
+                        promptUsed = prompt
+                    ),
+                    caption = "Image ready ($cleanModel • $aspectRatio)"
+                )
+            }.getOrElse { err ->
+                0 to MediaGenerationResult(false, errorMessage = "Image generation failed: ${err.message}")
             }
-            outFile.writeBytes(bytes)
-            MediaGenerationResult(
-                success = true,
-                artifact = TaskMediaArtifact(
-                    id = UUID.randomUUID().toString(),
-                    displayName = outFile.name,
-                    localPath = outFile.absolutePath,
-                    mimeType = "image/png",
-                    mediaType = TaskMediaType.IMAGE,
-                    sizeBytes = outFile.length(),
-                    promptUsed = prompt
-                ),
-                caption = "Image ready ($cleanModel • $aspectRatio)"
+        }
+
+        val requested = model.trim().removePrefix("models/")
+        if (requested.isNotBlank()) {
+            val (code, firstRes) = tryModel(requested)
+            if (firstRes.success || code != 404) {
+                return firstRes
+            }
+        }
+
+        // Auto-heal on blank or HTTP 404: fetch live available image models for this key and retry once
+        val liveModels = fetchLiveImageModels(ImageGenProvider.GEMINI_IMAGEN, apiKey, "").getOrElse { err ->
+            return MediaGenerationResult(
+                false,
+                errorMessage = "Image model fetch failed: ${err.message}. Task Settings -> 2. Image & Video Generation mein Fetch Live Models dabao."
             )
-        }.getOrElse { err ->
-            MediaGenerationResult(false, errorMessage = "Image generation failed: ${err.message}")
+        }
+        val candidate = liveModels.firstOrNull { !it.equals(requested, ignoreCase = true) }
+            ?: liveModels.firstOrNull()
+            ?: return MediaGenerationResult(
+                false,
+                errorMessage = "Aapki Gemini API key par koi live image generation model available nahi mila. OpenRouter / Flux ya OpenAI Image provider try karein."
+            )
+
+        val (_, retryRes) = tryModel(candidate)
+        return if (retryRes.success) {
+            retryRes.copy(
+                caption = "${retryRes.caption} (auto-switched to $candidate)",
+                healedModelId = candidate
+            )
+        } else {
+            retryRes
         }
     }
 
@@ -607,8 +757,15 @@ class TaskProviderClient(context: Context) {
             "9:16" -> "1024x1792"
             else -> "1024x1024"
         }
+        val cleanModel = config.imageModel.trim()
+        if (cleanModel.isBlank()) {
+            return MediaGenerationResult(false, errorMessage = "Image Model ID empty hai — Task Settings -> 2. Image & Video Generation mein Fetch Live Models dabakar select karein.")
+        }
+        if (config.imageProvider == ImageGenProvider.OPENROUTER_IMAGE) {
+            return generateOpenRouterImage(apiKey, cleanModel, prompt, outFile)
+        }
         val body = buildJsonObject {
-            put("model", config.imageModel.ifBlank { config.imageProvider.defaultModel })
+            put("model", cleanModel)
             put("prompt", prompt)
             put("n", 1)
             put("size", sizeStr)
@@ -654,6 +811,63 @@ class TaskProviderClient(context: Context) {
         }
     }
 
+    private fun generateOpenRouterImage(
+        apiKey: String,
+        modelId: String,
+        prompt: String,
+        outFile: File
+    ): MediaGenerationResult {
+        val body = buildJsonObject {
+            put("model", modelId)
+            put("modalities", buildJsonArray { add("image"); add("text") })
+            put("messages", buildJsonArray {
+                add(buildJsonObject {
+                    put("role", "user")
+                    put("content", prompt)
+                })
+            })
+        }
+        val req = Request.Builder()
+            .url("https://openrouter.ai/api/v1/chat/completions")
+            .addHeader("Authorization", "Bearer $apiKey")
+            .addHeader("HTTP-Referer", "https://venomai.app")
+            .addHeader("X-Title", "Venom AI")
+            .post(body.toString().toRequestBody(jsonMedia))
+            .build()
+        return runCatching {
+            httpClient.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) error("OpenRouter Image HTTP ${resp.code}: ${extractApiError(raw)}")
+                val root = json.parseToJsonElement(raw).jsonObject
+                val msg = root["choices"]?.jsonArray?.firstOrNull()?.jsonObject?.get("message")?.jsonObject
+                val imgUrl = msg?.get("images")?.jsonArray?.firstOrNull()?.jsonObject
+                    ?.get("image_url")?.jsonObject?.get("url")?.jsonPrimitive?.contentOrNull
+                    ?: error("OpenRouter response mein image data nahi mila.")
+                val bytes = if (imgUrl.startsWith("data:", ignoreCase = true) && imgUrl.contains(",")) {
+                    Base64.decode(imgUrl.substringAfter(","), Base64.DEFAULT)
+                } else {
+                    downloadUrlBytes(imgUrl)
+                } ?: error("Image decode/download failed.")
+                outFile.writeBytes(bytes)
+                MediaGenerationResult(
+                    success = true,
+                    artifact = TaskMediaArtifact(
+                        id = UUID.randomUUID().toString(),
+                        displayName = outFile.name,
+                        localPath = outFile.absolutePath,
+                        mimeType = "image/png",
+                        mediaType = TaskMediaType.IMAGE,
+                        sizeBytes = outFile.length(),
+                        promptUsed = prompt
+                    ),
+                    caption = "Image generated ($modelId)"
+                )
+            }
+        }.getOrElse { err ->
+            MediaGenerationResult(false, errorMessage = "Image generation failed: ${err.message}")
+        }
+    }
+
     // ─── VIDEO GENERATION (Google Flow / Veo + Custom Video API) ─────────────────
 
     suspend fun generateVideo(
@@ -686,7 +900,7 @@ class TaskProviderClient(context: Context) {
         outFile: File,
         onProgress: (String) -> Unit
     ): MediaGenerationResult {
-        val cleanModel = model.removePrefix("models/").ifBlank { "veo-2.0-generate-001" }
+        val cleanModel = model.trim().removePrefix("models/").ifBlank { return MediaGenerationResult(false, errorMessage = "Video Model ID empty hai — Task Settings -> 2. Image & Video Generation mein Fetch Live Models dabakar select karein.") }
         return runCatching {
             onProgress("Submitting prompt to Google Flow / $cleanModel...")
             val submitUrl = "https://generativelanguage.googleapis.com/v1beta/models/$cleanModel:predictLongRunning"
