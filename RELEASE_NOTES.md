@@ -1,3 +1,10 @@
+## v1.0.164 (Build 165) — Microphone Coexistence Guard (External App Mic Auto-Yield & Resume)
+- **Fixed `"Gemini can't start when another app is using the microphone"` Conflict (`docs/MICROPHONE_COEXISTENCE_GUARD.md`)**:
+  - Added pure-Kotlin `MicrophoneCoexistencePolicy` + `AudioManager.AudioRecordingCallback` inside `WakeWordForegroundService`: whenever another foreground app (Google Gemini, WhatsApp Voice Notes/Calls, Phone Calls, Voice Recorder, Camera) takes or silences the microphone (`isClientSilenced`, concurrent recording, or `MODE_IN_CALL`/`MODE_IN_COMMUNICATION`), Venom AI immediately stops and releases its background Vosk `AudioRecord` and automatically resumes `"Hey Venom"` listening 2.0 seconds after the external app releases the mic.
+  - Added `OnAudioFocusChangeListener` to `LiveAudioEngine` so active Venom Live sessions gracefully release the microphone on permanent `AUDIOFOCUS_LOSS` or incoming phone calls instead of deadlocking the mic.
+  - Preserved 1-tap `Pause Mic` / `Resume Mic` notification control for instant manual release before launching apps that pre-check `activeRecordingConfigurations`.
+- **Unit Tests**: Added `MicrophoneCoexistencePolicyTest.kt` verifying yield triggers, 2.0s stable resume cooldown, and Live audio-focus loss handling.
+
 ## v1.0.163 (Build 164) — Custom Live Model ID Entry + Gemini 3.8 Live & Gemini 4 Live Reliability Fix
 - **Manual Custom Live Model ID (`ModelsSectionScreen` + `docs/CUSTOM_LIVE_MODELS.md`)**:
   - Added a dedicated **Custom Live Model ID** configuration card inside **Live Models & Speed** so you can manually enter any Gemini Live API model ID (automatically strips accidental `models/` prefix and whitespace, validates format, persists in settings, and shows a live `CUSTOM ACTIVE` badge with one-tap `Apply Custom Model` and `Reset` controls).

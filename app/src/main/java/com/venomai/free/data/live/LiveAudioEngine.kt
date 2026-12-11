@@ -47,7 +47,8 @@ class LiveAudioEngine(
     private val onSpeechConfidenceFrame: (confirmedSpeech: Boolean, confidence: Float) -> Unit = { _, _ -> },
     private val onSpeechTurnEnded: () -> Unit = {},
     private val onAudioError: (String) -> Unit,
-    private val vadConfig: VadConfig = VadConfig()
+    private val vadConfig: VadConfig = VadConfig(),
+    private val onExternalAudioFocusLost: () -> Unit = {}
 ) {
     private val audioManager = context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -203,6 +204,15 @@ class LiveAudioEngine(
                 )
                 .setAcceptsDelayedFocusGain(false)
                 .setWillPauseWhenDucked(false)
+                .setOnAudioFocusChangeListener { focusChange ->
+                    val currentMode = runCatching { audioManager.mode }.getOrDefault(AudioManager.MODE_NORMAL)
+                    if (com.venomai.free.data.wakeword.MicrophoneCoexistencePolicy.shouldYieldLiveMicOnFocusLoss(focusChange, currentMode)) {
+                        scope.launch {
+                            stop()
+                            onExternalAudioFocusLost()
+                        }
+                    }
+                }
                 .build()
             audioFocusRequest = focusReq
             audioManager.requestAudioFocus(focusReq)

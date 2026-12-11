@@ -15,6 +15,7 @@ import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.media.AudioRecordingConfiguration
 import android.media.ToneGenerator
 import android.os.Build
 import android.os.Handler
@@ -116,6 +117,9 @@ class WakeWordForegroundService : Service() {
     @Volatile private var isStartingModel = false
     @Volatile private var isScreenPaused = false
     @Volatile private var isManuallyMicPaused = false
+    @Volatile private var isOtherAppMicPaused = false
+    private var micCoexistenceResumeJob: Job? = null
+    private var audioRecordingCallback: AudioManager.AudioRecordingCallback? = null
     @Volatile private var currentNotifText = "Hey Venom sun raha hai"
 
     private val screenReceiver = object : BroadcastReceiver() {
@@ -134,7 +138,7 @@ class WakeWordForegroundService : Service() {
                         isScreenPaused = false
                         WakeWordDebugTracker.log("SCREEN", "User unlocked -> resuming Vosk wake word")
                         val settings = try { SecurePreferences(this@WakeWordForegroundService).loadSettings() } catch (_: Throwable) { null }
-                        if (!isExplicitStop && !isManuallyMicPaused && settings?.wakeWordEnabled == true && settings.wakeWordBackgroundEnabled && !sessionInProgress.get()) {
+                        if (!isExplicitStop && !isManuallyMicPaused && !isOtherAppMicPaused && settings?.wakeWordEnabled == true && settings.wakeWordBackgroundEnabled && !sessionInProgress.get()) {
                             ensureEngineAndStartListening()
                         }
                     }
@@ -164,6 +168,90 @@ class WakeWordForegroundService : Service() {
         } catch (err: Throwable) {
             WakeWordDebugTracker.log("S1", "Screen receiver register failed: ${err.message}", isError = true)
         }
+        registerMicCoexistenceGuard()
+    }
+
+    private fun registerMicCoexistenceGuard() {
+        try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+            val cb = object : AudioManager.AudioRecordingCallback() {
+                override fun onRecordingConfigChanged(configs: MutableList<AudioRecordingConfiguration>?) {
+                    handleExternalMicConfigChanged(configs.orEmpty(), am.mode)
+                }
+            }
+            audioRecordingCallback = cb
+            am.registerAudioRecordingCallback(cb, mainHandler)
+            WakeWordDebugTracker.log("MIC_GUARD", "Microphone Coexistence Guard registered")
+        } catch (err: Throwable) {
+            WakeWordDebugTracker.log("MIC_GUARD", "Mic guard register skipped: ${err.message}", isError = true)
+        }
+    }
+
+    private fun unregisterMicCoexistenceGuard() {
+        micCoexistenceResumeJob?.cancel()
+        micCoexistenceResumeJob = null
+        try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+            audioRecordingCallback?.let { am.unregisterAudioRecordingCallback(it) }
+        } catch (_: Throwable) {}
+        audioRecordingCallback = null
+    }
+
+    private fun handleExternalMicConfigChanged(configs: List<AudioRecordingConfiguration>, audioMode: Int) {
+        val isVenomLive = sessionInProgress.get() || VenomAssistantBridge.sessionActiveFlag.get()
+        val anySilenced = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            configs.any { it.isClientSilenced }
+        } else {
+            false
+        }
+        val shouldYield = MicrophoneCoexistencePolicy.shouldYieldWakeWordMic(
+            activeRecordingCount = configs.size,
+            anyClientSilenced = anySilenced,
+            audioMode = audioMode,
+            isVenomLiveActive = isVenomLive
+        )
+        if (shouldYield && !isOtherAppMicPaused) {
+            isOtherAppMicPaused = true
+            WakeWordDebugTracker.log("MIC_GUARD", "Another app requested mic (configs=${configs.size}, silenced=$anySilenced, mode=$audioMode) -> releasing Vosk AudioRecord")
+            wakeWordEngine?.stopListeningSync(WakeWordListeningStatus.PAUSED_FOR_LIVE)
+            WakeWordDebugTracker.setEngineStatus("PAUSED_OTHER_APP_MIC")
+            currentNotifText = "Mic shared — another app using mic"
+            updateNotification(currentNotifText)
+            WakeWordServiceBus.update {
+                it.copy(listeningStatus = WakeWordListeningStatus.PAUSED_FOR_LIVE)
+            }
+            scheduleMicCoexistenceResumeWatcher()
+        }
+    }
+
+    private fun scheduleMicCoexistenceResumeWatcher() {
+        micCoexistenceResumeJob?.cancel()
+        micCoexistenceResumeJob = serviceScope.launch {
+            var idleStableMs = 0L
+            val pollStepMs = 1000L
+            while (isOtherAppMicPaused && !isExplicitStop) {
+                delay(pollStepMs)
+                val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                val activeCount = try { am?.activeRecordingConfigurations?.size ?: 0 } catch (_: Throwable) { 0 }
+                val mode = try { am?.mode ?: AudioManager.MODE_NORMAL } catch (_: Throwable) { AudioManager.MODE_NORMAL }
+                if (activeCount == 0 && mode == AudioManager.MODE_NORMAL) {
+                    idleStableMs += pollStepMs
+                } else {
+                    idleStableMs = 0L
+                }
+                if (MicrophoneCoexistencePolicy.isSafeToResumeWakeWordMic(activeCount, mode, idleStableMs)) {
+                    isOtherAppMicPaused = false
+                    WakeWordDebugTracker.log("MIC_GUARD", "External app released mic -> resuming Hey Venom wake word")
+                    val settings = try { SecurePreferences(this@WakeWordForegroundService).loadSettings() } catch (_: Throwable) { null }
+                    if (!isExplicitStop && !isScreenPaused && !isManuallyMicPaused && settings?.wakeWordEnabled == true && settings.wakeWordBackgroundEnabled && !sessionInProgress.get() && !VenomAssistantBridge.sessionActiveFlag.get()) {
+                        currentNotifText = "Hey Venom sun raha hai"
+                        updateNotification(currentNotifText)
+                        ensureEngineAndStartListening()
+                    }
+                    break
+                }
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -171,6 +259,8 @@ class WakeWordForegroundService : Service() {
             ACTION_STOP_WAKE_WORD, ACTION_NOTIF_STOP -> {
                 isExplicitStop = true
                 isManuallyMicPaused = false
+                isOtherAppMicPaused = false
+                micCoexistenceResumeJob?.cancel()
                 cancelRestartAlarm(this)
                 teardownLiveSession()
                 VenomOverlayController.dismiss("service_stop")
@@ -442,7 +532,7 @@ class WakeWordForegroundService : Service() {
         ).also { wakeWordEngine = it }
 
         if (engine.isListening()) return
-        if (isStartingModel || isScreenPaused) return
+        if (isStartingModel || isScreenPaused || isOtherAppMicPaused || isManuallyMicPaused) return
         if (sessionInProgress.get() || VenomAssistantBridge.sessionActiveFlag.get()) return
         isStartingModel = true
 
@@ -460,7 +550,7 @@ class WakeWordForegroundService : Service() {
                     }
                     return@launch
                 }
-                if (!isExplicitStop && !isScreenPaused && !sessionInProgress.get() && !VenomAssistantBridge.sessionActiveFlag.get()) {
+                if (!isExplicitStop && !isScreenPaused && !isOtherAppMicPaused && !isManuallyMicPaused && !sessionInProgress.get() && !VenomAssistantBridge.sessionActiveFlag.get()) {
                     engine.startListening(dir, isTest = false)
                 }
             } catch (err: Throwable) {
@@ -938,6 +1028,8 @@ class WakeWordForegroundService : Service() {
             val latest = try { SecurePreferences(this@WakeWordForegroundService).loadSettings() } catch (_: Throwable) { null }
             if (!isExplicitStop &&
                 !isScreenPaused &&
+                !isOtherAppMicPaused &&
+                !isManuallyMicPaused &&
                 latest?.wakeWordEnabled == true &&
                 latest.wakeWordBackgroundEnabled &&
                 !VenomAssistantBridge.sessionActiveFlag.get() &&
@@ -1014,6 +1106,7 @@ class WakeWordForegroundService : Service() {
     }
 
     override fun onDestroy() {
+        unregisterMicCoexistenceGuard()
         try { unregisterReceiver(screenReceiver) } catch (_: Throwable) {}
         val settings = try { SecurePreferences(this).loadSettings() } catch (_: Throwable) { null }
         if (!isExplicitStop && settings?.wakeWordEnabled == true && settings.wakeWordBackgroundEnabled) {
