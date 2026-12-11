@@ -1,3 +1,10 @@
+## v1.0.161 (Build 162) — Voice Overlay Bottom Sheet Fix + Unit Test Build Fix
+- **Voice Overlay Bottom Sheet Action Bar Fix (`docs/VOICE_OVERLAY_BOTTOM_SHEET.md`)**:
+  - Permanently fixed squashed/broken bottom sheet action icons across all 11 overlay styles by locking `OverlayBottomActionBar` to `requiredHeight(56.dp)`, side buttons (`Chat`, `Close`, `Settings`, `Mic`) to circular `requiredSize(44.dp)` with crisp `20.dp` vector icons, and the center Stop button to `requiredSize(52.dp)`.
+  - Upgraded `OverlaySheetHeight` budgets (`SMALL: 310–400dp`, `MEDIUM: 350–470dp`, `LARGE: 420–560dp`) and capped the scrollable `Speaking` reply box at `112.dp` so long replies never crush the bottom action bar.
+  - Deduplicated redundant `"Venom AI"` subtitle in `OverlayHeaderRow` to show clean live state (`Listening`, `Thinking`, `Speaking`, `Ready`).
+- **Build Fix (`IdentityLanguageStudioTest.kt`)**: Fixed `SystemPromptEngine().assemble(...)` instantiation so `:app:compileDebugUnitTestKotlin` passes cleanly alongside all v1.0.160 Identity & Language Studio features.
+
 ## v1.0.160 (Build 161) — Dedicated Identity & Language Studio (108+ Languages, User & Venom Gender — 100% FREE)
 - **Dedicated Identity & Language Studio** (accessible from both **Menu Hub** and **Settings**, 100% FREE across FREE/PRO/MAX plans):
   - **User's Gender Profile**: Choose `Male`, `Female`, `Boy`, `Girl`, or `Other` for accurate pronouns, tone, and Hindi/Hinglish/multilingual verb agreement (`docs/USER_GENDER_PROFILE.md`).

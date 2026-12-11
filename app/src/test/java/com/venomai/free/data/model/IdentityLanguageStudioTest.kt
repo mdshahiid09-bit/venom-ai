@@ -59,7 +59,7 @@ class IdentityLanguageStudioTest {
 
     @Test
     fun systemPromptEngineInjectsUserGenderVenomGenderAnd108LanguageRules() {
-        val femalePrompt = SystemPromptEngine.assemble(
+        val femalePrompt = SystemPromptEngine().assemble(
             settings = VenomSettings(
                 venomGender = VenomGenderOption.FEMALE.id,
                 preferredLanguageId = "hinglish",
@@ -76,7 +76,7 @@ class IdentityLanguageStudioTest {
         assertTrue(femalePrompt.contains("Hinglish (Default)"))
         assertTrue(femalePrompt.contains("100+ LANGUAGES AUTO-UNDERSTAND IS ENABLED"))
 
-        val malePrompt = SystemPromptEngine.assemble(
+        val malePrompt = SystemPromptEngine().assemble(
             settings = VenomSettings(
                 venomGender = VenomGenderOption.MALE.id,
                 preferredLanguageId = "japanese",

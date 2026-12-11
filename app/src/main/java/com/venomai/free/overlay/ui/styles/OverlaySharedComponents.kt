@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredHeight
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -106,13 +108,25 @@ internal fun OverlayHeaderRow(
     fontFamily: FontFamily = FontFamily.Default,
     onCloseClicked: () -> Unit
 ) {
-    val statusLabel = when (state) {
+    val rawStatusLabel = when (state) {
         is OverlayState.Listening -> state.statusText
         is OverlayState.Processing -> state.statusText
         is OverlayState.Speaking -> state.statusText
         is OverlayState.Executing -> state.statusText
         is OverlayState.Error -> "Error"
         OverlayState.Idle -> "Ready"
+    }.trim()
+    val statusLabel = if (rawStatusLabel.isBlank() || rawStatusLabel.equals("Venom AI", ignoreCase = true)) {
+        when (state) {
+            is OverlayState.Listening -> "Listening"
+            is OverlayState.Processing -> "Thinking"
+            is OverlayState.Speaking -> "Speaking"
+            is OverlayState.Executing -> "Working"
+            is OverlayState.Error -> "Error"
+            OverlayState.Idle -> "Ready"
+        }
+    } else {
+        rawStatusLabel
     }
     val dotStep = ((phase / (2f * PI.toFloat())) * 4f).toInt() % 4
     val animatedDots = if (state is OverlayState.Listening || state is OverlayState.Processing) {
@@ -432,7 +446,7 @@ internal fun OverlayStateBodySection(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 56.dp, max = 135.dp)
+                    .heightIn(min = 52.dp, max = 112.dp)
                     .clip(RoundedCornerShape(16.dp))
                     .background(cardBgColor)
                     .border(1.dp, primaryColor.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
@@ -515,7 +529,10 @@ internal fun OverlayBottomActionBar(
 ) {
     val cfg = params.config
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .requiredHeight(56.dp)
+            .padding(horizontal = 4.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -542,16 +559,16 @@ internal fun OverlayBottomActionBar(
         if (cfg.showStopButton) {
             Box(
                 modifier = Modifier
-                    .size(54.dp)
+                    .requiredSize(52.dp)
                     .clip(CircleShape)
                     .background(Color(0xFF0A1224))
-                    .border(2.5.dp, Brush.linearGradient(listOf(primaryColor, secondaryColor)), CircleShape)
+                    .border(2.2.dp, Brush.linearGradient(listOf(primaryColor, secondaryColor)), CircleShape)
                     .clickable { params.callbacks.onStopSession() },
                 contentAlignment = Alignment.Center
             ) {
                 Box(
                     modifier = Modifier
-                        .size(16.dp)
+                        .requiredSize(15.dp)
                         .clip(RoundedCornerShape(4.dp))
                         .background(iconTint)
                 )
@@ -591,12 +608,12 @@ private fun SmallActionCircle(
 ) {
     Box(
         modifier = Modifier
-            .size(40.dp)
+            .requiredSize(44.dp)
             .clip(CircleShape)
-            .background(if (active) accentColor.copy(alpha = 0.24f) else Color(0x18FFFFFF))
+            .background(if (active) accentColor.copy(alpha = 0.24f) else Color(0x1EFFFFFF))
             .border(
-                width = 1.dp,
-                color = if (active) accentColor else Color(0x33FFFFFF),
+                width = if (active) 1.5.dp else 1.dp,
+                color = if (active) accentColor else Color(0x3DFFFFFF),
                 shape = CircleShape
             )
             .clickable { onClick() },
@@ -606,7 +623,7 @@ private fun SmallActionCircle(
             painter = painterResource(id = iconRes),
             contentDescription = contentDesc,
             tint = if (active) accentColor else iconTint,
-            modifier = Modifier.size(18.dp)
+            modifier = Modifier.requiredSize(20.dp)
         )
     }
 }

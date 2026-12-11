@@ -5,9 +5,9 @@ import com.venomai.free.overlay.OverlayState
 import kotlinx.serialization.Serializable
 
 enum class OverlaySheetHeight(val label: String, val minDp: Int, val maxDp: Int) {
-    SMALL("Small", 250, 320),
-    MEDIUM("Medium", 320, 410),
-    LARGE("Large", 400, 500)
+    SMALL("Small", 310, 400),
+    MEDIUM("Medium", 350, 470),
+    LARGE("Large", 420, 560)
 }
 
 enum class OverlayWaveformType(val label: String) {
