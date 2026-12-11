@@ -2,7 +2,7 @@ package com.venomai.free.data.live
 
 import com.venomai.free.data.chat.GeminiChatClient
 import com.venomai.free.data.model.PlanEntitlementEngine
-import com.venomai.free.data.model.UserPlan
+import com.venomai.free.data.model.CustomerLicenseState
 import com.venomai.free.data.model.VenomPresets
 import com.venomai.free.viewmodel.VenomViewModel
 import kotlinx.serialization.json.intOrNull
@@ -152,7 +152,7 @@ class QuotaFallbackAndRedactionTest {
         assertFalse(GeminiLiveClient.isNextGenNativeVadModel("gemini-2.5-flash-native-audio-preview-12-2025"))
 
         // Custom user-entered Live model IDs stay allowed on all plans without unlocking paid built-in presets
-        val freeEnt = PlanEntitlementEngine.resolve(UserPlan.FREE)
+        val freeEnt = PlanEntitlementEngine.resolve(CustomerLicenseState())
         assertTrue(freeEnt.isModelAllowed("gemini-custom-live-2026"))
         assertEquals(
             "gemini-custom-live-2026",
