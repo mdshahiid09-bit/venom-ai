@@ -136,6 +136,27 @@ data class RemoteLicenseStatusSnapshot(
 )
 
 @Serializable
+data class RemoteWhatsAppAutomationConfig(
+    val enabled: Boolean = false,
+    val killSwitch: Boolean = false,
+    val bridgeUrl: String = "",
+    val bridgeAuthToken: String = "",
+    val noticeMessage: String = "",
+    val pairingEnabled: Boolean = true,
+    val aiAutoReplyEnabled: Boolean = true,
+    val smartRulesEnabled: Boolean = true,
+    val contactMemoryEnabled: Boolean = true,
+    val humanHandoverEnabled: Boolean = true,
+    val schedulerEnabled: Boolean = true,
+    val crmEnabled: Boolean = true,
+    val liveVoiceSendEnabled: Boolean = true,
+    val updatedAtMs: Long = 0L
+) {
+    fun hasValidBridgeCredentials(): Boolean =
+        bridgeUrl.trim().startsWith("http") && bridgeAuthToken.trim().length >= 8
+}
+
+@Serializable
 data class RtdbPublicSnapshot(
     val schemaVersion: Int = FirebaseRtdbPaths.SCHEMA_VERSION,
     val appConfig: RemoteAppConfig = RemoteAppConfig(),
@@ -146,6 +167,7 @@ data class RtdbPublicSnapshot(
     val featureFlags: RemoteFeatureFlags = RemoteFeatureFlags(),
     val supportLinks: RemoteSupportLinks = RemoteSupportLinks(),
     val freePlanPolicy: RemoteFreePlanPolicy = RemoteFreePlanPolicy(),
+    val whatsappAutomation: RemoteWhatsAppAutomationConfig = RemoteWhatsAppAutomationConfig(),
     val syncedAtMs: Long = 0L
 )
 
@@ -284,6 +306,24 @@ object RtdbPayloadMapper {
             supportNote = asString(supMap?.get("supportNote"))
         )
 
+        val waMap = root["whatsapp_automation"] as? Map<*, *>
+        val whatsappAutomation = RemoteWhatsAppAutomationConfig(
+            enabled = asBoolean(waMap?.get("enabled"), false),
+            killSwitch = asBoolean(waMap?.get("killSwitch"), false),
+            bridgeUrl = asString(waMap?.get("bridgeUrl")).trim().trimEnd('/'),
+            bridgeAuthToken = asString(waMap?.get("bridgeAuthToken")).trim(),
+            noticeMessage = asString(waMap?.get("noticeMessage")),
+            pairingEnabled = asBoolean(waMap?.get("pairingEnabled"), true),
+            aiAutoReplyEnabled = asBoolean(waMap?.get("aiAutoReplyEnabled"), true),
+            smartRulesEnabled = asBoolean(waMap?.get("smartRulesEnabled"), true),
+            contactMemoryEnabled = asBoolean(waMap?.get("contactMemoryEnabled"), true),
+            humanHandoverEnabled = asBoolean(waMap?.get("humanHandoverEnabled"), true),
+            schedulerEnabled = asBoolean(waMap?.get("schedulerEnabled"), true),
+            crmEnabled = asBoolean(waMap?.get("crmEnabled"), true),
+            liveVoiceSendEnabled = asBoolean(waMap?.get("liveVoiceSendEnabled"), true),
+            updatedAtMs = asLong(waMap?.get("updatedAtMs"))
+        )
+
         return RtdbPublicSnapshot(
             schemaVersion = appConfig.schemaVersion,
             appConfig = appConfig,
@@ -294,6 +334,7 @@ object RtdbPayloadMapper {
             featureFlags = featureFlags,
             supportLinks = supportLinks,
             freePlanPolicy = freePlanPolicy,
+            whatsappAutomation = whatsappAutomation,
             syncedAtMs = syncedAtMs
         )
     }

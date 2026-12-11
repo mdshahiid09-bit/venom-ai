@@ -9,6 +9,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
 class WhatsAppBridgeClient {
@@ -16,8 +17,8 @@ class WhatsAppBridgeClient {
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
     private val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(35, TimeUnit.SECONDS)
-        .writeTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(40, TimeUnit.SECONDS)
+        .writeTimeout(25, TimeUnit.SECONDS)
         .followRedirects(false)
         .build()
 
@@ -26,29 +27,29 @@ class WhatsAppBridgeClient {
         val token = rawToken.trim()
 
         if (url.isBlank()) {
-            return "Render Bridge URL is required."
+            return "WhatsApp Automation server URL is not configured yet by Admin."
         }
         val parsed = url.toHttpUrlOrNull()
-            ?: return "Invalid Bridge URL format. Use a full URL like https://your-bridge.onrender.com"
+            ?: return "Invalid Bridge URL format configured in Admin Panel."
 
         if (parsed.scheme != "https" && parsed.scheme != "http") {
             return "Bridge URL must start with https://"
         }
         val host = parsed.host.lowercase()
-        if (host.isBlank() || !host.contains(".") && host != "localhost") {
-            return "Invalid Bridge host '$host'. Enter your real deployed Render URL."
+        if (host.isBlank() || (!host.contains(".") && host != "localhost")) {
+            return "Invalid Bridge host '$host'."
         }
         if (url.contains("<") || url.contains(">") || host.contains("example.com")) {
-            return "Placeholder URL detected. Enter your real Render Bridge URL."
+            return "Placeholder Bridge URL detected in configuration."
         }
         if (token.isBlank()) {
-            return "Bridge Auth Token is required."
+            return "Bridge Auth Token is not configured yet by Admin."
         }
         if (token.length < 8) {
             return "Bridge Auth Token is too short (minimum 8 characters)."
         }
         if (token.startsWith("replace-with", ignoreCase = true) || token.contains("<")) {
-            return "Placeholder Auth Token detected. Enter your real BRIDGE_AUTH_TOKEN from Render."
+            return "Placeholder Bridge Auth Token detected."
         }
         return null
     }
@@ -62,9 +63,9 @@ class WhatsAppBridgeClient {
         }.getOrNull()
 
         return when (code) {
-            401 -> parsedMsg ?: "Invalid Bridge Auth Token (HTTP 401 Unauthorized)."
-            403 -> parsedMsg ?: "Access denied by Bridge server (HTTP 403 Forbidden)."
-            404 -> parsedMsg ?: "Venom WhatsApp Bridge API not found at this URL (HTTP 404)."
+            401 -> parsedMsg ?: "Bridge authentication failed (HTTP 401 Unauthorized)."
+            403 -> parsedMsg ?: "Action blocked by Admin or permissions (HTTP 403)."
+            404 -> parsedMsg ?: "WhatsApp Bridge endpoint not found (HTTP 404)."
             502, 503, 504 -> parsedMsg ?: "Bridge server is waking up or unavailable (HTTP $code). Retry in 20 seconds."
             else -> parsedMsg ?: "Bridge request failed (HTTP $code)."
         }
@@ -84,24 +85,19 @@ class WhatsAppBridgeClient {
                 .build()
             http.newCall(req).execute().use { resp ->
                 val raw = resp.body?.string().orEmpty()
-                if (!resp.isSuccessful) {
-                    throw IllegalStateException(parseError(raw, resp.code))
-                }
+                if (!resp.isSuccessful) throw IllegalStateException(parseError(raw, resp.code))
                 val obj = runCatching { JSONObject(raw) }.getOrElse {
-                    throw IllegalStateException("Server did not return valid JSON. Check that this URL is your Venom WhatsApp Bridge.")
+                    throw IllegalStateException("Server did not return valid JSON on /health.")
                 }
                 val service = obj.optString("service", "")
                 val ok = obj.optBoolean("ok", false)
                 if (!ok || service != WhatsAppBridgeHealth.EXPECTED_SERVICE_NAME) {
                     throw IllegalStateException(
-                        "Not a valid Venom WhatsApp Bridge server (received service='${service.ifBlank { "unknown" }}')."
+                        "Not a valid Venom WhatsApp Bridge server (service='${service.ifBlank { "unknown" }}')."
                     )
                 }
-                val dbConnected = obj.optBoolean("dbConnected", false)
-                if (!dbConnected) {
-                    throw IllegalStateException(
-                        "Bridge server is online, but MongoDB Atlas is NOT connected. Check MONGODB_URI and 0.0.0.0/0 Network Access."
-                    )
+                if (!obj.optBoolean("dbConnected", false)) {
+                    throw IllegalStateException("Bridge server is online, but MongoDB Atlas is not connected.")
                 }
                 WhatsAppBridgeHealth(
                     ok = true,
@@ -142,9 +138,7 @@ class WhatsAppBridgeClient {
             http.newCall(req).execute().use { resp ->
                 val raw = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) throw IllegalStateException(parseError(raw, resp.code))
-                val obj = runCatching { JSONObject(raw) }.getOrElse {
-                    throw IllegalStateException("Invalid JSON response from /api/accounts.")
-                }
+                val obj = JSONObject(raw)
                 if (!obj.optBoolean("ok", false)) {
                     throw IllegalStateException(obj.optString("error").ifBlank { "Bridge rejected request." })
                 }
@@ -224,29 +218,77 @@ class WhatsAppBridgeClient {
                 val raw = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) throw IllegalStateException(parseError(raw, resp.code))
                 val obj = JSONObject(raw)
-                val accObj = obj.getJSONObject("account")
-                val healthObj = obj.optJSONObject("health")
                 AccountStatusResponse(
-                    account = parseAccount(accObj),
-                    health = parseHealth(healthObj)
+                    account = parseAccount(obj.getJSONObject("account")),
+                    health = parseHealth(obj.optJSONObject("health"))
                 )
             }
         }
     }
 
-    suspend fun updateAccountMasterToggle(
+    suspend fun updateAccountConfig(
         baseUrl: String,
         token: String,
         accountId: String,
-        masterEnabled: Boolean
+        toggles: WhatsAppToggles? = null,
+        aiProvider: String? = null,
+        aiModel: String? = null,
+        aiApiKey: String? = null,
+        persona: WhatsAppPersonaConfig? = null,
+        handover: WhatsAppHandoverConfig? = null,
+        filters: WhatsAppFiltersConfig? = null
     ): Result<WhatsAppAccount> = withContext(Dispatchers.IO) {
         val base = cleanBase(baseUrl)
         runCatching {
-            val payload = JSONObject().apply {
-                put("toggles", JSONObject().apply {
-                    put("masterEnabled", masterEnabled)
+            val payload = JSONObject()
+            toggles?.let { t ->
+                payload.put("toggles", JSONObject().apply {
+                    put("masterEnabled", t.masterEnabled)
+                    put("aiAutoReply", t.aiAutoReply)
+                    put("smartRules", t.smartRules)
+                    put("contactMemory", t.contactMemory)
+                    put("humanHandover", t.humanHandover)
+                    put("schedulerEnabled", t.schedulerEnabled)
+                    put("crmTracking", t.crmTracking)
+                    put("liveVoiceAndTranscriptSend", t.liveVoiceAndTranscriptSend)
                 })
             }
+            if (aiProvider != null || aiModel != null || aiApiKey != null) {
+                payload.put("aiConfig", JSONObject().apply {
+                    if (aiProvider != null) put("provider", aiProvider)
+                    if (aiModel != null) put("model", aiModel)
+                    if (!aiApiKey.isNullOrBlank()) put("apiKey", aiApiKey.trim())
+                })
+            }
+            persona?.let { p ->
+                payload.put("persona", JSONObject().apply {
+                    put("systemPrompt", p.systemPrompt)
+                    put("tone", p.tone)
+                    put("language", p.language)
+                    put("cooldownSeconds", p.cooldownSeconds)
+                    put("workingHoursEnabled", p.workingHoursEnabled)
+                    put("workingHoursStart", p.workingHoursStart)
+                    put("workingHoursEnd", p.workingHoursEnd)
+                    put("timezone", p.timezone)
+                })
+            }
+            handover?.let { h ->
+                payload.put("handoverConfig", JSONObject().apply {
+                    put("enabled", h.enabled)
+                    put("pauseMinutes", h.pauseMinutes)
+                })
+            }
+            filters?.let { flt ->
+                payload.put("filters", JSONObject().apply {
+                    put("mode", flt.mode)
+                    put("whitelist", JSONArray(flt.whitelist))
+                    put("blacklist", JSONArray(flt.blacklist))
+                    put("replyInGroups", flt.replyInGroups)
+                    put("allowedGroups", JSONArray(flt.allowedGroups))
+                    put("blockedGroups", JSONArray(flt.blockedGroups))
+                })
+            }
+
             val req = Request.Builder()
                 .url("$base/api/accounts/$accountId/config")
                 .header("Authorization", "Bearer ${token.trim()}")
@@ -255,45 +297,126 @@ class WhatsAppBridgeClient {
             http.newCall(req).execute().use { resp ->
                 val raw = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) throw IllegalStateException(parseError(raw, resp.code))
-                val obj = JSONObject(raw)
-                parseAccount(obj.getJSONObject("account"))
+                parseAccount(JSONObject(raw).getJSONObject("account"))
             }
         }
     }
 
-    suspend fun setAccountPaused(
+    suspend fun fetchLiveAiModels(
         baseUrl: String,
         token: String,
-        accountId: String,
-        pause: Boolean
-    ): Result<String> = withContext(Dispatchers.IO) {
+        provider: String,
+        apiKey: String
+    ): Result<List<String>> = withContext(Dispatchers.IO) {
         val base = cleanBase(baseUrl)
-        val endpoint = if (pause) "pause" else "resume"
         runCatching {
+            val payload = JSONObject().apply {
+                put("provider", provider.lowercase())
+                put("apiKey", apiKey.trim())
+            }
             val req = Request.Builder()
-                .url("$base/api/accounts/$accountId/$endpoint")
+                .url("$base/api/ai/models")
                 .header("Authorization", "Bearer ${token.trim()}")
-                .post("{}".toRequestBody(jsonMedia))
+                .post(payload.toString().toRequestBody(jsonMedia))
                 .build()
             http.newCall(req).execute().use { resp ->
                 val raw = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) throw IllegalStateException(parseError(raw, resp.code))
-                JSONObject(raw).optString("status", if (pause) "PAUSED" else "ONLINE")
+                val arr = JSONObject(raw).optJSONArray("models") ?: JSONArray()
+                (0 until arr.length()).map { arr.getString(it) }
             }
         }
     }
 
-    suspend fun logoutAccount(
+    suspend fun setAccountPaused(baseUrl: String, token: String, accountId: String, pause: Boolean): Result<String> =
+        withContext(Dispatchers.IO) {
+            val base = cleanBase(baseUrl)
+            val endpoint = if (pause) "pause" else "resume"
+            runCatching {
+                val req = Request.Builder()
+                    .url("$base/api/accounts/$accountId/$endpoint")
+                    .header("Authorization", "Bearer ${token.trim()}")
+                    .post("{}".toRequestBody(jsonMedia))
+                    .build()
+                http.newCall(req).execute().use { resp ->
+                    val raw = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) throw IllegalStateException(parseError(raw, resp.code))
+                    JSONObject(raw).optString("status", if (pause) "PAUSED" else "ONLINE")
+                }
+            }
+        }
+
+    suspend fun logoutAccount(baseUrl: String, token: String, accountId: String): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            val base = cleanBase(baseUrl)
+            runCatching {
+                val req = Request.Builder()
+                    .url("$base/api/accounts/$accountId/logout")
+                    .header("Authorization", "Bearer ${token.trim()}")
+                    .post("{}".toRequestBody(jsonMedia))
+                    .build()
+                http.newCall(req).execute().use { resp ->
+                    val raw = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) throw IllegalStateException(parseError(raw, resp.code))
+                }
+            }
+        }
+
+    // ---- SMART RULES (Screen 3) ----
+    suspend fun fetchRules(baseUrl: String, token: String, accountId: String): Result<List<WhatsAppSmartRule>> =
+        withContext(Dispatchers.IO) {
+            val base = cleanBase(baseUrl)
+            runCatching {
+                val req = Request.Builder()
+                    .url("$base/api/accounts/$accountId/rules")
+                    .header("Authorization", "Bearer ${token.trim()}")
+                    .get()
+                    .build()
+                http.newCall(req).execute().use { resp ->
+                    val raw = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) throw IllegalStateException(parseError(raw, resp.code))
+                    val arr = JSONObject(raw).optJSONArray("rules") ?: JSONArray()
+                    (0 until arr.length()).map { i ->
+                        val o = arr.getJSONObject(i)
+                        WhatsAppSmartRule(
+                            ruleId = o.optString("ruleId"),
+                            name = o.optString("name"),
+                            type = o.optString("type"),
+                            pattern = o.optString("pattern"),
+                            replyText = o.optString("replyText"),
+                            enabled = o.optBoolean("enabled", true),
+                            priority = o.optInt("priority", 100),
+                            hitCount = o.optInt("hitCount", 0)
+                        )
+                    }
+                }
+            }
+        }
+
+    suspend fun createRule(
         baseUrl: String,
         token: String,
-        accountId: String
+        accountId: String,
+        name: String,
+        type: String,
+        pattern: String,
+        replyText: String,
+        priority: Int = 50
     ): Result<Unit> = withContext(Dispatchers.IO) {
         val base = cleanBase(baseUrl)
         runCatching {
+            val payload = JSONObject().apply {
+                put("name", name.trim().ifBlank { "$type rule" })
+                put("type", type.lowercase())
+                put("pattern", pattern.trim())
+                put("replyText", replyText.trim())
+                put("priority", priority)
+                put("enabled", true)
+            }
             val req = Request.Builder()
-                .url("$base/api/accounts/$accountId/logout")
+                .url("$base/api/accounts/$accountId/rules")
                 .header("Authorization", "Bearer ${token.trim()}")
-                .post("{}".toRequestBody(jsonMedia))
+                .post(payload.toString().toRequestBody(jsonMedia))
                 .build()
             http.newCall(req).execute().use { resp ->
                 val raw = resp.body?.string().orEmpty()
@@ -302,28 +425,219 @@ class WhatsAppBridgeClient {
         }
     }
 
-    suspend fun fetchLogs(
+    suspend fun toggleRule(baseUrl: String, token: String, accountId: String, ruleId: String, enabled: Boolean): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            val base = cleanBase(baseUrl)
+            runCatching {
+                val payload = JSONObject().apply { put("enabled", enabled) }
+                val req = Request.Builder()
+                    .url("$base/api/accounts/$accountId/rules/$ruleId")
+                    .header("Authorization", "Bearer ${token.trim()}")
+                    .patch(payload.toString().toRequestBody(jsonMedia))
+                    .build()
+                http.newCall(req).execute().use { resp ->
+                    val raw = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) throw IllegalStateException(parseError(raw, resp.code))
+                }
+            }
+        }
+
+    suspend fun deleteRule(baseUrl: String, token: String, accountId: String, ruleId: String): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            val base = cleanBase(baseUrl)
+            runCatching {
+                val req = Request.Builder()
+                    .url("$base/api/accounts/$accountId/rules/$ruleId")
+                    .header("Authorization", "Bearer ${token.trim()}")
+                    .delete()
+                    .build()
+                http.newCall(req).execute().use { resp ->
+                    val raw = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) throw IllegalStateException(parseError(raw, resp.code))
+                }
+            }
+        }
+
+    // ---- CONTACT MEMORY & CRM (Screens 4 & 8) ----
+    suspend fun fetchMemories(baseUrl: String, token: String, accountId: String): Result<List<WhatsAppContactMemory>> =
+        withContext(Dispatchers.IO) {
+            val base = cleanBase(baseUrl)
+            runCatching {
+                val req = Request.Builder()
+                    .url("$base/api/accounts/$accountId/memories?limit=100")
+                    .header("Authorization", "Bearer ${token.trim()}")
+                    .get()
+                    .build()
+                http.newCall(req).execute().use { resp ->
+                    val raw = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) throw IllegalStateException(parseError(raw, resp.code))
+                    val arr = JSONObject(raw).optJSONArray("memories") ?: JSONArray()
+                    (0 until arr.length()).map { i ->
+                        val o = arr.getJSONObject(i)
+                        WhatsAppContactMemory(
+                            jid = o.optString("jid"),
+                            name = o.optString("name", ""),
+                            phone = o.optString("phone", ""),
+                            facts = jsonArrayToList(o.optJSONArray("facts")),
+                            pinnedNotes = jsonArrayToList(o.optJSONArray("pinnedNotes")),
+                            leadStage = o.optString("leadStage", "NEW"),
+                            leadValue = o.optString("leadValue", ""),
+                            followUpAt = o.optString("followUpAt", "").takeIf { it != "null" }.orEmpty(),
+                            lastMessageText = o.optString("lastMessageText", ""),
+                            lastInteractionAt = o.optString("lastInteractionAt", ""),
+                            manualPauseUntil = o.optString("manualPauseUntil", "").takeIf { it != "null" }.orEmpty()
+                        )
+                    }
+                }
+            }
+        }
+
+    suspend fun updateMemory(
         baseUrl: String,
         token: String,
         accountId: String,
-        limit: Int = 60
-    ): Result<List<WhatsAppLogEntry>> = withContext(Dispatchers.IO) {
+        jid: String,
+        name: String? = null,
+        facts: List<String>? = null,
+        pinnedNotes: List<String>? = null,
+        leadStage: String? = null,
+        leadValue: String? = null,
+        followUpAt: String? = null
+    ): Result<Unit> = withContext(Dispatchers.IO) {
         val base = cleanBase(baseUrl)
         runCatching {
+            val encJid = URLEncoder.encode(jid, "UTF-8")
+            val payload = JSONObject().apply {
+                if (name != null) put("name", name)
+                if (facts != null) put("facts", JSONArray(facts))
+                if (pinnedNotes != null) put("pinnedNotes", JSONArray(pinnedNotes))
+                if (leadStage != null) put("leadStage", leadStage)
+                if (leadValue != null) put("leadValue", leadValue)
+                if (followUpAt != null) put("followUpAt", followUpAt)
+            }
             val req = Request.Builder()
-                .url("$base/api/accounts/$accountId/logs?limit=$limit")
+                .url("$base/api/accounts/$accountId/memories/$encJid")
                 .header("Authorization", "Bearer ${token.trim()}")
-                .header("Cache-Control", "no-cache")
-                .get()
+                .patch(payload.toString().toRequestBody(jsonMedia))
                 .build()
             http.newCall(req).execute().use { resp ->
                 val raw = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) throw IllegalStateException(parseError(raw, resp.code))
-                val arr = JSONObject(raw).optJSONArray("logs") ?: JSONArray()
-                val out = mutableListOf<WhatsAppLogEntry>()
-                for (i in 0 until arr.length()) {
-                    val item = arr.getJSONObject(i)
-                    out.add(
+            }
+        }
+    }
+
+    suspend fun deleteMemory(baseUrl: String, token: String, accountId: String, jid: String): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            val base = cleanBase(baseUrl)
+            runCatching {
+                val encJid = URLEncoder.encode(jid, "UTF-8")
+                val req = Request.Builder()
+                    .url("$base/api/accounts/$accountId/memories/$encJid")
+                    .header("Authorization", "Bearer ${token.trim()}")
+                    .delete()
+                    .build()
+                http.newCall(req).execute().use { resp ->
+                    val raw = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) throw IllegalStateException(parseError(raw, resp.code))
+                }
+            }
+        }
+
+    // ---- SCHEDULER & SAFE BROADCAST (Screen 5) ----
+    suspend fun fetchSchedules(baseUrl: String, token: String, accountId: String): Result<List<WhatsAppScheduleJob>> =
+        withContext(Dispatchers.IO) {
+            val base = cleanBase(baseUrl)
+            runCatching {
+                val req = Request.Builder()
+                    .url("$base/api/accounts/$accountId/schedules")
+                    .header("Authorization", "Bearer ${token.trim()}")
+                    .get()
+                    .build()
+                http.newCall(req).execute().use { resp ->
+                    val raw = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) throw IllegalStateException(parseError(raw, resp.code))
+                    val arr = JSONObject(raw).optJSONArray("schedules") ?: JSONArray()
+                    (0 until arr.length()).map { i ->
+                        val o = arr.getJSONObject(i)
+                        WhatsAppScheduleJob(
+                            scheduleId = o.optString("scheduleId"),
+                            recipients = jsonArrayToList(o.optJSONArray("recipients")),
+                            message = o.optString("message"),
+                            minDelaySec = o.optInt("minDelaySec", 12),
+                            maxDelaySec = o.optInt("maxDelaySec", 25),
+                            status = o.optString("status", "PENDING"),
+                            sentCount = o.optInt("sentCount", 0),
+                            failedCount = o.optInt("failedCount", 0),
+                            nextRunAt = o.optString("nextRunAt", "")
+                        )
+                    }
+                }
+            }
+        }
+
+    suspend fun createSchedule(
+        baseUrl: String,
+        token: String,
+        accountId: String,
+        recipients: List<String>,
+        message: String,
+        minDelaySec: Int = 12,
+        maxDelaySec: Int = 25
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        val base = cleanBase(baseUrl)
+        runCatching {
+            val payload = JSONObject().apply {
+                put("recipients", JSONArray(recipients))
+                put("message", message.trim())
+                put("minDelaySec", minDelaySec.coerceAtLeast(10))
+                put("maxDelaySec", maxDelaySec.coerceAtLeast(minDelaySec.coerceAtLeast(10)))
+            }
+            val req = Request.Builder()
+                .url("$base/api/accounts/$accountId/schedules")
+                .header("Authorization", "Bearer ${token.trim()}")
+                .post(payload.toString().toRequestBody(jsonMedia))
+                .build()
+            http.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) throw IllegalStateException(parseError(raw, resp.code))
+            }
+        }
+    }
+
+    suspend fun deleteSchedule(baseUrl: String, token: String, accountId: String, scheduleId: String): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            val base = cleanBase(baseUrl)
+            runCatching {
+                val req = Request.Builder()
+                    .url("$base/api/accounts/$accountId/schedules/$scheduleId")
+                    .header("Authorization", "Bearer ${token.trim()}")
+                    .delete()
+                    .build()
+                http.newCall(req).execute().use { resp ->
+                    val raw = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) throw IllegalStateException(parseError(raw, resp.code))
+                }
+            }
+        }
+
+    // ---- LOGS & TEST SEND ----
+    suspend fun fetchLogs(baseUrl: String, token: String, accountId: String, limit: Int = 60): Result<List<WhatsAppLogEntry>> =
+        withContext(Dispatchers.IO) {
+            val base = cleanBase(baseUrl)
+            runCatching {
+                val req = Request.Builder()
+                    .url("$base/api/accounts/$accountId/logs?limit=$limit")
+                    .header("Authorization", "Bearer ${token.trim()}")
+                    .header("Cache-Control", "no-cache")
+                    .get()
+                    .build()
+                http.newCall(req).execute().use { resp ->
+                    val raw = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) throw IllegalStateException(parseError(raw, resp.code))
+                    val arr = JSONObject(raw).optJSONArray("logs") ?: JSONArray()
+                    (0 until arr.length()).map { i ->
+                        val item = arr.getJSONObject(i)
                         WhatsAppLogEntry(
                             event = item.optString("event", "EVENT"),
                             level = item.optString("level", "info"),
@@ -331,42 +645,46 @@ class WhatsAppBridgeClient {
                             detail = item.optString("detail", ""),
                             createdAt = item.optString("createdAt", "")
                         )
-                    )
+                    }
                 }
-                out
             }
         }
-    }
 
-    suspend fun sendTestMessage(
-        baseUrl: String,
-        token: String,
-        accountId: String,
-        toPhone: String,
-        message: String
-    ): Result<String> = withContext(Dispatchers.IO) {
-        val base = cleanBase(baseUrl)
-        runCatching {
-            val payload = JSONObject().apply {
-                put("to", toPhone.trim())
-                put("message", message.trim())
-                put("source", "APP_TEST")
+    suspend fun sendTestMessage(baseUrl: String, token: String, accountId: String, toPhone: String, message: String): Result<String> =
+        withContext(Dispatchers.IO) {
+            val base = cleanBase(baseUrl)
+            runCatching {
+                val payload = JSONObject().apply {
+                    put("to", toPhone.trim())
+                    put("message", message.trim())
+                    put("source", "APP_TEST")
+                }
+                val req = Request.Builder()
+                    .url("$base/api/accounts/$accountId/send")
+                    .header("Authorization", "Bearer ${token.trim()}")
+                    .post(payload.toString().toRequestBody(jsonMedia))
+                    .build()
+                http.newCall(req).execute().use { resp ->
+                    val raw = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) throw IllegalStateException(parseError(raw, resp.code))
+                    JSONObject(raw).optString("jid", toPhone)
+                }
             }
-            val req = Request.Builder()
-                .url("$base/api/accounts/$accountId/send")
-                .header("Authorization", "Bearer ${token.trim()}")
-                .post(payload.toString().toRequestBody(jsonMedia))
-                .build()
-            http.newCall(req).execute().use { resp ->
-                val raw = resp.body?.string().orEmpty()
-                if (!resp.isSuccessful) throw IllegalStateException(parseError(raw, resp.code))
-                JSONObject(raw).optString("jid", toPhone)
-            }
+        }
+
+    private fun jsonArrayToList(arr: JSONArray?): List<String> {
+        if (arr == null) return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            arr.optString(i).takeIf { it.isNotBlank() && it != "null" }
         }
     }
 
     private fun parseAccount(obj: JSONObject): WhatsAppAccount {
         val tObj = obj.optJSONObject("toggles")
+        val aiObj = obj.optJSONObject("aiConfig")
+        val pObj = obj.optJSONObject("persona")
+        val hObj = obj.optJSONObject("handoverConfig")
+        val fObj = obj.optJSONObject("filters")
         val sObj = obj.optJSONObject("stats")
         return WhatsAppAccount(
             accountId = obj.optString("accountId"),
@@ -386,6 +704,33 @@ class WhatsAppBridgeClient {
                 schedulerEnabled = tObj?.optBoolean("schedulerEnabled", true) ?: true,
                 crmTracking = tObj?.optBoolean("crmTracking", true) ?: true,
                 liveVoiceAndTranscriptSend = tObj?.optBoolean("liveVoiceAndTranscriptSend", true) ?: true
+            ),
+            aiConfig = WhatsAppAiConfig(
+                provider = aiObj?.optString("provider", "groq") ?: "groq",
+                model = aiObj?.optString("model", "") ?: "",
+                hasApiKey = aiObj?.optBoolean("hasApiKey", false) ?: false
+            ),
+            persona = WhatsAppPersonaConfig(
+                systemPrompt = pObj?.optString("systemPrompt", "") ?: "",
+                tone = pObj?.optString("tone", "Friendly & Professional") ?: "Friendly & Professional",
+                language = pObj?.optString("language", "Hinglish / Auto-match user") ?: "Hinglish / Auto-match user",
+                cooldownSeconds = pObj?.optInt("cooldownSeconds", 15) ?: 15,
+                workingHoursEnabled = pObj?.optBoolean("workingHoursEnabled", false) ?: false,
+                workingHoursStart = pObj?.optString("workingHoursStart", "09:00") ?: "09:00",
+                workingHoursEnd = pObj?.optString("workingHoursEnd", "21:00") ?: "21:00",
+                timezone = pObj?.optString("timezone", "Asia/Kolkata") ?: "Asia/Kolkata"
+            ),
+            handoverConfig = WhatsAppHandoverConfig(
+                enabled = hObj?.optBoolean("enabled", true) ?: true,
+                pauseMinutes = hObj?.optInt("pauseMinutes", 30) ?: 30
+            ),
+            filters = WhatsAppFiltersConfig(
+                mode = fObj?.optString("mode", "blacklist") ?: "blacklist",
+                whitelist = jsonArrayToList(fObj?.optJSONArray("whitelist")),
+                blacklist = jsonArrayToList(fObj?.optJSONArray("blacklist")),
+                replyInGroups = fObj?.optBoolean("replyInGroups", false) ?: false,
+                allowedGroups = jsonArrayToList(fObj?.optJSONArray("allowedGroups")),
+                blockedGroups = jsonArrayToList(fObj?.optJSONArray("blockedGroups"))
             ),
             totalIncoming = sObj?.optInt("totalIncoming", 0) ?: 0,
             totalAutoReplies = sObj?.optInt("totalAutoReplies", 0) ?: 0,

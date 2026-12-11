@@ -536,6 +536,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
 
                 AppScreen.WhatsAppAutomationSection -> WhatsAppAutomationScreen(
                     planTierName = uiState.currentEntitlements().effectivePlan.name,
+                    remoteConfig = uiState.rtdbState.snapshot.whatsappAutomation,
                     onBack = { viewModel.navigateBack() },
                     onFeedback = { viewModel.showSnackbar(it) }
                 )

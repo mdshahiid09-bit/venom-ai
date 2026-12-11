@@ -21,6 +21,7 @@ object FirebaseRtdbPaths {
     const val PUBLIC_VERSION_POLICY: String = "public/version_policy"
     const val PUBLIC_FEATURE_FLAGS: String = "public/feature_flags"
     const val PUBLIC_SUPPORT: String = "public/support"
+    const val PUBLIC_WHATSAPP_AUTOMATION: String = "public/whatsapp_automation"
 
     /**
      * Per-key read-only status node for Part 4 customer license verification.

@@ -1,3 +1,22 @@
+# Release Notes — Venom Ai v1.0.153
+
+## What's New (WhatsApp Automation Part 3 + Zero-Setup Firebase RTDB Auto-Config)
+- **Zero-Setup User Experience (No Render URL or Auth Token Fields)**: Removed all technical Render Bridge URL and Bridge Auth Token input fields from the end-user Android app. Bridge connection, Kill-Switch, and real-time feature toggles are now managed centrally by the Owner Admin Panel and synced live via Firebase RTDB (`/public/whatsapp_automation`).
+- **Complete 9-Screen WhatsApp Automation Suite**:
+  1. **Accounts & 8-Digit Pairing Hub**: Multi-account linking via 8-digit pairing code (no QR needed), pause/resume, logout, and real test send.
+  2. **AI Instructions & Persona Studio**: Zero hardcoded AI models — live provider model fetching (`Fetch Live Models`), custom system instructions, tone, language, reply delay, and **Live Voice & Transcript Send** toggle.
+  3. **Smart Rules Engine**: Keyword/contains/exact/regex auto-reply rules with instant enable/disable and delete.
+  4. **Long-Term Contact Memory Manager**: Inspect, edit, and clear per-contact remembered facts & summaries.
+  5. **Scheduler & Safe Bulk Broadcast**: Anti-ban paced scheduled messages and safe delayed broadcasts.
+  6. **Smart Human Handover**: Keyword triggers, AI confidence handover, and automatic cooldown pause when a human replies.
+  7. **Contact Whitelist / Blacklist & Group Filter**: Fine-grained control over DMs, unknown contacts, and group replies.
+  8. **Lead / Order CRM Tracker**: Auto-captured leads, contact notes, and status tracking.
+  9. **Live Logs & Anti-Ban Health**: Real-time event log stream and live anti-ban health score (0–100).
+- **Strict Real States & Admin Gates**: When Owner Admin hasn't configured the bridge yet or enables the global Kill-Switch / feature disable, users see clean, honest status banners instead of fake or dummy data.
+- **Updated Documentation**: Added Part 3 guide and Firebase RTDB `/public/whatsapp_automation` JSON schema to `docs/WHATSAPP_AUTOMATION.md`.
+
+---
+
 # Release Notes — Venom Ai v1.0.152
 
 ## What's Fixed (WhatsApp Automation — Strict Real Verification, Empty & Error States)

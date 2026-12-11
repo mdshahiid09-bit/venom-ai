@@ -147,9 +147,51 @@ Part 2 adds the isolated `com.venomai.free.whatsapp.*` package to the Venom AI A
    - **Master Automation Switch**: Globally enable/pause all your connected accounts.
    - **Per-Account Switch, Pause / Resume, Logout**: Instant control over individual sessions.
    - **Owner Admin Kill-Switch Banner**: Automatically displays if the Owner Admin turns ON the global kill-switch from the Admin Panel.
+---
 
-### Roadmap Status
+## Part 3: Firebase RTDB Auto-Config + Complete 9-Screen Suite (`v1.0.153`)
+
+### Why End Users Never Enter Render URL or Auth Token
+In `v1.0.153`, all technical Render Bridge URL and Bridge Auth Token inputs were removed from the end-user Android app.
+Instead, the **Owner Admin** configures the shared WhatsApp Bridge once in the Owner Admin Panel, which writes to Firebase Realtime Database at:
+
+`https://venom-ai-pro-default-rtdb.asia-southeast1.firebasedatabase.app/public/whatsapp_automation.json`
+
+All Venom AI Android apps automatically listen to `/public/whatsapp_automation` in real time, verify the bridge health (`/health` + authenticated `/api/accounts`), and unlock only the features enabled by the Owner Admin.
+
+### Firebase RTDB Schema (`/public/whatsapp_automation`)
+```json
+{
+  "enabled": true,
+  "killSwitch": false,
+  "bridgeUrl": "https://your-venom-whatsapp-bridge.onrender.com",
+  "bridgeAuthToken": "YOUR_STRONG_BRIDGE_AUTH_TOKEN",
+  "noticeMessage": "",
+  "pairingEnabled": true,
+  "aiAutoReplyEnabled": true,
+  "smartRulesEnabled": true,
+  "contactMemoryEnabled": true,
+  "humanHandoverEnabled": true,
+  "schedulerEnabled": true,
+  "crmEnabled": true,
+  "liveVoiceSendEnabled": true,
+  "updatedAtMs": 1765400000000
+}
+```
+
+### All 9 Screens Included in `v1.0.153`
+1. **Accounts & 8-Digit Pairing Hub**: Link WhatsApp with phone number + 8-digit code, view online/paused/disconnected status, pause/resume, logout, and test send.
+2. **AI Persona Studio**: Zero hardcoded models (fetches live models from the selected AI provider), custom system instructions, tone, language, typing/reply delay, and `Live Voice & Transcript Send` toggle.
+3. **Smart Rules Engine**: Create, toggle, and delete keyword/exact/contains/regex rules with custom replies.
+4. **Contact Memory Manager**: View, edit, and clear long-term per-contact AI memory facts.
+5. **Broadcast & Scheduler**: Schedule single messages or anti-ban paced bulk broadcasts with safe per-message delays.
+6. **Smart Human Handover**: Configure handover keywords and automatic AI pause cooldown when a human replies manually.
+7. **Filters (Whitelist / Blacklist / Groups)**: Control reply scope for all chats, whitelist-only, blacklist exclusions, and group mentions.
+8. **Lead & Order CRM**: Track captured leads, tags, and order/inquiry summaries per WhatsApp contact.
+9. **Live Logs & Anti-Ban Health**: Live activity feed, message counters, and real-time Anti-Ban Health Score (0–100).
+
+### Updated Roadmap Status
 - **Part 1 (Completed)**: 100% Free Node.js + Baileys Bridge (`whatsapp-bridge/`) + MongoDB Atlas Free M0 + Real-Time Admin Toggle APIs.
-- **Part 2 (Completed — `v1.0.151`)**: Android Core Bridge Client + Global Master Toggle + Screen 1 (Connected Accounts & 8-Digit Pairing Hub) + Screen 9 (Live Activity Logs & Anti-Ban Health).
-- **Part 3 (Next after Part 2 test report)**: Screens 2–8 (AI Instructions & Persona Studio, Smart Rules Engine, Long-Term Contact Memory Manager, Scheduler & Safe Bulk Broadcast, Smart Human Handover, Contact Whitelist/Blacklist & Group Filter, Lead/Order CRM Tracker).
-- **Part 4 (Final)**: Live Voice & Transcript `whatsapp_automation_gateway` tool + Standalone Owner Admin Panel Real-Time Toggle UI (`admin-panel-whatsapp/`).
+- **Part 2 (Completed — `v1.0.151`–`v1.0.152`)**: Android Core Bridge Client + Strict Real Verification + Screen 1 (Accounts & 8-Digit Pairing) + Screen 9 (Live Logs & Anti-Ban Health).
+- **Part 3 (Completed — `v1.0.153`)**: Zero-Setup Firebase RTDB Auto-Config (`/public/whatsapp_automation`) + Complete 9-Screen Automation Suite (Screens 2–8).
+- **Part 4 (Next after Part 3 test report)**: Live Voice & Transcript `whatsapp_automation_gateway` tool + Standalone Owner Admin Panel Real-Time Control UI (`admin-panel-whatsapp/`).
