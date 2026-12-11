@@ -1,3 +1,12 @@
+## v1.0.160 (Build 161) — Dedicated Identity & Language Studio (108+ Languages, User & Venom Gender — 100% FREE)
+- **Dedicated Identity & Language Studio** (accessible from both **Menu Hub** and **Settings**, 100% FREE across FREE/PRO/MAX plans):
+  - **User's Gender Profile**: Choose `Male`, `Female`, `Boy`, `Girl`, or `Other` for accurate pronouns, tone, and Hindi/Hinglish/multilingual verb agreement (`docs/USER_GENDER_PROFILE.md`).
+  - **Venom's Gender Profile**: Choose `Male` or `Female` to control Venom A.I.'s own grammatical self-reference (`"main kar raha hoon"` vs `"main kar rahi hoon"`) plus an **"Auto-Switch Matching Male/Female Voice"** toggle (switches cleanly between Male `Fenrir` and Female `Aoede`, both 100% FREE; turn OFF to keep manual Voice Studio voice) (`docs/VENOM_GENDER_AND_LANGUAGES.md`).
+  - **108+ Languages Engine (Default: Hinglish)**: Searchable 108-language catalog with native scripts, BCP-47 locales, region filter chips (`All`, `Indian`, `Global`, `Asian`, `European`, `Middle East`, `African`), **Default: Hinglish**, and an **"Understand & Auto-Reply in 100+ Languages"** toggle.
+  - **Choose & Apply + Instant Live Refresh**: Explicit **Choose & Apply Changes** button saves settings atomically and immediately refreshes any active Gemini Live Voice session.
+  - **Upgraded Voice/Chat `change_language` Tool**: Now resolves all 108+ languages by name, native script, or BCP-47 code while preserving exact declared tool count (`61`).
+- **Unit Tests**: Added `IdentityLanguageStudioTest.kt` verifying 108-language catalog, Hinglish default, all 5 user gender options, FREE Male/Female voice entitlements, and `SystemPromptEngine` injection.
+
 ## v1.0.159 (Build 160) — Live Admin-Configured Free Tier AI Memory Sync
 - **Dynamic Free Tier Memory (`SystemPromptEngine.kt`)**: Removed hardcoded `1h/day` Free plan text and injected live Admin Panel `/public/free_plan_policy` values (`dailyVoiceMinutes`, `allowToolsOnFree`, `allowPremiumFeaturesOnFree`, `allowGirlfriendModeOnFree`, `freeGirlfriendDailyMinutes`) directly into both Gemini Live Voice and Text Chat prompts so Venom AI always remembers and quotes the exact live limit (e.g. `3h/day` / `180 minutes/day`).
 - **Documentation (`docs/ADMIN_FREE_TIER_AI_SYNC.md`)**: Documented the full Admin Panel → Firebase RTDB → `PlanEntitlementEngine` → `SystemPromptEngine` live sync flow.

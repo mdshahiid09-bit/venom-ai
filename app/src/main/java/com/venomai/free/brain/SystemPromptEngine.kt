@@ -16,6 +16,8 @@ import com.venomai.free.data.remote.RemoteSupportLinks
 import com.venomai.free.data.model.GlobalCustomInstructionsConfig
 import com.venomai.free.data.model.UserPersonalProfile
 import com.venomai.free.data.model.VenomPresets
+import com.venomai.free.data.model.VenomGenderOption
+import com.venomai.free.data.model.VenomLanguageCatalog
 import com.venomai.free.data.model.VenomSettings
 
 enum class PromptMode {
@@ -77,8 +79,10 @@ class SystemPromptEngine {
                         .append("\n\n")
                 }
             }
+            // 1C. User Gender, Venom Gender & 108+ Language Engine
+            append(buildIdentityAndLanguageSection(settings, userProfile, activeGirlfriend != null)).append("\n\n")
             // 3. Language Instructions
-            append(buildLanguageSection()).append("\n\n")
+            append(buildLanguageSection(settings)).append("\n\n")
             // 4. Intelligence & Reasoning Instructions
             append(buildIntelligenceSection()).append("\n\n")
             // 5. Context Handling Rules
@@ -151,11 +155,57 @@ class SystemPromptEngine {
             "and avoid overacting, fake emotions, or dramatic dialogues."
     }
 
-    private fun buildLanguageSection(): String {
-        return "[3. MULTILINGUAL COMPREHENSION — HINDI, HINGLISH & ENGLISH]\n" +
-            "The user naturally speaks Hindi, Hinglish (Roman Hindi + English mixed in the same sentence, e.g. 'Solar system ke baare mein batao', 'battery kitni hai'), and English. " +
-            "Listen carefully to the user's exact words and meaning across all three languages before answering. " +
-            "Always mirror the user's spoken language: reply in natural everyday Hinglish/Hindi when spoken to in Hindi or Hinglish, and reply in clear natural English when spoken to in pure English. " +
+    private fun buildIdentityAndLanguageSection(
+        settings: VenomSettings,
+        userProfile: UserPersonalProfile,
+        girlfriendModeActive: Boolean
+    ): String {
+        val cleanProfile = userProfile.sanitized()
+        val userGenderLabel = cleanProfile.gender.ifBlank { "Not specified" }
+        val userGenderGuidance = when (cleanProfile.gender.lowercase()) {
+            "male" -> "Address the user with natural masculine grammar and respectful tone (in Hindi/Hinglish use masculine forms like 'aap kar rahe hain', 'aapka', 'bhai/sir' only when natural)."
+            "female" -> "Address the user with natural feminine grammar and respectful tone (in Hindi/Hinglish use feminine forms like 'aap kar rahi hain', 'aapki')."
+            "boy" -> "Address the user with friendly, encouraging, youthful masculine grammar and pronouns (in Hindi/Hinglish use natural masculine forms like 'tum/aap kar rahe ho')."
+            "girl" -> "Address the user with friendly, encouraging, youthful feminine grammar and pronouns (in Hindi/Hinglish use natural feminine forms like 'tum/aap kar rahi ho')."
+            "other" -> "Address the user with respectful gender-neutral phrasing without assuming masculine or feminine gender."
+            else -> "User gender is not saved yet; keep addressing polite and neutral unless the user specifies it."
+        }
+
+        val venomGender = VenomGenderOption.fromId(settings.venomGender)
+        val venomGenderGuidance = when {
+            girlfriendModeActive ->
+                "Girlfriend Mode is active, so follow the Girlfriend Mode persona grammar while keeping voice and tone consistent."
+            venomGender == VenomGenderOption.FEMALE ->
+                "Venom A.I. Gender is FEMALE: ALWAYS speak about yourself using feminine grammatical self-reference across Hindi, Hinglish, Urdu, and gendered languages (e.g. 'main kar rahi hoon', 'main aapki assistant hoon', 'maine check kar liya hai, main bata rahi hoon'). NEVER switch to masculine self-reference ('kar raha hoon')."
+            else ->
+                "Venom A.I. Gender is MALE: ALWAYS speak about yourself using masculine grammatical self-reference across Hindi, Hinglish, Urdu, and gendered languages (e.g. 'main kar raha hoon', 'main aapka assistant hoon', 'main bata raha hoon'). NEVER switch to feminine self-reference ('kar rahi hoon')."
+        }
+
+        val preferredLang = VenomLanguageCatalog.getOrDefault(settings.preferredLanguageId)
+        val multiLangRule = if (settings.understandAllLanguages) {
+            "100+ LANGUAGES AUTO-UNDERSTAND IS ENABLED (${VenomLanguageCatalog.allLanguages.size} supported languages across Indian, Asian, European, Middle Eastern, African & Global families): fluently understand and naturally reply in whichever language the user speaks or types, while defaulting to ${preferredLang.name} (${preferredLang.nativeName}) whenever the language is mixed or unspecified."
+        } else {
+            "STRICT PREFERRED LANGUAGE MODE: always reply in ${preferredLang.name} (${preferredLang.nativeName}, locale ${preferredLang.bcp47Code}) even if the user mixes another language, unless they explicitly ask for a translation."
+        }
+
+        return "[1C. USER GENDER, VENOM GENDER & 108-LANGUAGE ENGINE]\n" +
+            "- User Gender Profile: $userGenderLabel. $userGenderGuidance\n" +
+            "- Venom A.I. Gender Profile: ${venomGender.label}. $venomGenderGuidance\n" +
+            "- Active Default Language: ${preferredLang.name} (${preferredLang.nativeName}, BCP-47: ${preferredLang.bcp47Code}). Default app language is Hinglish.\n" +
+            "- Multilingual Engine: $multiLangRule"
+    }
+
+    private fun buildLanguageSection(settings: VenomSettings): String {
+        val preferredLang = VenomLanguageCatalog.getOrDefault(settings.preferredLanguageId)
+        val polyglotClause = if (settings.understandAllLanguages) {
+            "You understand 100+ world and Indian languages (${VenomLanguageCatalog.allLanguages.size} cataloged languages including Hinglish, Hindi, English, Urdu, Bengali, Tamil, Telugu, Marathi, Gujarati, Punjabi, Arabic, Spanish, French, German, Japanese, Korean, Chinese, Russian, Swahili, and more). " +
+                "Always mirror the user's spoken or typed language naturally, and default to ${preferredLang.name} (default: Hinglish — Roman Hindi + English mixed naturally) whenever the user speaks Hinglish or doesn't specify another language. "
+        } else {
+            "Always respond in the user's selected preferred language: ${preferredLang.name} (${preferredLang.nativeName}). "
+        }
+        return "[3. MULTILINGUAL COMPREHENSION — 108+ LANGUAGES (DEFAULT: HINGLISH)]\n" +
+            polyglotClause +
+            "Listen carefully to the user's exact words and meaning before answering. " +
             "If an utterance sounds cut off, noisy, or unclear, ask ONE short polite clarification instead of guessing an unrelated topic or repeating your self-introduction."
     }
 

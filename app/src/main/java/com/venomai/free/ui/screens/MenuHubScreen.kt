@@ -6,6 +6,8 @@ import com.venomai.free.BuildConfig
 import com.venomai.free.R
 import com.venomai.free.data.model.AppScreen
 import com.venomai.free.data.model.OrbStyle
+import com.venomai.free.data.model.VenomGenderOption
+import com.venomai.free.data.model.VenomLanguageCatalog
 import com.venomai.free.data.model.VenomUiState
 import com.venomai.free.ui.theme.VenomColors
 
@@ -128,6 +130,17 @@ fun MenuHubScreen(
             subtitle = "Customize 20 FREE 4-side screen glow animations whenever Venom AI watches your screen.",
             badge = "20 FREE",
             onClick = { onNavigateSection(AppScreen.ScreenVisionGlowStudioSection) }
+        )
+
+        val activeLang = VenomLanguageCatalog.getOrDefault(uiState.settings.preferredLanguageId)
+        val activeVenomGender = VenomGenderOption.fromId(uiState.settings.venomGender)
+        SectionNavCard(
+            iconRes = R.drawable.ic_waveform,
+            accent = VenomColors.CyanAccent,
+            title = "Identity & Language Studio",
+            subtitle = "User Gender (${uiState.userProfile.gender.ifBlank { "Set" }}) • Venom (${activeVenomGender.label}) • ${activeLang.name} & 108+ languages.",
+            badge = "108 LANG • FREE",
+            onClick = { onNavigateSection(AppScreen.IdentityLanguageStudioSection) }
         )
 
         SectionNavCard(

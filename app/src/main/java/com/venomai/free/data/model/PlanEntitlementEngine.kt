@@ -151,7 +151,7 @@ object PlanEntitlementEngine {
         "gemini-3.8-live-extended-thinking"
     )
 
-    private val FREE_VOICES = setOf(VoiceCatalog.DEFAULT_VOICE_ID)
+    private val FREE_VOICES = setOf(VoiceCatalog.DEFAULT_VOICE_ID, VoiceCatalog.DEFAULT_GIRLFRIEND_VOICE_ID)
     private val ALL_VOICES = VoiceCatalog.allVoices.map { it.id }.toSet()
 
     private val FREE_ORBS = OrbStyle.freeOrbs.map { it.id }.toSet()

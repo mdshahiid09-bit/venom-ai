@@ -18,6 +18,8 @@ import com.venomai.free.data.model.GlobalCustomInstructionsConfig
 import com.venomai.free.data.model.UltraBatterySaverConfig
 import com.venomai.free.data.model.UserPersonalProfile
 import com.venomai.free.data.model.VoiceCatalog
+import com.venomai.free.data.model.VenomGenderOption
+import com.venomai.free.data.model.VenomLanguageCatalog
 import com.venomai.free.data.model.VenomSettings
 import com.venomai.free.security.ApiKeyVerificationRecord
 import com.venomai.free.data.remote.DismissedAnnouncementRecord
@@ -131,7 +133,15 @@ class SecurePreferences(context: Context) {
             wakeSensitivity = wakeSensitivity,
             wakeSensitivityLevel = wakeSensitivityLevel,
             wakePopupAnimationEnabled = wakePopupAnimationEnabled,
-            wakePopupSilenceTimeoutSec = wakePopupSilenceTimeoutSec
+            wakePopupSilenceTimeoutSec = wakePopupSilenceTimeoutSec,
+            venomGender = VenomGenderOption.fromId(
+                configPrefs.getString(KEY_VENOM_GENDER, VenomGenderOption.MALE.id)
+            ).id,
+            autoMatchVoiceToVenomGender = configPrefs.getBoolean(KEY_AUTO_MATCH_VOICE_GENDER, true),
+            preferredLanguageId = VenomLanguageCatalog.getOrDefault(
+                configPrefs.getString(KEY_PREFERRED_LANGUAGE_ID, VenomLanguageCatalog.DEFAULT_LANGUAGE_ID)
+            ).id,
+            understandAllLanguages = configPrefs.getBoolean(KEY_UNDERSTAND_ALL_LANGUAGES, true)
         )
     }
 
@@ -234,6 +244,10 @@ class SecurePreferences(context: Context) {
             .putFloat(KEY_WAKE_SENSITIVITY_LEVEL, settings.wakeSensitivityLevel.coerceIn(0.4f, 0.7f))
             .putBoolean(KEY_WAKE_POPUP_ANIM, settings.wakePopupAnimationEnabled)
             .putInt(KEY_WAKE_SILENCE_TIMEOUT, settings.wakePopupSilenceTimeoutSec)
+            .putString(KEY_VENOM_GENDER, VenomGenderOption.fromId(settings.venomGender).id)
+            .putBoolean(KEY_AUTO_MATCH_VOICE_GENDER, settings.autoMatchVoiceToVenomGender)
+            .putString(KEY_PREFERRED_LANGUAGE_ID, VenomLanguageCatalog.getOrDefault(settings.preferredLanguageId).id)
+            .putBoolean(KEY_UNDERSTAND_ALL_LANGUAGES, settings.understandAllLanguages)
             .apply()
     }
 
@@ -787,6 +801,10 @@ class SecurePreferences(context: Context) {
         private const val KEY_QUOTA_BACKUP_GF_SEC = "venom_quota_backup_gf_sec"
 
         private const val KEY_WAKE_SENSITIVITY_LEVEL = "venom_wake_sensitivity_level"
+        private const val KEY_VENOM_GENDER = "venom_identity_gender"
+        private const val KEY_AUTO_MATCH_VOICE_GENDER = "venom_auto_match_voice_gender"
+        private const val KEY_PREFERRED_LANGUAGE_ID = "venom_preferred_language_id"
+        private const val KEY_UNDERSTAND_ALL_LANGUAGES = "venom_understand_all_languages"
         private const val MAX_STORED_MESSAGES = 250
     }
 }

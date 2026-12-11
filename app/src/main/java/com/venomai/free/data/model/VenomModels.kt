@@ -160,7 +160,11 @@ data class VenomSettings(
     val wakeSensitivity: String = "MEDIUM",
     val wakeSensitivityLevel: Float = 0.5f,
     val wakePopupAnimationEnabled: Boolean = true,
-    val wakePopupSilenceTimeoutSec: Int = 8
+    val wakePopupSilenceTimeoutSec: Int = 8,
+    val venomGender: String = VenomGenderOption.MALE.id,
+    val autoMatchVoiceToVenomGender: Boolean = true,
+    val preferredLanguageId: String = VenomLanguageCatalog.DEFAULT_LANGUAGE_ID,
+    val understandAllLanguages: Boolean = true
 ) {
     val hasApiKey: Boolean
         get() = apiKey.isNotBlank()
@@ -434,6 +438,7 @@ sealed interface AppScreen {
     data object VoiceOverlaySection : AppScreen
     data object ScreenEdgeSection : AppScreen
     data object ScreenVisionGlowStudioSection : AppScreen
+    data object IdentityLanguageStudioSection : AppScreen
     data object TaskAgentSettingsHub : AppScreen
     data object ImageGenerateSection : AppScreen
     data object TranscriptChatModelSection : AppScreen

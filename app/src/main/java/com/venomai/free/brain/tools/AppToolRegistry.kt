@@ -141,7 +141,7 @@ object AppToolRegistry {
         ),
         ApprovedToolDefinition(
             name = TOOL_CHANGE_LANGUAGE,
-            description = "Change, inspect, or list the assistant's supported voice/response language & speech locale (Hinglish/Hindi hi-IN, English India en-IN, English US en-US, English UK en-GB, English Australia en-AU). App UI labels remain English.",
+            description = "Change, inspect, or list the assistant's supported voice/response language across 108+ Indian and world languages (Default: Hinglish, plus Hindi, English, Urdu, Bengali, Tamil, Telugu, Marathi, Gujarati, Arabic, Spanish, French, German, Japanese, Korean, Chinese, Russian, Swahili, and more). App UI labels remain English.",
             parameters = listOf(
                 ToolParameterSpec(
                     name = "action",

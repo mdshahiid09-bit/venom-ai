@@ -54,6 +54,8 @@ import com.venomai.free.data.model.TranscriptMessage
 import com.venomai.free.data.model.TranscriptAttachmentRef
 import com.venomai.free.data.model.TranscriptRole
 import com.venomai.free.data.model.UpdateUiState
+import com.venomai.free.data.model.VenomGenderOption
+import com.venomai.free.data.model.VenomLanguageCatalog
 import com.venomai.free.data.model.VenomSettings
 import com.venomai.free.data.model.CustomerLicenseState
 import com.venomai.free.data.model.GirlfriendModeConfig
@@ -2167,31 +2169,49 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         val state = _uiState.value
 
         if (action == "list") {
-            val supported = VenomPresets.locales.joinToString(", ") { "${it.label} [${it.code}]" }
+            val sample = VenomLanguageCatalog.allLanguages.take(18).joinToString(", ") { "${it.name} [${it.bcp47Code}]" }
             return ToolExecutionResult(
-                responseText = "Supported assistant speech/response locales: $supported. Note: app UI labels remain English while assistant speech, STT, and response style adapt to your selected locale.",
-                chatNotice = "${VenomPresets.locales.size} locales"
+                responseText = "Venom A.I. supports ${VenomLanguageCatalog.allLanguages.size} languages (Default: Hinglish) across Indian, Global, Asian, European, Middle Eastern, and African families. Highlights: $sample, and ${VenomLanguageCatalog.allLanguages.size - 18} more in Identity & Language Studio.",
+                chatNotice = "${VenomLanguageCatalog.allLanguages.size} languages"
             )
         }
         if (action == "get_current") {
-            val cur = VenomPresets.locales.firstOrNull { it.code == state.settings.languageCode }
+            val curLang = VenomLanguageCatalog.getOrDefault(state.settings.preferredLanguageId)
+            val vGender = VenomGenderOption.fromId(state.settings.venomGender)
+            val uGender = state.userProfile.gender.ifBlank { "Not set" }
             return ToolExecutionResult(
-                responseText = "Current assistant speech/response locale is ${cur?.label ?: state.settings.languageCode} (${state.settings.languageCode}). App UI remains English.",
-                chatNotice = state.settings.languageCode
+                responseText = "Active language is ${curLang.name} (${curLang.nativeName}, ${curLang.bcp47Code}), 100+ auto-understand is ${if (state.settings.understandAllLanguages) "ON" else "OFF"}, Venom A.I. gender is ${vGender.label}, and user gender is $uGender.",
+                chatNotice = curLang.name
             )
         }
 
-        val selection = AppToolRegistry.resolveLanguageSelection(rawLang)
-            ?: return ToolExecutionResult(
-                responseText = "Unsupported language '$rawLang'. Supported options: Hinglish (hi-IN), Hindi (hi-IN), English India (en-IN), English US (en-US), English UK (en-GB), English Australia (en-AU).",
+        val catalogMatch = VenomLanguageCatalog.findByIdOrQuery(rawLang)
+        val legacySelection = if (catalogMatch == null) AppToolRegistry.resolveLanguageSelection(rawLang) else null
+        if (catalogMatch == null && legacySelection == null) {
+            return ToolExecutionResult(
+                responseText = "Could not match language '$rawLang' in the ${VenomLanguageCatalog.allLanguages.size}-language catalog. Try Hinglish, Hindi, English, Urdu, Bengali, Tamil, Telugu, Marathi, Arabic, Spanish, French, Japanese, etc.",
                 chatNotice = "unsupported language",
                 isError = true
             )
+        }
 
-        val updatedSettings = state.settings.copy(languageCode = selection.locale.code)
+        val targetLangId = catalogMatch?.id ?: VenomLanguageCatalog.DEFAULT_LANGUAGE_ID
+        val targetCode = catalogMatch?.bcp47Code ?: legacySelection!!.locale.code
+        val targetLabel = catalogMatch?.name ?: legacySelection!!.displayLabel
+        val companionLabel = when {
+            targetLangId == "hinglish" -> "Hinglish"
+            targetLangId == "hindi" -> "Hindi"
+            legacySelection != null -> legacySelection.companionLanguageLabel
+            else -> targetLabel
+        }
+
+        val updatedSettings = state.settings.copy(
+            preferredLanguageId = targetLangId,
+            languageCode = targetCode
+        )
         storage.saveSettings(updatedSettings)
-        val updatedGf = if (state.girlfriendMode.conversationLanguage != selection.companionLanguageLabel) {
-            val nextGf = state.girlfriendMode.copy(conversationLanguage = selection.companionLanguageLabel)
+        val updatedGf = if (state.girlfriendMode.conversationLanguage != companionLabel) {
+            val nextGf = state.girlfriendMode.copy(conversationLanguage = companionLabel)
             storage.saveGirlfriendMode(nextGf).getOrNull() ?: state.girlfriendMode
         } else {
             state.girlfriendMode
@@ -2201,15 +2221,15 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 settings = updatedSettings,
                 girlfriendMode = updatedGf,
-                snackbarMessage = "Assistant language set to ${selection.displayLabel}."
+                snackbarMessage = "Assistant language set to $targetLabel."
             )
         }
         if (isLiveSession) {
-            pendingLiveReconnectAfterTurnReason = "Language switched to ${selection.displayLabel}"
+            pendingLiveReconnectAfterTurnReason = "Language switched to $targetLabel"
         }
         return ToolExecutionResult(
-            responseText = "Assistant response and speech locale switched to ${selection.displayLabel} [${selection.locale.code}] and persisted. Note: App UI buttons/labels remain English, while Venom AI STT/TTS and replies now use ${selection.displayLabel}.",
-            chatNotice = "Lang -> ${selection.locale.code}"
+            responseText = "Assistant response and speech language switched to $targetLabel [$targetCode] and persisted. Note: App UI buttons/labels remain English, while Venom A.I. STT/TTS and replies now use $targetLabel.",
+            chatNotice = "Lang -> $targetCode"
         )
     }
 
@@ -3400,6 +3420,68 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             stopAudioAndService()
             liveClient.disconnect()
             connectLiveWithState(userProfile = clean)
+        }
+    }
+
+    fun applyIdentityAndLanguageSettings(
+        userGender: String,
+        venomGenderId: String,
+        autoMatchVoice: Boolean,
+        languageId: String,
+        understandAllLanguages: Boolean
+    ) {
+        val current = _uiState.value
+        val entitlements = current.currentEntitlements()
+        val resolvedVenomGender = VenomGenderOption.fromId(venomGenderId)
+        val resolvedLanguage = VenomLanguageCatalog.getOrDefault(languageId)
+
+        val updatedProfile = current.userProfile.copy(gender = userGender.trim()).sanitized()
+        storage.saveUserProfile(updatedProfile)
+
+        val nextVoiceName = if (autoMatchVoice) {
+            PlanEntitlementEngine.sanitizeVoiceForPlan(resolvedVenomGender.defaultVoiceId, entitlements)
+        } else {
+            current.settings.voiceName
+        }
+
+        val updatedSettings = current.settings.copy(
+            venomGender = resolvedVenomGender.id,
+            autoMatchVoiceToVenomGender = autoMatchVoice,
+            preferredLanguageId = resolvedLanguage.id,
+            languageCode = resolvedLanguage.bcp47Code,
+            understandAllLanguages = understandAllLanguages,
+            voiceName = nextVoiceName
+        )
+        storage.saveSettings(updatedSettings)
+
+        addLog(
+            "IDENTITY",
+            "Applied Identity & Language Studio: userGender=${updatedProfile.gender.ifBlank { "Unset" }}, " +
+                "venomGender=${resolvedVenomGender.label}, voice=$nextVoiceName, lang=${resolvedLanguage.name}, " +
+                "auto100Plus=$understandAllLanguages"
+        )
+
+        val isLive = current.connectionState == LiveConnectionState.LISTENING ||
+            current.connectionState == LiveConnectionState.SPEAKING ||
+            current.connectionState == LiveConnectionState.THINKING ||
+            current.connectionState == LiveConnectionState.INTERRUPTED
+
+        _uiState.update {
+            it.copy(
+                userProfile = updatedProfile,
+                settings = updatedSettings,
+                snackbarMessage = if (isLive) {
+                    "Identity & Language applied (${resolvedVenomGender.label} • ${resolvedLanguage.name}). Refreshing Live session..."
+                } else {
+                    "Identity & Language applied (${resolvedVenomGender.label} • ${resolvedLanguage.name})."
+                }
+            )
+        }
+
+        if (isLive && updatedSettings.hasApiKey) {
+            stopAudioAndService()
+            liveClient.disconnect()
+            connectLiveWithState(settings = updatedSettings, userProfile = updatedProfile)
         }
     }
 

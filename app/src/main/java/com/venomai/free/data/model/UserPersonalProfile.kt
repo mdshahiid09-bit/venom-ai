@@ -92,7 +92,7 @@ data class UserPersonalProfile(
         const val MAX_OCCUPATION_LENGTH = 120
         const val MAX_ADDITIONAL_INFO_LENGTH = 500
 
-        val GENDER_OPTIONS = listOf("Male", "Female", "Non-binary", "Prefer not to say")
+        val GENDER_OPTIONS = listOf("Male", "Female", "Boy", "Girl", "Other", "Non-binary", "Prefer not to say")
         val RELIGION_OPTIONS = listOf("Muslim", "Hindu", "Sikh", "Christian")
 
         private val DOB_FORMATTER: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE

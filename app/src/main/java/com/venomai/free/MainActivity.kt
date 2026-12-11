@@ -87,6 +87,7 @@ import com.venomai.free.ui.screens.AboutSectionScreen
 import com.venomai.free.ui.screens.UpdatesSectionScreen
 import com.venomai.free.ui.screens.VoiceAudioSectionScreen
 import com.venomai.free.ui.screens.WakeWordDebugScreen
+import com.venomai.free.ui.screens.IdentityLanguageStudioScreen
 import com.venomai.free.ui.screens.VoiceStudioScreen
 import com.venomai.free.ui.screens.VoicePersonalitySectionScreen
 import com.venomai.free.ui.theme.VenomAiTheme
@@ -518,6 +519,20 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                 AppScreen.ScreenVisionGlowStudioSection -> ScreenVisionGlowStudioScreen(
                     onBack = { viewModel.navigateBack() },
                     onShowMessage = { viewModel.showSnackbar(it) }
+                )
+
+                AppScreen.IdentityLanguageStudioSection -> IdentityLanguageStudioScreen(
+                    uiState = uiState,
+                    onBack = { viewModel.navigateBack() },
+                    onApply = { userGender, venomGenderId, autoMatchVoice, languageId, understandAll ->
+                        viewModel.applyIdentityAndLanguageSettings(
+                            userGender = userGender,
+                            venomGenderId = venomGenderId,
+                            autoMatchVoice = autoMatchVoice,
+                            languageId = languageId,
+                            understandAllLanguages = understandAll
+                        )
+                    }
                 )
 
                 AppScreen.TranscriptChatModelSection -> TranscriptChatModelSettingsScreen(
