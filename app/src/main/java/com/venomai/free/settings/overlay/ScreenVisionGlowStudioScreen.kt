@@ -346,7 +346,7 @@ fun ScreenVisionGlowStudioScreen(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(if (isSel) VenomColors.CyanAccent.copy(alpha = 0.22f) else VenomColors.GlassSurface)
+                            .background(if (isSel) VenomColors.CyanAccent.copy(alpha = 0.22f) else VenomColors.GlassFill)
                             .border(
                                 1.dp,
                                 if (isSel) VenomColors.CyanAccent else VenomColors.GlassBorderSubtle,
@@ -487,7 +487,7 @@ private fun StudioStyleCard(
         modifier = modifier
             .height(94.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(if (selected) VenomColors.CyanAccent.copy(alpha = 0.14f) else VenomColors.GlassSurface)
+            .background(if (selected) VenomColors.CyanAccent.copy(alpha = 0.14f) else VenomColors.GlassFill)
             .clickable(onClick = onClick)
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
