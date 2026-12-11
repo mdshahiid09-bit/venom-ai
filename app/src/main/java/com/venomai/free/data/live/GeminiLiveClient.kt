@@ -1295,6 +1295,40 @@ class GeminiLiveClient(
                     })
                     put("required", buildJsonArray { add("action") })
                 })
+            },
+            buildJsonObject {
+                put("name", "whatsapp_automation_gateway")
+                put("description", "Control 24/7 Cloud WhatsApp Automation from Live Voice or Transcript Chat: send WhatsApp messages (respecting the Live Voice & Transcript Send toggle), check linked WhatsApp accounts/status, read recent chats, or pause/resume automation.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("action", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "One of: send_message, list_accounts, recent_chats, toggle_automation")
+                        })
+                        put("to", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Recipient WhatsApp number with country code (e.g. 919876543210) for send_message")
+                        })
+                        put("message", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Message text to send for send_message")
+                        })
+                        put("source", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Optional: LIVE_VOICE or LIVE_TRANSCRIPT")
+                        })
+                        put("enabled", buildJsonObject {
+                            put("type", "BOOLEAN")
+                            put("description", "true to resume or false to pause for toggle_automation")
+                        })
+                        put("limit", buildJsonObject {
+                            put("type", "INTEGER")
+                            put("description", "Max recent chats to return (1-20) for recent_chats")
+                        })
+                    })
+                    put("required", buildJsonArray { add("action") })
+                })
             }
         )
 

@@ -66,7 +66,8 @@ class Phases3To8UpgradeTest {
             "weather_travel_gateway",
             "task_agent_gateway",
             "hidden_terminal_gateway",
-            "image_generate"
+            "image_generate",
+            "whatsapp_automation_gateway"
         )
         assertEquals(expected, VenomToolRegistry.GATEWAY_TOOL_NAMES)
     }

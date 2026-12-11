@@ -667,13 +667,23 @@ class WhatsAppBridgeClient {
         }
 
     suspend fun sendTestMessage(baseUrl: String, token: String, accountId: String, toPhone: String, message: String): Result<String> =
+        sendGatewayMessage(baseUrl, token, accountId, toPhone, message, "APP_TEST")
+
+    suspend fun sendGatewayMessage(
+        baseUrl: String,
+        token: String,
+        accountId: String,
+        toPhone: String,
+        message: String,
+        source: String
+    ): Result<String> =
         withContext(Dispatchers.IO) {
             val base = cleanBase(baseUrl)
             runCatching {
                 val payload = JSONObject().apply {
                     put("to", toPhone.trim())
                     put("message", message.trim())
-                    put("source", "APP_TEST")
+                    put("source", source)
                 }
                 val req = Request.Builder()
                     .url("$base/api/accounts/$accountId/send")
@@ -684,6 +694,34 @@ class WhatsAppBridgeClient {
                     val raw = resp.body?.string().orEmpty()
                     if (!resp.isSuccessful) throw IllegalStateException(parseError(raw, resp.code))
                     JSONObject(raw).optString("jid", toPhone)
+                }
+            }
+        }
+
+    suspend fun fetchRecentChats(
+        baseUrl: String,
+        token: String,
+        accountId: String,
+        limit: Int = 8
+    ): Result<List<String>> =
+        withContext(Dispatchers.IO) {
+            val base = cleanBase(baseUrl)
+            runCatching {
+                val req = Request.Builder()
+                    .url("$base/api/accounts/$accountId/chats?limit=$limit")
+                    .header("Authorization", "Bearer ${token.trim()}")
+                    .get()
+                    .build()
+                http.newCall(req).execute().use { resp ->
+                    val raw = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) throw IllegalStateException(parseError(raw, resp.code))
+                    val arr = JSONObject(raw).optJSONArray("chats") ?: JSONArray()
+                    (0 until arr.length()).map { i ->
+                        val item = arr.getJSONObject(i)
+                        val name = item.optString("name").ifBlank { "+${item.optString("phone")}" }
+                        val lastMsg = item.optString("lastMessageText").ifBlank { "(no text)" }
+                        "$name: ${lastMsg.take(80)}"
+                    }
                 }
             }
         }

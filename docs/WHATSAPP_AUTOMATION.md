@@ -194,4 +194,4 @@ All Venom AI Android apps automatically listen to `/public/whatsapp_automation` 
 - **Part 1 (Completed)**: 100% Free Node.js + Baileys Bridge (`whatsapp-bridge/`) + MongoDB Atlas Free M0 + Real-Time Admin Toggle APIs.
 - **Part 2 (Completed — `v1.0.151`–`v1.0.152`)**: Android Core Bridge Client + Strict Real Verification + Screen 1 (Accounts & 8-Digit Pairing) + Screen 9 (Live Logs & Anti-Ban Health).
 - **Part 3 (Completed — `v1.0.153`)**: Zero-Setup Firebase RTDB Auto-Config (`/public/whatsapp_automation`) + Complete 9-Screen Automation Suite (Screens 2–8).
-- **Part 4 (Next after Part 3 test report)**: Live Voice & Transcript `whatsapp_automation_gateway` tool + Standalone Owner Admin Panel Real-Time Control UI (`admin-panel-whatsapp/`).
+- **Part 4 (Completed — `v1.0.155`)**: Baileys v7.2.0 upgrade (`bad-request` fix) + Real Linked-Device Logout + Live Voice & Transcript `whatsapp_automation_gateway` tool (`60 -> 61` tools) + Standalone Owner Admin Panel UI (`admin-panel-whatsapp/index.html`).

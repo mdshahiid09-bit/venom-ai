@@ -1,3 +1,13 @@
+# Release Notes — Venom Ai v1.0.155
+
+## What's New & Fixed (WhatsApp Baileys v7.2.0 `bad-request` Fix + Part 4 Complete)
+- **Permanent `bad-request` Delivery Fix (`whatsapp-bridge`)**: Upgraded from legacy `@whiskeysockets/baileys@6.7.16` to official **`baileys@^7.2.0`** (modern LID/USync/proto support), added `makeCacheableSignalKeyStore` in `whatsappManager.js`, updated `mongoAuthState.js` for Baileys v7 `SignalKeyStore`, and added detailed `SEND_FAILED` logging.
+- **Account Card Buttons & Real Linked-Device Logout**: Fixed hidden/off-screen `Logout` button with a clean 2-row visible action layout + Logout confirmation dialog (`sock.logout()` unlinks from WhatsApp Linked Devices too).
+- **Part 4A — Live Voice & Transcript `whatsapp_automation_gateway` Tool**: Added `WhatsAppVoiceGateway.kt` (tool #61 in `GeminiLiveClient`, gateway tool #10 in `VenomToolRegistry`, updated all 4 tool-count unit tests) supporting `send_message`, `list_accounts`, `recent_chats`, and `toggle_automation` while strictly enforcing global + per-account `liveVoiceAndTranscriptSend` toggles.
+- **Part 4B — Standalone Owner Admin Panel (`admin-panel-whatsapp/`)**: Added ready-to-use `admin-panel-whatsapp/index.html` for live health checks, Global Kill-Switch, 8 real-time feature toggles, per-plan & anti-ban limits, and live connected accounts monitor with 1-tap Force Disconnect.
+
+---
+
 # Release Notes — Venom Ai v1.0.154
 
 ## What's Fixed (WhatsApp Automation — Real Delivery, Country Code & Instant Feedback)

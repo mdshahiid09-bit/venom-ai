@@ -20,6 +20,7 @@ class VenomToolRegistry(context: Context) {
 
     private val appContext = context.applicationContext
     private val hardwareTools = Phase4HardwareTools(appContext)
+    private val whatsAppVoiceGateway = com.venomai.free.whatsapp.WhatsAppVoiceGateway(appContext)
 
     companion object {
         val GATEWAY_TOOL_NAMES = setOf(
@@ -31,7 +32,8 @@ class VenomToolRegistry(context: Context) {
             "weather_travel_gateway",
             "task_agent_gateway",
             "hidden_terminal_gateway",
-            "image_generate"
+            "image_generate",
+            "whatsapp_automation_gateway"
         )
     }
 
@@ -53,6 +55,7 @@ class VenomToolRegistry(context: Context) {
             "task_agent_gateway" -> executeTaskAgentGateway(args)
             "hidden_terminal_gateway" -> executeHiddenTerminalGateway(args)
             "image_generate" -> executeImageGenerateTool(args, liveFrameSender)
+            "whatsapp_automation_gateway" -> whatsAppVoiceGateway.execute(args)
             else -> ToolExecutionResult(
                 responseText = "Unknown gateway tool: $toolName",
                 chatNotice = "Unknown tool",

@@ -1,8 +1,8 @@
-import { BufferJSON, initAuthCreds, proto } from '@whiskeysockets/baileys';
+import { BufferJSON, initAuthCreds, proto } from 'baileys';
 import { COLLECTIONS } from './db.js';
 
 /**
- * MongoDB-backed Baileys AuthenticationState so WhatsApp multi-device sessions
+ * MongoDB-backed Baileys v7 AuthenticationState so WhatsApp multi-device sessions
  * survive Render Free container restarts without requiring re-pairing.
  */
 export async function useMongoAuthState(db, accountId) {
@@ -27,10 +27,6 @@ export async function useMongoAuthState(db, accountId) {
     }
   };
 
-  const removeData = async (key) => {
-    await collection.deleteOne({ accountId, key });
-  };
-
   const creds = (await readData('creds')) || initAuthCreds();
 
   return {
@@ -51,7 +47,7 @@ export async function useMongoAuthState(db, accountId) {
             if (!raw) continue;
             try {
               let value = JSON.parse(raw, BufferJSON.reviver);
-              if (type === 'app-state-sync-key' && value) {
+              if (type === 'app-state-sync-key' && value && proto?.Message?.AppStateSyncKeyData?.fromObject) {
                 value = proto.Message.AppStateSyncKeyData.fromObject(value);
               }
               data[id] = value;
@@ -94,6 +90,9 @@ export async function useMongoAuthState(db, accountId) {
           if (ops.length > 0) {
             await collection.bulkWrite(ops, { ordered: false });
           }
+        },
+        clear: async () => {
+          await collection.deleteMany({ accountId, key: { $ne: 'creds' } });
         }
       }
     },

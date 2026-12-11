@@ -2,8 +2,9 @@ import makeWASocket, {
   Browsers,
   DisconnectReason,
   fetchLatestBaileysVersion,
-  jidNormalizedUser
-} from '@whiskeysockets/baileys';
+  jidNormalizedUser,
+  makeCacheableSignalKeyStore
+} from 'baileys';
 import crypto from 'crypto';
 import pino from 'pino';
 import { COLLECTIONS, appendLog, getDb, getGlobalConfig, isFeatureGloballyEnabled } from './db.js';
@@ -248,10 +249,14 @@ export class WhatsAppManager {
     const { state, saveCreds } = await useMongoAuthState(db, accountId);
     const version = await this.getWaVersion();
 
+    const waLogger = pino({ level: 'silent' });
     const sock = makeWASocket({
       version,
-      auth: state,
-      logger: pino({ level: 'silent' }),
+      auth: {
+        creds: state.creds,
+        keys: makeCacheableSignalKeyStore(state.keys, waLogger)
+      },
+      logger: waLogger,
       printQRInTerminal: false,
       browser: Browsers.ubuntu('Chrome'),
       syncFullHistory: false,
@@ -725,7 +730,21 @@ export class WhatsAppManager {
       throw new Error(`Anti-Ban rate limit hit (${guard.reason}). Try again in ${guard.retryAfterSec}s.`);
     }
 
-    const sentMsg = await runtime.sock.sendMessage(jid, { text: cleanText });
+    let sentMsg;
+    try {
+      sentMsg = await runtime.sock.sendMessage(jid, { text: cleanText });
+    } catch (sendErr) {
+      const errMsg = sendErr?.message || String(sendErr);
+      this.logger.error({ accountId, jid, err: errMsg }, 'Baileys sendMessage failed');
+      await appendLog({
+        accountId,
+        level: 'error',
+        event: 'SEND_FAILED',
+        jid,
+        detail: `Send failed (${errMsg}). If this persists after bridge upgrade, Logout and re-link once.`
+      });
+      throw new Error(`WhatsApp delivery failed (${errMsg}).`);
+    }
     if (sentMsg?.key?.id) {
       runtime.sentByBotIds.add(sentMsg.key.id);
       setTimeout(() => runtime.sentByBotIds.delete(sentMsg.key.id), 60000);

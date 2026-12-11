@@ -5,14 +5,14 @@
   "type": "module",
   "main": "src/server.js",
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=20.0.0"
   },
   "scripts": {
     "start": "node src/server.js",
     "test": "node --test test/core.test.js"
   },
   "dependencies": {
-    "@whiskeysockets/baileys": "^6.7.16",
+    "baileys": "^7.2.0",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",

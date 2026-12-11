@@ -120,6 +120,7 @@ fun WhatsAppAutomationScreen(
     var phoneInput by remember { mutableStateOf("") }
 
     var testSendTargetAccount by remember { mutableStateOf<WhatsAppAccount?>(null) }
+    var logoutConfirmAccount by remember { mutableStateOf<WhatsAppAccount?>(null) }
     var testSendPhone by remember { mutableStateOf("") }
     var testSendMessage by remember { mutableStateOf("Hello from Venom AI WhatsApp Automation!") }
 
@@ -455,7 +456,7 @@ fun WhatsAppAutomationScreen(
                                     account = acc,
                                     onToggleMaster = { enabled -> controller.updateToggles(acc.accountId, acc.toggles.copy(masterEnabled = enabled)) },
                                     onPauseResume = { pause -> controller.setAccountPaused(acc.accountId, pause) },
-                                    onLogout = { controller.logoutAccount(acc.accountId) },
+                                    onLogout = { logoutConfirmAccount = acc },
                                     onDelete = { controller.deleteAccount(acc.accountId) },
                                     onTestSend = {
                                         testSendTargetAccount = acc
@@ -603,6 +604,31 @@ fun WhatsAppAutomationScreen(
             }
         )
     }
+
+    logoutConfirmAccount?.let { acc ->
+        AlertDialog(
+            onDismissRequest = { logoutConfirmAccount = null },
+            title = { Text("Logout WhatsApp Device?") },
+            text = {
+                Text(
+                    "This will unlink ${acc.label} (+${acc.phoneNumber}) from your WhatsApp Linked Devices and stop 24/7 automation for this account.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        controller.logoutAccount(acc.accountId)
+                        logoutConfirmAccount = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = VenomColors.CrimsonAccent)
+                ) { Text("Logout & Unlink", color = Color.White) }
+            },
+            dismissButton = {
+                TextButton(onClick = { logoutConfirmAccount = null }) { Text("Cancel") }
+            }
+        )
+    }
 }
 
 @Composable
@@ -724,23 +750,43 @@ private fun AccountItemCard(
                     colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = VenomColors.EmeraldAccent)
                 )
             }
-            Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { onPauseResume(!account.paused) }) { Text(if (account.paused) "Resume" else "Pause") }
-                if (account.status == "ONLINE") {
-                    OutlinedButton(onClick = onTestSend) {
-                        Icon(painter = painterResource(R.drawable.ic_send), contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Test Send")
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (account.status == "ONLINE" || account.status == "PAUSED") {
+                        OutlinedButton(
+                            onClick = { onPauseResume(!account.paused) },
+                            modifier = Modifier.weight(1f)
+                        ) { Text(if (account.paused) "Resume" else "Pause") }
+                    }
+                    if (account.status == "ONLINE") {
+                        OutlinedButton(
+                            onClick = onTestSend,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(painter = painterResource(R.drawable.ic_send), contentDescription = null, modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Test Send")
+                        }
                     }
                 }
-                OutlinedButton(onClick = onOpenLogs) { Text("Logs") }
-                if (account.status == "LOGGED_OUT" || account.status == "ERROR" || account.status == "PAIRING") {
-                    OutlinedButton(onClick = onDelete, border = BorderStroke(1.dp, VenomColors.CrimsonAccent.copy(alpha = 0.6f))) {
-                        Text("Remove", color = VenomColors.CrimsonAccent)
-                    }
-                } else {
-                    OutlinedButton(onClick = onLogout, border = BorderStroke(1.dp, VenomColors.CrimsonAccent.copy(alpha = 0.6f))) {
-                        Text("Logout", color = VenomColors.CrimsonAccent)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onOpenLogs, modifier = Modifier.weight(1f)) { Text("Logs") }
+                    if (account.status == "LOGGED_OUT" || account.status == "ERROR" || account.status == "PAIRING") {
+                        OutlinedButton(
+                            onClick = onDelete,
+                            modifier = Modifier.weight(1f),
+                            border = BorderStroke(1.dp, VenomColors.CrimsonAccent.copy(alpha = 0.6f))
+                        ) {
+                            Text("Remove", color = VenomColors.CrimsonAccent)
+                        }
+                    } else {
+                        OutlinedButton(
+                            onClick = onLogout,
+                            modifier = Modifier.weight(1f),
+                            border = BorderStroke(1.dp, VenomColors.CrimsonAccent.copy(alpha = 0.6f))
+                        ) {
+                            Text("Logout", color = VenomColors.CrimsonAccent)
+                        }
                     }
                 }
             }
