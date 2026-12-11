@@ -128,14 +128,26 @@ jobs:
           path: release-apks/VenomAi-release.apk
 
       - name: Publish GitHub Release (Triggers In-App Forced Update)
-        if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.release_tag != ''
+        if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main' || github.event.inputs.release_tag != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG_NAME="${GITHUB_REF_NAME}"
+          GRADLE_VERSION=$(grep -E 'versionName\s*=\s*"[^"]+"' app/build.gradle.kts | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
+          IS_MAIN_AUTO=false
           if [ -n "${{ github.event.inputs.release_tag }}" ]; then
             TAG_NAME="${{ github.event.inputs.release_tag }}"
+          elif [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG_NAME="${GITHUB_REF_NAME}"
+          else
+            TAG_NAME="v${GRADLE_VERSION}"
+            IS_MAIN_AUTO=true
           fi
+
+          if [ "$IS_MAIN_AUTO" = "true" ] && gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            echo "Release $TAG_NAME already exists on GitHub; skipping duplicate publish on main push."
+            exit 0
+          fi
+
           PREV_TAG=$(git tag --sort=-v:refname | grep -vx "$TAG_NAME" | head -n 1 || true)
           NOTES_FILE="release_notes_body.md"
           if [ -s "RELEASE_NOTES.md" ] && grep -q "$TAG_NAME" RELEASE_NOTES.md; then
@@ -164,6 +176,7 @@ jobs:
             gh release create "$TAG_NAME" \
               release-apks/VenomAi-release.apk \
               release-apks/VenomAi-debug.apk \
+              --target "${GITHUB_SHA}" \
               --title "Venom Ai $TAG_NAME" \
               --notes-file "$NOTES_FILE" \
               --latest

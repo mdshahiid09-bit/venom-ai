@@ -54,6 +54,7 @@ class GitHubUpdateManager(private val context: Context) {
             val request = Request.Builder()
                 .url(url)
                 .header("Accept", "application/vnd.github+json")
+                .header("Cache-Control", "no-cache")
                 .header("User-Agent", "VenomAi-Android/${BuildConfig.VERSION_NAME}")
                 .build()
 

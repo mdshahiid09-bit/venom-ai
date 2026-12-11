@@ -1,5 +1,6 @@
-## v1.0.149 (Build 150) — Live Image/Video Models & Auto-Heal Fix
+# Release Notes — Venom Ai v1.0.150
 
-- **Zero Hardcoded Image/Video Models**: Removed retired `imagen-3.0-generate-002` and `veo-2.0-generate-001` defaults across `ImageGenProvider` & `VideoGenProvider`.
-- **Fetch Live Image & Video Models + 404 Auto-Heal**: Added live model fetching in **Task Settings → 2. Image & Video Generation** (Gemini/Imagen, OpenRouter/Flux, OpenAI, Custom, and Google Veo) plus automatic 1-retry 404 auto-heal in Tasks tab image generation (`:predict` for Imagen and `:generateContent` with `responseModalities: ["TEXT", "IMAGE"]` for Gemini image models, plus OpenRouter `chat/completions` image modalities).
-- **Wake Word Passing Baseline Documented**: Saved `docs/WAKE_WORD_PASS.md` locking the verified passing Hey Venom wake word configuration.
+## What's New
+- **1-Tap Pause / Resume Mic (Fixes Gemini & Other Apps Mic Conflict)**: Added a 1-tap **Pause Mic / Resume Mic** action directly in the Hey Venom notification bar and Quick Settings tile. Tapping Pause Mic fully releases the Android microphone so Gemini, WhatsApp voice notes, and recorders work without *"another app is using the microphone"* errors, while 1 tap on Resume Mic restarts Hey Venom instantly.
+- **Reliable Auto-Publish In-App Update Trigger**: Updated the GitHub Actions release workflow so bumping `versionName` on `main` automatically creates and publishes the `--latest` GitHub Release (triggering in-app forced updates every time without skipping), plus added `Cache-Control: no-cache` to `GitHubUpdateManager`.
+- **Includes all v1.0.149 fixes**: Verified `Hey Venom` wake word baseline (`docs/WAKE_WORD_PASS.md`), zero hardcoded image/video models, Fetch Live Image & Video Models, 404 auto-heal, and OpenRouter image modalities.

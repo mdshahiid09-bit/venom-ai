@@ -66,7 +66,8 @@ data class WakeWordServiceSnapshot(
     val listeningStatus: WakeWordListeningStatus = WakeWordListeningStatus.OFF,
     val lastDetectedPhrase: String = "",
     val lastWakeAtMs: Long = 0L,
-    val lastError: String = ""
+    val lastError: String = "",
+    val isManualMicPaused: Boolean = false
 )
 
 object WakeWordServiceBus {
@@ -114,6 +115,7 @@ class WakeWordForegroundService : Service() {
     @Volatile private var isExplicitStop = false
     @Volatile private var isStartingModel = false
     @Volatile private var isScreenPaused = false
+    @Volatile private var isManuallyMicPaused = false
     @Volatile private var currentNotifText = "Hey Venom sun raha hai"
 
     private val screenReceiver = object : BroadcastReceiver() {
@@ -132,7 +134,7 @@ class WakeWordForegroundService : Service() {
                         isScreenPaused = false
                         WakeWordDebugTracker.log("SCREEN", "User unlocked -> resuming Vosk wake word")
                         val settings = try { SecurePreferences(this@WakeWordForegroundService).loadSettings() } catch (_: Throwable) { null }
-                        if (!isExplicitStop && settings?.wakeWordEnabled == true && settings.wakeWordBackgroundEnabled && !sessionInProgress.get()) {
+                        if (!isExplicitStop && !isManuallyMicPaused && settings?.wakeWordEnabled == true && settings.wakeWordBackgroundEnabled && !sessionInProgress.get()) {
                             ensureEngineAndStartListening()
                         }
                     }
@@ -168,6 +170,7 @@ class WakeWordForegroundService : Service() {
         when (intent?.action) {
             ACTION_STOP_WAKE_WORD, ACTION_NOTIF_STOP -> {
                 isExplicitStop = true
+                isManuallyMicPaused = false
                 cancelRestartAlarm(this)
                 teardownLiveSession()
                 VenomOverlayController.dismiss("service_stop")
@@ -183,7 +186,7 @@ class WakeWordForegroundService : Service() {
                 wakeWordEngine?.stopListeningSync(WakeWordListeningStatus.OFF)
                 WakeWordDebugTracker.setEngineStatus("STOPPED")
                 WakeWordServiceBus.update {
-                    it.copy(isServiceRunning = false, listeningStatus = WakeWordListeningStatus.OFF)
+                    it.copy(isServiceRunning = false, listeningStatus = WakeWordListeningStatus.OFF, isManualMicPaused = false)
                 }
                 if (intent.action == ACTION_NOTIF_STOP) {
                     WakeWordServiceBus.notifyStopRequested()
@@ -201,6 +204,36 @@ class WakeWordForegroundService : Service() {
                     it.copy(listeningStatus = WakeWordListeningStatus.PAUSED_FOR_LIVE)
                 }
                 updateNotification(currentNotifText)
+                return START_STICKY
+            }
+
+            ACTION_TOGGLE_MANUAL_MIC_PAUSE -> {
+                if (!isManuallyMicPaused) {
+                    isManuallyMicPaused = true
+                    wakeWordEngine?.stopListeningSync(WakeWordListeningStatus.PAUSED_FOR_LIVE)
+                    currentNotifText = "Mic free hai (Paused)"
+                    WakeWordDebugTracker.log("MIC", "User paused Wake Word mic via 1-tap toggle (mic released)")
+                    WakeWordDebugTracker.setEngineStatus("MANUAL_MIC_PAUSED")
+                    WakeWordServiceBus.update {
+                        it.copy(
+                            isServiceRunning = true,
+                            listeningStatus = WakeWordListeningStatus.PAUSED_FOR_LIVE,
+                            isManualMicPaused = true
+                        )
+                    }
+                    updateNotification(currentNotifText)
+                } else {
+                    isManuallyMicPaused = false
+                    currentNotifText = "Hey Venom sun raha hai"
+                    WakeWordDebugTracker.log("MIC", "User resumed Wake Word mic via 1-tap toggle")
+                    WakeWordServiceBus.update {
+                        it.copy(isServiceRunning = true, isManualMicPaused = false)
+                    }
+                    updateNotification(currentNotifText)
+                    if (!sessionInProgress.get() && !VenomAssistantBridge.sessionActiveFlag.get()) {
+                        ensureEngineAndStartListening()
+                    }
+                }
                 return START_STICKY
             }
 
@@ -288,6 +321,8 @@ class WakeWordForegroundService : Service() {
         }
 
         isExplicitStop = false
+        isManuallyMicPaused = false
+        WakeWordServiceBus.update { it.copy(isManualMicPaused = false) }
         currentNotifText = if (VenomAssistantBridge.sessionActiveFlag.get() || sessionInProgress.get()) {
             "Venom AI active..."
         } else {
@@ -944,6 +979,18 @@ class WakeWordForegroundService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val toggleMicIntent = Intent(this, WakeWordForegroundService::class.java).apply {
+            action = ACTION_TOGGLE_MANUAL_MIC_PAUSE
+        }
+        val toggleMicPending = PendingIntent.getService(
+            this,
+            202,
+            toggleMicIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val toggleIcon = if (isManuallyMicPaused) R.drawable.ic_mic else R.drawable.ic_mic_off
+        val toggleLabel = if (isManuallyMicPaused) "Resume Mic" else "Pause Mic"
+
         return NotificationCompat.Builder(this, VenomApplication.CHANNEL_LIVE_VOICE)
             .setSmallIcon(R.drawable.ic_venom_notif)
             .setContentTitle("${DeveloperIdentity.APP_NAME} • Hey Venom")
@@ -953,6 +1000,7 @@ class WakeWordForegroundService : Service() {
             .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .addAction(toggleIcon, toggleLabel, toggleMicPending)
             .addAction(R.drawable.ic_close, "Band karo", stopPending)
             .build()
     }
@@ -989,6 +1037,7 @@ class WakeWordForegroundService : Service() {
         private const val NOTIFICATION_ID = 4102
         const val ACTION_START_WAKE_WORD = "com.venomai.free.wakeword.ACTION_START"
         const val ACTION_PAUSE_FOR_LIVE = "com.venomai.free.wakeword.ACTION_PAUSE_FOR_LIVE"
+        const val ACTION_TOGGLE_MANUAL_MIC_PAUSE = "com.venomai.free.wakeword.ACTION_TOGGLE_MANUAL_MIC_PAUSE"
         const val ACTION_RESUME_LISTENING = "com.venomai.free.wakeword.ACTION_RESUME"
         const val ACTION_STOP_WAKE_WORD = "com.venomai.free.wakeword.ACTION_STOP"
         const val ACTION_NOTIF_STOP = "com.venomai.free.wakeword.ACTION_NOTIF_STOP"
@@ -1059,6 +1108,13 @@ class WakeWordForegroundService : Service() {
         fun pauseForLive(context: Context) {
             val intent = Intent(context, WakeWordForegroundService::class.java).apply {
                 action = ACTION_PAUSE_FOR_LIVE
+            }
+            try { context.startService(intent) } catch (_: Throwable) {}
+        }
+
+        fun toggleManualMicPause(context: Context) {
+            val intent = Intent(context, WakeWordForegroundService::class.java).apply {
+                action = ACTION_TOGGLE_MANUAL_MIC_PAUSE
             }
             try { context.startService(intent) } catch (_: Throwable) {}
         }
