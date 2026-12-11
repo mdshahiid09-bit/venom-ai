@@ -116,3 +116,40 @@ curl -s -X PATCH https://<BRIDGE_URL>/api/admin/toggles \
 - Keep `maxPerMinute <= 6` and `maxPerDay <= 150` for normal personal/business accounts.
 - Keep `minDelaySec >= 12` and `maxDelaySec >= 25` for scheduled broadcasts.
 - Always keep **Smart Human Handover** enabled so AI pauses automatically whenever you reply manually.
+
+
+---
+
+## Part 2: Android App UI Guide (`v1.0.151` — Pairing Hub & Live Logs)
+
+Part 2 adds the isolated `com.venomai.free.whatsapp.*` package to the Venom AI Android app without modifying Wake Word, Task Agent, or Live Voice.
+
+### Where to Open It in Venom AI
+`Settings → Automations and Management → WhatsApp Automation`
+
+### Step-by-Step Setup Inside the App
+1. **Configure Bridge Connection**:
+   - Tap **Bridge Setup** at the top of the WhatsApp Automation screen.
+   - Enter your **Render Free Bridge URL** (e.g. `https://venom-whatsapp-bridge.onrender.com`).
+   - Enter your **Bridge Auth Token** (`BRIDGE_AUTH_TOKEN` from Render Environment Variables).
+   - Tap **Save & Test Bridge** — wait for the green status: `Bridge Online • MongoDB Connected`.
+2. **Link Your WhatsApp Account (8-Digit Code, No QR Required)**:
+   - Enter an **Account Label** (e.g. `Personal` or `Business Support`).
+   - Enter your **WhatsApp Number with Country Code** (digits only, e.g. `919876543210`).
+   - Tap **Generate 8-Digit Pairing Code**.
+   - Tap **Copy Code**, then tap **Open WhatsApp**.
+   - In WhatsApp, go to **Settings → Linked Devices → Link a Device → Link with phone number instead**, paste the 8-digit code, and confirm.
+   - Return to Venom AI — the app automatically polls every 3 seconds and flips your account to **ONLINE**.
+3. **Verify Real Sending & Live Logs**:
+   - Tap **Test Send** on your connected account card to send a real WhatsApp message.
+   - Switch to the **Live Logs & Health** tab to inspect your **Anti-Ban Health Score (0–100)**, per-minute/daily message usage, and real-time event feed.
+4. **Controls Available in Part 2**:
+   - **Master Automation Switch**: Globally enable/pause all your connected accounts.
+   - **Per-Account Switch, Pause / Resume, Logout**: Instant control over individual sessions.
+   - **Owner Admin Kill-Switch Banner**: Automatically displays if the Owner Admin turns ON the global kill-switch from the Admin Panel.
+
+### Roadmap Status
+- **Part 1 (Completed)**: 100% Free Node.js + Baileys Bridge (`whatsapp-bridge/`) + MongoDB Atlas Free M0 + Real-Time Admin Toggle APIs.
+- **Part 2 (Completed — `v1.0.151`)**: Android Core Bridge Client + Global Master Toggle + Screen 1 (Connected Accounts & 8-Digit Pairing Hub) + Screen 9 (Live Activity Logs & Anti-Ban Health).
+- **Part 3 (Next after Part 2 test report)**: Screens 2–8 (AI Instructions & Persona Studio, Smart Rules Engine, Long-Term Contact Memory Manager, Scheduler & Safe Bulk Broadcast, Smart Human Handover, Contact Whitelist/Blacklist & Group Filter, Lead/Order CRM Tracker).
+- **Part 4 (Final)**: Live Voice & Transcript `whatsapp_automation_gateway` tool + Standalone Owner Admin Panel Real-Time Toggle UI (`admin-panel-whatsapp/`).

@@ -112,6 +112,22 @@ fun SettingsScreen(
             onClick = { onNavigateSection(AppScreen.ImageGenerateSection) }
         )
 
+        // Automations and Management -> WhatsApp Automation (100% Free 24/7 Bridge)
+        Text(
+            text = "AUTOMATIONS AND MANAGEMENT",
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = VenomColors.CyanAccent
+        )
+        SectionNavCard(
+            iconRes = R.drawable.ic_bolt,
+            accent = VenomColors.EmeraldAccent,
+            title = "WhatsApp Automation",
+            subtitle = "100% free 24/7 multi-device pairing (8-digit code), auto-reply & live anti-ban health.",
+            badge = "WHATSAPP",
+            onClick = { onNavigateSection(AppScreen.WhatsAppAutomationSection) }
+        )
+
         // Dedicated Transcript Chat Model & Fallback Settings
         SectionNavCard(
             iconRes = R.drawable.ic_chat,

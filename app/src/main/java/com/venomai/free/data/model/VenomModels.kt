@@ -436,6 +436,7 @@ sealed interface AppScreen {
     data object TaskAgentSettingsHub : AppScreen
     data object ImageGenerateSection : AppScreen
     data object TranscriptChatModelSection : AppScreen
+    data object WhatsAppAutomationSection : AppScreen
 }
 
 data class VenomUiState(

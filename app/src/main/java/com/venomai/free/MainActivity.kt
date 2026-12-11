@@ -51,6 +51,7 @@ import com.venomai.free.ui.components.VenomBottomBar
 import com.venomai.free.ui.screens.ApiKeySectionScreen
 import com.venomai.free.ui.screens.ChatScreen
 import com.venomai.free.ui.screens.TaskAgentSettingsScreen
+import com.venomai.free.whatsapp.ui.WhatsAppAutomationScreen
 import com.venomai.free.ui.screens.ImageGenerateSettingsScreen
 import com.venomai.free.ui.screens.TranscriptChatModelSettingsScreen
 import com.venomai.free.data.model.UiDesignTheme
@@ -531,6 +532,12 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onUpdateConfig = { viewModel.updateImageGenerateConfig(it) },
                     onOpenTaskSettings = { viewModel.navigateTo(AppScreen.TaskAgentSettingsHub) },
                     onOpenPermissions = { viewModel.navigateTo(AppScreen.PermissionsSection) }
+                )
+
+                AppScreen.WhatsAppAutomationSection -> WhatsAppAutomationScreen(
+                    planTierName = uiState.currentEntitlements().effectivePlan.name,
+                    onBack = { viewModel.navigateBack() },
+                    onFeedback = { viewModel.showSnackbar(it) }
                 )
 
                 AppScreen.TaskAgentSettingsHub -> TaskAgentSettingsScreen(
