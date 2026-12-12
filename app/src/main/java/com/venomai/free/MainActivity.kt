@@ -620,7 +620,8 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                         onSaveAlerts = { viewModel.saveMessageAlertConfig(it) },
                         onSaveSocial = { viewModel.saveSocialMediaConfig(it) },
                         onSchedulePost = { viewModel.scheduleSocialPost(it) },
-                        onDeleteScheduledPost = { viewModel.deleteScheduledSocialPost(it) }
+                        onDeleteScheduledPost = { viewModel.deleteScheduledSocialPost(it) },
+                        onTestSpeakAlert = { viewModel.testSpeakMessageAlertWithGeminiLive() }
                     )
                 }
 
@@ -649,6 +650,20 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                         onClearDecoyPin = { viewModel.clearAppLockDecoyPin() },
                         onSaveConfig = { viewModel.saveAppLockConfig(it) },
                         onTestLockNow = { viewModel.lockAppNow() }
+                    )
+                }
+
+                AppScreen.ChatHistorySection -> {
+                    val savedSessions by viewModel.chatSessions.collectAsStateWithLifecycle()
+                    val activeId by viewModel.activeChatSessionId.collectAsStateWithLifecycle()
+                    com.venomai.free.ui.screens.ChatHistoryScreen(
+                        sessions = savedSessions,
+                        activeSessionId = activeId,
+                        onBack = { viewModel.navigateBack() },
+                        onStartNewSession = { viewModel.startNewChatSession() },
+                        onResumeSession = { viewModel.openChatSession(it) },
+                        onRenameSession = { id, title -> viewModel.renameChatSession(id, title) },
+                        onDeleteSession = { viewModel.deleteChatSession(it) }
                     )
                 }
 
@@ -906,6 +921,8 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                                     onSendText = { viewModel.sendLiveText(it) },
                                     onSendTextWithAttachments = { txt, atts -> viewModel.sendLiveText(txt, atts) },
                                     onRequestClearChat = { viewModel.requestClearChat() },
+                                    onStartNewSession = { viewModel.startNewChatSession() },
+                                    onOpenChatHistory = { viewModel.navigateTo(AppScreen.ChatHistorySection) },
                                     onStartMic = { requestMicAndToggle() },
                                     onDismissError = { viewModel.dismissErrorBanner() },
                                     onCopiedFeedback = { viewModel.showSnackbar("Transcript copied to clipboard.") },

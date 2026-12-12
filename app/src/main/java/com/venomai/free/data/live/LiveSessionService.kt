@@ -39,6 +39,7 @@ class LiveSessionService : Service() {
     private var currentMuted = false
     private var currentStatus = "Live voice session active"
     private var isWakeWordStandby = false
+    private var isBackgroundGuardMode = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -67,11 +68,20 @@ class LiveSessionService : Service() {
             }
             ACTION_START_WAKE_WORD -> {
                 isWakeWordStandby = true
+                isBackgroundGuardMode = false
                 currentMuted = false
                 currentStatus = intent.getStringExtra(EXTRA_STATUS) ?: "Listening offline for 'Hey Venom'"
             }
+            ACTION_START_BACKGROUND_GUARD -> {
+                isWakeWordStandby = false
+                isBackgroundGuardMode = true
+                currentMuted = true
+                currentStatus = intent.getStringExtra(EXTRA_STATUS)
+                    ?: "Event Triggers & Gemini Live Alerts active in background"
+            }
             ACTION_UPDATE -> {
                 isWakeWordStandby = false
+                isBackgroundGuardMode = false
                 currentMuted = intent.getBooleanExtra(EXTRA_MUTED, currentMuted)
                 currentStatus = intent.getStringExtra(EXTRA_STATUS) ?: currentStatus
                 val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
@@ -80,18 +90,26 @@ class LiveSessionService : Service() {
             }
             else -> {
                 isWakeWordStandby = false
+                isBackgroundGuardMode = false
                 currentMuted = intent?.getBooleanExtra(EXTRA_MUTED, false) ?: false
                 currentStatus = intent?.getStringExtra(EXTRA_STATUS) ?: "Live voice session active"
             }
         }
 
         val notification = buildNotification(currentMuted, currentStatus)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val fgsType = if (isBackgroundGuardMode) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-            )
+            } else {
+                0
+            }
+            if (fgsType != 0) {
+                startForeground(NOTIFICATION_ID, notification, fgsType)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
@@ -128,6 +146,19 @@ class LiveSessionService : Service() {
             stopIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+
+        if (isBackgroundGuardMode) {
+            return NotificationCompat.Builder(this, VenomApplication.CHANNEL_LIVE_VOICE)
+                .setSmallIcon(R.drawable.ic_venom_notif)
+                .setContentTitle("${DeveloperIdentity.APP_NAME} • Background Guardian Active")
+                .setContentText(statusText)
+                .setOngoing(true)
+                .setSilent(true)
+                .setOnlyAlertOnce(true)
+                .setCategory(NotificationCompat.CATEGORY_SERVICE)
+                .setContentIntent(openPending)
+                .build()
+        }
 
         if (isWakeWordStandby) {
             val stopWakeIntent = Intent(this, LiveSessionService::class.java).apply {
@@ -176,10 +207,26 @@ class LiveSessionService : Service() {
         private const val ACTION_STOP = "com.venomai.free.ACTION_STOP_LIVE"
         private const val ACTION_NOTIF_TOGGLE_MUTE = "com.venomai.free.ACTION_NOTIF_TOGGLE_MUTE"
         private const val ACTION_START_WAKE_WORD = "com.venomai.free.ACTION_START_WAKE_WORD"
+        private const val ACTION_START_BACKGROUND_GUARD = "com.venomai.free.ACTION_START_BACKGROUND_GUARD"
         private const val ACTION_NOTIF_STOP_WAKE_WORD = "com.venomai.free.ACTION_NOTIF_STOP_WAKE_WORD"
         private const val ACTION_NOTIF_STOP = "com.venomai.free.ACTION_NOTIF_STOP"
         private const val EXTRA_MUTED = "extra_muted"
         private const val EXTRA_STATUS = "extra_status"
+
+        fun startBackgroundGuard(
+            context: Context,
+            status: String = "Event Triggers & Gemini Live Alerts active in background"
+        ) {
+            val intent = Intent(context, LiveSessionService::class.java).apply {
+                action = ACTION_START_BACKGROUND_GUARD
+                putExtra(EXTRA_STATUS, status)
+            }
+            try {
+                ContextCompat.startForegroundService(context, intent)
+            } catch (_: Exception) {
+                // Safe fallback if OS restricts background FGS start
+            }
+        }
 
         fun startWakeWordStandby(
             context: Context,

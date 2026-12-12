@@ -320,6 +320,15 @@ fun MenuHubScreen(
         )
 
         SectionNavCard(
+            iconRes = R.drawable.ic_history,
+            accent = VenomColors.CyanAccent,
+            title = "Chat History (Local)",
+            subtitle = "Browse, search, rename, delete, or resume saved local phone chat sessions.",
+            badge = "LOCAL",
+            onClick = { onNavigateSection(AppScreen.ChatHistorySection) }
+        )
+
+        SectionNavCard(
             iconRes = R.drawable.ic_key,
             accent = if (uiState.settings.hasApiKey) VenomColors.EmeraldAccent else VenomColors.AmberAccent,
             title = "Gemini API Key Vault",

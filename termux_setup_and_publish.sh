@@ -15,7 +15,7 @@ REPO_DIR="$(pwd)"
 ASSETS_DIR="$REPO_DIR/app/src/main/assets"
 SILERO_URL="https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx"
 TITANET_URL="https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/nemo_en_titanet_small.onnx"
-VERSION_TAG="v1.0.168"
+VERSION_TAG="v1.0.170"
 BUNDLE_MODELS=false
 
 for arg in "$@"; do

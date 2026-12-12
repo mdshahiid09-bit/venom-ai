@@ -106,6 +106,8 @@ fun ChatScreen(
     onSendText: (String) -> Unit,
     onSendTextWithAttachments: (String, List<ChatAttachment>) -> Unit = { txt, _ -> onSendText(txt) },
     onRequestClearChat: () -> Unit,
+    onStartNewSession: () -> Unit = {},
+    onOpenChatHistory: () -> Unit = {},
     onStartMic: () -> Unit,
     onDismissError: () -> Unit,
     onCopiedFeedback: () -> Unit,
@@ -297,8 +299,22 @@ fun ChatScreen(
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                if (selectedChatTab == 0) {
+                    ClayCircleIconButton(
+                        iconRes = R.drawable.ic_add,
+                        contentDescription = "New Chat Session",
+                        tint = ClayColors.AccentBlue,
+                        onClick = onStartNewSession
+                    )
+                    ClayCircleIconButton(
+                        iconRes = R.drawable.ic_history,
+                        contentDescription = "Chat History",
+                        tint = ClayColors.TextDark,
+                        onClick = onOpenChatHistory
+                    )
+                }
                 if (selectedChatTab == 0 && uiState.transcripts.isNotEmpty()) {
                     ClayCircleIconButton(
                         iconRes = R.drawable.ic_trash,

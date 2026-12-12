@@ -191,6 +191,11 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private var systemEventReceiver: com.venomai.free.triggers.VenomSystemEventReceiver? = null
     private var wifiTriggerMonitor: com.venomai.free.triggers.VenomWifiTriggerMonitor? = null
     private val spokenAnnouncer = com.venomai.free.triggers.VenomSpokenAnnouncer(appContext)
+    private val chatSessionStore = com.venomai.free.data.chat.ChatSessionHistoryStore(appContext)
+    private val _chatSessions = MutableStateFlow(chatSessionStore.loadAllSessions())
+    val chatSessions: StateFlow<List<com.venomai.free.data.chat.LocalChatSession>> = _chatSessions.asStateFlow()
+    private val _activeChatSessionId = MutableStateFlow(chatSessionStore.getActiveSessionId())
+    val activeChatSessionId: StateFlow<String> = _activeChatSessionId.asStateFlow()
     private val memoryStore = MemoryStore(appContext)
     private val favoriteContactsRepo = FavoriteContactsRepository.create(appContext)
     val updateManager = GitHubUpdateManager(appContext)
@@ -3326,10 +3331,18 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             isFinal = true,
             attachments = attachments
         )
+        var savedList: List<TranscriptMessage> = emptyList()
         _uiState.update { state ->
             val updated = state.transcripts + msg
+            savedList = updated
             storage.saveTranscripts(updated)
             state.copy(transcripts = updated)
+        }
+        if (savedList.isNotEmpty()) {
+            _chatSessions.value = chatSessionStore.saveOrUpdateSession(
+                sessionId = _activeChatSessionId.value,
+                messages = savedList
+            )
         }
         return true
     }
@@ -4521,6 +4534,97 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     fun dismissApiKeyDialog() = _uiState.update { it.copy(showApiKeyMissingDialog = false) }
     fun requestClearChat() = _uiState.update { it.copy(showClearChatDialog = true) }
     fun dismissClearChatDialog() = _uiState.update { it.copy(showClearChatDialog = false) }
+    fun startNewChatSession() {
+        val currentMessages = _uiState.value.transcripts
+        if (currentMessages.isNotEmpty()) {
+            _chatSessions.value = chatSessionStore.saveOrUpdateSession(
+                sessionId = _activeChatSessionId.value,
+                messages = currentMessages
+            )
+        }
+        val newId = UUID.randomUUID().toString()
+        chatSessionStore.setActiveSessionId(newId)
+        _activeChatSessionId.value = newId
+        conversationContext.clear()
+        lastActiveChatImages = emptyList()
+        lastActiveChatImagesAtMs = 0L
+        storage.clearTranscripts()
+        pendingUserTranscript.clear()
+        pendingModelTranscript.clear()
+        _uiState.update {
+            it.copy(
+                currentScreen = AppScreen.Main,
+                activeTab = MainTab.CHAT,
+                transcripts = emptyList(),
+                liveInputPreview = "",
+                liveOutputPreview = "",
+                snackbarMessage = if (currentMessages.isNotEmpty()) {
+                    "New chat session started — pichhli chat local history mein save ho gayi."
+                } else {
+                    "New chat session ready."
+                }
+            )
+        }
+    }
+
+    fun openChatSession(sessionId: String) {
+        val currentMessages = _uiState.value.transcripts
+        if (currentMessages.isNotEmpty() && _activeChatSessionId.value != sessionId) {
+            _chatSessions.value = chatSessionStore.saveOrUpdateSession(
+                sessionId = _activeChatSessionId.value,
+                messages = currentMessages
+            )
+        }
+        val target = chatSessionStore.getSession(sessionId) ?: return
+        chatSessionStore.setActiveSessionId(target.id)
+        _activeChatSessionId.value = target.id
+        storage.saveTranscripts(target.messages)
+        conversationContext.clear()
+        target.messages.takeLast(24).forEach { m ->
+            when (m.role) {
+                TranscriptRole.USER -> if (m.text.isNotBlank()) pushConversationContext("User: ${m.text.trim()}")
+                TranscriptRole.VENOM -> if (m.text.isNotBlank()) pushConversationContext("Assistant: ${m.text.trim()}")
+                else -> Unit
+            }
+        }
+        pendingUserTranscript.clear()
+        pendingModelTranscript.clear()
+        _uiState.update {
+            it.copy(
+                currentScreen = AppScreen.Main,
+                activeTab = MainTab.CHAT,
+                transcripts = target.messages,
+                liveInputPreview = "",
+                liveOutputPreview = "",
+                snackbarMessage = "Resumed: ${target.title}"
+            )
+        }
+    }
+
+    fun renameChatSession(sessionId: String, newTitle: String) {
+        _chatSessions.value = chatSessionStore.renameSession(sessionId, newTitle)
+        showSnackbar("Session renamed.")
+    }
+
+    fun deleteChatSession(sessionId: String) {
+        _chatSessions.value = chatSessionStore.deleteSession(sessionId)
+        if (_activeChatSessionId.value == sessionId) {
+            val freshId = UUID.randomUUID().toString()
+            chatSessionStore.setActiveSessionId(freshId)
+            _activeChatSessionId.value = freshId
+            conversationContext.clear()
+            storage.clearTranscripts()
+            _uiState.update {
+                it.copy(
+                    transcripts = emptyList(),
+                    liveInputPreview = "",
+                    liveOutputPreview = ""
+                )
+            }
+        }
+        showSnackbar("Chat session deleted.")
+    }
+
     fun confirmClearChat() {
         conversationContext.clear()
         lastActiveChatImages = emptyList()
@@ -4594,7 +4698,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             LiveSessionService.stop(appContext)
             com.venomai.free.data.wakeword.WakeWordForegroundService.startOrResume(appContext)
         } else {
-            LiveSessionService.stop(appContext)
+            syncBackgroundGuardianService()
         }
     }
 
@@ -4792,6 +4896,16 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onAppBackgrounded() {
         appBackgroundedAtMs = System.currentTimeMillis()
+        if (isLiveSessionActive(_uiState.value.connectionState)) {
+            val activeModel = liveFallbackModelOverride ?: _uiState.value.settings.modelId
+            LiveSessionService.start(
+                appContext,
+                isMuted = _uiState.value.isMuted,
+                status = if (_uiState.value.isMuted) "Microphone muted" else "Listening on $activeModel"
+            )
+        } else {
+            syncBackgroundGuardianService()
+        }
     }
 
     fun onAppReopenedFromBackground() {
@@ -6012,6 +6126,55 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     fun saveMessageAlertConfig(config: com.venomai.free.comms.MessageAlertConfig) {
         messageAlertStore.save(config)
         _messageAlertConfig.value = config
+        syncBackgroundGuardianService()
+    }
+
+    /**
+     * Speaks Event Trigger announcements & Message Alerts using real Gemini Live native AI voice
+     * (never robotic local phone TTS):
+     * - If Live session is active: speaks directly through the active Gemini Live session.
+     * - If idle/minimized: opens a quick output-only Gemini Live native audio stream via AudioTrack.
+     */
+    private fun speakWithGeminiLive(announcementText: String) {
+        val clean = announcementText.trim()
+        if (clean.isEmpty()) return
+        val state = _uiState.value
+        val prompt = "Announce this short alert naturally in your voice in 1 short Hinglish sentence (no extra filler): $clean"
+        if (isLiveSessionActive(state.connectionState)) {
+            liveClient.sendTextMessage(prompt)
+            return
+        }
+        if (state.settings.apiKey.isBlank()) {
+            showSnackbar("Gemini Live voice ke liye Settings mein API key set karein.")
+            return
+        }
+        if (!isInternetConnected()) {
+            showSnackbar("Gemini Live voice ke liye internet connection chahiye.")
+            return
+        }
+        announceUpdateWithGeminiVoice(prompt)
+    }
+
+    fun testSpeakMessageAlertWithGeminiLive() {
+        speakWithGeminiLive("WhatsApp se test message aaya hai. Venom Gemini Live alerts bilkul theek kaam kar rahe hain.")
+        showSnackbar("Speaking via Gemini Live voice...")
+    }
+
+    private fun syncBackgroundGuardianService() {
+        val state = _uiState.value
+        if (isLiveSessionActive(state.connectionState)) return
+        if (state.settings.wakeWordEnabled) return
+        val triggersActive = _eventTriggersConfig.value.masterEnabled && _eventTriggerRules.value.any { it.enabled }
+        val alertsActive = _messageAlertConfig.value.alertsEnabled
+        if (triggersActive || alertsActive) {
+            val activeCount = _eventTriggerRules.value.count { it.enabled }
+            LiveSessionService.startBackgroundGuard(
+                appContext,
+                status = "Background active ($activeCount triggers" + (if (alertsActive) " + Message Alerts" else "") + ")"
+            )
+        } else {
+            LiveSessionService.stop(appContext)
+        }
     }
 
     private fun handleIncomingMessageAlert(event: com.venomai.free.comms.IncomingNotificationEvent) {
@@ -6025,7 +6188,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             msSinceLastSpeech = (now - lastLocalSpeechConfirmedAtMs).coerceAtLeast(0L)
         )
         if (decision is com.venomai.free.comms.AlertFilterDecision.Speak) {
-            spokenAnnouncer.speak(decision.spokenText)
+            speakWithGeminiLive(decision.spokenText)
             showSnackbar(decision.spokenText)
         }
     }
@@ -6154,6 +6317,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     fun saveEventTriggersConfig(config: com.venomai.free.triggers.EventTriggersConfig) {
         eventTriggersStore.saveConfig(config)
         _eventTriggersConfig.value = config
+        syncBackgroundGuardianService()
     }
 
     fun addEventTriggerRule(rule: com.venomai.free.triggers.EventTriggerRule) {
@@ -6166,6 +6330,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         val updated = _eventTriggerRules.value.map { if (it.id == id) it.copy(enabled = enabled) else it }
         eventTriggersStore.saveRules(updated)
         _eventTriggerRules.value = updated
+        syncBackgroundGuardianService()
     }
 
     fun deleteEventTriggerRule(id: String) {
@@ -6221,6 +6386,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 viewModelScope.launch { dispatchSystemTriggerEvent(eventType) }
             }.also { it.start() }
         }
+        syncBackgroundGuardianService()
     }
 
     private fun executeEventTriggerAction(
@@ -6232,13 +6398,13 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 val mediaCfg = _musicYouTubeConfig.value
                 val song = mediaCfg.favouriteSong.ifBlank { "Top Hits" }
                 val spoken = rule.payloadText.ifBlank { "Favourite gaana chala rahi hoon." }
-                spokenAnnouncer.speak(spoken)
+                speakWithGeminiLive(spoken)
                 com.venomai.free.media.MusicPlayerLauncher.playSong(appContext, song, mediaCfg.defaultMusicApp)
                     .fold(onSuccess = { it }, onFailure = { it.localizedMessage ?: "Failed" })
             }
             com.venomai.free.triggers.TriggerActionType.SPEAK_ANNOUNCEMENT -> {
                 val msg = rule.payloadText.ifBlank { "${rule.title} triggered." }
-                spokenAnnouncer.speak(msg)
+                speakWithGeminiLive(msg)
                 showSnackbar(msg)
                 "Spoke aloud: $msg"
             }
@@ -6246,12 +6412,12 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 val topic = com.venomai.free.comms.PrivacyTopicFilter.pickSafeSingleWordTopic(_uiState.value.memories.map { it.text })
                 val quote = com.venomai.free.comms.PrivacyTopicFilter.quoteForTopic(topic)
                 com.venomai.free.comms.StoryPosterGenerator.generate9x16Poster(appContext, topic, quote, _socialMediaConfig.value.handleWatermark)
-                spokenAnnouncer.speak("Aaj ka $topic story poster ready kar diya hai.")
+                speakWithGeminiLive("Aaj ka $topic story poster ready kar diya hai.")
                 "Prepared 9:16 poster ($topic)"
             }
             com.venomai.free.triggers.TriggerActionType.ENABLE_BATTERY_SAVER -> {
                 val msg = rule.payloadText.ifBlank { "Battery 20 percent se kam ho gayi hai, Battery Saver on kar lo." }
-                spokenAnnouncer.speak(msg)
+                speakWithGeminiLive(msg)
                 showSnackbar(msg)
                 runCatching {
                     val pm = appContext.getSystemService(android.content.Context.POWER_SERVICE) as? android.os.PowerManager
@@ -6266,7 +6432,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             }
             com.venomai.free.triggers.TriggerActionType.RUN_CUSTOM_PROMPT -> {
                 val prompt = rule.payloadText.ifBlank { rule.title }
-                spokenAnnouncer.speak("Trigger prompt run kar rahi hoon.")
+                speakWithGeminiLive("Trigger prompt run kar rahi hoon.")
                 sendStandaloneChatText(prompt)
                 "Executed AI prompt: $prompt"
             }

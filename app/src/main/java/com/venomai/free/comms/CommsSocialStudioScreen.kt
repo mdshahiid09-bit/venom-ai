@@ -85,7 +85,8 @@ fun CommsSocialStudioScreen(
     onSaveAlerts: (MessageAlertConfig) -> Unit,
     onSaveSocial: (SocialMediaConfig) -> Unit,
     onSchedulePost: (ScheduledPostItem) -> Unit,
-    onDeleteScheduledPost: (String) -> Unit
+    onDeleteScheduledPost: (String) -> Unit,
+    onTestSpeakAlert: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -135,7 +136,8 @@ fun CommsSocialStudioScreen(
             )
             1 -> MessagesTabSection(
                 alertConfig = alertConfig,
-                onSaveAlerts = onSaveAlerts
+                onSaveAlerts = onSaveAlerts,
+                onTestSpeakAlert = onTestSpeakAlert
             )
             else -> SocialTabSection(
                 socialConfig = socialConfig,
@@ -423,7 +425,8 @@ private fun EmailTabSection(
 @Composable
 private fun MessagesTabSection(
     alertConfig: MessageAlertConfig,
-    onSaveAlerts: (MessageAlertConfig) -> Unit
+    onSaveAlerts: (MessageAlertConfig) -> Unit,
+    onTestSpeakAlert: () -> Unit
 ) {
     val context = LocalContext.current
     val hasAccess = remember(alertConfig) { NotificationAlertFilter.isNotificationAccessGranted(context) }
@@ -499,19 +502,13 @@ private fun MessagesTabSection(
                 }
             }
 
-            val alertTestSpeaker = remember { com.venomai.free.triggers.VenomSpokenAnnouncer(context) }
-            androidx.compose.runtime.DisposableEffect(alertTestSpeaker) {
-                onDispose { alertTestSpeaker.release() }
-            }
             OutlinedButton(
-                onClick = {
-                    alertTestSpeaker.speak("WhatsApp se test message aaya hai. Venom Messages Alerts bilkul theek kaam kar rahe hain.")
-                },
+                onClick = onTestSpeakAlert,
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp),
                 border = BorderStroke(1.dp, VenomColors.CyanAccent)
             ) {
-                Text("Test Spoken Message Alert", color = VenomColors.CyanAccent, fontWeight = FontWeight.SemiBold)
+                Text("Test Gemini Live Voice Alert", color = VenomColors.CyanAccent, fontWeight = FontWeight.SemiBold)
             }
 
             Text(

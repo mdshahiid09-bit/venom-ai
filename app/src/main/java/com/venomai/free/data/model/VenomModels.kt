@@ -471,6 +471,7 @@ sealed interface AppScreen {
     data object SecretSettingsSection : AppScreen
     data object AppLockPrivacySection : AppScreen
     data object EventTriggersSection : AppScreen
+    data object ChatHistorySection : AppScreen
     data object TaskAgentSettingsHub : AppScreen
     data object ImageGenerateSection : AppScreen
     data object TranscriptChatModelSection : AppScreen

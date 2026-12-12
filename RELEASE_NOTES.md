@@ -1,3 +1,29 @@
+# Venom Ai v1.0.170 (Build 171) — Multi-Session Live Transcript & Dedicated Local Chat History
+
+### What's New
+- **Top Bar `+` (New Chat Session) & History Controls on Live Transcript:**
+  - Tap `+` in the top bar of Live Transcript to auto-save the current chat to your phone's local storage and start a completely fresh chat session (while keeping the bottom `+` attachment button untouched).
+  - Tap the **History** clock icon in the top bar (or open **Chat History (Local)** from Menu Hub) to manage all saved sessions.
+- **Dedicated Local Phone Chat History Screen (`ChatHistoryScreen`):**
+  - 100% local on-device storage (`filesDir/venom_chat_sessions_v1.json`) — zero cloud dependency.
+  - Auto-Title from first message, live **Search** across titles & messages, **Rename**, **Delete**, **ACTIVE** badge, and **1-Tap Resume** (loads all messages + restores AI conversation context seamlessly).
+- **Includes All v1.0.169 Fixes:**
+  - 100% Gemini Live native voice alerts (zero local phone TTS) & Background Guardian foreground service across minimized apps.
+
+# Venom Ai v1.0.169 (Build 170) — Gemini Live Native Voice Alerts & Background Guardian Persistence
+
+### What's Fixed
+- **100% Gemini Live Native Voice (Zero Local Phone TTS):**
+  - Event Triggers (Charger Connected/Disconnected, Battery Low/Full, Bluetooth, Headphones, Wi-Fi) and Incoming Messages Alerts now speak directly in **Venom's real Gemini Live AI voice** (via active Live session if connected, or output-only `GeminiLiveClient` + `AudioTrack` stream when idle/minimized).
+  - Updated **Comms & Social Studio -> Messages Alerts -> Test Gemini Live Voice Alert** button to speak via real Gemini Live voice.
+- **Minimized / Background Persistence Fix Across Other Apps:**
+  - Added `FOREGROUND_SERVICE_DATA_SYNC` + `android:stopWithTask="false"` on `LiveSessionService` with a dedicated **Background Guardian** foreground mode (`LiveSessionService.startBackgroundGuard`).
+  - Minimizing Venom AI to WhatsApp, YouTube, Instagram, or Home no longer freezes Event Triggers, Wi-Fi NetworkCallback, Notification Alerts, or active Live Voice sessions.
+- **CI Build Stability:**
+  - `gradle.properties` updated with 4 GB JVM + 4 GB Kotlin daemon heap (`org.gradle.workers.max=2`) and `VENOM_GITHUB_OWNER=mdshahiid09-bit`.
+- **Documentation:**
+  - Added full architecture & testing documentation in `docs/GEMINI_LIVE_VOICE_AND_BACKGROUND_FIX.md`.
+
 # Venom Ai v1.0.168 (Build 169) — Real-Device Runtime Execution & Per-Event Toggles Fix
 
 ### What's Fixed & Upgraded
