@@ -58,6 +58,8 @@ import java.util.Locale
 @Composable
 fun PlansLicenseScreen(
     uiState: VenomUiState,
+    authUser: com.venomai.free.auth.VenomAuthUser? = null,
+    onSignOut: () -> Unit = {},
     onBack: () -> Unit,
     onRefreshPlans: () -> Unit,
     onActivateLicense: (String) -> Unit,
@@ -97,6 +99,88 @@ fun PlansLicenseScreen(
         onBack = onBack,
         extraBottomPadding = 32.dp
     ) {
+        // 0. Signed-In Google Account & Key Ownership Clarity Card
+        if (authUser != null) {
+            val apiKeyRaw = uiState.settings.apiKey.trim()
+            val geminiStatusText = if (apiKeyRaw.length >= 8) {
+                "Connected (${apiKeyRaw.take(4)}••••${apiKeyRaw.takeLast(4)})"
+            } else {
+                "Not Set (Settings -> API Key)"
+            }
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                borderAccent = VenomColors.CyanAccent.copy(alpha = 0.65f)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = authUser.bestDisplayName(),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = VenomColors.TextPrimary
+                        )
+                        Text(
+                            text = authUser.email.ifBlank { "Google Account" },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = VenomColors.CyanAccent
+                        )
+                        Text(
+                            text = "UID: ${authUser.shortUid()} • Strictly bound to your plan",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = VenomColors.TextSecondary
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onSignOut,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, VenomColors.CrimsonAccent.copy(alpha = 0.7f))
+                    ) {
+                        Text(
+                            "Sign Out",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = VenomColors.CrimsonAccent
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(VenomColors.GlassFill)
+                        .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Gemini API Key (AIza...)", style = MaterialTheme.typography.labelSmall, color = VenomColors.TextSecondary)
+                        Text(
+                            geminiStatusText,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (apiKeyRaw.isNotEmpty()) VenomColors.EmeraldAccent else VenomColors.AmberAccent
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Venom License (VNM-...)", style = MaterialTheme.typography.labelSmall, color = VenomColors.TextSecondary)
+                        Text(
+                            if (license.licenseKeyId.isNotBlank()) "${license.maskedKeyPreview()} (${license.planTier.label})"
+                            else "Free Tier (No Key)",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = statusColor
+                        )
+                    }
+                }
+            }
+        }
+
         // 1. Current Plan & License Status Card
         GlassCard(
             modifier = Modifier.fillMaxWidth(),
@@ -119,7 +203,7 @@ fun PlansLicenseScreen(
                         text = if (license.isAdminLicense()) {
                             "Owner Master Access · Lifetime & Unlimited privileges active."
                         } else {
-                            "Free tier works immediately with zero login or paid key."
+                            "Signed in with Google • Free tier works immediately, or activate Pro/Max key below."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = VenomColors.TextSecondary

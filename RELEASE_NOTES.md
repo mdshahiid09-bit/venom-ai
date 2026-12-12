@@ -1,3 +1,12 @@
+## v1.0.174 (Build 175) — Mandatory 1-Tap Google Sign-In Landing Page & UID-Bound Plan/License System
+- **1-Tap Google Sign-In Landing Page (`AuthLandingScreen` + `VenomGoogleAuthManager`)**: Powered by Android Credential Manager + Firebase Auth (`Continue with Google`). Mandatory first-time authentication right after Splash with instant Google account picker.
+- **UID-Bound RTDB User Directory (`/users/{uid}`)**: Automatically syncs each signed-in user's `uid`, `email`, `displayName`, `planTier`, `licenseKeyId`, `licenseStatus`, `expiresAtMs`, `geminiKeyConfigured` + masked preview, and `boundDeviceId` to Firebase RTDB so Admin & user always know exactly which user owns which plan & key.
+- **Permanent Fix for Plan / License / API Key Mismatches**:
+  - Strict `ownerUid` + `ownerEmail` + `boundDeviceId` enforcement in `LicenseEvaluator` and `/license_device_bindings/{keyId}` (blocks cross-account key reuse).
+  - Automatic cross-account reset on Sign Out / Switch Account + auto-restore of a user's own bound license from `/users/{uid}` on re-login.
+  - Cross-key protection: blocks pasting a `VNM-...` License Key into the Gemini API Key box and blocks pasting an `AIza...` Gemini API Key into the License Key box.
+- **Upgraded Plans & License Screen**: Displays signed-in Google account card, Sign Out button, and side-by-side Gemini API Key vs Venom License Key clarity strip.
+
 ## v1.0.173 (Build 174) — Bulletproof All-Event Triggers & Duplicate Cleanup
 - **Fixed Charger Disconnected / Rapid Event Race Condition**: Added monotonic `speechGenerationId` in `VenomEventTriggersService` so an old Gemini Live WebSocket's `onDisconnected` callback can NEVER kill a newly triggered event (e.g., unplugging charger right after plugging in).
 - **Sticky Battery Seeding + Opposite-Transition Firing**: `VenomSystemEventReceiver` now seeds initial plugged state & battery % immediately from sticky `ACTION_BATTERY_CHANGED`, tracks both `EXTRA_PLUGGED` and `EXTRA_STATUS`, and only dedupes identical events (1.5s) so plug -> unplug always fires both cleanly.

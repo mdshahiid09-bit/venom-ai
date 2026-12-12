@@ -217,6 +217,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun VenomRootApp(viewModel: VenomViewModel) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val authState by viewModel.authState.collectAsStateWithLifecycle()
     val backupRestorePhase by viewModel.backupRestorePhase.collectAsStateWithLifecycle()
     val taskAgentState by viewModel.taskAgentState.collectAsStateWithLifecycle()
     val imageGenerateConfig by viewModel.imageGenerateConfig.collectAsStateWithLifecycle()
@@ -420,6 +421,15 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
             },
             onDismiss = { viewModel.dismissInstallPermissionDialog() }
         )
+    }
+
+    // Mandatory 1-Tap Google Sign-In Landing Gate (shown right after Splash when signed out)
+    if (uiState.currentScreen != AppScreen.Splash && !authState.isChecking && authState.user == null) {
+        com.venomai.free.auth.AuthLandingScreen(
+            authState = authState,
+            onContinueWithGoogle = { viewModel.signInWithGoogle(context) }
+        )
+        return
     }
 
     val rootContent: @Composable () -> Unit = {
@@ -870,6 +880,8 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
 
                 AppScreen.PlansLicenseSection -> PlansLicenseScreen(
                     uiState = uiState,
+                    authUser = authState.user,
+                    onSignOut = { viewModel.signOutGoogleAccount(context) },
                     onBack = { viewModel.navigateBack() },
                     onRefreshPlans = { viewModel.refreshRemoteConfig(force = true) },
                     onActivateLicense = { viewModel.activateLicenseKey(it) },

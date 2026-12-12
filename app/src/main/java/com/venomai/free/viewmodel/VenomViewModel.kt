@@ -191,6 +191,9 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
     private val spokenAnnouncer = com.venomai.free.triggers.VenomSpokenAnnouncer(appContext)
     private val chatSessionStore = com.venomai.free.data.chat.ChatSessionHistoryStore(appContext)
+    private val googleAuthManager = com.venomai.free.auth.VenomGoogleAuthManager(appContext)
+    private val _authState = MutableStateFlow(com.venomai.free.auth.VenomAuthUiState(isChecking = true))
+    val authState: StateFlow<com.venomai.free.auth.VenomAuthUiState> = _authState.asStateFlow()
     private val _chatSessions = MutableStateFlow(chatSessionStore.loadAllSessions())
     val chatSessions: StateFlow<List<com.venomai.free.data.chat.LocalChatSession>> = _chatSessions.asStateFlow()
     private val _activeChatSessionId = MutableStateFlow(chatSessionStore.getActiveSessionId())
@@ -1113,6 +1116,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     init {
         audioEngine.setVoiceGuardianEngine(voiceGuardianEngine)
         bindEventTriggersServiceBridge()
+        initializeGoogleAuthSession()
         com.venomai.free.comms.MessageAlertRuntimeBus.onNotificationReceived = { event ->
             handleIncomingMessageAlert(event)
         }
@@ -3416,6 +3420,15 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
     fun saveApiKey(rawKey: String) {
         val cleaned = rawKey.trim()
+        if (cleaned.startsWith("VNM-", ignoreCase = true)) {
+            _uiState.update {
+                it.copy(
+                    apiKeyVerificationMessage = "Yeh Venom License Key hai! Ise Plans & License screen mein daalein — yahan Gemini API Key (AIza...) daalein.",
+                    snackbarMessage = "Venom License Key ko Plans & License screen mein activate karein."
+                )
+            }
+            return
+        }
         val updated = _uiState.value.settings.copy(apiKey = cleaned)
         storage.saveApiKey(cleaned)
         addLog("VAULT", if (cleaned.isNotEmpty()) "Gemini API key updated (masked)" else "Gemini API key cleared")
@@ -3431,6 +3444,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         refreshEntitlementsNow()
+        syncCurrentAuthUserToRtdb()
     }
 
     fun testAndVerifyGeminiApiKey(rawKeyOverride: String? = null) {
@@ -4971,7 +4985,125 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun initializeGoogleAuthSession() {
+        val current = googleAuthManager.getCurrentUser()
+        _authState.value = com.venomai.free.auth.VenomAuthUiState(
+            isChecking = false,
+            isSigningIn = false,
+            user = current,
+            errorMessage = null
+        )
+        if (current != null) {
+            onUserAuthenticated(current)
+        }
+    }
+
+    fun signInWithGoogle(activityContext: android.content.Context) {
+        if (_authState.value.isSigningIn) return
+        viewModelScope.launch {
+            _authState.update { it.copy(isSigningIn = true, errorMessage = null) }
+            val result = googleAuthManager.signInWithGoogle(activityContext)
+            result.fold(
+                onSuccess = { user ->
+                    _authState.value = com.venomai.free.auth.VenomAuthUiState(
+                        isChecking = false,
+                        isSigningIn = false,
+                        user = user,
+                        errorMessage = null
+                    )
+                    showSnackbar("Welcome, ${user.bestDisplayName()}!")
+                    onUserAuthenticated(user)
+                },
+                onFailure = { err ->
+                    val msg = err.localizedMessage ?: "Google Sign-In failed."
+                    _authState.update { it.copy(isSigningIn = false, errorMessage = msg) }
+                }
+            )
+        }
+    }
+
+    fun signOutGoogleAccount(context: android.content.Context) {
+        viewModelScope.launch {
+            googleAuthManager.signOut(context)
+            rtdbRepository.detachLicenseListener()
+            val resetLicense = CustomerLicenseState()
+            storage.saveCustomerLicenseState(resetLicense)
+            _uiState.update {
+                it.copy(
+                    licenseState = resetLicense,
+                    snackbarMessage = "Signed out. Please sign in with Google."
+                )
+            }
+            _authState.value = com.venomai.free.auth.VenomAuthUiState(
+                isChecking = false,
+                isSigningIn = false,
+                user = null,
+                errorMessage = null
+            )
+            syncAudioEngineOwnerGate()
+        }
+    }
+
+    private fun onUserAuthenticated(user: com.venomai.free.auth.VenomAuthUser) {
+        viewModelScope.launch {
+            val currentLicense = _uiState.value.licenseState
+            // 1. Cross-account mismatch guard: if cached local license belonged to a DIFFERENT Google UID, reset to FREE!
+            if (currentLicense.ownerUid.isNotBlank() && currentLicense.ownerUid != user.uid) {
+                rtdbRepository.detachLicenseListener()
+                val cleanFree = CustomerLicenseState(ownerUid = user.uid, ownerEmail = user.email)
+                storage.saveCustomerLicenseState(cleanFree)
+                _uiState.update { it.copy(licenseState = cleanFree) }
+            }
+
+            // 2. Auto-restore any RTDB-bound license key saved for this Google UID
+            val remoteProfile = runCatching { rtdbRepository.fetchUserAccountRecord(user.uid) }.getOrNull()
+            val activeLocalKey = _uiState.value.licenseState.licenseKeyId
+            val restoredKey = remoteProfile?.licenseKeyId?.takeIf { it.length >= 6 }
+            if (activeLocalKey.isBlank() && !restoredKey.isNullOrBlank()) {
+                activateLicenseKey(restoredKey)
+            } else {
+                syncCurrentAuthUserToRtdb()
+            }
+        }
+    }
+
+    private fun syncCurrentAuthUserToRtdb(licenseOverride: CustomerLicenseState? = null) {
+        val user = _authState.value.user ?: return
+        val lic = licenseOverride ?: _uiState.value.licenseState
+        val apiKey = _uiState.value.settings.apiKey.trim()
+        val keyPreview = if (apiKey.length >= 8) "${apiKey.take(4)}••••${apiKey.takeLast(4)}" else ""
+        val record = com.venomai.free.data.remote.RemoteUserAccountRecord(
+            uid = user.uid,
+            email = user.email,
+            displayName = user.bestDisplayName(),
+            photoUrl = user.photoUrl,
+            planTier = lic.planTier.name,
+            planLabel = lic.formattedPlanTitle(),
+            licenseKeyId = lic.licenseKeyId,
+            licenseStatus = lic.status.name,
+            expiresAtMs = lic.expiresAtMs,
+            geminiKeyConfigured = apiKey.isNotEmpty(),
+            geminiKeyPreview = keyPreview,
+            boundDeviceId = storage.getOrCreateDeviceInstallId(),
+            appVersion = com.venomai.free.BuildConfig.VERSION_NAME,
+            lastActiveAtMs = System.currentTimeMillis()
+        )
+        rtdbRepository.syncUserAccountRecord(record)
+    }
+
     fun activateLicenseKey(rawKey: String) {
+        if (rawKey.trim().startsWith("AIza", ignoreCase = false)) {
+            _uiState.update {
+                it.copy(
+                    licenseState = it.licenseState.copy(
+                        isVerifying = false,
+                        errorMessage = "Yeh Gemini API Key hai, Venom License Key nahi! Ise Settings -> API Key mein daalein."
+                    ),
+                    snackbarMessage = "Gemini API Key ko Settings -> API Key mein daalein."
+                )
+            }
+            return
+        }
         val cleanKey = LicenseEvaluator.sanitizeKey(rawKey)
         if (cleanKey.length < 6) {
             _uiState.update {
@@ -5002,18 +5134,23 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 return@launch
             }
+            val signedInUser = _authState.value.user
             val outcome = LicenseEvaluator.evaluate(
                 rawKey = cleanKey,
                 remote = remoteResult.getOrNull(),
                 deviceId = deviceId,
-                previousState = _uiState.value.licenseState
+                previousState = _uiState.value.licenseState,
+                currentUid = signedInUser?.uid.orEmpty(),
+                currentEmail = signedInUser?.email.orEmpty()
             )
             if (outcome.isSuccess && !outcome.nextState.isAdminLicense() && outcome.nextState.maxDevices < 999) {
                 val claim = rtdbRepository.claimOrVerifyDeviceBinding(
                     sanitizedKeyId = cleanKey,
                     deviceId = deviceId,
                     maxDevices = outcome.nextState.maxDevices,
-                    modelName = android.os.Build.MODEL ?: "Android"
+                    modelName = android.os.Build.MODEL ?: "Android",
+                    ownerUid = signedInUser?.uid.orEmpty(),
+                    ownerEmail = signedInUser?.email.orEmpty()
                 )
                 if (!claim.allowed) {
                     addLog("LICENSE", "Device binding rejected for $cleanKey: ${claim.message}", isError = true)
@@ -5035,6 +5172,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             syncAudioEngineOwnerGate()
+            syncCurrentAuthUserToRtdb(outcome.nextState)
             if (remoteResult.getOrNull() != null) {
                 attachActiveLicenseListener(cleanKey)
             }
@@ -5048,11 +5186,14 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         rtdbRepository.attachLicenseListener(cleanKey) { remote: RemoteLicenseStatusSnapshot? ->
             val prev = _uiState.value.licenseState
             if (prev.licenseKeyId != cleanKey) return@attachLicenseListener
+            val signedInUser = _authState.value.user
             val outcome = LicenseEvaluator.evaluate(
                 rawKey = cleanKey,
                 remote = remote,
                 deviceId = deviceId,
-                previousState = prev
+                previousState = prev,
+                currentUid = signedInUser?.uid.orEmpty(),
+                currentEmail = signedInUser?.email.orEmpty()
             )
             val next = outcome.nextState
             val keyDeleted = remote == null && prev.licenseKeyId == cleanKey
@@ -5108,6 +5249,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         syncAudioEngineOwnerGate()
+        syncCurrentAuthUserToRtdb()
     }
 
     private fun syncAudioEngineOwnerGate() {

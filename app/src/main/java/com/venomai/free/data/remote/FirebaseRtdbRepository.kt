@@ -191,7 +191,9 @@ class FirebaseRtdbRepository(
         sanitizedKeyId: String,
         deviceId: String,
         maxDevices: Int,
-        modelName: String
+        modelName: String,
+        ownerUid: String = "",
+        ownerEmail: String = ""
     ): DeviceBindingClaimResult {
         val cleanKey = sanitizedKeyId.trim().replace(Regex("[^A-Za-z0-9_-]"), "")
         val cleanDevice = deviceId.trim().replace(Regex("[^A-Za-z0-9_-]"), "")
@@ -210,6 +212,16 @@ class FirebaseRtdbRepository(
             ?: return DeviceBindingClaimResult(false, 0, safeMax, message = "Device binding check timed out. Check internet.")
 
         val rootMap = initialRaw.getOrNull() as? Map<*, *>
+        val existingOwnerUid = (rootMap?.get("ownerUid") as? String)?.trim().orEmpty()
+        val existingOwnerEmail = (rootMap?.get("ownerEmail") as? String)?.trim().orEmpty()
+        if (existingOwnerUid.isNotBlank() && ownerUid.isNotBlank() && existingOwnerUid != ownerUid) {
+            return DeviceBindingClaimResult(
+                allowed = false,
+                boundCount = 1,
+                maxDevices = safeMax,
+                message = "Yeh License Key pehle se dusre Google account (${existingOwnerEmail.ifBlank { "another user" }}) par active hai. Owner se transfer karwayein."
+            )
+        }
         val devicesMap = rootMap?.get("devices") as? Map<*, *> ?: emptyMap<Any, Any>()
         val activeCount = (rootMap?.get("activeCount") as? Number)?.toInt() ?: devicesMap.size
         val currentBoundCount = maxOf(activeCount, devicesMap.size)
@@ -234,14 +246,22 @@ class FirebaseRtdbRepository(
         }
 
         val nextCount = currentBoundCount + 1
-        val updates = mapOf<String, Any>(
+        val updates = mutableMapOf<String, Any>(
             "activeCount" to nextCount,
             "devices/$cleanDevice" to mapOf(
                 "deviceId" to cleanDevice,
                 "model" to modelName.take(64),
+                "ownerUid" to ownerUid,
+                "ownerEmail" to ownerEmail,
                 "boundAtMs" to System.currentTimeMillis()
             )
         )
+        if (ownerUid.isNotBlank() && existingOwnerUid.isBlank()) {
+            updates["ownerUid"] = ownerUid
+        }
+        if (ownerEmail.isNotBlank() && existingOwnerEmail.isBlank()) {
+            updates["ownerEmail"] = ownerEmail
+        }
 
         val writeOk = try {
             withTimeoutOrNull(FETCH_TIMEOUT_MS) {
@@ -290,6 +310,55 @@ class FirebaseRtdbRepository(
      * Syncs daily Free voice & Girlfriend usage against `/free_voice_usage/<deviceHash>` so
      * clearing app data or updating the app cannot reset today's used seconds.
      */
+    suspend fun fetchUserAccountRecord(uid: String): RemoteUserAccountRecord? {
+        val cleanUid = uid.trim().replace(Regex("[^A-Za-z0-9_-]"), "")
+        if (cleanUid.isEmpty()) return null
+        val db = getDatabaseOrNull() ?: return null
+        val ref = db.getReference(FirebaseRtdbPaths.userProfilePath(cleanUid))
+        val raw = withTimeoutOrNull(FETCH_TIMEOUT_MS) { fetchSingleValue(ref) }?.getOrNull() as? Map<*, *>
+            ?: return null
+        return RemoteUserAccountRecord(
+            uid = (raw["uid"] as? String)?.trim().orEmpty().ifBlank { cleanUid },
+            email = (raw["email"] as? String)?.trim().orEmpty(),
+            displayName = (raw["displayName"] as? String)?.trim().orEmpty(),
+            photoUrl = (raw["photoUrl"] as? String)?.trim().orEmpty(),
+            planTier = (raw["planTier"] as? String)?.trim().orEmpty().ifBlank { "FREE" },
+            planLabel = (raw["planLabel"] as? String)?.trim().orEmpty().ifBlank { "Free" },
+            licenseKeyId = (raw["licenseKeyId"] as? String)?.trim().orEmpty(),
+            licenseStatus = (raw["licenseStatus"] as? String)?.trim().orEmpty().ifBlank { "FREE" },
+            expiresAtMs = (raw["expiresAtMs"] as? Number)?.toLong() ?: 0L,
+            geminiKeyConfigured = (raw["geminiKeyConfigured"] as? Boolean) ?: false,
+            geminiKeyPreview = (raw["geminiKeyPreview"] as? String)?.trim().orEmpty(),
+            boundDeviceId = (raw["boundDeviceId"] as? String)?.trim().orEmpty(),
+            appVersion = (raw["appVersion"] as? String)?.trim().orEmpty(),
+            lastActiveAtMs = (raw["lastActiveAtMs"] as? Number)?.toLong() ?: 0L
+        )
+    }
+
+    fun syncUserAccountRecord(record: RemoteUserAccountRecord) {
+        val cleanUid = record.uid.trim().replace(Regex("[^A-Za-z0-9_-]"), "")
+        if (cleanUid.isEmpty()) return
+        val db = getDatabaseOrNull() ?: return
+        val ref = db.getReference(FirebaseRtdbPaths.userProfilePath(cleanUid))
+        val payload = mapOf<String, Any>(
+            "uid" to cleanUid,
+            "email" to record.email,
+            "displayName" to record.displayName,
+            "photoUrl" to record.photoUrl,
+            "planTier" to record.planTier,
+            "planLabel" to record.planLabel,
+            "licenseKeyId" to record.licenseKeyId,
+            "licenseStatus" to record.licenseStatus,
+            "expiresAtMs" to record.expiresAtMs,
+            "geminiKeyConfigured" to record.geminiKeyConfigured,
+            "geminiKeyPreview" to record.geminiKeyPreview,
+            "boundDeviceId" to record.boundDeviceId,
+            "appVersion" to record.appVersion,
+            "lastActiveAtMs" to System.currentTimeMillis()
+        )
+        runCatching { ref.updateChildren(payload) }
+    }
+
     suspend fun syncFreeVoiceUsage(
         deviceHash: String,
         todayDate: String,

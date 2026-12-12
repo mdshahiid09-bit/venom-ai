@@ -71,6 +71,8 @@ data class CustomerLicenseState(
     val expiresAtMs: Long = 0L,
     val maxDevices: Int = 1,
     val authorizedDeviceId: String = "",
+    val ownerUid: String = "",
+    val ownerEmail: String = "",
     val entitlements: List<String> = emptyList(),
     val lastVerifiedAtMs: Long = 0L,
     val isVerifying: Boolean = false,
@@ -236,8 +238,21 @@ object LicenseEvaluator {
         remote: RemoteLicenseStatusSnapshot?,
         deviceId: String,
         previousState: CustomerLicenseState,
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        currentUid: String = "",
+        currentEmail: String = ""
     ): LicenseEvaluationOutcome {
+        val rawTrimmed = rawKey.trim()
+        if (rawTrimmed.startsWith("AIza", ignoreCase = false)) {
+            return LicenseEvaluationOutcome(
+                nextState = previousState.copy(
+                    isVerifying = false,
+                    errorMessage = "Yeh Gemini API Key hai, Venom License Key nahi! Gemini API Key ko Settings -> API Key mein daalein."
+                ),
+                isSuccess = false,
+                userMessage = "Gemini API Key detected in License box — use Settings -> API Key instead."
+            )
+        }
         val cleanKey = sanitizeKey(rawKey)
         if (cleanKey.length < 6) {
             return LicenseEvaluationOutcome(
@@ -311,10 +326,16 @@ object LicenseEvaluator {
             remote.maxDevices <= 1 &&
             deviceId.isNotBlank() &&
             remote.boundDeviceId != deviceId
+        val isUidMismatch = remote.boundUid.isNotBlank() &&
+            currentUid.isNotBlank() &&
+            remote.boundUid != currentUid
+        val isEmailMismatch = remote.boundEmail.isNotBlank() &&
+            currentEmail.isNotBlank() &&
+            !remote.boundEmail.equals(currentEmail, ignoreCase = true)
 
         val effectiveStatus = when {
             rawStatus == "REVOKED" -> LicenseStatus.REVOKED
-            rawStatus == "SUSPENDED" || isDeviceMismatch -> LicenseStatus.SUSPENDED
+            rawStatus == "SUSPENDED" || isDeviceMismatch || isUidMismatch || isEmailMismatch -> LicenseStatus.SUSPENDED
             rawStatus == "EXPIRED" || isExpiredByTime -> LicenseStatus.EXPIRED
             remote.isEvaluation || rawStatus == "EVALUATION" -> LicenseStatus.EVALUATION
             rawStatus == "ACTIVE" -> LicenseStatus.ACTIVE
@@ -346,6 +367,7 @@ object LicenseEvaluator {
             }
 
         val statusMessage = when {
+            isUidMismatch || isEmailMismatch -> "Yeh License Key kisi aur Google account (${remote.boundEmail.ifBlank { "another user" }}) se locked hai. Account mismatch blocked — Owner se transfer karwayein."
             isDeviceMismatch -> "License is bound to another device. Ask the owner to approve Device Transfer in Admin Panel."
             effectiveStatus == LicenseStatus.ACTIVE && isAdminKey -> {
                 if (remote.expiresAtMs <= 0L) {
@@ -383,6 +405,8 @@ object LicenseEvaluator {
                 expiresAtMs = remote.expiresAtMs,
                 maxDevices = remote.maxDevices.coerceAtLeast(1),
                 authorizedDeviceId = deviceId,
+                ownerUid = currentUid.ifBlank { remote.boundUid },
+                ownerEmail = currentEmail.ifBlank { remote.boundEmail },
                 entitlements = activeEntitlements,
                 lastVerifiedAtMs = nowMs,
                 isVerifying = false,

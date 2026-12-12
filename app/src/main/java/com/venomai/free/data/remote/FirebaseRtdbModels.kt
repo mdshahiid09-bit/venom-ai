@@ -131,8 +131,28 @@ data class RemoteLicenseStatusSnapshot(
     val expiresAtMs: Long = 0L,
     val maxDevices: Int = 1,
     val boundDeviceId: String = "",
+    val boundUid: String = "",
+    val boundEmail: String = "",
     val entitlements: List<String> = emptyList(),
     val updatedAtMs: Long = 0L
+)
+
+@Serializable
+data class RemoteUserAccountRecord(
+    val uid: String = "",
+    val email: String = "",
+    val displayName: String = "",
+    val photoUrl: String = "",
+    val planTier: String = "FREE",
+    val planLabel: String = "Free",
+    val licenseKeyId: String = "",
+    val licenseStatus: String = "FREE",
+    val expiresAtMs: Long = 0L,
+    val geminiKeyConfigured: Boolean = false,
+    val geminiKeyPreview: String = "",
+    val boundDeviceId: String = "",
+    val appVersion: String = "",
+    val lastActiveAtMs: Long = 0L
 )
 
 @Serializable
@@ -350,6 +370,8 @@ object RtdbPayloadMapper {
             expiresAtMs = asLong(m["expiresAtMs"]),
             maxDevices = asInt(m["maxDevices"], 1).coerceAtLeast(1),
             boundDeviceId = asString(m["boundDeviceId"]),
+            boundUid = asString(m["boundUid"]),
+            boundEmail = asString(m["boundEmail"]),
             entitlements = asStringList(m["entitlements"]),
             updatedAtMs = asLong(m["updatedAtMs"])
         )
