@@ -311,7 +311,7 @@ fun TasksTabBody(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(ClayColors.AccentBlue)
+                                .background(Color(0xFF2563EB))
                                 .clickable {
                                     if (rootfsInstalled) {
                                         com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.startOrRestartBridgeService()

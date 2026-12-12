@@ -1273,6 +1273,42 @@ class TaskProviderClient(context: Context) {
                 .build()
 
             agyClient.newCall(req).execute().use { resp ->
+                if (resp.code == 404) {
+                    // Graceful automatic fallback for older running bridge process without /v1/chat/stream
+                    onLiveStep(LiveWorkStep(icon = "think", title = "Running Antigravity CLI (${modelId.ifBlank { "default" }})...", detail = "mode=$mode"))
+                    val fallbackReq = Request.Builder()
+                        .url("$base/v1/chat/completions")
+                        .post(body.toString().toRequestBody(jsonMedia))
+                        .addHeader("Accept", "application/json")
+                        .build()
+                    agyClient.newCall(fallbackReq).execute().use { fResp ->
+                        val fRaw = fResp.body?.string().orEmpty()
+                        if (!fResp.isSuccessful) {
+                            val detail = extractApiError(fRaw)
+                            return@withContext AgyStreamResult(
+                                success = false,
+                                text = "",
+                                usedProviderLabel = label,
+                                errorMessage = if (fResp.code == 401) "Antigravity CLI not authenticated. Official sign-in karein." else detail,
+                                httpCode = fResp.code
+                            )
+                        }
+                        val root = json.parseToJsonElement(fRaw).jsonObject
+                        val text = root["choices"]?.jsonArray?.firstOrNull()?.jsonObject
+                            ?.get("message")?.jsonObject?.get("content")?.jsonPrimitive?.contentOrNull.orEmpty().trim()
+                        val touched = root["touchedFiles"]?.jsonArray
+                            ?.mapNotNull { it.jsonPrimitive.contentOrNull }
+                            ?.filter { it.isNotBlank() }
+                            .orEmpty()
+                        return@withContext AgyStreamResult(
+                            success = text.isNotBlank(),
+                            text = text,
+                            touchedFiles = touched,
+                            usedProviderLabel = label,
+                            errorMessage = if (text.isBlank()) "Empty response from Antigravity CLI." else null
+                        )
+                    }
+                }
                 if (!resp.isSuccessful) {
                     val errRaw = resp.body?.string().orEmpty()
                     val detail = extractApiError(errRaw)

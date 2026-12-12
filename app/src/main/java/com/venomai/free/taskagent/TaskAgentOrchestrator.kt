@@ -852,7 +852,7 @@ class TaskAgentOrchestrator(
                 sandboxMode = cfg.agySandbox,
                 continueSession = cfg.agyContinueSession,
                 workspaceDir = workspaceDir,
-                systemPrompt = systemPrompt,
+                systemPrompt = buildAntigravitySystemPrompt(cfg, workspaceDir),
                 turns = conversation,
                 onLiveStep = { liveStep ->
                     _uiState.update { st ->
@@ -941,6 +941,9 @@ class TaskAgentOrchestrator(
                     artifacts = createdArtifacts
                 )
             )
+            if (!_uiState.value.agyBridgeStatus.bridgeOnline || !_uiState.value.agyBridgeStatus.authenticated) {
+                refreshAgyBridgeStatus()
+            }
             if (createdArtifacts.isNotEmpty()) {
                 val activeProject = if (cfg.codingWorkspaceMode == "CUSTOM") {
                     File(cfg.customCodingWorkspacePath.trim()).name.ifBlank { "custom_project" }
@@ -1473,6 +1476,29 @@ class TaskAgentOrchestrator(
             }
         }
         return primary
+    }
+
+    private fun buildAntigravitySystemPrompt(cfg: TaskAgentConfig, workspaceDir: String): String {
+        val projectTag = if (cfg.codingWorkspaceMode == "CUSTOM") {
+            File(workspaceDir).name.ifBlank { "custom_project" }
+        } else "venom_sandbox"
+        val memContext = codingMemoryStore.buildPromptContext(projectTag)
+        return buildString {
+            append("You are Venom AI powered by Antigravity CLI (agy) — a 100% real autonomous Linux coding engineer running directly inside workspace: $workspaceDir.\n")
+            append("Preferred reply language: ${cfg.preferredLanguage}. Output style: ${cfg.outputStyle.instruction}\n")
+            append("RULES:\n")
+            append("1. Act like a real Antigravity CLI coding engineer in Termux/Linux: use your native file write, file edit, read, search, and bash/shell tools directly inside $workspaceDir to build, edit, test, and verify real code, websites, scripts, and documents.\n")
+            append("2. NEVER output raw JSON tool wrappers — execute real files directly in $workspaceDir and then give a clear, concise summary of what you built or modified with exact filenames.\n")
+            append("3. If the user just greets you casually (e.g. 'hi', 'hello'), reply warmly and briefly without creating unnecessary files.\n")
+            if (memContext.isNotBlank()) {
+                append("\n--- LONG-TERM CODING MEMORY ---\n")
+                append(memContext)
+                append("\n")
+            }
+            if (cfg.customSystemInstructions.isNotBlank()) {
+                append("\nCustom User Instructions:\n${cfg.customSystemInstructions}\n")
+            }
+        }
     }
 
     private fun buildTaskAgentSystemPrompt(cfg: TaskAgentConfig): String {

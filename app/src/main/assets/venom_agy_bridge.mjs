@@ -429,6 +429,9 @@ function buildAgyArgs(body, prompt, outputFormat) {
   const validEffort = ["none", "low", "medium", "high", "xhigh", "max"].includes(effort) ? effort : "";
 
   const args = ["-p", prompt, "--output-format", outputFormat, "--mode", validMode];
+  if (validMode === "auto" || validMode === "accept-edits") {
+    args.push("--dangerously-skip-permissions");
+  }
   if (model) args.push("--model", model);
   if (validEffort) args.push("--effort", validEffort);
   if (sandboxMode) args.push("--sandbox");
@@ -703,9 +706,11 @@ const server = http.createServer(async (req, res) => {
     }
     const { args, workspaceDir, model } = buildAgyArgs(body, prompt, "text");
     const effectiveCwd = workspaceDir && fs.existsSync(workspaceDir) ? workspaceDir : process.cwd();
+    const beforeSnap = snapshotWorkspace(effectiveCwd);
 
-    const result = await runCmd(args, { timeoutMs: 200000, cwd: effectiveCwd });
+    const result = await runCmd(args, { timeoutMs: 240000, cwd: effectiveCwd });
     const combined = stripAnsi(result.stdout || result.stderr);
+    const touchedFiles = diffWorkspace(beforeSnap, effectiveCwd);
 
     if (!result.ok && looksUnauthenticated(combined)) {
       return sendJson(res, 401, {
@@ -723,6 +728,7 @@ const server = http.createServer(async (req, res) => {
       object: "chat.completion",
       created: Math.floor(Date.now() / 1000),
       model: model || "agy-default",
+      touchedFiles,
       choices: [
         {
           index: 0,
