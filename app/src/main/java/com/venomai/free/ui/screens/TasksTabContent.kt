@@ -240,6 +240,107 @@ fun TasksTabBody(
             }
         }
 
+        // Inline Antigravity CLI Auth & Bridge Card (shown when ANTIGRAVITY_CLI needs sign-in or bridge)
+        if (taskState.config.primaryProvider == com.venomai.free.taskagent.TaskAiProvider.ANTIGRAVITY_CLI &&
+            (!taskState.agyBridgeStatus.bridgeOnline || !taskState.agyBridgeStatus.authenticated)
+        ) {
+            val agy = taskState.agyBridgeStatus
+            val termuxStartCmd = "node \"/storage/emulated/0/Venom Ai/venom-ai/scripts/venom_agy_bridge.mjs\""
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 6.dp)
+                    .claySurface(
+                        color = if (!agy.bridgeOnline) ClayColors.ChipErrorPink else Color(0xFF1E293B),
+                        cornerRadius = 18.dp,
+                        depth = 6.dp
+                    )
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(if (agy.bridgeOnline) Color(0xFFF59E0B) else Color(0xFFEF4444))
+                    )
+                    Text(
+                        text = if (!agy.bridgeOnline) "Antigravity CLI Bridge Offline" else "Antigravity CLI Sign-In Required",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (agy.bridgeOnline) Color.White else ClayColors.TextDark,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Text(
+                    text = if (!agy.bridgeOnline) {
+                        "Termux mein venom_agy_bridge.mjs start karein, phir Check Bridge tap karein."
+                    } else {
+                        "Antigravity CLI (${agy.cliVersion.ifBlank { "agy" }}) connected hai — Google account se official auth complete karein taaki aapke plan ke models aur quota unlock hon."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (agy.bridgeOnline) Color(0xFFCBD5E1) else ClayColors.TextMuted
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (agy.bridgeOnline && !agy.authenticated) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFF2563EB))
+                                .clickable {
+                                    com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.triggerAgyLogin { authUrl, msg ->
+                                        onFeedback(msg)
+                                        if (authUrl.isNotBlank()) {
+                                            runCatching {
+                                                val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(authUrl))
+                                                intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                context.startActivity(intent)
+                                            }
+                                        }
+                                    }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                        ) {
+                            Text("Official Sign-In", color = Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(ClayColors.AccentBlue)
+                                .clickable {
+                                    clipboard.setText(AnnotatedString(termuxStartCmd))
+                                    onFeedback("Termux bridge command copied!")
+                                }
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                        ) {
+                            Text("Copy Termux Command", color = Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0x33FFFFFF))
+                            .clickable {
+                                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyBridgeStatus()
+                                onFeedback("Checking Antigravity CLI bridge...")
+                            }
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                    ) {
+                        Text(
+                            text = if (taskState.isCheckingAgyBridge) "Checking..." else "Sync Bridge",
+                            color = if (agy.bridgeOnline) Color.White else ClayColors.TextDark,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+
         // Messages Area (Exact same Transcript-style bubble & chip UI)
         if (taskState.messages.isEmpty() && !taskState.isRunning) {
             Box(

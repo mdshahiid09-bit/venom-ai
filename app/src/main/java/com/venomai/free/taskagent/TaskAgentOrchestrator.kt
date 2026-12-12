@@ -48,6 +48,7 @@ class TaskAgentOrchestrator(
     val providerClient = TaskProviderClient(appContext)
     val fileEngine = VenomFileManagerEngine(appContext)
     val terminalEngine = VenomTerminalEngine()
+    val codingMemoryStore = CodingMemoryStore(appContext)
 
     private val _uiState = MutableStateFlow(TaskAgentUiState())
     val uiState: StateFlow<TaskAgentUiState> = _uiState.asStateFlow()
@@ -84,8 +85,12 @@ class TaskAgentOrchestrator(
                     primaryKeyMismatchProvider = configStore.getMismatchedDetectedProvider(cfg.primaryProvider),
                     fetchedModels = cached.models,
                     fetchedModelsAtMs = cached.fetchedAtMs,
-                    trashEntries = trash
+                    trashEntries = trash,
+                    codingMemories = codingMemoryStore.getAll()
                 )
+            }
+            if (cfg.primaryProvider == TaskAiProvider.ANTIGRAVITY_CLI) {
+                refreshAgyBridgeStatus()
             }
         }
     }
@@ -122,6 +127,9 @@ class TaskAgentOrchestrator(
                     fetchedModelsAtMs = cached.fetchedAtMs,
                     connectionStatusMessage = null
                 )
+            }
+            if (updated.primaryProvider == TaskAiProvider.ANTIGRAVITY_CLI) {
+                refreshAgyBridgeStatus()
             }
         } else {
             if (updated.primaryModel != prevCfg.primaryModel) {
@@ -225,8 +233,80 @@ class TaskAgentOrchestrator(
         }
     }
 
+    fun refreshAgyBridgeStatus(onResult: ((AgyBridgeStatus) -> Unit)? = null) {
+        val cfg = _uiState.value.config
+        val url = cfg.effectiveBaseUrl(TaskAiProvider.ANTIGRAVITY_CLI)
+        _uiState.update { it.copy(isCheckingAgyBridge = true) }
+        scope.launch {
+            val st = providerClient.fetchAgyBridgeStatus(url)
+            var updatedCfg = _uiState.value.config
+            if (st.authenticated && st.models.isNotEmpty()) {
+                val now = System.currentTimeMillis()
+                configStore.saveCachedModels(TaskAiProvider.ANTIGRAVITY_CLI, st.models, now)
+                if (updatedCfg.primaryProvider == TaskAiProvider.ANTIGRAVITY_CLI &&
+                    (updatedCfg.primaryModel.isBlank() || st.models.none { it.equals(updatedCfg.primaryModel, true) })
+                ) {
+                    val best = st.models.first()
+                    updatedCfg = updatedCfg.withSavedModelFor(TaskAiProvider.ANTIGRAVITY_CLI, best, clearValidationFlag = true)
+                    configStore.saveConfig(updatedCfg)
+                }
+            }
+            _uiState.update { state ->
+                state.copy(
+                    config = updatedCfg,
+                    agyBridgeStatus = st,
+                    isCheckingAgyBridge = false,
+                    fetchedModels = if (updatedCfg.primaryProvider == TaskAiProvider.ANTIGRAVITY_CLI && st.models.isNotEmpty()) st.models else state.fetchedModels,
+                    connectionStatusMessage = when {
+                        !st.bridgeOnline -> st.errorMessage ?: "Antigravity CLI bridge offline."
+                        !st.authenticated -> "Bridge online (agy ${st.cliVersion}) — Official Google sign-in required."
+                        else -> "Connected: Antigravity CLI ${st.cliVersion} (${st.models.size} models synced)"
+                    }
+                )
+            }
+            onResult?.invoke(st)
+        }
+    }
+
+    fun triggerAgyLogin(onOutcome: (authUrl: String, message: String) -> Unit) {
+        val url = _uiState.value.config.effectiveBaseUrl(TaskAiProvider.ANTIGRAVITY_CLI)
+        scope.launch {
+            val res = providerClient.triggerAgyBridgeLogin(url)
+            res.fold(
+                onSuccess = { (authUrl, msg) ->
+                    _uiState.update { it.copy(connectionStatusMessage = msg) }
+                    onOutcome(authUrl, msg)
+                },
+                onFailure = { err ->
+                    val msg = "Login trigger failed: ${err.message}"
+                    _uiState.update { it.copy(connectionStatusMessage = msg) }
+                    onOutcome("", msg)
+                }
+            )
+        }
+    }
+
+    fun addCodingMemoryNote(scopeName: String, category: String, content: String) {
+        val updated = codingMemoryStore.addNote(scopeName, category, content)
+        _uiState.update { it.copy(codingMemories = updated) }
+    }
+
+    fun deleteCodingMemoryNote(id: String) {
+        val updated = codingMemoryStore.deleteNote(id)
+        _uiState.update { it.copy(codingMemories = updated) }
+    }
+
+    fun clearCodingMemory() {
+        val updated = codingMemoryStore.clearAll()
+        _uiState.update { it.copy(codingMemories = updated) }
+    }
+
     fun fetchModelsForPrimary() {
         val cfg = _uiState.value.config
+        if (cfg.primaryProvider == TaskAiProvider.ANTIGRAVITY_CLI) {
+            refreshAgyBridgeStatus()
+            return
+        }
         val apiKey = resolvePrimaryKey(cfg)
         _uiState.update { it.copy(isFetchingModels = true, connectionStatusMessage = null) }
         scope.launch {
@@ -283,6 +363,10 @@ class TaskAgentOrchestrator(
 
     fun testPrimaryConnection() {
         val cfg = _uiState.value.config
+        if (cfg.primaryProvider == TaskAiProvider.ANTIGRAVITY_CLI) {
+            refreshAgyBridgeStatus()
+            return
+        }
         val apiKey = resolvePrimaryKey(cfg)
         _uiState.update { it.copy(isTestingConnection = true, connectionStatusMessage = null) }
         scope.launch {
@@ -705,6 +789,17 @@ class TaskAgentOrchestrator(
                         artifacts = createdArtifacts
                     )
                 )
+                if (createdArtifacts.isNotEmpty()) {
+                    val activeProject = if (cfg.codingWorkspaceMode == "CUSTOM") {
+                        File(cfg.customCodingWorkspacePath.trim()).name.ifBlank { "custom_project" }
+                    } else "venom_sandbox"
+                    val updatedMem = codingMemoryStore.recordCodingExperience(
+                        projectName = activeProject,
+                        userPrompt = prompt,
+                        touchedFiles = createdArtifacts.map { it.displayName }
+                    )
+                    _uiState.update { it.copy(codingMemories = updatedMem) }
+                }
                 if (fromGeminiLive && cfg.liveInspectionEnabled && cfg.autoVoiceSummaryEnabled) {
                     onLiveInspectorMessage(cleanFinal.take(400))
                 }
@@ -949,7 +1044,12 @@ class TaskAgentOrchestrator(
             if (!allowed) return FileOperationResult(false, reason!!)
         }
         val sandboxRoot = com.venomai.free.terminal.VenomLinuxSandbox.getSandboxRoot(appContext).absolutePath
-        val root = sandboxRoot
+        val customDir = File(cfg.customCodingWorkspacePath.trim())
+        val root = if (cfg.codingWorkspaceMode == "CUSTOM" && customDir.exists() && customDir.isDirectory) {
+            customDir.absolutePath
+        } else {
+            sandboxRoot
+        }
         return when (toolName) {
             "list_dir" -> {
                 if (!cfg.enableFileOps) return FileOperationResult(false, "File ops disabled in Task Settings.")
@@ -1176,6 +1276,13 @@ class TaskAgentOrchestrator(
             }
             if (cfg.customSystemInstructions.isNotBlank()) {
                 append("User Custom Instructions: ${cfg.customSystemInstructions}\n")
+            }
+            val activeProject = if (cfg.codingWorkspaceMode == "CUSTOM") {
+                File(cfg.customCodingWorkspacePath.trim()).name.ifBlank { "custom_project" }
+            } else "venom_sandbox"
+            val codingMemBlock = codingMemoryStore.buildPromptBlock(activeProject)
+            if (codingMemBlock.isNotBlank()) {
+                append(codingMemBlock)
             }
             append(
                 """

@@ -32,6 +32,10 @@ enum class TaskAiProvider(
         displayName = "DeepSeek",
         defaultBaseUrl = "https://api.deepseek.com/v1"
     ),
+    ANTIGRAVITY_CLI(
+        displayName = "Antigravity CLI (agy)",
+        defaultBaseUrl = "http://127.0.0.1:8787"
+    ),
     CUSTOM(
         displayName = "Custom OpenAI-Compatible",
         defaultBaseUrl = ""
@@ -93,6 +97,9 @@ data class TaskAgentConfig(
     val needsValidationProviders: Set<String> = emptySet(),
     val useHeavyModelForComplex: Boolean = false,
     val customBaseUrl: String = "",
+    val agyBridgeUrl: String = "http://127.0.0.1:8787",
+    val codingWorkspaceMode: String = "SANDBOX", // "SANDBOX" or "CUSTOM"
+    val customCodingWorkspacePath: String = "/storage/emulated/0/Venom Ai",
     val fallbackEnabled: Boolean = true,
     val fallbackProvider: TaskAiProvider = TaskAiProvider.GROQ,
     val fallbackModel: String = "",
@@ -150,10 +157,10 @@ data class TaskAgentConfig(
     val macros: List<TaskMacro> = defaultMacros()
 ) {
     fun effectiveBaseUrl(provider: TaskAiProvider = primaryProvider): String {
-        return if (provider == TaskAiProvider.CUSTOM) {
-            customBaseUrl.trim().trimEnd('/')
-        } else {
-            provider.defaultBaseUrl
+        return when (provider) {
+            TaskAiProvider.CUSTOM -> customBaseUrl.trim().trimEnd('/')
+            TaskAiProvider.ANTIGRAVITY_CLI -> agyBridgeUrl.trim().trimEnd('/').ifBlank { provider.defaultBaseUrl }
+            else -> provider.defaultBaseUrl
         }
     }
 
@@ -286,5 +293,18 @@ data class TaskAgentUiState(
     val isFetchingImageModels: Boolean = false,
     val isFetchingVideoModels: Boolean = false,
     val mediaStatusMessage: String? = null,
-    val trashEntries: List<TrashEntry> = emptyList()
+    val trashEntries: List<TrashEntry> = emptyList(),
+    val agyBridgeStatus: AgyBridgeStatus = AgyBridgeStatus(),
+    val isCheckingAgyBridge: Boolean = false,
+    val codingMemories: List<CodingMemoryEntry> = emptyList()
+)
+
+data class AgyBridgeStatus(
+    val bridgeOnline: Boolean = false,
+    val authenticated: Boolean = false,
+    val cliVersion: String = "",
+    val quotaText: String = "",
+    val models: List<String> = emptyList(),
+    val lastCheckedMs: Long = 0L,
+    val errorMessage: String? = null
 )

@@ -378,6 +378,80 @@ private fun AiConfigurationSection(
             )
         }
 
+        if (cfg.primaryProvider == TaskAiProvider.ANTIGRAVITY_CLI) {
+            val agy = taskState.agyBridgeStatus
+            val settingsCtx = androidx.compose.ui.platform.LocalContext.current
+            Spacer(modifier = Modifier.height(8.dp))
+            ClayTextField(
+                value = cfg.agyBridgeUrl,
+                onValueChange = { url -> onUpdateConfig { it.copy(agyBridgeUrl = url) } },
+                label = "Antigravity CLI Local Bridge URL",
+                placeholder = "http://127.0.0.1:8787"
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (agy.authenticated) Color(0x1810B981) else Color(0x1AF59E0B))
+                    .border(
+                        1.dp,
+                        if (agy.authenticated) Color(0x4410B981) else Color(0x55F59E0B),
+                        RoundedCornerShape(14.dp)
+                    )
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = when {
+                        !agy.bridgeOnline -> "Bridge Offline — Termux mein venom_agy_bridge.mjs chalayein"
+                        !agy.authenticated -> "Bridge Online (agy ${agy.cliVersion}) — Official Google Sign-In Required"
+                        else -> "Authenticated • agy ${agy.cliVersion} • ${agy.models.size} Google-plan models"
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = ClayColors.TextDark,
+                    fontWeight = FontWeight.Bold
+                )
+                if (agy.quotaText.isNotBlank()) {
+                    Text(
+                        text = "Quota / Usage:\n${agy.quotaText.take(420)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ClayColors.TextMuted
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ActionPill(
+                        label = if (taskState.isCheckingAgyBridge) "Syncing..." else "Sync Bridge & Quota",
+                        tint = ClayColors.AccentBlue
+                    ) {
+                        com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyBridgeStatus { st ->
+                            onFeedback(
+                                when {
+                                    !st.bridgeOnline -> "Bridge offline."
+                                    !st.authenticated -> "Sign-in required in Antigravity CLI."
+                                    else -> "Synced ${st.models.size} models & quota!"
+                                }
+                            )
+                        }
+                    }
+                    if (!agy.authenticated) {
+                        ActionPill("Official Sign-In", tint = Color(0xFF10B981)) {
+                            com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.triggerAgyLogin { authUrl, msg ->
+                                onFeedback(msg)
+                                if (authUrl.isNotBlank()) {
+                                    runCatching {
+                                        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(authUrl))
+                                        intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        settingsCtx.startActivity(intent)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // Masked saved key status badge + Clear button
         if (taskState.primaryMaskedKey.isNotBlank()) {
             Spacer(modifier = Modifier.height(8.dp))
@@ -1116,6 +1190,138 @@ private fun SafeTrashSection(
                 }
             }
         }
+    }
+    Spacer(modifier = Modifier.height(10.dp))
+    SettingsCard(
+        title = "Coding Workspace Mode",
+        subtitle = "Default isolated Venom Sandbox ya Admin/Power Custom Project Folder"
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            val isSandbox = cfg.codingWorkspaceMode != "CUSTOM"
+            ActionPill(
+                label = if (isSandbox) "✓ Venom Sandbox" else "Venom Sandbox",
+                tint = if (isSandbox) ClayColors.AccentBlue else Color(0xFF64748B)
+            ) {
+                onUpdateConfig { it.copy(codingWorkspaceMode = "SANDBOX") }
+            }
+            ActionPill(
+                label = if (!isSandbox) "✓ Custom Project" else "Custom Project",
+                tint = if (!isSandbox) Color(0xFF7C3AED) else Color(0xFF64748B)
+            ) {
+                onUpdateConfig { it.copy(codingWorkspaceMode = "CUSTOM") }
+            }
+        }
+        if (cfg.codingWorkspaceMode == "CUSTOM") {
+            Spacer(modifier = Modifier.height(8.dp))
+            ClayTextField(
+                value = cfg.customCodingWorkspacePath,
+                onValueChange = { p -> onUpdateConfig { it.copy(customCodingWorkspacePath = p) } },
+                label = "Custom Project Folder Path",
+                placeholder = "/storage/emulated/0/Venom Ai"
+            )
+        }
+    }
+    Spacer(modifier = Modifier.height(10.dp))
+    var newMemScope by remember { mutableStateOf("GLOBAL") }
+    var newMemText by remember { mutableStateOf("") }
+    SettingsCard(
+        title = "Long-Term Coding Memory (${taskState.codingMemories.size})",
+        subtitle = "Global + per-project coding style, architecture & file history"
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionPill(
+                label = if (newMemScope == "GLOBAL") "✓ Global" else "Global",
+                tint = if (newMemScope == "GLOBAL") ClayColors.AccentBlue else Color(0xFF64748B)
+            ) { newMemScope = "GLOBAL" }
+            ActionPill(
+                label = if (newMemScope != "GLOBAL") "✓ Active Project" else "Active Project",
+                tint = if (newMemScope != "GLOBAL") Color(0xFF059669) else Color(0xFF64748B)
+            ) {
+                newMemScope = if (cfg.codingWorkspaceMode == "CUSTOM") {
+                    java.io.File(cfg.customCodingWorkspacePath.trim()).name.ifBlank { "custom_project" }
+                } else "venom_sandbox"
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        ClayTextField(
+            value = newMemText,
+            onValueChange = { newMemText = it },
+            label = "Add Coding Memory Rule / Note ($newMemScope)",
+            placeholder = "e.g. Always use Kotlin + Jetpack Compose Material 3..."
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionPill("Save Memory", tint = Color(0xFF059669)) {
+                if (newMemText.isNotBlank()) {
+                    com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.addCodingMemoryNote(
+                        scopeName = newMemScope,
+                        category = "STYLE",
+                        content = newMemText.trim()
+                    )
+                    newMemText = ""
+                }
+            }
+            if (taskState.codingMemories.isNotEmpty()) {
+                ActionPill("Clear All", tint = Color(0xFFBE123C)) {
+                    com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.clearCodingMemory()
+                }
+            }
+        }
+        if (taskState.codingMemories.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(8.dp))
+            taskState.codingMemories.takeLast(10).reversed().forEach { mem ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 3.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0x14000000))
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "[${mem.scope} • ${mem.category}]",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ClayColors.AccentBlue,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = mem.content,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ClayColors.TextDark,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Text(
+                        text = "✕",
+                        color = Color(0xFFEF4444),
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clickable {
+                                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.deleteCodingMemoryNote(mem.id)
+                            }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+        }
+    }
+    Spacer(modifier = Modifier.height(10.dp))
+    SettingsCard(
+        title = "Full Linux Environment (~350–400 MB) • Phase 2",
+        subtitle = "Optional downloadable standalone Linux toolchain (Node, Python, Git) inside Venom AI — Coming Soon"
+    ) {
+        Text(
+            text = "Status: Planned (Phase 2). Abhi ke liye Venom Linux Sandbox + Antigravity CLI (agy) Bridge active hai.",
+            style = MaterialTheme.typography.bodySmall,
+            color = ClayColors.TextMuted
+        )
     }
     Spacer(modifier = Modifier.height(10.dp))
     SettingsCard(title = "Safe Trash (.venom_trash)", subtitle = "Undo accidental deletes with 1 tap or voice") {

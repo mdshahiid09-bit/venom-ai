@@ -92,6 +92,14 @@ class TaskProviderClient(context: Context) {
     ): TaskCompletionResult = withContext(Dispatchers.IO) {
         val cleanKey = TaskAgentConfigStore.sanitizeApiKey(apiKey)
         val cleanModel = modelId.trim()
+        if (provider == TaskAiProvider.ANTIGRAVITY_CLI) {
+            return@withContext callAgyBridgeChat(
+                bridgeBaseUrl = baseUrl.ifBlank { provider.defaultBaseUrl },
+                modelId = cleanModel,
+                systemPrompt = systemPrompt,
+                turns = turns
+            )
+        }
         if (cleanKey.isBlank()) {
             return@withContext TaskCompletionResult(
                 success = false,
@@ -108,7 +116,7 @@ class TaskProviderClient(context: Context) {
                 errorMessage = "Model not found — Fetch live models and pick one."
             )
         }
-        val detectedOwner = if (provider != TaskAiProvider.CUSTOM) {
+        val detectedOwner = if (provider != TaskAiProvider.CUSTOM && provider != TaskAiProvider.ANTIGRAVITY_CLI) {
             TaskAgentConfigStore.detectProviderFromKey(cleanKey)
         } else null
         if (detectedOwner != null && detectedOwner != provider) {
@@ -361,6 +369,14 @@ class TaskProviderClient(context: Context) {
         customBaseUrl: String
     ): Result<List<String>> = withContext(Dispatchers.IO) {
         val cleanKey = TaskAgentConfigStore.sanitizeApiKey(apiKey)
+        if (provider == TaskAiProvider.ANTIGRAVITY_CLI) {
+            val st = fetchAgyBridgeStatus(customBaseUrl.ifBlank { provider.defaultBaseUrl })
+            return@withContext when {
+                !st.bridgeOnline -> Result.failure(IllegalStateException(st.errorMessage ?: "Antigravity CLI bridge offline"))
+                !st.authenticated -> Result.failure(IllegalStateException("Antigravity CLI not authenticated. Please sign in."))
+                else -> Result.success(st.models)
+            }
+        }
         if (cleanKey.isBlank() && provider != TaskAiProvider.OPENROUTER) {
             return@withContext Result.failure(IllegalArgumentException("Invalid API key"))
         }
@@ -1054,6 +1070,136 @@ class TaskProviderClient(context: Context) {
                 ?: obj["message"]?.jsonPrimitive?.contentOrNull
                 ?: raw.take(200)
         }.getOrDefault(raw.take(200))
+    }
+
+
+    suspend fun fetchAgyBridgeStatus(bridgeBaseUrl: String): AgyBridgeStatus = withContext(Dispatchers.IO) {
+        val base = bridgeBaseUrl.trim().trimEnd('/').ifBlank { TaskAiProvider.ANTIGRAVITY_CLI.defaultBaseUrl }
+        runCatching {
+            val req = Request.Builder()
+                .url("$base/v1/status")
+                .get()
+                .addHeader("Accept", "application/json")
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    return@runCatching AgyBridgeStatus(
+                        bridgeOnline = false,
+                        lastCheckedMs = System.currentTimeMillis(),
+                        errorMessage = "Bridge HTTP ${resp.code}"
+                    )
+                }
+                val root = json.parseToJsonElement(raw).jsonObject
+                val models = root["models"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }?.filter { it.isNotBlank() }.orEmpty()
+                AgyBridgeStatus(
+                    bridgeOnline = root["bridgeOnline"]?.jsonPrimitive?.booleanOrNull ?: true,
+                    authenticated = root["authenticated"]?.jsonPrimitive?.booleanOrNull ?: false,
+                    cliVersion = root["cliVersion"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                    quotaText = root["quotaText"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                    models = models,
+                    lastCheckedMs = System.currentTimeMillis(),
+                    errorMessage = null
+                )
+            }
+        }.getOrElse {
+            AgyBridgeStatus(
+                bridgeOnline = false,
+                authenticated = false,
+                lastCheckedMs = System.currentTimeMillis(),
+                errorMessage = "Termux bridge offline ($base). Start venom_agy_bridge.mjs in Termux."
+            )
+        }
+    }
+
+    suspend fun triggerAgyBridgeLogin(bridgeBaseUrl: String): Result<Pair<String, String>> = withContext(Dispatchers.IO) {
+        val base = bridgeBaseUrl.trim().trimEnd('/').ifBlank { TaskAiProvider.ANTIGRAVITY_CLI.defaultBaseUrl }
+        runCatching {
+            val req = Request.Builder()
+                .url("$base/v1/auth/login")
+                .post("{}".toRequestBody(jsonMedia))
+                .addHeader("Accept", "application/json")
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) error("Bridge HTTP ${resp.code}: $raw")
+                val root = json.parseToJsonElement(raw).jsonObject
+                val authUrl = root["authUrl"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val msg = root["message"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                authUrl to msg
+            }
+        }
+    }
+
+    private fun callAgyBridgeChat(
+        bridgeBaseUrl: String,
+        modelId: String,
+        systemPrompt: String,
+        turns: List<AgentConversationTurn>
+    ): TaskCompletionResult {
+        val base = bridgeBaseUrl.trim().trimEnd('/').ifBlank { TaskAiProvider.ANTIGRAVITY_CLI.defaultBaseUrl }
+        val messagesArray = buildJsonArray {
+            if (systemPrompt.isNotBlank()) {
+                add(buildJsonObject {
+                    put("role", "system")
+                    put("content", systemPrompt)
+                })
+            }
+            turns.forEach { turn ->
+                val combined = turn.parts.mapNotNull { it.text }.joinToString("\n")
+                if (combined.isNotBlank()) {
+                    add(buildJsonObject {
+                        put("role", turn.role)
+                        put("content", combined)
+                    })
+                }
+            }
+        }
+        val body = buildJsonObject {
+            put("model", modelId)
+            put("messages", messagesArray)
+        }
+        val agyClient = httpClient.newBuilder()
+            .readTimeout(180, java.util.concurrent.TimeUnit.SECONDS)
+            .writeTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+        return runCatching {
+            val req = Request.Builder()
+                .url("$base/v1/chat/completions")
+                .post(body.toString().toRequestBody(jsonMedia))
+                .addHeader("Accept", "application/json")
+                .build()
+            agyClient.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    val detail = extractApiError(raw)
+                    return TaskCompletionResult(
+                        success = false,
+                        text = "",
+                        usedProviderLabel = "Antigravity CLI • ${modelId.ifBlank { "default" }}",
+                        errorMessage = if (resp.code == 401) "Antigravity CLI not authenticated. Official sign-in karein." else detail,
+                        httpCode = resp.code
+                    )
+                }
+                val root = json.parseToJsonElement(raw).jsonObject
+                val text = root["choices"]?.jsonArray?.firstOrNull()?.jsonObject
+                    ?.get("message")?.jsonObject?.get("content")?.jsonPrimitive?.contentOrNull.orEmpty().trim()
+                TaskCompletionResult(
+                    success = text.isNotBlank(),
+                    text = text,
+                    usedProviderLabel = "Antigravity CLI • ${modelId.ifBlank { "default" }}",
+                    errorMessage = if (text.isBlank()) "Empty response from Antigravity CLI." else null
+                )
+            }
+        }.getOrElse {
+            TaskCompletionResult(
+                success = false,
+                text = "",
+                usedProviderLabel = "Antigravity CLI",
+                errorMessage = "Antigravity CLI Bridge unreachable ($base). Termux mein venom_agy_bridge.mjs chalayein.",
+                httpCode = 0
+            )
+        }
     }
 
     companion object {
