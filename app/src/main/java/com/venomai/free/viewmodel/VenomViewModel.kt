@@ -188,8 +188,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     val eventTriggerRules: StateFlow<List<com.venomai.free.triggers.EventTriggerRule>> = _eventTriggerRules.asStateFlow()
     private val _eventTriggerLogs = MutableStateFlow(eventTriggersStore.loadLogs())
     val eventTriggerLogs: StateFlow<List<com.venomai.free.triggers.TriggerLogEntry>> = _eventTriggerLogs.asStateFlow()
-    private var systemEventReceiver: com.venomai.free.triggers.VenomSystemEventReceiver? = null
-    private var wifiTriggerMonitor: com.venomai.free.triggers.VenomWifiTriggerMonitor? = null
+
     private val spokenAnnouncer = com.venomai.free.triggers.VenomSpokenAnnouncer(appContext)
     private val chatSessionStore = com.venomai.free.data.chat.ChatSessionHistoryStore(appContext)
     private val _chatSessions = MutableStateFlow(chatSessionStore.loadAllSessions())
@@ -1113,7 +1112,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         audioEngine.setVoiceGuardianEngine(voiceGuardianEngine)
-        registerSystemEventTriggersReceiver()
+        bindEventTriggersServiceBridge()
         com.venomai.free.comms.MessageAlertRuntimeBus.onNotificationReceived = { event ->
             handleIncomingMessageAlert(event)
         }
@@ -5993,10 +5992,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         wakeWordEngine.shutdown()
         voiceGuardianEngine.release()
         com.venomai.free.comms.MessageAlertRuntimeBus.onNotificationReceived = null
-        systemEventReceiver?.let { r -> runCatching { appContext.unregisterReceiver(r) } }
-        systemEventReceiver = null
-        wifiTriggerMonitor?.stop()
-        wifiTriggerMonitor = null
+        com.venomai.free.triggers.EventTriggerRuntimeBus.activeLiveSpeaker = null
+        com.venomai.free.triggers.EventTriggerRuntimeBus.customPromptRunner = null
         spokenAnnouncer.release()
         stopUpdateVoiceAnnouncement()
         unregisterBatteryMonitorReceiver()
@@ -6161,16 +6158,15 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun syncBackgroundGuardianService() {
+        com.venomai.free.triggers.VenomEventTriggersService.sync(appContext)
         val state = _uiState.value
         if (isLiveSessionActive(state.connectionState)) return
         if (state.settings.wakeWordEnabled) return
-        val triggersActive = _eventTriggersConfig.value.masterEnabled && _eventTriggerRules.value.any { it.enabled }
         val alertsActive = _messageAlertConfig.value.alertsEnabled
-        if (triggersActive || alertsActive) {
-            val activeCount = _eventTriggerRules.value.count { it.enabled }
+        if (alertsActive) {
             LiveSessionService.startBackgroundGuard(
                 appContext,
-                status = "Background active ($activeCount triggers" + (if (alertsActive) " + Message Alerts" else "") + ")"
+                status = "Message Alerts active in background"
             )
         } else {
             LiveSessionService.stop(appContext)
@@ -6317,132 +6313,61 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     fun saveEventTriggersConfig(config: com.venomai.free.triggers.EventTriggersConfig) {
         eventTriggersStore.saveConfig(config)
         _eventTriggersConfig.value = config
-        syncBackgroundGuardianService()
+        com.venomai.free.triggers.VenomEventTriggersService.sync(appContext)
     }
 
     fun addEventTriggerRule(rule: com.venomai.free.triggers.EventTriggerRule) {
         val updated = listOf(rule) + _eventTriggerRules.value
         eventTriggersStore.saveRules(updated)
         _eventTriggerRules.value = updated
+        com.venomai.free.triggers.VenomEventTriggersService.sync(appContext)
     }
 
     fun toggleEventTriggerRule(id: String, enabled: Boolean) {
         val updated = _eventTriggerRules.value.map { if (it.id == id) it.copy(enabled = enabled) else it }
         eventTriggersStore.saveRules(updated)
         _eventTriggerRules.value = updated
-        syncBackgroundGuardianService()
+        com.venomai.free.triggers.VenomEventTriggersService.sync(appContext)
     }
 
     fun deleteEventTriggerRule(id: String) {
         val updated = _eventTriggerRules.value.filterNot { it.id == id }
         eventTriggersStore.saveRules(updated)
         _eventTriggerRules.value = updated
+        com.venomai.free.triggers.VenomEventTriggersService.sync(appContext)
     }
 
     fun testFireEventTriggerRule(rule: com.venomai.free.triggers.EventTriggerRule) {
-        executeEventTriggerAction(rule, isManualTest = true)
+        com.venomai.free.triggers.VenomEventTriggersService.testFire(appContext, rule.id)
+        showSnackbar("Testing via 24/7 Gemini Live Trigger Service...")
     }
 
-    private fun dispatchSystemTriggerEvent(eventType: com.venomai.free.triggers.TriggerEventType) {
-        val cfg = _eventTriggersConfig.value
-        val now = System.currentTimeMillis()
-        val rules = _eventTriggerRules.value.toMutableList()
-        var changed = false
-        rules.forEachIndexed { idx, rule ->
-            if (com.venomai.free.triggers.EventTriggerEvaluator.shouldFire(rule, eventType, cfg, now)) {
-                rules[idx] = rule.copy(lastFiredAtMs = now)
-                changed = true
-                executeEventTriggerAction(rule, isManualTest = false)
-            }
-        }
-        if (changed) {
-            eventTriggersStore.saveRules(rules)
-            _eventTriggerRules.value = rules
-        }
-    }
-
-    private fun registerSystemEventTriggersReceiver() {
-        if (systemEventReceiver != null) return
-        val receiver = com.venomai.free.triggers.VenomSystemEventReceiver { eventType ->
-            viewModelScope.launch { dispatchSystemTriggerEvent(eventType) }
-        }
-        systemEventReceiver = receiver
-        runCatching {
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-                appContext.registerReceiver(
-                    receiver,
-                    com.venomai.free.triggers.VenomSystemEventReceiver.createIntentFilter(),
-                    android.content.Context.RECEIVER_EXPORTED
-                )
+    private fun bindEventTriggersServiceBridge() {
+        com.venomai.free.triggers.EventTriggerRuntimeBus.activeLiveSpeaker = { prompt ->
+            val active = isLiveSessionActive(_uiState.value.connectionState)
+            if (active) {
+                liveClient.sendTextMessage(prompt)
+                true
             } else {
-                appContext.registerReceiver(
-                    receiver,
-                    com.venomai.free.triggers.VenomSystemEventReceiver.createIntentFilter()
-                )
+                false
             }
         }
-        if (wifiTriggerMonitor == null) {
-            wifiTriggerMonitor = com.venomai.free.triggers.VenomWifiTriggerMonitor(appContext) { eventType ->
-                viewModelScope.launch { dispatchSystemTriggerEvent(eventType) }
-            }.also { it.start() }
-        }
-        syncBackgroundGuardianService()
-    }
-
-    private fun executeEventTriggerAction(
-        rule: com.venomai.free.triggers.EventTriggerRule,
-        isManualTest: Boolean
-    ) {
-        val outcome = when (rule.actionType) {
-            com.venomai.free.triggers.TriggerActionType.PLAY_FAVOURITE_SONG -> {
-                val mediaCfg = _musicYouTubeConfig.value
-                val song = mediaCfg.favouriteSong.ifBlank { "Top Hits" }
-                val spoken = rule.payloadText.ifBlank { "Favourite gaana chala rahi hoon." }
-                speakWithGeminiLive(spoken)
-                com.venomai.free.media.MusicPlayerLauncher.playSong(appContext, song, mediaCfg.defaultMusicApp)
-                    .fold(onSuccess = { it }, onFailure = { it.localizedMessage ?: "Failed" })
-            }
-            com.venomai.free.triggers.TriggerActionType.SPEAK_ANNOUNCEMENT -> {
-                val msg = rule.payloadText.ifBlank { "${rule.title} triggered." }
-                speakWithGeminiLive(msg)
-                showSnackbar(msg)
-                "Spoke aloud: $msg"
-            }
-            com.venomai.free.triggers.TriggerActionType.GENERATE_DAILY_STORY -> {
-                val topic = com.venomai.free.comms.PrivacyTopicFilter.pickSafeSingleWordTopic(_uiState.value.memories.map { it.text })
-                val quote = com.venomai.free.comms.PrivacyTopicFilter.quoteForTopic(topic)
-                com.venomai.free.comms.StoryPosterGenerator.generate9x16Poster(appContext, topic, quote, _socialMediaConfig.value.handleWatermark)
-                speakWithGeminiLive("Aaj ka $topic story poster ready kar diya hai.")
-                "Prepared 9:16 poster ($topic)"
-            }
-            com.venomai.free.triggers.TriggerActionType.ENABLE_BATTERY_SAVER -> {
-                val msg = rule.payloadText.ifBlank { "Battery 20 percent se kam ho gayi hai, Battery Saver on kar lo." }
-                speakWithGeminiLive(msg)
-                showSnackbar(msg)
-                runCatching {
-                    val pm = appContext.getSystemService(android.content.Context.POWER_SERVICE) as? android.os.PowerManager
-                    if (pm?.isPowerSaveMode != true) {
-                        val intent = android.content.Intent(android.provider.Settings.ACTION_BATTERY_SAVER_SETTINGS).apply {
-                            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                        appContext.startActivity(intent)
-                    }
-                }
-                "Spoke alert & opened Battery Saver"
-            }
-            com.venomai.free.triggers.TriggerActionType.RUN_CUSTOM_PROMPT -> {
-                val prompt = rule.payloadText.ifBlank { rule.title }
-                speakWithGeminiLive("Trigger prompt run kar rahi hoon.")
+        com.venomai.free.triggers.EventTriggerRuntimeBus.customPromptRunner = { prompt ->
+            if (!isClearingViewModel) {
                 sendStandaloneChatText(prompt)
-                "Executed AI prompt: $prompt"
+                true
+            } else {
+                false
             }
         }
-        val entry = com.venomai.free.triggers.TriggerLogEntry(
-            ruleTitle = if (isManualTest) "${rule.title} (Test)" else rule.title,
-            eventLabel = rule.eventType.label,
-            actionOutcome = outcome
-        )
-        _eventTriggerLogs.value = eventTriggersStore.appendLog(entry)
+        viewModelScope.launch {
+            com.venomai.free.triggers.EventTriggerRuntimeBus.eventsRefresh.collect {
+                _eventTriggerRules.value = eventTriggersStore.loadRules()
+                _eventTriggerLogs.value = eventTriggersStore.loadLogs()
+            }
+        }
+        com.venomai.free.triggers.VenomEventTriggersService.sync(appContext)
+        syncBackgroundGuardianService()
     }
 
     fun deleteVoiceGuardianProfile() {

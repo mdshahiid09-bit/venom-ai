@@ -1,5 +1,10 @@
 package com.venomai.free.triggers
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.PowerManager
+import android.provider.Settings
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -15,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -28,6 +34,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,9 +43,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.venomai.free.R
 import com.venomai.free.ui.components.GlassCard
 import com.venomai.free.ui.screens.SectionScaffold
@@ -46,6 +58,32 @@ import com.venomai.free.ui.theme.VenomColors
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+private fun checkBatteryUnrestricted(context: Context): Boolean {
+    val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
+    return runCatching { pm.isIgnoringBatteryOptimizations(context.packageName) }.getOrDefault(false)
+}
+
+private fun openBatteryUnrestrictedSettings(context: Context) {
+    val directIntent = Intent(
+        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+        Uri.parse("package:${context.packageName}")
+    ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+
+    val openedDirect = runCatching {
+        context.startActivity(directIntent)
+        true
+    }.getOrDefault(false)
+
+    if (!openedDirect) {
+        runCatching {
+            val fallback = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(fallback)
+        }
+    }
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -60,6 +98,22 @@ fun EventTriggersScreen(
     onDeleteRule: (String) -> Unit,
     onTestFireRule: (EventTriggerRule) -> Unit
 ) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val isServiceRunning by EventTriggerRuntimeBus.isServiceRunning.collectAsStateWithLifecycle()
+    var isBatteryUnrestricted by remember { mutableStateOf(checkBatteryUnrestricted(context)) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                isBatteryUnrestricted = checkBatteryUnrestricted(context)
+                VenomEventTriggersService.sync(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     var customTitle by remember { mutableStateOf("") }
     var selectedEvent by remember { mutableStateOf(TriggerEventType.CHARGER_CONNECTED) }
     var selectedAction by remember { mutableStateOf(TriggerActionType.SPEAK_ANNOUNCEMENT) }
@@ -70,10 +124,10 @@ fun EventTriggersScreen(
 
     SectionScaffold(
         title = "Event Triggers",
-        subtitle = "Real system event ON/OFF toggles, spoken alerts & custom routines",
+        subtitle = "24/7 Foreground Service • Gemini Live voice alerts even when app is closed",
         onBack = onBack
     ) {
-        // Master & Quiet Hours Card
+        // Master, 24/7 Foreground Service Status & Battery Unrestricted Card
         GlassCard(modifier = Modifier.fillMaxWidth(), borderAccent = VenomColors.CyanAccent) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
@@ -89,7 +143,7 @@ fun EventTriggersScreen(
                             color = VenomColors.TextPrimary
                         )
                         Text(
-                            text = "Real TTS + Broadcast + Wi-Fi Monitor • Cooldown: ${config.cooldownSeconds}s",
+                            text = "24/7 Foreground Service + Gemini Live Voice • Cooldown: ${config.cooldownSeconds}s",
                             style = MaterialTheme.typography.labelSmall,
                             color = VenomColors.TextSecondary
                         )
@@ -102,6 +156,72 @@ fun EventTriggersScreen(
                             checkedTrackColor = VenomColors.CyanAccent
                         )
                     )
+                }
+
+                // Live Foreground Service + Battery Unrestricted Status Strip
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(VenomColors.GlassFill)
+                        .border(
+                            1.dp,
+                            if (isServiceRunning) VenomColors.EmeraldAccent.copy(alpha = 0.5f)
+                            else VenomColors.AmberAccent.copy(alpha = 0.5f),
+                            RoundedCornerShape(12.dp)
+                        )
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(9.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (isServiceRunning) VenomColors.EmeraldAccent
+                                    else VenomColors.AmberAccent
+                                )
+                        )
+                        Column {
+                            Text(
+                                text = if (isServiceRunning) "Background Service: Running 24/7"
+                                else "Background Service: Stopped",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isServiceRunning) VenomColors.EmeraldAccent else VenomColors.AmberAccent
+                            )
+                            Text(
+                                text = if (isBatteryUnrestricted) {
+                                    "Battery: Unrestricted (App band hone par bhi kaam karega)"
+                                } else {
+                                    "Battery Optimized hai — 24/7 background ke liye Unrestricted karein"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = VenomColors.TextSecondary
+                            )
+                        }
+                    }
+                    if (!isBatteryUnrestricted) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        OutlinedButton(
+                            onClick = { openBatteryUnrestrictedSettings(context) },
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, VenomColors.AmberAccent)
+                        ) {
+                            Text(
+                                "Allow",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = VenomColors.AmberAccent
+                            )
+                        }
+                    }
                 }
 
                 Row(
@@ -144,7 +264,7 @@ fun EventTriggersScreen(
                     color = VenomColors.TextPrimary
                 )
                 Text(
-                    text = "Har event ka apna ON/OFF toggle control — Test tap karke turant live voice sun sakte ho.",
+                    text = "Har event ka apna ON/OFF toggle control — Test tap karke turant Gemini Live voice sun sakte ho.",
                     style = MaterialTheme.typography.labelSmall,
                     color = VenomColors.TextSecondary
                 )

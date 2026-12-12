@@ -1,5 +1,6 @@
 package com.venomai.free.triggers
 
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -12,6 +13,12 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.BatteryManager
 import android.speech.tts.TextToSpeech
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Calendar
@@ -73,8 +80,35 @@ data class EventTriggersConfig(
     val quietHoursEnabled: Boolean = false,
     val quietStartHour: Int = 23,
     val quietEndHour: Int = 7,
-    val cooldownSeconds: Int = 15
+    val cooldownSeconds: Int = 6
 )
+
+/**
+ * In-process bridge between the 24/7 [VenomEventTriggersService] and [VenomViewModel]
+ * so the UI reflects live service status & trigger history, and active Gemini Live sessions
+ * can speak announcements directly without opening a competing WebSocket.
+ */
+object EventTriggerRuntimeBus {
+    private val _isServiceRunning = MutableStateFlow(false)
+    val isServiceRunning: StateFlow<Boolean> = _isServiceRunning.asStateFlow()
+
+    private val _eventsRefresh = MutableSharedFlow<Unit>(extraBufferCapacity = 16)
+    val eventsRefresh: SharedFlow<Unit> = _eventsRefresh.asSharedFlow()
+
+    @Volatile
+    var activeLiveSpeaker: ((String) -> Boolean)? = null
+
+    @Volatile
+    var customPromptRunner: ((String) -> Boolean)? = null
+
+    fun setServiceRunning(running: Boolean) {
+        _isServiceRunning.value = running
+    }
+
+    fun notifyStoreUpdated() {
+        _eventsRefresh.tryEmit(Unit)
+    }
+}
 
 object EventTriggerTemplates {
     /**
@@ -176,9 +210,8 @@ object EventTriggerTemplates {
 }
 
 /**
- * Real on-device spoken announcer powered by Android TextToSpeech with
- * pending utterance queue and Hindi/Indian-English voice fallback so
- * Event Triggers & Message Alerts genuinely speak out loud on the phone.
+ * Legacy helper retained for binary compatibility; Event Triggers now speak exclusively
+ * via real Gemini Live native voice in [VenomEventTriggersService].
  */
 class VenomSpokenAnnouncer(context: Context) {
     private val appContext = context.applicationContext
@@ -279,7 +312,7 @@ object EventTriggerEvaluator {
         if (rule.actionType == TriggerActionType.SPEAK_ANNOUNCEMENT && isInQuietHours(config, hourOfDay)) {
             return false
         }
-        val cooldownMs = config.cooldownSeconds.coerceAtLeast(5) * 1000L
+        val cooldownMs = config.cooldownSeconds.coerceAtLeast(3) * 1000L
         if (rule.lastFiredAtMs > 0L && (nowMs - rule.lastFiredAtMs) < cooldownMs) {
             return false
         }
@@ -288,14 +321,14 @@ object EventTriggerEvaluator {
 }
 
 class EventTriggersStore(context: Context) {
-    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     fun loadConfig(): EventTriggersConfig = EventTriggersConfig(
         masterEnabled = prefs.getBoolean(KEY_MASTER, true),
         quietHoursEnabled = prefs.getBoolean(KEY_QUIET_EN, false),
         quietStartHour = prefs.getInt(KEY_QUIET_START, 23),
         quietEndHour = prefs.getInt(KEY_QUIET_END, 7),
-        cooldownSeconds = prefs.getInt(KEY_COOLDOWN, 15)
+        cooldownSeconds = prefs.getInt(KEY_COOLDOWN, 6)
     )
 
     fun saveConfig(config: EventTriggersConfig) {
@@ -304,7 +337,7 @@ class EventTriggersStore(context: Context) {
             .putBoolean(KEY_QUIET_EN, config.quietHoursEnabled)
             .putInt(KEY_QUIET_START, config.quietStartHour.coerceIn(0, 23))
             .putInt(KEY_QUIET_END, config.quietEndHour.coerceIn(0, 23))
-            .putInt(KEY_COOLDOWN, config.cooldownSeconds.coerceIn(5, 3600))
+            .putInt(KEY_COOLDOWN, config.cooldownSeconds.coerceIn(3, 3600))
             .apply()
     }
 
@@ -336,7 +369,6 @@ class EventTriggersStore(context: Context) {
                 emptyList()
             }
         }
-        // Ensure all 8 built-in per-event ON/OFF toggles are always present while preserving user toggles & custom rules
         val existingIds = saved.map { it.id }.toSet()
         val missingBuiltIns = EventTriggerTemplates.builtInSystemToggles.filter { it.id !in existingIds }
         val merged = if (missingBuiltIns.isEmpty()) saved else missingBuiltIns + saved
@@ -418,32 +450,90 @@ class EventTriggersStore(context: Context) {
     }
 }
 
+/**
+ * Bulletproof system event receiver that tracks BOTH explicit power broadcasts AND
+ * [BatteryManager.EXTRA_PLUGGED] state transitions inside [Intent.ACTION_BATTERY_CHANGED]
+ * (critical for ColorOS / RealmeUI / OxygenOS / MIUI where POWER_CONNECTED/DISCONNECTED
+ * can be delayed or suppressed), with duplicate-event deduplication.
+ */
 class VenomSystemEventReceiver(
     private val onEvent: (TriggerEventType) -> Unit
 ) : BroadcastReceiver() {
     @Volatile private var lastBatteryPct: Int = -1
+    @Volatile private var lastPluggedState: Int = -1
+    @Volatile private var lastPowerEventType: TriggerEventType? = null
+    @Volatile private var lastPowerEventAtMs: Long = 0L
+    @Volatile private var lastBluetoothEventAtMs: Long = 0L
     @Volatile private var initialHeadsetStickySeen: Boolean = false
+
+    private fun emitPowerEventDeduped(eventType: TriggerEventType) {
+        val now = System.currentTimeMillis()
+        if (lastPowerEventType == eventType && (now - lastPowerEventAtMs) < 2500L) {
+            return
+        }
+        lastPowerEventType = eventType
+        lastPowerEventAtMs = now
+        onEvent(eventType)
+    }
+
+    private fun emitBluetoothConnectedDeduped() {
+        val now = System.currentTimeMillis()
+        if ((now - lastBluetoothEventAtMs) < 3000L) return
+        lastBluetoothEventAtMs = now
+        onEvent(TriggerEventType.BLUETOOTH_CONNECTED)
+    }
 
     override fun onReceive(context: Context, intent: Intent?) {
         when (intent?.action) {
             Intent.ACTION_BATTERY_CHANGED -> {
+                val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
+                val prevPlugged = lastPluggedState
+                lastPluggedState = plugged
+                if (prevPlugged != -1) {
+                    val wasPlugged = prevPlugged != 0
+                    val isPlugged = plugged != 0
+                    if (!wasPlugged && isPlugged) {
+                        emitPowerEventDeduped(TriggerEventType.CHARGER_CONNECTED)
+                    } else if (wasPlugged && !isPlugged) {
+                        emitPowerEventDeduped(TriggerEventType.CHARGER_DISCONNECTED)
+                    }
+                }
+
                 val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
                 val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
-                val pct = (level * 100) / scale
-                val prev = lastBatteryPct
-                lastBatteryPct = pct
-                // Ignore initial sticky delivery; fire on genuine threshold crossings
-                if (prev != -1) {
-                    if (pct in 1..20 && prev > 20) {
-                        onEvent(TriggerEventType.BATTERY_LOW)
-                    } else if (pct >= 100 && prev < 100) {
-                        onEvent(TriggerEventType.BATTERY_FULL)
+                if (level >= 0) {
+                    val pct = (level * 100) / scale
+                    val prev = lastBatteryPct
+                    lastBatteryPct = pct
+                    if (prev != -1) {
+                        if (pct in 1..20 && prev > 20) {
+                            onEvent(TriggerEventType.BATTERY_LOW)
+                        } else if (pct >= 100 && prev < 100) {
+                            onEvent(TriggerEventType.BATTERY_FULL)
+                        }
                     }
                 }
             }
-            Intent.ACTION_POWER_CONNECTED -> onEvent(TriggerEventType.CHARGER_CONNECTED)
-            Intent.ACTION_POWER_DISCONNECTED -> onEvent(TriggerEventType.CHARGER_DISCONNECTED)
-            BluetoothDevice.ACTION_ACL_CONNECTED -> onEvent(TriggerEventType.BLUETOOTH_CONNECTED)
+            Intent.ACTION_POWER_CONNECTED -> {
+                lastPluggedState = BatteryManager.BATTERY_PLUGGED_AC
+                emitPowerEventDeduped(TriggerEventType.CHARGER_CONNECTED)
+            }
+            Intent.ACTION_POWER_DISCONNECTED -> {
+                lastPluggedState = 0
+                emitPowerEventDeduped(TriggerEventType.CHARGER_DISCONNECTED)
+            }
+            BluetoothDevice.ACTION_ACL_CONNECTED -> {
+                emitBluetoothConnectedDeduped()
+            }
+            BluetoothAdapter.ACTION_CONNECTION_STATE_CHANGED -> {
+                val state = intent.getIntExtra(
+                    BluetoothAdapter.EXTRA_CONNECTION_STATE,
+                    BluetoothAdapter.STATE_DISCONNECTED
+                )
+                if (state == BluetoothAdapter.STATE_CONNECTED) {
+                    emitBluetoothConnectedDeduped()
+                }
+            }
             Intent.ACTION_HEADSET_PLUG -> {
                 if (!initialHeadsetStickySeen) {
                     initialHeadsetStickySeen = true
@@ -462,6 +552,7 @@ class VenomSystemEventReceiver(
             addAction(Intent.ACTION_POWER_CONNECTED)
             addAction(Intent.ACTION_POWER_DISCONNECTED)
             addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
+            addAction(BluetoothAdapter.ACTION_CONNECTION_STATE_CHANGED)
             addAction(Intent.ACTION_HEADSET_PLUG)
         }
     }

@@ -1,3 +1,10 @@
+## v1.0.171 (Build 172) — 24/7 Foreground Service Event Triggers Fix
+- **Dedicated 24/7 Foreground Service (`VenomEventTriggersService`)**: Moved Event Triggers completely out of `VenomViewModel` into its own independent `START_STICKY` Foreground Service (`stopWithTask="false"`, `foregroundServiceType="dataSync"`, dedicated notification channel `CHANNEL_EVENT_TRIGGERS`) so triggers keep working even when Venom AI is closed, swiped from Recents, or screen is locked.
+- **ColorOS / RealmeUI / MIUI Charger Fix (`BatteryManager.EXTRA_PLUGGED`)**: Upgraded `VenomSystemEventReceiver` to track real-time `EXTRA_PLUGGED` state transitions inside `ACTION_BATTERY_CHANGED` alongside `ACTION_POWER_CONNECTED` / `ACTION_POWER_DISCONNECTED` (deduped) + `BluetoothAdapter.ACTION_CONNECTION_STATE_CHANGED`, so charger plug/unplug & Bluetooth fire reliably on every Android phone.
+- **Standalone Gemini Live Native Voice + Short WakeLock**: `VenomEventTriggersService` speaks directly via Gemini Live native voice (`24kHz` PCM16 `AudioTrack`) using saved `SecurePreferences` (or routes through an active Live session when open), backed by a short 20s `PARTIAL_WAKE_LOCK` for screen-off reliability.
+- **Auto-Restart on Reboot & Swipe-Away**: Added `VenomEventTriggersBootReceiver` (`BOOT_COMPLETED`, `LOCKED_BOOT_COMPLETED`, `MY_PACKAGE_REPLACED`, `ACTION_RESTART`).
+- **Live Status & 1-Tap Battery Unrestricted UI**: Added live Foreground Service status badge and 1-tap `Allow Battery Unrestricted` button directly inside `EventTriggersScreen`.
+
 # Venom Ai v1.0.170 (Build 171) — Multi-Session Live Transcript & Dedicated Local Chat History
 
 ### What's New

@@ -25,6 +25,15 @@ class VenomApplication : Application() {
                 setShowBadge(false)
             }
 
+            val triggersChannel = NotificationChannel(
+                CHANNEL_EVENT_TRIGGERS,
+                "Venom Event Triggers (24/7)",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Keeps charger, battery, Bluetooth, headset & Wi-Fi triggers active even when app is closed"
+                setShowBadge(false)
+            }
+
             val updateChannel = NotificationChannel(
                 CHANNEL_APP_UPDATES,
                 "Venom Ai Updates",
@@ -44,6 +53,7 @@ class VenomApplication : Application() {
             }
 
             manager.createNotificationChannel(liveChannel)
+            manager.createNotificationChannel(triggersChannel)
             manager.createNotificationChannel(updateChannel)
             manager.createNotificationChannel(buildStudioChannel)
         }
@@ -51,6 +61,7 @@ class VenomApplication : Application() {
 
     companion object {
         const val CHANNEL_LIVE_VOICE = "venom_live_voice_channel"
+        const val CHANNEL_EVENT_TRIGGERS = "venom_event_triggers_channel"
         const val CHANNEL_APP_UPDATES = "venom_app_updates_channel"
         const val CHANNEL_BUILD_STUDIO = "venom_build_studio_channel"
     }
