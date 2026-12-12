@@ -5046,6 +5046,24 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun onUserAuthenticated(user: com.venomai.free.auth.VenomAuthUser) {
         viewModelScope.launch {
+            // 0. Auto-fill empty local personal profile from Google Display Name (100% local on-device only)
+            val currentProfile = _uiState.value.userProfile
+            val googleName = user.displayName.trim().take(UserPersonalProfile.MAX_NAME_LENGTH)
+            if (currentProfile.name.isBlank() && googleName.isNotBlank()) {
+                val autoNickname = if (currentProfile.nickname.isBlank()) {
+                    googleName.substringBefore(" ").take(UserPersonalProfile.MAX_NICKNAME_LENGTH)
+                } else {
+                    currentProfile.nickname
+                }
+                val autoFilled = currentProfile.copy(
+                    name = googleName,
+                    nickname = autoNickname
+                ).sanitized()
+                storage.saveUserProfile(autoFilled)
+                _uiState.update { it.copy(userProfile = autoFilled) }
+                addLog("PROFILE", "Auto-filled local profile name from Google Account (local-only)")
+            }
+
             val currentLicense = _uiState.value.licenseState
             // 1. Cross-account mismatch guard: if cached local license belonged to a DIFFERENT Google UID, reset to FREE!
             if (currentLicense.ownerUid.isNotBlank() && currentLicense.ownerUid != user.uid) {

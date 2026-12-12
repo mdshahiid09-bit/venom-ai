@@ -1,3 +1,11 @@
+## v1.0.175 (Build 176)
+- **Ultra-Clean Google Auth Landing Page**: Removed the cluttered middle feature card for a minimalist dark welcome screen and added the official 4-color Google "G" vector logo (`ic_google_logo.xml`) on the `Continue with Google` button.
+- **Upgraded Personal Information Screen**:
+  - **Google Account Profile Card**: Displays real Google profile photo (async load with initials fallback), Display Name, Email, Verified badge, Active Plan pill, Short UID, and 1-tap `Sign Out / Switch Google Account` with confirmation.
+  - **Quick Account Stats**: 4-tile overview showing Active Plan, License Key status, Saved Memories count, and Local Chat Sessions count.
+  - **Auto-Fill Local Profile**: Automatically populates empty local `Name` & `Nickname` from the signed-in Google Display Name on first sign-in (100% local on-device, never synced to cloud).
+  - **Preferred Language, AI Tone & Emergency/Quick Contact**: Added optional chip selectors (`Hinglish`, `Hindi`, `English`, `Urdu`, `Punjabi`; `Friendly`, `Casual`, `Professional`, `Concise`, `Motivational`) and Emergency/Quick Contact field fed into AI prompt context.
+
 ## v1.0.174 (Build 175) — Mandatory 1-Tap Google Sign-In Landing Page & UID-Bound Plan/License System
 - **1-Tap Google Sign-In Landing Page (`AuthLandingScreen` + `VenomGoogleAuthManager`)**: Powered by Android Credential Manager + Firebase Auth (`Continue with Google`). Mandatory first-time authentication right after Splash with instant Google account picker.
 - **UID-Bound RTDB User Directory (`/users/{uid}`)**: Automatically syncs each signed-in user's `uid`, `email`, `displayName`, `planTier`, `licenseKeyId`, `licenseStatus`, `expiresAtMs`, `geminiKeyConfigured` + masked preview, and `boundDeviceId` to Firebase RTDB so Admin & user always know exactly which user owns which plan & key.

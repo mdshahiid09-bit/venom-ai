@@ -795,12 +795,19 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onPreviewVoice = { voiceId -> viewModel.previewVoice(voiceId) }
                 )
 
-                AppScreen.PersonalInfoSection -> PersonalInfoScreen(
-                    uiState = uiState,
-                    onBack = { viewModel.navigateBack() },
-                    onSaveProfile = { viewModel.saveUserProfile(it) },
-                    onClearAllProfile = { viewModel.clearUserProfile() }
-                )
+                AppScreen.PersonalInfoSection -> {
+                    val savedChatSessions by viewModel.chatSessions.collectAsStateWithLifecycle()
+                    PersonalInfoScreen(
+                        uiState = uiState,
+                        authUser = authState.user,
+                        chatSessionsCount = savedChatSessions.size,
+                        onBack = { viewModel.navigateBack() },
+                        onSaveProfile = { viewModel.saveUserProfile(it) },
+                        onClearAllProfile = { viewModel.clearUserProfile() },
+                        onSignOut = { viewModel.signOutGoogleAccount(context) },
+                        onOpenPlans = { viewModel.navigateTo(AppScreen.PlansLicenseSection) }
+                    )
+                }
 
                 AppScreen.CustomInstructionsSection -> GlobalInstructionsScreen(
                     uiState = uiState,

@@ -15,6 +15,9 @@ data class UserPersonalProfile(
     val dateOfBirth: String = "", // ISO YYYY-MM-DD (age is always calculated dynamically, never stored)
     val religion: String = "", // Optional: Muslim, Hindu, Sikh, Christian
     val occupation: String = "",
+    val preferredLanguage: String = "", // Optional: Hinglish, Hindi, English, Urdu, Punjabi
+    val preferredTone: String = "", // Optional: Friendly, Casual, Professional, Concise, Motivational
+    val emergencyContact: String = "", // Optional: e.g. Mom - 98XXXXXXXX
     val additionalInfo: String = ""
 ) {
     fun hasAnyData(): Boolean =
@@ -24,6 +27,9 @@ data class UserPersonalProfile(
             dateOfBirth.isNotBlank() ||
             religion.isNotBlank() ||
             occupation.isNotBlank() ||
+            preferredLanguage.isNotBlank() ||
+            preferredTone.isNotBlank() ||
+            emergencyContact.isNotBlank() ||
             additionalInfo.isNotBlank()
 
     fun savedFieldCount(): Int {
@@ -34,6 +40,9 @@ data class UserPersonalProfile(
         if (dateOfBirth.isNotBlank()) count++
         if (religion.isNotBlank()) count++
         if (occupation.isNotBlank()) count++
+        if (preferredLanguage.isNotBlank()) count++
+        if (preferredTone.isNotBlank()) count++
+        if (emergencyContact.isNotBlank()) count++
         if (additionalInfo.isNotBlank()) count++
         return count
     }
@@ -52,6 +61,8 @@ data class UserPersonalProfile(
     fun sanitized(): UserPersonalProfile {
         val cleanReligion = RELIGION_OPTIONS.firstOrNull { it.equals(religion.trim(), ignoreCase = true) } ?: ""
         val cleanGender = GENDER_OPTIONS.firstOrNull { it.equals(gender.trim(), ignoreCase = true) } ?: ""
+        val cleanLanguage = LANGUAGE_PREF_OPTIONS.firstOrNull { it.equals(preferredLanguage.trim(), ignoreCase = true) } ?: ""
+        val cleanTone = TONE_PREF_OPTIONS.firstOrNull { it.equals(preferredTone.trim(), ignoreCase = true) } ?: ""
         val cleanDob = if (isValidDob(dateOfBirth.trim())) dateOfBirth.trim() else ""
         return UserPersonalProfile(
             name = name.trim().take(MAX_NAME_LENGTH),
@@ -60,6 +71,9 @@ data class UserPersonalProfile(
             dateOfBirth = cleanDob,
             religion = cleanReligion,
             occupation = occupation.trim().take(MAX_OCCUPATION_LENGTH),
+            preferredLanguage = cleanLanguage,
+            preferredTone = cleanTone,
+            emergencyContact = emergencyContact.trim().take(MAX_EMERGENCY_CONTACT_LENGTH),
             additionalInfo = DeveloperIdentity.sanitizeCustomInstruction(additionalInfo)
                 .take(MAX_ADDITIONAL_INFO_LENGTH)
         )
@@ -82,18 +96,25 @@ data class UserPersonalProfile(
         }
         if (clean.religion.isNotBlank()) lines.add("- Optional Religion Preference: ${clean.religion}")
         if (clean.occupation.isNotBlank()) lines.add("- Occupation: ${clean.occupation}")
+        if (clean.preferredLanguage.isNotBlank()) lines.add("- Preferred Language: ${clean.preferredLanguage}")
+        if (clean.preferredTone.isNotBlank()) lines.add("- Preferred Communication Tone: ${clean.preferredTone}")
+        if (clean.emergencyContact.isNotBlank()) lines.add("- Emergency / Quick Contact: ${clean.emergencyContact}")
         if (clean.additionalInfo.isNotBlank()) lines.add("- Additional Personal Info: ${clean.additionalInfo}")
         return lines
     }
 
     companion object {
+        const val TOTAL_PROFILE_FIELDS = 10
         const val MAX_NAME_LENGTH = 80
         const val MAX_NICKNAME_LENGTH = 60
         const val MAX_OCCUPATION_LENGTH = 120
+        const val MAX_EMERGENCY_CONTACT_LENGTH = 100
         const val MAX_ADDITIONAL_INFO_LENGTH = 500
 
         val GENDER_OPTIONS = listOf("Male", "Female", "Boy", "Girl", "Other", "Non-binary", "Prefer not to say")
         val RELIGION_OPTIONS = listOf("Muslim", "Hindu", "Sikh", "Christian")
+        val LANGUAGE_PREF_OPTIONS = listOf("Hinglish", "Hindi", "English", "Urdu", "Punjabi")
+        val TONE_PREF_OPTIONS = listOf("Friendly", "Casual", "Professional", "Concise", "Motivational")
 
         private val DOB_FORMATTER: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE
 
