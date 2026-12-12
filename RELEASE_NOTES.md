@@ -1,3 +1,9 @@
+## v1.0.180 (Build 181) — Top-Priority Master Admin AI Brain, Live RTDB Analytics & Gold Badges
+- **Priority #1 Master Admin Creator Lock (`[0A. VERIFIED MASTER ADMIN & CREATOR LOCK]`)**: Placed at the very top of `SystemPromptEngine` (above Identity, Personality & Girlfriend Mode) so Venom AI always recognizes Shahid (`Officialshahid156@gmail.com`) as Boss / Creator with a loyal JARVIS-style greeting, GF Mode Creator coexistence, proactive 1-line error alerts, and zero upgrade nags.
+- **Strictly Read-Only Live RTDB User & License Stats**: Upgraded `admin_user_plan_inspector` (`FirebaseRtdbRepository.fetchLiveAdminStats`) to aggregate live total registered users, `FREE / PRO / MAX / ADMIN` breakdown, and active license counts without writing to RTDB or exposing any PII/secrets.
+- **All 5 Voice/Chat Admin Commands Wired (`Rule #29`)**: Added explicit routing in `SystemPromptEngine` plus `admin_feature_lab(action='open_admin_center')` so saying *"Admin Command Center open karo"*, *"Kitne users hain?"*, *"App health audit karo"*, *"Recent errors dikhao"*, or *"Free preview mode me switch karo"* executes immediately.
+- **Subtle Gold `★ ADMIN • CREATOR` Header Badges**: Added 1-tap Gold badges on both Home screen and Chat screen headers (only visible to verified Master Admin) opening the Admin Command Center.
+
 ## v1.0.179 (Build 180) — Fix Master Admin RTDB Revalidation Bug
 - **Fixed False "License key invalid or deleted by Admin" Revert on Master Admin**: Prevented `VenomViewModel` startup/live RTDB license listener and `refreshCurrentLicense()` from querying Firebase RTDB `/licenses/` for the zero-key Master Admin sentinel (`VNM-ADMIN-MASTER-VERIFIED`) or Plan Preview simulation keys (`SIM-*`).
 - **Auto-Cleared Stale Error Banner**: Master Admin auto-unlock now clears any stale license error banner immediately on sign-in.

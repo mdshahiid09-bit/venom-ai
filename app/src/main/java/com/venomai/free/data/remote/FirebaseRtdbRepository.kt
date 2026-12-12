@@ -27,6 +27,21 @@ import kotlin.coroutines.resume
  * - Maintains a local offline cache so startup never blocks or crashes when offline.
  * - Detaches any active maintenance listener via [detachListeners].
  */
+
+data class AdminLiveRtdbStats(
+    val totalUsers: Int = 0,
+    val freeUsers: Int = 0,
+    val proUsers: Int = 0,
+    val maxUsers: Int = 0,
+    val adminUsers: Int = 0,
+    val totalLicenses: Int = 0,
+    val activeLicenses: Int = 0,
+    val inactiveLicenses: Int = 0,
+    val usersReadable: Boolean = false,
+    val licensesReadable: Boolean = false,
+    val note: String = ""
+)
+
 class FirebaseRtdbRepository(
     context: Context
 ) {
@@ -310,6 +325,74 @@ class FirebaseRtdbRepository(
      * Syncs daily Free voice & Girlfriend usage against `/free_voice_usage/<deviceHash>` so
      * clearing app data or updating the app cannot reset today's used seconds.
      */
+
+    /**
+     * Strictly READ-ONLY live RTDB analytics for verified Master Admin.
+     * Aggregates counts only (never returns raw user emails, UIDs, keys, or PII).
+     */
+    suspend fun fetchLiveAdminStats(): AdminLiveRtdbStats {
+        val db = getDatabaseOrNull()
+            ?: return AdminLiveRtdbStats(note = "Firebase RTDB unavailable (offline or not initialized).")
+        var totalUsers = 0
+        var freeUsers = 0
+        var proUsers = 0
+        var maxUsers = 0
+        var adminUsers = 0
+        var usersReadable = false
+        val notes = mutableListOf<String>()
+
+        val usersRes = fetchSingleValue(db.getReference(FirebaseRtdbPaths.USERS_ROOT))
+        if (usersRes.isSuccess) {
+            usersReadable = true
+            val rawMap = usersRes.getOrNull() as? Map<*, *>
+            rawMap?.values?.forEach { entry ->
+                val userMap = entry as? Map<*, *> ?: return@forEach
+                totalUsers++
+                val tier = (userMap["planTier"]?.toString() ?: "FREE").trim().uppercase()
+                when (tier) {
+                    "ADMIN" -> adminUsers++
+                    "MAX" -> maxUsers++
+                    "PRO" -> proUsers++
+                    else -> freeUsers++
+                }
+            }
+        } else {
+            notes += "/users read blocked by RTDB rules (${usersRes.exceptionOrNull()?.message?.take(80) ?: "permission_denied"})"
+        }
+
+        var totalLicenses = 0
+        var activeLicenses = 0
+        var inactiveLicenses = 0
+        var licensesReadable = false
+        val licRes = fetchSingleValue(db.getReference(FirebaseRtdbPaths.LICENSES_PUBLIC_STATUS_ROOT))
+        if (licRes.isSuccess) {
+            licensesReadable = true
+            val rawMap = licRes.getOrNull() as? Map<*, *>
+            rawMap?.values?.forEach { entry ->
+                val licMap = entry as? Map<*, *> ?: return@forEach
+                totalLicenses++
+                val status = (licMap["status"]?.toString() ?: "").trim().uppercase()
+                if (status == "ACTIVE" || status == "EVALUATION") activeLicenses++ else inactiveLicenses++
+            }
+        } else {
+            notes += "/licenses_public_status parent read blocked by RTDB rules"
+        }
+
+        return AdminLiveRtdbStats(
+            totalUsers = totalUsers,
+            freeUsers = freeUsers,
+            proUsers = proUsers,
+            maxUsers = maxUsers,
+            adminUsers = adminUsers,
+            totalLicenses = totalLicenses,
+            activeLicenses = activeLicenses,
+            inactiveLicenses = inactiveLicenses,
+            usersReadable = usersReadable,
+            licensesReadable = licensesReadable,
+            note = notes.joinToString("; ")
+        )
+    }
+
     suspend fun fetchUserAccountRecord(uid: String): RemoteUserAccountRecord? {
         val cleanUid = uid.trim().replace(Regex("[^A-Za-z0-9_-]"), "")
         if (cleanUid.isEmpty()) return null

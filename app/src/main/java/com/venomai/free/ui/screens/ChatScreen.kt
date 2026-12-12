@@ -122,6 +122,8 @@ fun ChatScreen(
     onRegenerateTaskMedia: (com.venomai.free.taskagent.TaskMediaArtifact, String) -> Unit = { _, _ -> },
     onClearTaskChat: () -> Unit = {},
     onTaskFeedback: (String) -> Unit = {},
+    isVerifiedMasterAdmin: Boolean = false,
+    onOpenAdminCenter: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var selectedChatTab by remember { mutableStateOf(0) } // 0 = Live Transcript, 1 = Tasks
@@ -295,6 +297,24 @@ fun ChatScreen(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (isVerifiedMasterAdmin) {
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color(0x28F59E0B))
+                            .border(1.dp, Color(0x88F59E0B), CircleShape)
+                            .clickable(onClick = onOpenAdminCenter)
+                            .padding(horizontal = 9.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = "★ ADMIN • CREATOR",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFFBBF24),
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                }
             }
 
             Row(

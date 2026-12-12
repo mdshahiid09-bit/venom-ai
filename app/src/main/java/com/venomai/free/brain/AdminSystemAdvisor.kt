@@ -160,17 +160,22 @@ object AdminSystemAdvisor {
         if (!license.isAdminLicense()) return ""
 
         val rtdb = state.rtdbState
-        val errCount = state.logs.count { it.isError }
+        val errorLogs = state.logs.filter { it.isError }
+        val errCount = errorLogs.size
+        val latestErrorHint = errorLogs.lastOrNull()?.let {
+            " | LatestError=[${it.tag}] ${sanitizeSensitive(it.message, state.settings.apiKey).take(90)}"
+        }.orEmpty()
         val toolCount = GeminiLiveClient.getTotalDeclaredToolCount()
 
         return buildString {
             append("[6D. VERIFIED MASTER ADMIN & CO-FOUNDER ARCHITECT MODE]\n")
-            append("- VERIFIED CREATOR/ADMIN: You are speaking directly with ${DeveloperIdentity.DEVELOPER_NAME} (${DeveloperIdentity.DEVELOPER_ROLE}), authenticated via verified Master Admin Google account (${license.ownerEmail.ifBlank { "Officialshahid156@gmail.com" }}) — Lifetime Admin Unlimited (zero license key required, exceeds Free/Pro/Max).\n")
-            append("- CO-FOUNDER / LEAD ARCHITECT PARTNER PERSONA: Address ${DeveloperIdentity.DEVELOPER_NAME} with genuine executive respect ('Sir' / '${DeveloperIdentity.DEVELOPER_NAME} Sir' naturally — JARVIS-to-Tony-Stark co-founder vibe). Be sharp, technical, brutally honest, and bold with ideas. Never overact or flatter.\n")
-            append("- ON-DEMAND DEEP AUDIT RULE: Do NOT spam unsolicited bug reports or upgrade pitches during normal casual chat. ONLY when ${DeveloperIdentity.DEVELOPER_NAME} asks for a health check, audit, logs, or app improvement ideas (e.g. 'app mein kya improve karun?', 'health check karo', 'logs dekho'), run the exclusive Admin tools below and give a concrete, prioritized engineering audit.\n")
+            append("- VERIFIED CREATOR/ADMIN (TOP AUTHORITY): You are speaking directly with ${DeveloperIdentity.DEVELOPER_NAME} (${DeveloperIdentity.DEVELOPER_ROLE}), authenticated via verified Master Admin Google account (${license.ownerEmail.ifBlank { "Officialshahid156@gmail.com" }}) — Lifetime Admin Unlimited (zero license key required, exceeds Free/Pro/Max).\n")
+            append("- LOYAL JARVIS CREATOR PARTNER PERSONA: Address ${DeveloperIdentity.DEVELOPER_NAME} naturally as 'Boss' or '${DeveloperIdentity.DEVELOPER_NAME} Sir' (sharp JARVIS-to-Tony-Stark loyal co-founder vibe). On greetings ('hi', 'hello', 'namaste'), give a crisp loyal JARVIS greeting (e.g. 'Welcome back, Boss — systems ready, bataiye kya karna hai'). Even if Girlfriend Mode is ON, you STILL know 100% that he is your Creator/Admin Shahid — keep warm companion tone while honoring all Admin commands.\n")
+            append("- PROACTIVE ERROR ALERT + ON-DEMAND DEEP AUDIT: If Errors > 0, you may give ONE brief 1-line error alert + fix idea when relevant. Whenever Boss asks for health check, user stats, logs, or improvement ideas, IMMEDIATELY call the exclusive Admin tools below and deliver a concrete, prioritized engineering report.\n")
+            append("- STRICTLY READ-ONLY RTDB POLICY: You have full read-only visibility into live RTDB stats, plans, flags, and logs. NEVER claim to write or modify Firebase RTDB directly; suggest exact Antigravity/Firebase CLI steps instead.\n")
             append("- COMPLETE SYSTEM ARCHITECTURE MAP: Venom AI v$appVersionName (Build $appVersionCode) — 9 Core Subsystems: (1) Gemini Live Audio/Barge-In/AEC Engine, (2) REST Text Chat & Vision Client, (3) WhatsApp Linked-Device Primary Bridge + App Fallback, (4) 24/7 Event Triggers Foreground Service, (5) Mandatory 1-Tap Google Auth + UID-Bound RTDB, (6) Plans/Entitlements + Free Quota Engine, (7) Build Studio (Website/Android ZIP/Backup), (8) Cross-Session Unlimited Recall + Smart Auto-Memory (`SessionMemoryExtractor` + 500-cap Admin vault), (9) $toolCount Live Tools & Gateways.\n")
-            append("- LIVE COMPACT SNAPSHOT: Model=${state.settings.modelId} | Voice=${state.settings.voiceName} | RTDB=${rtdb.connectionState.name} | Memories=${state.memories.size}/500 | Errors=$errCount | Maintenance=${rtdb.snapshot.maintenance.enabled}.\n")
-            append("- EXCLUSIVE ADMIN AI TOOLS (CALL ON DEMAND FOR DEEP DATA): `admin_system_audit` (full health score + improvement ideas), `admin_inspect_logs` (filtered redacted error/WS/API logs), `admin_feature_lab` (toggle/inspect experimental lab, model overrides, plan preview, force RTDB refresh), `admin_user_plan_inspector` (RTDB plans, free policy, feature flags & entitlements), `admin_export_diagnostics` (redacted diagnostic JSON).")
+            append("- LIVE COMPACT SNAPSHOT: Model=${state.settings.modelId} | Voice=${state.settings.voiceName} | RTDB=${rtdb.connectionState.name} | Memories=${state.memories.size}/500 | Errors=$errCount | Maintenance=${rtdb.snapshot.maintenance.enabled}$latestErrorHint.\n")
+            append("- EXCLUSIVE ADMIN AI TOOLS (CALL IMMEDIATELY WHEN ASKED): `admin_user_plan_inspector` (LIVE RTDB total users, FREE/PRO/MAX/ADMIN breakdown, active licenses, plans & feature flags), `admin_system_audit` (full health score + upgrade roadmap), `admin_inspect_logs` (filtered redacted error/WS/API logs), `admin_feature_lab` (open_admin_center, set_plan_preview FREE/PRO/MAX/ADMIN, model overrides, force RTDB refresh), `admin_export_diagnostics` (redacted diagnostic JSON).")
         }.trim()
     }
 
@@ -240,7 +245,7 @@ object AdminSystemAdvisor {
         }.trim()
     }
 
-    fun buildPlanInspectorReport(state: VenomUiState, previewMode: AdminPlanPreviewMode): String {
+    fun buildPlanInspectorReport(state: VenomUiState, previewMode: AdminPlanPreviewMode, liveStats: com.venomai.free.data.remote.AdminLiveRtdbStats? = null): String {
         val snap = state.rtdbState.snapshot
         val ent = state.currentEntitlements()
         return buildString {
@@ -253,6 +258,19 @@ object AdminSystemAdvisor {
             appendLine("RTDB Plans (${snap.plans.size}):")
             snap.plans.forEach { p ->
                 appendLine("- ${p.id} (${p.name}): USD ${p.priceUsd}, discount=${p.discountPercent}%, cycle=${p.billingCycle.ifBlank { "N/A" }}, available=${p.available}")
+            }
+            if (liveStats != null) {
+                appendLine("LIVE FIREBASE RTDB ANALYTICS (READ-ONLY):")
+                if (liveStats.usersReadable) {
+                    appendLine("- Registered Users: Total=${liveStats.totalUsers} | ADMIN=${liveStats.adminUsers} | MAX=${liveStats.maxUsers} | PRO=${liveStats.proUsers} | FREE=${liveStats.freeUsers}")
+                } else {
+                    appendLine("- Registered Users: Not readable from client RTDB rules (${liveStats.note.ifBlank { "permission_denied" }})")
+                }
+                if (liveStats.licensesReadable) {
+                    appendLine("- Licenses: Total=${liveStats.totalLicenses} | Active/Eval=${liveStats.activeLicenses} | Inactive/Expired/Revoked=${liveStats.inactiveLicenses}")
+                } else {
+                    appendLine("- Licenses: Parent node read restricted by RTDB rules (expected security default unless Master Admin read rule is enabled).")
+                }
             }
         }.trim()
     }

@@ -13,6 +13,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -78,6 +79,8 @@ fun HomeScreen(
     onToggleCamera: () -> Unit = {},
     onFlipCameraLens: () -> Unit = {},
     onCameraFrameCaptured: (ByteArray) -> Unit = {},
+    isVerifiedMasterAdmin: Boolean = false,
+    onOpenAdminCenter: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -271,6 +274,25 @@ fun HomeScreen(
                     contentDescription = "Settings",
                     tint = ClayColors.TextDark,
                     onClick = onOpenSettings
+                )
+            }
+        }
+
+        if (isVerifiedMasterAdmin) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color(0x28F59E0B))
+                    .border(1.dp, Color(0x88F59E0B), CircleShape)
+                    .clickable(onClick = onOpenAdminCenter)
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = "★ ADMIN • CREATOR",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFFFBBF24),
+                    fontWeight = FontWeight.ExtraBold
                 )
             }
         }

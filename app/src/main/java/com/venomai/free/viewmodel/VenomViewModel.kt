@@ -5341,7 +5341,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         _adminRoadmapItems.value = adminLabStore.deleteRoadmapItem(id)
     }
 
-    private fun executeAdminTool(
+    private suspend fun executeAdminTool(
         name: String,
         args: kotlinx.serialization.json.JsonObject
     ): ToolExecutionResult {
@@ -5373,8 +5373,13 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 ToolExecutionResult(report, "Inspected Admin logs (${filter.ifBlank { "all" }})")
             }
             "admin_user_plan_inspector" -> {
-                val report = com.venomai.free.brain.AdminSystemAdvisor.buildPlanInspectorReport(state, _adminPlanPreviewMode.value)
-                ToolExecutionResult(report, "Inspected RTDB plans & entitlements")
+                val liveStats = runCatching { rtdbRepository.fetchLiveAdminStats() }.getOrNull()
+                val report = com.venomai.free.brain.AdminSystemAdvisor.buildPlanInspectorReport(
+                    state = state,
+                    previewMode = _adminPlanPreviewMode.value,
+                    liveStats = liveStats
+                )
+                ToolExecutionResult(report, "Inspected live RTDB stats & plans")
             }
             "admin_export_diagnostics" -> {
                 val json = com.venomai.free.brain.AdminSystemAdvisor.buildExportDiagnosticsJson(
@@ -5391,6 +5396,13 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 val action = args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
                 val value = args["value"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
                 when (action) {
+                    "open_admin_center", "open", "open_command_center" -> {
+                        navigateTo(AppScreen.AdminCommandCenterSection)
+                        ToolExecutionResult(
+                            "Opened Admin Command Center screen for Boss.",
+                            "Opened Admin Command Center"
+                        )
+                    }
                     "set_verbose_logging" -> {
                         val enabled = value.equals("true", ignoreCase = true) || value.equals("on", ignoreCase = true)
                         saveAdminLabConfig(_adminLabConfig.value.copy(verboseDebugLogging = enabled))
@@ -5403,11 +5415,11 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                         selectAdminPlanPreview(mode)
                         ToolExecutionResult("Admin Plan Preview mode switched to ${mode.label}.", "Preview: ${mode.label}")
                     }
-                    "force_refresh_rtdb" -> {
+                    "force_refresh_rtdb", "force_rtdb_sync" -> {
                         forceAdminRefreshRtdbAndRole()
                         ToolExecutionResult("Triggered RTDB Remote Config refresh & Admin role sync.", "Synced RTDB & Admin Role")
                     }
-                    "add_roadmap_idea" -> {
+                    "add_roadmap_idea", "add_roadmap" -> {
                         if (value.isBlank()) {
                             ToolExecutionResult("Please provide a title in 'value' for the roadmap idea.", "Missing roadmap title", isError = true)
                         } else {

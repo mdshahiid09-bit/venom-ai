@@ -965,7 +965,9 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                                     onAnnouncementViewed = { viewModel.markAnnouncementViewed(it) },
                                     onToggleCamera = { requestCameraAndToggle() },
                                     onFlipCameraLens = { viewModel.flipLiveCameraLens() },
-                                    onCameraFrameCaptured = { viewModel.onCameraFrameCaptured(it) }
+                                    onCameraFrameCaptured = { viewModel.onCameraFrameCaptured(it) },
+                                    isVerifiedMasterAdmin = com.venomai.free.auth.MasterAdminConfig.isVerifiedMasterAdmin(authState.user),
+                                    onOpenAdminCenter = { viewModel.navigateTo(AppScreen.AdminCommandCenterSection) }
                                 )
 
                                 MainTab.CHAT -> ChatScreen(
@@ -991,7 +993,9 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                                     onModifyTaskFileWithAi = { art, ins -> viewModel.modifyTaskFileWithAi(art, ins) },
                                     onRegenerateTaskMedia = { art, pr -> viewModel.regenerateTaskMedia(art, pr) },
                                     onClearTaskChat = { viewModel.clearTaskHistory() },
-                                    onTaskFeedback = { viewModel.showSnackbar(it) }
+                                    onTaskFeedback = { viewModel.showSnackbar(it) },
+                                    isVerifiedMasterAdmin = com.venomai.free.auth.MasterAdminConfig.isVerifiedMasterAdmin(authState.user),
+                                    onOpenAdminCenter = { viewModel.navigateTo(AppScreen.AdminCommandCenterSection) }
                                 )
 
                                 MainTab.MEMORIES -> MemoriesSectionScreen(
