@@ -5287,7 +5287,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
         val announcer = GeminiLiveClient(object : GeminiLiveClient.Listener {
             override fun onSetupComplete(sessionId: Long, handshakeLatencyMs: Long) {
-                updateAnnounceClient?.sendStandaloneChatText(prompt)
+                updateAnnounceClient?.sendTextMessage(prompt)
             }
 
             override fun onAudioChunkReceived(
