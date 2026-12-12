@@ -86,3 +86,8 @@
 -keepclasseswithmembers class com.venomai.free.data.chat.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
+
+# ONNX Runtime Android (Voice Guardian v1.0.166+) & ScheduledStoryWorker (v1.0.167)
+-keep class ai.onnxruntime.** { *; }
+-dontwarn ai.onnxruntime.**
+-keep class com.venomai.free.comms.ScheduledStoryWorker { *; }

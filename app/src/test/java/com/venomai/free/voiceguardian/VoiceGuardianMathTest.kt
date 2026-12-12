@@ -46,9 +46,9 @@ class VoiceGuardianMathTest {
     @Test
     fun evaluateScore_rejectsShortSpeechBelow1200ms() {
         val result = VoiceGuardianMath.evaluateScore(
-            score = 0.92f,
-            speechDurationMs = 900L,
+            similarity = 0.92f,
             strictness = GuardianStrictness.LOW,
+            speechDurationMs = 900L,
             usedNeuralOnnx = true
         )
         assertFalse(result.isOwner)
@@ -57,11 +57,11 @@ class VoiceGuardianMathTest {
 
     @Test
     fun evaluateScore_enforcesStrictnessThresholds() {
-        val lowPass = VoiceGuardianMath.evaluateScore(0.46f, 1500L, GuardianStrictness.LOW, true)
-        val medFail = VoiceGuardianMath.evaluateScore(0.46f, 1500L, GuardianStrictness.MEDIUM, true)
-        val medPass = VoiceGuardianMath.evaluateScore(0.56f, 1500L, GuardianStrictness.MEDIUM, true)
-        val highFail = VoiceGuardianMath.evaluateScore(0.60f, 1500L, GuardianStrictness.HIGH, true)
-        val highPass = VoiceGuardianMath.evaluateScore(0.68f, 1500L, GuardianStrictness.HIGH, true)
+        val lowPass = VoiceGuardianMath.evaluateScore(0.46f, GuardianStrictness.LOW, 1500L, true)
+        val medFail = VoiceGuardianMath.evaluateScore(0.46f, GuardianStrictness.MEDIUM, 1500L, true)
+        val medPass = VoiceGuardianMath.evaluateScore(0.56f, GuardianStrictness.MEDIUM, 1500L, true)
+        val highFail = VoiceGuardianMath.evaluateScore(0.60f, GuardianStrictness.HIGH, 1500L, true)
+        val highPass = VoiceGuardianMath.evaluateScore(0.68f, GuardianStrictness.HIGH, 1500L, true)
 
         assertTrue(lowPass.isOwner)
         assertFalse(medFail.isOwner)
