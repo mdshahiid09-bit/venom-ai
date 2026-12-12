@@ -2164,8 +2164,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 steps = allRuns.mapIndexed { idx, run ->
                     com.venomai.free.modes.AgenticStepItem(
                         index = idx + 1,
-                        label = run.call.name.replace("_", " "),
-                        status = if (run.result.isError) "error" else "done"
+                        title = run.call.name.replace("_", " "),
+                        status = if (run.result.isError) "failed" else "done"
                     )
                 }
             )
