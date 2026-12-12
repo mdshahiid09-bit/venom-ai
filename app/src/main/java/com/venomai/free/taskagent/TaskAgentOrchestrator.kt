@@ -831,7 +831,7 @@ class TaskAgentOrchestrator(
             val workspaceDir = if (cfg.codingWorkspaceMode == "CUSTOM" && cfg.customCodingWorkspacePath.isNotBlank()) {
                 cfg.customCodingWorkspacePath.trim()
             } else {
-                fileEngine.getSandboxRoot().absolutePath
+                com.venomai.free.terminal.VenomLinuxSandbox.getSandboxRoot(appContext).absolutePath
             }
             val effectiveModel = selectedModel.ifBlank {
                 _uiState.value.agyBridgeStatus.models.firstOrNull().orEmpty()

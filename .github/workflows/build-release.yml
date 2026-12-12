@@ -83,6 +83,23 @@ jobs:
           fi
           python3 -c "import json; d=json.load(open('app/google-services.json')); assert d['project_info']['project_id']=='venom-ai-pro'; print('Verified google-services.json for', d['project_info']['project_id'])"
 
+      - name: Bundle ARM64 libproot.so for Built-In Linux Engine
+        run: |
+          mkdir -p app/src/main/jniLibs/arm64-v8a
+          PROOT_OUT="app/src/main/jniLibs/arm64-v8a/libproot.so"
+          if [ ! -s "$PROOT_OUT" ]; then
+            curl -fL --retry 3 --max-time 45 \
+              "https://github.com/proot-me/proot-static-build/releases/latest/download/proot-aarch64" \
+              -o "$PROOT_OUT" || rm -f "$PROOT_OUT"
+          fi
+          if [ -s "$PROOT_OUT" ]; then
+            chmod 755 "$PROOT_OUT"
+            file "$PROOT_OUT" || true
+            ls -lh "$PROOT_OUT"
+          else
+            echo "::warning::Could not fetch static proot-aarch64; continuing APK build without bundled libproot.so."
+          fi
+
       - name: Build Debug & Signed Release APKs
         env:
           KEYSTORE_FILE: ${{ runner.temp }}/venom-release.jks

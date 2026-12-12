@@ -7,6 +7,10 @@ on:
         description: "GitHub Release tag to publish venom-linux-arm64.tar.gz"
         required: true
         default: "linux-rootfs-v1"
+      agy_install_cmd:
+        description: "Optional shell command to pre-install agy CLI inside the ARM64 RootFS"
+        required: false
+        default: ""
   push:
     tags:
       - "linux-rootfs-*"
@@ -30,20 +34,26 @@ jobs:
         uses: docker/setup-buildx-action@v3
 
       - name: Build minimal ARM64 Linux RootFS (~350-400 MB)
+        env:
+          AGY_INSTALL_CMD: ${{ github.event.inputs.agy_install_cmd }}
         run: |
           mkdir -p out
           cat << 'EOF' > Dockerfile.rootfs
           FROM --platform=linux/arm64 debian:bookworm-slim
+          ARG AGY_INSTALL_CMD=""
           ENV DEBIAN_FRONTEND=noninteractive
           RUN apt-get update && apt-get install -y --no-install-recommends \
               ca-certificates curl git python3 python3-pip zip unzip tar gzip bash coreutils procps \
               && curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
               && apt-get install -y --no-install-recommends nodejs \
+              && if [ -n "$AGY_INSTALL_CMD" ]; then bash -lc "$AGY_INSTALL_CMD"; fi \
               && apt-get clean && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
           WORKDIR /root
           EOF
 
-          docker buildx build --platform linux/arm64 -f Dockerfile.rootfs -t venom-linux-arm64:latest --load .
+          docker buildx build --platform linux/arm64 \
+            --build-arg AGY_INSTALL_CMD="$AGY_INSTALL_CMD" \
+            -f Dockerfile.rootfs -t venom-linux-arm64:latest --load .
           CID=$(docker create --platform linux/arm64 venom-linux-arm64:latest /bin/sh)
           docker export "$CID" | gzip -6 > out/venom-linux-arm64.tar.gz
           docker rm -f "$CID"
