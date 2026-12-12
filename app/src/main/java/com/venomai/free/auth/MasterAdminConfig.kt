@@ -52,7 +52,6 @@ object MasterAdminConfig {
             isEvaluation = false,
             expiresAtMs = 0L, // Lifetime — never expires
             maxDevices = 999,
-            boundDeviceCount = 1,
             ownerUid = user.uid,
             ownerEmail = user.email.trim(),
             entitlements = listOf(

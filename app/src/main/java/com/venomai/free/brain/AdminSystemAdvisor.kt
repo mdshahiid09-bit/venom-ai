@@ -252,7 +252,7 @@ object AdminSystemAdvisor {
             appendLine("Feature Flags: GF=${snap.featureFlags.girlfriendModeEnabled} | VoiceStudio=${snap.featureFlags.voiceStudioEnabled} | Plans=${snap.featureFlags.plansScreenEnabled} | Announcements=${snap.featureFlags.announcementsEnabled} | Maintenance=${snap.maintenance.enabled}")
             appendLine("RTDB Plans (${snap.plans.size}):")
             snap.plans.forEach { p ->
-                appendLine("- ${p.id} (${p.name}): USD ${p.priceUsd}, discount=${p.discountPercent}%, validity=${p.validityDays}d")
+                appendLine("- ${p.id} (${p.name}): USD ${p.priceUsd}, discount=${p.discountPercent}%, cycle=${p.billingCycle.ifBlank { "N/A" }}, available=${p.available}")
             }
         }.trim()
     }

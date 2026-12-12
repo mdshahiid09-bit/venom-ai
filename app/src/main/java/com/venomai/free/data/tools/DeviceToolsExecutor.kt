@@ -1009,7 +1009,7 @@ class DeviceToolsExecutor(
             chatNotice = if (query.isBlank() || query.equals("recent", ignoreCase = true)) {
                 "Checked recent past sessions"
             } else {
-                "Searched past sessions for "$query""
+                "Searched past sessions for '$query'"
             }
         )
     }
