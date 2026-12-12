@@ -32,23 +32,26 @@ import java.net.URL
 data class BridgeServiceState(
     val serviceRunning: Boolean = false,
     val bridgeReachable: Boolean = false,
-    val mode: String = "STOPPED", // "BUILTIN_LINUX", "EXTERNAL_BRIDGE", "STARTING", "STOPPED"
+    val mode: String = "STOPPED", // "BUILTIN_LINUX", "STARTING", "NOT_INSTALLED", "STOPPED"
     val keepAlive24x7: Boolean = false,
     val restartCount: Int = 0,
-    val lastStatusText: String = "Engine idle"
+    val lastStatusText: String = "Built-In Linux Engine idle",
+    val engineLogs: List<String> = emptyList()
 )
 
 /**
- * Phase 2 & 3 — Venom Coding Engine Foreground Service (24/7 + Smart On-Demand).
- * - Automatically extracts bundled `assets/venom_agy_bridge.mjs` to `files/venom_bridge/`.
- * - When `venom_linux_rootfs` + `libproot.so` are installed, launches `node venom_agy_bridge.mjs`
- *   inside the isolated ARM64 Linux RootFS with an auto-restart watchdog (`START_STICKY`).
- * - When using external Termux bridge, monitors `127.0.0.1:8787` health and keeps status synced.
+ * Built-In Venom Linux Engine Foreground Service (100% Zero-Termux).
+ * - Automatically extracts bundled `assets/venom_agy_bridge.mjs` into `files/venom_bridge/`.
+ * - Provisions `/etc/resolv.conf` & `/etc/hosts` inside `venom_linux_rootfs`.
+ * - Launches `node /venom_bridge/venom_agy_bridge.mjs` inside `venom_linux_rootfs` via `libproot.so`
+ *   with `PROOT_NO_SECCOMP=1`, `PROOT_LOADER` (when bundled), `SSH_CONNECTION=1`, and SSL certs.
+ * - Drains live stdout/stderr into `engineLogs` and auto-restarts on crash.
  */
 class VenomBridgeService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var watchdogJob: Job? = null
+    private var logDrainJob: Job? = null
     private var childProcess: Process? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -60,13 +63,17 @@ class VenomBridgeService : Service() {
                 _state.update {
                     it.copy(
                         serviceRunning = false,
+                        bridgeReachable = false,
                         mode = "STOPPED",
-                        lastStatusText = "Venom Coding Engine stopped"
+                        lastStatusText = "Built-In Linux Engine stopped"
                     )
                 }
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
                 return START_NOT_STICKY
+            }
+            ACTION_RESTART -> {
+                stopChildProcess()
             }
         }
 
@@ -75,14 +82,14 @@ class VenomBridgeService : Service() {
         saveKeepAlive(applicationContext, keepAlive)
 
         ensureNotificationChannel()
-        startForeground(NOTIFICATION_ID, buildNotification("Starting Venom Coding Engine..."))
+        startForeground(NOTIFICATION_ID, buildNotification("Starting Built-In Linux Engine..."))
 
         _state.update {
             it.copy(
                 serviceRunning = true,
                 keepAlive24x7 = keepAlive,
                 mode = "STARTING",
-                lastStatusText = "Initializing Antigravity CLI bridge..."
+                lastStatusText = "Starting Built-In Linux Engine..."
             )
         }
 
@@ -95,41 +102,76 @@ class VenomBridgeService : Service() {
         return if (keepAlive) START_STICKY else START_NOT_STICKY
     }
 
+    private fun appendLog(line: String) {
+        val clean = line.trim()
+        if (clean.isEmpty()) return
+        _state.update { st ->
+            st.copy(engineLogs = (st.engineLogs + clean).takeLast(18))
+        }
+    }
+
     private suspend fun runWatchdogLoop() {
         val bridgeScript = extractBundledBridgeScript(applicationContext)
         var restarts = 0
 
         while (serviceScope.isActive) {
-            // 1. Check if bridge is already reachable on 127.0.0.1:8787 (either built-in or Termux)
             if (isLocalBridgeAlive()) {
-                val modeNow = if (childProcess?.isAlive == true) "BUILTIN_LINUX" else "EXTERNAL_BRIDGE"
-                val text = if (modeNow == "BUILTIN_LINUX") {
-                    "Built-In Linux Engine active (127.0.0.1:8787)"
-                } else {
-                    "Local Antigravity Bridge connected (127.0.0.1:8787)"
-                }
+                val text = "Built-In Linux Engine active (127.0.0.1:8787)"
                 _state.update {
                     it.copy(
                         serviceRunning = true,
                         bridgeReachable = true,
-                        mode = modeNow,
+                        mode = "BUILTIN_LINUX",
                         restartCount = restarts,
                         lastStatusText = text
                     )
                 }
                 updateNotification(text)
-                delay(6000L)
+                delay(5000L)
                 continue
             }
 
-            // 2. If built-in Linux RootFS + libproot.so are ready, auto-spawn node bridge inside RootFS!
             val rootfsDir = VenomLinuxEnvManager.getRootfsDir(applicationContext)
             val prootBin = VenomLinuxEnvManager.findProotBinary(applicationContext)
-            val rootfsReady = File(rootfsDir, ".venom_rootfs_ready").exists()
+            val prootLoader = VenomLinuxEnvManager.findProotLoader(applicationContext)
+            val rootfsReady = VenomLinuxEnvManager.isInstalled(applicationContext)
 
-            if (rootfsReady && prootBin != null && bridgeScript != null) {
+            if (!rootfsReady) {
+                val msg = "Linux RootFS not installed yet — tap Download & Install in Built-In Linux Engine."
+                _state.update {
+                    it.copy(
+                        serviceRunning = true,
+                        bridgeReachable = false,
+                        mode = "NOT_INSTALLED",
+                        lastStatusText = msg
+                    )
+                }
+                updateNotification(msg)
+                delay(5000L)
+                continue
+            }
+
+            if (prootBin == null) {
+                val msg = "libproot.so not found in APK nativeLibraryDir."
+                appendLog(msg)
+                _state.update {
+                    it.copy(
+                        serviceRunning = true,
+                        bridgeReachable = false,
+                        mode = "STOPPED",
+                        lastStatusText = msg
+                    )
+                }
+                updateNotification(msg)
+                delay(8000L)
+                continue
+            }
+
+            if (bridgeScript != null && childProcess?.isAlive != true) {
                 restarts++
-                val launchMsg = "Launching Built-In Linux Bridge (attempt #$restarts)..."
+                VenomLinuxEnvManager.ensureNetworkConfig(rootfsDir)
+                val launchMsg = "Launching Built-In Linux Engine (attempt #$restarts)..."
+                appendLog(launchMsg)
                 _state.update {
                     it.copy(
                         serviceRunning = true,
@@ -140,11 +182,13 @@ class VenomBridgeService : Service() {
                     )
                 }
                 updateNotification(launchMsg)
+
                 runCatching {
                     stopChildProcess()
                     val tmpDir = File(applicationContext.cacheDir, "proot_tmp").apply { mkdirs() }
-                    val pb = ProcessBuilder(
+                    val cmd = mutableListOf(
                         prootBin.absolutePath,
+                        "--link2symlink",
                         "-r", rootfsDir.absolutePath,
                         "-0",
                         "-w", "/root",
@@ -152,42 +196,61 @@ class VenomBridgeService : Service() {
                         "-b", "/proc",
                         "-b", "/sys",
                         "-b", "${bridgeScript.parentFile?.absolutePath}:/venom_bridge",
-                        "-b", "${applicationContext.filesDir.absolutePath}:/venom_files",
-                        "/usr/bin/env",
-                        "HOME=/root",
-                        "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-                        "VENOM_AGY_PORT=8787",
-                        "node", "/venom_bridge/venom_agy_bridge.mjs"
+                        "-b", "${applicationContext.filesDir.absolutePath}:/venom_files"
                     )
+                    val extStorage = File("/storage/emulated/0")
+                    if (extStorage.exists() && extStorage.canRead()) {
+                        cmd.add("-b")
+                        cmd.add("/storage/emulated/0:/storage/emulated/0")
+                    }
+                    cmd.addAll(
+                        listOf(
+                            "/usr/bin/env",
+                            "HOME=/root",
+                            "USER=root",
+                            "LANG=C.UTF-8",
+                            "TERM=dumb",
+                            "BROWSER=echo",
+                            "SSH_CONNECTION=127.0.0.1 54321 127.0.0.1 22",
+                            "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt",
+                            "PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+                            "VENOM_AGY_PORT=8787",
+                            "/usr/bin/node",
+                            "/venom_bridge/venom_agy_bridge.mjs"
+                        )
+                    )
+                    val pb = ProcessBuilder(cmd)
                     pb.environment()["PROOT_TMP_DIR"] = tmpDir.absolutePath
+                    pb.environment()["PROOT_NO_SECCOMP"] = "1"
+                    if (prootLoader != null) {
+                        pb.environment()["PROOT_LOADER"] = prootLoader.absolutePath
+                    }
                     pb.redirectErrorStream(true)
-                    childProcess = pb.start()
+                    val proc = pb.start()
+                    childProcess = proc
+
+                    logDrainJob?.cancel()
+                    logDrainJob = serviceScope.launch {
+                        runCatching {
+                            proc.inputStream.bufferedReader().useLines { lines ->
+                                lines.forEach { line -> appendLog(line) }
+                            }
+                        }
+                        val code = runCatching { proc.waitFor() }.getOrDefault(-1)
+                        appendLog("Engine process exited (code=$code)")
+                    }
                 }.onFailure { err ->
+                    val errMsg = "Launch error: ${err.message}"
+                    appendLog(errMsg)
                     _state.update {
                         it.copy(
                             bridgeReachable = false,
-                            lastStatusText = "Built-In launch error: ${err.message}"
+                            lastStatusText = errMsg
                         )
                     }
                 }
-                delay(3500L)
-            } else {
-                val waitingText = if (rootfsReady) {
-                    "RootFS installed • Waiting for libproot.so or local bridge on :8787"
-                } else {
-                    "Waiting for Antigravity Bridge on 127.0.0.1:8787"
-                }
-                _state.update {
-                    it.copy(
-                        serviceRunning = true,
-                        bridgeReachable = false,
-                        mode = "EXTERNAL_BRIDGE",
-                        lastStatusText = waitingText
-                    )
-                }
-                updateNotification(waitingText)
-                delay(5000L)
             }
+            delay(3500L)
         }
     }
 
@@ -207,6 +270,8 @@ class VenomBridgeService : Service() {
     }
 
     private fun stopChildProcess() {
+        logDrainJob?.cancel()
+        logDrainJob = null
         runCatching { childProcess?.destroy() }
         childProcess = null
     }
@@ -219,7 +284,7 @@ class VenomBridgeService : Service() {
                 "Venom Coding Engine",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Keeps Antigravity CLI Coding Engine & Bridge ready in background"
+                description = "Runs Venom Built-In Linux Coding Engine & Antigravity CLI"
                 setShowBadge(false)
             }
             nm.createNotificationChannel(channel)
@@ -238,7 +303,7 @@ class VenomBridgeService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_venom_notif)
-            .setContentTitle("Venom Antigravity Engine")
+            .setContentTitle("Venom Built-In Linux Engine")
             .setContentText(text)
             .setContentIntent(pi)
             .setOngoing(true)
@@ -258,7 +323,7 @@ class VenomBridgeService : Service() {
         watchdogJob?.cancel()
         stopChildProcess()
         serviceScope.cancel()
-        _state.update { it.copy(serviceRunning = false, mode = "STOPPED") }
+        _state.update { it.copy(serviceRunning = false, bridgeReachable = false, mode = "STOPPED") }
         super.onDestroy()
     }
 
@@ -269,6 +334,7 @@ class VenomBridgeService : Service() {
         private const val KEY_KEEP_ALIVE = "keep_alive_24x7"
 
         const val ACTION_START = "com.venomai.free.terminal.ACTION_START_BRIDGE"
+        const val ACTION_RESTART = "com.venomai.free.terminal.ACTION_RESTART_BRIDGE"
         const val ACTION_STOP = "com.venomai.free.terminal.ACTION_STOP_BRIDGE"
         const val EXTRA_KEEP_ALIVE_24X7 = "keep_alive_24x7"
 
@@ -279,6 +345,17 @@ class VenomBridgeService : Service() {
             saveKeepAlive(context, keepAlive24x7)
             val intent = Intent(context.applicationContext, VenomBridgeService::class.java).apply {
                 action = ACTION_START
+                putExtra(EXTRA_KEEP_ALIVE_24X7, keepAlive24x7)
+            }
+            runCatching {
+                ContextCompat.startForegroundService(context.applicationContext, intent)
+            }
+        }
+
+        fun restart(context: Context, keepAlive24x7: Boolean) {
+            saveKeepAlive(context, keepAlive24x7)
+            val intent = Intent(context.applicationContext, VenomBridgeService::class.java).apply {
+                action = ACTION_RESTART
                 putExtra(EXTRA_KEEP_ALIVE_24X7, keepAlive24x7)
             }
             runCatching {

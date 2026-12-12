@@ -8,9 +8,9 @@ on:
         required: true
         default: "linux-rootfs-v1"
       agy_install_cmd:
-        description: "Optional shell command to pre-install agy CLI inside the ARM64 RootFS"
+        description: "Antigravity CLI install command inside ARM64 RootFS"
         required: false
-        default: ""
+        default: "curl -fsSL https://antigravity.google/cli/install.sh | bash"
   push:
     tags:
       - "linux-rootfs-*"
@@ -33,20 +33,26 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Build minimal ARM64 Linux RootFS (~350-400 MB)
+      - name: Build ARM64 Linux RootFS with Node 22 + Python 3 + Git + Antigravity CLI (agy)
         env:
-          AGY_INSTALL_CMD: ${{ github.event.inputs.agy_install_cmd }}
+          AGY_INSTALL_CMD: ${{ github.event.inputs.agy_install_cmd || 'curl -fsSL https://antigravity.google/cli/install.sh | bash' }}
         run: |
           mkdir -p out
           cat << 'EOF' > Dockerfile.rootfs
           FROM --platform=linux/arm64 debian:bookworm-slim
-          ARG AGY_INSTALL_CMD=""
+          ARG AGY_INSTALL_CMD="curl -fsSL https://antigravity.google/cli/install.sh | bash"
           ENV DEBIAN_FRONTEND=noninteractive
+          ENV HOME=/root
+          ENV PATH="/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
           RUN apt-get update && apt-get install -y --no-install-recommends \
-              ca-certificates curl git python3 python3-pip zip unzip tar gzip bash coreutils procps \
+              ca-certificates curl git python3 python3-pip zip unzip tar gzip bash coreutils procps libstdc++6 libgcc-s1 \
               && curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
               && apt-get install -y --no-install-recommends nodejs \
-              && if [ -n "$AGY_INSTALL_CMD" ]; then bash -lc "$AGY_INSTALL_CMD"; fi \
+              && mkdir -p /root/.local/bin /venom_bridge /venom_files \
+              && (bash -lc "$AGY_INSTALL_CMD" || true) \
+              && if [ -x /root/.local/bin/agy ]; then ln -sf /root/.local/bin/agy /usr/local/bin/agy; fi \
+              && (agy --version || echo "agy version check deferred to runtime") \
+              && printf 'nameserver 8.8.8.8\nnameserver 1.1.1.1\n' > /etc/resolv.conf \
               && apt-get clean && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
           WORKDIR /root
           EOF
@@ -67,7 +73,7 @@ jobs:
           name: "Venom Built-In Linux Engine (${{ github.event.inputs.release_tag || github.ref_name }})"
           body: |
             Automated ARM64 Linux RootFS for Venom AI Built-In Coding Engine.
-            Includes Debian Bookworm ARM64, Node.js 22 LTS, Python 3, Git, and coreutils.
+            Includes Debian Bookworm ARM64, Node.js 22 LTS, Python 3, Git, coreutils, and pre-installed Antigravity CLI (agy).
           files: |
             out/venom-linux-arm64.tar.gz
             out/venom-linux-arm64.tar.gz.sha256

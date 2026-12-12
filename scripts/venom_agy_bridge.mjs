@@ -24,7 +24,21 @@ import path from "node:path";
 
 const PORT = Number(process.env.VENOM_AGY_PORT || 8787);
 const HOST = "127.0.0.1";
-const AGY_BIN = process.env.AGY_BIN || "agy";
+const AGY_BIN = process.env.AGY_BIN || (
+  fs.existsSync("/root/.local/bin/agy") ? "/root/.local/bin/agy" :
+  fs.existsSync("/usr/local/bin/agy") ? "/usr/local/bin/agy" :
+  "agy"
+);
+const AGY_ENV = {
+  ...process.env,
+  NO_COLOR: "1",
+  TERM: "dumb",
+  BROWSER: "echo",
+  DISPLAY: "",
+  DBUS_SESSION_BUS_ADDRESS: "",
+  SSH_CONNECTION: process.env.SSH_CONNECTION || "127.0.0.1 54321 127.0.0.1 22",
+  PATH: `/root/.local/bin:/usr/local/bin:${process.env.PATH || "/usr/bin:/bin"}`,
+};
 const STARTED_AT = Date.now();
 
 let activeLoginChild = null;
@@ -39,7 +53,7 @@ function runCmd(args, opts = {}) {
         timeout: opts.timeoutMs || 25000,
         maxBuffer: 12 * 1024 * 1024,
         cwd: opts.cwd && fs.existsSync(opts.cwd) ? opts.cwd : process.cwd(),
-        env: { ...process.env, NO_COLOR: "1", TERM: "dumb" },
+        env: AGY_ENV,
       },
       (err, stdout, stderr) => {
         resolve({
@@ -469,7 +483,7 @@ const server = http.createServer(async (req, res) => {
     activeLoginOutput = "";
 
     const child = spawn(AGY_BIN, ["login"], {
-      env: { ...process.env, NO_COLOR: "1", BROWSER: "echo" },
+      env: AGY_ENV,
       stdio: ["pipe", "pipe", "pipe"],
     });
     activeLoginChild = child;
@@ -504,7 +518,7 @@ const server = http.createServer(async (req, res) => {
 
     if (!activeLoginChild || !activeLoginChild.stdin || activeLoginChild.stdin.destroyed) {
       const child = spawn(AGY_BIN, ["login"], {
-        env: { ...process.env, NO_COLOR: "1", BROWSER: "echo" },
+        env: AGY_ENV,
         stdio: ["pipe", "pipe", "pipe"],
       });
       activeLoginChild = child;
@@ -586,7 +600,7 @@ const server = http.createServer(async (req, res) => {
 
     const child = spawn(AGY_BIN, args, {
       cwd: effectiveCwd,
-      env: { ...process.env, NO_COLOR: "1", TERM: "dumb" },
+      env: AGY_ENV,
       stdio: ["ignore", "pipe", "pipe"],
     });
 

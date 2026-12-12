@@ -246,7 +246,7 @@ fun TasksTabBody(
             (!taskState.agyBridgeStatus.bridgeOnline || !taskState.agyBridgeStatus.authenticated)
         ) {
             val agy = taskState.agyBridgeStatus
-            val termuxStartCmd = "node \"/storage/emulated/0/Venom Ai/venom-ai/scripts/venom_agy_bridge.mjs\""
+            val rootfsInstalled = com.venomai.free.terminal.VenomLinuxEnvManager.isInstalled(context)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -270,7 +270,7 @@ fun TasksTabBody(
                             .background(if (agy.bridgeOnline) Color(0xFFF59E0B) else Color(0xFFEF4444))
                     )
                     Text(
-                        text = if (!agy.bridgeOnline) "Antigravity CLI Bridge Offline" else "Antigravity CLI Sign-In Required",
+                        text = if (!agy.bridgeOnline) (if (rootfsInstalled) "Built-In Linux Engine Starting..." else "Built-In Linux Engine Setup Required") else "Antigravity CLI Sign-In Required",
                         style = MaterialTheme.typography.labelLarge,
                         color = if (agy.bridgeOnline) Color.White else ClayColors.TextDark,
                         fontWeight = FontWeight.Bold
@@ -278,7 +278,7 @@ fun TasksTabBody(
                 }
                 Text(
                     text = if (!agy.bridgeOnline) {
-                        "Termux mein venom_agy_bridge.mjs start karein, phir Check Bridge tap karein."
+                        if (rootfsInstalled) "Built-In Linux Engine start karein ya 2 second baad Sync Engine tap karein." else "Zero-Termux coding ke liye Tasks Settings -> Built-In Linux Engine se 1-tap install karein."
                     } else {
                         "Antigravity CLI (${agy.cliVersion.ifBlank { "agy" }}) connected hai — Google account se official auth complete karein taaki aapke plan ke models aur quota unlock hon."
                     },
@@ -313,12 +313,16 @@ fun TasksTabBody(
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(ClayColors.AccentBlue)
                                 .clickable {
-                                    clipboard.setText(AnnotatedString(termuxStartCmd))
-                                    onFeedback("Termux bridge command copied!")
+                                    if (rootfsInstalled) {
+                                        com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.startOrRestartBridgeService()
+                                        onFeedback("Starting Built-In Linux Engine...")
+                                    } else {
+                                        onOpenTaskSettings()
+                                    }
                                 }
                                 .padding(horizontal = 12.dp, vertical = 7.dp)
                         ) {
-                            Text("Copy Termux Command", color = Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                            Text(if (rootfsInstalled) "Start Engine" else "Setup Linux Engine", color = Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                         }
                     }
                     Box(
@@ -332,7 +336,7 @@ fun TasksTabBody(
                             .padding(horizontal = 12.dp, vertical = 7.dp)
                     ) {
                         Text(
-                            text = if (taskState.isCheckingAgyBridge) "Checking..." else "Sync Bridge",
+                            text = if (taskState.isCheckingAgyBridge) "Checking..." else "Sync Engine",
                             color = if (agy.bridgeOnline) Color.White else ClayColors.TextDark,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold

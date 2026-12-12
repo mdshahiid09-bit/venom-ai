@@ -79,9 +79,9 @@ class TaskAgentOrchestrator(
             if (didFixModel) {
                 configStore.saveConfig(cfg)
             }
-            // Auto-start VenomBridgeService if user enabled 24/7 Keep-Alive
-            if (cfg.agyKeepAlive24x7) {
-                com.venomai.free.terminal.VenomBridgeService.start(appContext, keepAlive24x7 = true)
+            // Auto-start Built-In Linux Engine automatically whenever RootFS is installed
+            if (com.venomai.free.terminal.VenomLinuxEnvManager.isInstalled(appContext) || cfg.agyKeepAlive24x7) {
+                com.venomai.free.terminal.VenomBridgeService.start(appContext, keepAlive24x7 = cfg.agyKeepAlive24x7)
             }
             val cached = configStore.loadCachedModels(cfg.primaryProvider)
             val hist = if (cfg.keepTaskHistory) configStore.loadHistory() else emptyList()
@@ -360,9 +360,9 @@ class TaskAgentOrchestrator(
 
     fun startOrRestartBridgeService() {
         val keep = _uiState.value.config.agyKeepAlive24x7
-        com.venomai.free.terminal.VenomBridgeService.start(appContext, keepAlive24x7 = keep)
+        com.venomai.free.terminal.VenomBridgeService.restart(appContext, keepAlive24x7 = keep)
         scope.launch {
-            delay(1500)
+            delay(2500)
             refreshAgyBridgeStatus()
         }
     }

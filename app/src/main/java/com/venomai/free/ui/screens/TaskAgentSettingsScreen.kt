@@ -593,27 +593,14 @@ private fun AntigravityEngineAuthPage(
             fontWeight = FontWeight.SemiBold
         )
         Spacer(modifier = Modifier.height(8.dp))
-        ClayTextField(
-            value = cfg.agyBridgeUrl,
-            onValueChange = { u -> onUpdateConfig { it.copy(agyBridgeUrl = u) } },
-            label = "Local Bridge Endpoint",
-            placeholder = "http://127.0.0.1:8787"
-        )
-        Spacer(modifier = Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ActionPill("Start / Restart Engine") {
                 com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.startOrRestartBridgeService()
-                onFeedback("Starting Venom Coding Engine service...")
+                onFeedback("Starting Built-In Linux Engine...")
             }
-            ActionPill("Copy Termux Cmd") {
-                val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                cm.setPrimaryClip(
-                    android.content.ClipData.newPlainText(
-                        "agy_bridge",
-                        "node \"/storage/emulated/0/Venom Ai/venom-ai/scripts/venom_agy_bridge.mjs\""
-                    )
-                )
-                onFeedback("Termux bridge command copied!")
+            ActionPill("Sync Status") {
+                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyBridgeStatus()
+                onFeedback("Checking Built-In Linux Engine...")
             }
         }
     }
@@ -1058,9 +1045,28 @@ private fun BuiltInLinuxEnginePage(
                 onFeedback(if (enabled) "24/7 Engine Service enabled!" else "24/7 Engine Service stopped.")
             }
         )
-        ActionPill("Start / Restart Bridge Service") {
+        ActionPill("Start / Restart Built-In Engine") {
             com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.startOrRestartBridgeService()
-            onFeedback("Venom Bridge Service restarted.")
+            onFeedback("Built-In Linux Engine restarted.")
+        }
+        if (bridgeSvc.engineLogs.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF0F172A))
+                    .padding(10.dp)
+            ) {
+                Text(
+                    text = bridgeSvc.engineLogs.joinToString("\n"),
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp
+                    ),
+                    color = Color(0xFF93C5FD)
+                )
+            }
         }
     }
 }
@@ -2010,15 +2016,21 @@ private fun SelectableChip(label: String, selected: Boolean, onClick: () -> Unit
 }
 
 @Composable
-private fun ActionPill(label: String, tint: Color = ClayColors.AccentBlue, onClick: () -> Unit) {
+private fun ActionPill(label: String, tint: Color = Color(0xFF2563EB), onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(14.dp))
             .background(tint)
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .padding(horizontal = 14.dp, vertical = 9.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Text(label, style = MaterialTheme.typography.labelSmall, color = Color.White, fontWeight = FontWeight.Bold)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = Color.White,
+            fontWeight = FontWeight.Bold
+        )
     }
 }
 

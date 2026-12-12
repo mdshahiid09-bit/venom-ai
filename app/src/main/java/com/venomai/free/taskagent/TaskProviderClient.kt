@@ -1151,7 +1151,7 @@ class TaskProviderClient(context: Context) {
                 bridgeOnline = false,
                 authenticated = false,
                 lastCheckedMs = System.currentTimeMillis(),
-                errorMessage = "Antigravity bridge offline ($base). Start Built-In Engine or run venom_agy_bridge.mjs in Termux."
+                errorMessage = "Built-In Linux Engine offline. Tasks Settings -> Built-In Linux Engine se start ya reinstall karein."
             )
         }
     }
@@ -1360,7 +1360,7 @@ class TaskProviderClient(context: Context) {
                 success = false,
                 text = "",
                 usedProviderLabel = "Antigravity CLI",
-                errorMessage = "Antigravity CLI Bridge unreachable ($base). Built-In Engine start karein ya Termux mein venom_agy_bridge.mjs chalayein.",
+                errorMessage = "Built-In Linux Engine offline hai. Tasks Settings -> Built-In Linux Engine mein Start / Restart Engine tap karein.",
                 httpCode = 0
             )
         }
@@ -1431,7 +1431,7 @@ class TaskProviderClient(context: Context) {
                 success = false,
                 text = "",
                 usedProviderLabel = "Antigravity CLI",
-                errorMessage = "Antigravity CLI Bridge unreachable ($base). Termux mein venom_agy_bridge.mjs chalayein.",
+                errorMessage = "Built-In Linux Engine offline hai. Tasks Settings -> Built-In Linux Engine mein Start / Restart Engine tap karein.",
                 httpCode = 0
             )
         }
