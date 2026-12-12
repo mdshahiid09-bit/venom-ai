@@ -40,6 +40,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Dedicated 24/7 Foreground Service for Venom AI Event Triggers.
@@ -48,8 +49,9 @@ import kotlinx.coroutines.launch
  * so charger plug/unplug, battery low/full, Bluetooth, headphones, and Wi-Fi triggers
  * fire reliably even when the app is minimized, swiped from Recents, or screen is locked.
  *
- * Speaks exclusively using real Gemini Live native voice (output-only 24kHz PCM16 AudioTrack)
- * or routes through an active Live session when one is open — zero local robotic phone TTS.
+ * Uses a monotonic [speechGenerationId] so rapid consecutive events (such as plugging in
+ * a charger and unplugging it 2 seconds later) NEVER suffer from an old WebSocket's
+ * `onDisconnected` callback cancelling the newer trigger's Gemini Live voice stream!
  */
 class VenomEventTriggersService : Service() {
 
@@ -59,8 +61,10 @@ class VenomEventTriggersService : Service() {
 
     private var systemEventReceiver: VenomSystemEventReceiver? = null
     private var wifiTriggerMonitor: VenomWifiTriggerMonitor? = null
+    private var audioDeviceMonitor: VenomAudioDeviceTriggerMonitor? = null
 
     private val audioLock = Any()
+    private val speechGenerationId = AtomicLong(0L)
     @Volatile private var announcerClient: GeminiLiveClient? = null
     @Volatile private var announcerTrack: AudioTrack? = null
     private var announcerTimeoutJob: Job? = null
@@ -126,7 +130,7 @@ class VenomEventTriggersService : Service() {
     override fun onDestroy() {
         EventTriggerRuntimeBus.setServiceRunning(false)
         unregisterMonitors()
-        stopGeminiAnnouncement()
+        stopGeminiAnnouncement(expectedGenId = null)
         releaseWakeLock()
         serviceScope.cancel()
         super.onDestroy()
@@ -194,6 +198,7 @@ class VenomEventTriggersService : Service() {
             val receiver = VenomSystemEventReceiver { eventType ->
                 serviceScope.launch { dispatchSystemEvent(eventType) }
             }
+            receiver.seedInitialState(applicationContext)
             systemEventReceiver = receiver
             runCatching {
                 val filter = VenomSystemEventReceiver.createIntentFilter()
@@ -209,6 +214,11 @@ class VenomEventTriggersService : Service() {
                 serviceScope.launch { dispatchSystemEvent(eventType) }
             }.also { it.start() }
         }
+        if (audioDeviceMonitor == null) {
+            audioDeviceMonitor = VenomAudioDeviceTriggerMonitor(applicationContext) { eventType ->
+                serviceScope.launch { dispatchSystemEvent(eventType) }
+            }.also { it.start() }
+        }
     }
 
     private fun unregisterMonitors() {
@@ -216,6 +226,8 @@ class VenomEventTriggersService : Service() {
         systemEventReceiver = null
         wifiTriggerMonitor?.stop()
         wifiTriggerMonitor = null
+        audioDeviceMonitor?.stop()
+        audioDeviceMonitor = null
     }
 
     private fun dispatchSystemEvent(eventType: TriggerEventType) {
@@ -326,7 +338,7 @@ class VenomEventTriggersService : Service() {
             return "Gemini Live (Active Session)"
         }
 
-        // 2. Otherwise spin up an output-only Gemini Live native voice stream right from this Foreground Service
+        // 2. Otherwise spin up an isolated output-only Gemini Live native voice stream
         val settings = securePrefs.loadSettings()
         if (settings.apiKey.isBlank()) {
             return "Skipped (API key missing)"
@@ -335,7 +347,9 @@ class VenomEventTriggersService : Service() {
             return "Skipped (No internet)"
         }
 
-        stopGeminiAnnouncement()
+        // Increment generation FIRST so any stale callbacks from a previous WebSocket are ignored!
+        val genId = speechGenerationId.incrementAndGet()
+        stopGeminiAnnouncement(expectedGenId = null)
 
         val track = runCatching {
             val minBuf = AudioTrack.getMinBufferSize(
@@ -369,6 +383,7 @@ class VenomEventTriggersService : Service() {
 
         val client = GeminiLiveClient(object : GeminiLiveClient.Listener {
             override fun onSetupComplete(sessionId: Long, handshakeLatencyMs: Long) {
+                if (speechGenerationId.get() != genId) return
                 announcerClient?.sendTextMessage(prompt)
             }
 
@@ -378,7 +393,9 @@ class VenomEventTriggersService : Service() {
                 chunkIndex: Int,
                 pcmBytes: ByteArray
             ) {
+                if (speechGenerationId.get() != genId) return
                 synchronized(audioLock) {
+                    if (speechGenerationId.get() != genId) return
                     val activeTrack = announcerTrack ?: return
                     runCatching { activeTrack.write(pcmBytes, 0, pcmBytes.size) }
                 }
@@ -391,20 +408,25 @@ class VenomEventTriggersService : Service() {
             override fun onInterrupted(sessionId: Long, responseId: String?) {}
 
             override fun onTurnComplete(sessionId: Long, responseId: String?) {
+                if (speechGenerationId.get() != genId) return
                 serviceScope.launch {
                     delay(1400L)
-                    stopGeminiAnnouncement()
-                    releaseWakeLock()
+                    if (speechGenerationId.get() == genId) {
+                        stopGeminiAnnouncement(expectedGenId = genId)
+                        releaseWakeLock()
+                    }
                 }
             }
 
             override fun onDisconnected(code: Int, reason: String) {
-                stopGeminiAnnouncement()
+                if (speechGenerationId.get() != genId) return
+                stopGeminiAnnouncement(expectedGenId = genId)
                 releaseWakeLock()
             }
 
             override fun onError(message: String) {
-                stopGeminiAnnouncement()
+                if (speechGenerationId.get() != genId) return
+                stopGeminiAnnouncement(expectedGenId = genId)
                 releaseWakeLock()
             }
         })
@@ -412,8 +434,10 @@ class VenomEventTriggersService : Service() {
         announcerClient = client
         announcerTimeoutJob = serviceScope.launch {
             delay(18_000L)
-            stopGeminiAnnouncement()
-            releaseWakeLock()
+            if (speechGenerationId.get() == genId) {
+                stopGeminiAnnouncement(expectedGenId = genId)
+                releaseWakeLock()
+            }
         }
 
         client.connect(
@@ -428,13 +452,19 @@ class VenomEventTriggersService : Service() {
         return "Gemini Live Voice"
     }
 
-    private fun stopGeminiAnnouncement() {
+    private fun stopGeminiAnnouncement(expectedGenId: Long?) {
+        if (expectedGenId != null && speechGenerationId.get() != expectedGenId) {
+            return
+        }
         announcerTimeoutJob?.cancel()
         announcerTimeoutJob = null
         val client = announcerClient
         announcerClient = null
         runCatching { client?.disconnect() }
         synchronized(audioLock) {
+            if (expectedGenId != null && speechGenerationId.get() != expectedGenId) {
+                return
+            }
             val track = announcerTrack
             announcerTrack = null
             runCatching {

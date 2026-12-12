@@ -6317,7 +6317,17 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun addEventTriggerRule(rule: com.venomai.free.triggers.EventTriggerRule) {
-        val updated = listOf(rule) + _eventTriggerRules.value
+        val existing = _eventTriggerRules.value
+        val duplicate = existing.any {
+            it.eventType == rule.eventType &&
+                it.actionType == rule.actionType &&
+                (it.isBuiltIn || it.payloadText.trim().equals(rule.payloadText.trim(), ignoreCase = true))
+        }
+        if (duplicate) {
+            showSnackbar("Ye event trigger pehle se maujood hai — upar toggle se control karein.")
+            return
+        }
+        val updated = existing + rule
         eventTriggersStore.saveRules(updated)
         _eventTriggerRules.value = updated
         com.venomai.free.triggers.VenomEventTriggersService.sync(appContext)

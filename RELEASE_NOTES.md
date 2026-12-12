@@ -1,3 +1,9 @@
+## v1.0.173 (Build 174) — Bulletproof All-Event Triggers & Duplicate Cleanup
+- **Fixed Charger Disconnected / Rapid Event Race Condition**: Added monotonic `speechGenerationId` in `VenomEventTriggersService` so an old Gemini Live WebSocket's `onDisconnected` callback can NEVER kill a newly triggered event (e.g., unplugging charger right after plugging in).
+- **Sticky Battery Seeding + Opposite-Transition Firing**: `VenomSystemEventReceiver` now seeds initial plugged state & battery % immediately from sticky `ACTION_BATTERY_CHANGED`, tracks both `EXTRA_PLUGGED` and `EXTRA_STATUS`, and only dedupes identical events (1.5s) so plug -> unplug always fires both cleanly.
+- **All 8 Triggers Working Reliably**: Fixed Wi-Fi first-connect detection when Wi-Fi starts OFF, added `BluetoothA2dp` / `BluetoothHeadset` broadcasts + `VenomAudioDeviceTriggerMonitor` (`AudioDeviceCallback`) for wired/USB-C headphones and Bluetooth earbuds/speakers.
+- **Automatic Duplicate Trigger Cleanup**: `EventTriggersStore.loadRules()` now auto-removes legacy/duplicate rules that overlap with the 8 built-in system event toggles, and `addEventTriggerRule()` blocks duplicate rule creation.
+
 ## v1.0.172 (Build 173) — WhatsApp Linked-Device Primary + App-Open Fallback + Full Chat Memory
 - **Silent Linked-Device Primary Messaging**: `send_whatsapp_message` now automatically sends messages silently in background via the user's in-app Linked Device WhatsApp Bridge (zero WhatsApp app opening, zero Accessibility needed) whenever a linked WhatsApp account is ONLINE.
 - **Automatic App-Open Fallback**: If no WhatsApp Linked Device is paired/ONLINE (or bridge send is unavailable), `send_whatsapp_message` seamlessly falls back to opening the Android WhatsApp app + Accessibility auto-send.

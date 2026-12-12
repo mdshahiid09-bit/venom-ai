@@ -1,12 +1,17 @@
 package com.venomai.free.triggers
 
+import android.bluetooth.BluetoothA2dp
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothHeadset
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioAttributes
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -80,7 +85,7 @@ data class EventTriggersConfig(
     val quietHoursEnabled: Boolean = false,
     val quietStartHour: Int = 23,
     val quietEndHour: Int = 7,
-    val cooldownSeconds: Int = 6
+    val cooldownSeconds: Int = 3
 )
 
 /**
@@ -112,9 +117,8 @@ object EventTriggerRuntimeBus {
 
 object EventTriggerTemplates {
     /**
-     * Built-in per-event ON/OFF rules so every core phone event (charger connected,
-     * charger disconnected, battery low/full, Bluetooth, headphones, Wi-Fi) has a
-     * dedicated toggle out-of-the-box without needing manual rule creation.
+     * Built-in per-event ON/OFF rules: exactly 1 clean toggle per core system event
+     * (no duplicates).
      */
     val builtInSystemToggles: List<EventTriggerRule> = listOf(
         EventTriggerRule(
@@ -210,7 +214,7 @@ object EventTriggerTemplates {
 }
 
 /**
- * Legacy helper retained for binary compatibility; Event Triggers now speak exclusively
+ * Legacy helper retained for binary compatibility; Event Triggers speak exclusively
  * via real Gemini Live native voice in [VenomEventTriggersService].
  */
 class VenomSpokenAnnouncer(context: Context) {
@@ -312,7 +316,7 @@ object EventTriggerEvaluator {
         if (rule.actionType == TriggerActionType.SPEAK_ANNOUNCEMENT && isInQuietHours(config, hourOfDay)) {
             return false
         }
-        val cooldownMs = config.cooldownSeconds.coerceAtLeast(3) * 1000L
+        val cooldownMs = config.cooldownSeconds.coerceAtLeast(2) * 1000L
         if (rule.lastFiredAtMs > 0L && (nowMs - rule.lastFiredAtMs) < cooldownMs) {
             return false
         }
@@ -328,7 +332,7 @@ class EventTriggersStore(context: Context) {
         quietHoursEnabled = prefs.getBoolean(KEY_QUIET_EN, false),
         quietStartHour = prefs.getInt(KEY_QUIET_START, 23),
         quietEndHour = prefs.getInt(KEY_QUIET_END, 7),
-        cooldownSeconds = prefs.getInt(KEY_COOLDOWN, 6)
+        cooldownSeconds = prefs.getInt(KEY_COOLDOWN, 3).coerceIn(2, 3600)
     )
 
     fun saveConfig(config: EventTriggersConfig) {
@@ -337,7 +341,7 @@ class EventTriggersStore(context: Context) {
             .putBoolean(KEY_QUIET_EN, config.quietHoursEnabled)
             .putInt(KEY_QUIET_START, config.quietStartHour.coerceIn(0, 23))
             .putInt(KEY_QUIET_END, config.quietEndHour.coerceIn(0, 23))
-            .putInt(KEY_COOLDOWN, config.cooldownSeconds.coerceIn(3, 3600))
+            .putInt(KEY_COOLDOWN, config.cooldownSeconds.coerceIn(2, 3600))
             .apply()
     }
 
@@ -369,10 +373,39 @@ class EventTriggersStore(context: Context) {
                 emptyList()
             }
         }
-        val existingIds = saved.map { it.id }.toSet()
-        val missingBuiltIns = EventTriggerTemplates.builtInSystemToggles.filter { it.id !in existingIds }
-        val merged = if (missingBuiltIns.isEmpty()) saved else missingBuiltIns + saved
-        if (missingBuiltIns.isNotEmpty()) {
+
+        // Deduplicate & normalize:
+        // 1. Preserve exactly the 8 built-in system toggles (keeping user's saved enabled/lastFiredAtMs)
+        val savedById = saved.associateBy { it.id }
+        val builtInIds = EventTriggerTemplates.builtInSystemToggles.map { it.id }.toSet()
+        val builtInPairs = EventTriggerTemplates.builtInSystemToggles.map { it.eventType to it.actionType }.toSet()
+
+        val normalizedBuiltIns = EventTriggerTemplates.builtInSystemToggles.map { tpl ->
+            val existing = savedById[tpl.id]
+            if (existing != null) {
+                tpl.copy(
+                    enabled = existing.enabled,
+                    lastFiredAtMs = existing.lastFiredAtMs,
+                    payloadText = existing.payloadText.ifBlank { tpl.payloadText },
+                    isBuiltIn = true
+                )
+            } else {
+                tpl
+            }
+        }
+
+        // 2. Keep only genuine non-duplicate custom rules (drop legacy seeded copies that duplicate built-ins)
+        val seenCustomKeys = mutableSetOf<String>()
+        val cleanedCustom = saved.filter { r ->
+            if (r.id in builtInIds || r.isBuiltIn) return@filter false
+            // Drop legacy duplicate rules that have the exact same (eventType, actionType) as a built-in toggle
+            if ((r.eventType to r.actionType) in builtInPairs) return@filter false
+            val dedupeKey = "${r.eventType.id}|${r.actionType.id}|${r.payloadText.trim().lowercase()}"
+            seenCustomKeys.add(dedupeKey)
+        }
+
+        val merged = normalizedBuiltIns + cleanedCustom
+        if (merged != saved) {
             saveRules(merged)
         }
         return merged
@@ -451,24 +484,46 @@ class EventTriggersStore(context: Context) {
 }
 
 /**
- * Bulletproof system event receiver that tracks BOTH explicit power broadcasts AND
- * [BatteryManager.EXTRA_PLUGGED] state transitions inside [Intent.ACTION_BATTERY_CHANGED]
- * (critical for ColorOS / RealmeUI / OxygenOS / MIUI where POWER_CONNECTED/DISCONNECTED
- * can be delayed or suppressed), with duplicate-event deduplication.
+ * Bulletproof system event receiver that:
+ * 1. Seeds initial battery % and plugged state immediately from the sticky battery intent.
+ * 2. Tracks BOTH explicit `ACTION_POWER_CONNECTED/DISCONNECTED` AND `BatteryManager.EXTRA_PLUGGED`
+ *    + `EXTRA_STATUS` transitions inside `ACTION_BATTERY_CHANGED`, deduping only identical events
+ *    so rapid plug -> unplug -> plug transitions ALWAYS fire every single time.
+ * 3. Tracks Bluetooth across ACL, Adapter, A2DP, and Headset profile connection broadcasts.
+ * 4. Tracks wired headset plug-in cleanly without firing on initial sticky delivery.
  */
 class VenomSystemEventReceiver(
     private val onEvent: (TriggerEventType) -> Unit
 ) : BroadcastReceiver() {
     @Volatile private var lastBatteryPct: Int = -1
-    @Volatile private var lastPluggedState: Int = -1
+    @Volatile private var lastIsPlugged: Boolean? = null
     @Volatile private var lastPowerEventType: TriggerEventType? = null
     @Volatile private var lastPowerEventAtMs: Long = 0L
     @Volatile private var lastBluetoothEventAtMs: Long = 0L
+    @Volatile private var lastHeadsetEventAtMs: Long = 0L
     @Volatile private var initialHeadsetStickySeen: Boolean = false
+
+    fun seedInitialState(context: Context) {
+        val sticky = runCatching {
+            context.applicationContext.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        }.getOrNull() ?: return
+
+        val plugged = sticky.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
+        val status = sticky.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+        lastIsPlugged = (plugged != 0) || (status == BatteryManager.BATTERY_STATUS_CHARGING)
+
+        val level = sticky.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val scale = sticky.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
+        if (level >= 0) {
+            lastBatteryPct = (level * 100) / scale
+        }
+    }
 
     private fun emitPowerEventDeduped(eventType: TriggerEventType) {
         val now = System.currentTimeMillis()
-        if (lastPowerEventType == eventType && (now - lastPowerEventAtMs) < 2500L) {
+        // Only suppress duplicate delivery of the SAME event within 1.5s;
+        // opposite transitions (CONNECTED -> DISCONNECTED) ALWAYS fire immediately!
+        if (lastPowerEventType == eventType && (now - lastPowerEventAtMs) < 1500L) {
             return
         }
         lastPowerEventType = eventType
@@ -483,18 +538,25 @@ class VenomSystemEventReceiver(
         onEvent(TriggerEventType.BLUETOOTH_CONNECTED)
     }
 
+    private fun emitHeadphonesConnectedDeduped() {
+        val now = System.currentTimeMillis()
+        if ((now - lastHeadsetEventAtMs) < 3000L) return
+        lastHeadsetEventAtMs = now
+        onEvent(TriggerEventType.HEADPHONES_CONNECTED)
+    }
+
     override fun onReceive(context: Context, intent: Intent?) {
         when (intent?.action) {
             Intent.ACTION_BATTERY_CHANGED -> {
                 val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
-                val prevPlugged = lastPluggedState
-                lastPluggedState = plugged
-                if (prevPlugged != -1) {
-                    val wasPlugged = prevPlugged != 0
-                    val isPlugged = plugged != 0
-                    if (!wasPlugged && isPlugged) {
+                val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+                val isPluggedNow = (plugged != 0) || (status == BatteryManager.BATTERY_STATUS_CHARGING)
+                val prevPlugged = lastIsPlugged
+                lastIsPlugged = isPluggedNow
+                if (prevPlugged != null && prevPlugged != isPluggedNow) {
+                    if (isPluggedNow) {
                         emitPowerEventDeduped(TriggerEventType.CHARGER_CONNECTED)
-                    } else if (wasPlugged && !isPlugged) {
+                    } else {
                         emitPowerEventDeduped(TriggerEventType.CHARGER_DISCONNECTED)
                     }
                 }
@@ -506,20 +568,20 @@ class VenomSystemEventReceiver(
                     val prev = lastBatteryPct
                     lastBatteryPct = pct
                     if (prev != -1) {
-                        if (pct in 1..20 && prev > 20) {
+                        if (pct in 1..20 && prev > 20 && !isPluggedNow) {
                             onEvent(TriggerEventType.BATTERY_LOW)
-                        } else if (pct >= 100 && prev < 100) {
+                        } else if (pct >= 100 && prev < 100 && isPluggedNow) {
                             onEvent(TriggerEventType.BATTERY_FULL)
                         }
                     }
                 }
             }
             Intent.ACTION_POWER_CONNECTED -> {
-                lastPluggedState = BatteryManager.BATTERY_PLUGGED_AC
+                lastIsPlugged = true
                 emitPowerEventDeduped(TriggerEventType.CHARGER_CONNECTED)
             }
             Intent.ACTION_POWER_DISCONNECTED -> {
-                lastPluggedState = 0
+                lastIsPlugged = false
                 emitPowerEventDeduped(TriggerEventType.CHARGER_DISCONNECTED)
             }
             BluetoothDevice.ACTION_ACL_CONNECTED -> {
@@ -534,13 +596,27 @@ class VenomSystemEventReceiver(
                     emitBluetoothConnectedDeduped()
                 }
             }
+            BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED,
+            BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED -> {
+                val state = intent.getIntExtra(
+                    BluetoothAdapter.EXTRA_STATE,
+                    BluetoothAdapter.STATE_DISCONNECTED
+                )
+                val profileState = intent.getIntExtra(
+                    "android.bluetooth.profile.extra.STATE",
+                    state
+                )
+                if (profileState == BluetoothAdapter.STATE_CONNECTED) {
+                    emitBluetoothConnectedDeduped()
+                }
+            }
             Intent.ACTION_HEADSET_PLUG -> {
                 if (!initialHeadsetStickySeen) {
                     initialHeadsetStickySeen = true
                     return
                 }
                 if (intent.getIntExtra("state", 0) == 1) {
-                    onEvent(TriggerEventType.HEADPHONES_CONNECTED)
+                    emitHeadphonesConnectedDeduped()
                 }
             }
         }
@@ -553,14 +629,78 @@ class VenomSystemEventReceiver(
             addAction(Intent.ACTION_POWER_DISCONNECTED)
             addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
             addAction(BluetoothAdapter.ACTION_CONNECTION_STATE_CHANGED)
+            addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
+            addAction(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED)
             addAction(Intent.ACTION_HEADSET_PLUG)
         }
     }
 }
 
 /**
- * Reliable Android 10–15 Wi-Fi state monitor via ConnectivityManager.NetworkCallback
- * (replaces deprecated CONNECTIVITY_ACTION broadcast that is suppressed on modern Android).
+ * Reliable Android 10–15 Audio Device monitor (covers USB-C headphones, 3.5mm wired headsets,
+ * and Bluetooth audio earbuds/speakers even when OEMs throttle legacy broadcasts).
+ */
+class VenomAudioDeviceTriggerMonitor(
+    context: Context,
+    private val onEvent: (TriggerEventType) -> Unit
+) {
+    private val audioManager = context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    @Volatile private var registered = false
+    @Volatile private var startedAtMs = 0L
+    @Volatile private var lastWiredAtMs = 0L
+    @Volatile private var lastBtAtMs = 0L
+
+    private val callback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
+            // Ignore initial enumeration callback immediately after registration
+            if ((System.currentTimeMillis() - startedAtMs) < 1500L) return
+            val now = System.currentTimeMillis()
+            for (dev in addedDevices) {
+                if (!dev.isSink) continue
+                when (dev.type) {
+                    AudioDeviceInfo.TYPE_WIRED_HEADSET,
+                    AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+                    AudioDeviceInfo.TYPE_USB_HEADSET -> {
+                        if ((now - lastWiredAtMs) >= 3000L) {
+                            lastWiredAtMs = now
+                            onEvent(TriggerEventType.HEADPHONES_CONNECTED)
+                        }
+                    }
+                    AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+                    AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+                    AudioDeviceInfo.TYPE_BLE_HEADSET,
+                    AudioDeviceInfo.TYPE_BLE_SPEAKER -> {
+                        if ((now - lastBtAtMs) >= 3000L) {
+                            lastBtAtMs = now
+                            onEvent(TriggerEventType.BLUETOOTH_CONNECTED)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun start() {
+        val am = audioManager ?: return
+        if (registered) return
+        startedAtMs = System.currentTimeMillis()
+        runCatching {
+            am.registerAudioDeviceCallback(callback, null)
+            registered = true
+        }
+    }
+
+    fun stop() {
+        val am = audioManager ?: return
+        if (!registered) return
+        runCatching { am.unregisterAudioDeviceCallback(callback) }
+        registered = false
+    }
+}
+
+/**
+ * Reliable Android 10–15 Wi-Fi state monitor via ConnectivityManager.NetworkCallback.
+ * Correctly detects the very first Wi-Fi connection if Wi-Fi was OFF at service start.
  */
 class VenomWifiTriggerMonitor(
     context: Context,
@@ -568,16 +708,10 @@ class VenomWifiTriggerMonitor(
 ) {
     private val cm = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
     @Volatile private var registered: Boolean = false
-    @Volatile private var hasInitialized: Boolean = false
     @Volatile private var lastWifiConnected: Boolean = false
 
     private val callback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
-            if (!hasInitialized) {
-                hasInitialized = true
-                lastWifiConnected = true
-                return
-            }
             if (!lastWifiConnected) {
                 lastWifiConnected = true
                 onEvent(TriggerEventType.WIFI_CONNECTED)
@@ -585,7 +719,6 @@ class VenomWifiTriggerMonitor(
         }
 
         override fun onLost(network: Network) {
-            hasInitialized = true
             if (lastWifiConnected) {
                 lastWifiConnected = false
                 onEvent(TriggerEventType.WIFI_DISCONNECTED)
@@ -599,7 +732,6 @@ class VenomWifiTriggerMonitor(
         runCatching {
             val activeCaps = manager.getNetworkCapabilities(manager.activeNetwork)
             lastWifiConnected = activeCaps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
-            hasInitialized = false
             val req = NetworkRequest.Builder()
                 .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
                 .build()
