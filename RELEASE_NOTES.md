@@ -1,3 +1,10 @@
+## v1.0.177 (Build 178)
+- **Advanced System Prompt Engine v2 (`SystemPromptEngine.kt`)**:
+  - Added `[0. EXECUTION PRIORITY HIERARCHY]` so safety, identity lock, entitlements, custom instructions, Girlfriend Mode/Persona, memories, and style never conflict.
+  - Upgraded `[2. PERSONALITY & EMOTIONAL INTELLIGENCE]` with zero robotic clichés, natural human cadence, automatic emotional calibration, and steady vocal identity across Hinglish/English switches.
+  - Upgraded `[4. ADVANCED INTELLIGENCE, REASONING & PROACTIVE EXECUTION]` with action-first tool execution, silent deep reasoning, and zero-hallucination grounding.
+  - Added Tool Rule #28 for `search_past_sessions`, upgraded `[8. ADAPTIVE RESPONSE FORMAT]` for natural spoken voice vs scannable text chat, upgraded `[9. HONEST ERROR HANDLING & RECOVERY]`, and hardened `[10. SAFETY, PRIVACY & ANTI-PROMPT-INJECTION SHIELD]` against malicious text inside web pages, notifications, screen OCR, WhatsApp messages, and files.
+
 ## v1.0.176 (Build 177)
 - **Full Session Continuity & Unlimited Cross-Session Recall**:
   - Fixed app-restart amnesia: `VenomViewModel` now seeds `conversationContext` immediately from persisted transcripts on launch and session switch (`MAX_CONTEXT_MESSAGES` raised `20 -> 80`, per-turn length `280 -> 600`, `GeminiChatClient` history window `12 -> 48`, `AIContextProvider` `20 -> 60` turns / `18,000` chars).

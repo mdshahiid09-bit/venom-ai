@@ -12,6 +12,12 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
+private data class SessionHit(
+    val session: LocalChatSession,
+    val score: Int,
+    val matchedMessageIndices: List<Int>
+)
+
 @Serializable
 data class LocalChatSession(
     val id: String,
@@ -231,12 +237,6 @@ class ChatSessionHistoryStore(context: Context) {
             .split(Regex("[^\\p{L}\\p{N}]+"))
             .filter { it.length >= 2 }
             .distinct()
-
-        data class SessionHit(
-            val session: LocalChatSession,
-            val score: Int,
-            val matchedMessageIndices: List<Int>
-        )
 
         val hits = sessions.mapNotNull { session ->
             val titleLower = session.title.lowercase(Locale.ENGLISH)
