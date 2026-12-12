@@ -135,12 +135,9 @@ object PrivacyTopicFilter {
 
 object SocialVoiceScheduleParser {
     private val SCHEDULE_STORY_REGEX = Regex(
-        pattern = "(?i)(?:kal\s+(?:subah\s+)?(\d{1,2})(?::(\d{2}))?\s*baje.*story|schedule\s+(?:a\s+)?story\s+tomorrow\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?)"
+        pattern = """(?i)(?:kal\s+(?:subah\s+)?(\d{1,2})(?::(\d{2}))?\s*baje.*story|schedule\s+(?:a\s+)?story\s+tomorrow\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?)"""
     )
 
-    /**
-     * Parses commands like "kal subah 9:00 baje ek story laga dena" and returns target epoch millis.
-     */
     fun parseTomorrowStoryTimeMs(transcript: String): Long? {
         val m = SCHEDULE_STORY_REGEX.find(transcript) ?: return null
         val hour = (m.groupValues[1].ifBlank { m.groupValues[3] }).toIntOrNull()?.coerceIn(0, 23) ?: 9

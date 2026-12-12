@@ -6028,12 +6028,12 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun mapScreenToAppLockSection(screen: AppScreen): String? = when (screen) {
-        AppScreen.Chat -> com.venomai.free.applock.AppLockSection.CHATS.id
+        AppScreen.ChatVisionSection -> com.venomai.free.applock.AppLockSection.CHATS.id
         AppScreen.MemoriesSection -> com.venomai.free.applock.AppLockSection.MEMORIES.id
         AppScreen.SecretSettingsSection, AppScreen.GirlfriendModeSection -> com.venomai.free.applock.AppLockSection.SECRET_SETTINGS.id
         AppScreen.BackupRestoreSection -> com.venomai.free.applock.AppLockSection.BACKUP.id
         AppScreen.CommsSocialStudioSection -> com.venomai.free.applock.AppLockSection.EMAIL.id
-        AppScreen.Settings -> com.venomai.free.applock.AppLockSection.SETTINGS.id
+        AppScreen.SettingsHub -> com.venomai.free.applock.AppLockSection.SETTINGS.id
         else -> null
     }
 

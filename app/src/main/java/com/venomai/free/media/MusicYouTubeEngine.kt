@@ -105,7 +105,7 @@ class MusicYouTubeStore(context: Context) {
 
 object MusicVoiceTriggerParser {
     private val FAV_SONG_REGEX = Regex(
-        pattern = "(?i)(?:mera\s+favo(?:u)?rite\s+(?:gaana|song)|play\s+my\s+favo(?:u)?rite\s+song|favo(?:u)?rite\s+gaana\s+bajao)"
+        pattern = """(?i)(?:mera\s+favo(?:u)?rite\s+(?:gaana|song)|play\s+my\s+favo(?:u)?rite\s+song|favo(?:u)?rite\s+gaana\s+bajao)"""
     )
 
     fun isFavouriteSongCommand(transcript: String): Boolean =
