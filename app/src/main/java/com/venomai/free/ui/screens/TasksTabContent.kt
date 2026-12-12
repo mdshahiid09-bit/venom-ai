@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -58,6 +59,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.venomai.free.R
@@ -284,51 +286,58 @@ fun TasksTabBody(
                 }
             }
         } else {
+            val displayEntries = remember(taskState.messages) {
+                groupTaskTimelineEntries(taskState.messages)
+            }
+            val lastIsTimeline = displayEntries.lastOrNull() is TaskDisplayEntry.TimelineGroup
+
             LazyColumn(
                 state = listState,
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 contentPadding = PaddingValues(vertical = 8.dp)
             ) {
-                items(taskState.messages, key = { it.id }) { msg ->
-                    TaskMessageItem(
-                        msg = msg,
-                        onCopy = {
-                            clipboard.setText(AnnotatedString(msg.text))
-                            onFeedback("Copied to clipboard.")
-                        },
-                        onPreviewArtifact = { previewArtifact = it },
-                        onSaveArtifact = { art ->
-                            scope.launch {
-                                val res = TaskMediaExporter.saveToPublicStorage(context, art)
-                                onFeedback(res.getOrElse { "Save failed: ${it.message}" })
-                            }
-                        },
-                        onShareArtifact = { art ->
-                            TaskMediaExporter.shareArtifact(context, art)
-                                .onFailure { onFeedback("Share failed: ${it.message}") }
-                        }
-                    )
-                }
-
-                if (taskState.isRunning) {
-                    item(key = "task_running_step") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .claySurface(color = ClayColors.SurfaceWhite, cornerRadius = 20.dp, depth = 6.dp)
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = ClayColors.AccentBlue)
-                            Text(
-                                text = taskState.activeStepLabel ?: "Working on task...",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = ClayColors.TextDark,
-                                fontWeight = FontWeight.SemiBold
+                items(displayEntries, key = { it.key }) { entry ->
+                    when (entry) {
+                        is TaskDisplayEntry.SingleMessage -> {
+                            val msg = entry.message
+                            TaskMessageItem(
+                                msg = msg,
+                                onCopy = {
+                                    clipboard.setText(AnnotatedString(msg.text))
+                                    onFeedback("Copied to clipboard.")
+                                },
+                                onPreviewArtifact = { previewArtifact = it },
+                                onSaveArtifact = { art ->
+                                    scope.launch {
+                                        val res = TaskMediaExporter.saveToPublicStorage(context, art)
+                                        onFeedback(res.getOrElse { "Save failed: ${it.message}" })
+                                    }
+                                },
+                                onShareArtifact = { art ->
+                                    TaskMediaExporter.shareArtifact(context, art)
+                                        .onFailure { onFeedback("Share failed: ${it.message}") }
+                                }
                             )
                         }
+                        is TaskDisplayEntry.TimelineGroup -> {
+                            val isActiveTail = taskState.isRunning && entry == displayEntries.lastOrNull()
+                            GeminiThinkingTimelineCard(
+                                steps = entry.steps,
+                                isRunning = isActiveTail,
+                                activeStepLabel = if (isActiveTail) taskState.activeStepLabel else null
+                            )
+                        }
+                    }
+                }
+
+                if (taskState.isRunning && !lastIsTimeline) {
+                    item(key = "task_running_step") {
+                        GeminiThinkingTimelineCard(
+                            steps = emptyList(),
+                            isRunning = true,
+                            activeStepLabel = taskState.activeStepLabel ?: "Thinking it through..."
+                        )
                     }
                 }
             }
@@ -911,4 +920,210 @@ private fun loadTaskAttachmentFromUri(
             localFilePath = localFile.absolutePath
         )
     }.getOrNull()
+}
+
+
+private sealed class TaskDisplayEntry(val key: String) {
+    data class SingleMessage(val message: TaskChatMessage) : TaskDisplayEntry("msg_${message.id}")
+    data class TimelineGroup(val groupKey: String, val steps: List<TaskChatMessage>) : TaskDisplayEntry(groupKey)
+}
+
+private fun groupTaskTimelineEntries(messages: List<TaskChatMessage>): List<TaskDisplayEntry> {
+    val out = mutableListOf<TaskDisplayEntry>()
+    val pendingTools = mutableListOf<TaskChatMessage>()
+    fun flushTools() {
+        if (pendingTools.isNotEmpty()) {
+            out += TaskDisplayEntry.TimelineGroup(
+                groupKey = "tl_${pendingTools.first().id}",
+                steps = pendingTools.toList()
+            )
+            pendingTools.clear()
+        }
+    }
+    for (msg in messages) {
+        if (msg.role == TaskMessageRole.TOOL) {
+            pendingTools += msg
+        } else {
+            flushTools()
+            out += TaskDisplayEntry.SingleMessage(msg)
+        }
+    }
+    flushTools()
+    return out
+}
+
+@Composable
+private fun GeminiThinkingTimelineCard(
+    steps: List<TaskChatMessage>,
+    isRunning: Boolean,
+    activeStepLabel: String?
+) {
+    var expanded by remember(isRunning) { mutableStateOf(isRunning) }
+    val headerTitle = when {
+        isRunning -> "Thinking it through"
+        steps.size == 1 -> "Worked through 1 terminal step"
+        else -> "Worked through ${steps.size} terminal steps"
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp)
+    ) {
+        // Collapsible Gemini-style header row ("Thinking it through >")
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(14.dp))
+                .clickable { expanded = !expanded }
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (isRunning) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(14.dp),
+                    strokeWidth = 2.dp,
+                    color = ClayColors.TextDark
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(ClayColors.AccentBlue)
+                )
+            }
+            Text(
+                text = headerTitle,
+                style = MaterialTheme.typography.titleSmall,
+                color = ClayColors.TextDark,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = if (expanded) "⌄" else "›",
+                style = MaterialTheme.typography.titleSmall,
+                color = ClayColors.TextMuted,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        AnimatedVisibility(visible = expanded) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 6.dp, top = 4.dp, end = 6.dp, bottom = 4.dp)
+            ) {
+                steps.forEachIndexed { idx, step ->
+                    val isLastItem = idx == steps.lastIndex && !isRunning
+                    val isHighlight = !isRunning && idx == steps.lastIndex
+                    GeminiTimelineRow(
+                        label = formatFriendlyTimelineStep(step),
+                        isActive = false,
+                        isHighlight = isHighlight,
+                        isError = step.isError,
+                        showConnectorBelow = !isLastItem
+                    )
+                }
+                if (isRunning && !activeStepLabel.isNullOrBlank()) {
+                    GeminiTimelineRow(
+                        label = activeStepLabel,
+                        isActive = true,
+                        isHighlight = true,
+                        isError = false,
+                        showConnectorBelow = false
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GeminiTimelineRow(
+    label: String,
+    isActive: Boolean,
+    isHighlight: Boolean,
+    isError: Boolean,
+    showConnectorBelow: Boolean
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // Left vertical rail with Gemini-style mini terminal monitor icon + line
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.width(22.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(width = 20.dp, height = 16.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .border(
+                        width = 1.2.dp,
+                        color = when {
+                            isError -> Color(0xFFFB7185)
+                            isActive || isHighlight -> ClayColors.TextDark
+                            else -> ClayColors.TextMuted.copy(alpha = 0.45f)
+                        },
+                        shape = RoundedCornerShape(4.dp)
+                    )
+                    .background(Color.Transparent),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (isError) "!" else ">_",
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = when {
+                        isError -> Color(0xFFFB7185)
+                        isActive || isHighlight -> ClayColors.TextDark
+                        else -> ClayColors.TextMuted.copy(alpha = 0.55f)
+                    }
+                )
+            }
+            if (showConnectorBelow) {
+                Box(
+                    modifier = Modifier
+                        .padding(vertical = 3.dp)
+                        .width(1.5.dp)
+                        .height(22.dp)
+                        .background(ClayColors.TextMuted.copy(alpha = 0.22f))
+                )
+            }
+        }
+
+        // Right human-readable step text
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = when {
+                isError -> Color(0xFFFB7185)
+                isActive || isHighlight -> ClayColors.TextDark
+                else -> ClayColors.TextMuted.copy(alpha = 0.72f)
+            },
+            fontWeight = if (isActive || isHighlight) FontWeight.Medium else FontWeight.Normal,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1f)
+                .padding(bottom = if (showConnectorBelow) 10.dp else 2.dp)
+        )
+    }
+}
+
+private fun formatFriendlyTimelineStep(step: TaskChatMessage): String {
+    val cleanMsg = step.text.trim()
+    if (cleanMsg.isNotBlank()) return cleanMsg
+    return when (step.toolName) {
+        "write_file" -> "Created file in Linux sandbox"
+        "edit_file" -> "Updated file in-place"
+        "create_pdf" -> "Built formatted PDF document"
+        "create_rtf" -> "Created Word-compatible RTF"
+        "html_to_pdf" -> "Converted HTML to PDF"
+        "zip_path" -> "Packed files into ZIP archive"
+        "run_shell" -> "Executed Linux sandbox command"
+        else -> "Completed ${step.toolName ?: "sandbox"} step"
+    }
 }

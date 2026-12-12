@@ -1049,7 +1049,8 @@ class TaskProviderClient(context: Context) {
             "embed",
             "distil-whisper",
             "playai",
-            "orpheus"
+            "orpheus",
+            "allam"
         )
 
         fun isChatModel(modelId: String): Boolean {

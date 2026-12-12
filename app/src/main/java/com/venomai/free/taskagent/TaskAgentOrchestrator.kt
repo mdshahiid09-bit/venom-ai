@@ -55,8 +55,16 @@ class TaskAgentOrchestrator(
     init {
         scope.launch {
             val loadedCfg = configStore.loadConfig()
-            val (cfg, migrated) = configStore.migrateStaleModelsOnce(loadedCfg)
-            if (migrated) {
+            val (migratedCfg, migrated) = configStore.migrateStaleModelsOnce(loadedCfg)
+            var cfg = migratedCfg
+            var didFixModel = migrated
+            if (cfg.primaryProvider == TaskAiProvider.GROQ && cfg.primaryModel.contains("allam", ignoreCase = true)) {
+                val cachedGroq = configStore.loadCachedModels(TaskAiProvider.GROQ).models
+                val better = cachedGroq.firstOrNull { TaskProviderClient.isChatModel(it) } ?: "llama-3.3-70b-versatile"
+                cfg = cfg.copy(primaryModel = better, fastModel = better).withSavedModelFor(TaskAiProvider.GROQ, better)
+                didFixModel = true
+            }
+            if (didFixModel) {
                 configStore.saveConfig(cfg)
             }
             val cached = configStore.loadCachedModels(cfg.primaryProvider)
@@ -590,7 +598,12 @@ class TaskAgentOrchestrator(
     ): String {
         _uiState.update { it.copy(isRunning = true, activeStepLabel = "Thinking with ${cfg.primaryProvider.displayName}...") }
 
-        val systemPrompt = buildTaskAgentSystemPrompt(cfg)
+        val isCasualGreeting = attachments.isEmpty() && isPureCasualChat(prompt)
+        val systemPrompt = if (isCasualGreeting) {
+            buildCasualChatSystemPrompt(cfg)
+        } else {
+            buildTaskAgentSystemPrompt(cfg)
+        }
         val initialParts = mutableListOf<MultimodalPart>()
         val attachmentContext = StringBuilder()
 
@@ -619,14 +632,21 @@ class TaskAgentOrchestrator(
         val maxSteps = cfg.maxStepsPerTask.coerceIn(1, 15)
 
         val isComplex = prompt.length > 140 || prompt.contains("detail", ignoreCase = true) || prompt.contains("code", ignoreCase = true)
-        val selectedModel = if (cfg.useHeavyModelForComplex && isComplex && cfg.heavyModel.isNotBlank()) {
+        val rawSelectedModel = if (cfg.useHeavyModelForComplex && isComplex && cfg.heavyModel.isNotBlank()) {
             cfg.heavyModel
         } else {
             cfg.primaryModel.ifBlank { cfg.fastModel }
         }
+        val selectedModel = if (cfg.primaryProvider == TaskAiProvider.GROQ && rawSelectedModel.contains("allam", ignoreCase = true)) {
+            val better = _uiState.value.fetchedModels.firstOrNull { TaskProviderClient.isChatModel(it) } ?: "llama-3.3-70b-versatile"
+            updateConfig { it.copy(primaryModel = better, fastModel = better) }
+            better
+        } else {
+            rawSelectedModel
+        }
 
         for (step in 1..maxSteps) {
-            _uiState.update { it.copy(activeStepLabel = "Step $step/$maxSteps • ${cfg.primaryProvider.displayName}...") }
+            _uiState.update { it.copy(activeStepLabel = if (step == 1) "Thinking it through..." else "Reviewing sandbox output (step $step)...") }
             val completion = callProviderWithFallback(cfg, selectedModel, systemPrompt, conversation)
             lastProviderLabel = completion.usedProviderLabel
 
@@ -637,25 +657,36 @@ class TaskAgentOrchestrator(
                 return err
             }
 
-            val rawReply = completion.text.trim()
-            val parsedTool = tryParseToolCall(rawReply)
+            var rawReply = completion.text.trim()
+            if (isDegenerateRepetitionLoop(rawReply)) {
+                // Auto-retry once on a stronger model if a weak model entered a gibberish loop
+                val retryModel = if (cfg.primaryProvider == TaskAiProvider.GROQ) "llama-3.3-70b-versatile" else selectedModel
+                val retry = callProviderWithFallback(cfg, retryModel, buildCasualChatSystemPrompt(cfg), conversation)
+                if (retry.success && !isDegenerateRepetitionLoop(retry.text)) {
+                    rawReply = retry.text.trim()
+                    lastProviderLabel = retry.usedProviderLabel
+                } else {
+                    rawReply = sanitizeAssistantReply(rawReply)
+                }
+            }
+            val parsedTool = if (isCasualGreeting) null else tryParseToolCall(rawReply)
 
             if (parsedTool == null) {
-                // Direct natural final answer
+                val cleanFinal = sanitizeAssistantReply(rawReply)
                 _uiState.update { it.copy(isRunning = false, activeStepLabel = null) }
                 appendMessage(
                     TaskChatMessage(
                         id = UUID.randomUUID().toString(),
                         role = TaskMessageRole.ASSISTANT,
-                        text = rawReply,
+                        text = cleanFinal,
                         providerLabel = lastProviderLabel,
                         artifacts = createdArtifacts
                     )
                 )
                 if (fromGeminiLive && cfg.liveInspectionEnabled && cfg.autoVoiceSummaryEnabled) {
-                    onLiveInspectorMessage(rawReply.take(400))
+                    onLiveInspectorMessage(cleanFinal.take(400))
                 }
-                return rawReply
+                return cleanFinal
             }
 
             val (toolName, toolArgs) = parsedTool
@@ -683,7 +714,7 @@ class TaskAgentOrchestrator(
             if (cfg.showSubtleTerminalChip) {
                 flashSubtleTerminalChip("Terminal: $toolName")
             }
-            _uiState.update { it.copy(activeStepLabel = "Running $toolName (Step $step/$maxSteps)...") }
+            _uiState.update { it.copy(activeStepLabel = describeActiveStep(toolName, toolArgs)) }
             val toolOutcome = executeHiddenTool(cfg, toolName, toolArgs, confirmed = false)
 
             appendMessage(
@@ -1127,6 +1158,7 @@ class TaskAgentOrchestrator(
             append(
                 """
 STRICT SANDBOX RULES:
+0. CONVERSATION FIRST: If the user just says hi/hello/hii/kya/kaise ho or asks a normal chat question that does NOT need file/folder/document/shell actions, reply directly in warm, natural ${cfg.preferredLanguage} text with ZERO JSON and ZERO tool calls.
 1. IN-PLACE EDITING (MANDATORY): Whenever the user asks to add, edit, update, fix, or modify a file that already exists in the sandbox, ALWAYS read it first (if needed) and edit THAT EXACT SAME FILE using `edit_file` (or `create_pdf`/`create_rtf` with the exact same path). NEVER create a duplicate file like `file_v2.txt` unless the user explicitly asks for a new copy.
 2. STRICT APK / APP BUILD BLOCK: NEVER create `.apk`, `.aab`, `.dex` files or attempt to compile/build Android apps (`gradle`, `aapt`, `apksigner`, `javac`, `kotlinc`). If asked to build an APK or Android app, politely explain that APK/App building is disabled in Venom Linux Sandbox.
 3. REAL MULTI-STEP EXECUTION: You have up to 12 silent steps per request. For multi-file websites, reports, code projects, or ZIP bundles, create the folder, write every file cleanly, verify with `list_dir` or `run_shell` if needed, and zip with `zip_path`.
@@ -1157,22 +1189,145 @@ When all steps are complete, respond directly in natural ${cfg.preferredLanguage
         }
     }
 
+    private val validSandboxToolNames = setOf(
+        "list_dir", "create_folder", "write_file", "edit_file", "create_pdf", "create_rtf",
+        "html_to_pdf", "sandbox_info", "read_file", "rename_move", "delete_path",
+        "search_files", "zip_path", "unzip_file", "run_shell",
+        "find_duplicate_apks", "find_large_files", "list_trash", "restore_trash",
+        "empty_trash", "web_search", "generate_image", "generate_video"
+    )
+
+    private fun isPureCasualChat(prompt: String): Boolean {
+        val clean = prompt.trim().lowercase().replace(Regex("""[^a-z0-9\s\u0900-\u097f]"""), "").trim()
+        if (clean.isEmpty()) return false
+        val casualExact = setOf(
+            "hi", "hii", "hiii", "hello", "hey", "heyy", "yo", "sup", "kya", "kya hua",
+            "kaise ho", "kaisa hai", "kaisi ho", "namaste", "salam", "assalamualaikum",
+            "good morning", "good night", "good evening", "thanks", "thank you", "ok", "okay", "haan", "han", "ji"
+        )
+        return clean in casualExact
+    }
+
+    private fun buildCasualChatSystemPrompt(cfg: TaskAgentConfig): String {
+        return "You are Venom AI (Tasks & Linux Sandbox Assistant). Preferred language: ${cfg.preferredLanguage}. " +
+            "Respond naturally, warmly, and concisely in 1-3 short sentences. Do NOT output JSON, do NOT run shell commands, and do NOT repeat phrases."
+    }
+
+    private fun isDegenerateRepetitionLoop(text: String): Boolean {
+        if (text.length < 120) return false
+        val lines = text.lines().map { it.trim() }.filter { it.length >= 6 }
+        if (lines.size >= 6) {
+            val counts = lines.groupingBy { it }.eachCount()
+            if (counts.values.any { it >= 5 }) return true
+        }
+        // Catch inline sentence/phrase loops like "यह संग्रेटियों को दो।" repeated 5+ times
+        val tokens = text.split(Regex("""[\n।.!?]+""")).map { it.trim() }.filter { it.length >= 8 }
+        if (tokens.size >= 6) {
+            val counts = tokens.groupingBy { it }.eachCount()
+            if (counts.values.any { it >= 5 }) return true
+        }
+        return false
+    }
+
+    private fun sanitizeAssistantReply(raw: String): String {
+        var text = raw.trim()
+        // Strip leaked raw tool JSON line at top if model hallucinated output after it
+        if (text.startsWith("{\"action\"") || text.startsWith("{\"tool\"")) {
+            val firstClose = text.indexOf('}')
+            if (firstClose in 1..220) {
+                val remainder = text.substring(firstClose + 1).trim()
+                text = remainder
+            }
+        }
+        if (isDegenerateRepetitionLoop(text) || text.isBlank()) {
+            return "Hii! Main Venom AI Tasks & Linux Sandbox Assistant hoon. Bolo, kaunsi file, PDF, HTML, code ya ZIP banani ya edit karni hai?"
+        }
+        return text
+    }
+
     private fun tryParseToolCall(raw: String): Pair<String, JsonObject>? {
         val cleaned = raw
             .removePrefix("```json")
             .removePrefix("```")
             .removeSuffix("```")
             .trim()
-        if (!cleaned.startsWith("{") || !cleaned.endsWith("}")) return null
+        if (!cleaned.startsWith("{")) return null
+        // Extract first balanced JSON object (tolerates models appending commentary after JSON)
+        val jsonCandidate = extractLeadingJsonObject(cleaned) ?: return null
         return runCatching {
-            val obj = json.parseToJsonElement(cleaned).jsonObject
+            val obj = json.parseToJsonElement(jsonCandidate).jsonObject
             val action = obj["action"]?.jsonPrimitive?.contentOrNull ?: return null
             if (action == "final_answer") return "final_answer" to obj
-            if (action != "tool_call") return null
-            val tool = obj["tool"]?.jsonPrimitive?.contentOrNull ?: return null
-            val args = obj["args"]?.jsonObject ?: JsonObject(emptyMap())
-            tool to args
+            if (action == "tool_call") {
+                val tool = obj["tool"]?.jsonPrimitive?.contentOrNull ?: return null
+                val args = obj["args"]?.jsonObject ?: JsonObject(emptyMap())
+                return tool to args
+            }
+            // Support shorthand {"action":"create_pdf","path":"..."} when valid sandbox tool
+            if (action in validSandboxToolNames) {
+                val argsMap = obj.filterKeys { it != "action" }
+                return action to JsonObject(argsMap)
+            }
+            null
         }.getOrNull()
+    }
+
+    private fun extractLeadingJsonObject(text: String): String? {
+        if (!text.startsWith("{")) return null
+        var depth = 0
+        var inString = false
+        var escaped = false
+        for (i in text.indices) {
+            val c = text[i]
+            if (escaped) {
+                escaped = false
+                continue
+            }
+            if (c == '\\' && inString) {
+                escaped = true
+                continue
+            }
+            if (c == '"') {
+                inString = !inString
+                continue
+            }
+            if (!inString) {
+                if (c == '{') depth++
+                else if (c == '}') {
+                    depth--
+                    if (depth == 0) return text.substring(0, i + 1)
+                }
+            }
+        }
+        return null
+    }
+
+    private fun describeActiveStep(toolName: String, args: JsonObject): String {
+        val path = args["path"]?.jsonPrimitive?.contentOrNull?.substringAfterLast('/')
+            ?: args["output_zip"]?.jsonPrimitive?.contentOrNull?.substringAfterLast('/')
+            ?: args["output_pdf"]?.jsonPrimitive?.contentOrNull?.substringAfterLast('/')
+            ?: args["source"]?.jsonPrimitive?.contentOrNull?.substringAfterLast('/')
+            ?: ""
+        return when (toolName) {
+            "write_file" -> if (path.isNotBlank()) "Writing $path in Linux sandbox" else "Writing file in Linux sandbox"
+            "edit_file" -> if (path.isNotBlank()) "Editing $path in-place" else "Editing file in-place"
+            "create_pdf" -> if (path.isNotBlank()) "Building formatted PDF $path" else "Building multi-page PDF"
+            "create_rtf" -> if (path.isNotBlank()) "Creating Word document $path" else "Creating Word document"
+            "html_to_pdf" -> if (path.isNotBlank()) "Converting HTML to $path" else "Converting HTML to PDF"
+            "zip_path" -> if (path.isNotBlank()) "Packing files into $path" else "Building ZIP archive"
+            "unzip_file" -> "Extracting ZIP archive in sandbox"
+            "run_shell" -> {
+                val cmd = args["command"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty().take(44)
+                if (cmd.isNotBlank()) "Running terminal: $cmd" else "Running Linux sandbox terminal"
+            }
+            "read_file" -> if (path.isNotBlank()) "Inspecting $path" else "Reading file from sandbox"
+            "list_dir", "sandbox_info" -> "Checking Linux sandbox workspace"
+            "create_folder" -> if (path.isNotBlank()) "Creating folder $path" else "Creating folder"
+            "search_files" -> "Searching files in sandbox"
+            "rename_move" -> "Moving/renaming file in sandbox"
+            "delete_path" -> "Preparing safe delete confirmation"
+            else -> "Running $toolName..."
+        }
     }
 
     private fun flashSubtleTerminalChip(label: String) {
