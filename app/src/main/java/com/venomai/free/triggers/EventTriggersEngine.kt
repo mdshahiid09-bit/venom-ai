@@ -503,22 +503,24 @@ class VenomWifiTriggerMonitor(
     }
 
     fun start() {
-        if (registered || cm == null) return
+        val manager = cm ?: return
+        if (registered) return
         runCatching {
-            val activeCaps = cm.getNetworkCapabilities(cm.activeNetwork)
+            val activeCaps = manager.getNetworkCapabilities(manager.activeNetwork)
             lastWifiConnected = activeCaps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
             hasInitialized = false
             val req = NetworkRequest.Builder()
                 .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
                 .build()
-            cm.registerNetworkCallback(req, callback)
+            manager.registerNetworkCallback(req, callback)
             registered = true
         }
     }
 
     fun stop() {
-        if (!registered || cm == null) return
-        runCatching { cm.unregisterNetworkCallback(callback) }
+        val manager = cm ?: return
+        if (!registered) return
+        runCatching { manager.unregisterNetworkCallback(callback) }
         registered = false
     }
 }
