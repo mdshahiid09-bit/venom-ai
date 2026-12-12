@@ -499,6 +499,21 @@ private fun MessagesTabSection(
                 }
             }
 
+            val alertTestSpeaker = remember { com.venomai.free.triggers.VenomSpokenAnnouncer(context) }
+            androidx.compose.runtime.DisposableEffect(alertTestSpeaker) {
+                onDispose { alertTestSpeaker.release() }
+            }
+            OutlinedButton(
+                onClick = {
+                    alertTestSpeaker.speak("WhatsApp se test message aaya hai. Venom Messages Alerts bilkul theek kaam kar rahe hain.")
+                },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, VenomColors.CyanAccent)
+            ) {
+                Text("Test Spoken Message Alert", color = VenomColors.CyanAccent, fontWeight = FontWeight.SemiBold)
+            }
+
             Text(
                 text = "In App Notifications Batao (Choose Apps)",
                 style = MaterialTheme.typography.labelLarge,

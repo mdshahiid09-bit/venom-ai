@@ -12,6 +12,9 @@
     <files-path
         name="chat_attachments"
         path="chat_attachments/" />
+    <files-path
+        name="social_posters"
+        path="social_posters/" />
     <cache-path
         name="camera_captures"
         path="camera_captures/" />

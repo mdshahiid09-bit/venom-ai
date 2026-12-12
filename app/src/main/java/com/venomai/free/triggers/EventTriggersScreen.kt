@@ -61,13 +61,16 @@ fun EventTriggersScreen(
     onTestFireRule: (EventTriggerRule) -> Unit
 ) {
     var customTitle by remember { mutableStateOf("") }
-    var selectedEvent by remember { mutableStateOf(TriggerEventType.BATTERY_LOW) }
+    var selectedEvent by remember { mutableStateOf(TriggerEventType.CHARGER_CONNECTED) }
     var selectedAction by remember { mutableStateOf(TriggerActionType.SPEAK_ANNOUNCEMENT) }
     var customPayload by remember { mutableStateOf("") }
 
+    val builtInRules = remember(rules) { rules.filter { it.isBuiltIn } }
+    val customRules = remember(rules) { rules.filterNot { it.isBuiltIn } }
+
     SectionScaffold(
         title = "Event Triggers",
-        subtitle = "Smart phone-event routines, Quiet Hours & live history log",
+        subtitle = "Real system event ON/OFF toggles, spoken alerts & custom routines",
         onBack = onBack
     ) {
         // Master & Quiet Hours Card
@@ -86,7 +89,7 @@ fun EventTriggersScreen(
                             color = VenomColors.TextPrimary
                         )
                         Text(
-                            text = "Cooldown Guard: ${config.cooldownSeconds}s anti-spam",
+                            text = "Real TTS + Broadcast + Wi-Fi Monitor • Cooldown: ${config.cooldownSeconds}s",
                             style = MaterialTheme.typography.labelSmall,
                             color = VenomColors.TextSecondary
                         )
@@ -114,7 +117,7 @@ fun EventTriggersScreen(
                             color = VenomColors.TextPrimary
                         )
                         Text(
-                            text = "Sleep time mein spoken announcements automatically mute rahenge",
+                            text = "ON hone par sleep hours mein spoken alerts auto-mute rahenge",
                             style = MaterialTheme.typography.labelSmall,
                             color = VenomColors.TextSecondary
                         )
@@ -131,35 +134,65 @@ fun EventTriggersScreen(
             }
         }
 
-        // 1-Tap Pre-built Templates
+        // Dedicated Per-Event ON/OFF Toggles (Charger Connected/Disconnected, Battery, BT, Headphones, Wi-Fi)
         GlassCard(modifier = Modifier.fillMaxWidth(), borderAccent = VenomColors.EmeraldAccent) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "1-Tap Pre-built Templates",
+                    text = "System Event Toggles (${builtInRules.count { it.enabled }}/${builtInRules.size} ON)",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = VenomColors.TextPrimary
                 )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    EventTriggerTemplates.presets.forEach { tpl ->
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(VenomColors.EmeraldAccent.copy(alpha = 0.14f))
-                                .border(1.dp, VenomColors.EmeraldAccent.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
-                                .clickable { onAddRule(tpl.copy(id = java.util.UUID.randomUUID().toString())) }
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
-                        ) {
+                Text(
+                    text = "Har event ka apna ON/OFF toggle control — Test tap karke turant live voice sun sakte ho.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = VenomColors.TextSecondary
+                )
+                builtInRules.forEach { rule ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(VenomColors.GlassFill)
+                            .border(
+                                1.dp,
+                                if (rule.enabled) VenomColors.EmeraldAccent.copy(alpha = 0.45f) else VenomColors.GlassBorderSubtle,
+                                RoundedCornerShape(12.dp)
+                            )
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                             Text(
-                                text = "+ ${tpl.title}",
+                                text = rule.title,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = VenomColors.TextPrimary
+                            )
+                            Text(
+                                text = "${rule.actionType.label} • ${rule.payloadText.ifBlank { rule.eventType.label }}",
                                 style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = VenomColors.EmeraldAccent
+                                color = VenomColors.TextSecondary,
+                                maxLines = 2
                             )
                         }
+                        OutlinedButton(
+                            onClick = { onTestFireRule(rule) },
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, VenomColors.CyanAccent)
+                        ) {
+                            Text("Test", style = MaterialTheme.typography.labelSmall, color = VenomColors.CyanAccent)
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Switch(
+                            checked = rule.enabled,
+                            onCheckedChange = { onToggleRule(rule.id, it) },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = VenomColors.EmeraldAccent
+                            )
+                        )
                     }
                 }
             }
@@ -247,7 +280,8 @@ fun EventTriggersScreen(
                                 title = title,
                                 eventType = selectedEvent,
                                 actionType = selectedAction,
-                                payloadText = customPayload.trim()
+                                payloadText = customPayload.trim(),
+                                isBuiltIn = false
                             )
                         )
                         customTitle = ""
@@ -262,28 +296,46 @@ fun EventTriggersScreen(
                 ) {
                     Icon(painter = painterResource(R.drawable.ic_add), contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Add Event Trigger", fontWeight = FontWeight.Bold)
+                    Text("Add Custom Trigger", fontWeight = FontWeight.Bold)
+                }
+
+                // Quick Extra Templates
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    EventTriggerTemplates.presets.forEach { tpl ->
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(VenomColors.EmeraldAccent.copy(alpha = 0.14f))
+                                .border(1.dp, VenomColors.EmeraldAccent.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                                .clickable { onAddRule(tpl.copy(id = java.util.UUID.randomUUID().toString(), isBuiltIn = false)) }
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Text(
+                                text = "+ ${tpl.title}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = VenomColors.EmeraldAccent
+                            )
+                        }
+                    }
                 }
             }
         }
 
-        // Active Rules List
-        GlassCard(modifier = Modifier.fillMaxWidth(), borderAccent = VenomColors.CyanAccent) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "Your Triggers (${rules.size})",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = VenomColors.TextPrimary
-                )
-                if (rules.isEmpty()) {
+        // Custom User Rules List
+        if (customRules.isNotEmpty()) {
+            GlassCard(modifier = Modifier.fillMaxWidth(), borderAccent = VenomColors.CyanAccent) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Abhi koi trigger active nahi hai — upar 1-tap template ya custom rule add karein.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = VenomColors.TextSecondary
+                        text = "Your Custom Triggers (${customRules.size})",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = VenomColors.TextPrimary
                     )
-                } else {
-                    rules.forEach { rule ->
+                    customRules.forEach { rule ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -330,7 +382,7 @@ fun EventTriggersScreen(
                 )
                 if (logs.isEmpty()) {
                     Text(
-                        text = "Abhi tak koi event trigger fire nahi hua hai.",
+                        text = "Abhi tak koi event trigger fire nahi hua hai — upar kisi bhi event par 'Test' tap karein ya charger lagayein.",
                         style = MaterialTheme.typography.labelSmall,
                         color = VenomColors.TextSecondary
                     )

@@ -154,7 +154,19 @@ class VoicePreviewPlayer(context: Context) {
         tts = TextToSpeech(appContext) { status ->
             ready = (status == TextToSpeech.SUCCESS)
             if (ready) {
-                tts?.language = Locale("en", "IN")
+                val engine = tts
+                if (engine != null) {
+                    val attrs = android.media.AudioAttributes.Builder()
+                        .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                    engine.setAudioAttributes(attrs)
+                    val locales = listOf(Locale("en", "IN"), Locale("hi", "IN"), Locale.US, Locale.getDefault())
+                    for (loc in locales) {
+                        val res = engine.setLanguage(loc)
+                        if (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED) break
+                    }
+                }
                 pendingProfile?.let { profile ->
                     pendingProfile = null
                     speakProfile(profile)

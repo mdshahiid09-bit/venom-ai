@@ -1,3 +1,21 @@
+# Venom Ai v1.0.168 (Build 169) — Real-Device Runtime Execution & Per-Event Toggles Fix
+
+### What's Fixed & Upgraded
+- **Event Triggers — Dedicated Per-Event ON/OFF Toggles + Real Execution**:
+  - Built-in ON/OFF toggle switches + 1-tap Test buttons for all 8 phone events right at the top: **Charger Connected (Charge Laga)**, **Charger Disconnected (Charge Nikla)**, **Battery <= 20%**, **Battery 100% Full**, **Bluetooth Connected**, **Headphones Plugged In**, **Wi-Fi Connected**, and **Wi-Fi Disconnected**.
+  - Fixed Android 13–15 broadcast delivery (`RECEIVER_EXPORTED`), replaced deprecated `CONNECTIVITY_ACTION` with real `ConnectivityManager.NetworkCallback` for Wi-Fi, and added edge-triggered battery threshold detection.
+  - Replaced snackbar-only stubs with real **VenomSpokenAnnouncer (Android TTS)** spoken alerts, real **Battery Saver Settings** launch, and real **AI Prompt execution** (`sendStandaloneChatText`).
+- **Messages Alerts — Real Spoken Output**:
+  - Incoming notifications now actually speak aloud via `VenomSpokenAnnouncer` (respecting 3.5s silence gap, OTP redaction, and *"mat batao"* disable) + added **Test Spoken Message Alert** button.
+- **Music & YouTube + Social Story Studio — Android 11–15 Package Visibility & FileProvider Fix**:
+  - Added `social_posters/` to `file_paths.xml` so 9:16 Story sharing to Instagram & Facebook works without `FileProvider` failure.
+  - Added YT Music, Spotify, Instagram, Facebook, `TTS_SERVICE`, and `MEDIA_PLAY_FROM_SEARCH` to `<queries>` in `AndroidManifest.xml`.
+- **Mode & Voices + Venom Rules + Secret Settings**:
+  - `applyVenomModeConfig()` & `restartVenomSessionForRules()` now auto-reconnect active Live sessions immediately.
+  - `VoicePreviewPlayer` upgraded with `USAGE_MEDIA` AudioAttributes & multi-locale fallback (`en-IN` -> `hi-IN` -> `en-US`).
+  - `Agentic Step Pill` now reflects real tool completion (`running` -> `done` / `error`) instead of a fixed timer.
+  - Voice rules (`"Ab se hamesha..."`), Favourite Song command, and Secret Settings dynamic mood tracking now work in **both Live Voice and Text Chat**.
+
 ## v1.0.167 (Build 168) — 7-Module Modular Expansion (Mode & Voices, Venom Rules, Music/YouTube, Direct TLS Email/Alerts/Social, Secret Settings, AppLock & Privacy, Event Triggers)
 - **Mode & Voices (`com.venomai.free.modes`)**: Normal Mode presets (`Venom Swift`, `Venom Soul`, `Venom`) + Advanced Agentic Mode (multi-step planning, live step pill, smart confirmation guard) + tap-to-preview Voices list.
 - **Venom Rules (`com.venomai.free.rules`)**: Dedicated Menu Hub screen (legacy Global Instructions untouched), voice auto-save (`ab se hamesha...`), manual CRUD + Quick Presets, next-session apply + 1-tap Restart Session, safety/permissions always on top.
