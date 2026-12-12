@@ -145,7 +145,7 @@ class VenomFileManagerEngine(context: Context) {
             val pending = PendingDestructiveAction(
                 id = UUID.randomUUID().toString(),
                 actionType = "OVERWRITE",
-                affectedPath = file.absolutePath,
+                targetPath = file.absolutePath,
                 fileName = file.name,
                 sizeBytes = size,
                 summaryPrompt = "File '${file.name}' (${TerminalFormatters.formatBytes(size)}) pehle se maujood hai. Overwrite karne ke liye 'Haan' ya Confirm dabayein.",
@@ -199,7 +199,7 @@ class VenomFileManagerEngine(context: Context) {
             val pending = PendingDestructiveAction(
                 id = UUID.randomUUID().toString(),
                 actionType = "OVERWRITE",
-                affectedPath = src.absolutePath,
+                targetPath = src.absolutePath,
                 fileName = dst.name,
                 sizeBytes = dst.length(),
                 destPath = dst.absolutePath,
@@ -249,7 +249,7 @@ class VenomFileManagerEngine(context: Context) {
             val pending = PendingDestructiveAction(
                 id = UUID.randomUUID().toString(),
                 actionType = "DELETE",
-                affectedPath = target.absolutePath,
+                targetPath = target.absolutePath,
                 fileName = target.name,
                 sizeBytes = sizeBytes,
                 itemCount = itemCount,
