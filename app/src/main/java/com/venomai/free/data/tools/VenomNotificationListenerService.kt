@@ -58,6 +58,21 @@ class VenomNotificationListenerService : NotificationListenerService() {
         if (rawTitle.isEmpty() && rawText.isEmpty()) return
 
         val appName = resolveAppLabel(pkg)
+        val isSilentNotif = (notification.flags and Notification.FLAG_LOCAL_ONLY) != 0 && notification.priority <= Notification.PRIORITY_MIN
+        val isGroupSummary = (notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0
+        val isCallCat = category == Notification.CATEGORY_CALL
+        com.venomai.free.comms.MessageAlertRuntimeBus.onNotificationReceived?.invoke(
+            com.venomai.free.comms.IncomingNotificationEvent(
+                packageName = pkg,
+                appLabel = appName,
+                title = rawTitle,
+                text = rawText,
+                isSilent = isSilentNotif,
+                isOngoing = sbn.isOngoing,
+                isGroupSummary = isGroupSummary,
+                isCallCategory = isCallCat
+            )
+        )
         val isMessaging = pkg in MESSAGING_PACKAGES
         val isSensitive = notification.visibility == Notification.VISIBILITY_SECRET ||
             containsSensitivePattern("$rawTitle $rawText")

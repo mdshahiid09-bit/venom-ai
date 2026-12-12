@@ -1,3 +1,25 @@
+## v1.0.167 (Build 168) — 7-Module Modular Expansion (Mode & Voices, Venom Rules, Music/YouTube, Direct TLS Email/Alerts/Social, Secret Settings, AppLock & Privacy, Event Triggers)
+- **Mode & Voices (`com.venomai.free.modes`)**: Normal Mode presets (`Venom Swift`, `Venom Soul`, `Venom`) + Advanced Agentic Mode (multi-step planning, live step pill, smart confirmation guard) + tap-to-preview Voices list.
+- **Venom Rules (`com.venomai.free.rules`)**: Dedicated Menu Hub screen (legacy Global Instructions untouched), voice auto-save (`ab se hamesha...`), manual CRUD + Quick Presets, next-session apply + 1-tap Restart Session, safety/permissions always on top.
+- **Music & YouTube (`com.venomai.free.media`)**: Default player (`YT Music` / `Spotify` / `YouTube`) + Favourite Song real playback + YouTube `@yourchannel` & Data API v3 live stats/latest video verification.
+- **Comms & Social Studio (`com.venomai.free.comms`)**:
+  - **Direct TLS SMTP Email**: Pure-Kotlin raw SSL/STARTTLS SMTP client (Gmail/Outlook/Yahoo/Zoho/iCloud auto-host + optional custom host/port, strict TLS, AES-256 local App Password, Check Connection, Send Test to Self, Delete, Signature, `mailto:` fallback).
+  - **Messages Alerts**: Silence-only (`>=3.5s` gap), `mat batao` persistent OFF, app picker, skips silent/ongoing/calls/group summaries/Venom's own, OTP alert without reading digits, max 3/min per app.
+  - **Social Media Studio**: Optional `@your_name` watermark, Instagram/Facebook default, 9:16 Canvas Daily Story with `PrivacyTopicFilter`, Auto Post toggle, WorkManager Scheduled Posts with honest `Ready (Not Posted)` status.
+- **Secret Settings (`com.venomai.free.secret`)**: Dedicated 3-Tier Human Emotions Girlfriend Mode (`Friendly` / `Romantic` / `Intense 18+` with Pro/Max + Age + 2 confirmations, Custom Name, 4 Personality Vibes, Dynamic Mood Engine, UI-only next-session apply, minor auto-downgrade to Friendly; legacy `GirlfriendModeScreen` untouched).
+- **AppLock & Privacy (`com.venomai.free.applock`)**: Salted SHA-256 PIN + Fake Decoy PIN (clean empty decoy dashboard) + native BiometricPrompt (Fingerprint/Face) + Voice Guardian Voice Unlock + `FLAG_SECURE` shield + Auto-Lock Timer + 5-try 30s lockout + Per-Section Lock.
+- **Event Triggers (`com.venomai.free.triggers`)**: Real Battery/Charging, Bluetooth, Headphones & Wi-Fi `BroadcastReceiver`, 1-tap Templates, Custom Rule Builder, Quiet Hours, Cooldown Guard & live timestamped history log.
+- **Docs & Tests**: Added `docs/MEGA_UPGRADE_V167.md` and `VenomMegaUpgradeEnginesTest.kt`.
+
+## v1.0.166 (Build 167) — Owner Mode Voice Guardian (100% Free Offline Neural Speaker Lock)
+- **Voice Guardian Module (`com.venomai.free.voiceguardian` + `docs/VOICE_GUARDIAN.md`)**:
+  - Added 100% free, 100% offline on-device speaker verification directly inside the existing **Owner Voice ID** section (`OwnerVoiceIdScreen.kt`) with zero paid SDKs and zero cloud voice APIs.
+  - Powered by **ONNX Runtime Android (`com.microsoft.onnxruntime:onnxruntime-android:1.22.0`, MIT)** running official `k2-fsa/sherpa-onnx` models: **Silero VAD (`silero_vad.onnx`)** + **NVIDIA NeMo TitaNet-Small (`nemo_en_titanet_small.onnx`)**.
+  - **Lightweight APK + 1-Tap In-App Model Download**: Models download once into `context.filesDir/voice_guardian/` with a live progress bar (and auto-copy from `app/src/main/assets/` if pre-bundled via `termux_setup_and_publish.sh --bundle-models`). Automatically falls back to Venom AI's built-in offline MFCC engine if models aren't downloaded yet.
+  - **3-Sentence Owner Enrollment & Encrypted Storage**: Quality-checked (`>= 1.2s` valid speech + RMS energy guard) centroid L2-normalized embedding stored locally in `EncryptedSharedPreferences` (AES-256) with **Low (0.45)** / **Medium (0.55)** / **High (0.65)** strictness selector and Delete Voiceprint control.
+  - **Completely Silent Drop**: Unrecognized voices, TV, and background chatter are silently dropped in `LiveAudioEngine` before reaching Gemini Live — zero API calls, zero TTS replies, and zero UI banners.
+- **Unit Tests & Release Helper**: Added `VoiceGuardianMathTest.kt`, `app/src/main/assets/MODELS_README.txt`, and `termux_setup_and_publish.sh`.
+
 ## v1.0.165 (Build 166) — Dedicated Backup & Restore Studio (.json Export/Share & Full-Screen Animated Merge-Only Restore — 100% FREE)
 - **Dedicated Backup & Restore Screen (`BackupRestoreScreen.kt` + `docs/BACKUP_AND_RESTORE.md`)**:
   - Accessible from both **Menu Hub** and **Settings** (100% FREE across all plans).

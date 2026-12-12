@@ -1,0 +1,95 @@
+package com.venomai.free.voiceguardian
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.PI
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+class VoiceGuardianMathTest {
+
+    @Test
+    fun l2Normalize_producesUnitLengthVector() {
+        val v = floatArrayOf(3f, 4f, 0f)
+        val norm = VoiceGuardianMath.l2Normalize(v)
+        val len = sqrt(norm.fold(0.0) { acc, x -> acc + x * x }).toFloat()
+        assertEquals(1.0f, len, 1e-4f)
+        assertEquals(0.6f, norm[0], 1e-4f)
+        assertEquals(0.8f, norm[1], 1e-4f)
+    }
+
+    @Test
+    fun cosineSimilarity_identicalAndOrthogonalVectors() {
+        val a = VoiceGuardianMath.l2Normalize(floatArrayOf(1f, 2f, 3f, 4f))
+        val b = VoiceGuardianMath.l2Normalize(floatArrayOf(1f, 2f, 3f, 4f))
+        val ortho = VoiceGuardianMath.l2Normalize(floatArrayOf(-2f, 1f, 0f, 0f))
+
+        assertEquals(1.0f, VoiceGuardianMath.cosineSimilarity(a, b), 1e-4f)
+        assertEquals(0.0f, VoiceGuardianMath.cosineSimilarity(floatArrayOf(1f, 2f, 0f, 0f), ortho), 1e-4f)
+    }
+
+    @Test
+    fun computeCentroidEmbedding_averagesAndNormalizes() {
+        val e1 = floatArrayOf(1f, 0f, 0f)
+        val e2 = floatArrayOf(0f, 1f, 0f)
+        val centroid = VoiceGuardianMath.computeCentroidEmbedding(listOf(e1, e2))
+        assertNotNull(centroid)
+        val c = centroid!!
+        assertEquals(0.7071f, c[0], 1e-3f)
+        assertEquals(0.7071f, c[1], 1e-3f)
+        assertEquals(0.0f, c[2], 1e-4f)
+    }
+
+    @Test
+    fun evaluateScore_rejectsShortSpeechBelow1200ms() {
+        val result = VoiceGuardianMath.evaluateScore(
+            score = 0.92f,
+            speechDurationMs = 900L,
+            strictness = GuardianStrictness.LOW,
+            usedNeuralOnnx = true
+        )
+        assertFalse(result.isOwner)
+        assertTrue(result.reason.contains("short", ignoreCase = true))
+    }
+
+    @Test
+    fun evaluateScore_enforcesStrictnessThresholds() {
+        val lowPass = VoiceGuardianMath.evaluateScore(0.46f, 1500L, GuardianStrictness.LOW, true)
+        val medFail = VoiceGuardianMath.evaluateScore(0.46f, 1500L, GuardianStrictness.MEDIUM, true)
+        val medPass = VoiceGuardianMath.evaluateScore(0.56f, 1500L, GuardianStrictness.MEDIUM, true)
+        val highFail = VoiceGuardianMath.evaluateScore(0.60f, 1500L, GuardianStrictness.HIGH, true)
+        val highPass = VoiceGuardianMath.evaluateScore(0.68f, 1500L, GuardianStrictness.HIGH, true)
+
+        assertTrue(lowPass.isOwner)
+        assertFalse(medFail.isOwner)
+        assertTrue(medPass.isOwner)
+        assertFalse(highFail.isOwner)
+        assertTrue(highPass.isOwner)
+    }
+
+    @Test
+    fun resampleTo16kHz_downsamples48kHzCleanly() {
+        val samples48k = FloatArray(48000) { i ->
+            sin(2.0 * PI * 440.0 * i / 48000.0).toFloat()
+        }
+        val resampled = VoiceGuardianMath.resampleTo16kHz(samples48k, 48000)
+        assertEquals(16000, resampled.size)
+    }
+
+    @Test
+    fun checkEnrollmentSampleQuality_passesClearSpeechAndRejectsSilence() {
+        val silence = FloatArray(24000) { 0f }
+        val silenceCheck = VoiceGuardianMath.checkEnrollmentSampleQuality(silence)
+        assertFalse(silenceCheck.passed)
+
+        val clearSpeech = FloatArray(24000) { i ->
+            (0.25 * sin(2.0 * PI * 220.0 * i / 16000.0)).toFloat()
+        }
+        val speechCheck = VoiceGuardianMath.checkEnrollmentSampleQuality(clearSpeech)
+        assertTrue(speechCheck.passed)
+        assertTrue(speechCheck.speechDurationMs >= VoiceGuardianMath.MIN_SPEECH_DURATION_MS)
+    }
+}

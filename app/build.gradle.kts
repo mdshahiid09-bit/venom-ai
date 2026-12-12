@@ -19,8 +19,8 @@ android {
         applicationId = "com.venomai.free"
         minSdk = 26
         targetSdk = 35
-        versionCode = 166
-        versionName = "1.0.165"
+        versionCode = 168
+        versionName = "1.0.167"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -82,6 +82,10 @@ android {
 
     kotlinOptions {
         jvmTarget = "17"
+    }
+
+    androidResources {
+        noCompress += "onnx"
     }
 
     buildFeatures {
@@ -149,6 +153,9 @@ dependencies {
     // Phase 9: Vosk Offline Wake Word Detection ("Hey Venom") — 16KB page-size compatible
     implementation("net.java.dev.jna:jna:5.18.1@aar")
     implementation("com.alphacephei:vosk-android:0.3.75@aar")
+
+    // Voice Guardian: 100% Free & Offline ONNX Runtime Android (MIT, 16KB page-size aligned)
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")

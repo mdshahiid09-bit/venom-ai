@@ -5,6 +5,7 @@ Native Android Jarvis-style real-time voice assistant built with **Kotlin**, **J
 ## Highlights
 - **Real-Time Bidirectional Voice & Transcripts**: Connects directly to `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent` with `models/gemini-3.8-live`, 16kHz PCM microphone capture with hardware AEC/NS, 24kHz PCM native audio playback with instant barge-in interruption, and live input/output transcripts.
 - **Glassmorphism UI & SVG-Only Vector Icons**: Animated Splash Screen, reactive multi-layer Venom ORB, floating glass bottom navigation bar (Home, Mic Start/Stop, Chat), dedicated Settings screen with **Get Free Gemini API Key** shortcut to Google AI Studio, and modular Menu Hub ready for future feature upgrades.
+- **Owner Mode Voice Guardian (100% Free & Offline ONNX)**: Built-in on-device speaker verification (`silero_vad.onnx` + `nemo_en_titanet_small.onnx` via ONNX Runtime Android, with automatic offline MFCC fallback) inside Owner Mode (`docs/VOICE_GUARDIAN.md`). Silently drops unrecognized voices before Gemini Live.
 - **In-App Forced Update System**: Automatically checks public GitHub Releases, displays a full-screen animated forced-update screen with live download progress + Android system notification progress bar, and installs the new signed APK via `FileProvider`.
 - **100% Cloud Build via GitHub Actions**: No Gradle build on your phone. Push or tag to build Debug + Signed Release APKs on GitHub servers.
 

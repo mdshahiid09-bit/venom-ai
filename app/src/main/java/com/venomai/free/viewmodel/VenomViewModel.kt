@@ -114,6 +114,81 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private val storage = SecurePreferences(appContext)
     private val ownerVoiceStore = OwnerVoiceStore(appContext)
     val ownerVoiceRecorder = OwnerVoiceEnrollmentRecorder(appContext)
+    private val voiceGuardianAssetManager = com.venomai.free.voiceguardian.ModelAssetManager(appContext)
+    private val voiceGuardianStore = com.venomai.free.voiceguardian.VoiceProfileStore(appContext)
+    private val voiceGuardianEngine = com.venomai.free.voiceguardian.VoiceGuardianEngine(
+        assetManager = voiceGuardianAssetManager,
+        profileStore = voiceGuardianStore
+    )
+    private val _voiceGuardianUiState = MutableStateFlow(
+        com.venomai.free.voiceguardian.VoiceGuardianUiState(
+            isEnabled = voiceGuardianStore.isGuardianEnabled(),
+            hasEnrolledVoice = voiceGuardianStore.hasEnrolledVoice(),
+            isNeuralEmbedding = voiceGuardianStore.isNeuralEmbedding(),
+            enrolledAtMs = voiceGuardianStore.getEnrolledAtMs(),
+            strictness = voiceGuardianStore.getStrictnessLevel(),
+            modelStatus = voiceGuardianAssetManager.status.value
+        )
+    )
+    val voiceGuardianUiState: StateFlow<com.venomai.free.voiceguardian.VoiceGuardianUiState> =
+        _voiceGuardianUiState.asStateFlow()
+
+    // v1.0.167 Modular Stores & States (7 Dedicated Systems)
+    private val venomModeStore = com.venomai.free.modes.VenomModeStore(appContext)
+    private val _venomModeConfig = MutableStateFlow(venomModeStore.load())
+    val venomModeConfig: StateFlow<com.venomai.free.modes.VenomModeConfig> = _venomModeConfig.asStateFlow()
+    private val _agenticProgress = MutableStateFlow(com.venomai.free.modes.AgenticProgressState())
+    val agenticProgress: StateFlow<com.venomai.free.modes.AgenticProgressState> = _agenticProgress.asStateFlow()
+
+    private val venomRulesStore = com.venomai.free.rules.VenomRulesStore(appContext)
+    private val _venomRules = MutableStateFlow(venomRulesStore.loadAll())
+    val venomRules: StateFlow<List<com.venomai.free.rules.VenomRuleItem>> = _venomRules.asStateFlow()
+    private val _venomRulesPendingRestart = MutableStateFlow(false)
+    val venomRulesPendingRestart: StateFlow<Boolean> = _venomRulesPendingRestart.asStateFlow()
+
+    private val musicYouTubeStore = com.venomai.free.media.MusicYouTubeStore(appContext)
+    private val _musicYouTubeConfig = MutableStateFlow(musicYouTubeStore.load())
+    val musicYouTubeConfig: StateFlow<com.venomai.free.media.MusicYouTubeConfig> = _musicYouTubeConfig.asStateFlow()
+
+    private val smtpEmailStore = com.venomai.free.comms.SmtpEmailStore(appContext)
+    private val _smtpEmailConfig = MutableStateFlow(smtpEmailStore.load())
+    val smtpEmailConfig: StateFlow<com.venomai.free.comms.SmtpEmailConfig> = _smtpEmailConfig.asStateFlow()
+
+    private val messageAlertStore = com.venomai.free.comms.MessageAlertStore(appContext)
+    private val _messageAlertConfig = MutableStateFlow(messageAlertStore.load())
+    val messageAlertConfig: StateFlow<com.venomai.free.comms.MessageAlertConfig> = _messageAlertConfig.asStateFlow()
+
+    private val socialMediaStore = com.venomai.free.comms.SocialMediaStore(appContext)
+    private val _socialMediaConfig = MutableStateFlow(socialMediaStore.loadConfig())
+    val socialMediaConfig: StateFlow<com.venomai.free.comms.SocialMediaConfig> = _socialMediaConfig.asStateFlow()
+    private val _scheduledPosts = MutableStateFlow(socialMediaStore.loadScheduledPosts())
+    val scheduledPosts: StateFlow<List<com.venomai.free.comms.ScheduledPostItem>> = _scheduledPosts.asStateFlow()
+
+    private val secretGfStore = com.venomai.free.secret.SecretGirlfriendStore(appContext)
+    private val _secretGfConfig = MutableStateFlow(secretGfStore.load())
+    val secretGfConfig: StateFlow<com.venomai.free.secret.SecretGirlfriendConfig> = _secretGfConfig.asStateFlow()
+    @Volatile private var sessionForcedFriendlyDueToMinor: Boolean = false
+    @Volatile private var latestUserMoodText: String = ""
+
+    private val appLockStore = com.venomai.free.applock.AppLockStore(appContext)
+    private val _appLockConfig = MutableStateFlow(appLockStore.load())
+    val appLockConfig: StateFlow<com.venomai.free.applock.AppLockConfig> = _appLockConfig.asStateFlow()
+    private val _isAppLocked = MutableStateFlow(appLockStore.load().let { it.enabled && it.hasRealPin && com.venomai.free.applock.AppLockSection.FULL_APP.id in it.lockedSections })
+    val isAppLocked: StateFlow<Boolean> = _isAppLocked.asStateFlow()
+    private val _isDecoyModeActive = MutableStateFlow(false)
+    val isDecoyModeActive: StateFlow<Boolean> = _isDecoyModeActive.asStateFlow()
+    private var appBackgroundedAtMs: Long = 0L
+    private var pendingLockedScreen: AppScreen? = null
+    private val unlockedSectionsInSession = mutableSetOf<String>()
+
+    private val eventTriggersStore = com.venomai.free.triggers.EventTriggersStore(appContext)
+    private val _eventTriggersConfig = MutableStateFlow(eventTriggersStore.loadConfig())
+    val eventTriggersConfig: StateFlow<com.venomai.free.triggers.EventTriggersConfig> = _eventTriggersConfig.asStateFlow()
+    private val _eventTriggerRules = MutableStateFlow(eventTriggersStore.loadRules())
+    val eventTriggerRules: StateFlow<List<com.venomai.free.triggers.EventTriggerRule>> = _eventTriggerRules.asStateFlow()
+    private val _eventTriggerLogs = MutableStateFlow(eventTriggersStore.loadLogs())
+    val eventTriggerLogs: StateFlow<List<com.venomai.free.triggers.TriggerLogEntry>> = _eventTriggerLogs.asStateFlow()
+    private var systemEventReceiver: com.venomai.free.triggers.VenomSystemEventReceiver? = null
     private val memoryStore = MemoryStore(appContext)
     private val favoriteContactsRepo = FavoriteContactsRepository.create(appContext)
     val updateManager = GitHubUpdateManager(appContext)
@@ -415,6 +490,42 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
         override fun onInputTranscription(text: String) {
             val nowMs = System.currentTimeMillis()
+            latestUserMoodText = text
+            if (com.venomai.free.secret.HumanEmotionEngine.detectMinorContext(text)) {
+                sessionForcedFriendlyDueToMinor = true
+            }
+            if (com.venomai.free.comms.NotificationAlertFilter.isVoiceDisableCommand(text)) {
+                messageAlertStore.disableByVoice()
+                _messageAlertConfig.update { it.copy(alertsEnabled = false) }
+            }
+            com.venomai.free.rules.VenomRulesVoiceParser.extractVoiceRule(text)?.let { voiceRule ->
+                if (!com.venomai.free.rules.VenomRulesVoiceParser.isBlockedBySafetyPolicy(voiceRule)) {
+                    val (updated, _) = venomRulesStore.upsertRule(voiceRule, source = "voice")
+                    _venomRules.value = updated
+                    _venomRulesPendingRestart.value = true
+                    showSnackbar("Venom Rule saved (agle session se lagu hoga): $voiceRule")
+                }
+            }
+            if (com.venomai.free.media.MusicVoiceTriggerParser.isFavouriteSongCommand(text)) {
+                val mCfg = _musicYouTubeConfig.value
+                if (mCfg.favouriteSong.isNotBlank()) {
+                    com.venomai.free.media.MusicPlayerLauncher.playSong(appContext, mCfg.favouriteSong, mCfg.defaultMusicApp)
+                }
+            }
+            com.venomai.free.comms.SocialVoiceScheduleParser.parseTomorrowStoryTimeMs(text)?.let { targetMs ->
+                val topic = com.venomai.free.comms.PrivacyTopicFilter.pickSafeSingleWordTopic(_uiState.value.memories.map { it.fact })
+                val quote = com.venomai.free.comms.PrivacyTopicFilter.quoteForTopic(topic)
+                scheduleSocialPost(
+                    com.venomai.free.comms.ScheduledPostItem(
+                        topicWord = topic,
+                        quoteLine = quote,
+                        platform = _socialMediaConfig.value.defaultPlatform,
+                        scheduledAtMs = targetMs,
+                        status = "SCHEDULED"
+                    )
+                )
+                showSnackbar("Story scheduled for tomorrow on ${_socialMediaConfig.value.defaultPlatform.label}!")
+            }
             val eval = SpeechConfidenceFilter.evaluate(
                 rawTranscript = text,
                 hadRecentLocalSpeech = (nowMs - lastLocalSpeechConfirmedAtMs) <= 2400L,
@@ -994,6 +1105,16 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     init {
+        audioEngine.setVoiceGuardianEngine(voiceGuardianEngine)
+        registerSystemEventTriggersReceiver()
+        com.venomai.free.comms.MessageAlertRuntimeBus.onNotificationReceived = { event ->
+            handleIncomingMessageAlert(event)
+        }
+        viewModelScope.launch {
+            voiceGuardianAssetManager.status.collect { status ->
+                _voiceGuardianUiState.update { it.copy(modelStatus = status) }
+            }
+        }
         val loadedSettings = storage.loadSettings()
         val loadedTranscripts = storage.loadTranscripts()
         val loadedMemories = memoryStore.all()
@@ -1414,6 +1535,15 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
         if ((screen == AppScreen.PlansLicenseSection || screen == AppScreen.BuyPlanSection) && !flags.plansScreenEnabled) {
             _uiState.update { it.copy(snackbarMessage = "Plans & License screen is currently disabled by owner config.") }
+            return
+        }
+        val sectionId = mapScreenToAppLockSection(screen)
+        val lockCfg = _appLockConfig.value
+        if (lockCfg.enabled && lockCfg.hasRealPin && sectionId != null &&
+            sectionId in lockCfg.lockedSections && sectionId !in unlockedSectionsInSession
+        ) {
+            pendingLockedScreen = screen
+            _isAppLocked.value = true
             return
         }
         _uiState.update { state ->
@@ -1889,6 +2019,22 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         isLiveSession: Boolean
     ): List<OrchestratedToolRun> {
         val standardAndAppCalls = calls.filter { it.name != "control_girlfriend_mode" }
+        val modeCfg = _venomModeConfig.value
+        if (modeCfg.executionMode == com.venomai.free.modes.VenomExecutionMode.ADVANCED_AGENTIC &&
+            modeCfg.showHomeStepPill && calls.isNotEmpty()
+        ) {
+            _agenticProgress.value = com.venomai.free.modes.AgenticProgressState(
+                active = true,
+                goalTitle = "Agentic Execution (${calls.size} step${if (calls.size > 1) "s" else ""})",
+                steps = calls.mapIndexed { idx, c ->
+                    com.venomai.free.modes.AgenticStepItem(idx + 1, c.name.replace("_", " "), "running")
+                }
+            )
+            viewModelScope.launch {
+                kotlinx.coroutines.delay(3500L)
+                _agenticProgress.value = com.venomai.free.modes.AgenticProgressState(active = false)
+            }
+        }
         val legacyGfCalls = calls.filter { it.name == "control_girlfriend_mode" }
         val allRuns = mutableListOf<OrchestratedToolRun>()
 
@@ -4604,9 +4750,19 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun onAppBackgrounded() {
+        appBackgroundedAtMs = System.currentTimeMillis()
+    }
+
     fun onAppReopenedFromBackground() {
         if (_uiState.value.dismissedAnnouncementKeys.isNotEmpty()) {
             _uiState.update { it.copy(dismissedAnnouncementKeys = emptySet()) }
+        }
+        val lockCfg = _appLockConfig.value
+        unlockedSectionsInSession.clear()
+        if (appLockStore.shouldRelock(appBackgroundedAtMs, lockCfg)) {
+            _isDecoyModeActive.value = false
+            _isAppLocked.value = true
         }
     }
 
@@ -5681,6 +5837,10 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         com.venomai.free.data.assistant.VenomAssistantBridge.onStopAssistantSession = null
         com.venomai.free.data.assistant.VenomAssistantBridge.sessionActiveFlag.set(false)
         wakeWordEngine.shutdown()
+        voiceGuardianEngine.release()
+        com.venomai.free.comms.MessageAlertRuntimeBus.onNotificationReceived = null
+        systemEventReceiver?.let { r -> runCatching { appContext.unregisterReceiver(r) } }
+        systemEventReceiver = null
         stopUpdateVoiceAnnouncement()
         unregisterBatteryMonitorReceiver()
         pendingFallbackSwitchDeferred?.complete(false)
@@ -5689,6 +5849,358 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         liveClient.disconnect()
         stopAudioAndService()
         super.onCleared()
+    }
+
+    fun downloadVoiceGuardianModels() {
+        viewModelScope.launch {
+            voiceGuardianAssetManager.downloadMissingModels()
+        }
+    }
+
+    fun setVoiceGuardianEnabled(enabled: Boolean) {
+        val effective = enabled && voiceGuardianStore.hasEnrolledVoice()
+        voiceGuardianStore.setGuardianEnabled(effective)
+        _voiceGuardianUiState.update { it.copy(isEnabled = effective) }
+    }
+
+    fun setVoiceGuardianStrictness(level: com.venomai.free.voiceguardian.GuardianStrictness) {
+        voiceGuardianStore.setStrictnessLevel(level)
+        _voiceGuardianUiState.update { it.copy(strictness = level) }
+    }
+
+    suspend fun processVoiceGuardianEnrollmentSample(
+        pcmBytes: ByteArray
+    ): Pair<com.venomai.free.voiceguardian.EnrollmentQualityCheck, Pair<FloatArray?, Boolean>> {
+        return voiceGuardianEngine.evaluateEnrollmentPcm16Bytes(pcmBytes)
+    }
+
+    fun saveVoiceGuardianEnrollment(samples: List<FloatArray>, usedNeuralOnnx: Boolean) {
+        val centroid = com.venomai.free.voiceguardian.VoiceGuardianMath.computeCentroidEmbedding(samples) ?: return
+        voiceGuardianStore.saveOwnerEmbedding(centroid, usedNeuralOnnx = usedNeuralOnnx)
+        voiceGuardianStore.setGuardianEnabled(true)
+        _voiceGuardianUiState.update {
+            it.copy(
+                isEnabled = true,
+                hasEnrolledVoice = true,
+                isNeuralEmbedding = usedNeuralOnnx,
+                enrolledAtMs = voiceGuardianStore.getEnrolledAtMs()
+            )
+        }
+    }
+
+    // --- v1.0.167 Modular Actions ---
+    fun applyVenomModeConfig(config: com.venomai.free.modes.VenomModeConfig) {
+        venomModeStore.save(config)
+        _venomModeConfig.value = config
+        val targetModel = if (config.executionMode == com.venomai.free.modes.VenomExecutionMode.ADVANCED_AGENTIC) {
+            com.venomai.free.modes.VenomNormalPreset.VENOM.targetLiveModel
+        } else {
+            config.normalPreset.targetLiveModel
+        }
+        val currentSettings = _uiState.value.settings
+        val updatedSettings = currentSettings.copy(
+            liveModel = targetModel,
+            voiceName = config.selectedVoiceId
+        )
+        storage.saveSettings(updatedSettings)
+        _uiState.update { it.copy(settings = updatedSettings) }
+        showSnackbar("Mode & Voice applied!")
+    }
+
+    fun addVenomRule(text: String) {
+        val (updated, _) = venomRulesStore.upsertRule(text, source = "manual")
+        _venomRules.value = updated
+        _venomRulesPendingRestart.value = true
+    }
+
+    fun toggleVenomRule(id: String, enabled: Boolean) {
+        _venomRules.value = venomRulesStore.toggleRule(id, enabled)
+        _venomRulesPendingRestart.value = true
+    }
+
+    fun deleteVenomRule(id: String) {
+        _venomRules.value = venomRulesStore.deleteRule(id)
+        _venomRulesPendingRestart.value = true
+    }
+
+    fun restartVenomSessionForRules() {
+        _venomRulesPendingRestart.value = false
+        sessionForcedFriendlyDueToMinor = false
+        liveClient.disconnect()
+        stopAudioAndService()
+        showSnackbar("Venom session restarted — naye rules ab active hain.")
+    }
+
+    fun saveMusicYouTubeConfig(config: com.venomai.free.media.MusicYouTubeConfig) {
+        musicYouTubeStore.save(config)
+        _musicYouTubeConfig.value = config
+        showSnackbar("Music & YouTube settings saved.")
+    }
+
+    fun saveSmtpEmailConfig(config: com.venomai.free.comms.SmtpEmailConfig) {
+        smtpEmailStore.save(config)
+        _smtpEmailConfig.value = config
+    }
+
+    fun deleteSmtpEmailConfig() {
+        smtpEmailStore.delete()
+        _smtpEmailConfig.value = com.venomai.free.comms.SmtpEmailConfig()
+    }
+
+    fun saveMessageAlertConfig(config: com.venomai.free.comms.MessageAlertConfig) {
+        messageAlertStore.save(config)
+        _messageAlertConfig.value = config
+    }
+
+    private fun handleIncomingMessageAlert(event: com.venomai.free.comms.IncomingNotificationEvent) {
+        val now = System.currentTimeMillis()
+        val isSpeaking = audioEngine.isActivelyPlayingAudio() || (now - lastLocalSpeechConfirmedAtMs) < 3500L
+        val decision = com.venomai.free.comms.NotificationAlertFilter.evaluate(
+            event = event,
+            config = _messageAlertConfig.value,
+            ownPackageName = appContext.packageName,
+            isUserOrAiSpeaking = isSpeaking,
+            msSinceLastSpeech = (now - lastLocalSpeechConfirmedAtMs).coerceAtLeast(0L)
+        )
+        if (decision is com.venomai.free.comms.AlertFilterDecision.Speak) {
+            showSnackbar(decision.spokenText)
+        }
+    }
+
+    fun saveSocialMediaConfig(config: com.venomai.free.comms.SocialMediaConfig) {
+        socialMediaStore.saveConfig(config)
+        socialMediaStore.syncDailyStorySchedule(appContext, config)
+        _socialMediaConfig.value = config
+    }
+
+    fun scheduleSocialPost(item: com.venomai.free.comms.ScheduledPostItem) {
+        socialMediaStore.scheduleOneOffPost(appContext, item)
+        _scheduledPosts.value = socialMediaStore.loadScheduledPosts()
+    }
+
+    fun deleteScheduledSocialPost(id: String) {
+        val updated = _scheduledPosts.value.filterNot { it.id == id }
+        socialMediaStore.saveScheduledPosts(updated)
+        _scheduledPosts.value = updated
+    }
+
+    fun saveSecretGirlfriendConfig(config: com.venomai.free.secret.SecretGirlfriendConfig) {
+        secretGfStore.save(config)
+        _secretGfConfig.value = config
+    }
+
+    fun setAppLockRealPin(pin: String): Boolean {
+        val ok = appLockStore.setRealPin(pin)
+        _appLockConfig.value = appLockStore.load()
+        return ok
+    }
+
+    fun setAppLockDecoyPin(pin: String): Boolean {
+        val ok = appLockStore.setDecoyPin(pin)
+        _appLockConfig.value = appLockStore.load()
+        return ok
+    }
+
+    fun clearAppLockDecoyPin() {
+        appLockStore.clearDecoyPin()
+        _appLockConfig.value = appLockStore.load()
+    }
+
+    fun saveAppLockConfig(config: com.venomai.free.applock.AppLockConfig) {
+        appLockStore.saveSettings(config)
+        _appLockConfig.value = appLockStore.load()
+    }
+
+    fun verifyAppLockPin(pin: String): com.venomai.free.applock.PinVerifyResult {
+        val res = appLockStore.verifyPin(pin)
+        _appLockConfig.value = appLockStore.load()
+        when (res) {
+            com.venomai.free.applock.PinVerifyResult.UnlockedReal -> {
+                completeUnlockAndResumePendingScreen()
+            }
+            com.venomai.free.applock.PinVerifyResult.UnlockedDecoy -> {
+                _isDecoyModeActive.value = true
+                _isAppLocked.value = false
+            }
+            else -> Unit
+        }
+        return res
+    }
+
+    private fun mapScreenToAppLockSection(screen: AppScreen): String? = when (screen) {
+        AppScreen.Chat -> com.venomai.free.applock.AppLockSection.CHATS.id
+        AppScreen.MemoriesSection -> com.venomai.free.applock.AppLockSection.MEMORIES.id
+        AppScreen.SecretSettingsSection, AppScreen.GirlfriendModeSection -> com.venomai.free.applock.AppLockSection.SECRET_SETTINGS.id
+        AppScreen.BackupRestoreSection -> com.venomai.free.applock.AppLockSection.BACKUP.id
+        AppScreen.CommsSocialStudioSection -> com.venomai.free.applock.AppLockSection.EMAIL.id
+        AppScreen.Settings -> com.venomai.free.applock.AppLockSection.SETTINGS.id
+        else -> null
+    }
+
+    private fun completeUnlockAndResumePendingScreen() {
+        _isDecoyModeActive.value = false
+        _isAppLocked.value = false
+        val pending = pendingLockedScreen
+        if (pending != null) {
+            pendingLockedScreen = null
+            mapScreenToAppLockSection(pending)?.let { unlockedSectionsInSession.add(it) }
+            navigateTo(pending)
+        }
+    }
+
+    fun unlockAppViaBiometricOrVoice() {
+        completeUnlockAndResumePendingScreen()
+    }
+
+    suspend fun verifyVoiceUnlockWithMic(): Result<String> {
+        if (!voiceGuardianStore.hasEnrolledVoice()) {
+            return Result.failure(IllegalStateException("Voice Guardian voiceprint enrolled nahi hai."))
+        }
+        pauseLiveMicForVoiceEnrollment()
+        var captureErr: String? = null
+        val captureJob = viewModelScope.launch {
+            ownerVoiceRecorder.startCapture(
+                onAmplitude = {},
+                onError = { err -> captureErr = err }
+            )
+        }
+        kotlinx.coroutines.delay(2200L)
+        val pcm = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            ownerVoiceRecorder.stopCaptureAndGetPcm()
+        }
+        captureJob.cancel()
+        if (captureErr != null) {
+            return Result.failure(IllegalStateException(captureErr))
+        }
+        val verify = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            voiceGuardianEngine.verifyPcm16Bytes(pcm, 16000)
+        }
+        return if (verify.isOwner) {
+            completeUnlockAndResumePendingScreen()
+            Result.success("Voice verified (${String.format(java.util.Locale.US, "%.2f", verify.score)})")
+        } else {
+            Result.failure(IllegalStateException("Awaaz match nahi hui — PIN ya Fingerprint use karein."))
+        }
+    }
+
+    fun lockAppNow() {
+        _isDecoyModeActive.value = false
+        _isAppLocked.value = true
+    }
+
+    fun saveEventTriggersConfig(config: com.venomai.free.triggers.EventTriggersConfig) {
+        eventTriggersStore.saveConfig(config)
+        _eventTriggersConfig.value = config
+    }
+
+    fun addEventTriggerRule(rule: com.venomai.free.triggers.EventTriggerRule) {
+        val updated = listOf(rule) + _eventTriggerRules.value
+        eventTriggersStore.saveRules(updated)
+        _eventTriggerRules.value = updated
+    }
+
+    fun toggleEventTriggerRule(id: String, enabled: Boolean) {
+        val updated = _eventTriggerRules.value.map { if (it.id == id) it.copy(enabled = enabled) else it }
+        eventTriggersStore.saveRules(updated)
+        _eventTriggerRules.value = updated
+    }
+
+    fun deleteEventTriggerRule(id: String) {
+        val updated = _eventTriggerRules.value.filterNot { it.id == id }
+        eventTriggersStore.saveRules(updated)
+        _eventTriggerRules.value = updated
+    }
+
+    fun testFireEventTriggerRule(rule: com.venomai.free.triggers.EventTriggerRule) {
+        executeEventTriggerAction(rule, isManualTest = true)
+    }
+
+    private fun registerSystemEventTriggersReceiver() {
+        if (systemEventReceiver != null) return
+        val receiver = com.venomai.free.triggers.VenomSystemEventReceiver { eventType ->
+            val cfg = _eventTriggersConfig.value
+            val now = System.currentTimeMillis()
+            val rules = _eventTriggerRules.value.toMutableList()
+            var changed = false
+            rules.forEachIndexed { idx, rule ->
+                if (com.venomai.free.triggers.EventTriggerEvaluator.shouldFire(rule, eventType, cfg, now)) {
+                    rules[idx] = rule.copy(lastFiredAtMs = now)
+                    changed = true
+                    executeEventTriggerAction(rule, isManualTest = false)
+                }
+            }
+            if (changed) {
+                eventTriggersStore.saveRules(rules)
+                _eventTriggerRules.value = rules
+            }
+        }
+        systemEventReceiver = receiver
+        runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                appContext.registerReceiver(
+                    receiver,
+                    com.venomai.free.triggers.VenomSystemEventReceiver.createIntentFilter(),
+                    Context.RECEIVER_NOT_EXPORTED
+                )
+            } else {
+                appContext.registerReceiver(
+                    receiver,
+                    com.venomai.free.triggers.VenomSystemEventReceiver.createIntentFilter()
+                )
+            }
+        }
+    }
+
+    private fun executeEventTriggerAction(
+        rule: com.venomai.free.triggers.EventTriggerRule,
+        isManualTest: Boolean
+    ) {
+        val outcome = when (rule.actionType) {
+            com.venomai.free.triggers.TriggerActionType.PLAY_FAVOURITE_SONG -> {
+                val mediaCfg = _musicYouTubeConfig.value
+                val song = mediaCfg.favouriteSong.ifBlank { "Top Hits" }
+                com.venomai.free.media.MusicPlayerLauncher.playSong(appContext, song, mediaCfg.defaultMusicApp)
+                    .fold(onSuccess = { it }, onFailure = { it.localizedMessage ?: "Failed" })
+            }
+            com.venomai.free.triggers.TriggerActionType.SPEAK_ANNOUNCEMENT -> {
+                val msg = rule.payloadText.ifBlank { "${rule.title} triggered." }
+                showSnackbar(msg)
+                "Announced: $msg"
+            }
+            com.venomai.free.triggers.TriggerActionType.GENERATE_DAILY_STORY -> {
+                val topic = com.venomai.free.comms.PrivacyTopicFilter.pickSafeSingleWordTopic(_uiState.value.memories.map { it.fact })
+                val quote = com.venomai.free.comms.PrivacyTopicFilter.quoteForTopic(topic)
+                com.venomai.free.comms.StoryPosterGenerator.generate9x16Poster(appContext, topic, quote, _socialMediaConfig.value.handleWatermark)
+                "Prepared 9:16 poster ($topic)"
+            }
+            com.venomai.free.triggers.TriggerActionType.ENABLE_BATTERY_SAVER -> {
+                showSnackbar("Ultra Battery Saver alert: ${rule.payloadText.ifBlank { "Battery low" }}")
+                "Battery alert triggered"
+            }
+            com.venomai.free.triggers.TriggerActionType.RUN_CUSTOM_PROMPT -> {
+                val prompt = rule.payloadText.ifBlank { rule.title }
+                showSnackbar("Custom Venom Prompt queued: $prompt")
+                "Prompt: $prompt"
+            }
+        }
+        val entry = com.venomai.free.triggers.TriggerLogEntry(
+            ruleTitle = if (isManualTest) "${rule.title} (Test)" else rule.title,
+            eventLabel = rule.eventType.label,
+            actionOutcome = outcome
+        )
+        _eventTriggerLogs.value = eventTriggersStore.appendLog(entry)
+    }
+
+    fun deleteVoiceGuardianProfile() {
+        voiceGuardianStore.clearOwnerProfile()
+        _voiceGuardianUiState.update {
+            it.copy(
+                isEnabled = false,
+                hasEnrolledVoice = false,
+                isNeuralEmbedding = false,
+                enrolledAtMs = 0L
+            )
+        }
     }
 
     fun toggleBargeIn() {
@@ -5762,7 +6274,24 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private fun buildCombinedAiContext(state: VenomUiState, extra: String = ""): String {
         val base = AdminSystemAdvisor.buildDiagnostics(state)
         val favSummary = favoriteContactsRepo.buildAiContextSummary()
-        return listOf(base, extra, favSummary)
+        val modeBlock = venomModeStore.buildPromptBlock(_venomModeConfig.value)
+        val rulesBlock = venomRulesStore.buildPromptBlock()
+        val isProOrMax = state.licenseState.tier == com.venomai.free.data.model.PlanTier.PRO ||
+            state.licenseState.tier == com.venomai.free.data.model.PlanTier.MAX
+        val secretCfg = _secretGfConfig.value
+        val secretBlock = if (secretCfg.enabled) {
+            val mood = com.venomai.free.secret.HumanEmotionEngine.computeMood(
+                latestUserText = latestUserMoodText,
+                lastChatAtMs = secretCfg.lastChatAtMs
+            )
+            com.venomai.free.secret.HumanEmotionEngine.buildSessionPrompt(
+                config = secretCfg,
+                isProOrMaxPlan = isProOrMax,
+                sessionForcedFriendlyDueToMinor = sessionForcedFriendlyDueToMinor,
+                mood = mood
+            )
+        } else ""
+        return listOf(base, extra, favSummary, modeBlock, rulesBlock, secretBlock)
             .filter { it.isNotBlank() }
             .joinToString("\n\n")
     }

@@ -86,7 +86,16 @@ fun OwnerVoiceIdScreen(
     onPause15Min: () -> Unit,
     onResumeLock: () -> Unit,
     onOpenBuyPlan: () -> Unit,
-    onOpenPlansLicense: () -> Unit
+    onOpenPlansLicense: () -> Unit,
+    voiceGuardianState: com.venomai.free.voiceguardian.VoiceGuardianUiState = com.venomai.free.voiceguardian.VoiceGuardianUiState(),
+    onDownloadVoiceGuardianModels: () -> Unit = {},
+    onToggleVoiceGuardian: (Boolean) -> Unit = {},
+    onChangeVoiceGuardianStrictness: (com.venomai.free.voiceguardian.GuardianStrictness) -> Unit = {},
+    onProcessVoiceGuardianSample: suspend (ByteArray) -> Pair<com.venomai.free.voiceguardian.EnrollmentQualityCheck, Pair<FloatArray?, Boolean>> = {
+        com.venomai.free.voiceguardian.EnrollmentQualityCheck(false, 0L, 0f, "Unavailable") to (null to false)
+    },
+    onSaveVoiceGuardianEnrollment: (List<FloatArray>, Boolean) -> Unit = { _, _ -> },
+    onDeleteVoiceGuardianProfile: () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
 
@@ -142,6 +151,18 @@ fun OwnerVoiceIdScreen(
             onBack()
         }
     ) {
+        com.venomai.free.voiceguardian.VoiceGuardianCard(
+            state = voiceGuardianState,
+            recorder = recorder,
+            onPauseLiveMic = onPauseLiveMic,
+            onDownloadModels = onDownloadVoiceGuardianModels,
+            onToggleEnabled = onToggleVoiceGuardian,
+            onChangeStrictness = onChangeVoiceGuardianStrictness,
+            onProcessEnrollmentSample = onProcessVoiceGuardianSample,
+            onSaveEnrollment = onSaveVoiceGuardianEnrollment,
+            onDeleteVoiceprint = onDeleteVoiceGuardianProfile
+        )
+
         if (!entitlements.ownerVoiceIdAllowed) {
             GlassCard(
                 modifier = Modifier.fillMaxWidth(),

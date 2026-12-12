@@ -153,6 +153,69 @@ fun MenuHubScreen(
         )
 
         SectionNavCard(
+            iconRes = R.drawable.ic_spark,
+            accent = VenomColors.CyanAccent,
+            title = "Mode & Voices",
+            subtitle = "Venom Swift / Soul / Deep Brain, Advanced Agentic & tap-to-preview Voices.",
+            badge = "BRAIN • VOICES",
+            onClick = { onNavigateSection(AppScreen.ModeVoicesSection) }
+        )
+
+        SectionNavCard(
+            iconRes = R.drawable.ic_document,
+            accent = VenomColors.VioletAccent,
+            title = "Venom Rules",
+            subtitle = "Personal priority rules, voice auto-save ('ab se hamesha...') & instant restart.",
+            badge = "RULES",
+            onClick = { onNavigateSection(AppScreen.VenomRulesSection) }
+        )
+
+        SectionNavCard(
+            iconRes = R.drawable.ic_speaker,
+            accent = VenomColors.EmeraldAccent,
+            title = "Music & YouTube",
+            subtitle = "Default player (YT Music / Spotify / YouTube), Favourite Song & @yourchannel API.",
+            badge = "MEDIA",
+            onClick = { onNavigateSection(AppScreen.MusicYouTubeSection) }
+        )
+
+        SectionNavCard(
+            iconRes = R.drawable.ic_send,
+            accent = VenomColors.CyanAccent,
+            title = "Comms & Social Studio",
+            subtitle = "Direct TLS Email SMTP, silence-only Message Alerts & 9:16 Daily Story Scheduler.",
+            badge = "EMAIL • SOCIAL",
+            onClick = { onNavigateSection(AppScreen.CommsSocialStudioSection) }
+        )
+
+        SectionNavCard(
+            iconRes = R.drawable.ic_waveform,
+            accent = VenomColors.VioletAccent,
+            title = "Secret Settings",
+            subtitle = "Real Human Emotions Girlfriend Mode (Friendly / Romantic / Intense 18+).",
+            badge = "3-TIER",
+            onClick = { onNavigateSection(AppScreen.SecretSettingsSection) }
+        )
+
+        SectionNavCard(
+            iconRes = R.drawable.ic_shield,
+            accent = VenomColors.EmeraldAccent,
+            title = "AppLock & Privacy",
+            subtitle = "PIN, Fake Decoy PIN, Fingerprint/Face, Voice Unlock & FLAG_SECURE shield.",
+            badge = "SECURITY",
+            onClick = { onNavigateSection(AppScreen.AppLockPrivacySection) }
+        )
+
+        SectionNavCard(
+            iconRes = R.drawable.ic_bolt,
+            accent = VenomColors.AmberAccent,
+            title = "Event Triggers",
+            subtitle = "Battery, Bluetooth, Wi-Fi & Scheduled routines with Quiet Hours & live log.",
+            badge = "AUTOMATION",
+            onClick = { onNavigateSection(AppScreen.EventTriggersSection) }
+        )
+
+        SectionNavCard(
             iconRes = R.drawable.ic_key,
             accent = VenomColors.EmeraldAccent,
             title = "Plans & License",

@@ -112,6 +112,7 @@ class MainActivity : ComponentActivity() {
         super.onStop()
         if (!isChangingConfigurations) {
             wasStopped = true
+            viewModel.onAppBackgrounded()
             viewModel.closeLiveCamera(silent = true)
         }
     }
@@ -126,11 +127,56 @@ class MainActivity : ComponentActivity() {
         handleIncomingIntent(intent)
         setContent {
             val rootState by viewModel.uiState.collectAsStateWithLifecycle()
+            val appLockConfig by viewModel.appLockConfig.collectAsStateWithLifecycle()
+            val isAppLocked by viewModel.isAppLocked.collectAsStateWithLifecycle()
+            val isDecoyActive by viewModel.isDecoyModeActive.collectAsStateWithLifecycle()
+            val agenticProgress by viewModel.agenticProgress.collectAsStateWithLifecycle()
+
+            LaunchedEffect(appLockConfig.enabled, appLockConfig.flagSecureEnabled) {
+                if (appLockConfig.enabled && appLockConfig.flagSecureEnabled) {
+                    window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                } else {
+                    window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                }
+            }
+
             VenomAiTheme(
                 darkMode = rootState.appDarkMode,
                 designTheme = UiDesignTheme.fromId(rootState.settings.uiDesignThemeId)
             ) {
-                VenomRootApp(viewModel = viewModel)
+                Box(modifier = Modifier.fillMaxSize()) {
+                    VenomRootApp(viewModel = viewModel)
+                    if (agenticProgress.active && !isAppLocked && !isDecoyActive) {
+                        Box(
+                            modifier = Modifier
+                                .align(androidx.compose.ui.Alignment.TopCenter)
+                                .padding(top = 46.dp, start = 18.dp, end = 18.dp)
+                                .clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
+                                .background(com.venomai.free.ui.theme.VenomColors.MidnightSurface.copy(alpha = 0.94f))
+                                .border(1.dp, com.venomai.free.ui.theme.VenomColors.VioletAccent, androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
+                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                        ) {
+                            val stepSummary = agenticProgress.steps.joinToString(" -> ") { it.title }
+                            androidx.compose.material3.Text(
+                                text = "${agenticProgress.goalTitle}: $stepSummary",
+                                style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
+                                color = com.venomai.free.ui.theme.VenomColors.CyanAccent
+                            )
+                        }
+                    }
+                    if (isDecoyActive) {
+                        com.venomai.free.applock.DecoyDashboardOverlay(
+                            onExitDecoyToLock = { viewModel.lockAppNow() }
+                        )
+                    } else if (isAppLocked) {
+                        com.venomai.free.applock.AppLockOverlay(
+                            config = appLockConfig,
+                            onVerifyPin = { viewModel.verifyAppLockPin(it) },
+                            onBiometricSuccess = { viewModel.unlockAppViaBiometricOrVoice() },
+                            onVoiceUnlockAttempt = { viewModel.verifyVoiceUnlockWithMic() }
+                        )
+                    }
+                }
             }
         }
     }
@@ -523,6 +569,104 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onShowMessage = { viewModel.showSnackbar(it) }
                 )
 
+                AppScreen.ModeVoicesSection -> {
+                    val modeCfg by viewModel.venomModeConfig.collectAsState()
+                    com.venomai.free.modes.ModeVoicesScreen(
+                        config = modeCfg,
+                        onBack = { viewModel.navigateBack() },
+                        onApplyConfig = { viewModel.applyVenomModeConfig(it) }
+                    )
+                }
+
+                AppScreen.VenomRulesSection -> {
+                    val rules by viewModel.venomRules.collectAsState()
+                    val pendingRestart by viewModel.venomRulesPendingRestart.collectAsState()
+                    com.venomai.free.rules.VenomRulesScreen(
+                        rules = rules,
+                        hasPendingSessionRestart = pendingRestart,
+                        onBack = { viewModel.navigateBack() },
+                        onAddRule = { viewModel.addVenomRule(it) },
+                        onToggleRule = { id, en -> viewModel.toggleVenomRule(id, en) },
+                        onDeleteRule = { viewModel.deleteVenomRule(it) },
+                        onRestartSessionNow = { viewModel.restartVenomSessionForRules() }
+                    )
+                }
+
+                AppScreen.MusicYouTubeSection -> {
+                    val mediaCfg by viewModel.musicYouTubeConfig.collectAsState()
+                    com.venomai.free.media.MusicYouTubeScreen(
+                        config = mediaCfg,
+                        onBack = { viewModel.navigateBack() },
+                        onSaveConfig = { viewModel.saveMusicYouTubeConfig(it) }
+                    )
+                }
+
+                AppScreen.CommsSocialStudioSection -> {
+                    val smtpCfg by viewModel.smtpEmailConfig.collectAsState()
+                    val alertCfg by viewModel.messageAlertConfig.collectAsState()
+                    val socialCfg by viewModel.socialMediaConfig.collectAsState()
+                    val scheduled by viewModel.scheduledPosts.collectAsState()
+                    com.venomai.free.comms.CommsSocialStudioScreen(
+                        smtpConfig = smtpCfg,
+                        alertConfig = alertCfg,
+                        socialConfig = socialCfg,
+                        scheduledPosts = scheduled,
+                        memoryTexts = uiState.memories.map { it.fact },
+                        onBack = { viewModel.navigateBack() },
+                        onSaveSmtp = { viewModel.saveSmtpEmailConfig(it) },
+                        onDeleteSmtp = { viewModel.deleteSmtpEmailConfig() },
+                        onSaveAlerts = { viewModel.saveMessageAlertConfig(it) },
+                        onSaveSocial = { viewModel.saveSocialMediaConfig(it) },
+                        onSchedulePost = { viewModel.scheduleSocialPost(it) },
+                        onDeleteScheduledPost = { viewModel.deleteScheduledSocialPost(it) }
+                    )
+                }
+
+                AppScreen.SecretSettingsSection -> {
+                    val secretCfg by viewModel.secretGfConfig.collectAsState()
+                    val isProOrMax = uiState.licenseState.tier == com.venomai.free.data.model.PlanTier.PRO ||
+                        uiState.licenseState.tier == com.venomai.free.data.model.PlanTier.MAX
+                    com.venomai.free.secret.SecretSettingsScreen(
+                        config = secretCfg,
+                        isProOrMaxPlan = isProOrMax,
+                        onBack = { viewModel.navigateBack() },
+                        onSaveConfig = { viewModel.saveSecretGirlfriendConfig(it) },
+                        onOpenBuyPlan = { viewModel.navigateTo(AppScreen.BuyPlanSection) }
+                    )
+                }
+
+                AppScreen.AppLockPrivacySection -> {
+                    val lockCfg by viewModel.appLockConfig.collectAsState()
+                    val vgState by viewModel.voiceGuardianUiState.collectAsState()
+                    com.venomai.free.applock.AppLockPrivacyScreen(
+                        config = lockCfg,
+                        hasVoiceGuardianEnrolled = vgState.hasEnrolledVoice,
+                        onBack = { viewModel.navigateBack() },
+                        onSetRealPin = { viewModel.setAppLockRealPin(it) },
+                        onSetDecoyPin = { viewModel.setAppLockDecoyPin(it) },
+                        onClearDecoyPin = { viewModel.clearAppLockDecoyPin() },
+                        onSaveConfig = { viewModel.saveAppLockConfig(it) },
+                        onTestLockNow = { viewModel.lockAppNow() }
+                    )
+                }
+
+                AppScreen.EventTriggersSection -> {
+                    val trigCfg by viewModel.eventTriggersConfig.collectAsState()
+                    val trigRules by viewModel.eventTriggerRules.collectAsState()
+                    val trigLogs by viewModel.eventTriggerLogs.collectAsState()
+                    com.venomai.free.triggers.EventTriggersScreen(
+                        config = trigCfg,
+                        rules = trigRules,
+                        logs = trigLogs,
+                        onBack = { viewModel.navigateBack() },
+                        onSaveConfig = { viewModel.saveEventTriggersConfig(it) },
+                        onAddRule = { viewModel.addEventTriggerRule(it) },
+                        onToggleRule = { id, en -> viewModel.toggleEventTriggerRule(id, en) },
+                        onDeleteRule = { viewModel.deleteEventTriggerRule(it) },
+                        onTestFireRule = { viewModel.testFireEventTriggerRule(it) }
+                    )
+                }
+
                 AppScreen.BackupRestoreSection -> BackupRestoreScreen(
                     memoriesCount = uiState.memories.size,
                     conversationsCount = uiState.transcripts.size,
@@ -677,23 +821,35 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onUpdateSettings = { viewModel.updateFavoriteContactsSettings(it) }
                 )
 
-                AppScreen.OwnerVoiceIdSection -> OwnerVoiceIdScreen(
-                    entitlements = uiState.currentEntitlements(),
-                    config = uiState.ownerVoiceConfig,
-                    enrolledOwners = uiState.enrolledOwners,
-                    telemetry = uiState.voiceGateTelemetry,
-                    recorder = viewModel.ownerVoiceRecorder,
-                    onBack = { viewModel.navigateBack() },
-                    onPauseLiveMic = { viewModel.pauseLiveMicForVoiceEnrollment() },
-                    onUpdateConfig = { viewModel.updateOwnerVoiceConfig(it) },
-                    onSaveOwner = { viewModel.saveEnrolledOwner(it) },
-                    onDeleteOwner = { viewModel.deleteEnrolledOwner(it) },
-                    onResetAdapt = { viewModel.resetOwnerAdaptation(it) },
-                    onPause15Min = { viewModel.pauseOwnerVoiceLock15Min() },
-                    onResumeLock = { viewModel.resumeOwnerVoiceLock() },
-                    onOpenBuyPlan = { viewModel.navigateTo(AppScreen.BuyPlanSection) },
-                    onOpenPlansLicense = { viewModel.navigateTo(AppScreen.PlansLicenseSection) }
-                )
+                AppScreen.OwnerVoiceIdSection -> {
+                    val voiceGuardianState by viewModel.voiceGuardianUiState.collectAsState()
+                    OwnerVoiceIdScreen(
+                        entitlements = uiState.currentEntitlements(),
+                        config = uiState.ownerVoiceConfig,
+                        enrolledOwners = uiState.enrolledOwners,
+                        telemetry = uiState.voiceGateTelemetry,
+                        recorder = viewModel.ownerVoiceRecorder,
+                        onBack = { viewModel.navigateBack() },
+                        onPauseLiveMic = { viewModel.pauseLiveMicForVoiceEnrollment() },
+                        onUpdateConfig = { viewModel.updateOwnerVoiceConfig(it) },
+                        onSaveOwner = { viewModel.saveEnrolledOwner(it) },
+                        onDeleteOwner = { viewModel.deleteEnrolledOwner(it) },
+                        onResetAdapt = { viewModel.resetOwnerAdaptation(it) },
+                        onPause15Min = { viewModel.pauseOwnerVoiceLock15Min() },
+                        onResumeLock = { viewModel.resumeOwnerVoiceLock() },
+                        onOpenBuyPlan = { viewModel.navigateTo(AppScreen.BuyPlanSection) },
+                        onOpenPlansLicense = { viewModel.navigateTo(AppScreen.PlansLicenseSection) },
+                        voiceGuardianState = voiceGuardianState,
+                        onDownloadVoiceGuardianModels = { viewModel.downloadVoiceGuardianModels() },
+                        onToggleVoiceGuardian = { viewModel.setVoiceGuardianEnabled(it) },
+                        onChangeVoiceGuardianStrictness = { viewModel.setVoiceGuardianStrictness(it) },
+                        onProcessVoiceGuardianSample = { viewModel.processVoiceGuardianEnrollmentSample(it) },
+                        onSaveVoiceGuardianEnrollment = { samples, neural ->
+                            viewModel.saveVoiceGuardianEnrollment(samples, neural)
+                        },
+                        onDeleteVoiceGuardianProfile = { viewModel.deleteVoiceGuardianProfile() }
+                    )
+                }
 
                 AppScreen.PlansLicenseSection -> PlansLicenseScreen(
                     uiState = uiState,

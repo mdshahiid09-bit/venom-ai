@@ -86,6 +86,7 @@ class LiveAudioEngine(
     private val playbackGeneration = AtomicLong(0L)
     private val ownerVoiceConfigRef = AtomicReference(OwnerVoiceConfig())
     private val enrolledOwnersRef = AtomicReference<List<OwnerVoiceProfile>>(emptyList())
+    private val voiceGuardianEngineRef = AtomicReference<com.venomai.free.voiceguardian.VoiceGuardianEngine?>(null)
     private val bluetoothMicActiveFlag = AtomicBoolean(false)
 
     @SuppressLint("MissingPermission")
@@ -337,9 +338,11 @@ class LiveAudioEngine(
                         continue
                     }
 
+                    val voiceGuardian = voiceGuardianEngineRef.get()
+                    val voiceGuardianActive = voiceGuardian?.isGateActive() == true
                     val ownerConfig = ownerVoiceConfigRef.get()
                     val enrolledOwners = enrolledOwnersRef.get()
-                    val ownerGateActive = ownerConfig.isEffectivelyLocked(enrolledOwners.size, now)
+                    val ownerGateActive = voiceGuardianActive || ownerConfig.isEffectivelyLocked(enrolledOwners.size, now)
 
                     val analysis = vad.analyzeFrame(
                         pcm16Le = data,
@@ -429,9 +432,13 @@ class LiveAudioEngine(
                                             ambientFloor = analysis.noiseFloor
                                         )
                                         val bargeReqId = if (decision.allowed) "vt_" + UUID.randomUUID().toString().replace("-", "").take(8) else null
-                                        onVoiceGateDecision(decision, analysis.noiseFloor, decision.allowed, bargeReqId)
+                                        if (!(voiceGuardianActive && !decision.allowed)) {
+                                            onVoiceGateDecision(decision, analysis.noiseFloor, decision.allowed, bargeReqId)
+                                        }
                                         if (decision.allowed) {
-                                            maybeAutoAdaptOwner(bargePreBuffer, decision, ownerConfig)
+                                            if (decision.matchedOwnerId != "voice_guardian_owner") {
+                                                maybeAutoAdaptOwner(bargePreBuffer, decision, ownerConfig)
+                                            }
                                             true
                                         } else {
                                             false
@@ -553,15 +560,27 @@ class LiveAudioEngine(
                                 ownerGateActive = ownerGateActive,
                                 nowMs = now,
                                 verifyWindowFn = { combinedPcm ->
-                                    SpeakerEmbeddingEngine.verifyWindow(
-                                        pcm16Le = combinedPcm,
-                                        length = combinedPcm.size,
-                                        enrolledOwners = enrolledOwners,
-                                        config = ownerConfig,
-                                        isAiSpeaking = false,
-                                        isBluetoothMic = bluetoothMicActiveFlag.get(),
-                                        ambientNoiseFloor = analysis.noiseFloor * (8000f / 32768f)
-                                    )
+                                    if (voiceGuardianActive && voiceGuardian != null) {
+                                        val vg = voiceGuardian.verifyPcm16Bytes(combinedPcm, INPUT_SAMPLE_RATE)
+                                        VoiceVerificationDecision(
+                                            allowed = vg.isOwner,
+                                            similarity = vg.score,
+                                            matchedOwnerId = if (vg.isOwner) "voice_guardian_owner" else null,
+                                            matchedOwnerName = if (vg.isOwner) "Voice Guardian Owner" else null,
+                                            reason = vg.reason,
+                                            usedThreshold = voiceGuardian.currentThreshold()
+                                        )
+                                    } else {
+                                        SpeakerEmbeddingEngine.verifyWindow(
+                                            pcm16Le = combinedPcm,
+                                            length = combinedPcm.size,
+                                            enrolledOwners = enrolledOwners,
+                                            config = ownerConfig,
+                                            isAiSpeaking = false,
+                                            isBluetoothMic = bluetoothMicActiveFlag.get(),
+                                            ambientNoiseFloor = analysis.noiseFloor * (8000f / 32768f)
+                                        )
+                                    }
                                 }
                             )
 
@@ -580,9 +599,11 @@ class LiveAudioEngine(
                                             lastUserSpeechAtMs.set(now)
                                         }
                                         onVoiceGateDecision(outcome.decision, analysis.noiseFloor, true, outcome.requestId)
-                                        val dq = ArrayDeque<ByteArray>(outcome.chunks.size)
-                                        dq.addAll(outcome.chunks)
-                                        maybeAutoAdaptOwner(dq, outcome.decision, ownerConfig)
+                                        if (outcome.decision.matchedOwnerId != "voice_guardian_owner") {
+                                            val dq = ArrayDeque<ByteArray>(outcome.chunks.size)
+                                            dq.addAll(outcome.chunks)
+                                            maybeAutoAdaptOwner(dq, outcome.decision, ownerConfig)
+                                        }
                                     }
                                     wasStreamingUserSpeech = true
                                     postSpeechSilenceFrames = 0
@@ -598,7 +619,9 @@ class LiveAudioEngine(
                                 is VoiceGateStateMachine.FrameOutcome.DropSilence -> {
                                     talkConfirmStreak = 0
                                     outcome.decision?.let { d ->
-                                        onVoiceGateDecision(d, analysis.noiseFloor, false, null)
+                                        if (!(voiceGuardianActive && !d.allowed)) {
+                                            onVoiceGateDecision(d, analysis.noiseFloor, false, null)
+                                        }
                                     }
                                     onSpeechConfidenceFrame(false, analysis.speechConfidence)
                                     onInputAmplitude(0f)
@@ -788,6 +811,10 @@ class LiveAudioEngine(
         enrolledOwnersRef.set(owners)
     }
 
+    fun setVoiceGuardianEngine(engine: com.venomai.free.voiceguardian.VoiceGuardianEngine?) {
+        voiceGuardianEngineRef.set(engine)
+    }
+
     private fun evaluateBufferedSpeaker(
         frames: ArrayDeque<ByteArray>,
         owners: List<OwnerVoiceProfile>,
@@ -801,6 +828,18 @@ class LiveAudioEngine(
             out.write(chunk)
         }
         val pcm = out.toByteArray()
+        val guardian = voiceGuardianEngineRef.get()
+        if (guardian != null && guardian.isGateActive()) {
+            val vg = guardian.verifyPcm16Bytes(pcm, INPUT_SAMPLE_RATE)
+            return VoiceVerificationDecision(
+                allowed = vg.isOwner,
+                similarity = vg.score,
+                matchedOwnerId = if (vg.isOwner) "voice_guardian_owner" else null,
+                matchedOwnerName = if (vg.isOwner) "Voice Guardian Owner" else null,
+                reason = vg.reason,
+                usedThreshold = guardian.currentThreshold()
+            )
+        }
         return SpeakerEmbeddingEngine.verifyWindow(
             pcm16Le = pcm,
             length = pcm.size,
