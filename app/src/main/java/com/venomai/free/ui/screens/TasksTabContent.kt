@@ -55,6 +55,10 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -735,11 +739,18 @@ private fun TaskMessageItem(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (msg.text.isNotBlank()) {
-                Text(
-                    text = msg.text,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = ClayColors.TextDark
-                )
+                if (!isUser && !msg.isError) {
+                    PremiumMarkdownText(
+                        markdown = msg.text,
+                        textColor = ClayColors.TextDark
+                    )
+                } else {
+                    Text(
+                        text = msg.text,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ClayColors.TextDark
+                    )
+                }
             }
 
             msg.artifacts.forEach { art ->
@@ -788,19 +799,31 @@ private fun ArtifactInlineCard(
             }
         }
 
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val iconRes = when (artifact.mediaType) {
-                TaskMediaType.IMAGE -> R.drawable.ic_image
-                TaskMediaType.VIDEO -> R.drawable.ic_video
-                TaskMediaType.PDF -> R.drawable.ic_document
-                TaskMediaType.FILE -> R.drawable.ic_attach_file
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            val ext = artifact.displayName.substringAfterLast('.', artifact.mediaType.name).uppercase().take(4)
+            val badgeColor = when (ext) {
+                "PDF" -> Color(0xFFDC2626)
+                "ZIP" -> Color(0xFFD97706)
+                "HTML", "HTM" -> Color(0xFF0891B2)
+                "TXT", "MD", "RTF" -> Color(0xFF059669)
+                "JSON", "CSV", "PY", "JS", "SH", "SQL" -> Color(0xFF7C3AED)
+                else -> Color(0xFF2563EB)
             }
-            Icon(
-                painter = painterResource(id = iconRes),
-                contentDescription = artifact.mediaType.name,
-                tint = ClayColors.AccentBlue,
-                modifier = Modifier.size(22.dp)
-            )
+            Box(
+                modifier = Modifier
+                    .size(width = 40.dp, height = 36.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(badgeColor.copy(alpha = 0.18f))
+                    .border(1.dp, badgeColor.copy(alpha = 0.5f), RoundedCornerShape(10.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = ext,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = badgeColor
+                )
+            }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = artifact.displayName,
@@ -811,7 +834,7 @@ private fun ArtifactInlineCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "${artifact.mediaType.name} • ${TerminalFormatters.formatBytes(artifact.sizeBytes)}",
+                    text = "$ext • ${TerminalFormatters.formatBytes(artifact.sizeBytes)} • Sandbox",
                     style = MaterialTheme.typography.labelSmall,
                     color = ClayColors.TextMuted
                 )
@@ -1125,5 +1148,137 @@ private fun formatFriendlyTimelineStep(step: TaskChatMessage): String {
         "zip_path" -> "Packed files into ZIP archive"
         "run_shell" -> "Executed Linux sandbox command"
         else -> "Completed ${step.toolName ?: "sandbox"} step"
+    }
+}
+
+
+@Composable
+private fun PremiumMarkdownText(
+    markdown: String,
+    textColor: Color
+) {
+    val blocks = remember(markdown) { parseMarkdownBlocks(markdown) }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        blocks.forEach { block ->
+            if (block.isCode) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF0F172A))
+                        .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        text = block.content,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        color = Color(0xFFE2E8F0)
+                    )
+                }
+            } else {
+                val annotated = remember(block.content, textColor) {
+                    renderInlineMarkdown(block.content, textColor)
+                }
+                Text(
+                    text = annotated,
+                    style = MaterialTheme.typography.bodyMedium,
+                    lineHeight = 21.sp,
+                    color = textColor
+                )
+            }
+        }
+    }
+}
+
+private data class MdBlock(val content: String, val isCode: Boolean)
+
+private fun parseMarkdownBlocks(raw: String): List<MdBlock> {
+    val result = mutableListOf<MdBlock>()
+    val lines = raw.lines()
+    val buf = StringBuilder()
+    var inCode = false
+    fun flush(asCode: Boolean) {
+        val text = buf.toString().trimEnd()
+        if (text.isNotBlank()) result += MdBlock(text, asCode)
+        buf.clear()
+    }
+    for (line in lines) {
+        if (line.trimStart().startsWith("```")) {
+            flush(inCode)
+            inCode = !inCode
+        } else {
+            if (buf.isNotEmpty()) buf.append('\n')
+            buf.append(line)
+        }
+    }
+    flush(inCode)
+    return if (result.isEmpty()) listOf(MdBlock(raw, false)) else result
+}
+
+private fun renderInlineMarkdown(text: String, baseColor: Color) = buildAnnotatedString {
+    val lines = text.lines()
+    lines.forEachIndexed { lineIdx, rawLine ->
+        val trimmed = rawLine.trimStart()
+        when {
+            trimmed.startsWith("### ") -> {
+                withStyle(SpanStyle(fontWeight = FontWeight.Bold, fontSize = 15.sp, color = baseColor)) {
+                    appendInlineSpans(trimmed.removePrefix("### "), baseColor)
+                }
+            }
+            trimmed.startsWith("## ") -> {
+                withStyle(SpanStyle(fontWeight = FontWeight.Bold, fontSize = 16.sp, color = baseColor)) {
+                    appendInlineSpans(trimmed.removePrefix("## "), baseColor)
+                }
+            }
+            trimmed.startsWith("# ") -> {
+                withStyle(SpanStyle(fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, color = baseColor)) {
+                    appendInlineSpans(trimmed.removePrefix("# "), baseColor)
+                }
+            }
+            trimmed.startsWith("- ") || trimmed.startsWith("* ") -> {
+                withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = Color(0xFF38BDF8))) {
+                    append("• ")
+                }
+                appendInlineSpans(trimmed.drop(2), baseColor)
+            }
+            else -> appendInlineSpans(rawLine, baseColor)
+        }
+        if (lineIdx < lines.lastIndex) append("\n")
+    }
+}
+
+private fun AnnotatedString.Builder.appendInlineSpans(line: String, baseColor: Color) {
+    var i = 0
+    val n = line.length
+    while (i < n) {
+        if (i + 1 < n && line[i] == '*' && line[i + 1] == '*') {
+            val end = line.indexOf("**", i + 2)
+            if (end > i + 2) {
+                withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = baseColor)) {
+                    append(line.substring(i + 2, end))
+                }
+                i = end + 2
+                continue
+            }
+        }
+        if (line[i] == '`') {
+            val end = line.indexOf('`', i + 1)
+            if (end > i + 1) {
+                withStyle(
+                    SpanStyle(
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF38BDF8),
+                        background = Color(0x2238BDF8)
+                    )
+                ) {
+                    append(" " + line.substring(i + 1, end) + " ")
+                }
+                i = end + 1
+                continue
+            }
+        }
+        append(line[i])
+        i++
     }
 }

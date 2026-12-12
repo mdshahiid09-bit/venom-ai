@@ -288,11 +288,18 @@ class TaskProviderClient(context: Context) {
         }
 
         val trimmedModel = modelId.trim()
+        val lowerModel = trimmedModel.lowercase()
+        val isReasoningModel = lowerModel.contains("gpt-oss") || lowerModel.contains("qwen3") ||
+            lowerModel.contains("deepseek-r1") || lowerModel.contains("qwq")
+        val effectiveMaxTokens = if (isReasoningModel) maxOf(maxTokens, 4096).coerceIn(1, 8192) else maxTokens.coerceIn(1, 8192)
         val body = buildJsonObject {
             put("model", trimmedModel)
             put("messages", messagesArray)
             put("temperature", temperature.coerceIn(0.0, 1.5))
-            put("max_tokens", maxTokens.coerceIn(1, 8192))
+            put("max_tokens", effectiveMaxTokens)
+            if (provider == TaskAiProvider.GROQ && lowerModel.contains("gpt-oss")) {
+                put("reasoning_effort", "low")
+            }
         }
 
         val reqBuilder = Request.Builder()
@@ -320,12 +327,22 @@ class TaskProviderClient(context: Context) {
                     )
                 }
                 val root = json.parseToJsonElement(raw).jsonObject
-                val contentEl = root["choices"]?.jsonArray?.firstOrNull()?.jsonObject
-                    ?.get("message")?.jsonObject?.get("content")
-                val text = when (contentEl) {
+                val msgObj = root["choices"]?.jsonArray?.firstOrNull()?.jsonObject
+                    ?.get("message")?.jsonObject
+                val contentEl = msgObj?.get("content")
+                var text = when (contentEl) {
                     is JsonArray -> contentEl.mapNotNull { it.jsonObject["text"]?.jsonPrimitive?.contentOrNull }.joinToString("\n")
                     else -> contentEl?.jsonPrimitive?.contentOrNull.orEmpty()
                 }.trim()
+                if (text.isBlank()) {
+                    val reasoning = msgObj?.get("reasoning")?.jsonPrimitive?.contentOrNull
+                        ?: msgObj?.get("reasoning_content")?.jsonPrimitive?.contentOrNull
+                        ?: ""
+                    val jsonStart = reasoning.indexOf("{\"action\"")
+                    if (jsonStart >= 0) {
+                        text = reasoning.substring(jsonStart).trim()
+                    }
+                }
                 TaskCompletionResult(
                     success = text.isNotBlank(),
                     text = text,

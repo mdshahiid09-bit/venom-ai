@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -86,8 +88,10 @@ fun TaskArtifactPreviewDialog(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xF50B0E14))
-                .padding(16.dp)
+                .background(Color(0xF70B0E14))
+                .systemBarsPadding()
+                .imePadding()
+                .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
             // Top bar
             Row(
@@ -518,16 +522,16 @@ fun TaskArtifactPreviewDialog(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(ClayColors.AccentBlue)
+                                .background(Color(0xFF2563EB))
                                 .clickable {
                                     if (aiModifyInstruction.isNotBlank()) {
                                         onDismiss()
                                         onModifyFileWithAi(artifact, aiModifyInstruction.trim())
                                     }
                                 }
-                                .padding(horizontal = 14.dp, vertical = 12.dp)
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
                         ) {
-                            Text("AI Modify", color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                            Text("AI Modify", color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
                         }
                     }
                 }

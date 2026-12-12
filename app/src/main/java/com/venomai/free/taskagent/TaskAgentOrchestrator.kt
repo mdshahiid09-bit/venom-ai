@@ -626,7 +626,23 @@ class TaskAgentOrchestrator(
         }
         initialParts.add(0, MultimodalPart(text = combinedUserPrompt))
 
-        val conversation = mutableListOf(AgentConversationTurn("user", initialParts))
+        val conversation = mutableListOf<AgentConversationTurn>()
+        // Include recent 6 chat turns (excluding current user msg & errors) so follow-ups like "2 new line add karo" know exact active file!
+        val priorHistory = _uiState.value.messages
+            .dropLast(1)
+            .filter { !it.isError && (it.role == TaskMessageRole.USER || it.role == TaskMessageRole.ASSISTANT) }
+            .takeLast(6)
+        priorHistory.forEach { hm ->
+            val roleStr = if (hm.role == TaskMessageRole.USER) "user" else "assistant"
+            val artNote = if (hm.artifacts.isNotEmpty()) {
+                "\n[Files in this turn: " + hm.artifacts.joinToString(", ") { "${it.displayName} (${it.localPath})" } + "]"
+            } else ""
+            val txt = (hm.text.take(900) + artNote).trim()
+            if (txt.isNotBlank()) {
+                conversation.add(AgentConversationTurn(roleStr, listOf(MultimodalPart(text = txt))))
+            }
+        }
+        conversation.add(AgentConversationTurn("user", initialParts))
         val createdArtifacts = mutableListOf<TaskMediaArtifact>()
         var lastProviderLabel = "${cfg.primaryProvider.displayName} • ${cfg.primaryModel}"
         val maxSteps = cfg.maxStepsPerTask.coerceIn(1, 15)
@@ -647,7 +663,13 @@ class TaskAgentOrchestrator(
 
         for (step in 1..maxSteps) {
             _uiState.update { it.copy(activeStepLabel = if (step == 1) "Thinking it through..." else "Reviewing sandbox output (step $step)...") }
-            val completion = callProviderWithFallback(cfg, selectedModel, systemPrompt, conversation)
+            var completion = callProviderWithFallback(cfg, selectedModel, systemPrompt, conversation)
+            if (!completion.success && cfg.primaryProvider == TaskAiProvider.GROQ &&
+                (completion.errorMessage?.contains("Empty response", ignoreCase = true) == true) &&
+                !selectedModel.equals("llama-3.3-70b-versatile", ignoreCase = true)
+            ) {
+                completion = callProviderWithFallback(cfg, "llama-3.3-70b-versatile", systemPrompt, conversation)
+            }
             lastProviderLabel = completion.usedProviderLabel
 
             if (!completion.success) {
