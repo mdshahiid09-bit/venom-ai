@@ -4,9 +4,10 @@
  * Zero external npm dependencies (pure Node.js built-in http & child_process).
  *
  * Endpoints:
- *   GET  /v1/status            -> { bridgeOnline, authenticated, cliVersion, quotaText, models }
+ *   GET  /v1/status            -> { bridgeOnline, authenticated, loginPending, cliVersion, quotaText, models }
  *   GET  /v1/models            -> OpenAI-compatible { data: [{ id, active: true }] }
- *   POST /v1/auth/login        -> Triggers official `agy login` and returns any OAuth URL
+ *   POST /v1/auth/login        -> Spawns interactive `agy login` (stdin kept open) & returns OAuth URL
+ *   POST /v1/auth/submit-code  -> Submits pasted OAuth code/token directly into `agy login` stdin
  *   POST /v1/auth/logout       -> Runs `agy logout`
  *   POST /v1/chat/completions  -> Runs `agy -p <prompt> --model <model> --output-format text --mode accept-edits`
  *
@@ -21,6 +22,9 @@ import fs from "node:fs";
 const PORT = Number(process.env.VENOM_AGY_PORT || 8787);
 const HOST = "127.0.0.1";
 const AGY_BIN = process.env.AGY_BIN || "agy";
+
+let activeLoginChild = null;
+let activeLoginOutput = "";
 
 function runCmd(args, opts = {}) {
   return new Promise((resolve) => {
@@ -56,7 +60,6 @@ function parseModels(raw) {
     const trimmed = line.trim();
     if (!trimmed) continue;
     if (/^(available|models|name|id|---|===|usage|error|not logged)/i.test(trimmed)) continue;
-    // Extract first model-like token (e.g. "gemini-2.5-pro", "claude-sonnet-4-5", etc.)
     const m = trimmed.replace(/^[\*\-•>]\s*/, "").match(/^([a-zA-Z0-9._\/:-]{3,80})/);
     if (m && /[a-zA-Z]/.test(m[1]) && !out.includes(m[1])) {
       out.push(m[1]);
@@ -106,6 +109,31 @@ function sendJson(res, status, payload) {
   res.end(body);
 }
 
+async function collectAgyStatus() {
+  const [verRes, usageRes, modelsRes] = await Promise.all([
+    runCmd(["--version"], { timeoutMs: 8000 }),
+    runCmd(["usage"], { timeoutMs: 15000 }),
+    runCmd(["models"], { timeoutMs: 15000 }),
+  ]);
+  const cliVersion = stripAnsi(verRes.stdout || verRes.stderr).split(/\r?\n/)[0] || "unknown";
+  const usageText = stripAnsi(usageRes.stdout || usageRes.stderr);
+  const modelsRaw = stripAnsi(modelsRes.stdout || modelsRes.stderr);
+  const models = parseModels(modelsRaw);
+  const unauth =
+    looksUnauthenticated(usageText) ||
+    looksUnauthenticated(modelsRaw) ||
+    (!usageRes.ok && !modelsRes.ok);
+
+  return {
+    bridgeOnline: true,
+    authenticated: !unauth,
+    loginPending: Boolean(activeLoginChild),
+    cliVersion,
+    quotaText: usageText.slice(0, 1200),
+    models,
+  };
+}
+
 function flattenMessagesToPrompt(messages) {
   if (!Array.isArray(messages) || messages.length === 0) return "";
   const parts = [];
@@ -133,27 +161,8 @@ const server = http.createServer(async (req, res) => {
   const url = (req.url || "/").split("?")[0];
 
   if (req.method === "GET" && (url === "/" || url === "/v1/status")) {
-    const [verRes, usageRes, modelsRes] = await Promise.all([
-      runCmd(["--version"], { timeoutMs: 8000 }),
-      runCmd(["usage"], { timeoutMs: 15000 }),
-      runCmd(["models"], { timeoutMs: 15000 }),
-    ]);
-    const cliVersion = stripAnsi(verRes.stdout || verRes.stderr).split(/\r?\n/)[0] || "unknown";
-    const usageText = stripAnsi(usageRes.stdout || usageRes.stderr);
-    const modelsRaw = stripAnsi(modelsRes.stdout || modelsRes.stderr);
-    const models = parseModels(modelsRaw);
-    const unauth =
-      looksUnauthenticated(usageText) ||
-      looksUnauthenticated(modelsRaw) ||
-      (!usageRes.ok && !modelsRes.ok);
-
-    return sendJson(res, 200, {
-      bridgeOnline: true,
-      authenticated: !unauth,
-      cliVersion,
-      quotaText: usageText.slice(0, 1200),
-      models,
-    });
+    const st = await collectAgyStatus();
+    return sendJson(res, 200, st);
   }
 
   if (req.method === "GET" && url === "/v1/models") {
@@ -161,7 +170,7 @@ const server = http.createServer(async (req, res) => {
     const raw = stripAnsi(modelsRes.stdout || modelsRes.stderr);
     if (!modelsRes.ok && looksUnauthenticated(raw)) {
       return sendJson(res, 401, {
-        error: { message: "Antigravity CLI not authenticated. Please run official sign-in." },
+        error: { message: "Antigravity CLI not authenticated. Please complete official sign-in." },
       });
     }
     const models = parseModels(raw);
@@ -172,30 +181,92 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (req.method === "POST" && url === "/v1/auth/login") {
-    // Spawn `agy login` and capture any OAuth sign-in URL printed in the first 4 seconds
+    // Clean up any stale previous login child
+    if (activeLoginChild) {
+      try { activeLoginChild.kill("SIGTERM"); } catch {}
+      activeLoginChild = null;
+    }
+    activeLoginOutput = "";
+
     const child = spawn(AGY_BIN, ["login"], {
-      env: { ...process.env, NO_COLOR: "1" },
-      stdio: ["ignore", "pipe", "pipe"],
+      env: { ...process.env, NO_COLOR: "1", BROWSER: "echo" },
+      stdio: ["pipe", "pipe", "pipe"],
     });
-    let output = "";
+    activeLoginChild = child;
+
     const onData = (buf) => {
-      output += stripAnsi(buf.toString("utf8")) + "\n";
+      activeLoginOutput += stripAnsi(buf.toString("utf8")) + "\n";
     };
     child.stdout.on("data", onData);
     child.stderr.on("data", onData);
+    child.on("exit", () => {
+      if (activeLoginChild === child) activeLoginChild = null;
+    });
 
-    await new Promise((r) => setTimeout(r, 3500));
-    const urlMatch = output.match(/https?:\/\/[^\s"'<>]+/);
+    await new Promise((r) => setTimeout(r, 3200));
+    const urlMatch = activeLoginOutput.match(/https?:\/\/[^\s"'<>]+/);
     return sendJson(res, 200, {
       started: true,
+      loginPending: Boolean(activeLoginChild),
       authUrl: urlMatch ? urlMatch[0] : "",
       message: urlMatch
-        ? "Official Antigravity login URL ready. Complete Google sign-in in browser, then tap Sync."
-        : output.trim().slice(0, 400) || "Official `agy login` started in Termux. Complete sign-in and tap Sync.",
+        ? "Browser mein sign-in complete karein, phir jo Auth Code / Token mile use neeche Paste Auth Code box mein dal kar Submit karein."
+        : activeLoginOutput.trim().slice(0, 400) || "Official `agy login` ready — sign-in ke baad Auth Code / Token paste karein.",
+    });
+  }
+
+  if (req.method === "POST" && url === "/v1/auth/submit-code") {
+    const body = await readJsonBody(req);
+    const code = typeof body.code === "string" ? body.code.trim() : "";
+    if (!code) {
+      return sendJson(res, 400, { ok: false, message: "Auth code / token empty hai." });
+    }
+
+    if (!activeLoginChild || !activeLoginChild.stdin || activeLoginChild.stdin.destroyed) {
+      // Spawn a fresh login process and feed the code directly if user copied it from an earlier browser session
+      const child = spawn(AGY_BIN, ["login"], {
+        env: { ...process.env, NO_COLOR: "1", BROWSER: "echo" },
+        stdio: ["pipe", "pipe", "pipe"],
+      });
+      activeLoginChild = child;
+      activeLoginOutput = "";
+      child.stdout.on("data", (b) => { activeLoginOutput += stripAnsi(b.toString("utf8")) + "\n"; });
+      child.stderr.on("data", (b) => { activeLoginOutput += stripAnsi(b.toString("utf8")) + "\n"; });
+      child.on("exit", () => { if (activeLoginChild === child) activeLoginChild = null; });
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+
+    const childRef = activeLoginChild;
+    try {
+      childRef.stdin.write(code + "\n");
+      childRef.stdin.end();
+    } catch (e) {
+      return sendJson(res, 500, { ok: false, message: `Could not send token to agy login: ${e.message}` });
+    }
+
+    // Wait up to 6s for `agy login` to verify the code and exit
+    await new Promise((resolve) => {
+      let done = false;
+      const finish = () => { if (!done) { done = true; resolve(); } };
+      childRef.once("exit", finish);
+      setTimeout(finish, 6000);
+    });
+
+    const st = await collectAgyStatus();
+    return sendJson(res, 200, {
+      ok: st.authenticated,
+      ...st,
+      message: st.authenticated
+        ? `Antigravity CLI authenticated! (${st.models.length} models synced)`
+        : stripAnsi(activeLoginOutput).slice(-320) || "Token submit ho gaya — agar auth pending ho toh dobara Official Sign-In karein.",
     });
   }
 
   if (req.method === "POST" && url === "/v1/auth/logout") {
+    if (activeLoginChild) {
+      try { activeLoginChild.kill("SIGTERM"); } catch {}
+      activeLoginChild = null;
+    }
     const out = await runCmd(["logout"], { timeoutMs: 10000 });
     return sendJson(res, 200, {
       ok: out.ok,
@@ -258,5 +329,5 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, HOST, () => {
   console.log(`[Venom-AGY Bridge] Running on http://${HOST}:${PORT} (wrapping ${AGY_BIN})`);
-  console.log(`[Venom-AGY Bridge] Ready for Venom AI Tasks tab!`);
+  console.log(`[Venom-AGY Bridge] Supports interactive OAuth token submit (/v1/auth/submit-code)!`);
 });

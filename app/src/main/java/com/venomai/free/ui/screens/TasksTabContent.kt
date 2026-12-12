@@ -338,6 +338,48 @@ fun TasksTabBody(
                         )
                     }
                 }
+                if (agy.bridgeOnline && !agy.authenticated) {
+                    var agyTokenInput by remember { mutableStateOf("") }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = agyTokenInput,
+                            onValueChange = { agyTokenInput = it },
+                            placeholder = { Text("Paste Antigravity Auth Code / Token...", color = Color(0xFF94A3B8), style = MaterialTheme.typography.bodySmall) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                            textStyle = MaterialTheme.typography.bodySmall.copy(color = Color.White),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White,
+                                focusedBorderColor = Color(0xFF38BDF8),
+                                unfocusedBorderColor = Color(0x44FFFFFF)
+                            )
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFF10B981))
+                                .clickable {
+                                    if (agyTokenInput.isNotBlank()) {
+                                        val codeToSend = agyTokenInput.trim()
+                                        agyTokenInput = ""
+                                        com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.submitAgyAuthCode(codeToSend) { _, msg ->
+                                            onFeedback(msg)
+                                        }
+                                    } else {
+                                        onFeedback("Pehle copied Auth Code / Token paste karo.")
+                                    }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 12.dp)
+                        ) {
+                            Text("Submit", color = Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
             }
         }
 

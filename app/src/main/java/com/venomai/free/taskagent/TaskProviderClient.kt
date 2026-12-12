@@ -1131,6 +1131,37 @@ class TaskProviderClient(context: Context) {
         }
     }
 
+    suspend fun submitAgyAuthCode(bridgeBaseUrl: String, code: String): Result<Pair<AgyBridgeStatus, String>> = withContext(Dispatchers.IO) {
+        val base = bridgeBaseUrl.trim().trimEnd('/').ifBlank { TaskAiProvider.ANTIGRAVITY_CLI.defaultBaseUrl }
+        val cleanCode = code.trim()
+        if (cleanCode.isBlank()) return@withContext Result.failure(IllegalArgumentException("Auth code / token empty hai."))
+        runCatching {
+            val payload = buildJsonObject { put("code", cleanCode) }
+            val req = Request.Builder()
+                .url("$base/v1/auth/submit-code")
+                .post(payload.toString().toRequestBody(jsonMedia))
+                .addHeader("Accept", "application/json")
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) error("Bridge HTTP ${resp.code}: $raw")
+                val root = json.parseToJsonElement(raw).jsonObject
+                val models = root["models"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }?.filter { it.isNotBlank() }.orEmpty()
+                val st = AgyBridgeStatus(
+                    bridgeOnline = root["bridgeOnline"]?.jsonPrimitive?.booleanOrNull ?: true,
+                    authenticated = root["authenticated"]?.jsonPrimitive?.booleanOrNull ?: false,
+                    cliVersion = root["cliVersion"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                    quotaText = root["quotaText"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                    models = models,
+                    lastCheckedMs = System.currentTimeMillis(),
+                    errorMessage = null
+                )
+                val msg = root["message"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                st to msg
+            }
+        }
+    }
+
     private fun callAgyBridgeChat(
         bridgeBaseUrl: String,
         modelId: String,

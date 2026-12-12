@@ -286,6 +286,44 @@ class TaskAgentOrchestrator(
         }
     }
 
+    fun submitAgyAuthCode(code: String, onDone: (authenticated: Boolean, message: String) -> Unit = { _, _ -> }) {
+        val url = _uiState.value.config.effectiveBaseUrl(TaskAiProvider.ANTIGRAVITY_CLI)
+        _uiState.update { it.copy(isCheckingAgyBridge = true) }
+        scope.launch {
+            val res = providerClient.submitAgyAuthCode(url, code)
+            res.fold(
+                onSuccess = { (st, msg) ->
+                    var updatedCfg = _uiState.value.config
+                    if (st.authenticated && st.models.isNotEmpty()) {
+                        val now = System.currentTimeMillis()
+                        configStore.saveCachedModels(TaskAiProvider.ANTIGRAVITY_CLI, st.models, now)
+                        if (updatedCfg.primaryProvider == TaskAiProvider.ANTIGRAVITY_CLI &&
+                            (updatedCfg.primaryModel.isBlank() || st.models.none { it.equals(updatedCfg.primaryModel, true) })
+                        ) {
+                            updatedCfg = updatedCfg.withSavedModelFor(TaskAiProvider.ANTIGRAVITY_CLI, st.models.first(), clearValidationFlag = true)
+                            configStore.saveConfig(updatedCfg)
+                        }
+                    }
+                    _uiState.update { state ->
+                        state.copy(
+                            config = updatedCfg,
+                            agyBridgeStatus = st,
+                            isCheckingAgyBridge = false,
+                            fetchedModels = if (updatedCfg.primaryProvider == TaskAiProvider.ANTIGRAVITY_CLI && st.models.isNotEmpty()) st.models else state.fetchedModels,
+                            connectionStatusMessage = msg
+                        )
+                    }
+                    onDone(st.authenticated, msg)
+                },
+                onFailure = { err ->
+                    val msg = "Token submit failed: ${err.message}"
+                    _uiState.update { it.copy(isCheckingAgyBridge = false, connectionStatusMessage = msg) }
+                    onDone(false, msg)
+                }
+            )
+        }
+    }
+
     fun addCodingMemoryNote(scopeName: String, category: String, content: String) {
         val updated = codingMemoryStore.addNote(scopeName, category, content)
         _uiState.update { it.copy(codingMemories = updated) }

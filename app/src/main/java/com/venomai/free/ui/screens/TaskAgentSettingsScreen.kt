@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -33,6 +34,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -449,6 +451,35 @@ private fun AiConfigurationSection(
                         }
                     }
                 }
+                if (agy.bridgeOnline && !agy.authenticated) {
+                    var agyCodeInput by remember { mutableStateOf("") }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = agyCodeInput,
+                            onValueChange = { agyCodeInput = it },
+                            label = { Text("Paste Auth Code / Token") },
+                            placeholder = { Text("Browser se mila token yahan paste karein") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                            colors = clayTextFieldColors()
+                        )
+                        ActionPill("Submit", tint = Color(0xFF059669)) {
+                            if (agyCodeInput.isNotBlank()) {
+                                val code = agyCodeInput.trim()
+                                agyCodeInput = ""
+                                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.submitAgyAuthCode(code) { _, msg ->
+                                    onFeedback(msg)
+                                }
+                            } else {
+                                onFeedback("Pehle copied Auth Code / Token paste karo.")
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -531,6 +562,7 @@ private fun AiConfigurationSection(
             }
         }
 
+        if (cfg.primaryProvider != TaskAiProvider.ANTIGRAVITY_CLI) {
         Spacer(modifier = Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
@@ -562,6 +594,7 @@ private fun AiConfigurationSection(
                     onFeedback("Pehle API key paste karo.")
                 }
             }
+        }
         }
 
         Spacer(modifier = Modifier.height(8.dp))
@@ -1313,15 +1346,59 @@ private fun SafeTrashSection(
         }
     }
     Spacer(modifier = Modifier.height(10.dp))
+    val linuxEnvState by com.venomai.free.terminal.VenomLinuxEnvManager.state.collectAsState()
+    var rootfsUrlInput by remember { mutableStateOf(com.venomai.free.terminal.VenomLinuxEnvManager.DEFAULT_ROOTFS_URL) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        com.venomai.free.terminal.VenomLinuxEnvManager.refreshState(sandboxContext)
+    }
     SettingsCard(
-        title = "Full Linux Environment (~350–400 MB) • Phase 2",
-        subtitle = "Optional downloadable standalone Linux toolchain (Node, Python, Git) inside Venom AI — Coming Soon"
+        title = "Venom Built-In Linux Engine (~350–400 MB)",
+        subtitle = "Standalone ARM64 Linux RootFS (Python 3, Node.js, Git, Bash) — Zero Termux required"
     ) {
         Text(
-            text = "Status: Planned (Phase 2). Abhi ke liye Venom Linux Sandbox + Antigravity CLI (agy) Bridge active hai.",
+            text = linuxEnvState.statusMessage,
             style = MaterialTheme.typography.bodySmall,
-            color = ClayColors.TextMuted
+            color = if (linuxEnvState.status == com.venomai.free.terminal.LinuxEnvStatus.ERROR) Color(0xFFEF4444) else ClayColors.TextDark,
+            fontWeight = FontWeight.SemiBold
         )
+        if (linuxEnvState.status == com.venomai.free.terminal.LinuxEnvStatus.DOWNLOADING ||
+            linuxEnvState.status == com.venomai.free.terminal.LinuxEnvStatus.EXTRACTING
+        ) {
+            Spacer(modifier = Modifier.height(6.dp))
+            LinearProgressIndicator(
+                progress = { (linuxEnvState.progressPercent / 100f).coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(4.dp)),
+                color = ClayColors.AccentBlue
+            )
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        ClayTextField(
+            value = rootfsUrlInput,
+            onValueChange = { rootfsUrlInput = it },
+            label = "ARM64 RootFS (.tar.gz) Release URL",
+            placeholder = com.venomai.free.terminal.VenomLinuxEnvManager.DEFAULT_ROOTFS_URL
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            when (linuxEnvState.status) {
+                com.venomai.free.terminal.LinuxEnvStatus.DOWNLOADING,
+                com.venomai.free.terminal.LinuxEnvStatus.EXTRACTING -> {
+                    ActionPill("Cancel", tint = Color(0xFFBE123C)) {
+                        com.venomai.free.terminal.VenomLinuxEnvManager.cancelInstall(sandboxContext)
+                    }
+                }
+                com.venomai.free.terminal.LinuxEnvStatus.INSTALLED -> {
+                    ActionPill("Uninstall (Free Space)", tint = Color(0xFFBE123C)) {
+                        com.venomai.free.terminal.VenomLinuxEnvManager.uninstall(sandboxContext)
+                    }
+                }
+                else -> {
+                    ActionPill("Download & Install", tint = Color(0xFF059669)) {
+                        com.venomai.free.terminal.VenomLinuxEnvManager.startInstall(sandboxContext, rootfsUrlInput)
+                    }
+                }
+            }
+        }
     }
     Spacer(modifier = Modifier.height(10.dp))
     SettingsCard(title = "Safe Trash (.venom_trash)", subtitle = "Undo accidental deletes with 1 tap or voice") {
