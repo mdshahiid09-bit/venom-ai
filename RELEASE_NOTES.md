@@ -1,6 +1,5 @@
-# Venom AI v1.0.190 (Build 191) — Build Fix + Zero-Termux `libproot.so` Bundler
+# Venom AI v1.0.191 (Build 192) — Clean Production Build + Android NDK `libproot.so`
 
-- **Build Fix**: Fixed `VenomLinuxSandbox.getSandboxRoot(appContext)` reference in `TaskAgentOrchestrator.kt` so Debug, Signed Release APKs, and Unit Tests compile cleanly.
-- **Zero-Termux `libproot.so` Auto-Bundling**: Added automatic ARM64 `libproot.so` packaging in `.github/workflows/build-release.yml` + `android:extractNativeLibs="true"` in `AndroidManifest.xml`.
-- **ARM64 RootFS Builder Ready**: Enhanced `.github/workflows/build-linux-rootfs.yml` with optional `agy_install_cmd` input to pre-install `agy` CLI inside `venom-linux-arm64.tar.gz`.
-- **Includes All v1.0.189 Features**: Real-time NDJSON live AI activity streaming, dedicated Models Studio & Quota Usage pages, rate-limited Task providers removed, 24/7 `VenomBridgeService`, and `docs/ANTIGRAVITY_CODING_ENGINE.md`.
+- **Compile Fix**: Fixed escaped quotes in Termux copy command inside `TaskAgentSettingsScreen.kt`.
+- **Android NDK Static `libproot.so`**: Updated `.github/workflows/build-release.yml` to bundle verified Android NDK ARM64 `proot` (`libproot.so` + `libproot_loader.so`) automatically into the signed APK.
+- **Full Antigravity Coding Studio**: Live real-time NDJSON activity streaming, dedicated Models Studio & Quota Usage pages, rate-limited Task providers permanently removed, 24/7 `VenomBridgeService`, Built-In Linux Engine installer, ARM64 RootFS workflow, and `docs/ANTIGRAVITY_CODING_ENGINE.md`.

@@ -85,19 +85,35 @@ jobs:
 
       - name: Bundle ARM64 libproot.so for Built-In Linux Engine
         run: |
-          mkdir -p app/src/main/jniLibs/arm64-v8a
+          mkdir -p app/src/main/jniLibs/arm64-v8a /tmp/proot_dl
           PROOT_OUT="app/src/main/jniLibs/arm64-v8a/libproot.so"
           if [ ! -s "$PROOT_OUT" ]; then
-            curl -fL --retry 3 --max-time 45 \
-              "https://github.com/proot-me/proot-static-build/releases/latest/download/proot-aarch64" \
+            if curl -fL --retry 3 --max-time 45 \
+              "https://github.com/ahmed-alnassif/proot/releases/latest/download/proot-aarch64.zip" \
+              -o /tmp/proot_dl/proot-aarch64.zip; then
+              unzip -o /tmp/proot_dl/proot-aarch64.zip -d /tmp/proot_dl/
+              FOUND_PROOT=$(find /tmp/proot_dl -type f -name "proot" | head -n 1)
+              if [ -n "$FOUND_PROOT" ] && [ -s "$FOUND_PROOT" ]; then
+                cp "$FOUND_PROOT" "$PROOT_OUT"
+              fi
+              FOUND_LOADER=$(find /tmp/proot_dl -type f -name "loader" | head -n 1)
+              if [ -n "$FOUND_LOADER" ] && [ -s "$FOUND_LOADER" ]; then
+                cp "$FOUND_LOADER" "app/src/main/jniLibs/arm64-v8a/libproot_loader.so"
+                chmod 755 "app/src/main/jniLibs/arm64-v8a/libproot_loader.so"
+              fi
+            fi
+          fi
+          if [ ! -s "$PROOT_OUT" ]; then
+            curl -fL --retry 2 --max-time 45 \
+              "https://sourceforge.net/projects/proot.mirror/files/v5.3.0/proot-v5.3.0-aarch64-static/download" \
               -o "$PROOT_OUT" || rm -f "$PROOT_OUT"
           fi
           if [ -s "$PROOT_OUT" ]; then
             chmod 755 "$PROOT_OUT"
             file "$PROOT_OUT" || true
-            ls -lh "$PROOT_OUT"
+            ls -lh app/src/main/jniLibs/arm64-v8a/
           else
-            echo "::warning::Could not fetch static proot-aarch64; continuing APK build without bundled libproot.so."
+            echo "::warning::Could not fetch ARM64 proot binary; continuing APK build without bundled libproot.so."
           fi
 
       - name: Build Debug & Signed Release APKs

@@ -610,7 +610,7 @@ private fun AntigravityEngineAuthPage(
                 cm.setPrimaryClip(
                     android.content.ClipData.newPlainText(
                         "agy_bridge",
-                        "node "/storage/emulated/0/Venom Ai/venom-ai/scripts/venom_agy_bridge.mjs""
+                        "node \"/storage/emulated/0/Venom Ai/venom-ai/scripts/venom_agy_bridge.mjs\""
                     )
                 )
                 onFeedback("Termux bridge command copied!")
