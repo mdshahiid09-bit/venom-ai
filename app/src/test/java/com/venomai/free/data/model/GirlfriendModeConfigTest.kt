@@ -102,7 +102,7 @@ class GirlfriendModeConfigTest {
         assertTrue(prompt.contains("GIRLFRIEND MODE ACTIVE"))
         assertTrue(prompt.contains("Shahid"))
         assertTrue(prompt.contains("Venom AI"))
-        assertFalse(prompt.contains("[2. PERSONALITY — Professional Jarvis]"))
+        assertFalse(prompt.contains("[2. PERSONALITY & EMOTIONAL INTELLIGENCE — Professional Jarvis]"))
 
         // Free tier without allowGirlfriendModeOnFree blocks Girlfriend Mode persona injection
         val freeBlockedPrompt = engine.assemble(
@@ -112,7 +112,7 @@ class GirlfriendModeConfigTest {
             girlfriendMode = gf
         )
         assertFalse(freeBlockedPrompt.contains("GIRLFRIEND MODE ACTIVE"))
-        assertTrue(freeBlockedPrompt.contains("[2. PERSONALITY — Professional Jarvis]"))
+        assertTrue(freeBlockedPrompt.contains("[2. PERSONALITY & EMOTIONAL INTELLIGENCE — Professional Jarvis]"))
     }
 
     @Test
@@ -124,7 +124,7 @@ class GirlfriendModeConfigTest {
             recentContext = emptyList(),
             girlfriendMode = GirlfriendModeConfig(enabled = false)
         )
-        assertTrue(prompt.contains("[2. PERSONALITY — Professional Jarvis]"))
+        assertTrue(prompt.contains("[2. PERSONALITY & EMOTIONAL INTELLIGENCE — Professional Jarvis]"))
         assertFalse(prompt.contains("GIRLFRIEND MODE ACTIVE"))
     }
 }

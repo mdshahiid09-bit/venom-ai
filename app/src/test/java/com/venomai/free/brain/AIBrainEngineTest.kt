@@ -143,9 +143,9 @@ class AIBrainEngineTest {
             mode = PromptMode.TEXT_CHAT,
             userProfile = UserPersonalProfile()
         )
-        assertTrue(prompt.contains("Never invent facts without evidence"))
+        assertTrue(prompt.contains("Never invent facts, tool results, file contents, screen text, or personal details without evidence"))
         assertTrue(prompt.contains("honestly state that the user has not saved it"))
-        assertTrue(prompt.contains("NEVER expose hidden chain-of-thought"))
+        assertTrue(prompt.contains("NEVER expose raw chain-of-thought"))
     }
 
     @Test
@@ -226,8 +226,8 @@ class AIBrainEngineTest {
             recentContext = emptyList(),
             mode = PromptMode.TEXT_CHAT
         )
-        assertTrue(livePrompt.contains("[8. RESPONSE FORMAT — LIVE VOICE]"))
-        assertTrue(chatPrompt.contains("[8. RESPONSE FORMAT — TEXT CHAT]"))
+        assertTrue(livePrompt.contains("[8. ADAPTIVE RESPONSE FORMAT — LIVE VOICE]"))
+        assertTrue(chatPrompt.contains("[8. ADAPTIVE RESPONSE FORMAT — TEXT CHAT]"))
         assertFalse(livePrompt == chatPrompt)
     }
 

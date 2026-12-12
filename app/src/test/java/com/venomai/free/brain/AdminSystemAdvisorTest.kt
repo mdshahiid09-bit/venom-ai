@@ -83,13 +83,16 @@ class AdminSystemAdvisorTest {
 
         val diag = AdminSystemAdvisor.buildDiagnostics(adminState, "1.0.74", 75)
         assertTrue(diag.contains(DeveloperIdentity.DEVELOPER_NAME))
-        assertTrue(diag.contains("Admin Unlimited (Lifetime)"))
-        assertTrue(diag.contains("Maintenance Mode is currently ENABLED"))
-        assertTrue(diag.contains("Disabled feature flags in RTDB: Girlfriend Mode"))
-        assertTrue(diag.contains("instagramUrl"))
-        assertTrue(diag.contains("FEATURE ROADMAP & UPGRADE ADVISOR"))
+        assertTrue(diag.contains("Lifetime Admin Unlimited"))
+        assertTrue(diag.contains("Maintenance=true"))
+        assertTrue(diag.contains("admin_system_audit"))
+        assertTrue(diag.contains("admin_inspect_logs"))
+        assertTrue(diag.contains("admin_user_plan_inspector"))
         assertFalse(diag.contains("AIzaSecretApiKeyValue123456789"))
         assertFalse(diag.contains("VNM-ADMIN-SECRET-KEY-99"))
+
+        val logsReport = AdminSystemAdvisor.buildFilteredLogsReport(adminState, "error", 10)
+        assertFalse(logsReport.contains("AIzaSecretApiKeyValue123456789"))
 
         val prompt = SystemPromptEngine().assemble(
             settings = adminState.settings,
@@ -100,7 +103,7 @@ class AdminSystemAdvisorTest {
             freePlanPolicy = adminState.rtdbState.snapshot.freePlanPolicy,
             adminDiagnosticContext = diag
         )
-        assertTrue(prompt.contains("[6D. VERIFIED OWNER / ADMIN SESSION MODE"))
+        assertTrue(prompt.contains("[6D. VERIFIED MASTER ADMIN & CO-FOUNDER ARCHITECT MODE]"))
         assertFalse(prompt.contains("AIzaSecretApiKeyValue123456789"))
         assertFalse(prompt.contains("VNM-ADMIN-SECRET-KEY-99"))
     }
