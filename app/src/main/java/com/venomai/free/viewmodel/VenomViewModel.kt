@@ -1210,7 +1210,10 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         analytics.logSafeEvent("venom_app_started")
         syncFreeVoiceUsageFromCloud()
         val savedLicenseKey = _uiState.value.licenseState.licenseKeyId
-        if (savedLicenseKey.isNotBlank()) {
+        val isLocalAdminOrSimKey = savedLicenseKey == com.venomai.free.auth.MasterAdminConfig.MASTER_ADMIN_LICENSE_KEY_ID ||
+            savedLicenseKey.startsWith("SIM-", ignoreCase = true) ||
+            com.venomai.free.auth.MasterAdminConfig.isVerifiedMasterAdmin(_authState.value.user)
+        if (savedLicenseKey.isNotBlank() && !isLocalAdminOrSimKey) {
             attachActiveLicenseListener(savedLicenseKey)
         }
         viewModelScope.launch {
@@ -5230,7 +5233,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 val adminLicense = com.venomai.free.auth.MasterAdminConfig.buildMasterAdminLicenseState(user)
                 rtdbRepository.detachLicenseListener()
                 storage.saveCustomerLicenseState(adminLicense)
-                _uiState.update { it.copy(licenseState = adminLicense) }
+                _uiState.update { it.copy(licenseState = adminLicense, errorBanner = null) }
                 syncCurrentAuthUserToRtdb(licenseOverride = adminLicense)
                 syncAudioEngineOwnerGate()
                 addLog("ADMIN", "Verified Master Admin signed in (${user.email}) — Lifetime Admin Unlimited active")
@@ -5514,8 +5517,19 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private fun attachActiveLicenseListener(rawKey: String) {
         val cleanKey = LicenseEvaluator.sanitizeKey(rawKey)
         if (cleanKey.length < 6) return
+        if (cleanKey == com.venomai.free.auth.MasterAdminConfig.MASTER_ADMIN_LICENSE_KEY_ID ||
+            cleanKey.startsWith("SIM-", ignoreCase = true) ||
+            com.venomai.free.auth.MasterAdminConfig.isVerifiedMasterAdmin(_authState.value.user)
+        ) {
+            rtdbRepository.detachLicenseListener()
+            return
+        }
         val deviceId = storage.getOrCreateDeviceInstallId()
         rtdbRepository.attachLicenseListener(cleanKey) { remote: RemoteLicenseStatusSnapshot? ->
+            if (com.venomai.free.auth.MasterAdminConfig.isVerifiedMasterAdmin(_authState.value.user)) {
+                rtdbRepository.detachLicenseListener()
+                return@attachLicenseListener
+            }
             val prev = _uiState.value.licenseState
             if (prev.licenseKeyId != cleanKey) return@attachLicenseListener
             val signedInUser = _authState.value.user
@@ -5558,8 +5572,28 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refreshCurrentLicense() {
+        val user = _authState.value.user
+        if (com.venomai.free.auth.MasterAdminConfig.isVerifiedMasterAdmin(user) && user != null) {
+            rtdbRepository.detachLicenseListener()
+            if (_adminPlanPreviewMode.value == com.venomai.free.auth.AdminPlanPreviewMode.ADMIN) {
+                val adminLicense = com.venomai.free.auth.MasterAdminConfig.buildMasterAdminLicenseState(user)
+                storage.saveCustomerLicenseState(adminLicense)
+                _uiState.update {
+                    it.copy(
+                        licenseState = adminLicense,
+                        errorBanner = null,
+                        snackbarMessage = "Master Admin Lifetime Unlimited verified."
+                    )
+                }
+                syncCurrentAuthUserToRtdb(licenseOverride = adminLicense)
+            }
+            return
+        }
         val key = _uiState.value.licenseState.licenseKeyId
-        if (key.isNotBlank()) {
+        if (key.isNotBlank() &&
+            key != com.venomai.free.auth.MasterAdminConfig.MASTER_ADMIN_LICENSE_KEY_ID &&
+            !key.startsWith("SIM-", ignoreCase = true)
+        ) {
             activateLicenseKey(key)
         }
     }

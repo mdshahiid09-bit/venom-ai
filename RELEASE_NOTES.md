@@ -1,3 +1,7 @@
+## v1.0.179 (Build 180) — Fix Master Admin RTDB Revalidation Bug
+- **Fixed False "License key invalid or deleted by Admin" Revert on Master Admin**: Prevented `VenomViewModel` startup/live RTDB license listener and `refreshCurrentLicense()` from querying Firebase RTDB `/licenses/` for the zero-key Master Admin sentinel (`VNM-ADMIN-MASTER-VERIFIED`) or Plan Preview simulation keys (`SIM-*`).
+- **Auto-Cleared Stale Error Banner**: Master Admin auto-unlock now clears any stale license error banner immediately on sign-in.
+
 ## v1.0.178 (Build 179) — Master Admin System & Admin Command Center
 - **Zero-Key Master Admin Auto-Unlock**: Verified Google Sign-In with `Officialshahid156@gmail.com` automatically activates Lifetime Admin Unlimited with zero license key required, syncing `planTier = "ADMIN"` to Firebase RTDB.
 - **Strict Anti-Spoofing & Instant Clean Downgrade**: Master Admin status is strictly verified against the live FirebaseAuth signed-in email & non-blank UID; signing out or switching to any regular Gmail immediately revokes Admin privileges and resets preview state.

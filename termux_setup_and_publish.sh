@@ -2,7 +2,7 @@
 # ==============================================================================
 # Venom AI — Termux Setup, Optional ONNX Bundler & GitHub Release Publisher
 # Repository: https://github.com/mdshahiid09-bit/venom-ai
-# Release   : v1.0.178 (Build 167) — Owner Mode Voice Guardian
+# Release   : v1.0.179 (Build 167) — Owner Mode Voice Guardian
 # ==============================================================================
 # Usage:
 #   bash termux_setup_and_publish.sh                 # Lightweight APK (in-app 1-tap ONNX download)
@@ -15,7 +15,7 @@ REPO_DIR="$(pwd)"
 ASSETS_DIR="$REPO_DIR/app/src/main/assets"
 SILERO_URL="https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx"
 TITANET_URL="https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/nemo_en_titanet_small.onnx"
-VERSION_TAG="v1.0.178"
+VERSION_TAG="v1.0.179"
 BUNDLE_MODELS=false
 
 for arg in "$@"; do
