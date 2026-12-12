@@ -11,12 +11,96 @@ import kotlinx.serialization.json.jsonPrimitive
 /**
  * Part 4: Live Voice & Transcript WhatsApp Automation Gateway.
  * Routes voice/chat commands to the user's verified 24/7 Venom Cloud WhatsApp Bridge
+ * (Linked Device) for silent messaging, full contact listing, and persistent chat memory lookup,
  * while strictly enforcing Owner Admin + per-account `liveVoiceAndTranscriptSend` toggles.
  */
 class WhatsAppVoiceGateway(context: Context) {
 
     private val configStore = WhatsAppBridgeConfigStore(context.applicationContext)
     private val client = WhatsAppBridgeClient()
+
+    /**
+     * Attempts a silent background WhatsApp send via the Linked Device Bridge.
+     * Returns null if no ONLINE linked WhatsApp account is available (allowing the caller
+     * to seamlessly fall back to opening the Android WhatsApp app).
+     */
+    suspend fun trySilentLinkedSend(
+        displayName: String,
+        normalizedPhoneDigits: String,
+        message: String,
+        source: String = "LIVE_VOICE"
+    ): ToolExecutionResult? {
+        val cfg = configStore.load()
+        if (cfg.bridgeBaseUrl.isBlank() || cfg.bridgeAuthToken.isBlank()) return null
+
+        val listResp = client.fetchAccounts(cfg.bridgeBaseUrl, cfg.bridgeAuthToken, cfg.userId)
+            .getOrNull() ?: return null
+        if (listResp.killSwitch) return null
+
+        val acc = resolveOnlineAccount(listResp.accounts, cfg.selectedAccountId) ?: return null
+        if (!acc.toggles.liveVoiceAndTranscriptSend) return null
+
+        val digits = normalizedPhoneDigits.filter { it.isDigit() }
+        if (digits.length < 10 || digits.length > 15) return null
+
+        return client.sendGatewayMessage(
+            baseUrl = cfg.bridgeBaseUrl,
+            token = cfg.bridgeAuthToken,
+            accountId = acc.accountId,
+            toPhone = digits,
+            message = message,
+            source = source
+        ).fold(
+            onSuccess = { jid ->
+                val displayNum = jid.substringBefore("@").substringBefore(":")
+                val labelName = displayName.ifBlank { "+$displayNum" }
+                ToolExecutionResult(
+                    responseText = "WhatsApp message silently sent via Linked Device (${acc.label}) to $labelName (+$displayNum) without opening WhatsApp app.",
+                    chatNotice = "Linked WA -> $labelName"
+                )
+            },
+            onFailure = {
+                // Return null so DeviceToolsExecutor automatically falls back to Android WhatsApp app
+                null
+            }
+        )
+    }
+
+    /**
+     * Looks up a contact by name or partial name inside the Linked Device WhatsApp contacts/memories.
+     * Useful when a person exists in WhatsApp chats even if not saved in Android Phone Contacts.
+     */
+    suspend fun findLinkedContactByName(query: String): List<WhatsAppContactMemory> {
+        val clean = query.trim().lowercase()
+        if (clean.isBlank()) return emptyList()
+        val cfg = configStore.load()
+        if (cfg.bridgeBaseUrl.isBlank() || cfg.bridgeAuthToken.isBlank()) return emptyList()
+        val listResp = client.fetchAccounts(cfg.bridgeBaseUrl, cfg.bridgeAuthToken, cfg.userId)
+            .getOrNull() ?: return emptyList()
+        if (listResp.killSwitch) return emptyList()
+        val acc = resolveOnlineAccount(listResp.accounts, cfg.selectedAccountId)
+            ?: listResp.accounts.firstOrNull()
+            ?: return emptyList()
+        val memories = client.fetchMemories(cfg.bridgeBaseUrl, cfg.bridgeAuthToken, acc.accountId)
+            .getOrNull().orEmpty()
+        val exact = memories.filter { it.name.trim().equals(clean, ignoreCase = true) }
+        if (exact.isNotEmpty()) return exact
+        return memories.filter { m ->
+            m.name.lowercase().contains(clean) ||
+                m.phone.filter { it.isDigit() }.endsWith(clean.filter { it.isDigit() }.ifEmpty { "___" })
+        }
+    }
+
+    private fun resolveOnlineAccount(
+        accounts: List<WhatsAppAccount>,
+        selectedAccountId: String
+    ): WhatsAppAccount? {
+        if (selectedAccountId.isNotBlank()) {
+            val selected = accounts.firstOrNull { it.accountId == selectedAccountId && it.status == "ONLINE" }
+            if (selected != null) return selected
+        }
+        return accounts.firstOrNull { it.status == "ONLINE" }
+    }
 
     suspend fun execute(args: JsonObject): ToolExecutionResult {
         val action = args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
@@ -97,10 +181,39 @@ class WhatsAppVoiceGateway(context: Context) {
                 val message = args["message"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
                 val source = args["source"]?.jsonPrimitive?.contentOrNull?.trim()?.uppercase()
                     ?.takeIf { it == "LIVE_VOICE" || it == "LIVE_TRANSCRIPT" } ?: "LIVE_VOICE"
-                val digits = toRaw.filter { it.isDigit() }
+
+                var digits = toRaw.filter { it.isDigit() }
+                var resolvedName = toRaw
+                if (digits.length < 10 && toRaw.isNotBlank()) {
+                    val memMatches = client.fetchMemories(cfg.bridgeBaseUrl, cfg.bridgeAuthToken, acc.accountId)
+                        .getOrNull()
+                        .orEmpty()
+                        .filter { it.name.contains(toRaw, ignoreCase = true) }
+                    if (memMatches.size == 1) {
+                        val m = memMatches.first()
+                        digits = m.phone.filter { it.isDigit() }
+                        resolvedName = m.name.ifBlank { "+$digits" }
+                    } else if (memMatches.size > 1) {
+                        val exact = memMatches.firstOrNull { it.name.equals(toRaw, ignoreCase = true) }
+                        if (exact != null) {
+                            digits = exact.phone.filter { it.isDigit() }
+                            resolvedName = exact.name
+                        } else {
+                            val names = memMatches.take(6).joinToString(", ") { "${it.name} (+${it.phone})" }
+                            return ToolExecutionResult(
+                                responseText = "Multiple WhatsApp contacts match '$toRaw': $names. Ask the user which one to message.",
+                                chatNotice = "Multiple WA contacts",
+                                isError = true
+                            )
+                        }
+                    }
+                }
+                if (digits.length == 10) {
+                    digits = "91$digits"
+                }
                 if (digits.length < 11 || digits.length > 15) {
                     return ToolExecutionResult(
-                        responseText = "Please provide the recipient's WhatsApp number with country code (e.g. 919876543210).",
+                        responseText = "Please provide the recipient's WhatsApp number with country code (e.g. 919876543210) or a saved WhatsApp contact name.",
                         chatNotice = "Country code required",
                         isError = true
                     )
@@ -123,8 +236,8 @@ class WhatsAppVoiceGateway(context: Context) {
                     onSuccess = { jid ->
                         val display = jid.substringBefore("@").substringBefore(":")
                         ToolExecutionResult(
-                            responseText = "WhatsApp message sent via ${acc.label} to +$display.",
-                            chatNotice = "Sent to +$display"
+                            responseText = "WhatsApp message silently sent via Linked Device (${acc.label}) to $resolvedName (+$display).",
+                            chatNotice = "Sent to $resolvedName"
                         )
                     },
                     onFailure = { err ->
@@ -137,13 +250,138 @@ class WhatsAppVoiceGateway(context: Context) {
                 )
             }
 
+            "list_contacts", "contacts", "search_contacts" -> {
+                val acc = targetAccount ?: return ToolExecutionResult(
+                    responseText = "No linked WhatsApp account found.",
+                    chatNotice = "No WhatsApp linked",
+                    isError = true
+                )
+                val query = (args["query"]?.jsonPrimitive?.contentOrNull
+                    ?: args["to"]?.jsonPrimitive?.contentOrNull).orEmpty().trim()
+                val limit = (args["limit"]?.jsonPrimitive?.intOrNull ?: 25).coerceIn(1, 50)
+                client.fetchMemories(cfg.bridgeBaseUrl, cfg.bridgeAuthToken, acc.accountId).fold(
+                    onSuccess = { memories ->
+                        val filtered = if (query.isBlank()) {
+                            memories
+                        } else {
+                            val qLower = query.lowercase()
+                            memories.filter { m ->
+                                m.name.lowercase().contains(qLower) ||
+                                    m.phone.contains(qLower) ||
+                                    m.facts.any { it.lowercase().contains(qLower) } ||
+                                    m.lastMessageText.lowercase().contains(qLower)
+                            }
+                        }.take(limit)
+                        if (filtered.isEmpty()) {
+                            ToolExecutionResult(
+                                responseText = if (query.isBlank()) {
+                                    "No WhatsApp contacts recorded yet on ${acc.label}."
+                                } else {
+                                    "No WhatsApp contact found matching '$query' on ${acc.label}."
+                                },
+                                chatNotice = "0 WA contacts"
+                            )
+                        } else {
+                            val formatted = filtered.joinToString(" | ") { m ->
+                                val nm = m.name.ifBlank { "+${m.phone}" }
+                                val factsPart = if (m.facts.isNotEmpty()) " [Memory: ${m.facts.take(2).joinToString(", ")}]" else ""
+                                val lastPart = if (m.lastMessageText.isNotBlank()) " Last: \"${m.lastMessageText.take(60)}\"" else ""
+                                "$nm (+${m.phone})$factsPart$lastPart"
+                            }
+                            ToolExecutionResult(
+                                responseText = "WhatsApp contacts on ${acc.label} (${filtered.size}/${memories.size}): $formatted",
+                                chatNotice = "${filtered.size} WA contact(s)"
+                            )
+                        }
+                    },
+                    onFailure = { err ->
+                        ToolExecutionResult(
+                            responseText = "Could not load WhatsApp contacts: ${err.message}",
+                            chatNotice = "Contacts fetch failed",
+                            isError = true
+                        )
+                    }
+                )
+            }
+
+            "chat_memory", "contact_memory", "get_chat_history" -> {
+                val acc = targetAccount ?: return ToolExecutionResult(
+                    responseText = "No linked WhatsApp account found.",
+                    chatNotice = "No WhatsApp linked",
+                    isError = true
+                )
+                val query = (args["query"]?.jsonPrimitive?.contentOrNull
+                    ?: args["to"]?.jsonPrimitive?.contentOrNull).orEmpty().trim()
+                val limit = (args["limit"]?.jsonPrimitive?.intOrNull ?: 15).coerceIn(1, 30)
+
+                val memories = client.fetchMemories(cfg.bridgeBaseUrl, cfg.bridgeAuthToken, acc.accountId)
+                    .getOrNull().orEmpty()
+                val logs = client.fetchLogs(cfg.bridgeBaseUrl, cfg.bridgeAuthToken, acc.accountId, 60)
+                    .getOrNull().orEmpty()
+
+                val qLower = query.lowercase()
+                val matchedMemories = if (qLower.isBlank()) {
+                    memories.take(10)
+                } else {
+                    memories.filter { m ->
+                        m.name.lowercase().contains(qLower) ||
+                            m.phone.contains(qLower) ||
+                            m.jid.lowercase().contains(qLower)
+                    }.take(5)
+                }
+
+                val targetJids = matchedMemories.map { it.jid.lowercase() }.toSet()
+                val matchedLogs = logs.filter { log ->
+                    if (qLower.isBlank()) {
+                        true
+                    } else {
+                        val jidLower = log.jid.orEmpty().lowercase()
+                        (targetJids.isNotEmpty() && jidLower in targetJids) ||
+                            jidLower.contains(qLower) ||
+                            log.detail.lowercase().contains(qLower)
+                    }
+                }.take(limit)
+
+                val sb = StringBuilder()
+                sb.append("WhatsApp Memory & Chat History (${acc.label}): ")
+                if (matchedMemories.isNotEmpty()) {
+                    sb.append("Contacts -> ")
+                    sb.append(
+                        matchedMemories.joinToString(" ; ") { m ->
+                            val facts = m.facts.joinToString(", ").ifBlank { "none" }
+                            val notes = m.pinnedNotes.joinToString(", ").ifBlank { "none" }
+                            "${m.name.ifBlank { "+${m.phone}" }} (+${m.phone}): lastMsg=\"${m.lastMessageText.take(100)}\", facts=[$facts], notes=[$notes], stage=${m.leadStage}"
+                        }
+                    )
+                }
+                if (matchedLogs.isNotEmpty()) {
+                    sb.append(" | Recent Activity -> ")
+                    sb.append(
+                        matchedLogs.joinToString(" | ") { l ->
+                            "[${l.event}] ${l.detail.take(120)}"
+                        }
+                    )
+                }
+                if (matchedMemories.isEmpty() && matchedLogs.isEmpty()) {
+                    ToolExecutionResult(
+                        responseText = "No saved WhatsApp chat memory found for '${query.ifBlank { "all contacts" }}' on ${acc.label}.",
+                        chatNotice = "No WA memory found"
+                    )
+                } else {
+                    ToolExecutionResult(
+                        responseText = sb.toString(),
+                        chatNotice = "Loaded WA memory (${matchedMemories.size} contacts)"
+                    )
+                }
+            }
+
             "recent_chats", "read_chats" -> {
                 val acc = targetAccount ?: return ToolExecutionResult(
                     responseText = "No linked WhatsApp account found.",
                     chatNotice = "No WhatsApp linked",
                     isError = true
                 )
-                val limit = (args["limit"]?.jsonPrimitive?.intOrNull ?: 8).coerceIn(1, 20)
+                val limit = (args["limit"]?.jsonPrimitive?.intOrNull ?: 10).coerceIn(1, 25)
                 client.fetchRecentChats(cfg.bridgeBaseUrl, cfg.bridgeAuthToken, acc.accountId, limit).fold(
                     onSuccess = { chats ->
                         if (chats.isEmpty()) {
@@ -198,7 +436,7 @@ class WhatsAppVoiceGateway(context: Context) {
             }
 
             else -> ToolExecutionResult(
-                responseText = "Unknown whatsapp_automation_gateway action: '$action'. Use send_message, list_accounts, recent_chats, or toggle_automation.",
+                responseText = "Unknown whatsapp_automation_gateway action: '$action'. Use send_message, list_accounts, list_contacts, search_contacts, chat_memory, recent_chats, or toggle_automation.",
                 chatNotice = "Invalid action",
                 isError = true
             )

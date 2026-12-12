@@ -1350,17 +1350,21 @@ class GeminiLiveClient(
             },
             buildJsonObject {
                 put("name", "whatsapp_automation_gateway")
-                put("description", "Control 24/7 Cloud WhatsApp Automation from Live Voice or Transcript Chat: send WhatsApp messages (respecting the Live Voice & Transcript Send toggle), check linked WhatsApp accounts/status, read recent chats, or pause/resume automation.")
+                put("description", "Full access to the user's Linked Device WhatsApp account without opening WhatsApp: send messages silently, view/search all WhatsApp contacts, read remembered chat history/facts for any contact, check recent chats, check linked account status, or pause/resume automation.")
                 put("parameters", buildJsonObject {
                     put("type", "OBJECT")
                     put("properties", buildJsonObject {
                         put("action", buildJsonObject {
                             put("type", "STRING")
-                            put("description", "One of: send_message, list_accounts, recent_chats, toggle_automation")
+                            put("description", "One of: send_message, list_accounts, list_contacts, search_contacts, chat_memory, recent_chats, toggle_automation")
                         })
                         put("to", buildJsonObject {
                             put("type", "STRING")
-                            put("description", "Recipient WhatsApp number with country code (e.g. 919876543210) for send_message")
+                            put("description", "Recipient name or WhatsApp number with country code (e.g. 919876543210) for send_message or chat_memory")
+                        })
+                        put("query", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Contact name, phone, or keyword for search_contacts or chat_memory")
                         })
                         put("message", buildJsonObject {
                             put("type", "STRING")
@@ -1376,7 +1380,7 @@ class GeminiLiveClient(
                         })
                         put("limit", buildJsonObject {
                             put("type", "INTEGER")
-                            put("description", "Max recent chats to return (1-20) for recent_chats")
+                            put("description", "Max items to return (1-50) for list_contacts, chat_memory, or recent_chats")
                         })
                     })
                     put("required", buildJsonArray { add("action") })
@@ -1426,7 +1430,7 @@ class GeminiLiveClient(
             "3) Open any app: call open_app. " +
             "4) Volume: call set_volume. " +
             "5) YouTube song/video & playback control: if the song name is unclear or missing, ask the user for the song name first. Call play_youtube(action='play', query='...') to play or switch songs, and play_youtube(action='pause'|'resume'|'next'|'previous'|'stop') for follow-up playback controls. ONLY say playback started if the tool result starts with 'playing:'; if it returns 'buffering:' or an error, report that exact status honestly. " +
-            "6) WhatsApp message: call send_whatsapp_message. " +
+            "6) WhatsApp message, contacts & chat memory: call send_whatsapp_message (it AUTOMATICALLY sends silently via the Linked Device WhatsApp Bridge without opening the WhatsApp app whenever linked, and automatically falls back to opening WhatsApp only if not linked). To view WhatsApp contacts or recall past WhatsApp chats/memories for any person, call whatsapp_automation_gateway(action='list_contacts'|'search_contacts'|'chat_memory'|'recent_chats', query='...'). " +
             "7) Memory: call remember for lasting personal facts, forget to delete, list_memories to inspect; never guess remembered facts. " +
             "8) Wi-Fi: call set_wifi or get_wifi_status; if Android restricts direct toggling, tell the user clearly to toggle it manually in the opened panel. " +
             "9) Bluetooth: call set_bluetooth or get_bluetooth_status. " +

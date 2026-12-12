@@ -77,6 +77,7 @@ class DeviceToolsExecutor(
 ) {
 
     private val appContext = context.applicationContext
+    private val whatsAppVoiceGateway by lazy { com.venomai.free.whatsapp.WhatsAppVoiceGateway(appContext) }
     var phase1Executor: Phase1UtilityToolsExecutor? = null
 
     suspend fun execute(name: String, args: JsonObject): ToolExecutionResult {
@@ -1343,13 +1344,7 @@ class DeviceToolsExecutor(
             )
         }
 
-        val waPackage = detectWhatsAppPackage()
-            ?: return ToolExecutionResult(
-                responseText = "WhatsApp failed: WhatsApp is not installed on this phone",
-                chatNotice = "WhatsApp not installed",
-                isError = true
-            )
-
+        // Step 1: Resolve recipient from Favorite Contacts first
         val favRepo = favoriteContactsRepo
         val favSettings = favRepo?.getSettings()
         if (favRepo != null && favSettings?.moduleEnabled == true) {
@@ -1357,7 +1352,7 @@ class DeviceToolsExecutor(
             if (favMatches.size > 1) {
                 val namesList = favMatches.take(6).joinToString(", ") { it.name }
                 return ToolExecutionResult(
-                    responseText = "Multiple favorite contacts match '$recipient': $namesList. Ask the user to clarify which exact contact to open on WhatsApp.",
+                    responseText = "Multiple favorite contacts match '$recipient': $namesList. Ask the user to clarify which exact contact to message on WhatsApp.",
                     chatNotice = "multiple: $namesList",
                     isError = true
                 )
@@ -1369,7 +1364,7 @@ class DeviceToolsExecutor(
                         chatNotice = "confirm WhatsApp: ${fav.name}"
                     )
                 }
-                val waDigits = fav.effectiveWhatsAppNumber().filter { it.isDigit() }
+                val waDigits = normalizeToWhatsAppNumber(fav.effectiveWhatsAppNumber().filter { it.isDigit() })
                 if (waDigits.length < 7) {
                     return ToolExecutionResult(
                         responseText = "WhatsApp failed: '${fav.name}' does not have a valid WhatsApp number.",
@@ -1378,6 +1373,12 @@ class DeviceToolsExecutor(
                     )
                 }
                 if (message.isEmpty()) {
+                    val waPackage = detectWhatsAppPackage()
+                        ?: return ToolExecutionResult(
+                            responseText = "WhatsApp failed: WhatsApp is not installed on this phone",
+                            chatNotice = "WhatsApp not installed",
+                            isError = true
+                        )
                     return try {
                         val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$waDigits")).apply {
                             setPackage(waPackage)
@@ -1404,20 +1405,7 @@ class DeviceToolsExecutor(
                         )
                     }
                 }
-                if (!VenomAccessibilityService.isServiceEnabled(appContext)) {
-                    try {
-                        appContext.startActivity(
-                            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        )
-                    } catch (_: Exception) {}
-                    return ToolExecutionResult(
-                        responseText = "WhatsApp auto-send requires Venom Ai Accessibility Service. Opened Accessibility settings.",
-                        chatNotice = "enable Accessibility",
-                        isError = true
-                    )
-                }
-                val last4 = waDigits.takeLast(4)
-                return launchWhatsAppAndArm(waPackage, fav.name, waDigits, last4, message)
+                return sendWhatsAppPrimaryLinkedOrFallback(fav.name, waDigits, message)
             }
         }
 
@@ -1429,32 +1417,41 @@ class DeviceToolsExecutor(
             )
         }
 
-        if (!VenomAccessibilityService.isServiceEnabled(appContext)) {
-            try {
-                appContext.startActivity(
-                    Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                )
-            } catch (_: Exception) {}
-            return ToolExecutionResult(
-                responseText = "WhatsApp auto-send requires Venom Ai Accessibility Service. Opened Accessibility settings.",
-                chatNotice = "enable Accessibility",
-                isError = true
-            )
-        }
-
+        // Step 2: Direct phone number
         val directDigits = recipient.filter { it.isDigit() }
         if (directDigits.length >= 10) {
             val normalizedPhone = normalizeToWhatsAppNumber(directDigits)
-            return launchWhatsAppAndArm(waPackage, recipient, normalizedPhone, normalizedPhone.takeLast(4), message)
+            return sendWhatsAppPrimaryLinkedOrFallback(recipient, normalizedPhone, message)
         }
 
+        // Step 3: Check Linked Device WhatsApp contacts/memories first (works even without READ_CONTACTS)
+        val linkedMatches = runCatching { whatsAppVoiceGateway.findLinkedContactByName(recipient) }
+            .getOrDefault(emptyList())
+        if (linkedMatches.size == 1) {
+            val m = linkedMatches.first()
+            val normalizedPhone = normalizeToWhatsAppNumber(m.phone.filter { it.isDigit() })
+            if (normalizedPhone.length >= 10) {
+                val label = m.name.ifBlank { recipient }
+                return sendWhatsAppPrimaryLinkedOrFallback(label, normalizedPhone, message)
+            }
+        }
+
+        // Step 4: Fallback to Android Phone Contacts lookup
         if (ContextCompat.checkSelfPermission(
                 appContext,
                 Manifest.permission.READ_CONTACTS
             ) != PackageManager.PERMISSION_GRANTED
         ) {
+            if (linkedMatches.size > 1) {
+                val namesList = linkedMatches.take(6).joinToString(", ") { it.name.ifBlank { "+${it.phone}" } }
+                return ToolExecutionResult(
+                    responseText = "Multiple WhatsApp contacts match '$recipient': $namesList. Ask the user which exact contact to message.",
+                    chatNotice = "multiple: $namesList",
+                    isError = true
+                )
+            }
             return ToolExecutionResult(
-                responseText = "Contacts permission is not granted. Enable Contacts in Permission Manager or provide the 10-digit number.",
+                responseText = "Contacts permission is not granted and no linked WhatsApp contact matched '$recipient'. Enable Contacts in Permission Manager or provide the 10-digit number.",
                 chatNotice = "Contacts permission needed",
                 isError = true
             )
@@ -1462,6 +1459,14 @@ class DeviceToolsExecutor(
 
         val matches = findDeduplicatedContacts(recipient, allowFuzzy = false)
         if (matches.isEmpty()) {
+            if (linkedMatches.size > 1) {
+                val namesList = linkedMatches.take(6).joinToString(", ") { it.name.ifBlank { "+${it.phone}" } }
+                return ToolExecutionResult(
+                    responseText = "Multiple WhatsApp contacts match '$recipient': $namesList. Ask the user which exact contact to message.",
+                    chatNotice = "multiple: $namesList",
+                    isError = true
+                )
+            }
             return ToolExecutionResult(
                 responseText = "WhatsApp failed: no contact found matching '$recipient'.",
                 chatNotice = "no contact: $recipient",
@@ -1485,7 +1490,53 @@ class DeviceToolsExecutor(
             )
         }
 
-        return launchWhatsAppAndArm(waPackage, selected.displayName, selected.phoneDigits, selected.last10.takeLast(4), message)
+        return sendWhatsAppPrimaryLinkedOrFallback(selected.displayName, selected.phoneDigits, message)
+    }
+
+    /**
+     * PRIMARY: Silently sends the message via the user's in-app Linked Device WhatsApp Bridge
+     * (no WhatsApp app opens, no Accessibility needed).
+     * FALLBACK: If no Linked Device is paired/ONLINE (or bridge send fails), automatically
+     * opens the Android WhatsApp app and uses Accessibility auto-send.
+     */
+    private suspend fun sendWhatsAppPrimaryLinkedOrFallback(
+        displayName: String,
+        phoneDigits: String,
+        message: String
+    ): ToolExecutionResult {
+        val silentResult = runCatching {
+            whatsAppVoiceGateway.trySilentLinkedSend(
+                displayName = displayName,
+                normalizedPhoneDigits = phoneDigits,
+                message = message,
+                source = "LIVE_VOICE"
+            )
+        }.getOrNull()
+        if (silentResult != null) {
+            return silentResult
+        }
+
+        val waPackage = detectWhatsAppPackage()
+            ?: return ToolExecutionResult(
+                responseText = "WhatsApp Linked Device is not connected and WhatsApp app is not installed on this phone.",
+                chatNotice = "WhatsApp not available",
+                isError = true
+            )
+
+        if (!VenomAccessibilityService.isServiceEnabled(appContext)) {
+            try {
+                appContext.startActivity(
+                    Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            } catch (_: Exception) {}
+            return ToolExecutionResult(
+                responseText = "WhatsApp Linked Device is not active, and fallback app auto-send requires Venom Ai Accessibility Service. Opened Accessibility settings.",
+                chatNotice = "enable Accessibility",
+                isError = true
+            )
+        }
+
+        return launchWhatsAppAndArm(waPackage, displayName, phoneDigits, phoneDigits.takeLast(4), message)
     }
 
     private suspend fun launchWhatsAppAndArm(
