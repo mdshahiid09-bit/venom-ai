@@ -45,7 +45,7 @@ class VenomGoogleAuthManager(private val appContext: Context) {
         } else {
             ""
         }
-        return fromRes.ifBlank { VERIFIED_WEB_CLIENT_ID }
+        return fromRes.ifBlank { "145704611286-qlsll43jho0ddab6ji65aagcrf5cfaub.apps.googleusercontent.com" }
     }
 
     suspend fun signInWithGoogle(activityContext: Context): Result<VenomAuthUser> {
