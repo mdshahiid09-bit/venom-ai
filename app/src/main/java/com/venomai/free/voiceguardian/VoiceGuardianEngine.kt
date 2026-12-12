@@ -44,7 +44,7 @@ class VoiceGuardianEngine(
         }
         val mfcc = SpeakerEmbeddingEngine.extractEmbedding(pcmBytes, pcmBytes.size)
         if (mfcc != null) {
-            return quality to (VoiceGuardianMath.l2Normalize(mfcc.toFloatArray()) to false)
+            return quality to (VoiceGuardianMath.l2Normalize(mfcc) to false)
         }
         return EnrollmentQualityCheck(
             passed = false,
@@ -66,11 +66,9 @@ class VoiceGuardianEngine(
             return VoiceGuardianMath.l2Normalize(neural) to true
         }
         // Safe fallback to existing MFCC SpeakerEmbeddingEngine when ONNX models aren't downloaded yet
-        val fallbackShorts = ShortArray(speech.size) { i ->
-            (speech[i] * 32767f).toInt().coerceIn(-32768, 32767).toShort()
-        }
-        val mfcc = SpeakerEmbeddingEngine.extractEmbedding(fallbackShorts, fallbackShorts.size)
-        return (mfcc?.toFloatArray()?.let { VoiceGuardianMath.l2Normalize(it) }) to false
+        val fallbackBytes = floatToPcm16LeBytes(speech)
+        val mfcc = SpeakerEmbeddingEngine.extractEmbedding(fallbackBytes, fallbackBytes.size)
+        return (mfcc?.let { VoiceGuardianMath.l2Normalize(it) }) to false
     }
 
     fun verifyPcm16(
@@ -144,11 +142,8 @@ class VoiceGuardianEngine(
                 )
             }
         } else {
-            val shorts = ShortArray(speech.size) { i ->
-                (speech[i] * 32767f).toInt().coerceIn(-32768, 32767).toShort()
-            }
-            candidate = SpeakerEmbeddingEngine.extractEmbedding(shorts, shorts.size)
-                ?.toFloatArray()
+            val pcmBytes = floatToPcm16LeBytes(speech)
+            candidate = SpeakerEmbeddingEngine.extractEmbedding(pcmBytes, pcmBytes.size)
                 ?.let { VoiceGuardianMath.l2Normalize(it) }
             usedNeural = false
         }
@@ -314,6 +309,16 @@ class VoiceGuardianEngine(
         }
         walk(value)
         return if (out.isEmpty()) null else out.toFloatArray()
+    }
+
+    private fun floatToPcm16LeBytes(samples: FloatArray): ByteArray {
+        val out = ByteArray(samples.size * 2)
+        for (i in samples.indices) {
+            val s = (samples[i] * 32767f).toInt().coerceIn(-32768, 32767)
+            out[i * 2] = (s and 0xFF).toByte()
+            out[i * 2 + 1] = ((s shr 8) and 0xFF).toByte()
+        }
+        return out
     }
 
     fun release() {

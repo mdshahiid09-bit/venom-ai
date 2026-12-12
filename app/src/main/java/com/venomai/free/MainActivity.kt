@@ -18,6 +18,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -570,7 +572,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                 )
 
                 AppScreen.ModeVoicesSection -> {
-                    val modeCfg by viewModel.venomModeConfig.collectAsState()
+                    val modeCfg by viewModel.venomModeConfig.collectAsStateWithLifecycle()
                     com.venomai.free.modes.ModeVoicesScreen(
                         config = modeCfg,
                         onBack = { viewModel.navigateBack() },
@@ -579,8 +581,8 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                 }
 
                 AppScreen.VenomRulesSection -> {
-                    val rules by viewModel.venomRules.collectAsState()
-                    val pendingRestart by viewModel.venomRulesPendingRestart.collectAsState()
+                    val rules by viewModel.venomRules.collectAsStateWithLifecycle()
+                    val pendingRestart by viewModel.venomRulesPendingRestart.collectAsStateWithLifecycle()
                     com.venomai.free.rules.VenomRulesScreen(
                         rules = rules,
                         hasPendingSessionRestart = pendingRestart,
@@ -593,7 +595,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                 }
 
                 AppScreen.MusicYouTubeSection -> {
-                    val mediaCfg by viewModel.musicYouTubeConfig.collectAsState()
+                    val mediaCfg by viewModel.musicYouTubeConfig.collectAsStateWithLifecycle()
                     com.venomai.free.media.MusicYouTubeScreen(
                         config = mediaCfg,
                         onBack = { viewModel.navigateBack() },
@@ -602,16 +604,16 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                 }
 
                 AppScreen.CommsSocialStudioSection -> {
-                    val smtpCfg by viewModel.smtpEmailConfig.collectAsState()
-                    val alertCfg by viewModel.messageAlertConfig.collectAsState()
-                    val socialCfg by viewModel.socialMediaConfig.collectAsState()
-                    val scheduled by viewModel.scheduledPosts.collectAsState()
+                    val smtpCfg by viewModel.smtpEmailConfig.collectAsStateWithLifecycle()
+                    val alertCfg by viewModel.messageAlertConfig.collectAsStateWithLifecycle()
+                    val socialCfg by viewModel.socialMediaConfig.collectAsStateWithLifecycle()
+                    val scheduled by viewModel.scheduledPosts.collectAsStateWithLifecycle()
                     com.venomai.free.comms.CommsSocialStudioScreen(
                         smtpConfig = smtpCfg,
                         alertConfig = alertCfg,
                         socialConfig = socialCfg,
                         scheduledPosts = scheduled,
-                        memoryTexts = uiState.memories.map { it.fact },
+                        memoryTexts = uiState.memories.map { it.text },
                         onBack = { viewModel.navigateBack() },
                         onSaveSmtp = { viewModel.saveSmtpEmailConfig(it) },
                         onDeleteSmtp = { viewModel.deleteSmtpEmailConfig() },
@@ -623,9 +625,9 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                 }
 
                 AppScreen.SecretSettingsSection -> {
-                    val secretCfg by viewModel.secretGfConfig.collectAsState()
-                    val isProOrMax = uiState.licenseState.tier == com.venomai.free.data.model.PlanTier.PRO ||
-                        uiState.licenseState.tier == com.venomai.free.data.model.PlanTier.MAX
+                    val secretCfg by viewModel.secretGfConfig.collectAsStateWithLifecycle()
+                    val isProOrMax = uiState.licenseState.planTier == com.venomai.free.data.model.PlanTier.PRO ||
+                        uiState.licenseState.planTier == com.venomai.free.data.model.PlanTier.MAX
                     com.venomai.free.secret.SecretSettingsScreen(
                         config = secretCfg,
                         isProOrMaxPlan = isProOrMax,
@@ -636,8 +638,8 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                 }
 
                 AppScreen.AppLockPrivacySection -> {
-                    val lockCfg by viewModel.appLockConfig.collectAsState()
-                    val vgState by viewModel.voiceGuardianUiState.collectAsState()
+                    val lockCfg by viewModel.appLockConfig.collectAsStateWithLifecycle()
+                    val vgState by viewModel.voiceGuardianUiState.collectAsStateWithLifecycle()
                     com.venomai.free.applock.AppLockPrivacyScreen(
                         config = lockCfg,
                         hasVoiceGuardianEnrolled = vgState.hasEnrolledVoice,
@@ -651,9 +653,9 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                 }
 
                 AppScreen.EventTriggersSection -> {
-                    val trigCfg by viewModel.eventTriggersConfig.collectAsState()
-                    val trigRules by viewModel.eventTriggerRules.collectAsState()
-                    val trigLogs by viewModel.eventTriggerLogs.collectAsState()
+                    val trigCfg by viewModel.eventTriggersConfig.collectAsStateWithLifecycle()
+                    val trigRules by viewModel.eventTriggerRules.collectAsStateWithLifecycle()
+                    val trigLogs by viewModel.eventTriggerLogs.collectAsStateWithLifecycle()
                     com.venomai.free.triggers.EventTriggersScreen(
                         config = trigCfg,
                         rules = trigRules,
@@ -822,7 +824,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                 )
 
                 AppScreen.OwnerVoiceIdSection -> {
-                    val voiceGuardianState by viewModel.voiceGuardianUiState.collectAsState()
+                    val voiceGuardianState by viewModel.voiceGuardianUiState.collectAsStateWithLifecycle()
                     OwnerVoiceIdScreen(
                         entitlements = uiState.currentEntitlements(),
                         config = uiState.ownerVoiceConfig,

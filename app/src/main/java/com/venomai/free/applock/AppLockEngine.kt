@@ -1,5 +1,6 @@
 package com.venomai.free.applock
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
@@ -191,6 +192,7 @@ class AppLockStore(context: Context) {
  * Native Android BiometricPrompt helper (Fingerprint + Face Unlock on API 28+)
  * requiring ZERO FragmentActivity superclass changes on MainActivity.
  */
+@SuppressLint("MissingPermission", "NewApi")
 object BiometricUnlockHelper {
     fun canAuthenticate(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false

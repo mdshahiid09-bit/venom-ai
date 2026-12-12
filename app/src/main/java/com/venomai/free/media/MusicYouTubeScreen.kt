@@ -40,7 +40,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.venomai.free.R
 import com.venomai.free.ui.components.GlassCard
-import com.venomai.free.ui.screens.SectionScreenScaffold
+import com.venomai.free.ui.screens.SectionScaffold
 import com.venomai.free.ui.theme.VenomColors
 import kotlinx.coroutines.launch
 
@@ -64,7 +64,7 @@ fun MusicYouTubeScreen(
     var ytError by remember { mutableStateOf<String?>(null) }
     var savedStatus by remember { mutableStateOf<String?>(null) }
 
-    SectionScreenScaffold(
+    SectionScaffold(
         title = "Music & YouTube",
         subtitle = "Default music player, favourite song & your YouTube channel",
         onBack = onBack

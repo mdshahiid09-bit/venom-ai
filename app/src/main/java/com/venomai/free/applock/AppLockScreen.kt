@@ -48,7 +48,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.venomai.free.R
 import com.venomai.free.ui.components.GlassCard
-import com.venomai.free.ui.screens.SectionScreenScaffold
+import com.venomai.free.ui.screens.SectionScaffold
 import com.venomai.free.ui.theme.VenomColors
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -68,7 +68,7 @@ fun AppLockPrivacyScreen(
     var feedback by remember { mutableStateOf<String?>(null) }
     var isError by remember { mutableStateOf(false) }
 
-    SectionScreenScaffold(
+    SectionScaffold(
         title = "AppLock & Privacy",
         subtitle = "PIN, Fingerprint, Face, Voice Unlock & Screenshot Shield",
         onBack = onBack

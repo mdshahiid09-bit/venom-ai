@@ -40,7 +40,7 @@ import androidx.compose.ui.unit.dp
 import com.venomai.free.R
 import com.venomai.free.data.model.VoiceCatalog
 import com.venomai.free.ui.components.GlassCard
-import com.venomai.free.ui.screens.SectionScreenScaffold
+import com.venomai.free.ui.screens.SectionScaffold
 import com.venomai.free.ui.theme.VenomColors
 
 @Composable
@@ -66,7 +66,7 @@ fun ModeVoicesScreen(
         }
     }
 
-    SectionScreenScaffold(
+    SectionScaffold(
         title = "Mode & Voices",
         subtitle = "Normal presets, Advanced Agentic brain & tap-to-preview voices",
         onBack = onBack

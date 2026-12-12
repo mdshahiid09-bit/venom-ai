@@ -513,7 +513,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             com.venomai.free.comms.SocialVoiceScheduleParser.parseTomorrowStoryTimeMs(text)?.let { targetMs ->
-                val topic = com.venomai.free.comms.PrivacyTopicFilter.pickSafeSingleWordTopic(_uiState.value.memories.map { it.fact })
+                val topic = com.venomai.free.comms.PrivacyTopicFilter.pickSafeSingleWordTopic(_uiState.value.memories.map { it.text })
                 val quote = com.venomai.free.comms.PrivacyTopicFilter.quoteForTopic(topic)
                 scheduleSocialPost(
                     com.venomai.free.comms.ScheduledPostItem(
@@ -5899,7 +5899,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
         val currentSettings = _uiState.value.settings
         val updatedSettings = currentSettings.copy(
-            liveModel = targetModel,
+            modelId = targetModel,
             voiceName = config.selectedVoiceId
         )
         storage.saveSettings(updatedSettings)
@@ -6140,7 +6140,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 appContext.registerReceiver(
                     receiver,
                     com.venomai.free.triggers.VenomSystemEventReceiver.createIntentFilter(),
-                    Context.RECEIVER_NOT_EXPORTED
+                    android.content.Context.RECEIVER_NOT_EXPORTED
                 )
             } else {
                 appContext.registerReceiver(
@@ -6168,7 +6168,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 "Announced: $msg"
             }
             com.venomai.free.triggers.TriggerActionType.GENERATE_DAILY_STORY -> {
-                val topic = com.venomai.free.comms.PrivacyTopicFilter.pickSafeSingleWordTopic(_uiState.value.memories.map { it.fact })
+                val topic = com.venomai.free.comms.PrivacyTopicFilter.pickSafeSingleWordTopic(_uiState.value.memories.map { it.text })
                 val quote = com.venomai.free.comms.PrivacyTopicFilter.quoteForTopic(topic)
                 com.venomai.free.comms.StoryPosterGenerator.generate9x16Poster(appContext, topic, quote, _socialMediaConfig.value.handleWatermark)
                 "Prepared 9:16 poster ($topic)"
@@ -6276,8 +6276,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         val favSummary = favoriteContactsRepo.buildAiContextSummary()
         val modeBlock = venomModeStore.buildPromptBlock(_venomModeConfig.value)
         val rulesBlock = venomRulesStore.buildPromptBlock()
-        val isProOrMax = state.licenseState.tier == com.venomai.free.data.model.PlanTier.PRO ||
-            state.licenseState.tier == com.venomai.free.data.model.PlanTier.MAX
+        val isProOrMax = state.licenseState.planTier == com.venomai.free.data.model.PlanTier.PRO ||
+            state.licenseState.planTier == com.venomai.free.data.model.PlanTier.MAX
         val secretCfg = _secretGfConfig.value
         val secretBlock = if (secretCfg.enabled) {
             val mood = com.venomai.free.secret.HumanEmotionEngine.computeMood(

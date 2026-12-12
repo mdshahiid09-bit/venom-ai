@@ -43,7 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.venomai.free.R
 import com.venomai.free.ui.components.GlassCard
-import com.venomai.free.ui.screens.SectionScreenScaffold
+import com.venomai.free.ui.screens.SectionScaffold
 import com.venomai.free.ui.theme.VenomColors
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -65,7 +65,7 @@ fun SecretSettingsScreen(
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var isError by remember { mutableStateOf(false) }
 
-    SectionScreenScaffold(
+    SectionScaffold(
         title = "Secret Settings",
         subtitle = "Human Companion 3-Tier Upgrade • Emotions, Moods & Safety",
         onBack = onBack

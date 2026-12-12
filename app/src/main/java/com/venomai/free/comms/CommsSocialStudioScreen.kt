@@ -52,7 +52,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.venomai.free.R
 import com.venomai.free.ui.components.GlassCard
-import com.venomai.free.ui.screens.SectionScreenScaffold
+import com.venomai.free.ui.screens.SectionScaffold
 import com.venomai.free.ui.theme.VenomColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -91,7 +91,7 @@ fun CommsSocialStudioScreen(
     val scope = rememberCoroutineScope()
     var activeTab by remember { mutableIntStateOf(0) } // 0 = Email, 1 = Messages, 2 = Social
 
-    SectionScreenScaffold(
+    SectionScaffold(
         title = "Comms & Social Studio",
         subtitle = "Direct TLS Email, silence-only Message Alerts & Daily Story Studio",
         onBack = onBack

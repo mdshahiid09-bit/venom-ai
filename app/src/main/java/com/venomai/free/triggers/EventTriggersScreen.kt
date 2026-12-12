@@ -41,7 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.venomai.free.R
 import com.venomai.free.ui.components.GlassCard
-import com.venomai.free.ui.screens.SectionScreenScaffold
+import com.venomai.free.ui.screens.SectionScaffold
 import com.venomai.free.ui.theme.VenomColors
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -65,7 +65,7 @@ fun EventTriggersScreen(
     var selectedAction by remember { mutableStateOf(TriggerActionType.SPEAK_ANNOUNCEMENT) }
     var customPayload by remember { mutableStateOf("") }
 
-    SectionScreenScaffold(
+    SectionScaffold(
         title = "Event Triggers",
         subtitle = "Smart phone-event routines, Quiet Hours & live history log",
         onBack = onBack

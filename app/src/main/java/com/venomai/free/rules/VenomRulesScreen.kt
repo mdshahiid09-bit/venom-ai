@@ -41,7 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.venomai.free.R
 import com.venomai.free.ui.components.GlassCard
-import com.venomai.free.ui.screens.SectionScreenScaffold
+import com.venomai.free.ui.screens.SectionScaffold
 import com.venomai.free.ui.theme.VenomColors
 
 private val QUICK_RULE_PRESETS = listOf(
@@ -65,7 +65,7 @@ fun VenomRulesScreen(
     var ruleInput by remember { mutableStateOf("") }
     var safetyWarning by remember { mutableStateOf<String?>(null) }
 
-    SectionScreenScaffold(
+    SectionScaffold(
         title = "Venom Rules",
         subtitle = "Apne personal rules set karo — Venom inhe apni default style se upar rakhti hai",
         onBack = onBack
