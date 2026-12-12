@@ -89,7 +89,7 @@ data class TaskMacro(
 @Serializable
 data class TaskAgentConfig(
     // 1. AI Configuration (Clean + Simple + Powerful — zero hardcoded model IDs)
-    val primaryProvider: TaskAiProvider = TaskAiProvider.GEMINI,
+    val primaryProvider: TaskAiProvider = TaskAiProvider.ANTIGRAVITY_CLI,
     val primaryModel: String = "",
     val fastModel: String = "",
     val heavyModel: String = "",
@@ -98,9 +98,14 @@ data class TaskAgentConfig(
     val useHeavyModelForComplex: Boolean = false,
     val customBaseUrl: String = "",
     val agyBridgeUrl: String = "http://127.0.0.1:8787",
+    val agyEffort: String = "high",
+    val agyMode: String = "accept-edits",
+    val agySandbox: Boolean = true,
+    val agyContinueSession: Boolean = true,
+    val agyKeepAlive24x7: Boolean = false,
     val codingWorkspaceMode: String = "SANDBOX", // "SANDBOX" or "CUSTOM"
     val customCodingWorkspacePath: String = "/storage/emulated/0/Venom Ai",
-    val fallbackEnabled: Boolean = true,
+    val fallbackEnabled: Boolean = false,
     val fallbackProvider: TaskAiProvider = TaskAiProvider.GROQ,
     val fallbackModel: String = "",
     val temperature: Double = 0.35,
@@ -296,7 +301,29 @@ data class TaskAgentUiState(
     val trashEntries: List<TrashEntry> = emptyList(),
     val agyBridgeStatus: AgyBridgeStatus = AgyBridgeStatus(),
     val isCheckingAgyBridge: Boolean = false,
-    val codingMemories: List<CodingMemoryEntry> = emptyList()
+    val codingMemories: List<CodingMemoryEntry> = emptyList(),
+    val liveWorkSteps: List<LiveWorkStep> = emptyList(),
+    val streamingPreviewText: String = ""
+)
+
+data class AgyModelInfo(
+    val id: String,
+    val displayName: String,
+    val tier: String = "Standard"
+)
+
+data class AgyQuotaMetric(
+    val label: String,
+    val valueText: String,
+    val percent: Int? = null
+)
+
+data class LiveWorkStep(
+    val id: String = java.util.UUID.randomUUID().toString(),
+    val icon: String = "tool", // "think", "file", "edit", "read", "cmd", "search", "ok", "error", "tool"
+    val title: String,
+    val detail: String = "",
+    val timestampMs: Long = System.currentTimeMillis()
 )
 
 data class AgyBridgeStatus(
@@ -304,7 +331,10 @@ data class AgyBridgeStatus(
     val authenticated: Boolean = false,
     val cliVersion: String = "",
     val quotaText: String = "",
+    val quotaMetrics: List<AgyQuotaMetric> = emptyList(),
     val models: List<String> = emptyList(),
+    val modelEntries: List<AgyModelInfo> = emptyList(),
+    val uptimeSec: Int = 0,
     val lastCheckedMs: Long = 0L,
     val errorMessage: String? = null
 )

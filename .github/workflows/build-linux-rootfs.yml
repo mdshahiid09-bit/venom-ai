@@ -1,0 +1,63 @@
+name: Build Venom ARM64 Linux RootFS
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "GitHub Release tag to publish venom-linux-arm64.tar.gz"
+        required: true
+        default: "linux-rootfs-v1"
+  push:
+    tags:
+      - "linux-rootfs-*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-rootfs:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up QEMU for ARM64
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build minimal ARM64 Linux RootFS (~350-400 MB)
+        run: |
+          mkdir -p out
+          cat << 'EOF' > Dockerfile.rootfs
+          FROM --platform=linux/arm64 debian:bookworm-slim
+          ENV DEBIAN_FRONTEND=noninteractive
+          RUN apt-get update && apt-get install -y --no-install-recommends \
+              ca-certificates curl git python3 python3-pip zip unzip tar gzip bash coreutils procps \
+              && curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
+              && apt-get install -y --no-install-recommends nodejs \
+              && apt-get clean && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
+          WORKDIR /root
+          EOF
+
+          docker buildx build --platform linux/arm64 -f Dockerfile.rootfs -t venom-linux-arm64:latest --load .
+          CID=$(docker create --platform linux/arm64 venom-linux-arm64:latest /bin/sh)
+          docker export "$CID" | gzip -6 > out/venom-linux-arm64.tar.gz
+          docker rm -f "$CID"
+          sha256sum out/venom-linux-arm64.tar.gz > out/venom-linux-arm64.tar.gz.sha256
+          ls -lh out/venom-linux-arm64.tar.gz out/venom-linux-arm64.tar.gz.sha256
+
+      - name: Publish to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.release_tag || github.ref_name }}
+          name: "Venom Built-In Linux Engine (${{ github.event.inputs.release_tag || github.ref_name }})"
+          body: |
+            Automated ARM64 Linux RootFS for Venom AI Built-In Coding Engine.
+            Includes Debian Bookworm ARM64, Node.js 22 LTS, Python 3, Git, and coreutils.
+          files: |
+            out/venom-linux-arm64.tar.gz
+            out/venom-linux-arm64.tar.gz.sha256

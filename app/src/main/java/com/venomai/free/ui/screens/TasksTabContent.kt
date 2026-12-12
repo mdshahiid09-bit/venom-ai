@@ -197,9 +197,10 @@ fun TasksTabBody(
         if (granted) launchCamera() else attachNotice = "Camera permission chahiye."
     }
 
-    LaunchedEffect(taskState.messages.size, taskState.isRunning) {
-        if (taskState.messages.isNotEmpty()) {
-            listState.animateScrollToItem(taskState.messages.lastIndex)
+    LaunchedEffect(taskState.messages.size, taskState.isRunning, taskState.liveWorkSteps.size) {
+        val total = listState.layoutInfo.totalItemsCount
+        if (total > 0) {
+            listState.animateScrollToItem(total - 1)
         }
     }
 
@@ -472,7 +473,8 @@ fun TasksTabBody(
                             GeminiThinkingTimelineCard(
                                 steps = entry.steps,
                                 isRunning = isActiveTail,
-                                activeStepLabel = if (isActiveTail) taskState.activeStepLabel else null
+                                activeStepLabel = if (isActiveTail) taskState.activeStepLabel else null,
+                                liveWorkSteps = if (isActiveTail) taskState.liveWorkSteps else emptyList()
                             )
                         }
                     }
@@ -483,8 +485,52 @@ fun TasksTabBody(
                         GeminiThinkingTimelineCard(
                             steps = emptyList(),
                             isRunning = true,
-                            activeStepLabel = taskState.activeStepLabel ?: "Thinking it through..."
+                            activeStepLabel = taskState.activeStepLabel ?: "Working with Antigravity CLI...",
+                            liveWorkSteps = taskState.liveWorkSteps
                         )
+                    }
+                }
+
+                if (taskState.isRunning && taskState.streamingPreviewText.isNotBlank()) {
+                    item(key = "task_streaming_preview") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .claySurface(
+                                    color = ClayColors.SurfaceWhite.copy(alpha = 0.92f),
+                                    cornerRadius = 20.dp,
+                                    depth = 6.dp
+                                )
+                                .border(
+                                    1.dp,
+                                    ClayColors.AccentBlue.copy(alpha = 0.28f),
+                                    RoundedCornerShape(20.dp)
+                                )
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF10B981))
+                                )
+                                Text(
+                                    text = "LIVE OUTPUT • ${taskState.config.primaryModel.ifBlank { "ANTIGRAVITY CLI" }.uppercase()}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ClayColors.AccentBlue,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            PremiumMarkdownText(
+                                markdown = taskState.streamingPreviewText,
+                                textColor = ClayColors.TextDark
+                            )
+                        }
                     }
                 }
             }
@@ -1122,7 +1168,8 @@ private fun groupTaskTimelineEntries(messages: List<TaskChatMessage>): List<Task
 private fun GeminiThinkingTimelineCard(
     steps: List<TaskChatMessage>,
     isRunning: Boolean,
-    activeStepLabel: String?
+    activeStepLabel: String?,
+    liveWorkSteps: List<com.venomai.free.taskagent.LiveWorkStep> = emptyList()
 ) {
     var expanded by remember(isRunning) { mutableStateOf(isRunning) }
     val headerTitle = when {
@@ -1180,19 +1227,35 @@ private fun GeminiThinkingTimelineCard(
                     .padding(start = 6.dp, top = 4.dp, end = 6.dp, bottom = 4.dp)
             ) {
                 steps.forEachIndexed { idx, step ->
-                    val isLastItem = idx == steps.lastIndex && !isRunning
+                    val isLastItem = idx == steps.lastIndex && !isRunning && liveWorkSteps.isEmpty()
                     val isHighlight = !isRunning && idx == steps.lastIndex
                     GeminiTimelineRow(
                         label = formatFriendlyTimelineStep(step),
+                        badgeText = badgeForToolIcon(step.toolName),
                         isActive = false,
                         isHighlight = isHighlight,
                         isError = step.isError,
                         showConnectorBelow = !isLastItem
                     )
                 }
-                if (isRunning && !activeStepLabel.isNullOrBlank()) {
+                liveWorkSteps.forEachIndexed { idx, ls ->
+                    val isLastLive = idx == liveWorkSteps.lastIndex
+                    val displayLine = if (ls.detail.isNotBlank() && !ls.title.contains(ls.detail)) {
+                        "${ls.title}  •  ${ls.detail}"
+                    } else ls.title
+                    GeminiTimelineRow(
+                        label = displayLine,
+                        badgeText = badgeForToolIcon(ls.icon),
+                        isActive = isRunning && isLastLive,
+                        isHighlight = isLastLive,
+                        isError = ls.icon == "error",
+                        showConnectorBelow = !isLastLive
+                    )
+                }
+                if (isRunning && liveWorkSteps.isEmpty() && !activeStepLabel.isNullOrBlank()) {
                     GeminiTimelineRow(
                         label = activeStepLabel,
+                        badgeText = ">_",
                         isActive = true,
                         isHighlight = true,
                         isError = false,
@@ -1204,9 +1267,22 @@ private fun GeminiThinkingTimelineCard(
     }
 }
 
+private fun badgeForToolIcon(icon: String?): String = when (icon?.lowercase()) {
+    "file", "write_file" -> "NEW"
+    "edit", "edit_file" -> "EDT"
+    "cmd", "run_shell" -> ">_"
+    "read" -> "RD"
+    "search" -> "SRC"
+    "think" -> "AI"
+    "ok" -> "OK"
+    "error" -> "!"
+    else -> ">_"
+}
+
 @Composable
 private fun GeminiTimelineRow(
     label: String,
+    badgeText: String = ">_",
     isActive: Boolean,
     isHighlight: Boolean,
     isError: Boolean,
@@ -1220,11 +1296,11 @@ private fun GeminiTimelineRow(
         // Left vertical rail with Gemini-style mini terminal monitor icon + line
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.width(22.dp)
+            modifier = Modifier.width(30.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(width = 20.dp, height = 16.dp)
+                    .size(width = 28.dp, height = 17.dp)
                     .clip(RoundedCornerShape(4.dp))
                     .border(
                         width = 1.2.dp,
@@ -1239,7 +1315,7 @@ private fun GeminiTimelineRow(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = if (isError) "!" else ">_",
+                    text = if (isError) "!" else badgeText,
                     fontSize = 8.sp,
                     fontWeight = FontWeight.Bold,
                     color = when {

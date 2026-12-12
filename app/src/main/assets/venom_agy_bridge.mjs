@@ -1,0 +1,728 @@
+#!/usr/bin/env node
+/**
+ * Venom AI <-> Antigravity CLI (agy 1.5.29+) Production Bridge
+ * Zero external npm dependencies (pure Node.js built-in http, fs, path, child_process).
+ *
+ * Features:
+ *  - GET  /v1/status            -> { bridgeOnline, authenticated, loginPending, cliVersion, quotaText, quotaMetrics, models, modelEntries, uptimeSec, pid }
+ *  - GET  /v1/models            -> OpenAI-compatible + rich modelEntries from `agy models`
+ *  - GET  /v1/quota             -> Live parsed quota metrics + raw `agy usage`
+ *  - POST /v1/auth/login        -> Spawns interactive `agy login` (stdin kept open) & returns OAuth URL
+ *  - POST /v1/auth/submit-code  -> Pipes pasted OAuth code/token into `agy login` stdin & syncs models/quota
+ *  - POST /v1/auth/logout       -> Runs `agy logout`
+ *  - POST /v1/chat/stream       -> Real-time NDJSON streaming via `agy -p ... --output-format stream-json` + live step events + workspace file diffing
+ *  - POST /v1/chat/completions  -> Non-streaming fallback compatible endpoint
+ *
+ * Start in Termux:
+ *   node "/storage/emulated/0/Venom Ai/venom-ai/scripts/venom_agy_bridge.mjs"
+ */
+
+import http from "node:http";
+import { execFile, spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+
+const PORT = Number(process.env.VENOM_AGY_PORT || 8787);
+const HOST = "127.0.0.1";
+const AGY_BIN = process.env.AGY_BIN || "agy";
+const STARTED_AT = Date.now();
+
+let activeLoginChild = null;
+let activeLoginOutput = "";
+
+function runCmd(args, opts = {}) {
+  return new Promise((resolve) => {
+    execFile(
+      AGY_BIN,
+      args,
+      {
+        timeout: opts.timeoutMs || 25000,
+        maxBuffer: 12 * 1024 * 1024,
+        cwd: opts.cwd && fs.existsSync(opts.cwd) ? opts.cwd : process.cwd(),
+        env: { ...process.env, NO_COLOR: "1", TERM: "dumb" },
+      },
+      (err, stdout, stderr) => {
+        resolve({
+          ok: !err,
+          code: err?.code ?? 0,
+          stdout: (stdout || "").trim(),
+          stderr: (stderr || "").trim(),
+        });
+      }
+    );
+  });
+}
+
+function stripAnsi(s) {
+  return (s || "").replace(/\x1B\[[0-9;]*[mKHFJ]/g, "").trim();
+}
+
+function parseModelsDetailed(raw) {
+  const clean = stripAnsi(raw);
+  const models = [];
+  const entries = [];
+  for (const line of clean.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    if (/^(available|models|name|id|---|===|usage|error|not logged|selected|current)/i.test(trimmed)) continue;
+    const cleanedLine = trimmed.replace(/^[\*\-•>✓✔]\s*/, "").trim();
+    const idMatch = cleanedLine.match(/^([a-zA-Z0-9._\/:-]{3,80})/);
+    if (!idMatch || !/[a-zA-Z]/.test(idMatch[1])) continue;
+    const id = idMatch[1];
+    if (models.includes(id)) continue;
+    models.push(id);
+
+    const rest = cleanedLine.slice(id.length).replace(/^[\s\-–:|()]+/, "").trim();
+    const lower = (id + " " + rest).toLowerCase();
+    let tier = "Standard";
+    if (lower.includes("xhigh")) tier = "XHigh";
+    else if (lower.includes("high")) tier = "High";
+    else if (lower.includes("medium")) tier = "Medium";
+    else if (lower.includes("low")) tier = "Low";
+    else if (lower.includes("pro") || lower.includes("opus") || lower.includes("ultra")) tier = "Pro";
+    else if (lower.includes("flash") || lower.includes("haiku") || lower.includes("mini")) tier = "Fast";
+
+    const displayName = rest && rest.length >= 3 && rest.length <= 64
+      ? rest
+      : id.replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+
+    entries.push({ id, displayName, tier, raw: cleanedLine });
+  }
+  return { models, entries };
+}
+
+function parseQuotaMetrics(raw) {
+  const clean = stripAnsi(raw);
+  if (!clean) return [];
+  const metrics = [];
+  for (const line of clean.split(/\r?\n/)) {
+    const t = line.trim();
+    if (!t || /^[-=_]{3,}$/.test(t)) continue;
+    const pctMatch = t.match(/(\d{1,3})\s*%/);
+    const percent = pctMatch ? Math.max(0, Math.min(100, parseInt(pctMatch[1], 10))) : null;
+    if (t.includes(":")) {
+      const idx = t.indexOf(":");
+      const label = t.slice(0, idx).replace(/^[\*\-•>]\s*/, "").trim();
+      const val = t.slice(idx + 1).trim();
+      if (label && val) {
+        metrics.push({ label: label.slice(0, 48), valueText: val.slice(0, 96), percent });
+        continue;
+      }
+    }
+    if (percent !== null || /quota|limit|remaining|reset|plan|tier|used|token|request/i.test(t)) {
+      const label = t.replace(/\d{1,3}\s*%/g, "").replace(/[|•\[\]]+/g, " ").trim().slice(0, 48) || "Quota";
+      metrics.push({ label, valueText: t.slice(0, 96), percent });
+    }
+  }
+  return metrics.slice(0, 16);
+}
+
+function looksUnauthenticated(text) {
+  const lower = (text || "").toLowerCase();
+  return (
+    lower.includes("not logged in") ||
+    lower.includes("not authenticated") ||
+    lower.includes("please log in") ||
+    lower.includes("run `agy login`") ||
+    lower.includes("agy login") ||
+    lower.includes("unauthorized") ||
+    lower.includes("sign in")
+  );
+}
+
+async function readJsonBody(req) {
+  return new Promise((resolve) => {
+    let data = "";
+    req.on("data", (chunk) => {
+      data += chunk;
+      if (data.length > 8 * 1024 * 1024) req.destroy();
+    });
+    req.on("end", () => {
+      try {
+        resolve(data ? JSON.parse(data) : {});
+      } catch {
+        resolve({});
+      }
+    });
+  });
+}
+
+function sendJson(res, status, payload) {
+  const body = JSON.stringify(payload);
+  res.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization",
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  });
+  res.end(body);
+}
+
+async function collectAgyStatus() {
+  const [verRes, usageRes, modelsRes] = await Promise.all([
+    runCmd(["--version"], { timeoutMs: 8000 }),
+    runCmd(["usage"], { timeoutMs: 15000 }),
+    runCmd(["models"], { timeoutMs: 15000 }),
+  ]);
+  const cliVersion = stripAnsi(verRes.stdout || verRes.stderr).split(/\r?\n/)[0] || "unknown";
+  const usageText = stripAnsi(usageRes.stdout || usageRes.stderr);
+  const modelsRaw = stripAnsi(modelsRes.stdout || modelsRes.stderr);
+  const { models, entries } = parseModelsDetailed(modelsRaw);
+  const quotaMetrics = parseQuotaMetrics(usageText);
+  const unauth =
+    looksUnauthenticated(usageText) ||
+    looksUnauthenticated(modelsRaw) ||
+    (!usageRes.ok && !modelsRes.ok);
+
+  return {
+    bridgeOnline: true,
+    authenticated: !unauth,
+    loginPending: Boolean(activeLoginChild),
+    cliVersion,
+    quotaText: usageText.slice(0, 2400),
+    quotaMetrics,
+    models,
+    modelEntries: entries,
+    uptimeSec: Math.floor((Date.now() - STARTED_AT) / 1000),
+    pid: process.pid,
+  };
+}
+
+function flattenMessagesToPrompt(messages) {
+  if (!Array.isArray(messages) || messages.length === 0) return "";
+  const parts = [];
+  for (const m of messages) {
+    const role = (m.role || "user").toUpperCase();
+    let content = "";
+    if (typeof m.content === "string") {
+      content = m.content;
+    } else if (Array.isArray(m.content)) {
+      content = m.content
+        .filter((p) => p && typeof p.text === "string")
+        .map((p) => p.text)
+        .join("\n");
+    }
+    if (content.trim()) {
+      parts.push(`[${role}]\n${content.trim()}`);
+    }
+  }
+  return parts.join("\n\n");
+}
+
+function snapshotWorkspace(dir, maxFiles = 500) {
+  const map = new Map();
+  if (!dir || !fs.existsSync(dir)) return map;
+  const skip = new Set(["node_modules", ".git", "build", ".gradle", ".idea", "__pycache__", ".venom_trash"]);
+  const walk = (curr, depth) => {
+    if (depth > 4 || map.size >= maxFiles) return;
+    let items;
+    try {
+      items = fs.readdirSync(curr, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const item of items) {
+      if (map.size >= maxFiles) break;
+      if (skip.has(item.name)) continue;
+      const full = path.join(curr, item.name);
+      try {
+        if (item.isDirectory()) {
+          walk(full, depth + 1);
+        } else if (item.isFile()) {
+          const st = fs.statSync(full);
+          map.set(full, `${st.mtimeMs}:${st.size}`);
+        }
+      } catch {}
+    }
+  };
+  walk(dir, 0);
+  return map;
+}
+
+function diffWorkspace(beforeMap, dir) {
+  const afterMap = snapshotWorkspace(dir);
+  const touched = [];
+  for (const [filePath, sig] of afterMap.entries()) {
+    if (!beforeMap.has(filePath) || beforeMap.get(filePath) !== sig) {
+      touched.push(filePath);
+    }
+  }
+  return touched.slice(0, 20);
+}
+
+/**
+ * Normalizes a single NDJSON object emitted by `agy --output-format stream-json`
+ * into clean UI step / delta / final events for Venom AI.
+ */
+function parseAgyStreamObject(obj) {
+  const events = [];
+  if (!obj || typeof obj !== "object") return events;
+
+  const type = String(obj.type || obj.event || "").toLowerCase();
+
+  // Direct final result object
+  if (type === "result" || type === "final" || type === "done") {
+    const resText =
+      typeof obj.result === "string"
+        ? obj.result
+        : typeof obj.text === "string"
+        ? obj.text
+        : typeof obj.content === "string"
+        ? obj.content
+        : "";
+    if (resText) events.push({ type: "final_candidate", text: resText });
+    return events;
+  }
+
+  // Tool use / tool call events (various stream-json schemas)
+  const toolName =
+    obj.tool_name ||
+    obj.toolName ||
+    obj.name ||
+    obj.tool?.name ||
+    (type.includes("tool") ? obj.subtype || "tool" : "");
+  const toolInput = obj.input || obj.args || obj.arguments || obj.tool?.input || {};
+
+  if (type.includes("tool_use") || type.includes("tool_call") || (toolName && type !== "assistant" && type !== "message")) {
+    events.push(buildToolStepEvent(String(toolName), toolInput));
+    return events;
+  }
+
+  if (type.includes("tool_result") || type.includes("tool_output")) {
+    const outStr = typeof obj.output === "string" ? obj.output : typeof obj.content === "string" ? obj.content : "";
+    const snippet = stripAnsi(outStr).split(/\r?\n/).filter(Boolean).slice(0, 2).join(" • ").slice(0, 140);
+    if (snippet) {
+      events.push({
+        type: "step",
+        icon: obj.is_error ? "error" : "ok",
+        title: obj.is_error ? "Tool warning" : "Step completed",
+        detail: snippet,
+      });
+    }
+    return events;
+  }
+
+  // Thinking / reasoning blocks
+  if (type.includes("think") || type.includes("reason")) {
+    const thought = stripAnsi(obj.thinking || obj.thought || obj.text || obj.delta || "").slice(0, 140);
+    if (thought) {
+      events.push({ type: "step", icon: "think", title: "Reasoning", detail: thought });
+    }
+    return events;
+  }
+
+  // Assistant / message content array (Anthropic/Claude/Gemini CLI stream-json format)
+  const contentArr = obj.message?.content || obj.content;
+  if (Array.isArray(contentArr)) {
+    for (const part of contentArr) {
+      if (!part || typeof part !== "object") continue;
+      const pType = String(part.type || "").toLowerCase();
+      if (pType === "tool_use" || pType === "function_call") {
+        events.push(buildToolStepEvent(String(part.name || "tool"), part.input || part.args || {}));
+      } else if (pType === "thinking" || pType === "thought") {
+        const th = stripAnsi(part.thinking || part.text || "").slice(0, 140);
+        if (th) events.push({ type: "step", icon: "think", title: "Planning", detail: th });
+      } else if (pType === "text" && typeof part.text === "string" && part.text.trim()) {
+        events.push({ type: "delta", text: part.text });
+      }
+    }
+    return events;
+  }
+
+  // Plain text delta
+  const deltaText =
+    typeof obj.delta === "string"
+      ? obj.delta
+      : typeof obj.delta?.text === "string"
+      ? obj.delta.text
+      : typeof obj.text === "string"
+      ? obj.text
+      : typeof obj.content === "string"
+      ? obj.content
+      : "";
+  if (deltaText) {
+    events.push({ type: "delta", text: deltaText });
+  }
+  return events;
+}
+
+function buildToolStepEvent(rawName, input) {
+  const name = (rawName || "tool").trim();
+  const lower = name.toLowerCase();
+  const filePath =
+    input?.file_path || input?.path || input?.target_file || input?.filename || input?.file || "";
+  const shortFile = filePath ? path.basename(String(filePath)) : "";
+  const cmd = input?.command || input?.cmd || "";
+  const query = input?.query || input?.pattern || input?.glob || "";
+
+  if (lower.includes("write") || lower.includes("create")) {
+    return {
+      type: "step",
+      icon: "file",
+      title: shortFile ? `Creating ${shortFile}` : `Writing file (${name})`,
+      detail: filePath ? String(filePath) : "",
+    };
+  }
+  if (lower.includes("edit") || lower.includes("patch") || lower.includes("replace") || lower.includes("multi")) {
+    return {
+      type: "step",
+      icon: "edit",
+      title: shortFile ? `Editing ${shortFile}` : `Updating code (${name})`,
+      detail: filePath ? String(filePath) : "",
+    };
+  }
+  if (lower.includes("read") || lower.includes("view") || lower.includes("cat")) {
+    return {
+      type: "step",
+      icon: "read",
+      title: shortFile ? `Reading ${shortFile}` : `Inspecting files (${name})`,
+      detail: filePath ? String(filePath) : "",
+    };
+  }
+  if (lower.includes("bash") || lower.includes("shell") || lower.includes("exec") || lower.includes("run") || lower.includes("terminal")) {
+    return {
+      type: "step",
+      icon: "cmd",
+      title: cmd ? `Running: ${String(cmd).slice(0, 64)}` : `Running shell command`,
+      detail: cmd ? String(cmd).slice(0, 140) : "",
+    };
+  }
+  if (lower.includes("search") || lower.includes("grep") || lower.includes("find") || lower.includes("glob") || lower.includes("list")) {
+    return {
+      type: "step",
+      icon: "search",
+      title: query ? `Searching: ${String(query).slice(0, 56)}` : `Scanning workspace (${name})`,
+      detail: shortFile || String(query || ""),
+    };
+  }
+  return {
+    type: "step",
+    icon: "tool",
+    title: `Running ${name}`,
+    detail: shortFile || String(cmd || query || "").slice(0, 120),
+  };
+}
+
+function buildAgyArgs(body, prompt, outputFormat) {
+  const model = typeof body.model === "string" ? body.model.trim() : "";
+  const effort = typeof body.effort === "string" ? body.effort.trim().toLowerCase() : "";
+  const mode = typeof body.mode === "string" ? body.mode.trim().toLowerCase() : "accept-edits";
+  const workspaceDir = typeof body.workspace_dir === "string" ? body.workspace_dir.trim() : "";
+  const sandboxMode = body.sandbox_mode !== false;
+  const continueSession = body.continue_session === true;
+
+  const validMode = ["accept-edits", "auto", "plan"].includes(mode) ? mode : "accept-edits";
+  const validEffort = ["none", "low", "medium", "high", "xhigh", "max"].includes(effort) ? effort : "";
+
+  const args = ["-p", prompt, "--output-format", outputFormat, "--mode", validMode];
+  if (model) args.push("--model", model);
+  if (validEffort) args.push("--effort", validEffort);
+  if (sandboxMode) args.push("--sandbox");
+  if (continueSession) args.push("--continue");
+  if (workspaceDir && fs.existsSync(workspaceDir)) {
+    args.push("--add-dir", workspaceDir);
+  }
+  return { args, workspaceDir, model, validMode, validEffort };
+}
+
+const server = http.createServer(async (req, res) => {
+  if (req.method === "OPTIONS") return sendJson(res, 200, { ok: true });
+
+  const url = (req.url || "/").split("?")[0];
+
+  if (req.method === "GET" && (url === "/" || url === "/v1/status")) {
+    const st = await collectAgyStatus();
+    return sendJson(res, 200, st);
+  }
+
+  if (req.method === "GET" && url === "/v1/quota") {
+    const usageRes = await runCmd(["usage"], { timeoutMs: 15000 });
+    const raw = stripAnsi(usageRes.stdout || usageRes.stderr);
+    return sendJson(res, 200, {
+      ok: usageRes.ok && !looksUnauthenticated(raw),
+      quotaText: raw.slice(0, 3000),
+      quotaMetrics: parseQuotaMetrics(raw),
+    });
+  }
+
+  if (req.method === "GET" && url === "/v1/models") {
+    const modelsRes = await runCmd(["models"], { timeoutMs: 15000 });
+    const raw = stripAnsi(modelsRes.stdout || modelsRes.stderr);
+    if (!modelsRes.ok && looksUnauthenticated(raw)) {
+      return sendJson(res, 401, {
+        error: { message: "Antigravity CLI not authenticated. Please complete official sign-in." },
+      });
+    }
+    const { models, entries } = parseModelsDetailed(raw);
+    return sendJson(res, 200, {
+      object: "list",
+      data: models.map((id) => ({ id, object: "model", active: true })),
+      modelEntries: entries,
+    });
+  }
+
+  if (req.method === "POST" && url === "/v1/auth/login") {
+    if (activeLoginChild) {
+      try { activeLoginChild.kill("SIGTERM"); } catch {}
+      activeLoginChild = null;
+    }
+    activeLoginOutput = "";
+
+    const child = spawn(AGY_BIN, ["login"], {
+      env: { ...process.env, NO_COLOR: "1", BROWSER: "echo" },
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    activeLoginChild = child;
+
+    const onData = (buf) => {
+      activeLoginOutput += stripAnsi(buf.toString("utf8")) + "\n";
+    };
+    child.stdout.on("data", onData);
+    child.stderr.on("data", onData);
+    child.on("exit", () => {
+      if (activeLoginChild === child) activeLoginChild = null;
+    });
+
+    await new Promise((r) => setTimeout(r, 3200));
+    const urlMatch = activeLoginOutput.match(/https?:\/\/[^\s"'<>]+/);
+    return sendJson(res, 200, {
+      started: true,
+      loginPending: Boolean(activeLoginChild),
+      authUrl: urlMatch ? urlMatch[0] : "",
+      message: urlMatch
+        ? "Browser mein sign-in complete karein, phir jo Auth Code / Token mile use neeche Paste Auth Code box mein dal kar Submit karein."
+        : activeLoginOutput.trim().slice(0, 400) || "Official `agy login` ready — sign-in ke baad Auth Code / Token paste karein.",
+    });
+  }
+
+  if (req.method === "POST" && url === "/v1/auth/submit-code") {
+    const body = await readJsonBody(req);
+    const code = typeof body.code === "string" ? body.code.trim() : "";
+    if (!code) {
+      return sendJson(res, 400, { ok: false, message: "Auth code / token empty hai." });
+    }
+
+    if (!activeLoginChild || !activeLoginChild.stdin || activeLoginChild.stdin.destroyed) {
+      const child = spawn(AGY_BIN, ["login"], {
+        env: { ...process.env, NO_COLOR: "1", BROWSER: "echo" },
+        stdio: ["pipe", "pipe", "pipe"],
+      });
+      activeLoginChild = child;
+      activeLoginOutput = "";
+      child.stdout.on("data", (b) => { activeLoginOutput += stripAnsi(b.toString("utf8")) + "\n"; });
+      child.stderr.on("data", (b) => { activeLoginOutput += stripAnsi(b.toString("utf8")) + "\n"; });
+      child.on("exit", () => { if (activeLoginChild === child) activeLoginChild = null; });
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+
+    const childRef = activeLoginChild;
+    try {
+      childRef.stdin.write(code + "\n");
+      childRef.stdin.end();
+    } catch (e) {
+      return sendJson(res, 500, { ok: false, message: `Could not send token to agy login: ${e.message}` });
+    }
+
+    await new Promise((resolve) => {
+      let done = false;
+      const finish = () => { if (!done) { done = true; resolve(); } };
+      childRef.once("exit", finish);
+      setTimeout(finish, 6000);
+    });
+
+    const st = await collectAgyStatus();
+    return sendJson(res, 200, {
+      ok: st.authenticated,
+      ...st,
+      message: st.authenticated
+        ? `Antigravity CLI authenticated! (${st.models.length} models synced)`
+        : stripAnsi(activeLoginOutput).slice(-320) || "Token submit ho gaya — agar auth pending ho toh dobara Official Sign-In karein.",
+    });
+  }
+
+  if (req.method === "POST" && url === "/v1/auth/logout") {
+    if (activeLoginChild) {
+      try { activeLoginChild.kill("SIGTERM"); } catch {}
+      activeLoginChild = null;
+    }
+    const out = await runCmd(["logout"], { timeoutMs: 10000 });
+    return sendJson(res, 200, {
+      ok: out.ok,
+      message: stripAnsi(out.stdout || out.stderr) || "Logged out.",
+    });
+  }
+
+  // REAL-TIME STREAMING ENDPOINT (NDJSON live steps + file tracking + deltas)
+  if (req.method === "POST" && url === "/v1/chat/stream") {
+    const body = await readJsonBody(req);
+    const prompt = flattenMessagesToPrompt(body.messages);
+    if (!prompt) {
+      return sendJson(res, 400, { error: { message: "Empty prompt." } });
+    }
+
+    const { args, workspaceDir, model, validMode, validEffort } = buildAgyArgs(body, prompt, "stream-json");
+    const effectiveCwd = workspaceDir && fs.existsSync(workspaceDir) ? workspaceDir : process.cwd();
+    const beforeSnap = snapshotWorkspace(effectiveCwd);
+
+    res.writeHead(200, {
+      "Content-Type": "application/x-ndjson; charset=utf-8",
+      "Cache-Control": "no-cache",
+      "Connection": "keep-alive",
+      "Access-Control-Allow-Origin": "*",
+    });
+
+    const emit = (payload) => {
+      if (!res.writableEnded) {
+        res.write(JSON.stringify(payload) + "\n");
+      }
+    };
+
+    emit({
+      type: "step",
+      icon: "think",
+      title: `Starting Antigravity CLI (${model || "default"})`,
+      detail: `mode=${validMode}${validEffort ? ` • effort=${validEffort}` : ""}`,
+    });
+
+    const child = spawn(AGY_BIN, args, {
+      cwd: effectiveCwd,
+      env: { ...process.env, NO_COLOR: "1", TERM: "dumb" },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+
+    let stdoutBuf = "";
+    let stderrAll = "";
+    let accumulatedText = "";
+    let finalCandidate = "";
+
+    const timeoutTimer = setTimeout(() => {
+      try { child.kill("SIGTERM"); } catch {}
+    }, 240000);
+
+    const handleLine = (rawLine) => {
+      const line = stripAnsi(rawLine);
+      if (!line) return;
+      if (line.startsWith("{") && line.endsWith("}")) {
+        try {
+          const obj = JSON.parse(line);
+          const parsedEvents = parseAgyStreamObject(obj);
+          for (const ev of parsedEvents) {
+            if (ev.type === "final_candidate") {
+              finalCandidate = ev.text;
+            } else if (ev.type === "delta") {
+              accumulatedText += ev.text;
+              emit({ type: "delta", text: ev.text });
+            } else {
+              emit(ev);
+            }
+          }
+          return;
+        } catch {}
+      }
+      // Fallback: plain text line (if CLI outputs non-JSON progress or plain text)
+      if (/^(writing|creating|editing|reading|running|executing|searching|installing|building)/i.test(line)) {
+        emit({ type: "step", icon: "tool", title: line.slice(0, 90), detail: "" });
+      } else {
+        accumulatedText += (accumulatedText ? "\n" : "") + line;
+        emit({ type: "delta", text: line + "\n" });
+      }
+    };
+
+    child.stdout.on("data", (chunk) => {
+      stdoutBuf += chunk.toString("utf8");
+      const lines = stdoutBuf.split(/\r?\n/);
+      stdoutBuf = lines.pop() || "";
+      for (const l of lines) handleLine(l);
+    });
+
+    child.stderr.on("data", (chunk) => {
+      const txt = stripAnsi(chunk.toString("utf8"));
+      if (!txt) return;
+      stderrAll += txt + "\n";
+      const firstLine = txt.split(/\r?\n/).find((l) => l.trim().length > 2);
+      if (firstLine && !looksUnauthenticated(firstLine)) {
+        emit({ type: "step", icon: "cmd", title: firstLine.slice(0, 90), detail: "" });
+      }
+    });
+
+    req.on("close", () => {
+      clearTimeout(timeoutTimer);
+      try { child.kill("SIGTERM"); } catch {}
+    });
+
+    child.on("close", (code) => {
+      clearTimeout(timeoutTimer);
+      if (stdoutBuf.trim()) handleLine(stdoutBuf);
+      const touchedFiles = diffWorkspace(beforeSnap, effectiveCwd);
+      const finalText = (finalCandidate || accumulatedText).trim();
+      const errCombined = stripAnsi(stderrAll).trim();
+
+      if (code !== 0 && looksUnauthenticated(errCombined + " " + finalText)) {
+        emit({
+          type: "error",
+          code: 401,
+          message: "Antigravity CLI not authenticated. Official sign-in karein.",
+        });
+      } else if (code !== 0 && !finalText) {
+        emit({
+          type: "error",
+          code: 500,
+          message: errCombined.slice(0, 500) || `Antigravity CLI exited with code ${code}.`,
+        });
+      } else {
+        emit({
+          type: "final",
+          text: finalText || errCombined || "Task completed.",
+          touchedFiles,
+        });
+      }
+      if (!res.writableEnded) res.end();
+    });
+    return;
+  }
+
+  if (req.method === "POST" && url === "/v1/chat/completions") {
+    const body = await readJsonBody(req);
+    const prompt = flattenMessagesToPrompt(body.messages);
+    if (!prompt) {
+      return sendJson(res, 400, { error: { message: "Empty prompt." } });
+    }
+    const { args, workspaceDir, model } = buildAgyArgs(body, prompt, "text");
+    const effectiveCwd = workspaceDir && fs.existsSync(workspaceDir) ? workspaceDir : process.cwd();
+
+    const result = await runCmd(args, { timeoutMs: 200000, cwd: effectiveCwd });
+    const combined = stripAnsi(result.stdout || result.stderr);
+
+    if (!result.ok && looksUnauthenticated(combined)) {
+      return sendJson(res, 401, {
+        error: { message: "Antigravity CLI not authenticated. Please complete official sign-in." },
+      });
+    }
+    if (!result.ok && !result.stdout) {
+      return sendJson(res, 500, {
+        error: { message: combined.slice(0, 500) || "Antigravity CLI execution failed." },
+      });
+    }
+
+    return sendJson(res, 200, {
+      id: `agy-${Date.now()}`,
+      object: "chat.completion",
+      created: Math.floor(Date.now() / 1000),
+      model: model || "agy-default",
+      choices: [
+        {
+          index: 0,
+          message: { role: "assistant", content: stripAnsi(result.stdout) || combined },
+          finish_reason: "stop",
+        },
+      ],
+    });
+  }
+
+  return sendJson(res, 404, { error: { message: "Not found" } });
+});
+
+server.listen(PORT, HOST, () => {
+  console.log(`[Venom-AGY Bridge] Running on http://${HOST}:${PORT} (wrapping ${AGY_BIN})`);
+  console.log(`[Venom-AGY Bridge] Live NDJSON streaming (/v1/chat/stream), Models, Quota & OAuth submit ready!`);
+});

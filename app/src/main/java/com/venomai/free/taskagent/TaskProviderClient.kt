@@ -1073,6 +1073,59 @@ class TaskProviderClient(context: Context) {
     }
 
 
+    data class AgyStreamResult(
+        val success: Boolean,
+        val text: String,
+        val touchedFiles: List<String> = emptyList(),
+        val usedProviderLabel: String = "Antigravity CLI",
+        val errorMessage: String? = null,
+        val httpCode: Int = 200
+    )
+
+    private fun parseAgyBridgeStatusJson(root: JsonObject): AgyBridgeStatus {
+        val models = root["models"]?.jsonArray
+            ?.mapNotNull { it.jsonPrimitive.contentOrNull }
+            ?.filter { it.isNotBlank() }
+            .orEmpty()
+        val modelEntries = root["modelEntries"]?.jsonArray?.mapNotNull { el ->
+            runCatching {
+                val obj = el.jsonObject
+                val id = obj["id"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
+                if (id.isBlank()) null
+                else AgyModelInfo(
+                    id = id,
+                    displayName = obj["displayName"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { id },
+                    tier = obj["tier"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { "Standard" }
+                )
+            }.getOrNull()
+        }.orEmpty().ifEmpty {
+            models.map { AgyModelInfo(id = it, displayName = it, tier = "Standard") }
+        }
+        val quotaMetrics = root["quotaMetrics"]?.jsonArray?.mapNotNull { el ->
+            runCatching {
+                val obj = el.jsonObject
+                val label = obj["label"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
+                val valueText = obj["valueText"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
+                val pct = obj["percent"]?.jsonPrimitive?.intOrNull
+                if (label.isBlank() && valueText.isBlank()) null
+                else AgyQuotaMetric(label = label.ifBlank { "Quota" }, valueText = valueText, percent = pct)
+            }.getOrNull()
+        }.orEmpty()
+
+        return AgyBridgeStatus(
+            bridgeOnline = root["bridgeOnline"]?.jsonPrimitive?.booleanOrNull ?: true,
+            authenticated = root["authenticated"]?.jsonPrimitive?.booleanOrNull ?: false,
+            cliVersion = root["cliVersion"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            quotaText = root["quotaText"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            quotaMetrics = quotaMetrics,
+            models = models,
+            modelEntries = modelEntries,
+            uptimeSec = root["uptimeSec"]?.jsonPrimitive?.intOrNull ?: 0,
+            lastCheckedMs = System.currentTimeMillis(),
+            errorMessage = null
+        )
+    }
+
     suspend fun fetchAgyBridgeStatus(bridgeBaseUrl: String): AgyBridgeStatus = withContext(Dispatchers.IO) {
         val base = bridgeBaseUrl.trim().trimEnd('/').ifBlank { TaskAiProvider.ANTIGRAVITY_CLI.defaultBaseUrl }
         runCatching {
@@ -1091,23 +1144,14 @@ class TaskProviderClient(context: Context) {
                     )
                 }
                 val root = json.parseToJsonElement(raw).jsonObject
-                val models = root["models"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }?.filter { it.isNotBlank() }.orEmpty()
-                AgyBridgeStatus(
-                    bridgeOnline = root["bridgeOnline"]?.jsonPrimitive?.booleanOrNull ?: true,
-                    authenticated = root["authenticated"]?.jsonPrimitive?.booleanOrNull ?: false,
-                    cliVersion = root["cliVersion"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                    quotaText = root["quotaText"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                    models = models,
-                    lastCheckedMs = System.currentTimeMillis(),
-                    errorMessage = null
-                )
+                parseAgyBridgeStatusJson(root)
             }
         }.getOrElse {
             AgyBridgeStatus(
                 bridgeOnline = false,
                 authenticated = false,
                 lastCheckedMs = System.currentTimeMillis(),
-                errorMessage = "Termux bridge offline ($base). Start venom_agy_bridge.mjs in Termux."
+                errorMessage = "Antigravity bridge offline ($base). Start Built-In Engine or run venom_agy_bridge.mjs in Termux."
             )
         }
     }
@@ -1146,19 +1190,179 @@ class TaskProviderClient(context: Context) {
                 val raw = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) error("Bridge HTTP ${resp.code}: $raw")
                 val root = json.parseToJsonElement(raw).jsonObject
-                val models = root["models"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }?.filter { it.isNotBlank() }.orEmpty()
-                val st = AgyBridgeStatus(
-                    bridgeOnline = root["bridgeOnline"]?.jsonPrimitive?.booleanOrNull ?: true,
-                    authenticated = root["authenticated"]?.jsonPrimitive?.booleanOrNull ?: false,
-                    cliVersion = root["cliVersion"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                    quotaText = root["quotaText"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                    models = models,
-                    lastCheckedMs = System.currentTimeMillis(),
-                    errorMessage = null
-                )
+                val st = parseAgyBridgeStatusJson(root)
                 val msg = root["message"]?.jsonPrimitive?.contentOrNull.orEmpty()
                 st to msg
             }
+        }
+    }
+
+    suspend fun logoutAgyBridge(bridgeBaseUrl: String): Result<String> = withContext(Dispatchers.IO) {
+        val base = bridgeBaseUrl.trim().trimEnd('/').ifBlank { TaskAiProvider.ANTIGRAVITY_CLI.defaultBaseUrl }
+        runCatching {
+            val req = Request.Builder()
+                .url("$base/v1/auth/logout")
+                .post("{}".toRequestBody(jsonMedia))
+                .addHeader("Accept", "application/json")
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                val root = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull()
+                root?.get("message")?.jsonPrimitive?.contentOrNull ?: "Logged out from Antigravity CLI."
+            }
+        }
+    }
+
+    /**
+     * Real-time NDJSON streaming execution against Antigravity CLI (`POST /v1/chat/stream`).
+     * Emits live step events (creating file, editing code, running shell commands, reasoning)
+     * and text deltas while `agy` is actively working, then returns final text + touched workspace files.
+     */
+    suspend fun streamAgyBridgeChat(
+        bridgeBaseUrl: String,
+        modelId: String,
+        effort: String,
+        mode: String,
+        sandboxMode: Boolean,
+        continueSession: Boolean,
+        workspaceDir: String,
+        systemPrompt: String,
+        turns: List<AgentConversationTurn>,
+        onLiveStep: (LiveWorkStep) -> Unit,
+        onTextDelta: (String) -> Unit
+    ): AgyStreamResult = withContext(Dispatchers.IO) {
+        val base = bridgeBaseUrl.trim().trimEnd('/').ifBlank { TaskAiProvider.ANTIGRAVITY_CLI.defaultBaseUrl }
+        val label = "Antigravity CLI • ${modelId.ifBlank { "default" }}"
+        val messagesArray = buildJsonArray {
+            if (systemPrompt.isNotBlank()) {
+                add(buildJsonObject {
+                    put("role", "system")
+                    put("content", systemPrompt)
+                })
+            }
+            turns.forEach { turn ->
+                val combined = turn.parts.mapNotNull { it.text }.joinToString("\n")
+                if (combined.isNotBlank()) {
+                    add(buildJsonObject {
+                        put("role", turn.role)
+                        put("content", combined)
+                    })
+                }
+            }
+        }
+        val body = buildJsonObject {
+            put("model", modelId)
+            put("effort", effort)
+            put("mode", mode)
+            put("sandbox_mode", sandboxMode)
+            put("continue_session", continueSession)
+            put("workspace_dir", workspaceDir)
+            put("messages", messagesArray)
+        }
+        val agyClient = httpClient.newBuilder()
+            .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(250, java.util.concurrent.TimeUnit.SECONDS)
+            .writeTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+
+        runCatching {
+            val req = Request.Builder()
+                .url("$base/v1/chat/stream")
+                .post(body.toString().toRequestBody(jsonMedia))
+                .addHeader("Accept", "application/x-ndjson")
+                .build()
+
+            agyClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    val errRaw = resp.body?.string().orEmpty()
+                    val detail = extractApiError(errRaw)
+                    return@withContext AgyStreamResult(
+                        success = false,
+                        text = "",
+                        usedProviderLabel = label,
+                        errorMessage = if (resp.code == 401) "Antigravity CLI not authenticated. Official sign-in karein." else detail,
+                        httpCode = resp.code
+                    )
+                }
+
+                val reader = resp.body?.charStream()?.buffered()
+                    ?: return@withContext AgyStreamResult(
+                        success = false,
+                        text = "",
+                        usedProviderLabel = label,
+                        errorMessage = "Empty stream from Antigravity CLI bridge."
+                    )
+
+                val deltaAccum = StringBuilder()
+                var finalText = ""
+                var touchedFiles = emptyList<String>()
+                var streamErr: String? = null
+                var streamErrCode = 200
+
+                reader.use { br ->
+                    while (true) {
+                        val line = br.readLine() ?: break
+                        val trimmed = line.trim()
+                        if (trimmed.isEmpty()) continue
+                        val obj = runCatching { json.parseToJsonElement(trimmed).jsonObject }.getOrNull() ?: continue
+                        when (obj["type"]?.jsonPrimitive?.contentOrNull.orEmpty()) {
+                            "step" -> {
+                                val icon = obj["icon"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { "tool" }
+                                val title = obj["title"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
+                                val detail = obj["detail"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
+                                if (title.isNotBlank()) {
+                                    onLiveStep(LiveWorkStep(icon = icon, title = title, detail = detail))
+                                }
+                            }
+                            "delta" -> {
+                                val chunk = obj["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                                if (chunk.isNotEmpty()) {
+                                    deltaAccum.append(chunk)
+                                    onTextDelta(deltaAccum.toString())
+                                }
+                            }
+                            "final" -> {
+                                finalText = obj["text"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
+                                touchedFiles = obj["touchedFiles"]?.jsonArray
+                                    ?.mapNotNull { it.jsonPrimitive.contentOrNull }
+                                    ?.filter { it.isNotBlank() }
+                                    .orEmpty()
+                            }
+                            "error" -> {
+                                streamErr = obj["message"]?.jsonPrimitive?.contentOrNull ?: "Antigravity CLI error."
+                                streamErrCode = obj["code"]?.jsonPrimitive?.intOrNull ?: 500
+                            }
+                        }
+                    }
+                }
+
+                if (streamErr != null) {
+                    return@withContext AgyStreamResult(
+                        success = false,
+                        text = "",
+                        usedProviderLabel = label,
+                        errorMessage = streamErr,
+                        httpCode = streamErrCode
+                    )
+                }
+
+                val resolvedText = finalText.ifBlank { deltaAccum.toString().trim() }
+                AgyStreamResult(
+                    success = resolvedText.isNotBlank(),
+                    text = resolvedText,
+                    touchedFiles = touchedFiles,
+                    usedProviderLabel = label,
+                    errorMessage = if (resolvedText.isBlank()) "Empty response from Antigravity CLI." else null
+                )
+            }
+        }.getOrElse {
+            AgyStreamResult(
+                success = false,
+                text = "",
+                usedProviderLabel = "Antigravity CLI",
+                errorMessage = "Antigravity CLI Bridge unreachable ($base). Built-In Engine start karein ya Termux mein venom_agy_bridge.mjs chalayein.",
+                httpCode = 0
+            )
         }
     }
 

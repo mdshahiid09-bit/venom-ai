@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
@@ -45,11 +46,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.venomai.free.R
 import com.venomai.free.taskagent.ImageGenProvider
 import com.venomai.free.taskagent.TaskAgentConfig
@@ -64,17 +67,21 @@ import com.venomai.free.ui.components.claySurface
 import java.util.UUID
 
 private enum class TaskSettingsPage(val title: String, val subtitle: String, val badge: String) {
-    HUB("Task Agent Settings", "Configure AI providers, media generation, storage & safety", ""),
-    AI_CONFIG("1. AI Configuration", "OpenRouter, Groq, Gemini, OpenAI, DeepSeek & Custom", "Core"),
-    MEDIA_GEN("2. Image & Video Generation", "Google Flow / Veo, Imagen, Flux & Custom APIs", "Studio"),
-    WORKSPACE("3. Workspace & Storage Paths", "Default root (/storage/emulated/0) & protected folders", "Storage"),
-    SAFETY("4. Safety & Confirmation Rules", "Delete/overwrite guard & blocked shell commands", "Guard"),
-    TERMINAL("5. Hidden Terminal & Tool Controls", "File ops, shell, APK/ZIP/PDF/OCR & timeout", "Engine"),
-    INSPECTOR("6. Gemini Live Inspector & Summary", "Real-time inspection & automatic voice summary", "Live"),
-    LIMITS("7. Task Execution Limits & Logs", "Max steps, auto-retry & task chat history", "Limits"),
-    SAFE_TRASH("8. Safe Trash & Undo Recovery", "Restore accidentally deleted files (.venom_trash)", "Undo"),
-    PROMPT_STYLE("9. Task Prompt & Output Style", "Writing style, language, extension & custom rules", "Prompt"),
-    MACROS("10. Quick Task Macros & Workflows", "1-tap saved automations for Tasks tab", "Macros")
+    HUB("Antigravity Control Center", "Models, Quota, Auth, Linux Engine & Coding Workspace", ""),
+    AGY_ENGINE("1. Antigravity Engine & Auth", "Official Google Sign-In, OAuth Token & 24/7 Service", "Auth"),
+    AGY_MODELS("2. Models Studio", "Live Google-plan models, Reasoning Effort & Mode", "Models"),
+    AGY_QUOTA("3. Quota & Account Usage", "Live agy usage meters, plan limits & telemetry", "Quota"),
+    LINUX_ENGINE("4. Built-In Linux Engine", "Standalone ~350-400 MB ARM64 RootFS & PRoot", "Linux"),
+    CODING_MEMORY("5. Workspace & Coding Memory", "Sandbox vs Custom Project + Long-Term Memory", "Memory"),
+    MEDIA_GEN("6. Image & Video Generation", "Google Flow / Veo, Imagen, Flux & Custom APIs", "Studio"),
+    WORKSPACE("7. Storage Paths & Folders", "Default root (/storage/emulated/0) & protected dirs", "Storage"),
+    SAFETY("8. Safety & Confirmation Rules", "Delete/overwrite guard & blocked shell commands", "Guard"),
+    TERMINAL("9. Hidden Terminal Controls", "File ops, shell, APK/ZIP/PDF/OCR & timeout", "Engine"),
+    INSPECTOR("10. Gemini Live Inspector", "Real-time inspection & automatic voice summary", "Live"),
+    LIMITS("11. Execution Limits & Logs", "Max steps, auto-retry & task chat history", "Limits"),
+    SAFE_TRASH("12. Safe Trash & Undo", "Restore accidentally deleted files (.venom_trash)", "Undo"),
+    PROMPT_STYLE("13. Prompt & Output Style", "Writing style, language, extension & custom rules", "Prompt"),
+    MACROS("14. Quick Task Macros", "1-tap saved automations for Tasks tab", "Macros")
 }
 
 @Composable
@@ -96,6 +103,8 @@ fun TaskAgentSettingsScreen(
 ) {
     var activePage by remember { mutableStateOf(TaskSettingsPage.HUB) }
     val cfg = taskState.config
+    val agy = taskState.agyBridgeStatus
+    val context = LocalContext.current
 
     Column(
         modifier = Modifier
@@ -142,6 +151,38 @@ fun TaskAgentSettingsScreen(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(
+                        when {
+                            agy.bridgeOnline && agy.authenticated -> Color(0x2210B981)
+                            agy.bridgeOnline -> Color(0x22F59E0B)
+                            else -> Color(0x22EF4444)
+                        }
+                    )
+                    .clickable {
+                        com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyBridgeStatus()
+                        onFeedback("Syncing Antigravity CLI...")
+                    }
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = when {
+                        taskState.isCheckingAgyBridge -> "Sync..."
+                        agy.bridgeOnline && agy.authenticated -> "● LIVE"
+                        agy.bridgeOnline -> "● AUTH"
+                        else -> "● OFF"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = when {
+                        agy.bridgeOnline && agy.authenticated -> Color(0xFF059669)
+                        agy.bridgeOnline -> Color(0xFFD97706)
+                        else -> Color(0xFFDC2626)
+                    },
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(14.dp))
@@ -154,31 +195,89 @@ fun TaskAgentSettingsScreen(
         ) {
             when (activePage) {
                 TaskSettingsPage.HUB -> {
-                    // Quick status summary banner
+                    // Premium Dark Antigravity Hero Dashboard Card
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .claySurface(color = ClayColors.UserBubbleSky, cornerRadius = 22.dp, depth = 7.dp)
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(Color(0xFF0F172A))
+                            .border(1.dp, Color(0xFF334155), RoundedCornerShape(24.dp))
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            when {
+                                                agy.bridgeOnline && agy.authenticated -> Color(0xFF10B981)
+                                                agy.bridgeOnline -> Color(0xFFF59E0B)
+                                                else -> Color(0xFFEF4444)
+                                            }
+                                        )
+                                )
+                                Text(
+                                    text = "Antigravity CLI ${agy.cliVersion.ifBlank { "(agy)" }}",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Text(
+                                text = cfg.agyMode.uppercase(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFF38BDF8),
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color(0xFF1E293B))
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+
                         Text(
-                            text = "Active Task AI: ${cfg.primaryProvider.displayName} • ${cfg.primaryModel}",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = ClayColors.TextDark,
-                            fontWeight = FontWeight.Bold
+                            text = "Model: ${cfg.primaryModel.ifBlank { "Auto / Syncing..." }}  •  Effort: ${cfg.agyEffort.uppercase()}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFFCBD5E1),
+                            fontWeight = FontWeight.Medium
                         )
-                        Text(
-                            text = "Image: ${cfg.imageProvider.displayName}  •  Video: ${cfg.videoProvider.displayName}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = ClayColors.TextMuted
-                        )
-                        Text(
-                            text = "Storage Root: ${cfg.defaultWorkingDir}  •  BYOK: ${if (taskState.hasPrimaryKey) "Custom Key Active" else "Using Default/Gemini Key"}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = ClayColors.AccentBlue,
-                            fontWeight = FontWeight.SemiBold
-                        )
+
+                        // 3 Quick-Jump Production Studio Tiles
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            HubQuickTile(
+                                title = "${agy.models.size.takeIf { it > 0 } ?: taskState.fetchedModels.size}",
+                                label = "Models",
+                                accent = Color(0xFF38BDF8),
+                                modifier = Modifier.weight(1f)
+                            ) { activePage = TaskSettingsPage.AGY_MODELS }
+
+                            HubQuickTile(
+                                title = if (agy.authenticated) "LIVE" else "AUTH",
+                                label = "Quota",
+                                accent = Color(0xFF34D399),
+                                modifier = Modifier.weight(1f)
+                            ) { activePage = TaskSettingsPage.AGY_QUOTA }
+
+                            HubQuickTile(
+                                title = if (cfg.codingWorkspaceMode == "CUSTOM") "CUSTOM" else "SANDBOX",
+                                label = "Linux",
+                                accent = Color(0xFFA78BFA),
+                                modifier = Modifier.weight(1f)
+                            ) { activePage = TaskSettingsPage.LINUX_ENGINE }
+                        }
                     }
 
                     TaskSettingsPage.entries.filter { it != TaskSettingsPage.HUB }.forEach { page ->
@@ -188,6 +287,9 @@ fun TaskAgentSettingsScreen(
                                 .claySurface(color = ClayColors.SurfaceWhite, cornerRadius = 20.dp, depth = 7.dp)
                                 .clickable {
                                     if (page == TaskSettingsPage.SAFE_TRASH) onRefreshTrash()
+                                    if (page == TaskSettingsPage.AGY_MODELS || page == TaskSettingsPage.AGY_QUOTA) {
+                                        com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyBridgeStatus()
+                                    }
                                     activePage = page
                                 }
                                 .padding(horizontal = 16.dp, vertical = 14.dp),
@@ -231,12 +333,32 @@ fun TaskAgentSettingsScreen(
                     }
                 }
 
-                TaskSettingsPage.AI_CONFIG -> AiConfigurationSection(
+                TaskSettingsPage.AGY_ENGINE -> AntigravityEngineAuthPage(
                     taskState = taskState,
                     onUpdateConfig = onUpdateConfig,
-                    onSaveApiKey = onSaveApiKey,
-                    onFetchModels = onFetchModels,
-                    onTestConnection = onTestConnection,
+                    onFeedback = onFeedback
+                )
+
+                TaskSettingsPage.AGY_MODELS -> AntigravityModelsStudioPage(
+                    taskState = taskState,
+                    onUpdateConfig = onUpdateConfig,
+                    onFeedback = onFeedback
+                )
+
+                TaskSettingsPage.AGY_QUOTA -> AntigravityQuotaUsagePage(
+                    taskState = taskState,
+                    onFeedback = onFeedback
+                )
+
+                TaskSettingsPage.LINUX_ENGINE -> BuiltInLinuxEnginePage(
+                    taskState = taskState,
+                    onUpdateConfig = onUpdateConfig,
+                    onFeedback = onFeedback
+                )
+
+                TaskSettingsPage.CODING_MEMORY -> CodingWorkspaceMemoryPage(
+                    taskState = taskState,
+                    onUpdateConfig = onUpdateConfig,
                     onFeedback = onFeedback
                 )
 
@@ -305,477 +427,751 @@ fun TaskAgentSettingsScreen(
 }
 
 @Composable
-private fun AiConfigurationSection(
+private fun HubQuickTile(
+    title: String,
+    label: String,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xFF1E293B))
+            .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp, horizontal = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelLarge,
+            color = accent,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = Color(0xFF94A3B8)
+        )
+    }
+}
+
+@Composable
+private fun AntigravityEngineAuthPage(
     taskState: TaskAgentUiState,
     onUpdateConfig: ((TaskAgentConfig) -> TaskAgentConfig) -> Unit,
-    onSaveApiKey: (String, String) -> Unit,
-    onFetchModels: () -> Unit,
-    onTestConnection: () -> Unit,
     onFeedback: (String) -> Unit
 ) {
     val cfg = taskState.config
-    var primaryKeyInput by remember(cfg.primaryProvider) { mutableStateOf("") }
-    var showPrimaryKey by remember { mutableStateOf(false) }
-    var modelSearchQuery by remember(cfg.primaryProvider) { mutableStateOf("") }
-    var fallbackKeyInput by remember(cfg.fallbackProvider) { mutableStateOf("") }
-    var showAdvanced by remember { mutableStateOf(false) }
+    val agy = taskState.agyBridgeStatus
+    val context = LocalContext.current
+    val bridgeSvc by com.venomai.free.terminal.VenomBridgeService.state.collectAsState()
+    var authCodeInput by remember { mutableStateOf("") }
 
-    SettingsCard(
-        title = "Primary AI Provider",
-        subtitle = "Per-provider encrypted API key vault • BYOK works on all plans"
+    // Hero Status Card
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(Color(0xFF0F172A))
+            .border(1.dp, Color(0xFF334155), RoundedCornerShape(22.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            TaskAiProvider.entries.forEach { provider ->
-                val isSelected = cfg.primaryProvider == provider
-                val hasKey = provider in taskState.savedProviders
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(if (isSelected) ClayColors.AccentBlue else ClayColors.UserBubbleSky.copy(alpha = 0.65f))
-                        .border(
-                            1.dp,
-                            if (isSelected) ClayColors.AccentBlue else ClayColors.AccentBlue.copy(alpha = 0.25f),
-                            RoundedCornerShape(14.dp)
-                        )
-                        .clickable {
-                            onUpdateConfig {
-                                it.copy(primaryProvider = provider)
+            Text(
+                text = when {
+                    !agy.bridgeOnline -> "Bridge Offline"
+                    !agy.authenticated -> "Sign-In Required"
+                    else -> "Authenticated & Ready"
+                },
+                style = MaterialTheme.typography.titleMedium,
+                color = when {
+                    !agy.bridgeOnline -> Color(0xFFF87171)
+                    !agy.authenticated -> Color(0xFFFBBF24)
+                    else -> Color(0xFF34D399)
+                },
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "agy ${agy.cliVersion.ifBlank { "1.5+" }}",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color(0xFF94A3B8),
+                fontFamily = FontFamily.Monospace
+            )
+        }
+        Text(
+            text = if (agy.bridgeOnline && agy.authenticated) {
+                "100% rate-limit-free Antigravity CLI active • ${agy.models.size} Google-plan models synced."
+            } else {
+                "Sign in with your official Google account via Antigravity CLI. Zero API keys required."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = Color(0xFFCBD5E1)
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionPill(if (taskState.isCheckingAgyBridge) "Checking..." else "Sync Bridge") {
+                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyBridgeStatus()
+            }
+            if (agy.bridgeOnline && !agy.authenticated) {
+                ActionPill("Official Sign-In") {
+                    com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.triggerAgyLogin { authUrl, msg ->
+                        onFeedback(msg)
+                        if (authUrl.isNotBlank()) {
+                            runCatching {
+                                val i = Intent(Intent.ACTION_VIEW, Uri.parse(authUrl))
+                                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                context.startActivity(i)
                             }
                         }
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    if (hasKey) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_check),
-                            contentDescription = "Key Saved",
-                            tint = if (isSelected) Color.White else Color(0xFF10B981),
-                            modifier = Modifier.size(13.dp)
-                        )
                     }
-                    Text(
-                        text = provider.displayName,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (isSelected) Color.White else ClayColors.TextDark,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1
-                    )
+                }
+            }
+            if (agy.bridgeOnline && agy.authenticated) {
+                ActionPill("Sign Out") {
+                    com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.logoutAgyBridge { msg ->
+                        onFeedback(msg)
+                    }
                 }
             }
         }
+    }
 
-        if (cfg.primaryProvider == TaskAiProvider.CUSTOM) {
-            Spacer(modifier = Modifier.height(8.dp))
+    // OAuth Auth Code / Token Paste Card
+    if (agy.bridgeOnline && !agy.authenticated) {
+        SettingsCard(
+            title = "Paste Antigravity Auth Code / Token",
+            subtitle = "Browser sign-in ke baad jo token/code mile use yahan paste karke Submit dabao"
+        ) {
             ClayTextField(
-                value = cfg.customBaseUrl,
-                onValueChange = { url -> onUpdateConfig { it.copy(customBaseUrl = url) } },
-                label = "Custom Base URL (OpenAI-Compatible)",
-                placeholder = "https://api.example.com/v1"
-            )
-        }
-
-        if (cfg.primaryProvider == TaskAiProvider.ANTIGRAVITY_CLI) {
-            val agy = taskState.agyBridgeStatus
-            val settingsCtx = androidx.compose.ui.platform.LocalContext.current
-            Spacer(modifier = Modifier.height(8.dp))
-            ClayTextField(
-                value = cfg.agyBridgeUrl,
-                onValueChange = { url -> onUpdateConfig { it.copy(agyBridgeUrl = url) } },
-                label = "Antigravity CLI Local Bridge URL",
-                placeholder = "http://127.0.0.1:8787"
+                value = authCodeInput,
+                onValueChange = { authCodeInput = it },
+                label = "OAuth Auth Code / Token",
+                placeholder = "Paste copied token here..."
             )
             Spacer(modifier = Modifier.height(8.dp))
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(if (agy.authenticated) Color(0x1810B981) else Color(0x1AF59E0B))
-                    .border(
-                        1.dp,
-                        if (agy.authenticated) Color(0x4410B981) else Color(0x55F59E0B),
-                        RoundedCornerShape(14.dp)
-                    )
-                    .padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    text = when {
-                        !agy.bridgeOnline -> "Bridge Offline — Termux mein venom_agy_bridge.mjs chalayein"
-                        !agy.authenticated -> "Bridge Online (agy ${agy.cliVersion}) — Official Google Sign-In Required"
-                        else -> "Authenticated • agy ${agy.cliVersion} • ${agy.models.size} Google-plan models"
-                    },
-                    style = MaterialTheme.typography.labelMedium,
-                    color = ClayColors.TextDark,
-                    fontWeight = FontWeight.Bold
-                )
-                if (agy.quotaText.isNotBlank()) {
-                    Text(
-                        text = "Quota / Usage:\n${agy.quotaText.take(420)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ClayColors.TextMuted
-                    )
+            ActionPill("Submit Auth Code") {
+                if (authCodeInput.isNotBlank()) {
+                    val code = authCodeInput.trim()
+                    authCodeInput = ""
+                    com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.submitAgyAuthCode(code) { _, msg ->
+                        onFeedback(msg)
+                    }
+                } else {
+                    onFeedback("Pehle Auth Code / Token paste karein.")
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ActionPill(
-                        label = if (taskState.isCheckingAgyBridge) "Syncing..." else "Sync Bridge & Quota",
-                        tint = ClayColors.AccentBlue
+            }
+        }
+    }
+
+    // 24/7 Background Service & Bridge Endpoint
+    SettingsCard(
+        title = "24/7 Background Engine Service",
+        subtitle = "Auto-manages Built-In Linux Engine & Bridge watchdog (${bridgeSvc.mode})"
+    ) {
+        ToggleRow(
+            title = "Keep Coding Engine Alive 24/7",
+            subtitle = "Runs Foreground Service + Auto-Start on phone reboot",
+            checked = cfg.agyKeepAlive24x7,
+            onCheckedChange = { enabled ->
+                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.setBridgeKeepAlive24x7(enabled)
+                onFeedback(if (enabled) "24/7 Coding Engine enabled!" else "24/7 Keep-Alive disabled.")
+            }
+        )
+        Text(
+            text = "Service Status: ${bridgeSvc.lastStatusText}",
+            style = MaterialTheme.typography.labelSmall,
+            color = if (bridgeSvc.bridgeReachable) Color(0xFF059669) else ClayColors.TextMuted,
+            fontWeight = FontWeight.SemiBold
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        ClayTextField(
+            value = cfg.agyBridgeUrl,
+            onValueChange = { u -> onUpdateConfig { it.copy(agyBridgeUrl = u) } },
+            label = "Local Bridge Endpoint",
+            placeholder = "http://127.0.0.1:8787"
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionPill("Start / Restart Engine") {
+                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.startOrRestartBridgeService()
+                onFeedback("Starting Venom Coding Engine service...")
+            }
+            ActionPill("Copy Termux Cmd") {
+                val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cm.setPrimaryClip(
+                    android.content.ClipData.newPlainText(
+                        "agy_bridge",
+                        "node "/storage/emulated/0/Venom Ai/venom-ai/scripts/venom_agy_bridge.mjs""
+                    )
+                )
+                onFeedback("Termux bridge command copied!")
+            }
+        }
+    }
+}
+
+@Composable
+private fun AntigravityModelsStudioPage(
+    taskState: TaskAgentUiState,
+    onUpdateConfig: ((TaskAgentConfig) -> TaskAgentConfig) -> Unit,
+    onFeedback: (String) -> Unit
+) {
+    val cfg = taskState.config
+    val agy = taskState.agyBridgeStatus
+    var searchQuery by remember { mutableStateOf("") }
+
+    val modelEntries = remember(agy.modelEntries, agy.models, taskState.fetchedModels) {
+        when {
+            agy.modelEntries.isNotEmpty() -> agy.modelEntries
+            agy.models.isNotEmpty() -> agy.models.map { com.venomai.free.taskagent.AgyModelInfo(it, it) }
+            else -> taskState.fetchedModels.map { com.venomai.free.taskagent.AgyModelInfo(it, it) }
+        }
+    }
+    val filtered = remember(modelEntries, searchQuery) {
+        val q = searchQuery.trim()
+        if (q.isBlank()) modelEntries
+        else modelEntries.filter {
+            it.id.contains(q, ignoreCase = true) ||
+                it.displayName.contains(q, ignoreCase = true) ||
+                it.tier.contains(q, ignoreCase = true)
+        }
+    }
+
+    // Reasoning Effort & Execution Mode Studio Card
+    SettingsCard(
+        title = "Reasoning Effort & Execution Mode",
+        subtitle = "Direct Antigravity CLI flags (--effort, --mode, --sandbox, --continue)"
+    ) {
+        Text("Reasoning Effort", style = MaterialTheme.typography.labelMedium, color = ClayColors.TextDark, fontWeight = FontWeight.Bold)
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            listOf("none", "low", "medium", "high", "xhigh", "max").forEach { eff ->
+                SelectableChip(
+                    label = eff.uppercase(),
+                    selected = cfg.agyEffort.equals(eff, ignoreCase = true),
+                    onClick = { onUpdateConfig { it.copy(agyEffort = eff) } }
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        Text("Agent Execution Mode", style = MaterialTheme.typography.labelMedium, color = ClayColors.TextDark, fontWeight = FontWeight.Bold)
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("accept-edits" to "Accept Edits", "auto" to "Full Auto", "plan" to "Plan Only").forEach { (id, label) ->
+                SelectableChip(
+                    label = label,
+                    selected = cfg.agyMode.equals(id, ignoreCase = true),
+                    onClick = { onUpdateConfig { it.copy(agyMode = id) } }
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        ToggleRow(
+            title = "Session Continuity (--continue)",
+            subtitle = "Continue active Antigravity CLI coding context across turns",
+            checked = cfg.agyContinueSession,
+            onCheckedChange = { v -> onUpdateConfig { it.copy(agyContinueSession = v) } }
+        )
+        ToggleRow(
+            title = "Terminal Sandbox (--sandbox)",
+            subtitle = "Keep shell execution inside restricted Antigravity sandbox",
+            checked = cfg.agySandbox,
+            onCheckedChange = { v -> onUpdateConfig { it.copy(agySandbox = v) } }
+        )
+    }
+
+    // Live Models Catalog
+    SettingsCard(
+        title = "Live Google-Plan Models (${modelEntries.size})",
+        subtitle = "100% fetched directly from `agy models` — zero hardcoded or rate-limited APIs"
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            ActionPill(if (taskState.isCheckingAgyBridge) "Syncing..." else "Refresh Live Models") {
+                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyBridgeStatus()
+                onFeedback("Refreshing live Antigravity models...")
+            }
+            if (taskState.isCheckingAgyBridge) {
+                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = ClayColors.AccentBlue)
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        ClayTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            label = "Filter Models",
+            placeholder = "Search Gemini 4, Claude, High, XHigh..."
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+
+        if (filtered.isEmpty()) {
+            Text(
+                text = if (!agy.bridgeOnline) {
+                    "Bridge offline hai — pehle Engine & Auth page se bridge connect karein."
+                } else if (!agy.authenticated) {
+                    "Sign-in required — Official Sign-In complete karte hi aapke plan ke models yahan load ho jayenge."
+                } else {
+                    "Koi matching model nahi mila."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = ClayColors.TextMuted
+            )
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                filtered.forEach { m ->
+                    val selected = cfg.primaryModel.trim().equals(m.id, ignoreCase = true)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(if (selected) Color(0xFF0F172A) else ClayColors.UserBubbleSky.copy(alpha = 0.55f))
+                            .border(
+                                width = if (selected) 1.5.dp else 1.dp,
+                                color = if (selected) Color(0xFF38BDF8) else ClayColors.AccentBlue.copy(alpha = 0.2f),
+                                shape = RoundedCornerShape(16.dp)
+                            )
+                            .clickable {
+                                onUpdateConfig { it.withSavedModelFor(TaskAiProvider.ANTIGRAVITY_CLI, m.id, clearValidationFlag = true) }
+                                onFeedback("Active model: ${m.displayName}")
+                            }
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyBridgeStatus { st ->
-                            onFeedback(
-                                when {
-                                    !st.bridgeOnline -> "Bridge offline."
-                                    !st.authenticated -> "Sign-in required in Antigravity CLI."
-                                    else -> "Synced ${st.models.size} models & quota!"
-                                }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = m.displayName,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = if (selected) Color.White else ClayColors.TextDark,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = m.id,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (selected) Color(0xFF94A3B8) else ClayColors.TextMuted,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+                        Text(
+                            text = m.tier.uppercase(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (selected) Color(0xFF38BDF8) else ClayColors.AccentBlue,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (selected) Color(0xFF1E293B) else ClayColors.AccentBlue.copy(alpha = 0.12f))
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                        if (selected) {
+                            Text(
+                                text = "✓",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = Color(0xFF34D399),
+                                fontWeight = FontWeight.ExtraBold
                             )
                         }
                     }
-                    if (!agy.authenticated) {
-                        ActionPill("Official Sign-In", tint = Color(0xFF10B981)) {
-                            com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.triggerAgyLogin { authUrl, msg ->
-                                onFeedback(msg)
-                                if (authUrl.isNotBlank()) {
-                                    runCatching {
-                                        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(authUrl))
-                                        intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        settingsCtx.startActivity(intent)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                if (agy.bridgeOnline && !agy.authenticated) {
-                    var agyCodeInput by remember { mutableStateOf("") }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = agyCodeInput,
-                            onValueChange = { agyCodeInput = it },
-                            label = { Text("Paste Auth Code / Token") },
-                            placeholder = { Text("Browser se mila token yahan paste karein") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                            colors = clayTextFieldColors()
-                        )
-                        ActionPill("Submit", tint = Color(0xFF059669)) {
-                            if (agyCodeInput.isNotBlank()) {
-                                val code = agyCodeInput.trim()
-                                agyCodeInput = ""
-                                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.submitAgyAuthCode(code) { _, msg ->
-                                    onFeedback(msg)
-                                }
-                            } else {
-                                onFeedback("Pehle copied Auth Code / Token paste karo.")
-                            }
-                        }
-                    }
                 }
             }
         }
+    }
+}
 
-        // Masked saved key status badge + Clear button
-        if (taskState.primaryMaskedKey.isNotBlank()) {
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0x1810B981))
-                    .border(1.dp, Color(0x4410B981), RoundedCornerShape(12.dp))
-                    .padding(horizontal = 10.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_key),
-                        contentDescription = null,
-                        tint = Color(0xFF10B981),
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Text(
-                        text = "${cfg.primaryProvider.displayName}: ${taskState.primaryMaskedKey}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ClayColors.TextDark,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+@Composable
+private fun AntigravityQuotaUsagePage(
+    taskState: TaskAgentUiState,
+    onFeedback: (String) -> Unit
+) {
+    val agy = taskState.agyBridgeStatus
+    val cfg = taskState.config
+
+    // Live Telemetry Banner
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(Color(0xFF0F172A))
+            .border(1.dp, Color(0xFF334155), RoundedCornerShape(22.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column {
                 Text(
-                    text = "Clear",
+                    text = "Account Quota & Telemetry",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = if (agy.authenticated) "Live data from `agy usage`" else "Sign in to load account quota",
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFFEF4444),
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clickable {
-                        onSaveApiKey("clear_primary", "")
-                        onFeedback("${cfg.primaryProvider.displayName} API key cleared.")
-                    }
+                    color = Color(0xFF94A3B8)
                 )
             }
-            val mismatchOwner = taskState.primaryKeyMismatchProvider
-            if (mismatchOwner != null) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0x22F59E0B))
-                        .border(1.dp, Color(0x66F59E0B), RoundedCornerShape(12.dp))
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "Ye ${mismatchOwner.displayName} key hai, ${cfg.primaryProvider.displayName} ki nahi.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFFF59E0B),
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(modifier = Modifier.size(8.dp))
-                    Text(
-                        text = "Move to ${mismatchOwner.displayName}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ClayColors.AccentBlue,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.clickable {
-                            onSaveApiKey("move_primary_to_detected", "")
-                            onFeedback("Key moved to ${mismatchOwner.displayName}.")
-                        }
-                    )
-                }
+            ActionPill(if (taskState.isCheckingAgyBridge) "Syncing..." else "Refresh") {
+                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyBridgeStatus()
+                onFeedback("Refreshing live quota...")
             }
         }
 
-        if (cfg.primaryProvider != TaskAiProvider.ANTIGRAVITY_CLI) {
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(
-                value = primaryKeyInput,
-                onValueChange = { primaryKeyInput = it },
-                label = { Text(if (taskState.hasPrimaryKey) "Replace ${cfg.primaryProvider.displayName} Key" else "${cfg.primaryProvider.displayName} API Key") },
-                placeholder = { Text("Paste key (sk-or-... / gsk_... / AIza / AQ.)") },
-                singleLine = true,
-                visualTransformation = if (showPrimaryKey) VisualTransformation.None else PasswordVisualTransformation(),
-                trailingIcon = {
-                    Icon(
-                        painter = painterResource(id = if (showPrimaryKey) R.drawable.ic_eye_off else R.drawable.ic_eye),
-                        contentDescription = "Toggle Key Visibility",
-                        tint = ClayColors.TextMuted,
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            HubQuickTile(
+                title = agy.cliVersion.ifBlank { "--" },
+                label = "CLI Version",
+                accent = Color(0xFF38BDF8),
+                modifier = Modifier.weight(1f)
+            ) {}
+            HubQuickTile(
+                title = "${agy.models.size}",
+                label = "Plan Models",
+                accent = Color(0xFF34D399),
+                modifier = Modifier.weight(1f)
+            ) {}
+            HubQuickTile(
+                title = "${agy.uptimeSec}s",
+                label = "Bridge Up",
+                accent = Color(0xFFA78BFA),
+                modifier = Modifier.weight(1f)
+            ) {}
+        }
+    }
+
+    // Parsed Quota Meters
+    if (agy.quotaMetrics.isNotEmpty()) {
+        SettingsCard(
+            title = "Live Quota Breakdown",
+            subtitle = "Parsed directly from your official Antigravity CLI account"
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                agy.quotaMetrics.forEach { metric ->
+                    Column(
                         modifier = Modifier
-                            .size(18.dp)
-                            .clickable { showPrimaryKey = !showPrimaryKey }
-                    )
-                },
-                modifier = Modifier.weight(1f),
-                colors = clayTextFieldColors()
-            )
-            ActionPill("Save") {
-                if (primaryKeyInput.isNotBlank()) {
-                    onSaveApiKey("primary", primaryKeyInput)
-                    primaryKeyInput = ""
-                    onFeedback("${cfg.primaryProvider.displayName} API key saved securely.")
-                } else {
-                    onFeedback("Pehle API key paste karo.")
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(ClayColors.UserBubbleSky.copy(alpha = 0.55f))
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = metric.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = ClayColors.TextDark,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = metric.valueText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ClayColors.AccentBlue,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        val pct = metric.percent
+                        if (pct != null) {
+                            val barColor = when {
+                                pct >= 85 -> Color(0xFFEF4444)
+                                pct >= 60 -> Color(0xFFF59E0B)
+                                else -> Color(0xFF10B981)
+                            }
+                            LinearProgressIndicator(
+                                progress = { (pct / 100f).coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp)),
+                                color = barColor,
+                                trackColor = Color(0x22000000)
+                            )
+                        }
+                    }
                 }
             }
         }
+    }
+
+    // Raw CLI Quota Output Terminal
+    SettingsCard(
+        title = "Live `agy usage` Output",
+        subtitle = "Active model: ${cfg.primaryModel.ifBlank { "default" }} • Effort: ${cfg.agyEffort.uppercase()}"
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0xFF0F172A))
+                .padding(12.dp)
+        ) {
+            Text(
+                text = agy.quotaText.ifBlank {
+                    if (!agy.bridgeOnline) "Bridge offline. Start Built-In Engine or Termux bridge and tap Refresh."
+                    else "No quota output yet — tap Refresh to query `agy usage`."
+                },
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp
+                ),
+                color = Color(0xFFE2E8F0)
+            )
+        }
+    }
+}
+
+@Composable
+private fun BuiltInLinuxEnginePage(
+    taskState: TaskAgentUiState,
+    onUpdateConfig: ((TaskAgentConfig) -> TaskAgentConfig) -> Unit,
+    onFeedback: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val linuxState by com.venomai.free.terminal.VenomLinuxEnvManager.state.collectAsState()
+    val bridgeSvc by com.venomai.free.terminal.VenomBridgeService.state.collectAsState()
+    var rootfsUrl by remember { mutableStateOf(com.venomai.free.terminal.VenomLinuxEnvManager.DEFAULT_ROOTFS_URL) }
+    var expectedSha256 by remember { mutableStateOf("") }
+
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        com.venomai.free.terminal.VenomLinuxEnvManager.refreshState(context)
+    }
+
+    SettingsCard(
+        title = "Venom Built-In Linux Engine (~350-400 MB)",
+        subtitle = "Zero-Termux standalone ARM64 RootFS (Node 22 + Python 3 + Git + PRoot)"
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = linuxState.statusMessage,
+                style = MaterialTheme.typography.bodySmall,
+                color = when (linuxState.status) {
+                    com.venomai.free.terminal.LinuxEnvStatus.INSTALLED -> Color(0xFF059669)
+                    com.venomai.free.terminal.LinuxEnvStatus.ERROR -> Color(0xFFBE123C)
+                    else -> ClayColors.TextDark
+                },
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = if (linuxState.prootAvailable) "PRoot OK" else "RootFS",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (linuxState.prootAvailable) Color(0xFF059669) else ClayColors.TextMuted,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        if (linuxState.status == com.venomai.free.terminal.LinuxEnvStatus.DOWNLOADING ||
+            linuxState.status == com.venomai.free.terminal.LinuxEnvStatus.EXTRACTING
+        ) {
+            Spacer(modifier = Modifier.height(8.dp))
+            LinearProgressIndicator(
+                progress = { (linuxState.progressPercent / 100f).coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                color = ClayColors.AccentBlue
+            )
         }
 
         Spacer(modifier = Modifier.height(8.dp))
         ClayTextField(
-            value = cfg.primaryModel,
-            onValueChange = { m -> onUpdateConfig { it.copy(primaryModel = m) } },
-            label = "Model ID",
-            placeholder = "Fetch live models and pick one"
+            value = rootfsUrl,
+            onValueChange = { rootfsUrl = it },
+            label = "ARM64 RootFS Archive URL (.tar.gz)",
+            placeholder = com.venomai.free.terminal.VenomLinuxEnvManager.DEFAULT_ROOTFS_URL
         )
-
-        val typedModel = cfg.primaryModel.trim()
-        val showNotInCacheWarning = typedModel.isNotBlank() &&
-            taskState.fetchedModels.isNotEmpty() &&
-            taskState.fetchedModels.none { it.equals(typedModel, ignoreCase = true) }
-        if (showNotInCacheWarning) {
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "Model '$typedModel' is not in the fetched chat models list for ${cfg.primaryProvider.displayName}.",
-                style = MaterialTheme.typography.labelSmall,
-                color = Color(0xFFF59E0B),
-                fontWeight = FontWeight.SemiBold
-            )
-        }
-
-        if (taskState.fetchedModels.size >= 4) {
-            Spacer(modifier = Modifier.height(6.dp))
-            ClayTextField(
-                value = modelSearchQuery,
-                onValueChange = { modelSearchQuery = it },
-                label = "Search ${taskState.fetchedModels.size} chat models",
-                placeholder = "Filter fetched chat models..."
-            )
-        }
-
-        val baseModels = taskState.fetchedModels
-        val filteredModels = if (modelSearchQuery.isBlank()) {
-            baseModels.take(18)
-        } else {
-            baseModels.filter { it.contains(modelSearchQuery.trim(), ignoreCase = true) }.take(24)
-        }
-        if (filteredModels.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                filteredModels.forEach { m ->
-                    SelectableChip(
-                        label = m,
-                        selected = cfg.primaryModel.trim().equals(m, ignoreCase = true),
-                        onClick = { onUpdateConfig { it.withSavedModelFor(cfg.primaryProvider, m, clearValidationFlag = true) } }
-                    )
-                }
-            }
-        }
-
+        Spacer(modifier = Modifier.height(6.dp))
+        ClayTextField(
+            value = expectedSha256,
+            onValueChange = { expectedSha256 = it },
+            label = "Optional SHA-256 Checksum",
+            placeholder = "Leave empty or paste 64-char SHA-256"
+        )
         Spacer(modifier = Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            ActionPill(if (taskState.isFetchingModels) "Fetching..." else "Fetch Live Models") {
-                if (primaryKeyInput.isNotBlank()) {
-                    onSaveApiKey("primary", primaryKeyInput)
-                    primaryKeyInput = ""
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            when (linuxState.status) {
+                com.venomai.free.terminal.LinuxEnvStatus.DOWNLOADING,
+                com.venomai.free.terminal.LinuxEnvStatus.EXTRACTING -> {
+                    ActionPill("Cancel") {
+                        com.venomai.free.terminal.VenomLinuxEnvManager.cancelInstall(context)
+                        onFeedback("Linux Engine install cancelled.")
+                    }
                 }
-                onFetchModels()
-            }
-            ActionPill(if (taskState.isTestingConnection) "Testing..." else "Test Connection") {
-                if (primaryKeyInput.isNotBlank()) {
-                    onSaveApiKey("primary", primaryKeyInput)
-                    primaryKeyInput = ""
+                com.venomai.free.terminal.LinuxEnvStatus.INSTALLED -> {
+                    ActionPill("Reinstall") {
+                        com.venomai.free.terminal.VenomLinuxEnvManager.startInstall(context, rootfsUrl, expectedSha256)
+                    }
+                    ActionPill("Uninstall (Free Space)") {
+                        com.venomai.free.terminal.VenomLinuxEnvManager.uninstall(context)
+                        onFeedback("Built-In Linux Engine uninstalled.")
+                    }
                 }
-                onTestConnection()
-            }
-            if (taskState.isFetchingModels || taskState.isTestingConnection) {
-                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = ClayColors.AccentBlue)
+                else -> {
+                    ActionPill("Download & Install (~350 MB)") {
+                        com.venomai.free.terminal.VenomLinuxEnvManager.startInstall(context, rootfsUrl, expectedSha256)
+                        onFeedback("Downloading Venom Built-In Linux Engine...")
+                    }
+                }
             }
         }
+    }
 
-        if (!taskState.connectionStatusMessage.isNullOrBlank()) {
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = taskState.connectionStatusMessage,
-                style = MaterialTheme.typography.labelSmall,
-                color = when {
-                    taskState.connectionStatusMessage.startsWith("Connected") || taskState.connectionStatusMessage.startsWith("Fetched") -> Color(0xFF10B981)
-                    taskState.connectionStatusMessage.startsWith("Model ") -> Color(0xFFF59E0B)
-                    else -> Color(0xFFEF4444)
-                },
-                fontWeight = FontWeight.SemiBold
+    SettingsCard(
+        title = "Engine Watchdog Service",
+        subtitle = "Mode: ${bridgeSvc.mode} • Restarts: ${bridgeSvc.restartCount}"
+    ) {
+        Text(
+            text = bridgeSvc.lastStatusText,
+            style = MaterialTheme.typography.bodySmall,
+            color = ClayColors.TextDark
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        ToggleRow(
+            title = "24/7 Keep-Alive & Auto-Start on Boot",
+            subtitle = "Automatically keeps Built-In Linux Bridge alive in background",
+            checked = taskState.config.agyKeepAlive24x7,
+            onCheckedChange = { enabled ->
+                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.setBridgeKeepAlive24x7(enabled)
+                onFeedback(if (enabled) "24/7 Engine Service enabled!" else "24/7 Engine Service stopped.")
+            }
+        )
+        ActionPill("Start / Restart Bridge Service") {
+            com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.startOrRestartBridgeService()
+            onFeedback("Venom Bridge Service restarted.")
+        }
+    }
+}
+
+@Composable
+private fun CodingWorkspaceMemoryPage(
+    taskState: TaskAgentUiState,
+    onUpdateConfig: ((TaskAgentConfig) -> TaskAgentConfig) -> Unit,
+    onFeedback: (String) -> Unit
+) {
+    val cfg = taskState.config
+    var newMemoryNote by remember { mutableStateOf("") }
+    var newMemoryScope by remember { mutableStateOf("global") }
+
+    SettingsCard(
+        title = "Coding Workspace Mode",
+        subtitle = "Choose where Antigravity CLI reads, writes & edits project files"
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SelectableChip(
+                label = "Isolated Sandbox",
+                selected = cfg.codingWorkspaceMode != "CUSTOM",
+                onClick = { onUpdateConfig { it.copy(codingWorkspaceMode = "SANDBOX") } }
+            )
+            SelectableChip(
+                label = "Custom Folder",
+                selected = cfg.codingWorkspaceMode == "CUSTOM",
+                onClick = { onUpdateConfig { it.copy(codingWorkspaceMode = "CUSTOM") } }
+            )
+        }
+        if (cfg.codingWorkspaceMode == "CUSTOM") {
+            Spacer(modifier = Modifier.height(8.dp))
+            ClayTextField(
+                value = cfg.customCodingWorkspacePath,
+                onValueChange = { p -> onUpdateConfig { it.copy(customCodingWorkspacePath = p) } },
+                label = "Custom Project Folder Path",
+                placeholder = "/storage/emulated/0/Venom Ai/venom-ai"
             )
         }
     }
 
-    // Collapsible Advanced card (Fallback, Heavy Model, Temperature & Max Tokens)
     SettingsCard(
-        title = "Advanced: Fallback, Heavy Model & Tuning",
-        subtitle = if (showAdvanced) "Tap to collapse" else "Auto-fallback, fast/heavy routing, temperature & token limit",
-        onHeaderClick = { showAdvanced = !showAdvanced }
+        title = "Long-Term Coding Memory (${taskState.codingMemories.size})",
+        subtitle = "Automatically injected into every Antigravity CLI coding session"
     ) {
-        AnimatedVisibility(visible = showAdvanced) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                ToggleRow(
-                    title = "Auto-Fallback Provider",
-                    subtitle = "Switch automatically if Primary provider fails",
-                    checked = cfg.fallbackEnabled,
-                    onCheckedChange = { v -> onUpdateConfig { it.copy(fallbackEnabled = v) } }
-                )
-                if (cfg.fallbackEnabled) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SelectableChip(label = "Global Rule", selected = newMemoryScope == "global", onClick = { newMemoryScope = "global" })
+            SelectableChip(label = "Current Project", selected = newMemoryScope == "project", onClick = { newMemoryScope = "project" })
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        ClayTextField(
+            value = newMemoryNote,
+            onValueChange = { newMemoryNote = it },
+            label = "Add Coding Preference / Architecture Rule",
+            placeholder = "e.g., Always use Kotlin + Material 3, never touch whatsapp/"
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionPill("Save Memory") {
+                if (newMemoryNote.isNotBlank()) {
+                    val scopeTag = if (newMemoryScope == "global") "global" else {
+                        java.io.File(cfg.customCodingWorkspacePath.trim()).name.ifBlank { "venom_sandbox" }
+                    }
+                    com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.addCodingMemoryNote(scopeTag, "preference", newMemoryNote)
+                    newMemoryNote = ""
+                    onFeedback("Coding memory saved!")
+                }
+            }
+            if (taskState.codingMemories.isNotEmpty()) {
+                ActionPill("Clear All") {
+                    com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.clearCodingMemory()
+                    onFeedback("Coding memory cleared.")
+                }
+            }
+        }
+        if (taskState.codingMemories.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                taskState.codingMemories.take(15).forEach { entry ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(ClayColors.UserBubbleSky.copy(alpha = 0.55f))
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        TaskAiProvider.entries.forEach { p ->
-                            SelectableChip(
-                                label = p.displayName,
-                                selected = cfg.fallbackProvider == p,
-                                onClick = { onUpdateConfig { it.copy(fallbackProvider = p, fallbackModel = it.savedModelFor(p)) } }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "[${entry.scope}] ${entry.category}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ClayColors.AccentBlue,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = entry.content,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ClayColors.TextDark
                             )
                         }
-                    }
-                    ClayTextField(
-                        value = cfg.fallbackModel,
-                        onValueChange = { m -> onUpdateConfig { it.copy(fallbackModel = m) } },
-                        label = "Fallback Model ID",
-                        placeholder = "Fetch live models on fallback provider"
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = fallbackKeyInput,
-                            onValueChange = { fallbackKeyInput = it },
-                            label = { Text(if (taskState.hasFallbackKey) "Fallback Key (${taskState.fallbackMaskedKey.ifBlank { "Saved" }})" else "Fallback API Key") },
-                            singleLine = true,
-                            visualTransformation = PasswordVisualTransformation(),
-                            modifier = Modifier.weight(1f),
-                            colors = clayTextFieldColors()
-                        )
-                        ActionPill("Save") {
-                            if (fallbackKeyInput.isNotBlank()) {
-                                onSaveApiKey("fallback", fallbackKeyInput)
-                                fallbackKeyInput = ""
-                                onFeedback("${cfg.fallbackProvider.displayName} fallback key saved.")
-                            }
-                        }
-                    }
-                }
-                ToggleRow(
-                    title = "Use Heavy Model for Complex Tasks",
-                    subtitle = "Route long/code tasks to Heavy model automatically",
-                    checked = cfg.useHeavyModelForComplex,
-                    onCheckedChange = { v -> onUpdateConfig { it.copy(useHeavyModelForComplex = v) } }
-                )
-                if (cfg.useHeavyModelForComplex) {
-                    ClayTextField(
-                        value = cfg.heavyModel,
-                        onValueChange = { m -> onUpdateConfig { it.copy(heavyModel = m) } },
-                        label = "Heavy Model ID",
-                        placeholder = "Enter a live heavy model ID"
-                    )
-                }
-
-                Text("Temperature", style = MaterialTheme.typography.labelMedium, color = ClayColors.TextDark, fontWeight = FontWeight.Bold)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(0.1, 0.35, 0.7, 1.0).forEach { t ->
-                        SelectableChip(
-                            label = "$t",
-                            selected = kotlin.math.abs(cfg.temperature - t) < 0.01,
-                            onClick = { onUpdateConfig { it.copy(temperature = t) } }
-                        )
-                    }
-                }
-
-                Text("Max Output Tokens", style = MaterialTheme.typography.labelMedium, color = ClayColors.TextDark, fontWeight = FontWeight.Bold)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(1024, 2048, 4096).forEach { tok ->
-                        SelectableChip(
-                            label = "$tok",
-                            selected = cfg.maxTokens == tok,
-                            onClick = { onUpdateConfig { it.copy(maxTokens = tok) } }
+                        Text(
+                            text = "✕",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color(0xFFBE123C),
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clickable {
+                                    com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.deleteCodingMemoryNote(entry.id)
+                                }
+                                .padding(6.dp)
                         )
                     }
                 }

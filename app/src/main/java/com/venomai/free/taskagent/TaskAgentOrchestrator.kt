@@ -59,14 +59,29 @@ class TaskAgentOrchestrator(
             val (migratedCfg, migrated) = configStore.migrateStaleModelsOnce(loadedCfg)
             var cfg = migratedCfg
             var didFixModel = migrated
-            if (cfg.primaryProvider == TaskAiProvider.GROQ && cfg.primaryModel.contains("allam", ignoreCase = true)) {
-                val cachedGroq = configStore.loadCachedModels(TaskAiProvider.GROQ).models
-                val better = cachedGroq.firstOrNull { TaskProviderClient.isChatModel(it) } ?: "llama-3.3-70b-versatile"
-                cfg = cfg.copy(primaryModel = better, fastModel = better).withSavedModelFor(TaskAiProvider.GROQ, better)
+            // Permanently migrate Tasks Agent away from rate-limited API providers to dedicated Antigravity CLI (agy)
+            if (cfg.primaryProvider != TaskAiProvider.ANTIGRAVITY_CLI || cfg.fallbackEnabled) {
+                val agySaved = cfg.savedModelsByProvider[TaskAiProvider.ANTIGRAVITY_CLI.name].orEmpty().trim()
+                cfg = cfg.copy(
+                    primaryProvider = TaskAiProvider.ANTIGRAVITY_CLI,
+                    primaryModel = agySaved,
+                    fastModel = agySaved,
+                    fallbackEnabled = false
+                )
+                didFixModel = true
+            }
+            // Clear stale legacy model IDs (e.g. gemma-4-31b-it, llama-*, gpt-*) that agy rejects
+            val lowerM = cfg.primaryModel.lowercase()
+            if (lowerM.contains("gemma") || lowerM.contains("llama") || lowerM.contains("allam") || lowerM.contains("deepseek") || lowerM.contains("qwen")) {
+                cfg = cfg.copy(primaryModel = "", fastModel = "")
                 didFixModel = true
             }
             if (didFixModel) {
                 configStore.saveConfig(cfg)
+            }
+            // Auto-start VenomBridgeService if user enabled 24/7 Keep-Alive
+            if (cfg.agyKeepAlive24x7) {
+                com.venomai.free.terminal.VenomBridgeService.start(appContext, keepAlive24x7 = true)
             }
             val cached = configStore.loadCachedModels(cfg.primaryProvider)
             val hist = if (cfg.keepTaskHistory) configStore.loadHistory() else emptyList()
@@ -324,7 +339,35 @@ class TaskAgentOrchestrator(
         }
     }
 
-    fun addCodingMemoryNote(scopeName: String, category: String, content: String) {
+    fun logoutAgyBridge(onDone: (String) -> Unit = {}) {
+        val url = _uiState.value.config.effectiveBaseUrl(TaskAiProvider.ANTIGRAVITY_CLI)
+        scope.launch {
+            val res = providerClient.logoutAgyBridge(url)
+            val msg = res.getOrElse { "Logout failed: ${it.message}" }
+            refreshAgyBridgeStatus()
+            onDone(msg)
+        }
+    }
+
+    fun setBridgeKeepAlive24x7(enabled: Boolean) {
+        updateConfig { it.copy(agyKeepAlive24x7 = enabled) }
+        if (enabled) {
+            com.venomai.free.terminal.VenomBridgeService.start(appContext, keepAlive24x7 = true)
+        } else {
+            com.venomai.free.terminal.VenomBridgeService.stop(appContext)
+        }
+    }
+
+    fun startOrRestartBridgeService() {
+        val keep = _uiState.value.config.agyKeepAlive24x7
+        com.venomai.free.terminal.VenomBridgeService.start(appContext, keepAlive24x7 = keep)
+        scope.launch {
+            delay(1500)
+            refreshAgyBridgeStatus()
+        }
+    }
+
+        fun addCodingMemoryNote(scopeName: String, category: String, content: String) {
         val updated = codingMemoryStore.addNote(scopeName, category, content)
         _uiState.update { it.copy(codingMemories = updated) }
     }
@@ -783,7 +826,139 @@ class TaskAgentOrchestrator(
             rawSelectedModel
         }
 
-        for (step in 1..maxSteps) {
+        // Dedicated Antigravity CLI (agy) real-time streaming execution
+        if (cfg.primaryProvider == TaskAiProvider.ANTIGRAVITY_CLI) {
+            val workspaceDir = if (cfg.codingWorkspaceMode == "CUSTOM" && cfg.customCodingWorkspacePath.isNotBlank()) {
+                cfg.customCodingWorkspacePath.trim()
+            } else {
+                fileEngine.getSandboxRoot().absolutePath
+            }
+            val effectiveModel = selectedModel.ifBlank {
+                _uiState.value.agyBridgeStatus.models.firstOrNull().orEmpty()
+            }
+            _uiState.update {
+                it.copy(
+                    liveWorkSteps = emptyList(),
+                    streamingPreviewText = "",
+                    activeStepLabel = "Connecting to Antigravity CLI (${effectiveModel.ifBlank { "default" }})..."
+                )
+            }
+
+            val streamRes = providerClient.streamAgyBridgeChat(
+                bridgeBaseUrl = cfg.effectiveBaseUrl(TaskAiProvider.ANTIGRAVITY_CLI),
+                modelId = effectiveModel,
+                effort = cfg.agyEffort,
+                mode = cfg.agyMode,
+                sandboxMode = cfg.agySandbox,
+                continueSession = cfg.agyContinueSession,
+                workspaceDir = workspaceDir,
+                systemPrompt = systemPrompt,
+                turns = conversation,
+                onLiveStep = { liveStep ->
+                    _uiState.update { st ->
+                        st.copy(
+                            activeStepLabel = liveStep.title,
+                            liveWorkSteps = (st.liveWorkSteps + liveStep).takeLast(30)
+                        )
+                    }
+                },
+                onTextDelta = { partial ->
+                    _uiState.update { st ->
+                        st.copy(streamingPreviewText = partial)
+                    }
+                }
+            )
+
+            val capturedSteps = _uiState.value.liveWorkSteps
+            if (!streamRes.success) {
+                _uiState.update {
+                    it.copy(
+                        isRunning = false,
+                        activeStepLabel = null,
+                        liveWorkSteps = emptyList(),
+                        streamingPreviewText = ""
+                    )
+                }
+                if (streamRes.httpCode == 401) {
+                    refreshAgyBridgeStatus()
+                }
+                val err = streamRes.errorMessage ?: "Antigravity CLI execution error."
+                appendAssistant(err, providerLabel = streamRes.usedProviderLabel, isError = true)
+                return err
+            }
+
+            // Persist real live steps into the collapsible timeline history before the final answer
+            capturedSteps.takeLast(14).forEach { ls ->
+                val detailSuffix = if (ls.detail.isNotBlank()) " — ${ls.detail}" else ""
+                appendMessage(
+                    TaskChatMessage(
+                        id = UUID.randomUUID().toString(),
+                        role = TaskMessageRole.TOOL,
+                        text = "${ls.title}$detailSuffix",
+                        toolName = ls.icon,
+                        isError = ls.icon == "error"
+                    )
+                )
+            }
+
+            // Auto-attach all files created or modified by Antigravity CLI in the workspace!
+            streamRes.touchedFiles.forEach { rawPath ->
+                val f = File(rawPath)
+                if (f.exists() && f.isFile && f.length() > 0L) {
+                    createdArtifacts.removeAll { it.localPath == f.absolutePath }
+                    createdArtifacts.add(
+                        TaskMediaArtifact(
+                            id = UUID.randomUUID().toString(),
+                            displayName = f.name,
+                            localPath = f.absolutePath,
+                            mimeType = guessMimeType(f.extension),
+                            mediaType = when {
+                                f.extension.equals("pdf", true) -> TaskMediaType.PDF
+                                f.extension.lowercase() in setOf("png", "jpg", "jpeg", "webp") -> TaskMediaType.IMAGE
+                                else -> TaskMediaType.FILE
+                            },
+                            sizeBytes = f.length()
+                        )
+                    )
+                }
+            }
+
+            val cleanFinal = sanitizeAssistantReply(streamRes.text)
+            _uiState.update {
+                it.copy(
+                    isRunning = false,
+                    activeStepLabel = null,
+                    liveWorkSteps = emptyList(),
+                    streamingPreviewText = ""
+                )
+            }
+            appendMessage(
+                TaskChatMessage(
+                    id = UUID.randomUUID().toString(),
+                    role = TaskMessageRole.ASSISTANT,
+                    text = cleanFinal,
+                    providerLabel = streamRes.usedProviderLabel,
+                    artifacts = createdArtifacts
+                )
+            )
+            if (createdArtifacts.isNotEmpty()) {
+                val activeProject = if (cfg.codingWorkspaceMode == "CUSTOM") {
+                    File(cfg.customCodingWorkspacePath.trim()).name.ifBlank { "custom_project" }
+                } else "venom_sandbox"
+                val updatedMem = codingMemoryStore.recordCodingExperience(
+                    projectName = activeProject,
+                    userPrompt = prompt,
+                    touchedFiles = createdArtifacts.map { it.displayName }
+                )
+                _uiState.update { it.copy(codingMemories = updatedMem) }
+            }
+            if (fromGeminiLive && cfg.liveInspectionEnabled && cfg.autoVoiceSummaryEnabled) {
+                onLiveInspectorMessage(cleanFinal.take(400))
+            }
+            return cleanFinal
+        }
+
+                for (step in 1..maxSteps) {
             _uiState.update { it.copy(activeStepLabel = if (step == 1) "Thinking it through..." else "Reviewing sandbox output (step $step)...") }
             var completion = callProviderWithFallback(cfg, selectedModel, systemPrompt, conversation)
             if (!completion.success && cfg.primaryProvider == TaskAiProvider.GROQ &&
