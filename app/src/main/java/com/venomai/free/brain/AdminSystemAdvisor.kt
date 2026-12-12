@@ -163,7 +163,7 @@ object AdminSystemAdvisor {
         val errorLogs = state.logs.filter { it.isError }
         val errCount = errorLogs.size
         val latestErrorHint = errorLogs.lastOrNull()?.let {
-            " | LatestError=[${it.tag}] ${sanitizeSensitive(it.message, state.settings.apiKey).take(90)}"
+            " | LatestError=[${it.tag}] ${sanitizeSensitive(it.message, state.settings.apiKey, license.licenseKeyId).take(90)}"
         }.orEmpty()
         val toolCount = GeminiLiveClient.getTotalDeclaredToolCount()
 
