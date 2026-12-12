@@ -336,7 +336,7 @@ class TaskAgentOrchestrator(
     private fun canUseAdvancedFeature(needsKeySlot: String = "primary"): Pair<Boolean, String?> {
         if (isPaidPlanProvider()) return true to null
         if (isByokVerifiedProvider()) return true to null
-        return false to "Ye feature PRO/MAX plan mein unlocked hai — ya Settings -> AI Configuration mein apni valid API key add karke Test Connection verify karein."
+        return false to "Linux Sandbox file builder PRO/MAX/ADMIN plans mein unlocked hai — ya Settings -> AI Configuration mein apni valid API key verify karein."
     }
 
     private fun resolvePrimaryKey(cfg: TaskAgentConfig): String {

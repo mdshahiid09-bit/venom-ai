@@ -242,7 +242,16 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     val taskAgentOrchestrator = com.venomai.free.taskagent.TaskAgentOrchestrator(
         context = appContext,
         fallbackGeminiKeyProvider = { _uiState.value.settings.apiKey },
-        isPaidPlanProvider = { entitlementManager.entitlement.value.isPaidSubscription },
+        isPaidPlanProvider = {
+            val st = _uiState.value
+            val isLiveMasterAdmin = com.venomai.free.auth.MasterAdminConfig.isVerifiedMasterAdmin(_authState.value.user) &&
+                _adminPlanPreviewMode.value == com.venomai.free.auth.AdminPlanPreviewMode.ADMIN
+            isLiveMasterAdmin ||
+                st.licenseState.isAdminLicense() ||
+                st.licenseState.hasActivePaidOrEvalAccess() ||
+                st.rtdbState.snapshot.freePlanPolicy.allowPremiumFeaturesOnFree ||
+                entitlementManager.entitlement.value.isPaidSubscription
+        },
         onLiveInspectorMessage = { summary ->
             appendTranscriptMessage(
                 role = TranscriptRole.VENOM,
@@ -5234,6 +5243,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 rtdbRepository.detachLicenseListener()
                 storage.saveCustomerLicenseState(adminLicense)
                 _uiState.update { it.copy(licenseState = adminLicense, errorBanner = null) }
+                refreshEntitlementsNow()
                 syncCurrentAuthUserToRtdb(licenseOverride = adminLicense)
                 syncAudioEngineOwnerGate()
                 addLog("ADMIN", "Verified Master Admin signed in (${user.email}) — Lifetime Admin Unlimited active")
@@ -5249,6 +5259,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 val cleanFree = CustomerLicenseState(ownerUid = user.uid, ownerEmail = user.email)
                 storage.saveCustomerLicenseState(cleanFree)
                 _uiState.update { it.copy(licenseState = cleanFree) }
+                refreshEntitlementsNow()
             }
 
             // 2. Auto-restore any RTDB-bound license key saved for this Google UID
@@ -5301,6 +5312,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 snackbarMessage = "Admin Plan Preview switched to ${mode.label} (auto-resets to ADMIN on restart)."
             )
         }
+        refreshEntitlementsNow()
         addLog("ADMIN", "Plan Preview switched to ${mode.label}")
     }
 
@@ -5320,6 +5332,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             val adminLic = com.venomai.free.auth.MasterAdminConfig.buildMasterAdminLicenseState(user)
             storage.saveCustomerLicenseState(adminLic)
             _uiState.update { it.copy(licenseState = adminLic) }
+            refreshEntitlementsNow()
             syncCurrentAuthUserToRtdb(licenseOverride = adminLic)
         }
         showSnackbar("RTDB Remote Config & Admin Role synced.")
@@ -5597,6 +5610,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                         snackbarMessage = "Master Admin Lifetime Unlimited verified."
                     )
                 }
+                refreshEntitlementsNow()
                 syncCurrentAuthUserToRtdb(licenseOverride = adminLicense)
             }
             return
@@ -6985,7 +6999,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         val favSummary = favoriteContactsRepo.buildAiContextSummary()
         val modeBlock = venomModeStore.buildPromptBlock(_venomModeConfig.value)
         val rulesBlock = venomRulesStore.buildPromptBlock()
-        val isProOrMax = state.licenseState.planTier == com.venomai.free.data.model.PlanTier.PRO ||
+        val isProOrMax = state.licenseState.isAdminLicense() ||
+            state.licenseState.planTier == com.venomai.free.data.model.PlanTier.PRO ||
             state.licenseState.planTier == com.venomai.free.data.model.PlanTier.MAX
         val secretCfg = _secretGfConfig.value
         val secretBlock = if (secretCfg.enabled) {

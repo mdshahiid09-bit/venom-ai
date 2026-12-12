@@ -641,7 +641,8 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
 
                 AppScreen.SecretSettingsSection -> {
                     val secretCfg by viewModel.secretGfConfig.collectAsStateWithLifecycle()
-                    val isProOrMax = uiState.licenseState.planTier == com.venomai.free.data.model.PlanTier.PRO ||
+                    val isProOrMax = uiState.licenseState.isAdminLicense() ||
+                        uiState.licenseState.planTier == com.venomai.free.data.model.PlanTier.PRO ||
                         uiState.licenseState.planTier == com.venomai.free.data.model.PlanTier.MAX
                     com.venomai.free.secret.SecretSettingsScreen(
                         config = secretCfg,
