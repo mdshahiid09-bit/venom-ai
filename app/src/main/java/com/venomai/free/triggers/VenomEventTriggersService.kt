@@ -252,7 +252,7 @@ class VenomEventTriggersService : Service() {
                 "$voiceStatus: $msg"
             }
             TriggerActionType.PLAY_FAVOURITE_SONG -> {
-                val mediaCfg = MusicYouTubeStore(applicationContext).loadConfig()
+                val mediaCfg = MusicYouTubeStore(applicationContext).load()
                 val song = mediaCfg.favouriteSong.ifBlank { "Top Hits" }
                 val spoken = rule.payloadText.ifBlank { "Favourite gaana chala rahi hoon." }
                 speakViaGeminiLive(spoken)
