@@ -1482,7 +1482,7 @@ class TaskAgentOrchestrator(
         val projectTag = if (cfg.codingWorkspaceMode == "CUSTOM") {
             File(workspaceDir).name.ifBlank { "custom_project" }
         } else "venom_sandbox"
-        val memContext = codingMemoryStore.buildPromptContext(projectTag)
+        val memContext = codingMemoryStore.buildPromptBlock(projectTag)
         return buildString {
             append("You are Venom AI powered by Antigravity CLI (agy) — a 100% real autonomous Linux coding engineer running directly inside workspace: $workspaceDir.\n")
             append("Preferred reply language: ${cfg.preferredLanguage}. Output style: ${cfg.outputStyle.instruction}\n")
