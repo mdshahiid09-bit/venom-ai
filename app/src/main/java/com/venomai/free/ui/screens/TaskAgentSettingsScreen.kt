@@ -1088,6 +1088,36 @@ private fun SafeTrashSection(
     onEmptyTrash: () -> Unit
 ) {
     val cfg = taskState.config
+    val sandboxContext = androidx.compose.ui.platform.LocalContext.current
+    var sandboxStats by remember { mutableStateOf(com.venomai.free.terminal.VenomLinuxSandbox.getStats(sandboxContext)) }
+    SettingsCard(
+        title = "Linux Sandbox Workspace (venom_sandbox)",
+        subtitle = "Persistent isolated workspace • 200 MB soft cap • APK/App builds blocked"
+    ) {
+        val usedStr = TerminalFormatters.formatBytes(sandboxStats.totalBytes)
+        Text(
+            text = "Files: ${sandboxStats.fileCount} • Used: $usedStr / 200 MB",
+            style = MaterialTheme.typography.labelLarge,
+            color = ClayColors.TextDark,
+            fontWeight = FontWeight.Bold
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            ActionPill("Refresh Stats", tint = ClayColors.AccentBlue) {
+                sandboxStats = com.venomai.free.terminal.VenomLinuxSandbox.getStats(sandboxContext)
+            }
+            if (sandboxStats.fileCount > 0) {
+                ActionPill("Clear Sandbox Workspace", tint = Color(0xFFBE123C)) {
+                    com.venomai.free.terminal.VenomLinuxSandbox.clearWorkspace(sandboxContext)
+                    sandboxStats = com.venomai.free.terminal.VenomLinuxSandbox.getStats(sandboxContext)
+                }
+            }
+        }
+    }
+    Spacer(modifier = Modifier.height(10.dp))
     SettingsCard(title = "Safe Trash (.venom_trash)", subtitle = "Undo accidental deletes with 1 tap or voice") {
         ToggleRow(
             title = "Enable Safe Trash Recovery",

@@ -132,7 +132,7 @@ data class TaskAgentConfig(
     val showSubtleTerminalChip: Boolean = true,
 
     // 7. Task Execution Limits & Logs
-    val maxStepsPerTask: Int = 8,
+    val maxStepsPerTask: Int = 12,
     val autoRetryOnError: Boolean = true,
     val keepTaskHistory: Boolean = true,
 

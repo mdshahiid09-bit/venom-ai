@@ -62,6 +62,9 @@ import com.venomai.free.ui.components.claySurface
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
+import android.webkit.WebView
 import java.io.File
 
 @Composable
@@ -300,17 +303,76 @@ fun TaskArtifactPreviewDialog(
                     var isLoading by remember { mutableStateOf(true) }
                     var fileText by remember { mutableStateOf("") }
                     var isEditableText by remember { mutableStateOf(false) }
+                    var isPdfFile by remember { mutableStateOf(false) }
+                    var isHtmlFile by remember { mutableStateOf(false) }
+                    var showHtmlLivePreview by remember { mutableStateOf(true) }
+                    var pdfPages by remember { mutableStateOf<List<androidx.compose.ui.graphics.ImageBitmap>>(emptyList()) }
                     var aiModifyInstruction by remember { mutableStateOf("") }
 
                     LaunchedEffect(artifact.localPath) {
                         isLoading = true
                         val f = File(artifact.localPath)
                         val ext = f.extension.lowercase()
+                        isPdfFile = ext == "pdf"
+                        isHtmlFile = ext == "html" || ext == "htm"
                         isEditableText = ext !in setOf("pdf", "apk", "zip", "png", "jpg", "jpeg", "mp4")
+                        if (isPdfFile && f.exists()) {
+                            pdfPages = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    val rendered = mutableListOf<androidx.compose.ui.graphics.ImageBitmap>()
+                                    ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                                        PdfRenderer(pfd).use { renderer ->
+                                            val count = renderer.pageCount.coerceAtMost(12)
+                                            for (i in 0 until count) {
+                                                renderer.openPage(i).use { page ->
+                                                    val scale = 2
+                                                    val bmp = Bitmap.createBitmap(
+                                                        (page.width * scale).coerceAtMost(1200),
+                                                        (page.height * scale).coerceAtMost(1700),
+                                                        Bitmap.Config.ARGB_8888
+                                                    )
+                                                    bmp.eraseColor(android.graphics.Color.WHITE)
+                                                    page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                                    rendered += bmp.asImageBitmap()
+                                                }
+                                            }
+                                        }
+                                    }
+                                    rendered
+                                }.getOrDefault(emptyList())
+                            }
+                        }
                         val engine = VenomFileManagerEngine(context)
                         val res = engine.readFileSmart(artifact.localPath)
                         fileText = res.contentPreview ?: res.message
                         isLoading = false
+                    }
+
+                    if (isHtmlFile) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (showHtmlLivePreview) ClayColors.AccentBlue else Color(0x33FFFFFF))
+                                    .clickable { showHtmlLivePreview = true }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Text("Live HTML Preview", color = Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (!showHtmlLivePreview) ClayColors.AccentBlue else Color(0x33FFFFFF))
+                                    .clickable { showHtmlLivePreview = false }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Text("Source Code", color = Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
                     }
 
                     Box(
@@ -319,12 +381,52 @@ fun TaskArtifactPreviewDialog(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(18.dp))
                             .background(Color(0xFF141820))
-                            .padding(12.dp)
+                            .padding(10.dp)
                     ) {
                         if (isLoading) {
                             CircularProgressIndicator(
                                 modifier = Modifier.align(Alignment.Center),
                                 color = ClayColors.AccentBlue
+                            )
+                        } else if (isPdfFile && pdfPages.isNotEmpty()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                pdfPages.forEachIndexed { idx, img ->
+                                    Text(
+                                        text = "Page ${idx + 1} of ${pdfPages.size}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFF94A3B8)
+                                    )
+                                    Image(
+                                        bitmap = img,
+                                        contentDescription = "PDF Page ${idx + 1}",
+                                        contentScale = ContentScale.FillWidth,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                    )
+                                }
+                            }
+                        } else if (isHtmlFile && showHtmlLivePreview) {
+                            AndroidView(
+                                factory = { ctx ->
+                                    WebView(ctx).apply {
+                                        settings.javaScriptEnabled = true
+                                        settings.allowFileAccess = false
+                                        settings.allowContentAccess = false
+                                        loadDataWithBaseURL(null, fileText, "text/html", "UTF-8", null)
+                                    }
+                                },
+                                update = { webView ->
+                                    webView.loadDataWithBaseURL(null, fileText, "text/html", "UTF-8", null)
+                                },
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(RoundedCornerShape(12.dp))
                             )
                         } else if (isEditableText) {
                             OutlinedTextField(
@@ -351,11 +453,29 @@ fun TaskArtifactPreviewDialog(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    if (isEditableText) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color(0x33E11D48))
+                                .clickable {
+                                    scope.launch {
+                                        val ok = withContext(Dispatchers.IO) {
+                                            runCatching { File(artifact.localPath).delete() }.getOrDefault(false)
+                                        }
+                                        onFeedback(if (ok) "Deleted ${artifact.displayName} from Sandbox" else "Could not delete file.")
+                                        if (ok) onDismiss()
+                                    }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
                         ) {
+                            Text("Delete from Sandbox", color = Color(0xFFFB7185), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                        }
+                        if (isEditableText) {
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(14.dp))
@@ -373,8 +493,8 @@ fun TaskArtifactPreviewDialog(
                                 Text("Save Manual Edit", color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
                             }
                         }
-                        Spacer(modifier = Modifier.height(8.dp))
                     }
+                    Spacer(modifier = Modifier.height(8.dp))
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),

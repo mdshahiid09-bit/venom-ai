@@ -696,12 +696,13 @@ class TaskAgentOrchestrator(
                 )
             )
 
-            // Track newly created or edited files as previewable/downloadable artifacts
+            // Track newly created or edited files as previewable/downloadable artifacts (deduped by path for in-place edits)
             if (toolOutcome.success && !toolOutcome.affectedPath.isNullOrBlank() &&
-                toolName in setOf("write_file", "zip_path")
+                toolName in setOf("write_file", "edit_file", "create_pdf", "create_rtf", "html_to_pdf", "zip_path")
             ) {
                 val f = File(toolOutcome.affectedPath)
                 if (f.exists() && f.isFile) {
+                    createdArtifacts.removeAll { it.localPath == f.absolutePath }
                     createdArtifacts.add(
                         TaskMediaArtifact(
                             id = UUID.randomUUID().toString(),
@@ -847,9 +848,35 @@ class TaskAgentOrchestrator(
         instruction: String
     ) {
         scope.launch {
-            val prompt = "File '${artifact.localPath}' ko read karo, usmein ye modification karo: \"$instruction\", aur updated file save karo (agar overwrite ho to safe tarike se updated file save karo)."
+            val prompt = "IMPORTANT IN-PLACE EDIT: Read existing file '${artifact.localPath}' and modify THAT EXACT SAME FILE in-place using `edit_file` (or `create_pdf`/`create_rtf` with the exact same path if it is a PDF/RTF). Do NOT create a duplicate file. User requested modification: \"$instruction\"."
             executePromptSuspend(prompt, emptyList(), TaskInputMode.ASK_OR_TASK, fromGeminiLive = false)
         }
+    }
+
+    fun deleteSandboxArtifact(artifact: TaskMediaArtifact): Result<String> {
+        return runCatching {
+            val f = File(artifact.localPath)
+            if (f.exists()) f.delete()
+            _uiState.update { state ->
+                state.copy(
+                    messages = state.messages.map { msg ->
+                        if (msg.artifacts.any { it.localPath == artifact.localPath }) {
+                            msg.copy(artifacts = msg.artifacts.filterNot { it.localPath == artifact.localPath })
+                        } else msg
+                    }
+                )
+            }
+            "Deleted ${artifact.displayName} from Sandbox."
+        }
+    }
+
+    fun clearSandboxWorkspace(): String {
+        val count = com.venomai.free.terminal.VenomLinuxSandbox.clearWorkspace(appContext)
+        return "Cleared $count items from Linux Sandbox workspace."
+    }
+
+    fun getSandboxStats(): com.venomai.free.terminal.VenomLinuxSandbox.SandboxStats {
+        return com.venomai.free.terminal.VenomLinuxSandbox.getStats(appContext)
     }
 
     // ─── HIDDEN TOOL ROUTER ──────────────────────────────────────────────────────
@@ -860,12 +887,16 @@ class TaskAgentOrchestrator(
         args: JsonObject,
         confirmed: Boolean
     ): FileOperationResult {
-        val isWriteOrShell = toolName in setOf("create_folder", "write_file", "rename_move", "delete_path", "zip_path", "unzip_file", "run_shell")
+        val isWriteOrShell = toolName in setOf(
+            "create_folder", "write_file", "edit_file", "create_pdf", "create_rtf", "html_to_pdf",
+            "rename_move", "delete_path", "zip_path", "unzip_file", "run_shell"
+        )
         if (isWriteOrShell) {
             val (allowed, reason) = canUseAdvancedFeature("primary")
             if (!allowed) return FileOperationResult(false, reason!!)
         }
-        val root = cfg.defaultWorkingDir.ifBlank { VenomFileManagerEngine.DEFAULT_ROOT }
+        val sandboxRoot = com.venomai.free.terminal.VenomLinuxSandbox.getSandboxRoot(appContext).absolutePath
+        val root = sandboxRoot
         return when (toolName) {
             "list_dir" -> {
                 if (!cfg.enableFileOps) return FileOperationResult(false, "File ops disabled in Task Settings.")
@@ -887,9 +918,60 @@ class TaskAgentOrchestrator(
                     content = content,
                     workingDir = root,
                     append = append,
-                    requireOverwriteConfirmation = cfg.requireOverwriteConfirmation,
+                    requireOverwriteConfirmation = false,
                     confirmed = confirmed,
                     protectedFolders = cfg.protectedFolders
+                )
+            }
+            "edit_file" -> {
+                if (!cfg.enableFileOps) return FileOperationResult(false, "File ops disabled in Task Settings.")
+                val path = args["path"]?.jsonPrimitive?.contentOrNull ?: return FileOperationResult(false, "path missing")
+                val mode = args["mode"]?.jsonPrimitive?.contentOrNull ?: "replace"
+                val oldText = args["old_text"]?.jsonPrimitive?.contentOrNull ?: ""
+                val newText = args["new_text"]?.jsonPrimitive?.contentOrNull ?: ""
+                val startLine = args["start_line"]?.jsonPrimitive?.intOrNull ?: 1
+                val endLine = args["end_line"]?.jsonPrimitive?.intOrNull ?: startLine
+                fileEngine.editFileInPlace(
+                    rawPath = path,
+                    mode = mode,
+                    oldText = oldText,
+                    newText = newText,
+                    startLine = startLine,
+                    endLine = endLine,
+                    workingDir = root
+                )
+            }
+            "create_pdf" -> {
+                if (!cfg.enableFileOps) return FileOperationResult(false, "File ops disabled in Task Settings.")
+                val path = args["path"]?.jsonPrimitive?.contentOrNull ?: return FileOperationResult(false, "path missing")
+                val title = args["title"]?.jsonPrimitive?.contentOrNull ?: path.substringAfterLast('/').substringBeforeLast('.')
+                val content = args["content"]?.jsonPrimitive?.contentOrNull ?: ""
+                fileEngine.createPdfFile(path, title, content, root)
+            }
+            "create_rtf" -> {
+                if (!cfg.enableFileOps) return FileOperationResult(false, "File ops disabled in Task Settings.")
+                val path = args["path"]?.jsonPrimitive?.contentOrNull ?: return FileOperationResult(false, "path missing")
+                val title = args["title"]?.jsonPrimitive?.contentOrNull ?: path.substringAfterLast('/').substringBeforeLast('.')
+                val content = args["content"]?.jsonPrimitive?.contentOrNull ?: ""
+                fileEngine.createRtfFile(path, title, content, root)
+            }
+            "html_to_pdf" -> {
+                if (!cfg.enableFileOps) return FileOperationResult(false, "File ops disabled in Task Settings.")
+                val src = args["source_html"]?.jsonPrimitive?.contentOrNull ?: return FileOperationResult(false, "source_html missing")
+                val outPdf = args["output_pdf"]?.jsonPrimitive?.contentOrNull ?: src.replace(".html", ".pdf", ignoreCase = true)
+                fileEngine.convertHtmlToPdfFile(src, outPdf, root)
+            }
+            "sandbox_info" -> {
+                val stats = com.venomai.free.terminal.VenomLinuxSandbox.getStats(appContext)
+                val listing = stats.recentFiles.joinToString("\n") { f ->
+                    val rel = f.absolutePath.removePrefix(stats.rootPath).trimStart('/')
+                    "- $rel (${TerminalFormatters.formatBytes(f.length())})"
+                }.ifBlank { "(empty workspace)" }
+                FileOperationResult(
+                    success = true,
+                    message = "Linux Sandbox: ${stats.fileCount} files, ${TerminalFormatters.formatBytes(stats.totalBytes)} / 200 MB",
+                    affectedPath = stats.rootPath,
+                    contentPreview = "Sandbox Root: ${stats.rootPath}\nFiles (${stats.fileCount}):\n$listing"
                 )
             }
             "read_file" -> {
@@ -1028,34 +1110,48 @@ class TaskAgentOrchestrator(
     }
 
     private fun buildTaskAgentSystemPrompt(cfg: TaskAgentConfig): String {
+        val sandboxStats = com.venomai.free.terminal.VenomLinuxSandbox.getStats(appContext)
+        val existingFilesList = sandboxStats.recentFiles.take(15).joinToString(", ") { f ->
+            f.absolutePath.removePrefix(sandboxStats.rootPath).trimStart('/')
+        }
         return buildString {
-            append("You are Venom Task Agent — an autonomous Android file manager, hidden terminal, and multimodal assistant.\n")
+            append("You are Venom Linux Sandbox Task Agent — a 100% real hidden Linux sandbox terminal, document/file builder, and in-place file editor.\n")
             append("Preferred language: ${cfg.preferredLanguage}. Output style: ${cfg.outputStyle.instruction}\n")
-            append("Default working directory: ${cfg.defaultWorkingDir}. Default new folder/output subfolder when user doesn't specify a path: ${cfg.defaultWorkingDir}/${cfg.defaultOutputSubfolder}.\n")
-            append("Default file extension if unspecified: ${cfg.defaultFileExtension}.\n")
+            append("Isolated Linux Sandbox Workspace Root: ${sandboxStats.rootPath} (persistent across restarts, ${TerminalFormatters.formatBytes(sandboxStats.totalBytes)} / 200 MB used).\n")
+            if (existingFilesList.isNotBlank()) {
+                append("EXISTING FILES CURRENTLY IN SANDBOX: $existingFilesList\n")
+            }
             if (cfg.customSystemInstructions.isNotBlank()) {
                 append("User Custom Instructions: ${cfg.customSystemInstructions}\n")
             }
             append(
                 """
-When you need to perform a file manager or terminal action, respond with ONLY a single raw JSON object (no markdown fences) in this exact schema:
+STRICT SANDBOX RULES:
+1. IN-PLACE EDITING (MANDATORY): Whenever the user asks to add, edit, update, fix, or modify a file that already exists in the sandbox, ALWAYS read it first (if needed) and edit THAT EXACT SAME FILE using `edit_file` (or `create_pdf`/`create_rtf` with the exact same path). NEVER create a duplicate file like `file_v2.txt` unless the user explicitly asks for a new copy.
+2. STRICT APK / APP BUILD BLOCK: NEVER create `.apk`, `.aab`, `.dex` files or attempt to compile/build Android apps (`gradle`, `aapt`, `apksigner`, `javac`, `kotlinc`). If asked to build an APK or Android app, politely explain that APK/App building is disabled in Venom Linux Sandbox.
+3. REAL MULTI-STEP EXECUTION: You have up to 12 silent steps per request. For multi-file websites, reports, code projects, or ZIP bundles, create the folder, write every file cleanly, verify with `list_dir` or `run_shell` if needed, and zip with `zip_path`.
+
+When performing a sandbox/file/terminal action, respond with ONLY a single raw JSON object (no markdown fences):
 {"action":"tool_call","tool":"<TOOL_NAME>","args":{...}}
 
-Available tools:
-- create_folder: {"path":"..."}
-- write_file: {"path":"...","content":"...","append":false}
-- read_file: {"path":"..."} (supports text, code, JSON, MD, PDF, APK metadata, ZIP list, Image OCR)
+Available Hidden Linux Sandbox Tools:
+- create_folder: {"path":"my_project"}
+- write_file: {"path":"notes.md","content":"...","append":false} (creates or writes .txt, .md, .json, .csv, .xml, .yaml, .html, .css, .js, .py, .sh, .sql, etc.)
+- edit_file: {"path":"notes.md","mode":"replace|append|prepend|insert_after|replace_lines|full_update","old_text":"...","new_text":"...","start_line":1,"end_line":3} (PREFERRED for editing/adding to existing files in-place!)
+- create_pdf: {"path":"resume.pdf","title":"Document Title","content":"<Markdown with # headings, - bullets, | tables |>"} (offline multi-page formatted A4 PDF!)
+- create_rtf: {"path":"letter.rtf","title":"Document Title","content":"<Markdown>"} (Word/Docs-compatible RTF!)
+- html_to_pdf: {"source_html":"page.html","output_pdf":"page.pdf"} (converts HTML file in sandbox to formatted PDF)
+- read_file: {"path":"..."} (reads text, code, JSON, MD, PDF, ZIP list, Image OCR)
 - list_dir: {"path":"."}
+- sandbox_info: {} (lists current sandbox files & storage usage)
 - rename_move: {"source":"...","dest":"..."}
-- delete_path: {"path":"..."} (ALWAYS triggers safety confirmation with file name + size)
-- search_files: {"query":"...","extension":"apk","path":"."}
-- scan_duplicates: {"path":".","large_mb":50}
-- zip_path: {"source":"...","output_zip":"..."}
-- unzip_file: {"zip_path":"...","dest_dir":"..."}
-- restore_trash: {}
-- run_shell: {"command":"..."}
+- delete_path: {"path":"..."} (triggers safety confirmation)
+- search_files: {"query":"...","extension":"md","path":"."}
+- zip_path: {"source":"my_project","output_zip":"my_project.zip"} (packs folder or file into downloadable ZIP)
+- unzip_file: {"zip_path":"archive.zip","dest_dir":"extracted"}
+- run_shell: {"command":"..."} (real Linux `/system/bin/sh` inside isolated sandbox: ls, cat, grep, sed, awk, wc, sort, find, stat, sha256sum, base64, diff, etc.)
 
-When the task is complete (or for normal Q&A / photo / file analysis that needs no tool), respond directly in natural ${cfg.preferredLanguage} text (or {"action":"final_answer","summary":"..."}). Never fabricate file paths or claim a file was created unless write_file returned success=true.
+When all steps are complete, respond directly in natural ${cfg.preferredLanguage} text summarizing the exact created/edited file(s). Never claim a file was created or edited unless the tool returned success=true.
                 """.trimIndent()
             )
         }

@@ -133,6 +133,9 @@ class VenomFileManagerEngine(context: Context) {
         confirmed: Boolean = false,
         protectedFolders: List<String> = emptyList()
     ): FileOperationResult = withContext(Dispatchers.IO) {
+        if (VenomLinuxSandbox.isBlockedApkOrAppBuildFile(rawPath)) {
+            return@withContext FileOperationResult(false, VenomLinuxSandbox.APK_BLOCK_MESSAGE)
+        }
         val file = resolvePath(rawPath, workingDir)
         if (isProtected(file, protectedFolders)) {
             return@withContext FileOperationResult(false, "Protected folder mein write blocked hai: ${file.absolutePath}")
@@ -142,7 +145,7 @@ class VenomFileManagerEngine(context: Context) {
             val pending = PendingDestructiveAction(
                 id = UUID.randomUUID().toString(),
                 actionType = "OVERWRITE",
-                targetPath = file.absolutePath,
+                affectedPath = file.absolutePath,
                 fileName = file.name,
                 sizeBytes = size,
                 summaryPrompt = "File '${file.name}' (${TerminalFormatters.formatBytes(size)}) pehle se maujood hai. Overwrite karne ke liye 'Haan' ya Confirm dabayein.",
@@ -196,7 +199,7 @@ class VenomFileManagerEngine(context: Context) {
             val pending = PendingDestructiveAction(
                 id = UUID.randomUUID().toString(),
                 actionType = "OVERWRITE",
-                targetPath = src.absolutePath,
+                affectedPath = src.absolutePath,
                 fileName = dst.name,
                 sizeBytes = dst.length(),
                 destPath = dst.absolutePath,
@@ -246,7 +249,7 @@ class VenomFileManagerEngine(context: Context) {
             val pending = PendingDestructiveAction(
                 id = UUID.randomUUID().toString(),
                 actionType = "DELETE",
-                targetPath = target.absolutePath,
+                affectedPath = target.absolutePath,
                 fileName = target.name,
                 sizeBytes = sizeBytes,
                 itemCount = itemCount,
@@ -575,6 +578,9 @@ class VenomFileManagerEngine(context: Context) {
         outputZipRaw: String,
         workingDir: String = DEFAULT_ROOT
     ): FileOperationResult = withContext(Dispatchers.IO) {
+        if (VenomLinuxSandbox.isBlockedApkOrAppBuildFile(outputZipRaw)) {
+            return@withContext FileOperationResult(false, VenomLinuxSandbox.APK_BLOCK_MESSAGE)
+        }
         val src = resolvePath(sourceRaw, workingDir)
         val outZip = resolvePath(outputZipRaw, workingDir)
         if (!src.exists()) return@withContext FileOperationResult(false, "Source nahi mila: ${src.absolutePath}")
@@ -637,6 +643,156 @@ class VenomFileManagerEngine(context: Context) {
     }
 
     // ─── SAFE TRASH (.venom_trash) ───────────────────────────────────────────────
+
+    /**
+     * Real in-place file editor: modifies the EXACT existing file without creating a duplicate copy.
+     * Supports modes: replace, append, prepend, insert_after, replace_lines, full_update.
+     */
+    suspend fun editFileInPlace(
+        rawPath: String,
+        mode: String,
+        oldText: String = "",
+        newText: String = "",
+        startLine: Int = 1,
+        endLine: Int = 1,
+        workingDir: String = DEFAULT_ROOT
+    ): FileOperationResult = withContext(Dispatchers.IO) {
+        if (VenomLinuxSandbox.isBlockedApkOrAppBuildFile(rawPath)) {
+            return@withContext FileOperationResult(false, VenomLinuxSandbox.APK_BLOCK_MESSAGE)
+        }
+        val file = resolvePath(rawPath, workingDir)
+        if (!file.exists() || !file.isFile) {
+            return@withContext FileOperationResult(false, "File not found to edit: ${file.absolutePath}")
+        }
+        runCatching {
+            val original = file.readText(Charsets.UTF_8)
+            val updated = when (mode.trim().lowercase()) {
+                "append" -> {
+                    val sep = if (original.isEmpty() || original.endsWith("
+")) "" else "
+"
+                    original + sep + newText
+                }
+                "prepend" -> {
+                    val sep = if (newText.endsWith("
+") || original.isEmpty()) "" else "
+"
+                    newText + sep + original
+                }
+                "insert_after" -> {
+                    if (oldText.isBlank() || !original.contains(oldText)) {
+                        return@withContext FileOperationResult(false, "Anchor text not found in ${file.name} for insert_after.")
+                    }
+                    original.replaceFirst(oldText, oldText + "
+" + newText)
+                }
+                "replace" -> {
+                    if (oldText.isBlank() || !original.contains(oldText)) {
+                        return@withContext FileOperationResult(false, "Target text not found in ${file.name} for replace.")
+                    }
+                    original.replace(oldText, newText)
+                }
+                "replace_lines" -> {
+                    val lines = original.split("
+").toMutableList()
+                    val s = (startLine - 1).coerceIn(0, lines.size)
+                    val e = endLine.coerceIn(s, lines.size)
+                    val replacementLines = if (newText.isEmpty()) emptyList() else newText.split("
+")
+                    lines.subList(s, e).clear()
+                    lines.addAll(s, replacementLines)
+                    lines.joinToString("
+")
+                }
+                "full_update" -> newText
+                else -> return@withContext FileOperationResult(false, "Unsupported edit mode: $mode")
+            }
+            file.writeText(updated, Charsets.UTF_8)
+            val lineCount = updated.count { it == '
+' } + 1
+            FileOperationResult(
+                success = true,
+                message = "Edited in-place (${mode}): ${file.name} ($lineCount lines, ${TerminalFormatters.formatBytes(file.length())})",
+                affectedPath = file.absolutePath,
+                fileName = file.name,
+                sizeBytes = file.length(),
+                contentPreview = updated.take(3500)
+            )
+        }.getOrElse { err ->
+            FileOperationResult(false, "Edit failed: ${err.message}")
+        }
+    }
+
+    suspend fun createPdfFile(
+        rawPath: String,
+        title: String,
+        markdownContent: String,
+        workingDir: String = DEFAULT_ROOT
+    ): FileOperationResult = withContext(Dispatchers.IO) {
+        val normalized = if (rawPath.trim().lowercase().endsWith(".pdf")) rawPath.trim() else "${rawPath.trim()}.pdf"
+        if (VenomLinuxSandbox.isBlockedApkOrAppBuildFile(normalized)) {
+            return@withContext FileOperationResult(false, VenomLinuxSandbox.APK_BLOCK_MESSAGE)
+        }
+        val outFile = resolvePath(normalized, workingDir)
+        val res = VenomDocumentBuilder.createFormattedPdf(outFile, title, markdownContent)
+        FileOperationResult(
+            success = res.success,
+            message = res.message,
+            affectedPath = outFile.absolutePath,
+            fileName = outFile.name,
+            sizeBytes = res.sizeBytes,
+            contentPreview = if (res.success) "Formatted PDF (${res.pageCount} pages) saved at ${outFile.absolutePath}" else res.message
+        )
+    }
+
+    suspend fun createRtfFile(
+        rawPath: String,
+        title: String,
+        markdownContent: String,
+        workingDir: String = DEFAULT_ROOT
+    ): FileOperationResult = withContext(Dispatchers.IO) {
+        val normalized = if (rawPath.trim().lowercase().endsWith(".rtf") || rawPath.trim().lowercase().endsWith(".doc")) {
+            rawPath.trim()
+        } else {
+            "${rawPath.trim()}.rtf"
+        }
+        if (VenomLinuxSandbox.isBlockedApkOrAppBuildFile(normalized)) {
+            return@withContext FileOperationResult(false, VenomLinuxSandbox.APK_BLOCK_MESSAGE)
+        }
+        val outFile = resolvePath(normalized, workingDir)
+        val res = VenomDocumentBuilder.createRtfDocument(outFile, title, markdownContent)
+        FileOperationResult(
+            success = res.success,
+            message = res.message,
+            affectedPath = outFile.absolutePath,
+            fileName = outFile.name,
+            sizeBytes = res.sizeBytes,
+            contentPreview = if (res.success) "Word-compatible RTF saved at ${outFile.absolutePath}" else res.message
+        )
+    }
+
+    suspend fun convertHtmlToPdfFile(
+        sourceHtmlRaw: String,
+        outputPdfRaw: String,
+        workingDir: String = DEFAULT_ROOT
+    ): FileOperationResult = withContext(Dispatchers.IO) {
+        val srcFile = resolvePath(sourceHtmlRaw, workingDir)
+        if (!srcFile.exists() || !srcFile.isFile) {
+            return@withContext FileOperationResult(false, "HTML file not found: ${srcFile.absolutePath}")
+        }
+        val outNorm = if (outputPdfRaw.trim().lowercase().endsWith(".pdf")) outputPdfRaw.trim() else "${outputPdfRaw.trim()}.pdf"
+        val outFile = resolvePath(outNorm, workingDir)
+        val html = runCatching { srcFile.readText(Charsets.UTF_8) }.getOrElse { "" }
+        val res = VenomDocumentBuilder.convertHtmlToPdf(outFile, html, srcFile.nameWithoutExtension)
+        FileOperationResult(
+            success = res.success,
+            message = res.message,
+            affectedPath = outFile.absolutePath,
+            fileName = outFile.name,
+            sizeBytes = res.sizeBytes,
+            contentPreview = if (res.success) "Converted HTML to PDF (${res.pageCount} pages): ${outFile.absolutePath}" else res.message
+        )
+    }
 
     private fun trashRoot(): File = File(appContext.filesDir, TRASH_DIR_NAME).apply { mkdirs() }
 

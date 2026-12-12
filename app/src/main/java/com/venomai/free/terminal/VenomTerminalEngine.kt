@@ -62,6 +62,19 @@ class VenomTerminalEngine {
             )
         }
 
+        // Hard-block APK/Android app compilation & sandbox jail escapes unconditionally
+        val sandboxBlockReason = VenomLinuxSandbox.findBlockedCommandReason(cleanCmd)
+        if (sandboxBlockReason != null) {
+            return@withContext TerminalCommandResult(
+                command = cleanCmd,
+                workingDir = workingDir,
+                exitCode = 126,
+                stdout = "",
+                stderr = sandboxBlockReason,
+                durationMs = 0L
+            )
+        }
+
         val lower = cleanCmd.lowercase()
         if (blockDestructiveShell) {
             val blocked = HARD_BLOCKED_PATTERNS.firstOrNull { lower.contains(it.lowercase()) }
@@ -110,8 +123,16 @@ class VenomTerminalEngine {
 
         runCatching {
             val pb = ProcessBuilder("/system/bin/sh", "-c", cleanCmd)
-            if (dirFile != null) pb.directory(dirFile)
-            pb.environment()["HOME"] = dirFile?.absolutePath ?: DEFAULT_ROOT
+            if (dirFile != null) {
+                dirFile.mkdirs()
+                pb.directory(dirFile)
+            }
+            val safeRoot = dirFile?.absolutePath ?: DEFAULT_ROOT
+            val tmpDir = File(safeRoot, "tmp").apply { mkdirs() }
+            pb.environment()["HOME"] = safeRoot
+            pb.environment()["PWD"] = safeRoot
+            pb.environment()["TMPDIR"] = tmpDir.absolutePath
+            pb.environment()["VENOM_SANDBOX"] = "1" 
             val process = pb.start()
 
             val stdoutBuilder = StringBuilder()

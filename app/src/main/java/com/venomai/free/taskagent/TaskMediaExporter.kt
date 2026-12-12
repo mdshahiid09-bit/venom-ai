@@ -1,9 +1,12 @@
 package com.venomai.free.taskagent
 
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.media.MediaScannerConnection
+import android.os.Build
 import android.os.Environment
+import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import com.venomai.free.terminal.TerminalFormatters
 import kotlinx.coroutines.Dispatchers
@@ -11,7 +14,8 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * 1-Tap Save to Gallery/Downloads & Share utility for Task Agent generated/modified media & files.
+ * 1-Tap Save to Downloads/VenomAI (Android 10+ MediaStore safe, zero storage permissions)
+ * & Share utility for Task Agent & Linux Sandbox generated/modified files.
  */
 object TaskMediaExporter {
 
@@ -22,6 +26,27 @@ object TaskMediaExporter {
         runCatching {
             val src = File(artifact.localPath)
             if (!src.exists()) error("File not found: ${artifact.displayName}")
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                (artifact.mediaType == TaskMediaType.PDF || artifact.mediaType == TaskMediaType.FILE)
+            ) {
+                val resolver = context.applicationContext.contentResolver
+                val values = ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, artifact.displayName)
+                    put(MediaStore.Downloads.MIME_TYPE, artifact.mimeType.ifBlank { "application/octet-stream" })
+                    put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/VenomAI")
+                    put(MediaStore.Downloads.IS_PENDING, 1)
+                }
+                val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    ?: error("MediaStore could not create entry in Downloads/VenomAI")
+                resolver.openOutputStream(uri)?.use { out ->
+                    src.inputStream().use { inp -> inp.copyTo(out) }
+                } ?: error("Unable to write exported file stream")
+                values.clear()
+                values.put(MediaStore.Downloads.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+                return@runCatching "Saved to Downloads/VenomAI/${artifact.displayName} (${TerminalFormatters.formatBytes(src.length())})"
+            }
 
             val baseDir = when (artifact.mediaType) {
                 TaskMediaType.IMAGE -> File(
