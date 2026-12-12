@@ -103,6 +103,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 import java.time.LocalDate
@@ -216,8 +217,18 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         favoriteContactsRepo = favoriteContactsRepo,
         onFavoriteContactsChanged = { reloadFavoriteContacts() },
         chatSessionStore = chatSessionStore,
-        isCrossSessionRecallEnabled = { _uiState.value.settings.crossSessionRecallEnabled }
+        isCrossSessionRecallEnabled = { _uiState.value.settings.crossSessionRecallEnabled },
+        adminToolHandler = { name, args -> executeAdminTool(name, args) }
     )
+    private val adminLabStore = com.venomai.free.auth.AdminLabStore(appContext)
+    private val _adminLabConfig = MutableStateFlow(adminLabStore.loadConfig())
+    val adminLabConfig: StateFlow<com.venomai.free.auth.AdminLabConfig> = _adminLabConfig.asStateFlow()
+    private val _adminRoadmapItems = MutableStateFlow(adminLabStore.loadRoadmap())
+    val adminRoadmapItems: StateFlow<List<com.venomai.free.auth.AdminRoadmapItem>> = _adminRoadmapItems.asStateFlow()
+    private val _adminPlanPreviewMode = MutableStateFlow(com.venomai.free.auth.AdminPlanPreviewMode.ADMIN)
+    val adminPlanPreviewMode: StateFlow<com.venomai.free.auth.AdminPlanPreviewMode> = _adminPlanPreviewMode.asStateFlow()
+    private val _promptTokenBudget = MutableStateFlow(com.venomai.free.auth.PromptTokenBudgetSnapshot())
+    val promptTokenBudget: StateFlow<com.venomai.free.auth.PromptTokenBudgetSnapshot> = _promptTokenBudget.asStateFlow()
     private val sessionMemoryExtractor = com.venomai.free.brain.SessionMemoryExtractor()
     private var sessionInsightJob: kotlinx.coroutines.Job? = null
     private var turnsSinceLastInsightExtraction: Int = 0
@@ -1454,7 +1465,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(snackbarMessage = "Memory content cannot be empty.") }
             return MemoryAddOutcome(entry = null)
         }
-        val outcome = memoryStore.add(cleaned, category, isManual = true)
+        val activeMemCap = if (_uiState.value.licenseState.isAdminLicense()) MemoryStore.MAX_MEMORIES_ADMIN else MemoryStore.MAX_MEMORIES
+        val outcome = memoryStore.add(cleaned, category, isManual = true, maxLimit = activeMemCap)
         if (outcome.limitReached) {
             addLog("MEMORY", "Manual memory blocked: ${MemoryStore.MAX_MEMORIES}/${MemoryStore.MAX_MEMORIES} limit reached", isError = true)
             _uiState.update {
@@ -1602,6 +1614,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 AppScreen.CustomInstructionsSection,
                 AppScreen.GirlfriendModeSection,
                 AppScreen.PlansLicenseSection,
+                AppScreen.AdminCommandCenterSection,
                 AppScreen.BuyPlanSection,
                 AppScreen.OwnerVoiceIdSection,
                 AppScreen.InterruptBargeInSection,
@@ -2051,9 +2064,11 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private fun buildTextChatSystemPrompt(historySnapshot: List<String>): String {
         val current = _uiState.value
 
-        return aiBrain.assembleSystemPrompt(
+        val allMemories = memoryStore.all()
+        val digest = buildCrossSessionDigestIfEnabled()
+        val prompt = aiBrain.assembleSystemPrompt(
             settings = current.settings,
-            memories = memoryStore.all(),
+            memories = allMemories,
             recentContext = historySnapshot,
             mode = PromptMode.TEXT_CHAT,
             userProfile = current.userProfile,
@@ -2068,8 +2083,20 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             appName = current.effectiveAppName(),
             developerName = current.effectiveDeveloperName(),
             verifiedEntitlement = entitlementManager.entitlement.value,
-            pastSessionsDigest = buildCrossSessionDigestIfEnabled()
+            pastSessionsDigest = digest
         )
+        _promptTokenBudget.value = com.venomai.free.auth.PromptTokenBudgetSnapshot(
+            systemPromptChars = prompt.length,
+            estimatedTokens = (prompt.length / 4).coerceAtLeast(1),
+            memoriesInjected = allMemories.size.coerceAtMost(com.venomai.free.auth.MasterAdminConfig.ADMIN_MAX_MEMORIES_IN_PROMPT),
+            memoriesTotal = allMemories.size,
+            activeContextTurns = historySnapshot.size,
+            pastSessionsChars = digest.length,
+            modelId = _adminLabConfig.value.customChatModelOverride.ifBlank { current.settings.modelId },
+            modeLabel = "TEXT_CHAT",
+            updatedAtMs = System.currentTimeMillis()
+        )
+        return prompt
     }
 
     private suspend fun executeUnifiedToolBatch(
@@ -3375,10 +3402,12 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         if (extractMemories && result.memories.isNotEmpty() && !_uiState.value.settings.memoryPaused) {
             var addedCount = 0
             result.memories.forEach { item ->
+                val activeMemCap = if (_uiState.value.licenseState.isAdminLicense()) MemoryStore.MAX_MEMORIES_ADMIN else MemoryStore.MAX_MEMORIES
                 val outcome = memoryStore.add(
                     text = item.fact,
                     category = item.category,
-                    isManual = false
+                    isManual = false,
+                    maxLimit = activeMemCap
                 )
                 if (outcome.entry != null && !outcome.wasDuplicateUpdated && !outcome.blockedManualOverwrite) {
                     addedCount++
@@ -4295,7 +4324,13 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         girlfriendMode: GirlfriendModeConfig = _uiState.value.girlfriendMode
     ) {
         val current = _uiState.value
-        val effectiveSettings = liveFallbackModelOverride?.let { settings.copy(modelId = it) } ?: settings
+        val adminLiveOverride = if (com.venomai.free.auth.MasterAdminConfig.isVerifiedMasterAdmin(_authState.value.user)) {
+            _adminLabConfig.value.customLiveModelOverride.trim()
+        } else {
+            ""
+        }
+        val baseSettings = if (adminLiveOverride.isNotEmpty()) settings.copy(modelId = adminLiveOverride) else settings
+        val effectiveSettings = liveFallbackModelOverride?.let { baseSettings.copy(modelId = it) } ?: baseSettings
         _uiState.update {
             it.copy(
                 activeLiveModelId = effectiveSettings.modelId,
@@ -5148,6 +5183,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
     fun signOutGoogleAccount(context: android.content.Context) {
         viewModelScope.launch {
+            _adminPlanPreviewMode.value = com.venomai.free.auth.AdminPlanPreviewMode.ADMIN
             googleAuthManager.signOut(context)
             rtdbRepository.detachLicenseListener()
             val resetLicense = CustomerLicenseState()
@@ -5188,9 +5224,24 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 addLog("PROFILE", "Auto-filled local profile name from Google Account (local-only)")
             }
 
+            // 1A. Verified Master Admin Auto-Unlock (Zero License Key Required + RTDB Sync)
+            if (com.venomai.free.auth.MasterAdminConfig.isVerifiedMasterAdmin(user)) {
+                _adminPlanPreviewMode.value = com.venomai.free.auth.AdminPlanPreviewMode.ADMIN
+                val adminLicense = com.venomai.free.auth.MasterAdminConfig.buildMasterAdminLicenseState(user)
+                rtdbRepository.detachLicenseListener()
+                storage.saveCustomerLicenseState(adminLicense)
+                _uiState.update { it.copy(licenseState = adminLicense) }
+                syncCurrentAuthUserToRtdb(licenseOverride = adminLicense)
+                syncAudioEngineOwnerGate()
+                addLog("ADMIN", "Verified Master Admin signed in (${user.email}) — Lifetime Admin Unlimited active")
+                return@launch
+            }
+
+            // 1B. Instant Clean Downgrade Guard: non-admin account can NEVER inherit Master Admin state
             val currentLicense = _uiState.value.licenseState
-            // 1. Cross-account mismatch guard: if cached local license belonged to a DIFFERENT Google UID, reset to FREE!
-            if (currentLicense.ownerUid.isNotBlank() && currentLicense.ownerUid != user.uid) {
+            if (currentLicense.licenseKeyId == com.venomai.free.auth.MasterAdminConfig.MASTER_ADMIN_LICENSE_KEY_ID ||
+                (currentLicense.ownerUid.isNotBlank() && currentLicense.ownerUid != user.uid)
+            ) {
                 rtdbRepository.detachLicenseListener()
                 val cleanFree = CustomerLicenseState(ownerUid = user.uid, ownerEmail = user.email)
                 storage.saveCustomerLicenseState(cleanFree)
@@ -5219,7 +5270,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             email = user.email,
             displayName = user.bestDisplayName(),
             photoUrl = user.photoUrl,
-            planTier = lic.planTier.name,
+            planTier = if (lic.isAdminLicense()) "ADMIN" else lic.planTier.name,
             planLabel = lic.formattedPlanTitle(),
             licenseKeyId = lic.licenseKeyId,
             licenseStatus = lic.status.name,
@@ -5231,6 +5282,145 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             lastActiveAtMs = System.currentTimeMillis()
         )
         rtdbRepository.syncUserAccountRecord(record)
+    }
+
+    fun isVerifiedMasterAdmin(): Boolean =
+        com.venomai.free.auth.MasterAdminConfig.isVerifiedMasterAdmin(_authState.value.user)
+
+    fun selectAdminPlanPreview(mode: com.venomai.free.auth.AdminPlanPreviewMode) {
+        val user = _authState.value.user ?: return
+        if (!com.venomai.free.auth.MasterAdminConfig.isVerifiedMasterAdmin(user)) return
+        _adminPlanPreviewMode.value = mode
+        val simulated = com.venomai.free.auth.MasterAdminConfig.buildSimulatedPlanState(user, mode)
+        _uiState.update {
+            it.copy(
+                licenseState = simulated,
+                snackbarMessage = "Admin Plan Preview switched to ${mode.label} (auto-resets to ADMIN on restart)."
+            )
+        }
+        addLog("ADMIN", "Plan Preview switched to ${mode.label}")
+    }
+
+    fun saveAdminLabConfig(config: com.venomai.free.auth.AdminLabConfig) {
+        if (!isVerifiedMasterAdmin()) return
+        adminLabStore.saveConfig(config)
+        _adminLabConfig.value = config
+        showSnackbar("Admin Experimental Lab settings saved.")
+        addLog("ADMIN", "Updated Admin Lab (verbose=${config.verboseDebugLogging}, liveOverride='${config.customLiveModelOverride}', chatOverride='${config.customChatModelOverride}')")
+    }
+
+    fun forceAdminRefreshRtdbAndRole() {
+        if (!isVerifiedMasterAdmin()) return
+        refreshRemoteConfig(force = true)
+        val user = _authState.value.user
+        if (user != null && _adminPlanPreviewMode.value == com.venomai.free.auth.AdminPlanPreviewMode.ADMIN) {
+            val adminLic = com.venomai.free.auth.MasterAdminConfig.buildMasterAdminLicenseState(user)
+            storage.saveCustomerLicenseState(adminLic)
+            _uiState.update { it.copy(licenseState = adminLic) }
+            syncCurrentAuthUserToRtdb(licenseOverride = adminLic)
+        }
+        showSnackbar("RTDB Remote Config & Admin Role synced.")
+    }
+
+    fun addAdminRoadmapItem(title: String, note: String = "") {
+        if (!isVerifiedMasterAdmin()) return
+        _adminRoadmapItems.value = adminLabStore.addRoadmapItem(title, note)
+        showSnackbar("Added to Admin Roadmap.")
+    }
+
+    fun toggleAdminRoadmapItem(id: String) {
+        if (!isVerifiedMasterAdmin()) return
+        _adminRoadmapItems.value = adminLabStore.toggleRoadmapItem(id)
+    }
+
+    fun deleteAdminRoadmapItem(id: String) {
+        if (!isVerifiedMasterAdmin()) return
+        _adminRoadmapItems.value = adminLabStore.deleteRoadmapItem(id)
+    }
+
+    private fun executeAdminTool(
+        name: String,
+        args: kotlinx.serialization.json.JsonObject
+    ): ToolExecutionResult {
+        if (!isVerifiedMasterAdmin()) {
+            return ToolExecutionResult(
+                responseText = "Access denied: This exclusive Admin tool is only unlocked for the verified Master Admin account.",
+                chatNotice = "Admin access required",
+                isError = true
+            )
+        }
+        val state = _uiState.value
+        val sessionsCount = _chatSessions.value.size
+        return when (name) {
+            "admin_system_audit" -> {
+                val report = com.venomai.free.brain.AdminSystemAdvisor.buildFullSystemAuditReport(
+                    context = appContext,
+                    state = state,
+                    chatSessionsCount = sessionsCount,
+                    labConfig = _adminLabConfig.value,
+                    previewMode = _adminPlanPreviewMode.value,
+                    tokenBudget = _promptTokenBudget.value
+                )
+                ToolExecutionResult(report, "Completed Admin System Audit")
+            }
+            "admin_inspect_logs" -> {
+                val filter = args["filter"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val limit = args["limit"]?.jsonPrimitive?.intOrNull ?: 15
+                val report = com.venomai.free.brain.AdminSystemAdvisor.buildFilteredLogsReport(state, filter, limit)
+                ToolExecutionResult(report, "Inspected Admin logs (${filter.ifBlank { "all" }})")
+            }
+            "admin_user_plan_inspector" -> {
+                val report = com.venomai.free.brain.AdminSystemAdvisor.buildPlanInspectorReport(state, _adminPlanPreviewMode.value)
+                ToolExecutionResult(report, "Inspected RTDB plans & entitlements")
+            }
+            "admin_export_diagnostics" -> {
+                val json = com.venomai.free.brain.AdminSystemAdvisor.buildExportDiagnosticsJson(
+                    context = appContext,
+                    state = state,
+                    chatSessionsCount = sessionsCount,
+                    labConfig = _adminLabConfig.value,
+                    previewMode = _adminPlanPreviewMode.value,
+                    tokenBudget = _promptTokenBudget.value
+                )
+                ToolExecutionResult(json, "Exported redacted diagnostics JSON")
+            }
+            "admin_feature_lab" -> {
+                val action = args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+                val value = args["value"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                when (action) {
+                    "set_verbose_logging" -> {
+                        val enabled = value.equals("true", ignoreCase = true) || value.equals("on", ignoreCase = true)
+                        saveAdminLabConfig(_adminLabConfig.value.copy(verboseDebugLogging = enabled))
+                        ToolExecutionResult("Verbose debug logging set to $enabled.", "Verbose logging: $enabled")
+                    }
+                    "set_plan_preview" -> {
+                        val mode = com.venomai.free.auth.AdminPlanPreviewMode.entries.firstOrNull {
+                            it.label.equals(value, ignoreCase = true)
+                        } ?: com.venomai.free.auth.AdminPlanPreviewMode.ADMIN
+                        selectAdminPlanPreview(mode)
+                        ToolExecutionResult("Admin Plan Preview mode switched to ${mode.label}.", "Preview: ${mode.label}")
+                    }
+                    "force_refresh_rtdb" -> {
+                        forceAdminRefreshRtdbAndRole()
+                        ToolExecutionResult("Triggered RTDB Remote Config refresh & Admin role sync.", "Synced RTDB & Admin Role")
+                    }
+                    "add_roadmap_idea" -> {
+                        if (value.isBlank()) {
+                            ToolExecutionResult("Please provide a title in 'value' for the roadmap idea.", "Missing roadmap title", isError = true)
+                        } else {
+                            addAdminRoadmapItem(value)
+                            ToolExecutionResult("Saved '$value' to local Admin App Improvement Roadmap.", "Saved to Admin Roadmap")
+                        }
+                    }
+                    else -> {
+                        val cfg = _adminLabConfig.value
+                        val status = "Admin Lab Status: PlanPreview=${_adminPlanPreviewMode.value.label} | VerboseLog=${cfg.verboseDebugLogging} | LiveModelOverride='${cfg.customLiveModelOverride.ifBlank { "none" }}' | ChatModelOverride='${cfg.customChatModelOverride.ifBlank { "none" }}' | PendingRoadmapItems=${_adminRoadmapItems.value.count { !it.done }}"
+                        ToolExecutionResult(status, "Checked Admin Lab status")
+                    }
+                }
+            }
+            else -> ToolExecutionResult("Unknown admin tool: $name", "Unknown admin tool", isError = true)
+        }
     }
 
     fun activateLicenseKey(rawKey: String) {

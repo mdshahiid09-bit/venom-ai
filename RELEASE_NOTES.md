@@ -1,3 +1,10 @@
+## v1.0.178 (Build 179) — Master Admin System & Admin Command Center
+- **Zero-Key Master Admin Auto-Unlock**: Verified Google Sign-In with `Officialshahid156@gmail.com` automatically activates Lifetime Admin Unlimited with zero license key required, syncing `planTier = "ADMIN"` to Firebase RTDB.
+- **Strict Anti-Spoofing & Instant Clean Downgrade**: Master Admin status is strictly verified against the live FirebaseAuth signed-in email & non-blank UID; signing out or switching to any regular Gmail immediately revokes Admin privileges and resets preview state.
+- **Beyond-Max Admin Entitlements & Smart Token-Budget Mode**: `10,000`-char Custom Instructions, `500`-memory Smart Vault (`MemoryStore.MAX_MEMORIES_ADMIN`), unlimited voice/sessions/tools/orbs/models/Build Studio, while capping prompt memory injection at top 25 memories to keep Gemini API quota & latency lean.
+- **Co-Founder / Lead Architect Admin Persona + 5 Exclusive Admin AI Tools**: `admin_system_audit`, `admin_inspect_logs`, `admin_feature_lab`, `admin_user_plan_inspector`, and `admin_export_diagnostics` (strictly gated to verified Master Admin, on-demand deep audit only).
+- **Exclusive Admin Command Center (`AdminCommandCenterScreen`)**: Gold/Cyan `"CREATOR • ADMIN"` crown cards in Menu Hub, Personal Info, and Plans & License; Live Health Score (0–100), 1-Tap Plan Preview Switcher (`ADMIN`/`FREE`/`PRO`/`MAX`), Experimental Lab (Live/Chat Model Overrides, Live Prompt Token-Budget Monitor, Verbose Logging, 1-Tap RTDB Force Sync), Error Log Viewer, and Local Improvement Roadmap Checklist.
+
 ## v1.0.177 (Build 178)
 - **Advanced System Prompt Engine v2 (`SystemPromptEngine.kt`)**:
   - Added `[0. EXECUTION PRIORITY HIERARCHY]` so safety, identity lock, entitlements, custom instructions, Girlfriend Mode/Persona, memories, and style never conflict.

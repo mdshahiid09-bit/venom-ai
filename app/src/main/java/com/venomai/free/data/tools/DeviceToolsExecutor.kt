@@ -75,7 +75,8 @@ class DeviceToolsExecutor(
     private val favoriteContactsRepo: FavoriteContactsRepository? = null,
     private val onFavoriteContactsChanged: () -> Unit = {},
     private val chatSessionStore: com.venomai.free.data.chat.ChatSessionHistoryStore? = null,
-    private val isCrossSessionRecallEnabled: () -> Boolean = { true }
+    private val isCrossSessionRecallEnabled: () -> Boolean = { true },
+    private val adminToolHandler: (suspend (String, JsonObject) -> ToolExecutionResult)? = null
 ) {
 
     private val appContext = context.applicationContext
@@ -98,6 +99,12 @@ class DeviceToolsExecutor(
             "forget" -> executeForget(args)
             "list_memories" -> executeListMemories(args)
             "search_past_sessions" -> executeSearchPastSessions(args)
+            "admin_system_audit",
+            "admin_inspect_logs",
+            "admin_feature_lab",
+            "admin_user_plan_inspector",
+            "admin_export_diagnostics" -> adminToolHandler?.invoke(name, args)
+                ?: ToolExecutionResult("Access denied: Verified Master Admin account required.", "Admin access required", isError = true)
             // Part 3 Tools [2]-[7]
             "set_wifi" -> executeSetWifi(args)
             "get_wifi_status" -> executeGetWifiStatus()

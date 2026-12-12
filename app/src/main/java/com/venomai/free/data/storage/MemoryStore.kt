@@ -77,7 +77,8 @@ class MemoryStore internal constructor(
     fun add(
         text: String,
         category: String? = null,
-        isManual: Boolean = false
+        isManual: Boolean = false,
+        maxLimit: Int = MAX_MEMORIES
     ): MemoryAddOutcome = synchronized(lock) {
         val cleaned = text.trim()
         if (cleaned.isEmpty()) {
@@ -110,7 +111,8 @@ class MemoryStore internal constructor(
             return MemoryAddOutcome(updated, wasDuplicateUpdated = true)
         }
 
-        if (current.size >= MAX_MEMORIES) {
+        val effectiveLimit = maxLimit.coerceAtLeast(MAX_MEMORIES)
+        if (current.size >= effectiveLimit) {
             return MemoryAddOutcome(
                 entry = null,
                 limitReached = true
@@ -247,6 +249,7 @@ class MemoryStore internal constructor(
 
     companion object {
         const val MAX_MEMORIES = 200
+        const val MAX_MEMORIES_ADMIN = 500
 
         fun normalizeForDedup(text: String): String {
             return text.lowercase().replace(Regex("\\s+"), " ").trim().trimEnd('.', '!', '?')

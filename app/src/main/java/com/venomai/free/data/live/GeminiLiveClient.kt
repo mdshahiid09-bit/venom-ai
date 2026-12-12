@@ -725,6 +725,65 @@ class GeminiLiveClient(
                 })
             },
             buildJsonObject {
+                put("name", "admin_system_audit")
+                put("description", "EXCLUSIVE MASTER ADMIN TOOL: Run a full live Venom AI system health audit (0-100 score, permissions, RTDB sync, device telemetry, errors, token budget) and prioritized app improvement suggestions.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {})
+                })
+            },
+            buildJsonObject {
+                put("name", "admin_inspect_logs")
+                put("description", "EXCLUSIVE MASTER ADMIN TOOL: Inspect and filter recent runtime, error, WebSocket, or API logs with sensitive keys redacted.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("filter", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Filter keyword such as 'error', 'LIVE', 'RTDB', 'AUTH', 'AUTO_MEMORY', or 'all'.")
+                        })
+                        put("limit", buildJsonObject {
+                            put("type", "INTEGER")
+                            put("description", "Maximum log entries to return (default 15).")
+                        })
+                    })
+                })
+            },
+            buildJsonObject {
+                put("name", "admin_feature_lab")
+                put("description", "EXCLUSIVE MASTER ADMIN TOOL: Inspect or toggle Admin Experimental Lab controls (verbose_logging, preview_plan: ADMIN|FREE|PRO|MAX, force_refresh_rtdb, add_roadmap_idea).")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("action", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "One of: status, set_verbose_logging, set_plan_preview, force_refresh_rtdb, add_roadmap_idea.")
+                        })
+                        put("value", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Optional value (e.g. 'true'/'false', 'FREE'/'PRO'/'MAX'/'ADMIN', or roadmap idea title).")
+                        })
+                    })
+                    put("required", buildJsonArray { add(JsonPrimitive("action")) })
+                })
+            },
+            buildJsonObject {
+                put("name", "admin_user_plan_inspector")
+                put("description", "EXCLUSIVE MASTER ADMIN TOOL: Inspect live Firebase RTDB plans catalog, free tier daily limits, feature flags, and current user entitlement matrix.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {})
+                })
+            },
+            buildJsonObject {
+                put("name", "admin_export_diagnostics")
+                put("description", "EXCLUSIVE MASTER ADMIN TOOL: Generate a clean redacted diagnostic JSON snapshot of Venom AI health, telemetry, and findings.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {})
+                })
+            },
+            buildJsonObject {
                 put("name", "search_past_sessions")
                 put("description", "Search across all previous local Text Chat and Live Voice sessions to recall exact past conversations, topics, promises, or details. Pass a keyword/topic in query, or pass 'recent' to browse recent sessions.")
                 put("parameters", buildJsonObject {

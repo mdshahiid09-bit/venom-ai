@@ -17,6 +17,7 @@ fun MenuHubScreen(
     onBack: (() -> Unit)?,
     onNavigateSection: (AppScreen) -> Unit,
     onOpenChat: () -> Unit,
+    isVerifiedMasterAdmin: Boolean = false,
     extraBottomPadding: androidx.compose.ui.unit.Dp = 16.dp
 ) {
     SectionScaffold(
@@ -214,6 +215,17 @@ fun MenuHubScreen(
             badge = "AUTOMATION",
             onClick = { onNavigateSection(AppScreen.EventTriggersSection) }
         )
+
+        if (isVerifiedMasterAdmin) {
+            SectionNavCard(
+                iconRes = R.drawable.ic_shield,
+                accent = androidx.compose.ui.graphics.Color(0xFFF59E0B),
+                title = "Admin Command Center",
+                subtitle = "Creator Master Dashboard • Health Score, Plan Preview, Experimental Lab, Logs & Roadmap.",
+                badge = "CREATOR ADMIN",
+                onClick = { onNavigateSection(AppScreen.AdminCommandCenterSection) }
+            )
+        }
 
         SectionNavCard(
             iconRes = R.drawable.ic_key,

@@ -70,7 +70,8 @@ fun PersonalInfoScreen(
     onSaveProfile: (UserPersonalProfile) -> Unit,
     onClearAllProfile: () -> Unit,
     onSignOut: () -> Unit = {},
-    onOpenPlans: () -> Unit = {}
+    onOpenPlans: () -> Unit = {},
+    onOpenAdminCenter: () -> Unit = {}
 ) {
     val saved = uiState.userProfile
     val license = uiState.licenseState
@@ -119,10 +120,13 @@ fun PersonalInfoScreen(
     ) {
         // 1. Google Account Profile Card
         if (authUser != null) {
+            val isMasterAdmin = com.venomai.free.auth.MasterAdminConfig.isVerifiedMasterAdmin(authUser)
             GoogleAccountProfileCard(
                 authUser = authUser,
-                planTitle = license.formattedPlanTitle(),
+                planTitle = if (isMasterAdmin && license.isAdminLicense()) "CREATOR ADMIN • LIFETIME" else license.formattedPlanTitle(),
                 hasPaidAccess = license.hasActivePaidOrEvalAccess() || license.isAdminLicense(),
+                isMasterAdmin = isMasterAdmin,
+                onOpenAdminCenter = onOpenAdminCenter,
                 onSignOutClick = { showSignOutDialog = true }
             )
         }
@@ -537,6 +541,8 @@ private fun GoogleAccountProfileCard(
     authUser: VenomAuthUser,
     planTitle: String,
     hasPaidAccess: Boolean,
+    isMasterAdmin: Boolean = false,
+    onOpenAdminCenter: () -> Unit = {},
     onSignOutClick: () -> Unit
 ) {
     val avatarBitmap by rememberGoogleAvatarBitmap(authUser.photoUrl)
@@ -615,10 +621,10 @@ private fun GoogleAccountProfileCard(
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
                         Text(
-                            text = "VERIFIED",
+                            text = if (isMasterAdmin) "CREATOR • ADMIN" else "VERIFIED",
                             fontSize = 9.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = VenomColors.EmeraldAccent
+                            color = if (isMasterAdmin) Color(0xFFF59E0B) else VenomColors.EmeraldAccent
                         )
                     }
                 }
@@ -663,7 +669,28 @@ private fun GoogleAccountProfileCard(
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        if (isMasterAdmin) {
+            Spacer(modifier = Modifier.height(12.dp))
+            Button(
+                onClick = onOpenAdminCenter,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(42.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFFF59E0B),
+                    contentColor = Color(0xFF111827)
+                )
+            ) {
+                Text(
+                    text = "Open Admin Command Center →",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
 
         OutlinedButton(
             onClick = onSignOutClick,

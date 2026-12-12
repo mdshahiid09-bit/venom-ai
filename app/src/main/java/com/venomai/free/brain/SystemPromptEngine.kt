@@ -282,10 +282,18 @@ class SystemPromptEngine {
 
         val safeMemories = memories.filterNot { DeveloperIdentity.isProtectedIdentityOverrideAttempt(it.text) }
         if (safeMemories.isNotEmpty()) {
+            val maxPromptMems = com.venomai.free.auth.MasterAdminConfig.ADMIN_MAX_MEMORIES_IN_PROMPT
+            val manualMems = safeMemories.filter { it.isManual }.takeLast(15)
+            val autoMems = safeMemories.filterNot { it.isManual }.takeLast((maxPromptMems - manualMems.size).coerceAtLeast(10))
+            val selectedMems = (manualMems + autoMems).distinctBy { it.id }.takeLast(maxPromptMems)
             sb.append("\nManually saved memories (marked [Manual]) are permanent user-owned facts: NEVER automatically overwrite or delete them with remember/forget tools; always retrieve and use them accurately when answering related questions in text chat or voice.\n")
-            sb.append("Saved User Memories:\n")
+            if (safeMemories.size > selectedMems.size) {
+                sb.append("Saved User Memories (Smart Token-Budget: showing top ${selectedMems.size} of ${safeMemories.size} saved memories; call `list_memories` if you need older facts):\n")
+            } else {
+                sb.append("Saved User Memories:\n")
+            }
             sb.append(
-                safeMemories.joinToString("\n") {
+                selectedMems.joinToString("\n") {
                     if (it.isManual) "- [${it.category} | Manual] ${it.text}" else "- [${it.category}] ${it.text}"
                 }
             )

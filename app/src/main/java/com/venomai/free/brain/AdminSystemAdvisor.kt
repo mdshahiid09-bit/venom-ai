@@ -1,19 +1,156 @@
 package com.venomai.free.brain
 
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.BatteryManager
+import android.provider.Settings
+import androidx.core.content.ContextCompat
 import com.venomai.free.BuildConfig
+import com.venomai.free.auth.AdminLabConfig
+import com.venomai.free.auth.AdminPlanPreviewMode
+import com.venomai.free.auth.PromptTokenBudgetSnapshot
 import com.venomai.free.config.DeveloperIdentity
+import com.venomai.free.data.live.GeminiLiveClient
 import com.venomai.free.data.model.VenomUiState
 import com.venomai.free.data.remote.RtdbConnectionState
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+data class AdminHealthCheck(
+    val title: String,
+    val detail: String,
+    val ok: Boolean
+)
+
+data class AdminHealthReport(
+    val score: Int,
+    val statusLabel: String,
+    val checks: List<AdminHealthCheck>,
+    val findings: List<String>
+)
+
 /**
- * Builds a strictly factual, real-time Admin identity, live system diagnostics,
- * and feature roadmap advisor block when an Admin Unlimited license is active.
+ * Supercharged Verified Master Admin System Advisor & Live Diagnostics Engine.
+ * Uses Smart Token-Budget Mode: injects a compact Co-Founder / Lead Architect brief into the
+ * system prompt (zero quota waste/lag), and provides deep on-demand reports via the 5 exclusive
+ * Admin AI tools & Admin Command Center UI.
  */
 object AdminSystemAdvisor {
 
+    fun computeHealthReport(
+        context: Context,
+        state: VenomUiState,
+        chatSessionsCount: Int = 0,
+        appVersionCode: Int = BuildConfig.VERSION_CODE
+    ): AdminHealthReport {
+        val checks = mutableListOf<AdminHealthCheck>()
+        val findings = mutableListOf<String>()
+        var score = 100
+
+        // 1. Gemini API Key
+        val hasApiKey = state.settings.hasApiKey
+        checks += AdminHealthCheck(
+            title = "Gemini API Key",
+            detail = if (hasApiKey) "Configured locally (encrypted)" else "Missing API key",
+            ok = hasApiKey
+        )
+        if (!hasApiKey) {
+            score -= 20
+            findings += "Gemini API key is not configured in Settings -> AI Configuration."
+        }
+
+        // 2. Firebase RTDB Sync
+        val rtdbOnline = state.rtdbState.connectionState == RtdbConnectionState.ONLINE_SYNCED
+        checks += AdminHealthCheck(
+            title = "Firebase RTDB Sync",
+            detail = state.rtdbState.connectionState.name,
+            ok = rtdbOnline
+        )
+        if (!rtdbOnline) {
+            score -= 15
+            findings += "RTDB is ${state.rtdbState.connectionState.name}${state.rtdbState.lastError?.let { " ($it)" }.orEmpty()}."
+        }
+
+        // 3. Microphone Permission
+        val hasMic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        checks += AdminHealthCheck(
+            title = "Microphone Permission",
+            detail = if (hasMic) "Granted" else "Not granted",
+            ok = hasMic
+        )
+        if (!hasMic) {
+            score -= 15
+            findings += "RECORD_AUDIO permission is missing — Live Voice & Wake Word require it."
+        }
+
+        // 4. Overlay Permission
+        val hasOverlay = runCatching { Settings.canDrawOverlays(context) }.getOrDefault(false)
+        checks += AdminHealthCheck(
+            title = "Overlay Permission",
+            detail = if (hasOverlay) "Granted" else "Not granted",
+            ok = hasOverlay
+        )
+        if (!hasOverlay) {
+            score -= 8
+            findings += "Display-over-apps overlay permission is OFF — Screen Vision Glow & Floating Voice Overlay need it."
+        }
+
+        // 5. Recent Error Logs
+        val recentErrorCount = state.logs.count { it.isError }
+        checks += AdminHealthCheck(
+            title = "Runtime Error Logs",
+            detail = if (recentErrorCount == 0) "0 errors (Clean)" else "$recentErrorCount error(s) logged",
+            ok = recentErrorCount == 0
+        )
+        if (recentErrorCount > 0) {
+            score -= (recentErrorCount * 3).coerceAtMost(18)
+            findings += "$recentErrorCount runtime error(s) detected in session logs — run admin_inspect_logs for details."
+        }
+
+        // 6. RTDB Plans & Support Links
+        val snapshot = state.rtdbState.snapshot
+        val plansOk = snapshot.plans.any { it.id.equals("PRO", ignoreCase = true) } &&
+            snapshot.plans.any { it.id.equals("MAX", ignoreCase = true) }
+        checks += AdminHealthCheck(
+            title = "RTDB Plans Catalog",
+            detail = if (plansOk) "${snapshot.plans.size} plan(s) active" else "PRO or MAX missing in /public/plans",
+            ok = plansOk
+        )
+        if (!plansOk) {
+            score -= 10
+            findings += "One or more paid plans (PRO/MAX) are missing in RTDB /public/plans."
+        }
+
+        // 7. Local Storage & Memory Vault
+        checks += AdminHealthCheck(
+            title = "Memory & Session Vault",
+            detail = "${state.memories.size} memories • $chatSessionsCount local sessions",
+            ok = true
+        )
+
+        if (snapshot.maintenance.enabled) {
+            findings += "Maintenance Mode is currently ENABLED in RTDB (/public/maintenance)."
+        }
+
+        val clamped = score.coerceIn(0, 100)
+        val label = when {
+            clamped >= 90 -> "EXCELLENT"
+            clamped >= 75 -> "HEALTHY"
+            clamped >= 55 -> "NEEDS ATTENTION"
+            else -> "CRITICAL"
+        }
+        return AdminHealthReport(score = clamped, statusLabel = label, checks = checks, findings = findings)
+    }
+
+    /**
+     * Compact Smart Token-Budget Admin prompt block (keeps Gemini latency & quota ultra-low
+     * while giving Venom AI full Co-Founder / Lead Architect identity and tool awareness).
+     */
     fun buildDiagnostics(
         state: VenomUiState,
         appVersionName: String = BuildConfig.VERSION_NAME,
@@ -23,102 +160,134 @@ object AdminSystemAdvisor {
         if (!license.isAdminLicense()) return ""
 
         val rtdb = state.rtdbState
-        val snapshot = rtdb.snapshot
-        val findings = mutableListOf<String>()
+        val errCount = state.logs.count { it.isError }
+        val toolCount = GeminiLiveClient.getTotalDeclaredToolCount()
 
-        if (rtdb.connectionState != RtdbConnectionState.ONLINE_SYNCED) {
-            findings += "RTDB connection is ${rtdb.connectionState.name}${rtdb.lastError?.let { " ($it)" }.orEmpty()} — Admin config sync may be stale until online."
-        }
-
-        if (snapshot.maintenance.enabled) {
-            findings += "Maintenance Mode is currently ENABLED in RTDB (/public/maintenance); regular users are locked while your Admin session is bypassed."
-        }
-
-        val support = snapshot.supportLinks
-        val missingSupport = buildList {
-            if (support.whatsappUrl.isBlank()) add("whatsappUrl")
-            if (support.instagramUrl.isBlank()) add("instagramUrl")
-            if (support.telegramUrl.isBlank()) add("telegramUrl")
-            if (support.supportEmail.isBlank()) add("supportEmail")
-        }
-        if (missingSupport.isNotEmpty()) {
-            findings += "Missing /public/support contact fields (${missingSupport.joinToString(", ")}) — add them in Admin Panel Plans tab so Buy Plan buttons display properly."
-        }
-
-        val proPlan = snapshot.plans.firstOrNull { it.id.equals("PRO", ignoreCase = true) }
-        val maxPlan = snapshot.plans.firstOrNull { it.id.equals("MAX", ignoreCase = true) }
-        if (proPlan == null || maxPlan == null) {
-            findings += "One or more paid tiers (PRO/MAX) are missing from RTDB /public/plans — save them in Admin Panel Plans tab."
-        } else if (proPlan.priceUsd <= 0.0 || maxPlan.priceUsd <= 0.0) {
-            findings += "PRO or MAX priceUsd is 0.0 in RTDB — set live USD price, discountPercent, and usdToInrRate in Admin Panel for BuyPlanScreen conversion."
-        }
-
-        val vp = snapshot.versionPolicy
-        if (vp.minVersionCode > appVersionCode) {
-            findings += "RTDB /public/version_policy minVersionCode (${vp.minVersionCode}) is higher than running Build $appVersionCode — users will be prompted to update."
-        } else if (vp.forceUpdate && vp.minVersionCode <= appVersionCode && vp.latestVersionName.isBlank()) {
-            findings += "RTDB version_policy has forceUpdate=true with blank latestVersionName — set latestVersionName to avoid policy mismatch."
-        }
-
-        val flags = snapshot.featureFlags
-        val disabledFlags = buildList {
-            if (!flags.girlfriendModeEnabled) add("Girlfriend Mode")
-            if (!flags.voiceStudioEnabled) add("Voice Studio")
-            if (!flags.plansScreenEnabled) add("Plans Screen")
-            if (!flags.announcementsEnabled) add("Announcements")
-        }
-        if (disabledFlags.isNotEmpty()) {
-            findings += "Disabled feature flags in RTDB: ${disabledFlags.joinToString(", ")}."
-        }
-
-        if (state.ownerVoiceConfig.ownerLockEnabled && state.enrolledOwners.isEmpty()) {
-            findings += "Owner Voice Lock toggle is ON, but 0 enrolled voiceprints exist — enroll an Owner profile in Owner Voice ID."
-        }
-        val legacyProfiles = state.enrolledOwners.count { it.needsReEnroll() }
-        if (legacyProfiles > 0) {
-            findings += "$legacyProfiles Owner Voice profile(s) use a legacy embedding version and should be re-enrolled for optimal matching."
-        }
-
-        val recentErrors = state.logs
-            .filter { it.isError }
-            .takeLast(5)
-            .map { entry ->
-                val time = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(entry.timestampMs))
-                "[$time] ${entry.tag}: ${sanitizeSensitive(entry.message, state.settings.apiKey, license.licenseKeyId)}"
-            }
-
-        val sb = StringBuilder()
-        sb.append("[6D. VERIFIED OWNER / ADMIN SESSION MODE & REAL SYSTEM DIAGNOSTICS]\n")
-        sb.append("- VERIFIED ADMIN IDENTITY: You are speaking directly with ${DeveloperIdentity.DEVELOPER_NAME} (${DeveloperIdentity.DEVELOPER_ROLE}), verified holder of ${license.formattedPlanTitle()} (Key: ${license.maskedKeyPreview()}, Validity: ${license.formattedExpiry()}).\n")
-        sb.append("- RESPECT & EXECUTIVE PROTOCOL: Address and assist ${DeveloperIdentity.DEVELOPER_NAME} with the highest genuine respect, warmth, loyalty, and precision (e.g. 'Ji ${DeveloperIdentity.DEVELOPER_NAME} Sir' in Hindi/Hinglish or respectful executive tone in English). Acknowledge them naturally as your creator & owner when greeting or advising, without overacting or repeating clichés every turn.\n")
-        sb.append("- RUNTIME TELEMETRY SNAPSHOT (LIVE FACTS): App v$appVersionName (Build $appVersionCode) | Model=${state.settings.modelId} | Voice=${state.settings.voiceName} | Loudspeaker=${state.settings.loudspeakerEnabled} | BargeIn=${state.settings.bargeInEnabled} | AEC=${state.telemetry.aecActive}, NS=${state.telemetry.nsActive}, AGC=${state.telemetry.agcActive} | EnrolledOwners=${state.enrolledOwners.size} (Lock=${state.ownerVoiceConfig.ownerLockEnabled}) | RTDB=${rtdb.connectionState.name}.\n")
-
-        if (findings.isEmpty() && recentErrors.isEmpty()) {
-            sb.append("- SYSTEM HEALTH AUDIT: CLEAN — 0 active configuration mismatches or runtime errors detected right now.\n")
-        } else {
-            sb.append("- LIVE DETECTED ISSUES / MISMATCHES (REPORT ONLY REAL ITEMS BELOW WITH CLEAR FIX STEPS):\n")
-            findings.forEach { sb.append("  * $it\n") }
-            if (recentErrors.isNotEmpty()) {
-                sb.append("- RECENT RUNTIME ERROR LOGS:\n")
-                recentErrors.forEach { sb.append("  * $it\n") }
-            }
-        }
-
-        sb.append("- STRICT HONESTY GUARD: Never invent, guess, or exaggerate errors that are not listed above. Only report verified state and tool outcomes.\n")
-        sb.append("- FEATURE ROADMAP & UPGRADE ADVISOR (WHEN ASKED FOR SUGGESTIONS / UPGRADES):\n")
-        sb.append("  Already Live (do NOT suggest as missing): ${com.venomai.free.data.live.GeminiLiveClient.getTotalDeclaredToolCount()} Device/App/Gateway tools, Real-Time Admin RTDB Sync, Maintenance Lock Screen, Feature Flags, BuyPlan USD/INR Converter, Owner Voice ID v2, Forced OTA Updater.\n")
-        sb.append("  High-Value Upgrades to Suggest (explain both User Benefit & Owner Benefit professionally):\n")
-        sb.append("  1) Gemini Live Camera & Screen Vision (realtimeInput video frames): Lets users ask questions about objects, error screens, or notes live; strong MAX-plan differentiator.\n")
-        sb.append("  2) Voice Alarms, Reminders & Calendar Scheduling: Drives daily morning/evening retention and turns Venom AI into an everyday habit.\n")
-        sb.append("  3) Real-Time Bilingual Voice Translator Mode: Live Hindi/English/international speech translation for travelers, students, and professionals.\n")
-        sb.append("  4) Encrypted Optional Cloud Memory Sync: Preserves user memory.json safely across phone upgrades.\n")
-        sb.append("  5) Localized Hindi/Regional UI Selectors for WhatsApp & YouTube Accessibility: Improves automation reliability on non-English Android system locales.\n")
-        sb.append("  6) Pre-Expiry License Renewal Reminder + Admin Free-Quota Analytics: Boosts Free->PRO and PRO->MAX conversions on Spark Free.")
-
-        return sb.toString().trim()
+        return buildString {
+            append("[6D. VERIFIED MASTER ADMIN & CO-FOUNDER ARCHITECT MODE]\n")
+            append("- VERIFIED CREATOR/ADMIN: You are speaking directly with ${DeveloperIdentity.DEVELOPER_NAME} (${DeveloperIdentity.DEVELOPER_ROLE}), authenticated via verified Master Admin Google account (${license.ownerEmail.ifBlank { "Officialshahid156@gmail.com" }}) — Lifetime Admin Unlimited (zero license key required, exceeds Free/Pro/Max).\n")
+            append("- CO-FOUNDER / LEAD ARCHITECT PARTNER PERSONA: Address ${DeveloperIdentity.DEVELOPER_NAME} with genuine executive respect ('Sir' / '${DeveloperIdentity.DEVELOPER_NAME} Sir' naturally — JARVIS-to-Tony-Stark co-founder vibe). Be sharp, technical, brutally honest, and bold with ideas. Never overact or flatter.\n")
+            append("- ON-DEMAND DEEP AUDIT RULE: Do NOT spam unsolicited bug reports or upgrade pitches during normal casual chat. ONLY when ${DeveloperIdentity.DEVELOPER_NAME} asks for a health check, audit, logs, or app improvement ideas (e.g. 'app mein kya improve karun?', 'health check karo', 'logs dekho'), run the exclusive Admin tools below and give a concrete, prioritized engineering audit.\n")
+            append("- COMPLETE SYSTEM ARCHITECTURE MAP: Venom AI v$appVersionName (Build $appVersionCode) — 9 Core Subsystems: (1) Gemini Live Audio/Barge-In/AEC Engine, (2) REST Text Chat & Vision Client, (3) WhatsApp Linked-Device Primary Bridge + App Fallback, (4) 24/7 Event Triggers Foreground Service, (5) Mandatory 1-Tap Google Auth + UID-Bound RTDB, (6) Plans/Entitlements + Free Quota Engine, (7) Build Studio (Website/Android ZIP/Backup), (8) Cross-Session Unlimited Recall + Smart Auto-Memory (`SessionMemoryExtractor` + 500-cap Admin vault), (9) $toolCount Live Tools & Gateways.\n")
+            append("- LIVE COMPACT SNAPSHOT: Model=${state.settings.modelId} | Voice=${state.settings.voiceName} | RTDB=${rtdb.connectionState.name} | Memories=${state.memories.size}/500 | Errors=$errCount | Maintenance=${rtdb.snapshot.maintenance.enabled}.\n")
+            append("- EXCLUSIVE ADMIN AI TOOLS (CALL ON DEMAND FOR DEEP DATA): `admin_system_audit` (full health score + improvement ideas), `admin_inspect_logs` (filtered redacted error/WS/API logs), `admin_feature_lab` (toggle/inspect experimental lab, model overrides, plan preview, force RTDB refresh), `admin_user_plan_inspector` (RTDB plans, free policy, feature flags & entitlements), `admin_export_diagnostics` (redacted diagnostic JSON).")
+        }.trim()
     }
 
-    private fun sanitizeSensitive(raw: String, apiKey: String, licenseKey: String): String {
+    fun buildFullSystemAuditReport(
+        context: Context,
+        state: VenomUiState,
+        chatSessionsCount: Int,
+        labConfig: AdminLabConfig,
+        previewMode: AdminPlanPreviewMode,
+        tokenBudget: PromptTokenBudgetSnapshot
+    ): String {
+        val report = computeHealthReport(context, state, chatSessionsCount)
+        val batteryPct = runCatching {
+            val bm = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+            bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
+        }.getOrDefault(-1)
+        val rt = Runtime.getRuntime()
+        val usedMb = (rt.totalMemory() - rt.freeMemory()) / (1024 * 1024)
+        val maxMb = rt.maxMemory() / (1024 * 1024)
+
+        return buildString {
+            appendLine("=== VENOM AI LIVE SYSTEM AUDIT (v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE}) ===")
+            appendLine("Health Score: ${report.score}/100 (${report.statusLabel})")
+            appendLine("Device Telemetry: Battery=${if (batteryPct >= 0) "$batteryPct%" else "N/A"} | Heap=${usedMb}MB/${maxMb}MB | Tools=${GeminiLiveClient.getTotalDeclaredToolCount()}")
+            appendLine("Active Config: LiveModel=${state.settings.modelId} | PlanPreview=${previewMode.label} | VerboseLog=${labConfig.verboseDebugLogging}")
+            if (tokenBudget.updatedAtMs > 0L) {
+                appendLine("Last Prompt Token-Budget: ~${tokenBudget.estimatedTokens} tokens (${tokenBudget.systemPromptChars} chars) | Memories=${tokenBudget.memoriesInjected}/${tokenBudget.memoriesTotal} | ActiveTurns=${tokenBudget.activeContextTurns}")
+            }
+            appendLine("\nChecks:")
+            report.checks.forEach { c ->
+                appendLine("- [${if (c.ok) "OK" else "WARN"}] ${c.title}: ${c.detail}")
+            }
+            if (report.findings.isNotEmpty()) {
+                appendLine("\nDetected Findings:")
+                report.findings.forEach { appendLine("* $it") }
+            }
+            appendLine("\nHigh-Impact Architecture & Product Upgrade Opportunities:")
+            appendLine("1) Live Bilingual Voice Translator Mode (real-time Hindi/English/global speech interpreter).")
+            appendLine("2) Smart Daily Briefing & Morning Routine Scheduler (weather + reminders + unread WhatsApp summary).")
+            appendLine("3) Encrypted Optional Google Drive / Cloud Memory Sync for seamless phone-to-phone migration.")
+            appendLine("4) Automated Pre-Expiry Plan Renewal Nudges & Free-Tier Conversion Analytics.")
+            appendLine("5) On-Device Semantic Vector Embeddings for instant fuzzy recall across 500+ memories & 100+ sessions.")
+        }.trim()
+    }
+
+    fun buildFilteredLogsReport(state: VenomUiState, filter: String, limit: Int): String {
+        val cleanFilter = filter.trim()
+        val matching = state.logs.filter { entry ->
+            when {
+                cleanFilter.equals("error", ignoreCase = true) || cleanFilter.equals("errors", ignoreCase = true) -> entry.isError
+                cleanFilter.isBlank() || cleanFilter.equals("all", ignoreCase = true) -> true
+                else -> entry.tag.contains(cleanFilter, ignoreCase = true) || entry.message.contains(cleanFilter, ignoreCase = true)
+            }
+        }.takeLast(limit.coerceIn(1, 30))
+
+        if (matching.isEmpty()) {
+            return "No logs matched filter '${cleanFilter.ifBlank { "all" }}'. Total session logs: ${state.logs.size}."
+        }
+        val fmt = SimpleDateFormat("HH:mm:ss", Locale.US)
+        return buildString {
+            appendLine("Showing ${matching.size} log(s) (filter='${cleanFilter.ifBlank { "all" }}'):")
+            matching.forEach { entry ->
+                val lvl = if (entry.isError) "ERR" else "INF"
+                val safeMsg = sanitizeSensitive(entry.message, state.settings.apiKey, state.licenseState.licenseKeyId)
+                appendLine("[${fmt.format(Date(entry.timestampMs))}] [$lvl] ${entry.tag}: $safeMsg")
+            }
+        }.trim()
+    }
+
+    fun buildPlanInspectorReport(state: VenomUiState, previewMode: AdminPlanPreviewMode): String {
+        val snap = state.rtdbState.snapshot
+        val ent = state.currentEntitlements()
+        return buildString {
+            appendLine("=== RTDB PLANS, FREE POLICY & ENTITLEMENT INSPECTOR ===")
+            appendLine("RTDB Status: ${state.rtdbState.connectionState.name} | Active Preview Mode: ${previewMode.label}")
+            appendLine("Active License: ${state.licenseState.formattedPlanTitle()} (${state.licenseState.status.label}) | Owner: ${state.licenseState.ownerEmail.ifBlank { "N/A" }}")
+            appendLine("Entitlements: Tools=${ent.allToolsAllowed} | CustomInstr=${ent.maxCustomInstructionChars} chars | MaxMemories=${ent.maxMemories} | GirlfriendMode=${ent.girlfriendModeAllowed} | BuildStudio=${ent.buildStudioWebsiteBuilderAllowed}")
+            appendLine("Free Tier Policy: ${snap.freePlanPolicy.dailyVoiceMinutes} min/day voice | FreeTools=${snap.freePlanPolicy.allowToolsOnFree} | FreePremium=${snap.freePlanPolicy.allowPremiumFeaturesOnFree} | FreeGF=${snap.freePlanPolicy.allowGirlfriendModeOnFree} (${snap.freePlanPolicy.freeGirlfriendDailyMinutes}m)")
+            appendLine("Feature Flags: GF=${snap.featureFlags.girlfriendModeEnabled} | VoiceStudio=${snap.featureFlags.voiceStudioEnabled} | Plans=${snap.featureFlags.plansScreenEnabled} | Announcements=${snap.featureFlags.announcementsEnabled} | Maintenance=${snap.maintenance.enabled}")
+            appendLine("RTDB Plans (${snap.plans.size}):")
+            snap.plans.forEach { p ->
+                appendLine("- ${p.id} (${p.name}): USD ${p.priceUsd}, discount=${p.discountPercent}%, validity=${p.validityDays}d")
+            }
+        }.trim()
+    }
+
+    fun buildExportDiagnosticsJson(
+        context: Context,
+        state: VenomUiState,
+        chatSessionsCount: Int,
+        labConfig: AdminLabConfig,
+        previewMode: AdminPlanPreviewMode,
+        tokenBudget: PromptTokenBudgetSnapshot
+    ): String {
+        val report = computeHealthReport(context, state, chatSessionsCount)
+        return buildJsonObject {
+            put("appVersion", BuildConfig.VERSION_NAME)
+            put("buildCode", BuildConfig.VERSION_CODE)
+            put("healthScore", report.score)
+            put("healthStatus", report.statusLabel)
+            put("rtdbState", state.rtdbState.connectionState.name)
+            put("activePlan", state.licenseState.formattedPlanTitle())
+            put("planPreviewMode", previewMode.label)
+            put("liveModel", state.settings.modelId)
+            put("memoriesCount", state.memories.size)
+            put("localChatSessions", chatSessionsCount)
+            put("totalDeclaredTools", GeminiLiveClient.getTotalDeclaredToolCount())
+            put("verboseDebugLogging", labConfig.verboseDebugLogging)
+            put("lastPromptEstimatedTokens", tokenBudget.estimatedTokens)
+            put("errorLogCount", state.logs.count { it.isError })
+            put("findings", buildJsonArray {
+                report.findings.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) }
+            })
+        }.toString()
+    }
+
+    fun sanitizeSensitive(raw: String, apiKey: String, licenseKey: String): String {
         var out = raw
         val cleanApi = apiKey.trim()
         val cleanLic = licenseKey.trim()

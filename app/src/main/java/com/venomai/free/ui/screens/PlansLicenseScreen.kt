@@ -65,7 +65,8 @@ fun PlansLicenseScreen(
     onActivateLicense: (String) -> Unit,
     onReverifyLicense: () -> Unit,
     onClearLicense: () -> Unit,
-    onOpenBuyPlan: () -> Unit
+    onOpenBuyPlan: () -> Unit,
+    onOpenAdminCenter: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val license = uiState.licenseState
@@ -99,6 +100,46 @@ fun PlansLicenseScreen(
         onBack = onBack,
         extraBottomPadding = 32.dp
     ) {
+        // 0A. Verified Creator Master Admin Crown Card (Zero License Key Required)
+        val isVerifiedMasterAdmin = com.venomai.free.auth.MasterAdminConfig.isVerifiedMasterAdmin(authUser)
+        if (isVerifiedMasterAdmin && license.isAdminLicense()) {
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                borderAccent = Color(0xFFF59E0B).copy(alpha = 0.85f)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "CREATOR ADMIN • LIFETIME UNLIMITED",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color(0xFFF59E0B)
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Aapka verified Google account (${authUser?.email.orEmpty()}) Master Admin hai — koi license key activate karne ki zaroorat nahi. Free, Pro aur Max se bhi zyada exclusive Admin benefits (10,000-char Custom Instructions, 500 Memories Vault, Unlimited Voice & Tools, Admin Command Center + 5 Admin AI Tools) lifetime unlocked hain.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = VenomColors.TextSecondary
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Button(
+                    onClick = onOpenAdminCenter,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFF59E0B),
+                        contentColor = Color(0xFF111827)
+                    )
+                ) {
+                    Text("Open Admin Command Center →", fontWeight = FontWeight.ExtraBold)
+                }
+            }
+        }
+
         // 0. Signed-In Google Account & Key Ownership Clarity Card
         if (authUser != null) {
             val apiKeyRaw = uiState.settings.apiKey.trim()

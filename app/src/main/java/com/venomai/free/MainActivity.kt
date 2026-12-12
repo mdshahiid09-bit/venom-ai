@@ -76,6 +76,7 @@ import com.venomai.free.ui.screens.PersonalInfoScreen
 import com.venomai.free.ui.screens.BuyPlanScreen
 import com.venomai.free.ui.screens.OwnerVoiceIdScreen
 import com.venomai.free.ui.screens.PlansLicenseScreen
+import com.venomai.free.ui.screens.AdminCommandCenterScreen
 import com.venomai.free.ui.screens.PersonaSectionScreen
 import com.venomai.free.ui.screens.ChatVisionSettingsScreen
 import com.venomai.free.ui.screens.SettingsScreen
@@ -448,7 +449,8 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     uiState = uiState,
                     onBack = { viewModel.navigateBack() },
                     onNavigateSection = { viewModel.navigateTo(it) },
-                    onOpenChat = { viewModel.selectTab(MainTab.CHAT) }
+                    onOpenChat = { viewModel.selectTab(MainTab.CHAT) },
+                    isVerifiedMasterAdmin = com.venomai.free.auth.MasterAdminConfig.isVerifiedMasterAdmin(authState.user)
                 )
 
                 AppScreen.ApiKeySection -> ApiKeySectionScreen(
@@ -807,7 +809,8 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                         onSaveProfile = { viewModel.saveUserProfile(it) },
                         onClearAllProfile = { viewModel.clearUserProfile() },
                         onSignOut = { viewModel.signOutGoogleAccount(context) },
-                        onOpenPlans = { viewModel.navigateTo(AppScreen.PlansLicenseSection) }
+                        onOpenPlans = { viewModel.navigateTo(AppScreen.PlansLicenseSection) },
+                        onOpenAdminCenter = { viewModel.navigateTo(AppScreen.AdminCommandCenterSection) }
                     )
                 }
 
@@ -896,8 +899,39 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onActivateLicense = { viewModel.activateLicenseKey(it) },
                     onReverifyLicense = { viewModel.refreshCurrentLicense() },
                     onClearLicense = { viewModel.clearActiveLicense() },
-                    onOpenBuyPlan = { viewModel.navigateTo(AppScreen.BuyPlanSection) }
+                    onOpenBuyPlan = { viewModel.navigateTo(AppScreen.BuyPlanSection) },
+                    onOpenAdminCenter = { viewModel.navigateTo(AppScreen.AdminCommandCenterSection) }
                 )
+
+                AppScreen.AdminCommandCenterSection -> {
+                    if (com.venomai.free.auth.MasterAdminConfig.isVerifiedMasterAdmin(authState.user)) {
+                        val savedChatSessions by viewModel.chatSessions.collectAsStateWithLifecycle()
+                        val labConfig by viewModel.adminLabConfig.collectAsStateWithLifecycle()
+                        val previewMode by viewModel.adminPlanPreviewMode.collectAsStateWithLifecycle()
+                        val tokenBudget by viewModel.promptTokenBudget.collectAsStateWithLifecycle()
+                        val roadmapItems by viewModel.adminRoadmapItems.collectAsStateWithLifecycle()
+                        AdminCommandCenterScreen(
+                            uiState = uiState,
+                            authUser = authState.user,
+                            chatSessionsCount = savedChatSessions.size,
+                            labConfig = labConfig,
+                            previewMode = previewMode,
+                            tokenBudget = tokenBudget,
+                            roadmapItems = roadmapItems,
+                            onBack = { viewModel.navigateBack() },
+                            onSelectPlanPreview = { viewModel.selectAdminPlanPreview(it) },
+                            onSaveLabConfig = { viewModel.saveAdminLabConfig(it) },
+                            onForceRefreshRtdb = { viewModel.forceAdminRefreshRtdbAndRole() },
+                            onClearErrorLogs = { viewModel.clearLogs() },
+                            onAddRoadmapItem = { title, note -> viewModel.addAdminRoadmapItem(title, note) },
+                            onToggleRoadmapItem = { viewModel.toggleAdminRoadmapItem(it) },
+                            onDeleteRoadmapItem = { viewModel.deleteAdminRoadmapItem(it) },
+                            onFeedback = { viewModel.showSnackbar(it) }
+                        )
+                    } else {
+                        LaunchedEffect(Unit) { viewModel.navigateBack() }
+                    }
+                }
 
                 AppScreen.BuyPlanSection -> BuyPlanScreen(
                     uiState = uiState,
@@ -977,6 +1011,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                                     onBack = null,
                                     onNavigateSection = { viewModel.navigateTo(it) },
                                     onOpenChat = { viewModel.selectTab(MainTab.CHAT) },
+                                    isVerifiedMasterAdmin = com.venomai.free.auth.MasterAdminConfig.isVerifiedMasterAdmin(authState.user),
                                     extraBottomPadding = 112.dp
                                 )
                             }
