@@ -1,3 +1,14 @@
+## v1.0.176 (Build 177)
+- **Full Session Continuity & Unlimited Cross-Session Recall**:
+  - Fixed app-restart amnesia: `VenomViewModel` now seeds `conversationContext` immediately from persisted transcripts on launch and session switch (`MAX_CONTEXT_MESSAGES` raised `20 -> 80`, per-turn length `280 -> 600`, `GeminiChatClient` history window `12 -> 48`, `AIContextProvider` `20 -> 60` turns / `18,000` chars).
+  - Added automatic local session summaries & `buildCrossSessionDigest(...)` in `ChatSessionHistoryStore.kt` so both **Text Chat** and **Live Voice** automatically remember up to 18 previous sessions in context.
+  - Added new **`search_past_sessions(query, limit)`** AI tool in `GeminiLiveClient.kt` + `DeviceToolsExecutor.kt` so Venom AI can search and read exact messages from ANY past local session (up to 100 sessions) on demand.
+- **Smart Auto-Memory & Deep User Understanding (`SessionMemoryExtractor.kt`)**:
+  - Added silent background `SessionMemoryExtractor` (runs on `Dispatchers.IO` every 3 turns, on session switch/new chat, and on Live Voice end) to generate session summaries and automatically learn lasting user insights (nature/personality, likes/dislikes, habits, goals, relationships, communication style) into local `MemoryStore` without overwriting manual memories.
+  - Updated `SystemPromptEngine.kt` & `remember` tool so Venom AI proactively remembers meaningful user details when Smart Auto-Memory is ON.
+- **100% Local On-Device Privacy Controls (`MemoriesSectionScreen`)**:
+  - Added dedicated **Smart Auto-Memory** and **Cross-Session Recall** ON/OFF toggles in `Memories` (persisted in `SecurePreferences`).
+
 ## v1.0.175 (Build 176)
 - **Ultra-Clean Google Auth Landing Page**: Removed the cluttered middle feature card for a minimalist dark welcome screen and added the official 4-color Google "G" vector logo (`ic_google_logo.xml`) on the `Continue with Google` button.
 - **Upgraded Personal Information Screen**:

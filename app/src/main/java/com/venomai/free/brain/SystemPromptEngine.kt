@@ -47,7 +47,8 @@ class SystemPromptEngine {
         featureFlags: RemoteFeatureFlags = RemoteFeatureFlags(),
         appName: String = DeveloperIdentity.APP_NAME,
         developerName: String = DeveloperIdentity.DEVELOPER_NAME,
-        verifiedEntitlement: Entitlement? = null
+        verifiedEntitlement: Entitlement? = null,
+        pastSessionsDigest: String = ""
     ): String {
         val sanitizedCustom = DeveloperIdentity.sanitizeCustomInstruction(settings.systemInstruction)
         val customBase = sanitizedCustom.ifEmpty { VenomSettings.DEFAULT_SYSTEM_INSTRUCTION }
@@ -85,10 +86,10 @@ class SystemPromptEngine {
             append(buildLanguageSection(settings)).append("\n\n")
             // 4. Intelligence & Reasoning Instructions
             append(buildIntelligenceSection()).append("\n\n")
-            // 5. Context Handling Rules
-            append(buildContextHandlingSection(recentContext)).append("\n\n")
-            // 6. Memory Usage Rules (Dynamic runtime injection)
-            append(buildMemoryUsageSection(memories, userProfile)).append("\n\n")
+            // 5. Context Handling Rules (Active Session + Cross-Session Continuity)
+            append(buildContextHandlingSection(recentContext, settings.crossSessionRecallEnabled, pastSessionsDigest)).append("\n\n")
+            // 6. Memory Usage Rules (Dynamic runtime injection + Smart Auto-Memory)
+            append(buildMemoryUsageSection(memories, userProfile, settings)).append("\n\n")
             // 6C. Verified Plan, Free Policy & Live Plans Catalog
             append(licenseState.toPromptContextSection(supportLinks, freePlanPolicy, plans)).append("\n\n")
             // 6D. Build Studio & Plan Entitlements Matrix
@@ -218,21 +219,44 @@ class SystemPromptEngine {
             "Never invent facts without evidence; state uncertainty honestly."
     }
 
-    private fun buildContextHandlingSection(recentContext: List<String>): String {
-        val base = "[5. CONTEXT HANDLING]\nUse recent conversation turns and tool results to answer follow-up questions accurately. " +
-            "Do NOT auto-save ordinary chat turns into long-term memory."
-        if (recentContext.isEmpty()) return base
-        val lines = recentContext.takeLast(20).joinToString("\n")
-        return "$base\nRecent Conversation Context:\n$lines"
+    private fun buildContextHandlingSection(
+        recentContext: List<String>,
+        crossSessionRecallEnabled: Boolean,
+        pastSessionsDigest: String
+    ): String {
+        val sb = StringBuilder()
+        sb.append("[5. CONTEXT HANDLING & FULL SESSION CONTINUITY]\n")
+        sb.append("Remember and connect the ENTIRE active conversation seamlessly — never forget earlier messages in this session or pretend a topic is new when it was already discussed. ")
+        if (crossSessionRecallEnabled) {
+            sb.append("Cross-Session Recall is ACTIVE: you also have memory of the user's previous Text Chat and Live Voice sessions below, and you can call `search_past_sessions(query)` anytime the user asks about a past conversation, yesterday's chat, earlier promises, or details from another session.\n")
+        }
+        if (recentContext.isNotEmpty()) {
+            sb.append("Active Session Conversation History:\n")
+            sb.append(recentContext.takeLast(55).joinToString("\n"))
+        }
+        if (crossSessionRecallEnabled && pastSessionsDigest.isNotBlank()) {
+            sb.append("\n\n[5B. PAST SESSIONS MEMORY & CONTINUITY]\n")
+            sb.append("Summaries of earlier local sessions (use `search_past_sessions` tool if you need exact full messages from any past session):\n")
+            sb.append(pastSessionsDigest)
+        }
+        return sb.toString().trim()
     }
 
     private fun buildMemoryUsageSection(
         memories: List<MemoryEntry>,
-        userProfile: UserPersonalProfile
+        userProfile: UserPersonalProfile,
+        settings: VenomSettings
     ): String {
         val sb = StringBuilder()
-        sb.append("[6. USER PROFILE & MEMORY USAGE]\n")
-        sb.append("Only save lasting facts via remember when the user explicitly asks or gives clear consent. ")
+        sb.append("[6. USER PROFILE & SMART AUTO-MEMORY]\n")
+        if (!settings.memoryPaused && settings.autoMemoryEnabled) {
+            sb.append("SMART AUTO-MEMORY IS ACTIVE: Understand the user deeply as a real person — notice their nature, personality, communication style, likes/dislikes, habits, routines, goals, important people, and meaningful life details. ")
+            sb.append("Whenever the user shares something genuinely lasting or important about themselves (who they are, what they love/hate, their habits, projects, feelings, or promises), proactively call `remember(fact, category)` in the background WITHOUT waiting for them to say 'remember this', and NEVER save trivial chatter or passwords/OTPs. ")
+        } else if (settings.memoryPaused) {
+            sb.append("Memory recording is currently PAUSED by the user; do NOT call `remember` until they resume it. ")
+        } else {
+            sb.append("Only save lasting facts via `remember` when the user explicitly asks or gives clear consent. ")
+        }
         sb.append("Answer personal profile or memory questions strictly from the saved fields/memories below — NEVER guess or infer missing fields. ")
         sb.append("If a personal field (like name, DOB, gender, occupation, or religion) is not listed below, honestly state that the user has not saved it. ")
         sb.append("Religion is an optional user preference, not proof of beliefs; answer religious questions respectfully and educationally, distinguish traditions, acknowledge uncertainty when appropriate, never stereotype, and never override the user's explicit language setting.")

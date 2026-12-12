@@ -73,7 +73,9 @@ class DeviceToolsExecutor(
     private val isMemoryPaused: () -> Boolean,
     private val onMemoriesChanged: () -> Unit,
     private val favoriteContactsRepo: FavoriteContactsRepository? = null,
-    private val onFavoriteContactsChanged: () -> Unit = {}
+    private val onFavoriteContactsChanged: () -> Unit = {},
+    private val chatSessionStore: com.venomai.free.data.chat.ChatSessionHistoryStore? = null,
+    private val isCrossSessionRecallEnabled: () -> Boolean = { true }
 ) {
 
     private val appContext = context.applicationContext
@@ -95,6 +97,7 @@ class DeviceToolsExecutor(
             "remember" -> executeRemember(args)
             "forget" -> executeForget(args)
             "list_memories" -> executeListMemories(args)
+            "search_past_sessions" -> executeSearchPastSessions(args)
             // Part 3 Tools [2]-[7]
             "set_wifi" -> executeSetWifi(args)
             "get_wifi_status" -> executeGetWifiStatus()
@@ -977,6 +980,31 @@ class DeviceToolsExecutor(
                 chatNotice = "no match for $about"
             )
         }
+    }
+
+    private fun executeSearchPastSessions(args: JsonObject): ToolExecutionResult {
+        if (!isCrossSessionRecallEnabled()) {
+            return ToolExecutionResult(
+                responseText = "Cross-Session Recall is currently turned OFF by the user in Smart Memories settings.",
+                chatNotice = "Cross-Session Recall is OFF"
+            )
+        }
+        val store = chatSessionStore ?: return ToolExecutionResult(
+            responseText = "Local session history store is unavailable.",
+            chatNotice = "Session history unavailable",
+            isError = true
+        )
+        val query = args["query"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val limit = args["limit"]?.jsonPrimitive?.intOrNull?.coerceIn(1, 12) ?: 5
+        val result = store.searchPastSessions(query = query, maxMatches = limit)
+        return ToolExecutionResult(
+            responseText = result,
+            chatNotice = if (query.isBlank() || query.equals("recent", ignoreCase = true)) {
+                "Checked recent past sessions"
+            } else {
+                "Searched past sessions for "$query""
+            }
+        )
     }
 
     private fun executeListMemories(args: JsonObject = JsonObject(emptyMap())): ToolExecutionResult {

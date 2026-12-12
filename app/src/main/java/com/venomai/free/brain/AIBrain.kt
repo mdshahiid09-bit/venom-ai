@@ -84,7 +84,8 @@ class AIBrain(
         featureFlags: RemoteFeatureFlags = RemoteFeatureFlags(),
         appName: String = com.venomai.free.config.DeveloperIdentity.APP_NAME,
         developerName: String = com.venomai.free.config.DeveloperIdentity.DEVELOPER_NAME,
-        verifiedEntitlement: com.venomai.free.security.Entitlement? = null
+        verifiedEntitlement: com.venomai.free.security.Entitlement? = null,
+        pastSessionsDigest: String = ""
     ): String {
         val boundedHistory = AIContextProvider.assembleBoundedContext(recentContext)
         val safeMemories = if (settings.memoryPaused) emptyList() else memories
@@ -104,7 +105,8 @@ class AIBrain(
             featureFlags = featureFlags,
             appName = appName,
             developerName = developerName,
-            verifiedEntitlement = verifiedEntitlement
+            verifiedEntitlement = verifiedEntitlement,
+            pastSessionsDigest = if (settings.crossSessionRecallEnabled) pastSessionsDigest else ""
         )
     }
 

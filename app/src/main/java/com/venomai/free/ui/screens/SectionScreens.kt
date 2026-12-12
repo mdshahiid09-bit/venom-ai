@@ -1523,6 +1523,8 @@ fun MemoriesSectionScreen(
     onDeleteMemory: (String) -> Unit,
     onEditMemory: (id: String, newText: String, newCategory: String) -> Unit,
     onToggleMemoryPaused: (Boolean) -> Unit,
+    onToggleAutoMemory: (Boolean) -> Unit = {},
+    onToggleCrossSessionRecall: (Boolean) -> Unit = {},
     extraBottomPadding: androidx.compose.ui.unit.Dp = 16.dp
 ) {
     var searchQuery by remember { mutableStateOf("") }
@@ -1594,7 +1596,7 @@ fun MemoriesSectionScreen(
             }
         }
 
-        // Memory Pause / Resume Control Card
+        // Memory, Smart Auto-Memory & Cross-Session Recall Controls (100% Local On-Device)
         GlassCard(
             modifier = Modifier.fillMaxWidth(),
             borderAccent = if (uiState.settings.memoryPaused) VenomColors.AmberAccent else VenomColors.EmeraldAccent
@@ -1602,12 +1604,26 @@ fun MemoriesSectionScreen(
             ToggleRow(
                 title = if (uiState.settings.memoryPaused) "Memory Recording Paused" else "Memory Recording Active",
                 subtitle = if (uiState.settings.memoryPaused) {
-                    "New voice facts will not be auto-saved until you resume."
+                    "New facts will not be saved until you resume."
                 } else {
-                    "Venom Ai can save approved facts into categories (max ${MemoryStore.MAX_MEMORIES})."
+                    "All memories & session history stay 100% private locally on your device (max ${MemoryStore.MAX_MEMORIES})."
                 },
                 checked = !uiState.settings.memoryPaused,
                 onCheckedChange = { active -> onToggleMemoryPaused(!active) }
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            ToggleRow(
+                title = "Smart Auto-Memory",
+                subtitle = "AI khud aapka nature, pasand-napasand, habits, goals aur important baatein seekh kar save kare.",
+                checked = uiState.settings.autoMemoryEnabled && !uiState.settings.memoryPaused,
+                onCheckedChange = { enabled -> onToggleAutoMemory(enabled) }
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            ToggleRow(
+                title = "Cross-Session Recall",
+                subtitle = "AI pichhle sabhi Text Chat aur Live Voice sessions ki baatein yaad rakhe aur search kar sake.",
+                checked = uiState.settings.crossSessionRecallEnabled,
+                onCheckedChange = { enabled -> onToggleCrossSessionRecall(enabled) }
             )
         }
 

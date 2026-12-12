@@ -248,7 +248,7 @@ class GeminiChatClient {
     ): List<JsonObject> {
         // Normalize recentContext into strictly alternating user/model turns (Gemini REST requires alternation)
         val mergedHistory = mutableListOf<Pair<String, MutableList<String>>>()
-        recentContext.takeLast(12).forEach { line ->
+        recentContext.takeLast(48).forEach { line ->
             val trimmed = line.trim()
             val (role, msg) = when {
                 trimmed.startsWith("User:", ignoreCase = true) -> "user" to trimmed.substringAfter(":").trim()

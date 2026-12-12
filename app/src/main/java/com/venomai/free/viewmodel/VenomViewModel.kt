@@ -214,8 +214,13 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         isMemoryPaused = { _uiState.value.settings.memoryPaused },
         onMemoriesChanged = { reloadMemories() },
         favoriteContactsRepo = favoriteContactsRepo,
-        onFavoriteContactsChanged = { reloadFavoriteContacts() }
+        onFavoriteContactsChanged = { reloadFavoriteContacts() },
+        chatSessionStore = chatSessionStore,
+        isCrossSessionRecallEnabled = { _uiState.value.settings.crossSessionRecallEnabled }
     )
+    private val sessionMemoryExtractor = com.venomai.free.brain.SessionMemoryExtractor()
+    private var sessionInsightJob: kotlinx.coroutines.Job? = null
+    private var turnsSinceLastInsightExtraction: Int = 0
     private val aiBrain = AIBrain(memoryStore, toolsExecutor)
 
     private val _uiState = MutableStateFlow(VenomUiState())
@@ -1153,6 +1158,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 statusMessage = "Offline"
             )
         }
+        seedConversationContextFromTranscripts(loadedTranscripts)
         syncAudioEngineOwnerGate()
         toolsExecutor.phase1Executor = com.venomai.free.data.tools.Phase1UtilityToolsExecutor(
             context = appContext,
@@ -1496,6 +1502,18 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun toggleAutoMemoryEnabled(enabled: Boolean) {
+        updateSettings(if (enabled) "Smart Auto-Memory enabled." else "Smart Auto-Memory disabled.") {
+            it.copy(autoMemoryEnabled = enabled)
+        }
+    }
+
+    fun toggleCrossSessionRecallEnabled(enabled: Boolean) {
+        updateSettings(if (enabled) "Cross-Session Recall enabled." else "Cross-Session Recall disabled.") {
+            it.copy(crossSessionRecallEnabled = enabled)
+        }
+    }
+
     fun deleteMemory(id: String) {
         if (memoryStore.removeById(id)) {
             reloadMemories()
@@ -1705,6 +1723,10 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun stopLiveSession() {
+        val finishedMessages = _uiState.value.transcripts
+        if (finishedMessages.size >= 2) {
+            triggerSessionInsightExtraction(_activeChatSessionId.value, finishedMessages, immediate = true)
+        }
         freeVoiceTimerJob?.cancel()
         freeVoiceTimerJob = null
         val used = storage.loadDailyVoiceSecondsUsed()
@@ -2045,7 +2067,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             featureFlags = current.rtdbState.snapshot.featureFlags,
             appName = current.effectiveAppName(),
             developerName = current.effectiveDeveloperName(),
-            verifiedEntitlement = entitlementManager.entitlement.value
+            verifiedEntitlement = entitlementManager.entitlement.value,
+            pastSessionsDigest = buildCrossSessionDigestIfEnabled()
         )
     }
 
@@ -3272,12 +3295,100 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun pushConversationContext(line: String) {
-        val cleaned = line.trim().take(280)
+        val cleaned = line.trim().take(600)
         if (cleaned.isEmpty()) return
         if (conversationContext.size >= MAX_CONTEXT_MESSAGES) {
             conversationContext.removeFirst()
         }
         conversationContext.addLast(cleaned)
+    }
+
+    private fun seedConversationContextFromTranscripts(messages: List<TranscriptMessage>) {
+        conversationContext.clear()
+        messages.takeLast(MAX_CONTEXT_MESSAGES).forEach { m ->
+            when (m.role) {
+                TranscriptRole.USER -> if (m.text.isNotBlank()) pushConversationContext("User: ${m.text.trim()}")
+                TranscriptRole.VENOM -> if (m.text.isNotBlank()) pushConversationContext("Assistant: ${m.text.trim()}")
+                else -> Unit
+            }
+        }
+    }
+
+    private fun buildCrossSessionDigestIfEnabled(): String {
+        if (!_uiState.value.settings.crossSessionRecallEnabled) return ""
+        return chatSessionStore.buildCrossSessionDigest(
+            activeSessionId = _activeChatSessionId.value,
+            maxSessions = 18,
+            maxChars = 4500
+        )
+    }
+
+    private fun triggerSessionInsightExtraction(
+        sessionId: String,
+        messages: List<TranscriptMessage>,
+        immediate: Boolean
+    ) {
+        val settings = _uiState.value.settings
+        val apiKey = settings.apiKey.trim()
+        if (apiKey.isEmpty()) return
+        val shouldExtractMemories = settings.autoMemoryEnabled && !settings.memoryPaused
+        val shouldExtractSummary = settings.crossSessionRecallEnabled
+        if (!shouldExtractMemories && !shouldExtractSummary) return
+        if (messages.count { (it.role == TranscriptRole.USER || it.role == TranscriptRole.VENOM) && it.text.isNotBlank() } < 2) return
+
+        val snapshotMessages = messages.toList()
+        if (immediate) {
+            turnsSinceLastInsightExtraction = 0
+            viewModelScope.launch(Dispatchers.IO) {
+                runSessionInsightExtraction(sessionId, snapshotMessages, apiKey, shouldExtractMemories, shouldExtractSummary)
+            }
+        } else {
+            sessionInsightJob?.cancel()
+            sessionInsightJob = viewModelScope.launch(Dispatchers.IO) {
+                delay(4500L)
+                runSessionInsightExtraction(sessionId, snapshotMessages, apiKey, shouldExtractMemories, shouldExtractSummary)
+            }
+        }
+    }
+
+    private suspend fun runSessionInsightExtraction(
+        sessionId: String,
+        messages: List<TranscriptMessage>,
+        apiKey: String,
+        extractMemories: Boolean,
+        extractSummary: Boolean
+    ) {
+        val existing = memoryStore.all()
+        val result = sessionMemoryExtractor.extractInsights(
+            apiKey = apiKey,
+            messages = messages,
+            existingMemories = existing,
+            extractMemories = extractMemories,
+            extractSummary = extractSummary
+        ) ?: return
+
+        if (extractSummary && result.sessionSummary.isNotBlank()) {
+            val updatedSessions = chatSessionStore.updateSessionSummary(sessionId, result.sessionSummary)
+            _chatSessions.value = updatedSessions
+        }
+
+        if (extractMemories && result.memories.isNotEmpty() && !_uiState.value.settings.memoryPaused) {
+            var addedCount = 0
+            result.memories.forEach { item ->
+                val outcome = memoryStore.add(
+                    text = item.fact,
+                    category = item.category,
+                    isManual = false
+                )
+                if (outcome.entry != null && !outcome.wasDuplicateUpdated && !outcome.blockedManualOverwrite) {
+                    addedCount++
+                }
+            }
+            if (addedCount > 0) {
+                reloadMemories()
+                addLog("AUTO_MEMORY", "Auto-learned $addedCount new memory insight(s) from session")
+            }
+        }
     }
 
     private fun appendTranscriptMessage(
@@ -3342,10 +3453,18 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             state.copy(transcripts = updated)
         }
         if (savedList.isNotEmpty()) {
+            val activeSid = _activeChatSessionId.value
             _chatSessions.value = chatSessionStore.saveOrUpdateSession(
-                sessionId = _activeChatSessionId.value,
+                sessionId = activeSid,
                 messages = savedList
             )
+            if (role == TranscriptRole.VENOM) {
+                turnsSinceLastInsightExtraction++
+                if (turnsSinceLastInsightExtraction >= 3) {
+                    turnsSinceLastInsightExtraction = 0
+                    triggerSessionInsightExtraction(activeSid, savedList, immediate = false)
+                }
+            }
         }
         return true
     }
@@ -4199,7 +4318,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             appName = current.effectiveAppName(),
             developerName = current.effectiveDeveloperName(),
             includeGoogleSearch = !liveDisableGoogleSearchForSession,
-            compatSetupMode = liveCompatSetupMode
+            compatSetupMode = liveCompatSetupMode,
+            pastSessionsDigest = buildCrossSessionDigestIfEnabled()
         )
     }
 
@@ -4549,11 +4669,13 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     fun dismissClearChatDialog() = _uiState.update { it.copy(showClearChatDialog = false) }
     fun startNewChatSession() {
         val currentMessages = _uiState.value.transcripts
+        val finishingSessionId = _activeChatSessionId.value
         if (currentMessages.isNotEmpty()) {
             _chatSessions.value = chatSessionStore.saveOrUpdateSession(
-                sessionId = _activeChatSessionId.value,
+                sessionId = finishingSessionId,
                 messages = currentMessages
             )
+            triggerSessionInsightExtraction(finishingSessionId, currentMessages, immediate = true)
         }
         val newId = UUID.randomUUID().toString()
         chatSessionStore.setActiveSessionId(newId)
@@ -4582,18 +4704,20 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openChatSession(sessionId: String) {
         val currentMessages = _uiState.value.transcripts
-        if (currentMessages.isNotEmpty() && _activeChatSessionId.value != sessionId) {
+        val prevSessionId = _activeChatSessionId.value
+        if (currentMessages.isNotEmpty() && prevSessionId != sessionId) {
             _chatSessions.value = chatSessionStore.saveOrUpdateSession(
-                sessionId = _activeChatSessionId.value,
+                sessionId = prevSessionId,
                 messages = currentMessages
             )
+            triggerSessionInsightExtraction(prevSessionId, currentMessages, immediate = true)
         }
         val target = chatSessionStore.getSession(sessionId) ?: return
         chatSessionStore.setActiveSessionId(target.id)
         _activeChatSessionId.value = target.id
         storage.saveTranscripts(target.messages)
         conversationContext.clear()
-        target.messages.takeLast(24).forEach { m ->
+        target.messages.takeLast(MAX_CONTEXT_MESSAGES).forEach { m ->
             when (m.role) {
                 TranscriptRole.USER -> if (m.text.isNotBlank()) pushConversationContext("User: ${m.text.trim()}")
                 TranscriptRole.VENOM -> if (m.text.isNotBlank()) pushConversationContext("Assistant: ${m.text.trim()}")
@@ -4725,7 +4849,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     companion object {
-        private const val MAX_CONTEXT_MESSAGES = 20
+        private const val MAX_CONTEXT_MESSAGES = 80
         private const val MAX_AUTO_RETRIES = 2
         const val COMPAT_LIVE_FALLBACK_MODEL = "gemini-2.5-flash-native-audio-preview-12-2025"
         val LIVE_FALLBACK_CHAIN = listOf(

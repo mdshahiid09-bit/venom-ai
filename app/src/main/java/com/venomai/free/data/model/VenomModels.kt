@@ -149,6 +149,8 @@ data class VenomSettings(
     val highSpeechSensitivity: Boolean = false,
     val micGainBoostEnabled: Boolean = true,
     val memoryPaused: Boolean = false,
+    val autoMemoryEnabled: Boolean = true,
+    val crossSessionRecallEnabled: Boolean = true,
     val voicePersonality: String = "Professional Jarvis",
     val orbStyleId: String = OrbStyle.DEFAULT.id,
     val uiDesignThemeId: String = UiDesignTheme.DEFAULT.id,

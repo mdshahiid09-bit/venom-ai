@@ -91,6 +91,8 @@ class SecurePreferences(context: Context) {
         val highSensitivity = configPrefs.getBoolean(KEY_HIGH_SENSITIVITY, true)
         val micGainBoost = configPrefs.getBoolean(KEY_MIC_GAIN_BOOST, true)
         val memoryPaused = configPrefs.getBoolean(KEY_MEMORY_PAUSED, false)
+        val autoMemoryEnabled = configPrefs.getBoolean(KEY_AUTO_MEMORY_ENABLED, true)
+        val crossSessionRecallEnabled = configPrefs.getBoolean(KEY_CROSS_SESSION_RECALL_ENABLED, true)
         val voicePersonality = configPrefs.getString(KEY_VOICE_PERSONALITY, "Professional Jarvis") ?: "Professional Jarvis"
         val orbStyleId = OrbStyle.fromId(configPrefs.getString(KEY_ORB_STYLE, OrbStyle.DEFAULT.id)).id
         val uiDesignThemeId = UiDesignTheme.fromId(configPrefs.getString(KEY_UI_DESIGN_THEME, UiDesignTheme.DEFAULT.id)).id
@@ -122,6 +124,8 @@ class SecurePreferences(context: Context) {
             highSpeechSensitivity = highSensitivity,
             micGainBoostEnabled = micGainBoost,
             memoryPaused = memoryPaused,
+            autoMemoryEnabled = autoMemoryEnabled,
+            crossSessionRecallEnabled = crossSessionRecallEnabled,
             voicePersonality = voicePersonality,
             orbStyleId = orbStyleId,
             uiDesignThemeId = uiDesignThemeId,
@@ -232,6 +236,8 @@ class SecurePreferences(context: Context) {
             .putBoolean(KEY_HIGH_SENSITIVITY, settings.highSpeechSensitivity)
             .putBoolean(KEY_MIC_GAIN_BOOST, settings.micGainBoostEnabled)
             .putBoolean(KEY_MEMORY_PAUSED, settings.memoryPaused)
+            .putBoolean(KEY_AUTO_MEMORY_ENABLED, settings.autoMemoryEnabled)
+            .putBoolean(KEY_CROSS_SESSION_RECALL_ENABLED, settings.crossSessionRecallEnabled)
             .putString(KEY_VOICE_PERSONALITY, settings.voicePersonality)
             .putString(KEY_ORB_STYLE, nextOrb)
             .putString(KEY_UI_DESIGN_THEME, UiDesignTheme.fromId(settings.uiDesignThemeId).id)
@@ -758,6 +764,8 @@ class SecurePreferences(context: Context) {
         private const val KEY_HIGH_SENSITIVITY = "venom_high_speech_sensitivity"
         private const val KEY_MIC_GAIN_BOOST = "venom_mic_gain_boost"
         private const val KEY_MEMORY_PAUSED = "venom_memory_paused"
+        private const val KEY_AUTO_MEMORY_ENABLED = "venom_auto_memory_enabled"
+        private const val KEY_CROSS_SESSION_RECALL_ENABLED = "venom_cross_session_recall_enabled"
         private const val KEY_VOICE_PERSONALITY = "venom_voice_personality"
         private const val KEY_ORB_STYLE = "venom_orb_style"
         private const val KEY_UI_DESIGN_THEME = "venom_ui_design_theme"

@@ -536,7 +536,9 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onAddMemory = { txt, cat -> viewModel.addManualMemory(txt, cat) },
                     onDeleteMemory = { viewModel.deleteMemory(it) },
                     onEditMemory = { id, txt, cat -> viewModel.editMemory(id, txt, cat) },
-                    onToggleMemoryPaused = { viewModel.toggleMemoryPaused(it) }
+                    onToggleMemoryPaused = { viewModel.toggleMemoryPaused(it) },
+                    onToggleAutoMemory = { viewModel.toggleAutoMemoryEnabled(it) },
+                    onToggleCrossSessionRecall = { viewModel.toggleCrossSessionRecallEnabled(it) }
                 )
 
                 AppScreen.VoicePersonalitySection -> VoicePersonalitySectionScreen(
@@ -965,6 +967,8 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                                     onDeleteMemory = { viewModel.deleteMemory(it) },
                                     onEditMemory = { id, txt, cat -> viewModel.editMemory(id, txt, cat) },
                                     onToggleMemoryPaused = { viewModel.toggleMemoryPaused(it) },
+                                    onToggleAutoMemory = { viewModel.toggleAutoMemoryEnabled(it) },
+                                    onToggleCrossSessionRecall = { viewModel.toggleCrossSessionRecallEnabled(it) },
                                     extraBottomPadding = 112.dp
                                 )
 

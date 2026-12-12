@@ -93,7 +93,7 @@ class GeminiLiveClient(
         pendingLocalInterruptRotation = true
     }
 
-    fun connect(settings: VenomSettings, memories: List<MemoryEntry>, recentContext: List<String> = emptyList(), userProfile: UserPersonalProfile = UserPersonalProfile(), customInstructions: GlobalCustomInstructionsConfig = GlobalCustomInstructionsConfig(), girlfriendMode: GirlfriendModeConfig = GirlfriendModeConfig(), licenseState: CustomerLicenseState = CustomerLicenseState(), supportLinks: RemoteSupportLinks = RemoteSupportLinks(), freePlanPolicy: RemoteFreePlanPolicy = RemoteFreePlanPolicy(), adminDiagnosticContext: String = "", plans: List<com.venomai.free.data.remote.RemotePlanCatalogItem> = emptyList(), featureFlags: com.venomai.free.data.remote.RemoteFeatureFlags = com.venomai.free.data.remote.RemoteFeatureFlags(), appName: String = com.venomai.free.config.DeveloperIdentity.APP_NAME, developerName: String = com.venomai.free.config.DeveloperIdentity.DEVELOPER_NAME, includeGoogleSearch: Boolean = true, compatSetupMode: Boolean = false) {
+    fun connect(settings: VenomSettings, memories: List<MemoryEntry>, recentContext: List<String> = emptyList(), userProfile: UserPersonalProfile = UserPersonalProfile(), customInstructions: GlobalCustomInstructionsConfig = GlobalCustomInstructionsConfig(), girlfriendMode: GirlfriendModeConfig = GirlfriendModeConfig(), licenseState: CustomerLicenseState = CustomerLicenseState(), supportLinks: RemoteSupportLinks = RemoteSupportLinks(), freePlanPolicy: RemoteFreePlanPolicy = RemoteFreePlanPolicy(), adminDiagnosticContext: String = "", plans: List<com.venomai.free.data.remote.RemotePlanCatalogItem> = emptyList(), featureFlags: com.venomai.free.data.remote.RemoteFeatureFlags = com.venomai.free.data.remote.RemoteFeatureFlags(), appName: String = com.venomai.free.config.DeveloperIdentity.APP_NAME, developerName: String = com.venomai.free.config.DeveloperIdentity.DEVELOPER_NAME, includeGoogleSearch: Boolean = true, compatSetupMode: Boolean = false, pastSessionsDigest: String = "") {
         disconnect()
         val apiKey = settings.apiKey.trim()
         if (apiKey.isEmpty()) {
@@ -127,7 +127,7 @@ class GeminiLiveClient(
                     webSocket.close(1000, "Stale session")
                     return
                 }
-                webSocket.send(buildSetupPayload(settings, memories, recentContext, userProfile, customInstructions, girlfriendMode, licenseState, supportLinks, freePlanPolicy, adminDiagnosticContext, plans, featureFlags, appName, developerName, includeGoogleSearch, compatSetupMode))
+                webSocket.send(buildSetupPayload(settings, memories, recentContext, userProfile, customInstructions, girlfriendMode, licenseState, supportLinks, freePlanPolicy, adminDiagnosticContext, plans, featureFlags, appName, developerName, includeGoogleSearch, compatSetupMode, pastSessionsDigest))
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -175,7 +175,7 @@ class GeminiLiveClient(
 
     private fun buildTools(includeGoogleSearch: Boolean = true): JsonArray = buildAllToolsJsonArray(includeGoogleSearch)
 
-    private fun buildSetupPayload(settings: VenomSettings, memories: List<MemoryEntry>, recentContext: List<String>, userProfile: UserPersonalProfile, customInstructions: GlobalCustomInstructionsConfig, girlfriendMode: GirlfriendModeConfig, licenseState: CustomerLicenseState, supportLinks: RemoteSupportLinks, freePlanPolicy: RemoteFreePlanPolicy, adminDiagnosticContext: String, plans: List<com.venomai.free.data.remote.RemotePlanCatalogItem>, featureFlags: com.venomai.free.data.remote.RemoteFeatureFlags, appName: String = com.venomai.free.config.DeveloperIdentity.APP_NAME, developerName: String = com.venomai.free.config.DeveloperIdentity.DEVELOPER_NAME, includeGoogleSearch: Boolean = true, compatSetupMode: Boolean = false): String {
+    private fun buildSetupPayload(settings: VenomSettings, memories: List<MemoryEntry>, recentContext: List<String>, userProfile: UserPersonalProfile, customInstructions: GlobalCustomInstructionsConfig, girlfriendMode: GirlfriendModeConfig, licenseState: CustomerLicenseState, supportLinks: RemoteSupportLinks, freePlanPolicy: RemoteFreePlanPolicy, adminDiagnosticContext: String, plans: List<com.venomai.free.data.remote.RemotePlanCatalogItem>, featureFlags: com.venomai.free.data.remote.RemoteFeatureFlags, appName: String = com.venomai.free.config.DeveloperIdentity.APP_NAME, developerName: String = com.venomai.free.config.DeveloperIdentity.DEVELOPER_NAME, includeGoogleSearch: Boolean = true, compatSetupMode: Boolean = false, pastSessionsDigest: String = ""): String {
         val cleanModelId = VenomPresets.normalizeCustomModelId(settings.modelId).ifBlank { "gemini-3.8-live" }
         val modelMeta = VenomPresets.modelById(cleanModelId)
         val modelPath = "models/$cleanModelId"
@@ -197,7 +197,8 @@ class GeminiLiveClient(
             plans = plans,
             featureFlags = featureFlags,
             appName = appName,
-            developerName = developerName
+            developerName = developerName,
+            pastSessionsDigest = if (settings.crossSessionRecallEnabled) pastSessionsDigest else ""
         )
 
         val payload = buildJsonObject {
@@ -693,7 +694,7 @@ class GeminiLiveClient(
             },
             buildJsonObject {
                 put("name", "remember")
-                put("description", "Save a lasting fact about the user into categorized long-term memory only with user consent or explicit request.")
+                put("description", "Save a lasting fact, preference, habit, personality/nature insight, goal, or important detail about the user into categorized long-term memory. Proactively use this whenever Smart Auto-Memory is active and the user shares something genuinely meaningful or lasting.")
                 put("parameters", buildJsonObject {
                     put("type", "OBJECT")
                     put("properties", buildJsonObject {
@@ -721,6 +722,24 @@ class GeminiLiveClient(
                         })
                     })
                     put("required", buildJsonArray { add(JsonPrimitive("about")) })
+                })
+            },
+            buildJsonObject {
+                put("name", "search_past_sessions")
+                put("description", "Search across all previous local Text Chat and Live Voice sessions to recall exact past conversations, topics, promises, or details. Pass a keyword/topic in query, or pass 'recent' to browse recent sessions.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("query", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Keyword, topic, person, or phrase to search in past sessions (or 'recent' to list latest sessions).")
+                        })
+                        put("limit", buildJsonObject {
+                            put("type", "INTEGER")
+                            put("description", "Optional maximum matching sessions to return (default 5).")
+                        })
+                    })
+                    put("required", buildJsonArray { add(JsonPrimitive("query")) })
                 })
             },
             buildJsonObject {

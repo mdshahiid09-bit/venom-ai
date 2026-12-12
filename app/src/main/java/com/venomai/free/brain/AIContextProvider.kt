@@ -64,8 +64,8 @@ class AIContextProvider(
 
     companion object {
         const val DEFAULT_MEMORY_LIMIT: Int = 12
-        const val MAX_CONTEXT_TURNS: Int = 20
-        const val MAX_CONTEXT_CHARS: Int = 4000
+        const val MAX_CONTEXT_TURNS: Int = 60
+        const val MAX_CONTEXT_CHARS: Int = 18000
 
         /**
          * Pure, testable memory relevance selector that enforces memory pause,
