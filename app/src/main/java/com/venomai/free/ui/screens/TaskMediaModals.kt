@@ -1,5 +1,6 @@
 package com.venomai.free.ui.screens
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.widget.MediaController

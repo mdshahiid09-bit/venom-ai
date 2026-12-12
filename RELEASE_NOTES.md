@@ -1,4 +1,4 @@
-## v1.0.181 (Build 182) — Hidden Linux Sandbox Terminal, Real PDF/RTF/ZIP Builder & In-Place File Editor
+## v1.0.182 (Build 183) — Hidden Linux Sandbox Terminal, Real PDF/RTF/ZIP Builder & In-Place File Editor
 - **Isolated Persistent Linux Sandbox (`VenomLinuxSandbox.kt`)**: Runs inside app-private `files/venom_sandbox` with zero external storage permissions required, persistent across restarts (200 MB soft cap + Settings Clear Workspace), isolated `HOME`/`TMPDIR`/`PWD` Linux shell (`/system/bin/sh`), and strict path jailing.
 - **Hard APK / Android App Build Blocker**: Strictly blocks `.apk`/`.aab`/`.dex` file creation and `gradle`/`aapt`/`apksigner`/`javac`/`kotlinc`/`d8` commands across both file ops and shell execution.
 - **Real Offline Document & Archive Builder (`VenomDocumentBuilder.kt`)**: Native multi-page formatted A4 PDF generator (`create_pdf` with headings, paragraphs, bullet lists, bordered Markdown tables, page numbers), Word-compatible `.rtf` (`create_rtf`), printable `html_to_pdf`, and multi-file ZIP builder (`zip_path` / `unzip_file`) across up to 12 silent agent steps (PRO/MAX/ADMIN gated).

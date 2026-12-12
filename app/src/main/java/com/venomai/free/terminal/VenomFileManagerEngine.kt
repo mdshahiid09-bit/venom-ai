@@ -668,23 +668,18 @@ class VenomFileManagerEngine(context: Context) {
             val original = file.readText(Charsets.UTF_8)
             val updated = when (mode.trim().lowercase()) {
                 "append" -> {
-                    val sep = if (original.isEmpty() || original.endsWith("
-")) "" else "
-"
+                    val sep = if (original.isEmpty() || original.endsWith("\n")) "" else "\n"
                     original + sep + newText
                 }
                 "prepend" -> {
-                    val sep = if (newText.endsWith("
-") || original.isEmpty()) "" else "
-"
+                    val sep = if (newText.endsWith("\n") || original.isEmpty()) "" else "\n"
                     newText + sep + original
                 }
                 "insert_after" -> {
                     if (oldText.isBlank() || !original.contains(oldText)) {
                         return@withContext FileOperationResult(false, "Anchor text not found in ${file.name} for insert_after.")
                     }
-                    original.replaceFirst(oldText, oldText + "
-" + newText)
+                    original.replaceFirst(oldText, oldText + "\n" + newText)
                 }
                 "replace" -> {
                     if (oldText.isBlank() || !original.contains(oldText)) {
@@ -693,23 +688,19 @@ class VenomFileManagerEngine(context: Context) {
                     original.replace(oldText, newText)
                 }
                 "replace_lines" -> {
-                    val lines = original.split("
-").toMutableList()
+                    val lines = original.split("\n").toMutableList()
                     val s = (startLine - 1).coerceIn(0, lines.size)
                     val e = endLine.coerceIn(s, lines.size)
-                    val replacementLines = if (newText.isEmpty()) emptyList() else newText.split("
-")
+                    val replacementLines = if (newText.isEmpty()) emptyList() else newText.split("\n")
                     lines.subList(s, e).clear()
                     lines.addAll(s, replacementLines)
-                    lines.joinToString("
-")
+                    lines.joinToString("\n")
                 }
                 "full_update" -> newText
                 else -> return@withContext FileOperationResult(false, "Unsupported edit mode: $mode")
             }
             file.writeText(updated, Charsets.UTF_8)
-            val lineCount = updated.count { it == '
-' } + 1
+            val lineCount = updated.count { it == '\n' } + 1
             FileOperationResult(
                 success = true,
                 message = "Edited in-place (${mode}): ${file.name} ($lineCount lines, ${TerminalFormatters.formatBytes(file.length())})",
