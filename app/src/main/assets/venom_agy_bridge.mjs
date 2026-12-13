@@ -136,12 +136,31 @@ function startStaticPreviewServer(rootDir, entryFile = "index.html") {
   });
 }
 
+function isLocalUrlReachable(targetUrl) {
+  return new Promise((resolve) => {
+    try {
+      const req = http.get(targetUrl, { timeout: 800 }, (res) => {
+        res.resume();
+        resolve(res.statusCode >= 200 && res.statusCode < 500);
+      });
+      req.on("error", () => resolve(false));
+      req.on("timeout", () => { req.destroy(); resolve(false); });
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
 async function autoLaunchWebsitePreview(touchedFiles, workspaceDir, replyText) {
-  // 1. Check if reply already mentions a non-bridge localhost URL
-  const urlMatches = (replyText || "").match(/https?:\/\/(?:localhost|127\.0\.0\.1):(\d+)(?:\/[^\s)"'<>]*)?/gi) || [];
-  for (const m of urlMatches) {
-    if (!m.includes(`:${PORT}`)) {
-      return m.replace(/localhost/i, "127.0.0.1");
+  const txt = replyText || "";
+
+  // 1. Check if reply mentions a non-bridge localhost URL that is ACTUALLY STILL ALIVE after agy exited
+  const urlMatches = txt.match(/https?:\/\/(?:localhost|127\.0\.0\.1):(\d+)(?:\/[^\s`)"'<>\]]*)?/gi) || [];
+  for (const raw of urlMatches) {
+    const clean = raw.replace(/[`.,;:!?)\]]+$/, "").replace(/localhost/i, "127.0.0.1");
+    if (!clean.includes(`:${PORT}`)) {
+      const alive = await isLocalUrlReachable(clean);
+      if (alive) return clean;
     }
   }
 
@@ -149,26 +168,43 @@ async function autoLaunchWebsitePreview(touchedFiles, workspaceDir, replyText) {
   const htmlFiles = (touchedFiles || []).filter((f) => /\.html?$/i.test(f) && fs.existsSync(f));
   let chosenHtml = htmlFiles.find((f) => path.basename(f).toLowerCase() === "index.html") || htmlFiles[0] || "";
 
-  // 3. Check if a Vite/Node web app was created (package.json touched -> build dist/index.html if needed)
-  if (!chosenHtml && workspaceDir && fs.existsSync(workspaceDir)) {
-    const pkgPath = path.join(workspaceDir, "package.json");
-    const pkgTouched = (touchedFiles || []).some((f) => path.basename(f) === "package.json");
-    if (pkgTouched && fs.existsSync(pkgPath)) {
-      try {
-        const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
-        if (pkg.scripts && pkg.scripts.build && !fs.existsSync(path.join(workspaceDir, "dist", "index.html"))) {
-          await new Promise((resolve) => {
-            execFile("/bin/bash", ["-lc", "npm install && npm run build"], { cwd: workspaceDir, env: AGY_ENV, timeout: 120000 }, () => resolve());
-          });
-        }
-      } catch {}
-    }
-    for (const rel of ["dist/index.html", "build/index.html", "public/index.html", "index.html"]) {
-      const candidate = path.join(workspaceDir, rel);
-      if (fs.existsSync(candidate) && (touchedFiles || []).length > 0) {
-        chosenHtml = candidate;
+  // 3. Extract any explicit HTML file path mentioned in agy's reply (e.g. file:///root/index.html or /root/index.html)
+  if (!chosenHtml) {
+    const fileMatches = txt.match(/(?:file:\/\/)?(\/[\w./-]+\.html?)/gi) || [];
+    for (const fm of fileMatches) {
+      const cleanPath = fm.replace(/^file:\/\//i, "");
+      if (fs.existsSync(cleanPath)) {
+        chosenHtml = cleanPath;
         break;
       }
+    }
+  }
+
+  // 4. If user/agy mentioned localhost, server, preview, or index.html (or touched files), scan workspaceDir AND /root
+  const mentionsWeb = /localhost|127\.0\.0\.1|index\.html|preview|server|browser|website/i.test(txt);
+  if (!chosenHtml && (mentionsWeb || (touchedFiles || []).length > 0)) {
+    const searchRoots = [workspaceDir, "/root"].filter((d) => d && fs.existsSync(d));
+    for (const root of searchRoots) {
+      const pkgPath = path.join(root, "package.json");
+      const pkgTouched = (touchedFiles || []).some((f) => path.basename(f) === "package.json");
+      if (pkgTouched && fs.existsSync(pkgPath)) {
+        try {
+          const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+          if (pkg.scripts && pkg.scripts.build && !fs.existsSync(path.join(root, "dist", "index.html"))) {
+            await new Promise((resolve) => {
+              execFile("/bin/bash", ["-lc", "npm install && npm run build"], { cwd: root, env: AGY_ENV, timeout: 120000 }, () => resolve());
+            });
+          }
+        } catch {}
+      }
+      for (const rel of ["dist/index.html", "build/index.html", "public/index.html", "index.html"]) {
+        const candidate = path.join(root, rel);
+        if (fs.existsSync(candidate)) {
+          chosenHtml = candidate;
+          break;
+        }
+      }
+      if (chosenHtml) break;
     }
   }
 

@@ -1,3 +1,8 @@
+## v1.0.201 (Build 202)
+- **Fixed Localhost `ERR_CONNECTION_REFUSED` & Trailing `%60` Backtick Bug**:
+  - `venom_agy_bridge.mjs` now probes any localhost URL mentioned by `agy` to verify it is actually reachable; if `agy`'s temporary server exited (e.g. port 8080), Venom automatically finds `index.html` (from `file:///...`, workspace, or `/root`) and hosts it persistently on its own always-alive **`http://127.0.0.1:8788/index.html`** server!
+  - Stripped markdown backticks (`` ` ``) and trailing punctuation from localhost URL extraction in both bridge and Android UI so Chrome never gets `%60`.
+
 ## v1.0.200 (Build 201)
 - **Automatic Localhost Website Preview Server (`http://127.0.0.1:8788`)**: Whenever Antigravity CLI creates or edits a website/HTML game/web app (including automatic `npm install && npm run build` for Vite/Node projects), Venom AI automatically launches a live localhost server and attaches a **Live On Localhost** card in Tasks chat.
 - **1-Tap Copy Link, Open Live & Stop Server**: Every hosted website card includes **Copy Link** (copies exact URL to clipboard), **Open Live** (launches in phone browser), and **Stop** server controls.

@@ -948,7 +948,7 @@ private fun TaskMessageItem(
 
             val livePreviewUrl = remember(msg.previewUrl, msg.text) {
                 msg.previewUrl.ifBlank {
-                    Regex("https?://(?:localhost|127\\.0\\.0\\.1):\\d+(?:/[^\\s)\"'<>]*)?", RegexOption.IGNORE_CASE)
+                    Regex("https?://(?:localhost|127\\.0\\.0\\.1):\\d+(?:/[^\\s`\"'<>()\\]]*)?", RegexOption.IGNORE_CASE)
                         .find(msg.text)?.value.orEmpty()
                 }
             }

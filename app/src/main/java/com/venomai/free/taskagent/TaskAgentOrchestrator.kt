@@ -1015,7 +1015,7 @@ class TaskAgentOrchestrator(
                 )
             }
             val detectedLocalUrl = streamRes.previewUrl.ifBlank {
-                Regex("https?://(?:localhost|127\\.0\\.0\\.1):\\d+(?:/[^\\s)\"'<>]*)?", RegexOption.IGNORE_CASE)
+                Regex("https?://(?:localhost|127\\.0\\.0\\.1):\\d+(?:/[^\\s`\"'<>()\\]]*)?", RegexOption.IGNORE_CASE)
                     .find(cleanFinal)?.value.orEmpty()
             }
             appendMessage(
