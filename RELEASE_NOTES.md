@@ -1,3 +1,10 @@
+## v1.0.206 (Build 207) — Full Phase 1 & 2 CI Build Fix Merge
+- Merged `OwnerVoiceModels.kt` `EnrollmentStepCheckResult` fix (`rejectionReason`, `pitchHz`, default `feedbackMessage`) together with `MyProjectsGridScreen.kt` (zero `material.icons` imports) and updated Phase 1/2 unit tests (`VoiceCatalogTest`, `GirlfriendModeConfigTest`, `PlanEntitlementEngineTest`).
+- Includes complete Phase 1 (30 Gemini Live voices, 5 hyper-natural GF personas, Venom Rules priority + live reconnect, Music/YouTube strict selected app, balanced Owner Voice ID `0.54f`/`0.64f`/`0.74f`, 20-step sequential multi-command chaining, strict Venom AI brand shield) and Phase 2 (24/7 WhatsApp Bridge + local phone vault + Security Shield + Admin Sales Desk, INR Pro ₹99/Max ₹499 plans + emotional nudges + Anti-Cheat Device Lock, Voice-to-Task bridge + My Projects GridView).
+
+## v1.0.205 (Build 206) — Material3 1.3.1 Compile Fix
+- Removed `androidx.compose.material.icons.*` imports from `MyProjectsGridScreen.kt` (Compose BOM 2024.12.01 / Material3 1.3.1 does not bundle `material-icons-core` transitively).
+
 ## v1.0.204 (Build 205) — Clean CI Build & Unit Test Sync
 - Fixed `MyProjectsGridScreen.kt` icon imports to use `material-icons-core` (removed unresolved `material-icons-extended` references).
 - Synced unit tests (`VoiceCatalogTest`, `GirlfriendModeConfigTest`, `PlanEntitlementEngineTest`) with all 30 Gemini Live voices, 5 Girlfriend Mode personas, Pro/Max new-updates access, and 20-step Multi-Command Chaining.
