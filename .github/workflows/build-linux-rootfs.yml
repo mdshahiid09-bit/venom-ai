@@ -39,7 +39,7 @@ jobs:
         run: |
           mkdir -p out
           cat << 'EOF' > Dockerfile.rootfs
-          FROM --platform=linux/arm64 debian:bookworm-slim
+          FROM debian:bookworm-slim
           ARG AGY_INSTALL_CMD="curl -fsSL https://antigravity.google/cli/install.sh | bash"
           ENV DEBIAN_FRONTEND=noninteractive
           ENV HOME=/root
@@ -57,8 +57,6 @@ jobs:
               && (bash -lc "$AGY_INSTALL_CMD" || true) \
               && if [ -x /root/.local/bin/agy ]; then ln -sf /root/.local/bin/agy /usr/local/bin/agy; fi \
               && (agy --version || echo "agy binary installed; runtime check on ARM64 device") \
-              && printf 'nameserver 8.8.8.8\nnameserver 1.1.1.1\n' > /etc/resolv.conf \
-              && printf '127.0.0.1 localhost\n::1 localhost\n' > /etc/hosts \
               && apt-get clean && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
           WORKDIR /root
           EOF
