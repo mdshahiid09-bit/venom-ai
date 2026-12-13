@@ -1,3 +1,7 @@
+## v1.0.204 (Build 205) — Clean CI Build & Unit Test Sync
+- Fixed `MyProjectsGridScreen.kt` icon imports to use `material-icons-core` (removed unresolved `material-icons-extended` references).
+- Synced unit tests (`VoiceCatalogTest`, `GirlfriendModeConfigTest`, `PlanEntitlementEngineTest`) with all 30 Gemini Live voices, 5 Girlfriend Mode personas, Pro/Max new-updates access, and 20-step Multi-Command Chaining.
+
 ## v1.0.203 (Build 204) — Phase 2 Mega Upgrade
 - **WhatsApp Automation 24/7 (`WhatsAppLocalVault`, `WhatsAppSecurityShield`, `WhatsAppVoiceGateway`, `WhatsAppBridgeClient`)**:
   - Zero Firebase RTDB/Storage cost (100% local phone storage for media, chat history, and AI summaries; Spark plan safe) with 24/7 External Cloud Bridge URL support.

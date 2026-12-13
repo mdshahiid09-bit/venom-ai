@@ -114,13 +114,13 @@ class PlanEntitlementEngineTest {
         assertFalse(pro.isDailyVoiceTimeExceeded(5000))
         assertTrue(pro.allToolsAllowed)
         assertTrue(pro.blockedTools.isEmpty())
-        assertEquals(6, pro.maxToolsPerTurn)
+        assertEquals(20, pro.maxToolsPerTurn)
         assertEquals(2500, pro.maxCustomInstructionChars)
         assertTrue(pro.customInstructionsAllowed)
         assertTrue(pro.girlfriendModeAllowed)
         assertTrue(pro.isModelAllowed("gemini-4-live"))
         assertTrue(pro.isModelAllowed("gemini-3.8-live-extended-thinking"))
-        assertFalse(pro.futureFeaturesIncluded)
+        assertTrue(pro.futureFeaturesIncluded)
     }
 
     @Test
@@ -133,7 +133,7 @@ class PlanEntitlementEngineTest {
         assertTrue(max.blockedTools.isEmpty())
         assertEquals(40, max.maxContextTurns)
         assertEquals(150, max.maxMemories)
-        assertEquals(6, max.maxToolsPerTurn)
+        assertEquals(20, max.maxToolsPerTurn)
         assertEquals(2500, max.maxCustomInstructionChars)
         assertTrue(max.girlfriendModeAllowed)
         assertTrue(max.futureFeaturesIncluded)

@@ -11,10 +11,10 @@ class VoiceCatalogTest {
     @Test
     fun verifiedCatalogContainsOnlyOfficialVoicesWithUniqueIds() {
         val all = VoiceCatalog.allVoices
-        assertEquals(8, all.size)
+        assertEquals(30, all.size)
         assertEquals(all.size, all.map { it.id }.toSet().size)
-        assertEquals(4, VoiceCatalog.maleVoices().size)
-        assertEquals(4, VoiceCatalog.femaleVoices().size)
+        assertEquals(16, VoiceCatalog.maleVoices().size)
+        assertEquals(14, VoiceCatalog.femaleVoices().size)
     }
 
     @Test

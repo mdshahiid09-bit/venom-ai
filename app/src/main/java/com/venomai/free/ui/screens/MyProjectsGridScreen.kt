@@ -21,15 +21,14 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Android
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.FolderZip
-import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -177,7 +176,7 @@ fun MyProjectsGridScreen(
                         verticalArrangement = Arrangement.Center
                     ) {
                         Icon(
-                            Icons.Default.Folder,
+                            Icons.Default.Menu,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
                             modifier = Modifier.size(56.dp)
@@ -314,11 +313,11 @@ private fun ProjectGridCard(
     onDelete: () -> Unit
 ) {
     val icon = when (item.type) {
-        VenomProjectType.REACT_WEB, VenomProjectType.STATIC_WEB -> Icons.Default.Language
-        VenomProjectType.ANDROID_APK -> Icons.Default.Android
-        VenomProjectType.ZIP_ARCHIVE -> Icons.Default.FolderZip
-        VenomProjectType.FOLDER -> Icons.Default.Folder
-        else -> Icons.Default.Description
+        VenomProjectType.REACT_WEB, VenomProjectType.STATIC_WEB -> Icons.Default.Star
+        VenomProjectType.ANDROID_APK -> Icons.Default.Build
+        VenomProjectType.ZIP_ARCHIVE -> Icons.Default.Menu
+        VenomProjectType.FOLDER -> Icons.Default.Menu
+        else -> Icons.Default.Info
     }
     val dateStr = remember(item.lastModifiedMs) {
         SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault()).format(Date(item.lastModifiedMs))

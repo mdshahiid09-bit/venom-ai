@@ -70,9 +70,9 @@ class GirlfriendModeConfigTest {
         )
         val prompt = active.toPromptSection()
         assertTrue(prompt.contains("Riya"))
-        assertTrue(prompt.contains("Primary language is English"))
-        assertTrue(prompt.contains("Playful & Fun"))
-        assertTrue(prompt.contains("NEVER falsely claim to be a real human"))
+        assertTrue(prompt.contains("Language Priority: English"))
+        assertTrue(prompt.contains("NAKHRELI & PLAYFUL"))
+        assertTrue(prompt.contains("ANTI-ROBOTIC VOICE & DELIVERY RULES"))
         assertTrue(prompt.contains("Hero"))
         assertTrue(prompt.contains("Late night coding"))
 
