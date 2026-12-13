@@ -1,3 +1,7 @@
+## v1.0.198 (Build 199)
+- **Fixed Blank `"Task completed."` Reply Bug**: Upgraded `parseAgyStreamObject()` in `venom_agy_bridge.mjs` with a multi-schema recursive extractor (handles Gemini `candidates/parts`, Antigravity native `response/message/data/payload`, Anthropic `content` blocks, and OpenAI `choices`) PLUS an automatic `--output-format text` safety fallback if `stream-json` ever exits 0 with empty parsed text.
+- **Instant `<50ms` Sync Cache**: Added stale-while-revalidate caching to `GET /v1/status` so tapping Sync responds immediately while refreshing CLI telemetry in the background.
+
 ## v1.0.197 (Build 198)
 - **Fixed `--model` vs `--effort` Conflict**: Models with embedded effort tiers (e.g., `gemini-4-hydrogen-xhigh`, `gemini-4-hydrogen-medium`) now automatically omit `--effort` in both `venom_agy_bridge.mjs` and `TaskProviderClient.kt` so `agy 1.5.30` chat & coding work immediately without `invalid model selection` errors.
 - **Updated Production Docs**: Refreshed `docs/ANTIGRAVITY_CODING_ENGINE.md` with the complete verified Zero-Termux Built-In Linux Engine & Antigravity CLI architecture and HTTP API reference.

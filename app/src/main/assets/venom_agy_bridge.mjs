@@ -182,6 +182,29 @@ function parseSimpleList(raw) {
     .slice(0, 30);
 }
 
+let cachedStatus = null;
+let cachedStatusAt = 0;
+let statusRefreshInFlight = null;
+
+function getCachedOrFreshStatus(forceFresh = false) {
+  const ageMs = Date.now() - cachedStatusAt;
+  if (!forceFresh && cachedStatus && ageMs < 60000) {
+    // Refresh in background if older than 8 seconds
+    if (ageMs > 8000 && !statusRefreshInFlight) {
+      statusRefreshInFlight = collectAgyStatus()
+        .then((st) => { cachedStatus = st; cachedStatusAt = Date.now(); return st; })
+        .finally(() => { statusRefreshInFlight = null; });
+    }
+    return Promise.resolve({ ...cachedStatus, uptimeSec: Math.floor((Date.now() - STARTED_AT) / 1000) });
+  }
+  if (!statusRefreshInFlight) {
+    statusRefreshInFlight = collectAgyStatus()
+      .then((st) => { cachedStatus = st; cachedStatusAt = Date.now(); return st; })
+      .finally(() => { statusRefreshInFlight = null; });
+  }
+  return statusRefreshInFlight;
+}
+
 async function collectAgyStatus() {
   const [verRes, usageRes, modelsRes, agentsRes, mcpRes, pluginRes, convRes] = await Promise.all([
     runCmd(["--version"], { timeoutMs: 8000 }),
@@ -292,42 +315,78 @@ function diffWorkspace(beforeMap, dir) {
  * Normalizes a single NDJSON object emitted by `agy --output-format stream-json`
  * into clean UI step / delta / final events for Venom AI.
  */
+function extractTextFromAny(val, depth = 0) {
+  if (val == null || depth > 5) return "";
+  if (typeof val === "string") return val;
+  if (Array.isArray(val)) {
+    const out = [];
+    for (const item of val) {
+      if (typeof item === "string") {
+        out.push(item);
+      } else if (item && typeof item === "object") {
+        const pt = String(item.type || "").toLowerCase();
+        if (pt === "thinking" || pt === "thought" || pt === "tool_use" || pt === "tool_call" || pt === "tool_result") continue;
+        const t = extractTextFromAny(item.text ?? item.content ?? item.value ?? item.delta ?? item.parts, depth + 1);
+        if (t) out.push(t);
+      }
+    }
+    return out.join("");
+  }
+  if (typeof val === "object") {
+    if (typeof val.text === "string") return val.text;
+    if (typeof val.content === "string") return val.content;
+    if (typeof val.value === "string") return val.value;
+    if (Array.isArray(val.parts)) return extractTextFromAny(val.parts, depth + 1);
+    if (Array.isArray(val.content)) return extractTextFromAny(val.content, depth + 1);
+    if (val.content && typeof val.content === "object") return extractTextFromAny(val.content, depth + 1);
+    if (Array.isArray(val.candidates)) {
+      return val.candidates.map((c) => extractTextFromAny(c?.content ?? c?.text, depth + 1)).filter(Boolean).join("\n");
+    }
+    if (Array.isArray(val.choices)) {
+      return val.choices.map((c) => extractTextFromAny(c?.delta?.content ?? c?.message?.content ?? c?.text, depth + 1)).filter(Boolean).join("");
+    }
+    if (val.message !== undefined) return extractTextFromAny(val.message, depth + 1);
+    if (val.response !== undefined) return extractTextFromAny(val.response, depth + 1);
+    if (val.result !== undefined) return extractTextFromAny(val.result, depth + 1);
+    if (val.output !== undefined) return extractTextFromAny(val.output, depth + 1);
+    if (val.delta !== undefined) return extractTextFromAny(val.delta, depth + 1);
+    if (val.data !== undefined) return extractTextFromAny(val.data, depth + 1);
+    if (val.payload !== undefined) return extractTextFromAny(val.payload, depth + 1);
+    if (val.item !== undefined) return extractTextFromAny(val.item, depth + 1);
+  }
+  return "";
+}
+
 function parseAgyStreamObject(obj) {
   const events = [];
   if (!obj || typeof obj !== "object") return events;
 
   const type = String(obj.type || obj.event || "").toLowerCase();
+  const role = String(obj.role || obj.message?.role || "").toLowerCase();
 
-  // Direct final result object
-  if (type === "result" || type === "final" || type === "done") {
-    const resText =
-      typeof obj.result === "string"
-        ? obj.result
-        : typeof obj.text === "string"
-        ? obj.text
-        : typeof obj.content === "string"
-        ? obj.content
-        : "";
-    if (resText) events.push({ type: "final_candidate", text: resText });
+  // Skip pure system/init/metadata/heartbeat events
+  if (type === "init" || type === "system" || type === "session" || type === "ping" || type === "metadata" || type === "usage") {
     return events;
   }
 
-  // Tool use / tool call events (various stream-json schemas)
-  const toolName =
-    obj.tool_name ||
-    obj.toolName ||
-    obj.name ||
-    obj.tool?.name ||
-    (type.includes("tool") ? obj.subtype || "tool" : "");
+  // Direct final result object
+  if (type === "result" || type === "final" || type === "done" || type === "turn_complete" || type === "response.completed") {
+    const resText = extractTextFromAny(obj.result ?? obj.response ?? obj.message ?? obj.output ?? obj.text ?? obj.content ?? obj.data);
+    if (resText && resText.trim()) events.push({ type: "final_candidate", text: resText });
+    return events;
+  }
+
+  // Explicit tool use / tool call events
+  const toolName = obj.tool_name || obj.toolName || obj.tool?.name || (type.includes("tool") ? (obj.name || obj.subtype || "tool") : "");
   const toolInput = obj.input || obj.args || obj.arguments || obj.tool?.input || {};
 
-  if (type.includes("tool_use") || type.includes("tool_call") || (toolName && type !== "assistant" && type !== "message")) {
-    events.push(buildToolStepEvent(String(toolName), toolInput));
+  if (type.includes("tool_use") || type.includes("tool_call") || type === "function_call") {
+    events.push(buildToolStepEvent(String(toolName || obj.name || "tool"), toolInput));
     return events;
   }
 
   if (type.includes("tool_result") || type.includes("tool_output")) {
-    const outStr = typeof obj.output === "string" ? obj.output : typeof obj.content === "string" ? obj.content : "";
+    const outStr = extractTextFromAny(obj.output ?? obj.content ?? obj.result);
     const snippet = stripAnsi(outStr).split(/\r?\n/).filter(Boolean).slice(0, 2).join(" • ").slice(0, 140);
     if (snippet) {
       events.push({
@@ -342,7 +401,7 @@ function parseAgyStreamObject(obj) {
 
   // Thinking / reasoning blocks
   if (type.includes("think") || type.includes("reason")) {
-    const thought = stripAnsi(obj.thinking || obj.thought || obj.text || obj.delta || "").slice(0, 140);
+    const thought = stripAnsi(extractTextFromAny(obj.thinking ?? obj.thought ?? obj.text ?? obj.delta)).slice(0, 140);
     if (thought) {
       events.push({ type: "step", icon: "think", title: "Reasoning", detail: thought });
     }
@@ -350,7 +409,7 @@ function parseAgyStreamObject(obj) {
   }
 
   // Assistant / message content array (Anthropic/Claude/Gemini CLI stream-json format)
-  const contentArr = obj.message?.content || obj.content;
+  const contentArr = obj.message?.content || obj.content || obj.parts || obj.data?.parts;
   if (Array.isArray(contentArr)) {
     for (const part of contentArr) {
       if (!part || typeof part !== "object") continue;
@@ -360,26 +419,20 @@ function parseAgyStreamObject(obj) {
       } else if (pType === "thinking" || pType === "thought") {
         const th = stripAnsi(part.thinking || part.text || "").slice(0, 140);
         if (th) events.push({ type: "step", icon: "think", title: "Planning", detail: th });
-      } else if (pType === "text" && typeof part.text === "string" && part.text.trim()) {
+      } else if (typeof part.text === "string" && part.text) {
         events.push({ type: "delta", text: part.text });
       }
     }
-    return events;
+    if (events.length > 0) return events;
   }
 
-  // Plain text delta
-  const deltaText =
-    typeof obj.delta === "string"
-      ? obj.delta
-      : typeof obj.delta?.text === "string"
-      ? obj.delta.text
-      : typeof obj.text === "string"
-      ? obj.text
-      : typeof obj.content === "string"
-      ? obj.content
-      : "";
-  if (deltaText) {
-    events.push({ type: "delta", text: deltaText });
+  // Skip echoed user message events
+  if (role === "user" && (type === "message" || type === "user")) return events;
+
+  // Generic recursive text extraction (covers Gemini candidates, OpenAI choices, agy message/response/delta/payload)
+  const extracted = extractTextFromAny(obj);
+  if (extracted && extracted.trim()) {
+    events.push({ type: "delta", text: extracted });
   }
   return events;
 }
@@ -484,7 +537,8 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (req.method === "GET" && (url === "/" || url === "/v1/status")) {
-    const st = await collectAgyStatus();
+    const forceFresh = (req.url || "").includes("fresh=1");
+    const st = await getCachedOrFreshStatus(forceFresh);
     return sendJson(res, 200, st);
   }
 
@@ -583,7 +637,7 @@ const server = http.createServer(async (req, res) => {
       setTimeout(finish, 6000);
     });
 
-    const st = await collectAgyStatus();
+    const st = await getCachedOrFreshStatus(true);
     return sendJson(res, 200, {
       ok: st.authenticated,
       ...st,
@@ -689,6 +743,7 @@ const server = http.createServer(async (req, res) => {
       activeLoginChild = null;
     }
     const out = await runCmd(["logout"], { timeoutMs: 10000 });
+    cachedStatus = null; cachedStatusAt = 0;
     return sendJson(res, 200, {
       ok: out.ok,
       message: stripAnsi(out.stdout || out.stderr) || "Logged out.",
@@ -793,12 +848,21 @@ const server = http.createServer(async (req, res) => {
       try { child.kill("SIGTERM"); } catch {}
     });
 
-    child.on("close", (code) => {
+    child.on("close", async (code) => {
       clearTimeout(timeoutTimer);
       if (stdoutBuf.trim()) handleLine(stdoutBuf);
       const touchedFiles = diffWorkspace(beforeSnap, effectiveCwd);
-      const finalText = (finalCandidate || accumulatedText).trim();
+      let finalText = (finalCandidate || accumulatedText).trim();
       const errCombined = stripAnsi(stderrAll).trim();
+
+      // Safety net: if stream-json exited 0 with empty parsed text, retry once with plain --output-format text!
+      if (code === 0 && !finalText) {
+        console.log(`[Venom-AGY Bridge] stream-json produced empty text; retrying with --output-format text`);
+        const textArgs = buildAgyArgs(body, prompt, "text").args;
+        const fallbackRes = await runCmd(textArgs, { timeoutMs: 120000, cwd: effectiveCwd });
+        const fbOut = stripAnsi(fallbackRes.stdout || fallbackRes.stderr).trim();
+        if (fbOut) finalText = fbOut;
+      }
 
       if (code !== 0 && looksUnauthenticated(errCombined + " " + finalText)) {
         emit({
