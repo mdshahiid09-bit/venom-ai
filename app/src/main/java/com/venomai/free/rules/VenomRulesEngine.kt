@@ -139,11 +139,12 @@ class VenomRulesStore(context: Context) {
         val active = loadAll().filter { it.enabled && !VenomRulesVoiceParser.isBlockedBySafetyPolicy(it.text) }
         if (active.isEmpty()) return ""
         return buildString {
-            appendLine("=== USER VENOM RULES (HIGHER PRIORITY THAN DEFAULT STYLE) ===")
-            appendLine("Follow these user rules above your default speaking style. NEVER override Android permissions, privacy locks, or safety checks.")
+            appendLine("=== [MANDATORY TOP-PRIORITY USER VENOM RULES — STRICT OBEDIENCE REQUIRED] ===")
+            appendLine("CRITICAL: You MUST remember and strictly obey EVERY numbered user rule below on EVERY turn (both voice and chat). These rules override default conversational style and persona habits. Only Android permissions, privacy locks, and core safety checks rank higher.")
             active.forEachIndexed { idx, item ->
-                appendLine("${idx + 1}. ${item.text}")
+                appendLine("RULE #${idx + 1} (ACTIVE): ${item.text}")
             }
+            appendLine("If the user asks what rules they saved, list these active rules accurately.")
         }.trim()
     }
 

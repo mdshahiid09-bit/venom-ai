@@ -14,73 +14,48 @@ data class GeminiVoiceProfile(
 )
 
 /**
- * Verified prebuilt voice catalog supported across all active Gemini Live API models
- * (gemini-3.8-live, gemini-4-live, gemini-3.1-flash-live-preview, gemini-2.5-flash-native-audio).
- * Source: Google Gemini Live API / Firebase AI Logic official prebuiltVoiceConfig documentation.
+ * Complete official catalog of all 30 prebuilt Gemini Live API voices
+ * (16 Male + 14 Female) supported across Gemini Live / Native Audio models.
+ * Girlfriend Mode strictly allows Female voices only.
  */
 object VoiceCatalog {
     const val DEFAULT_VOICE_ID: String = "Fenrir"
     const val DEFAULT_GIRLFRIEND_VOICE_ID: String = "Aoede"
 
     val allVoices: List<GeminiVoiceProfile> = listOf(
-        // Verified Male Voices
-        GeminiVoiceProfile(
-            id = "Fenrir",
-            displayName = "Fenrir",
-            description = "Excitable, composed, tactical assistant delivery",
-            toneTag = "EXCITABLE",
-            gender = VoiceGender.MALE
-        ),
-        GeminiVoiceProfile(
-            id = "Charon",
-            displayName = "Charon",
-            description = "Informative, calm, authoritative voice",
-            toneTag = "INFORMATIVE",
-            gender = VoiceGender.MALE
-        ),
-        GeminiVoiceProfile(
-            id = "Puck",
-            displayName = "Puck",
-            description = "Upbeat, energetic, conversational tone",
-            toneTag = "UPBEAT",
-            gender = VoiceGender.MALE
-        ),
-        GeminiVoiceProfile(
-            id = "Orus",
-            displayName = "Orus",
-            description = "Firm, steady, confident delivery",
-            toneTag = "FIRM",
-            gender = VoiceGender.MALE
-        ),
-        // Verified Female Voices (Also the strict female-only pool for Girlfriend Mode)
-        GeminiVoiceProfile(
-            id = "Aoede",
-            displayName = "Aoede",
-            description = "Breezy, warm, expressive natural voice",
-            toneTag = "BREEZY",
-            gender = VoiceGender.FEMALE
-        ),
-        GeminiVoiceProfile(
-            id = "Kore",
-            displayName = "Kore",
-            description = "Firm, clear, crisp, balanced delivery",
-            toneTag = "FIRM",
-            gender = VoiceGender.FEMALE
-        ),
-        GeminiVoiceProfile(
-            id = "Leda",
-            displayName = "Leda",
-            description = "Youthful, lively, friendly tone",
-            toneTag = "YOUTHFUL",
-            gender = VoiceGender.FEMALE
-        ),
-        GeminiVoiceProfile(
-            id = "Zephyr",
-            displayName = "Zephyr",
-            description = "Bright, smooth, natural conversational voice",
-            toneTag = "BRIGHT",
-            gender = VoiceGender.FEMALE
-        )
+        // ==================== MALE VOICES (16) ====================
+        GeminiVoiceProfile("Fenrir", "Fenrir", "Excitable, composed, tactical assistant delivery", "EXCITABLE", VoiceGender.MALE),
+        GeminiVoiceProfile("Charon", "Charon", "Informative, calm, authoritative voice", "INFORMATIVE", VoiceGender.MALE),
+        GeminiVoiceProfile("Puck", "Puck", "Upbeat, energetic, conversational tone", "UPBEAT", VoiceGender.MALE),
+        GeminiVoiceProfile("Orus", "Orus", "Firm, steady, confident delivery", "FIRM", VoiceGender.MALE),
+        GeminiVoiceProfile("Achird", "Achird", "Friendly, approachable, warm male voice", "FRIENDLY", VoiceGender.MALE),
+        GeminiVoiceProfile("Algenib", "Algenib", "Gravelly, deep, textured cinematic tone", "GRAVELLY", VoiceGender.MALE),
+        GeminiVoiceProfile("Algieba", "Algieba", "Smooth, polished, relaxed delivery", "SMOOTH", VoiceGender.MALE),
+        GeminiVoiceProfile("Alnilam", "Alnilam", "Firm, resonant, decisive presence", "FIRM", VoiceGender.MALE),
+        GeminiVoiceProfile("Enceladus", "Enceladus", "Breathy, soft-spoken, calm late-night tone", "BREATHY", VoiceGender.MALE),
+        GeminiVoiceProfile("Iapetus", "Iapetus", "Clear, articulate, crisp everyday voice", "CLEAR", VoiceGender.MALE),
+        GeminiVoiceProfile("Rasalgethi", "Rasalgethi", "Informative, thoughtful, explanatory tone", "INFORMATIVE", VoiceGender.MALE),
+        GeminiVoiceProfile("Sadachbia", "Sadachbia", "Lively, animated, expressive speaker", "LIVELY", VoiceGender.MALE),
+        GeminiVoiceProfile("Sadaltager", "Sadaltager", "Knowledgeable, poised, mentor-like tone", "KNOWLEDGEABLE", VoiceGender.MALE),
+        GeminiVoiceProfile("Schedar", "Schedar", "Even, balanced, grounded delivery", "EVEN", VoiceGender.MALE),
+        GeminiVoiceProfile("Umbriel", "Umbriel", "Easy-going, casual, chill friend vibe", "EASY-GOING", VoiceGender.MALE),
+        GeminiVoiceProfile("Zubenelgenubi", "Zubenelgenubi", "Casual, natural, effortless everyday tone", "CASUAL", VoiceGender.MALE),
+
+        // ==================== FEMALE VOICES (14 — Girlfriend Mode Female-Only Pool) ====================
+        GeminiVoiceProfile("Aoede", "Aoede", "Breezy, warm, expressive natural voice", "BREEZY", VoiceGender.FEMALE),
+        GeminiVoiceProfile("Kore", "Kore", "Firm, clear, crisp, balanced delivery", "FIRM", VoiceGender.FEMALE),
+        GeminiVoiceProfile("Leda", "Leda", "Youthful, lively, playful friendly tone", "YOUTHFUL", VoiceGender.FEMALE),
+        GeminiVoiceProfile("Zephyr", "Zephyr", "Bright, smooth, natural conversational voice", "BRIGHT", VoiceGender.FEMALE),
+        GeminiVoiceProfile("Achernar", "Achernar", "Soft, gentle, tender affectionate voice", "SOFT", VoiceGender.FEMALE),
+        GeminiVoiceProfile("Autonoe", "Autonoe", "Bright, radiant, cheerful expressive tone", "BRIGHT", VoiceGender.FEMALE),
+        GeminiVoiceProfile("Callirrhoe", "Callirrhoe", "Easy-going, relaxed, sweet natural flow", "EASY-GOING", VoiceGender.FEMALE),
+        GeminiVoiceProfile("Despina", "Despina", "Smooth, velvety, romantic late-night tone", "SMOOTH", VoiceGender.FEMALE),
+        GeminiVoiceProfile("Erinome", "Erinome", "Clear, articulate, poised female voice", "CLEAR", VoiceGender.FEMALE),
+        GeminiVoiceProfile("Gacrux", "Gacrux", "Mature, grounded, emotionally warm tone", "MATURE", VoiceGender.FEMALE),
+        GeminiVoiceProfile("Laomedeia", "Laomedeia", "Upbeat, bubbly, teasing lively delivery", "UPBEAT", VoiceGender.FEMALE),
+        GeminiVoiceProfile("Pulcherrima", "Pulcherrima", "Forward, bold, confident expressive voice", "FORWARD", VoiceGender.FEMALE),
+        GeminiVoiceProfile("Sulafat", "Sulafat", "Warm, caring, deeply comforting voice", "WARM", VoiceGender.FEMALE),
+        GeminiVoiceProfile("Vindemiatrix", "Vindemiatrix", "Gentle, calm, soothing intimate tone", "GENTLE", VoiceGender.FEMALE)
     )
 
     fun maleVoices(): List<GeminiVoiceProfile> = allVoices.filter { it.gender == VoiceGender.MALE }
@@ -92,9 +67,6 @@ object VoiceCatalog {
         return allVoices.firstOrNull { it.id.equals(id.trim(), ignoreCase = true) }
     }
 
-    /**
-     * Validates a Gemini Live voice ID without silently switching to an unrelated voice.
-     */
     fun validateVoice(id: String?): Result<GeminiVoiceProfile> {
         val cleaned = id?.trim().orEmpty()
         if (cleaned.isEmpty()) {
@@ -108,7 +80,7 @@ object VoiceCatalog {
     }
 
     /**
-     * Strict female-only check for Girlfriend Mode (Part 6). Male voices are never allowed.
+     * Strict female-only check for Girlfriend Mode. Male voices are never allowed.
      */
     fun isAllowedForGirlfriendMode(id: String?): Boolean {
         val voice = findById(id) ?: return false

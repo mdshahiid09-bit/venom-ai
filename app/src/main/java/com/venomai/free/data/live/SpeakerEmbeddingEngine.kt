@@ -238,10 +238,10 @@ object SpeakerEmbeddingEngine {
         }
         val rms = sqrt(sumSq / samples.size).toFloat()
 
-        // Far-field / TV / background chatter SNR gate (both on unified 1/32768f scale)
+        // Far-field / TV / background chatter SNR gate (calibrated for natural phone mic distance)
         if (config.rejectFarFieldTvChatter) {
-            val minRatio = if (isAiSpeaking) 2.0f else 1.35f
-            if (rms < max(0.006f, ambientNoiseFloor * minRatio)) {
+            val minRatio = if (isAiSpeaking) 1.75f else 1.20f
+            if (rms < max(0.004f, ambientNoiseFloor * minRatio)) {
                 return VoiceVerificationDecision(
                     allowed = false,
                     similarity = 0f,
@@ -292,29 +292,28 @@ object SpeakerEmbeddingEngine {
         var bestOwner: OwnerVoiceProfile? = null
         var bestSim = -1f
         for (owner in eligibleOwners) {
-            // Single pure-cosine scoring function: top-2 mean across per-sentence templates (or centroid fallback)
-            val score = if (owner.sentenceEmbeddings.isNotEmpty()) {
-                val sims = owner.sentenceEmbeddings
-                    .filter { it.size == EMBEDDING_DIM }
-                    .map { cosineSimilarity(candidateEmbedding, it).coerceIn(0f, 1f) }
-                    .sortedDescending()
-                when {
-                    sims.size >= 2 -> (sims[0] + sims[1]) * 0.5f
-                    sims.size == 1 -> sims[0]
-                    else -> cosineSimilarity(candidateEmbedding, owner.embedding).coerceIn(0f, 1f)
-                }
+            // Auto-calibrated scoring: best match across per-sentence templates OR centroid + F0 pitch match bonus
+            val centroidSim = cosineSimilarity(candidateEmbedding, owner.embedding).coerceIn(0f, 1f)
+            val bestSentenceSim = owner.sentenceEmbeddings
+                .filter { it.size == EMBEDDING_DIM }
+                .maxOfOrNull { cosineSimilarity(candidateEmbedding, it).coerceIn(0f, 1f) }
+                ?: centroidSim
+            val baseScore = max(bestSentenceSim, centroidSim)
+            val pitchBonus = if (owner.avgPitchHz > 0f && candidatePitchHz > 0f && abs(candidatePitchHz - owner.avgPitchHz) <= 45f) {
+                0.06f
             } else {
-                cosineSimilarity(candidateEmbedding, owner.embedding).coerceIn(0f, 1f)
+                0f
             }
+            val score = (baseScore + pitchBonus).coerceIn(0f, 1f)
             if (score > bestSim) {
                 bestSim = score
                 bestOwner = owner
             }
         }
 
-        val aiSpeakBoost = if (isAiSpeaking) 0.04f else 0f
-        val btOffset = if (isBluetoothMic) -0.03f else 0f
-        val effectiveThreshold = (config.strictness.threshold + aiSpeakBoost + btOffset).coerceIn(0.65f, 0.92f)
+        val aiSpeakBoost = if (isAiSpeaking) 0.03f else 0f
+        val btOffset = if (isBluetoothMic) -0.04f else 0f
+        val effectiveThreshold = (config.strictness.threshold + aiSpeakBoost + btOffset).coerceIn(0.45f, 0.80f)
         val finalSim = bestSim.coerceIn(0f, 1f)
         val matched = bestOwner != null && finalSim >= effectiveThreshold
 

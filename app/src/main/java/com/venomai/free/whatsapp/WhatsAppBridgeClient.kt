@@ -804,4 +804,65 @@ class WhatsAppBridgeClient {
             throttledEvents = obj.optInt("throttledEvents", 0)
         )
     }
+
+    suspend fun deleteGatewayMessage(
+        baseUrl: String,
+        token: String,
+        accountId: String,
+        toPhone: String,
+        messageId: String = "",
+        deleteForEveryone: Boolean = true
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val base = cleanBase(baseUrl)
+        val url = "$base/api/v1/accounts/${URLEncoder.encode(accountId, "UTF-8")}/delete-message"
+        val payload = JSONObject().apply {
+            put("to", toPhone.filter { it.isDigit() })
+            if (messageId.isNotBlank()) put("messageId", messageId)
+            put("deleteForEveryone", deleteForEveryone)
+        }
+        runCatching {
+            val req = Request.Builder()
+                .url(url)
+                .header("Authorization", "Bearer ${token.trim()}")
+                .post(payload.toString().toRequestBody(jsonMedia))
+                .build()
+            http.newCall(req).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) error(parseError(body, resp.code))
+                val obj = runCatching { JSONObject(body) }.getOrNull()
+                obj?.optString("message").takeIf { !it.isNullOrBlank() }
+                    ?: "Message deleted for everyone on WhatsApp."
+            }
+        }
+    }
+
+    suspend fun blockContact(
+        baseUrl: String,
+        token: String,
+        accountId: String,
+        phoneDigits: String,
+        ownerApproved: Boolean
+    ): Result<String> = withContext(Dispatchers.IO) {
+        if (!ownerApproved) {
+            return@withContext Result.failure(IllegalStateException("Owner approval is mandatory before blocking any WhatsApp contact."))
+        }
+        val base = cleanBase(baseUrl)
+        val url = "$base/api/v1/accounts/${URLEncoder.encode(accountId, "UTF-8")}/block-contact"
+        val payload = JSONObject().apply {
+            put("phone", phoneDigits.filter { it.isDigit() })
+            put("ownerApproved", true)
+        }
+        runCatching {
+            val req = Request.Builder()
+                .url(url)
+                .header("Authorization", "Bearer ${token.trim()}")
+                .post(payload.toString().toRequestBody(jsonMedia))
+                .build()
+            http.newCall(req).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) error(parseError(body, resp.code))
+                "Contact +${phoneDigits.filter { it.isDigit() }} blocked after Owner approval."
+            }
+        }
+    }
 }

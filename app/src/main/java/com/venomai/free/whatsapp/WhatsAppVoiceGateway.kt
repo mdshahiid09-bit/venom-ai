@@ -17,6 +17,7 @@ import kotlinx.serialization.json.jsonPrimitive
 class WhatsAppVoiceGateway(context: Context) {
 
     private val configStore = WhatsAppBridgeConfigStore(context.applicationContext)
+    private val localVault = WhatsAppLocalVault(context.applicationContext)
     private val client = WhatsAppBridgeClient()
 
     /**
@@ -43,17 +44,26 @@ class WhatsAppVoiceGateway(context: Context) {
         val digits = normalizedPhoneDigits.filter { it.isDigit() }
         if (digits.length < 10 || digits.length > 15) return null
 
+        val finalMessage = localVault.applyOptionalSignature(message)
         return client.sendGatewayMessage(
             baseUrl = cfg.bridgeBaseUrl,
             token = cfg.bridgeAuthToken,
             accountId = acc.accountId,
             toPhone = digits,
-            message = message,
+            message = finalMessage,
             source = source
         ).fold(
             onSuccess = { jid ->
                 val displayNum = jid.substringBefore("@").substringBefore(":")
                 val labelName = displayName.ifBlank { "+$displayNum" }
+                localVault.upsertSummary(
+                    LocalContactSummary(
+                        phoneDigits = displayNum,
+                        displayName = labelName,
+                        summaryText = "Last sent via Venom AI: ${message.take(120)}",
+                        lastMessagePreview = message.take(120)
+                    )
+                )
                 ToolExecutionResult(
                     responseText = "WhatsApp message silently sent via Linked Device (${acc.label}) to $labelName (+$displayNum) without opening WhatsApp app.",
                     chatNotice = "Linked WA -> $labelName"
@@ -435,8 +445,120 @@ class WhatsAppVoiceGateway(context: Context) {
                 )
             }
 
+            "delete_message", "delete_for_everyone" -> {
+                val confirmed = args["confirmed"]?.jsonPrimitive?.booleanOrNull ?: false
+                if (!confirmed) {
+                    return ToolExecutionResult(
+                        responseText = "CONFIRMATION REQUIRED: Ask the user to confirm before deleting the WhatsApp message for everyone, then call whatsapp_automation_gateway(action='delete_for_everyone', to=..., confirmed=true).",
+                        chatNotice = "Confirm WA delete",
+                        isError = true
+                    )
+                }
+                val acc = targetAccount ?: return ToolExecutionResult(
+                    responseText = "No linked WhatsApp account found.",
+                    chatNotice = "No WhatsApp linked",
+                    isError = true
+                )
+                val toRaw = args["to"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                val messageId = args["message_id"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                var digits = toRaw.filter { it.isDigit() }
+                if (digits.length < 10 && toRaw.isNotBlank()) {
+                    localVault.findSummaryByNameOrPhone(toRaw)?.let { digits = it.phoneDigits }
+                }
+                if (digits.length < 10) {
+                    return ToolExecutionResult(
+                        responseText = "Could not resolve recipient phone number for '$toRaw' to delete message.",
+                        chatNotice = "Recipient not found",
+                        isError = true
+                    )
+                }
+                client.deleteGatewayMessage(
+                    baseUrl = cfg.bridgeBaseUrl,
+                    token = cfg.bridgeAuthToken,
+                    accountId = acc.accountId,
+                    toPhone = digits,
+                    messageId = messageId,
+                    deleteForEveryone = true
+                ).fold(
+                    onSuccess = { msg ->
+                        ToolExecutionResult(responseText = msg, chatNotice = "WA message deleted")
+                    },
+                    onFailure = { err ->
+                        ToolExecutionResult(
+                            responseText = "WhatsApp delete for everyone failed: ${err.message}",
+                            chatNotice = "WA delete failed",
+                            isError = true
+                        )
+                    }
+                )
+            }
+
+            "local_summary", "chat_summary" -> {
+                val q = args["query"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                if (q.isBlank()) {
+                    val all = localVault.getAllSummaries().take(10)
+                    val text = if (all.isEmpty()) "No local WhatsApp summaries saved yet." else all.joinToString(" | ") { "${it.displayName}: ${it.summaryText}" }
+                    ToolExecutionResult(responseText = text, chatNotice = "Local WA summaries")
+                } else {
+                    val match = localVault.findSummaryByNameOrPhone(q)
+                    if (match == null) {
+                        ToolExecutionResult(responseText = "No local WhatsApp summary found for '$q'.", chatNotice = "No local summary")
+                    } else {
+                        ToolExecutionResult(
+                            responseText = "Local WhatsApp summary for ${match.displayName} (+${match.phoneDigits}): ${match.summaryText} (Language: ${match.preferredLanguage}, Abuse flags: ${match.abuseFlagCount})",
+                            chatNotice = "Summary: ${match.displayName}"
+                        )
+                    }
+                }
+            }
+
+            "clear_history" -> {
+                val q = args["query"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                if (q.isBlank()) {
+                    localVault.clearAllHistory()
+                    ToolExecutionResult(responseText = "All local WhatsApp chat history and summaries cleared.", chatNotice = "WA history cleared")
+                } else {
+                    val removed = localVault.deleteContactHistory(q)
+                    ToolExecutionResult(
+                        responseText = if (removed) "Local WhatsApp history for '$q' deleted." else "No local history found for '$q'.",
+                        chatNotice = if (removed) "Deleted $q history" else "Not found"
+                    )
+                }
+            }
+
+            "approve_block" -> {
+                val confirmed = args["confirmed"]?.jsonPrimitive?.booleanOrNull ?: false
+                if (!confirmed) {
+                    return ToolExecutionResult(
+                        responseText = "OWNER APPROVAL REQUIRED: Ask Owner to confirm blocking this WhatsApp contact first, then call approve_block with confirmed=true.",
+                        chatNotice = "Owner approval needed",
+                        isError = true
+                    )
+                }
+                val acc = targetAccount ?: return ToolExecutionResult(
+                    responseText = "No linked WhatsApp account found.",
+                    chatNotice = "No WhatsApp linked",
+                    isError = true
+                )
+                val target = args["to"]?.jsonPrimitive?.contentOrNull?.trim()
+                    ?: args["query"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                val pending = localVault.consumePendingBlock(target)
+                val digits = (pending?.phoneDigits ?: target).filter { it.isDigit() }
+                if (digits.length < 10) {
+                    return ToolExecutionResult(
+                        responseText = "Could not find a valid phone number to block for '$target'.",
+                        chatNotice = "Block target invalid",
+                        isError = true
+                    )
+                }
+                client.blockContact(cfg.bridgeBaseUrl, cfg.bridgeAuthToken, acc.accountId, digits, ownerApproved = true).fold(
+                    onSuccess = { msg -> ToolExecutionResult(responseText = msg, chatNotice = "Contact blocked") },
+                    onFailure = { err -> ToolExecutionResult(responseText = "Block failed: ${err.message}", chatNotice = "Block failed", isError = true) }
+                )
+            }
+
             else -> ToolExecutionResult(
-                responseText = "Unknown whatsapp_automation_gateway action: '$action'. Use send_message, list_accounts, list_contacts, search_contacts, chat_memory, recent_chats, or toggle_automation.",
+                responseText = "Unknown whatsapp_automation_gateway action: '$action'. Use send_message, delete_for_everyone, list_accounts, list_contacts, search_contacts, chat_memory, local_summary, clear_history, approve_block, recent_chats, or toggle_automation.",
                 chatNotice = "Invalid action",
                 isError = true
             )

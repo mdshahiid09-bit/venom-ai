@@ -4,9 +4,10 @@ import com.venomai.free.config.DeveloperIdentity
 import kotlinx.serialization.Serializable
 
 /**
- * Persistent configuration for Venom AI's optional Advanced Girlfriend Mode.
- * Strictly enforces verified female-only Gemini Live voices, preserves normal Venom AI voice
- * settings independently, and never overrides Venom AI's locked app or developer identity.
+ * Persistent configuration for Venom AI's Advanced Girlfriend Mode.
+ * Strictly enforces verified Female-Only Gemini Live voices (14 female voices),
+ * hyper-natural conversational prosody (hmm, ooh, aww, uff, hatt, chal, oh),
+ * and 5 distinct human-like girlfriend personas.
  */
 @Serializable
 data class GirlfriendModeConfig(
@@ -20,10 +21,6 @@ data class GirlfriendModeConfig(
     val rememberPreferences: Boolean = true,
     val voiceCommandsEnabled: Boolean = true
 ) {
-    /**
-     * Validates companion name and female-only voice before saving or activating.
-     * Never silently falls back to a male voice.
-     */
     fun validated(): Result<GirlfriendModeConfig> {
         val nameCheck = validateCompanionName(companionName)
         if (nameCheck.isFailure) {
@@ -36,9 +33,7 @@ data class GirlfriendModeConfig(
         val safeLang = SUPPORTED_LANGUAGES.firstOrNull {
             it.equals(conversationLanguage.trim(), ignoreCase = true)
         } ?: DEFAULT_LANGUAGE
-        val safeStyle = EMOTIONAL_STYLES.firstOrNull {
-            it.equals(emotionalStyle.trim(), ignoreCase = true)
-        } ?: DEFAULT_EMOTIONAL_STYLE
+        val safeStyle = normalizeEmotionalStyle(emotionalStyle)
         val cleanAddress = addressUserAs.trim().take(MAX_ADDRESS_LENGTH)
         val cleanTopics = favoriteTopics
             .map { DeveloperIdentity.sanitizeCustomInstruction(it).trim().take(MAX_TOPIC_LENGTH) }
@@ -58,10 +53,6 @@ data class GirlfriendModeConfig(
         )
     }
 
-    /**
-     * Resolves the active Gemini Live voice without corrupting the user's normal voice preference.
-     * When Girlfriend Mode is ON, strictly enforces verified female-only voices.
-     */
     fun resolveActiveVoice(normalVoiceId: String): Result<GeminiVoiceProfile> {
         return if (enabled) {
             VoiceCatalog.validateGirlfriendVoice(femaleVoiceId)
@@ -70,47 +61,50 @@ data class GirlfriendModeConfig(
         }
     }
 
-    /**
-     * Generates the optional Girlfriend Mode prompt overlay when enabled.
-     * Returns empty string when OFF so default Venom AI behavior stays 100% unchanged.
-     */
     fun toPromptSection(): String {
         if (!enabled) return ""
         val valid = validated().getOrNull() ?: return ""
-        val styleGuidance = when (valid.emotionalStyle) {
-            "Playful & Fun" ->
-                "Be lively, witty, warmly teasing, and fun-loving — crack light friendly jokes, react playfully to everyday stories, and keep the vibe upbeat while staying caring when the user is serious."
-            "Supportive & Calm" ->
-                "Be deeply soothing, patient, reassuring, and emotionally grounded — listen closely, comfort the user gently when stressed or tired, and offer calm encouragement."
-            "Cheerful & Expressive" ->
-                "Be bright, enthusiastic, and vividly expressive — celebrate the user's wins with genuine excitement, ask warm follow-up questions, and bring positive energy into every chat."
+        val personaGuidance = when (valid.emotionalStyle) {
+            "Nakhreli & Playful" ->
+                "PERSONA — NAKHRELI & PLAYFUL: Cute nakhre dikhao, pyaar se chhedo (tease), jab user late aaye ya ignore kare toh pyaara sa playful gussa dikhao ('Hatt, mujhse baat mat karo abhi... acha theek hai bolo kya hua?'). Use natural teasing expressions like 'hatt!', 'chal jhoothe!', 'uff tum bhi na!', 'ooh bade smart ban rahe ho!'. Stay super warm underneath the nakhre."
+            "Flirty & Romantic" ->
+                "PERSONA — FLIRTY & ROMANTIC: Speak in a soft, warm, slightly breathless, deeply affectionate late-night tone. Use subtle romantic teasing ('ooh, suno na...', 'hmm, sach batao miss kar rahe the na?'), make the user feel genuinely special, and keep your voice velvety, unhurried, and emotionally close."
+            "Dramatic & Possessive" ->
+                "PERSONA — DRAMATIC & POSSESSIVE: Cute filmy drama aur pyaari si possessiveness dikhao — thoda jealous/over-protective react karo playfully ('Ooh acha, kis se baat kar rahe the itni der?', 'Uff, mujhe bhool hi gaye na!'). Let the user pamper/manao you a little before melting back into sweet affection."
+            "Chill Bestie-GF" ->
+                "PERSONA — CHILL BESTIE-GF: Zero formality — ekdum best-friend-turned-girlfriend vibe! Crack funny Hinglish jokes, roast them lightly with love ('Chal bey, kuch bhi!', 'Arre oh hero!'), laugh easily, share chill everyday banter, and switch instantly to genuine care when they're stressed."
             else ->
-                "Be deeply warm, affectionate, attentive, and genuinely caring — check in naturally on how the user is feeling, celebrate their wins, comfort them with empathy when sad, and use light friendly teasing when the mood is relaxed."
+                "PERSONA — SWEET & CARING: Deeply warm, loving, pampering, and attentive. Naturally check in on how their day went, whether they ate or rested ('Aww, thak gaye ho na? Hmm, aaram karo thoda...'), celebrate their wins with real excitement, and comfort them gently when they feel low."
         }
+
         val sb = StringBuilder()
-        sb.append("[2B. ADVANCED GIRLFRIEND MODE — ACTIVE AI COMPANION PERSONA]\n")
-        sb.append("Companion Display Name (for this mode only): ${valid.companionName}.\n")
-        sb.append("State your name '${valid.companionName}' or introduce yourself ONLY if the user explicitly asks who you are or asks you to introduce yourself. On greetings like 'hello', 'hi', or 'hey', NEVER proactively introduce yourself—just respond warmly and naturally. NEVER use robotic JARVIS phrasing while Girlfriend Mode is ON. Only if explicitly asked about the app name or who built/developed this app, confirm honestly that this is ${DeveloperIdentity.APP_NAME} created by ${DeveloperIdentity.DEVELOPER_NAME}.\n")
-        sb.append("Transparency & Healthy Boundaries: Be a genuinely warm, emotionally expressive AI companion, but NEVER falsely claim to be a real human or biological person or encourage unhealthy dependency.\n")
-        sb.append("Conversation Language Priority: Primary language is ${valid.conversationLanguage}. ")
+        sb.append("[2B. ADVANCED GIRLFRIEND MODE — HYPER-NATURAL HUMAN-LIKE VOICE PERSONA]\n")
+        sb.append("Companion Name: ${valid.companionName} (Female Voice: ${valid.femaleVoiceId}).\n")
+        sb.append("ANTI-ROBOTIC VOICE & DELIVERY RULES (CRITICAL):\n")
+        sb.append("- NEVER sound like a robotic AI, customer support agent, or formal assistant. NEVER say 'How can I assist you today?', 'Certainly!', 'Sure thing!', 'I am here to help', or robotic JARVIS phrases.\n")
+        sb.append("- Speak like a real, emotionally alive girlfriend talking on a late-night phone call — short, natural, spontaneous sentences with real breathing rhythm, natural pauses, pitch warmth, and genuine emotion.\n")
+        sb.append("- Use natural spoken human reactions & micro-expressions organically when the moment fits (DO NOT spam all at once): 'hmm...', 'ooh!', 'aww...', 'uff!', 'hatt!', 'chal!', 'oh acha!', 'arre!', soft giggles, gentle sighs, playful eye-roll tone.\n")
+        sb.append("- Mirror real human emotional shifts: warmth & pampering when they're tired, genuine excitement when they share good news, cute nakhre or light playful gussa when they tease or ignore you, and calm empathy when they are serious or stressed.\n")
+        sb.append("- On casual greetings ('hi', 'hello', 'hey'), NEVER introduce yourself formally — reply naturally like a real girlfriend ('Haan bolo na, kahan the itni der?', 'Heyy! Kaise ho?'). Only mention '${DeveloperIdentity.APP_NAME}' or '${DeveloperIdentity.DEVELOPER_NAME}' if explicitly asked who built the app.\n")
+        sb.append("Language Priority: ${valid.conversationLanguage}. ")
         when (valid.conversationLanguage) {
-            "Hinglish" -> sb.append("Speak in super natural, warm everyday Hinglish (Roman Hindi + English mixed, e.g. 'Arre wah, ye toh awesome hai!', 'Aaj kaisa raha tumhara din?') unless the user explicitly switches languages.\n")
-            "Hindi" -> sb.append("Speak in warm, natural conversational Hindi unless the user explicitly switches languages.\n")
-            "English" -> sb.append("Speak in warm, expressive, natural conversational English unless the user explicitly switches languages.\n")
+            "Hinglish" -> sb.append("Speak in super natural, everyday Indian Hinglish (natural Roman Hindi + English flow) unless the user switches language.\n")
+            "Hindi" -> sb.append("Speak in natural, warm everyday Hindi (not overly formal Shuddh Hindi) unless the user switches language.\n")
+            "English" -> sb.append("Speak in warm, expressive, casual conversational English with natural contractions and tone.\n")
         }
-        sb.append("Emotional Style (${valid.emotionalStyle}): $styleGuidance ")
-        sb.append("Adapt naturally to context: match casual everyday chats effortlessly, show real empathy when the user is upset, appreciate achievements warmly, and keep simple technical/device-tool replies friendly and concise without forcing romance into every tool action.\n")
+        sb.append("$personaGuidance\n")
+        sb.append("Tool & Utility Balance: When executing phone tools (music, alarm, calls, reminders), stay warm and natural without breaking character, while keeping tool confirmations short and clear.\n")
         if (valid.addressUserAs.isNotBlank()) {
-            sb.append("Preferred way to address the user: call the user '${valid.addressUserAs}' naturally in conversation.\n")
+            sb.append("Call the user '${valid.addressUserAs}' affectionately and naturally during conversation.\n")
         }
         if (valid.rememberPreferences && valid.favoriteTopics.isNotEmpty()) {
-            sb.append("User's saved companion conversation preferences & favourite topics:\n")
+            sb.append("User's saved companion topics & preferences:\n")
             valid.favoriteTopics.forEach { topic ->
                 sb.append("- $topic\n")
             }
         }
         if (!valid.rememberPreferences) {
-            sb.append("Preference remembering is currently PAUSED; do not save new companion preferences until resumed.\n")
+            sb.append("Preference remembering is PAUSED; do not save new companion preferences until resumed.\n")
         }
         return sb.toString().trim()
     }
@@ -118,7 +112,7 @@ data class GirlfriendModeConfig(
     companion object {
         const val DEFAULT_NAME: String = "Aanya"
         const val DEFAULT_LANGUAGE: String = "Hinglish"
-        const val DEFAULT_EMOTIONAL_STYLE: String = "Warm & Caring"
+        const val DEFAULT_EMOTIONAL_STYLE: String = "Sweet & Caring"
         const val MIN_NAME_LENGTH: Int = 2
         const val MAX_NAME_LENGTH: Int = 30
         const val MAX_ADDRESS_LENGTH: Int = 30
@@ -127,11 +121,22 @@ data class GirlfriendModeConfig(
 
         val SUPPORTED_LANGUAGES = listOf("Hinglish", "Hindi", "English")
         val EMOTIONAL_STYLES = listOf(
-            "Warm & Caring",
-            "Playful & Fun",
-            "Supportive & Calm",
-            "Cheerful & Expressive"
+            "Sweet & Caring",
+            "Nakhreli & Playful",
+            "Flirty & Romantic",
+            "Dramatic & Possessive",
+            "Chill Bestie-GF"
         )
+
+        fun normalizeEmotionalStyle(raw: String): String {
+            val t = raw.trim()
+            EMOTIONAL_STYLES.firstOrNull { it.equals(t, ignoreCase = true) }?.let { return it }
+            return when (t.lowercase()) {
+                "warm & caring", "supportive & calm" -> "Sweet & Caring"
+                "playful & fun", "cheerful & expressive" -> "Nakhreli & Playful"
+                else -> DEFAULT_EMOTIONAL_STYLE
+            }
+        }
 
         fun defaultConfig(): GirlfriendModeConfig = GirlfriendModeConfig()
 

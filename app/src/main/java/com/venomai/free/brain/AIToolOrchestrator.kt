@@ -30,6 +30,7 @@ class AIToolOrchestrator(
 ) {
     private val launchTools = setOf("open_app", "play_youtube", "send_whatsapp_message", "call_contact")
     private val liveStatusTools = setOf("get_time", "get_battery", "get_brightness", "get_wifi_status", "get_bluetooth_status", "get_dnd_status", "get_recent_notifications")
+    private val chainRepeatableTools = setOf("set_torch", "screen_action_tool", "read_screen_tool", "set_volume", "set_brightness", "whatsapp_automation_gateway", "send_whatsapp_message")
     private var lastToolSignature: String = ""
     private var consecutiveSameSignatureCount: Int = 0
 
@@ -52,9 +53,10 @@ class AIToolOrchestrator(
         lockMessageOverride: String = "",
         customAppToolExecutor: (suspend (LiveFunctionCall) -> ToolExecutionResult?)? = null
     ): List<OrchestratedToolRun> {
-        val ordered = calls.sortedBy { if (it.name in launchTools) 1 else 0 }
+        // Preserve exact user-requested sequential order for multi-command chains
+        val ordered = calls
         val outputs = mutableListOf<OrchestratedToolRun>()
-        val seenInTurn = mutableSetOf<String>()
+        val seenCountInTurn = mutableMapOf<String, Int>()
 
         ordered.forEachIndexed { index, call ->
             val chipId = onToolStarted(call)
@@ -89,10 +91,13 @@ class AIToolOrchestrator(
                 return@forEachIndexed
             }
 
-            // 2. Infinite loop / duplicate call prevention (live read-only sensors/clock are always allowed across turns)
-            val isDuplicateInTurn = !seenInTurn.add(signature)
+            // 2. Infinite loop prevention (allows multi-step chains & intentional toggle/screen repeats up to 4x)
+            val countInTurn = (seenCountInTurn[signature] ?: 0) + 1
+            seenCountInTurn[signature] = countInTurn
+            val isRepeatableInChain = call.name in chainRepeatableTools || call.name in liveStatusTools
+            val isDuplicateInTurn = if (isRepeatableInChain) countInTurn > 4 else countInTurn > 1
             val isLiveStatusTool = call.name in liveStatusTools
-            if (!isLiveStatusTool) {
+            if (!isLiveStatusTool && !isRepeatableInChain) {
                 if (signature == lastToolSignature) {
                     consecutiveSameSignatureCount++
                 } else {
@@ -100,7 +105,7 @@ class AIToolOrchestrator(
                     consecutiveSameSignatureCount = 1
                 }
             }
-            if (isDuplicateInTurn || (!isLiveStatusTool && consecutiveSameSignatureCount > MAX_CONSECUTIVE_SAME_TOOL)) {
+            if (isDuplicateInTurn || (!isLiveStatusTool && !isRepeatableInChain && consecutiveSameSignatureCount > MAX_CONSECUTIVE_SAME_TOOL)) {
                 val res = ToolExecutionResult(
                     responseText = "Loop guard prevented repeating ${call.name} with identical arguments.",
                     chatNotice = "duplicate call skipped",
@@ -124,12 +129,12 @@ class AIToolOrchestrator(
                 return@forEachIndexed
             }
 
-            // 4. Execute tool off Main thread with bounded timeout and strict CancellationException propagation
-            if (call.name in launchTools && index > 0) {
-                delay(150L)
+            // 4. Execute tool off Main thread with bounded timeout + 1 automatic retry on transient failure
+            if (index > 0) {
+                delay(if (call.name in launchTools) 220L else 120L)
             }
             val timeoutMs = if (call.name == "play_youtube") YOUTUBE_TIMEOUT_MS else TOOL_TIMEOUT_MS
-            val rawResult = withContext(Dispatchers.IO) {
+            suspend fun runOnce(): ToolExecutionResult = withContext(Dispatchers.IO) {
                 try {
                     withTimeout(timeoutMs) {
                         if ((AppToolRegistry.isApprovedAppTool(call.name) || call.name == "run_website" || call.name == "set_ui_design_tool" || call.name in com.venomai.free.data.tools.VenomToolRegistry.GATEWAY_TOOL_NAMES || com.venomai.free.overlay.data.OverlayAiToolHandler.handles(call.name)) && customAppToolExecutor != null) {
@@ -158,6 +163,20 @@ class AIToolOrchestrator(
                     )
                 }
             }
+            var rawResult = runOnce()
+            val canAutoRetry = rawResult.isError &&
+                !rawResult.responseText.contains("permission", ignoreCase = true) &&
+                !rawResult.responseText.contains("confirm", ignoreCase = true) &&
+                !rawResult.responseText.contains("locked", ignoreCase = true)
+            if (canAutoRetry) {
+                delay(350L)
+                val retryResult = runOnce()
+                rawResult = if (!retryResult.isError) {
+                    retryResult
+                } else {
+                    retryResult.copy(responseText = "${retryResult.responseText} (failed after 1 automatic retry)")
+                }
+            }
 
             // 5. Post-execution validation (prevents contradictory/empty success claims)
             val validated = validator.validateToolOutcome(call.name, rawResult)
@@ -175,7 +194,7 @@ class AIToolOrchestrator(
     }
 
     companion object {
-        const val MAX_TOOLS_PER_TURN = 6
+        const val MAX_TOOLS_PER_TURN = 20
         const val MAX_CONSECUTIVE_SAME_TOOL = 2
         const val TOOL_TIMEOUT_MS = 12_000L
         const val YOUTUBE_TIMEOUT_MS = 28_000L

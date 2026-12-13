@@ -94,6 +94,27 @@ class MusicYouTubeStore(context: Context) {
             .apply()
     }
 
+    fun buildAiContextBlock(context: Context): String {
+        val cfg = load()
+        val isInstalled = MusicPlayerLauncher.isAppInstalled(context, cfg.defaultMusicApp)
+        return buildString {
+            appendLine("=== [MUSIC & YOUTUBE USER PREFERENCES — LIVE VERIFIED] ===")
+            appendLine("Selected Default Music App: ${cfg.defaultMusicApp.label} (Installed on phone: ${if (isInstalled) "YES" else "NO — NOT INSTALLED"})")
+            if (cfg.favouriteSong.isNotBlank()) {
+                appendLine("Saved Favourite Song: \"${cfg.favouriteSong}\"")
+            } else {
+                appendLine("Saved Favourite Song: NOT SET YET")
+            }
+            if (cfg.youtubeChannelHandle.isNotBlank()) {
+                appendLine("Saved YouTube Channel Handle: ${cfg.youtubeChannelHandle}")
+            }
+            appendLine("STRICT MUSIC RULES:")
+            appendLine("1. If the user asks what their favourite song is, answer directly with the Saved Favourite Song above.")
+            appendLine("2. ONLY trigger music playback when the user explicitly names a song or asks to play their favourite song.")
+            appendLine("3. Music MUST play strictly in the Selected Default Music App (${cfg.defaultMusicApp.label}). If that app is NOT installed, DO NOT open a web browser — honestly tell the user that ${cfg.defaultMusicApp.label} is not installed on their phone.")
+        }.trim()
+    }
+
     companion object {
         private const val PREFS_NAME = "venom_music_youtube_secure_prefs"
         private const val KEY_MUSIC_APP = "default_music_app"
@@ -105,7 +126,7 @@ class MusicYouTubeStore(context: Context) {
 
 object MusicVoiceTriggerParser {
     private val FAV_SONG_REGEX = Regex(
-        pattern = """(?i)(?:mera\s+favo(?:u)?rite\s+(?:gaana|song)|play\s+my\s+favo(?:u)?rite\s+song|favo(?:u)?rite\s+gaana\s+bajao)"""
+        pattern = """(?i)(?:(?:mera|my|apna)\s+(?:favo(?:u)?rite|fav|pasandida)\s+(?:gaana|song|music)|(?:play|chalao|bajao|laga\s*do|sunao)\s+(?:mera|my|apna)?\s*(?:favo(?:u)?rite|fav|pasandida)\s+(?:gaana|song|music)|(?:favo(?:u)?rite|fav|pasandida)\s+(?:gaana|song)\s+(?:play|chalao|bajao|laga\s*do|sunao))"""
     )
 
     fun isFavouriteSongCommand(transcript: String): Boolean =
@@ -113,52 +134,63 @@ object MusicVoiceTriggerParser {
 }
 
 object MusicPlayerLauncher {
-    fun playSong(context: Context, songQuery: String, app: DefaultMusicApp): Result<String> {
-        val query = songQuery.trim()
-        if (query.isEmpty()) {
-            return Result.failure(IllegalArgumentException("Please enter a song name first."))
-        }
-        val pm = context.packageManager
-        val isInstalled = try {
-            pm.getPackageInfo(app.packageName, 0)
+    fun isAppInstalled(context: Context, app: DefaultMusicApp): Boolean {
+        return try {
+            context.packageManager.getPackageInfo(app.packageName, 0)
             true
         } catch (_: Exception) {
             false
         }
+    }
 
-        if (isInstalled) {
-            // Try direct MediaStore search-and-play intent targeted at the chosen music app
-            val playIntent = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
-                setPackage(app.packageName)
-                putExtra(MediaStore.EXTRA_MEDIA_FOCUS, MediaStore.Audio.Media.ENTRY_CONTENT_TYPE)
-                putExtra(SearchManager.QUERY, query)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            if (playIntent.resolveActivity(pm) != null) {
-                context.startActivity(playIntent)
-                return Result.success("Playing \"$query\" on ${app.label}")
-            }
-
-            // Secondary app-scoped search intent
-            val searchIntent = Intent(Intent.ACTION_SEARCH).apply {
-                setPackage(app.packageName)
-                putExtra(SearchManager.QUERY, query)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            if (searchIntent.resolveActivity(pm) != null) {
-                context.startActivity(searchIntent)
-                return Result.success("Opened \"$query\" in ${app.label}")
-            }
+    fun playSong(context: Context, songQuery: String, app: DefaultMusicApp): Result<String> {
+        val query = songQuery.trim()
+        if (query.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Koi favourite song save nahi hai. Pehle Music & YouTube settings mein apna favourite song add karo."))
+        }
+        val pm = context.packageManager
+        if (!isAppInstalled(context, app)) {
+            return Result.failure(
+                IllegalStateException("${app.label} app aapke phone mein install nahi hai. Pehle ${app.label} install karo ya Music & YouTube settings mein doosra app select karo.")
+            )
         }
 
-        // Clean web fallback if app is not installed
+        // 1. Direct MediaStore search-and-play intent strictly targeted at selected app
+        val playIntent = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
+            setPackage(app.packageName)
+            putExtra(MediaStore.EXTRA_MEDIA_FOCUS, MediaStore.Audio.Media.ENTRY_CONTENT_TYPE)
+            putExtra(SearchManager.QUERY, query)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (playIntent.resolveActivity(pm) != null) {
+            context.startActivity(playIntent)
+            return Result.success("Playing \"$query\" on ${app.label}")
+        }
+
+        // 2. App-scoped ACTION_SEARCH intent
+        val searchIntent = Intent(Intent.ACTION_SEARCH).apply {
+            setPackage(app.packageName)
+            putExtra(SearchManager.QUERY, query)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (searchIntent.resolveActivity(pm) != null) {
+            context.startActivity(searchIntent)
+            return Result.success("Opened \"$query\" in ${app.label}")
+        }
+
+        // 3. App-scoped deep link strictly inside the selected app (never external browser)
         return try {
             val encoded = URLEncoder.encode(query, "UTF-8")
-            val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse("${app.webSearchPrefix}$encoded")).apply {
+            val appViewIntent = Intent(Intent.ACTION_VIEW, Uri.parse("${app.webSearchPrefix}$encoded")).apply {
+                setPackage(app.packageName)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            context.startActivity(webIntent)
-            Result.success("${app.label} app not installed — opened \"$query\" on web")
+            if (appViewIntent.resolveActivity(pm) != null) {
+                context.startActivity(appViewIntent)
+                Result.success("Opened \"$query\" in ${app.label}")
+            } else {
+                Result.failure(IllegalStateException("${app.label} app search intent handle nahi kar paa raha hai."))
+            }
         } catch (e: Exception) {
             Result.failure(e)
         }

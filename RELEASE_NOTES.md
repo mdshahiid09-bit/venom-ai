@@ -1,3 +1,27 @@
+## v1.0.203 (Build 204) — Phase 2 Mega Upgrade
+- **WhatsApp Automation 24/7 (`WhatsAppLocalVault`, `WhatsAppSecurityShield`, `WhatsAppVoiceGateway`, `WhatsAppBridgeClient`)**:
+  - Zero Firebase RTDB/Storage cost (100% local phone storage for media, chat history, and AI summaries; Spark plan safe) with 24/7 External Cloud Bridge URL support.
+  - Added `delete_for_everyone`, `local_summary`, `clear_history`, optional outgoing Bot Signature, Strict Fraud/OTP/Abuse Shield with mandatory **Owner Approval Before Blocking** (`approve_block`), Pro/Max 2-account cap, and **Admin-Only Sales & License Desk** with editable INR Plans list + auto-handover at payment stage.
+- **Plans (INR), Emotional Voice Nudges & Hard Anti-Cheat (`PlanEntitlementEngine`, `AntiCheatDeviceLock`, `EmotionalQuotaNudgeEngine`)**:
+  - INR Plan Matrix: **Pro ₹99 / 30 Days** & **Max ₹499 / 365 Days** both receive all new updates & tools (`futureFeaturesIncluded = true`, `maxToolsPerTurn = 20`); Free Plan strictly limited to Hinglish Live Conversation with Midnight 12:00 AM IST Firebase server reset.
+  - Emotional voice nudges at Free **70% used** & **1-minute peak** + Paid **<= 3 days remaining** renewal reminders.
+  - Hardware fingerprint (`ANDROID_ID` + Widevine MediaDrm + Build hash) 1-Device-1-Primary-Google-Account lock + Clear-Data-proof IST usage sync + Admin 1-click Device Unbind support.
+- **Voice-to-Task Master Prompt Bridge & My Projects GridView (`VenomProjectsManager`, `MyProjectsGridScreen`)**:
+  - Voice collects full requirements (stack, backend, layout, features), reads quick 2-line summary for confirmation, then sends complete Master Prompt to Chat -> Tasks tab.
+  - New **My Projects GridView** (`/storage/emulated/0/VenomProjects/`, customizable) supporting Websites, React/Vite apps (1-tap Run Localhost), `.apk`, `.pdf`, `.md`, `.txt`, `.csv`, `.zip` with Rename, Delete Warning Confirmation, Empty/Error states, `BackHandler` exit confirmation, Dual Local/Cloud APK build helpers, and crash-resilient `TaskResumeCheckpoint`.
+- **Updated Docs**: Added `docs/PHASE2_WHATSAPP_PLANS_CODING_V203.md`.
+
+## v1.0.202 (Build 203) — Phase 1 Mega Upgrade
+- **All 30 Official Gemini Live Voices (16 Male + 14 Female)**: Expanded `VoiceCatalog.kt` with all 30 official voices (Girlfriend Mode strictly Female-only) + distinct voice previews.
+- **Girlfriend Mode Upgrade (5 Human-Like Personas)**: Added `Sweet & Caring`, `Nakhreli & Playful`, `Flirty & Romantic`, `Dramatic & Possessive`, and `Chill Bestie-GF` with natural Hinglish/Hindi/English cues (`hmm`, `ooh`, `aww`, `uff`, `hatt`, `chal`, `oh`) and zero robotic tone.
+- **Mode & Voices Real Fix**: Replaced invalid `"gemini-3.8-live-extended-thinking"` with `"gemini-2.5-flash-native-audio-preview-12-2025"` so every mode connects and reconnects live cleanly.
+- **Venom Rules Top-Priority Memory & Instant Sync**: Fixed prompt-context gate in `SystemPromptEngine.kt` so ALL users receive Venom Rules, promoted rules to Priority #1, and added automatic Live session reconnect on rule add/toggle/delete.
+- **Music & YouTube Favourite Songs + Strict Selected App**: AI now always knows your saved Favourite Song & Selected Music App; removed silent web fallback so missing selected app clearly tells you instead of opening a browser.
+- **Owner Voice ID Fix (Balanced Auto-Calibrated)**: Recalibrated default threshold to `0.54f`, added `max(bestSentenceSim, centroidSim)` + F0 pitch-match bonus (`+0.06f`), 50% sliding overlap retention, and `120ms` cooldown.
+- **Multi-Command Chaining (100% Honest Execution)**: Preserves exact sequential order (up to 20 tool steps/turn), adds 1 automatic retry on transient failure, separate confirmation per sensitive step, and 1 crisp honest final report with zero fake claims.
+- **Strict Brand & Model Identity Shield**: Across Live Voice, Chat & Tasks tab — identifies strictly as **Venom AI** created by **Venom AI Team (by Shahid)** with zero Gemini/Google/Antigravity model leaks.
+- **Updated Docs**: Added `docs/PHASE1_VOICE_AI_MULTICMD_V202.md`.
+
 ## v1.0.201 (Build 202)
 - **Fixed Localhost `ERR_CONNECTION_REFUSED` & Trailing `%60` Backtick Bug**:
   - `venom_agy_bridge.mjs` now probes any localhost URL mentioned by `agy` to verify it is actually reachable; if `agy`'s temporary server exited (e.g. port 8080), Venom automatically finds `index.html` (from `file:///...`, workspace, or `/root`) and hosts it persistently on its own always-alive **`http://127.0.0.1:8788/index.html`** server!

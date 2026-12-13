@@ -58,7 +58,7 @@ enum class VenomNormalPreset(
         title = "Venom",
         tagline = "Tez dimaag",
         description = "Deep reasoning, sharper planning, and thorough analytical answers.",
-        targetLiveModel = "gemini-3.8-live-extended-thinking",
+        targetLiveModel = "gemini-2.5-flash-native-audio-preview-12-2025",
         systemPromptDirective = "MODE: VENOM (DEEP REASONING). Think carefully before answering, break down complex problems clearly, and give high-precision, insightful answers."
     );
 
@@ -195,6 +195,13 @@ class VoicePreviewPlayer(context: Context) {
             "Kore" -> 1.14f to 0.96f
             "Leda" -> 1.22f to 0.94f
             "Zephyr" -> 1.16f to 1.05f
+            "Achernar", "Despina", "Sulafat" -> 1.15f to 0.98f
+            "Autonoe", "Callirrhoe", "Laomedeia" -> 1.20f to 1.04f
+            "Erinome", "Gacrux", "Vindemiatrix" -> 1.12f to 0.95f
+            "Pulcherrima" -> 1.18f to 1.02f
+            "Algenib", "Alnilam", "Enceladus", "Schedar" -> 0.85f to 0.95f
+            "Achird", "Algieba", "Sadachbia", "Sadaltager" -> 0.96f to 1.04f
+            "Iapetus", "Rasalgethi", "Umbriel", "Zubenelgenubi" -> 0.89f to 0.97f
             else -> if (profile.gender == VoiceGender.FEMALE) 1.16f to 1.0f else 0.92f to 1.0f
         }
         engine.setPitch(pitch)

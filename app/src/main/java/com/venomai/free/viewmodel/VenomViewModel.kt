@@ -536,14 +536,22 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 if (!com.venomai.free.rules.VenomRulesVoiceParser.isBlockedBySafetyPolicy(voiceRule)) {
                     val (updated, _) = venomRulesStore.upsertRule(voiceRule, source = "voice")
                     _venomRules.value = updated
-                    _venomRulesPendingRestart.value = true
-                    showSnackbar("Venom Rule saved (agle session se lagu hoga): $voiceRule")
+                    _venomRulesPendingRestart.value = false
+                    if (isLiveSessionActive(_uiState.value.connectionState)) {
+                        reconnectLiveWithCurrentState("Venom Rule applied")
+                    }
+                    showSnackbar("Venom Rule saved & active now: $voiceRule")
                 }
             }
             if (com.venomai.free.media.MusicVoiceTriggerParser.isFavouriteSongCommand(text)) {
                 val mCfg = _musicYouTubeConfig.value
-                if (mCfg.favouriteSong.isNotBlank()) {
-                    com.venomai.free.media.MusicPlayerLauncher.playSong(appContext, mCfg.favouriteSong, mCfg.defaultMusicApp)
+                val playRes = com.venomai.free.media.MusicPlayerLauncher.playSong(appContext, mCfg.favouriteSong, mCfg.defaultMusicApp)
+                playRes.onSuccess { okMsg ->
+                    showSnackbar(okMsg)
+                }.onFailure { err ->
+                    val errMsg = err.message ?: "${mCfg.defaultMusicApp.label} app install nahi hai."
+                    showSnackbar(errMsg)
+                    speakWithGeminiLive(errMsg)
                 }
             }
             com.venomai.free.comms.SocialVoiceScheduleParser.parseTomorrowStoryTimeMs(text)?.let { targetMs ->
@@ -6608,17 +6616,27 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     fun addVenomRule(text: String) {
         val (updated, _) = venomRulesStore.upsertRule(text, source = "manual")
         _venomRules.value = updated
-        _venomRulesPendingRestart.value = true
+        syncActiveLiveAfterRulesOrMusicChange("Venom Rule added")
     }
 
     fun toggleVenomRule(id: String, enabled: Boolean) {
         _venomRules.value = venomRulesStore.toggleRule(id, enabled)
-        _venomRulesPendingRestart.value = true
+        syncActiveLiveAfterRulesOrMusicChange("Venom Rule updated")
     }
 
     fun deleteVenomRule(id: String) {
         _venomRules.value = venomRulesStore.deleteRule(id)
-        _venomRulesPendingRestart.value = true
+        syncActiveLiveAfterRulesOrMusicChange("Venom Rule removed")
+    }
+
+    private fun syncActiveLiveAfterRulesOrMusicChange(reason: String) {
+        _venomRulesPendingRestart.value = false
+        if (isLiveSessionActive(_uiState.value.connectionState)) {
+            reconnectLiveWithCurrentState(reason)
+            showSnackbar("$reason — Live AI synced immediately!")
+        } else {
+            showSnackbar("$reason — active in chat & next voice session.")
+        }
     }
 
     fun restartVenomSessionForRules() {
@@ -6641,7 +6659,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     fun saveMusicYouTubeConfig(config: com.venomai.free.media.MusicYouTubeConfig) {
         musicYouTubeStore.save(config)
         _musicYouTubeConfig.value = config
-        showSnackbar("Music & YouTube settings saved.")
+        syncActiveLiveAfterRulesOrMusicChange("Music & YouTube preferences saved")
     }
 
     fun saveSmtpEmailConfig(config: com.venomai.free.comms.SmtpEmailConfig) {
@@ -6995,10 +7013,11 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     // ==================== FAVORITE CONTACTS MODULE ====================
 
     private fun buildCombinedAiContext(state: VenomUiState, extra: String = ""): String {
-        val base = AdminSystemAdvisor.buildDiagnostics(state)
-        val favSummary = favoriteContactsRepo.buildAiContextSummary()
-        val modeBlock = venomModeStore.buildPromptBlock(_venomModeConfig.value)
         val rulesBlock = venomRulesStore.buildPromptBlock()
+        val musicBlock = musicYouTubeStore.buildAiContextBlock(appContext)
+        val modeBlock = venomModeStore.buildPromptBlock(_venomModeConfig.value)
+        val favSummary = favoriteContactsRepo.buildAiContextSummary()
+        val base = if (state.licenseState.isAdminLicense()) AdminSystemAdvisor.buildDiagnostics(state) else ""
         val isProOrMax = state.licenseState.isAdminLicense() ||
             state.licenseState.planTier == com.venomai.free.data.model.PlanTier.PRO ||
             state.licenseState.planTier == com.venomai.free.data.model.PlanTier.MAX
@@ -7015,7 +7034,15 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 mood = mood
             )
         } else ""
-        return listOf(base, extra, favSummary, modeBlock, rulesBlock, secretBlock)
+        val dailyLimitSec = state.rtdbState.snapshot.freePlanPolicy.dailyVoiceMinutes.coerceIn(1, 1440) * 60
+        val nudge = com.venomai.free.data.model.EmotionalQuotaNudgeEngine.evaluate(
+            licenseState = state.licenseState,
+            dailyLimitSeconds = dailyLimitSec,
+            secondsUsedToday = state.dailyVoiceSecondsUsed
+        )
+        val nudgeBlock = nudge.spokenPromptDirective
+        // Top priority order: Mandatory Venom Rules -> Quota/Renewal Emotional Nudge -> Music/YouTube Prefs -> Mode -> Favourites -> Secret GF -> Admin Diagnostics
+        return listOf(rulesBlock, nudgeBlock, musicBlock, modeBlock, favSummary, secretBlock, extra, base)
             .filter { it.isNotBlank() }
             .joinToString("\n\n")
     }

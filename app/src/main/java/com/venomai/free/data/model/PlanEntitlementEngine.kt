@@ -187,7 +187,7 @@ object PlanEntitlementEngine {
                 allToolsAllowed = true,
                 maxContextTurns = 100,
                 maxMemories = 500,
-                maxToolsPerTurn = 15,
+                maxToolsPerTurn = 20,
                 maxCustomInstructionChars = 10_000,
                 allowedModelIds = ALL_MODELS,
                 allowedVoiceIds = ALL_VOICES,
@@ -271,12 +271,12 @@ object PlanEntitlementEngine {
                 effectivePlan = PlanTier.PRO,
                 isEvaluation = isEval,
                 requiresUserOwnApiKey = true,
-                dailyVoiceSecondsLimit = -1, // Unlimited voice for 1 Month
+                dailyVoiceSecondsLimit = -1, // Unlimited voice for 1 Month (₹99)
                 defaultValidityDays = PlanEntitlements.PRO_VALIDITY_DAYS,
                 allToolsAllowed = true,
                 maxContextTurns = 40,
                 maxMemories = 150,
-                maxToolsPerTurn = 6,
+                maxToolsPerTurn = 20,
                 maxCustomInstructionChars = 2500,
                 allowedModelIds = ALL_MODELS,
                 allowedVoiceIds = ALL_VOICES,
@@ -286,7 +286,7 @@ object PlanEntitlementEngine {
                 customInstructionsAllowed = true,
                 girlfriendModeAllowed = featureFlags.girlfriendModeEnabled,
                 ownerVoiceIdAllowed = true,
-                futureFeaturesIncluded = false,
+                futureFeaturesIncluded = true,
                 buildStudioWebsiteBuilderAllowed = true,
                 buildStudioAndroidZipBuilderAllowed = true,
                 buildStudioBackupRestoreAllowed = true
@@ -295,12 +295,12 @@ object PlanEntitlementEngine {
                 effectivePlan = PlanTier.MAX,
                 isEvaluation = isEval,
                 requiresUserOwnApiKey = true,
-                dailyVoiceSecondsLimit = -1, // Unlimited voice for 1 Year + all future features
+                dailyVoiceSecondsLimit = -1, // Unlimited voice for 1 Year (₹499) + all future features
                 defaultValidityDays = PlanEntitlements.MAX_VALIDITY_DAYS,
                 allToolsAllowed = true,
                 maxContextTurns = 40,
                 maxMemories = 150,
-                maxToolsPerTurn = 6,
+                maxToolsPerTurn = 20,
                 maxCustomInstructionChars = 2500,
                 allowedModelIds = ALL_MODELS,
                 allowedVoiceIds = ALL_VOICES,

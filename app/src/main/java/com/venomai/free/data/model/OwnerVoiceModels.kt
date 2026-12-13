@@ -11,26 +11,26 @@ enum class VoiceStrictnessLevel(
 ) {
     BALANCED(
         id = "balanced",
-        label = "Balanced",
-        threshold = 0.72f,
-        description = "Best for quiet rooms and relaxed everyday use"
+        label = "Balanced (Recommended)",
+        threshold = 0.54f,
+        description = "Auto-calibrated for smooth owner recognition while blocking nearby voices"
     ),
     HIGH(
         id = "high",
-        label = "High (Recommended)",
-        threshold = 0.80f,
-        description = "Strong protection against TV, media, and nearby voices"
+        label = "High",
+        threshold = 0.64f,
+        description = "Stronger protection against TV, media, and nearby speakers"
     ),
     ULTRA_STRICT(
         id = "ultra_strict",
         label = "Ultra Strict",
-        threshold = 0.86f,
-        description = "Maximum rejection for noisy rooms and speaker playback"
+        threshold = 0.74f,
+        description = "Maximum rejection for loud rooms and close speaker playback"
     );
 
     companion object {
         fun fromId(id: String?): VoiceStrictnessLevel {
-            return entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: HIGH
+            return entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: BALANCED
         }
     }
 }
@@ -67,7 +67,7 @@ data class OwnerVoiceProfile(
 @Serializable
 data class OwnerVoiceConfig(
     val ownerLockEnabled: Boolean = false,
-    val strictness: VoiceStrictnessLevel = VoiceStrictnessLevel.HIGH,
+    val strictness: VoiceStrictnessLevel = VoiceStrictnessLevel.BALANCED,
     val rejectCoughSneezeNoise: Boolean = true,
     val rejectFarFieldTvChatter: Boolean = true,
     val autoAdaptHighConfidence: Boolean = true,
@@ -98,7 +98,7 @@ data class VoiceVerificationDecision(
 
 data class LiveVoiceGateTelemetry(
     val lastSimilarity: Float = 0f,
-    val lastThreshold: Float = 0.80f,
+    val lastThreshold: Float = 0.54f,
     val lastMatchedOwner: String? = null,
     val lastReason: String = "Standby",
     val lastRequestId: String? = null,
@@ -118,7 +118,7 @@ data class EnrollmentStepCheckResult(
     val clippingRatio: Float,
     val wordMatchPercent: Int,
     val recognizedText: String,
-    val rejectionReason: String? = null,
+    val feedbackMessage: String,
     val embedding: List<Float>? = null,
-    val pitchHz: Float = 0f
+    val avgPitchHz: Float = 0f
 )

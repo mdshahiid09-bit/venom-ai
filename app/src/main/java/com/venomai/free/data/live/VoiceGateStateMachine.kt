@@ -21,7 +21,7 @@ class VoiceGateStateMachine(
     private val verifyWindowFrames: Int = 12,
     private val maxUnvoicedToleranceFrames: Int = 3,
     private val utteranceHangoverFrames: Int = 20,
-    private val rejectCooldownMs: Long = 250L,
+    private val rejectCooldownMs: Long = 120L,
     private val listeningOnsetFrames: Int = 3
 ) {
     private val idlePreBuffer = ArrayDeque<ByteArray>(preBufferFrames + 1)
@@ -164,8 +164,14 @@ class VoiceGateStateMachine(
                     while (verifyBuffer.isNotEmpty()) out.add(verifyBuffer.removeFirst())
                     FrameOutcome.PassAudio(out, acceptedNow = true, requestId = reqId, decision = decision)
                 } else {
-                    verifyBuffer.clear()
-                    idlePreBuffer.clear()
+                    // 50% sliding overlap retention so enrolled owner speech onset is never dropped on a noisy first frame
+                    val keepFrames = (verifyWindowFrames / 2).coerceAtLeast(1)
+                    while (verifyBuffer.size > keepFrames) {
+                        verifyBuffer.removeFirst()
+                    }
+                    while (idlePreBuffer.size > 4) {
+                        idlePreBuffer.removeFirst()
+                    }
                     lastRejectAtMs = nowMs
                     FrameOutcome.DropSilence(decision = decision)
                 }
