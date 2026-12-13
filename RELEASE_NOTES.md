@@ -1,3 +1,6 @@
+## v1.0.199 (Build 200)
+- **Permanently Removed Hardcoded Non-Antigravity Models (`llama-3.3-70b-versatile`, etc.)**: Scrubbed legacy `heavyModel`/`fastModel`/`fallbackModel` auto-switching in `TaskAgentOrchestrator.kt`, `TaskAgentConfigStore.kt`, `TaskAgentModels.kt`, and `venom_agy_bridge.mjs` so long coding prompts ALWAYS use your selected live Antigravity CLI (`agy`) model.
+
 ## v1.0.198 (Build 199)
 - **Fixed Blank `"Task completed."` Reply Bug**: Upgraded `parseAgyStreamObject()` in `venom_agy_bridge.mjs` with a multi-schema recursive extractor (handles Gemini `candidates/parts`, Antigravity native `response/message/data/payload`, Anthropic `content` blocks, and OpenAI `choices`) PLUS an automatic `--output-format text` safety fallback if `stream-json` ever exits 0 with empty parsed text.
 - **Instant `<50ms` Sync Cache**: Added stale-while-revalidate caching to `GET /v1/status` so tapping Sync responds immediately while refreshing CLI telemetry in the background.

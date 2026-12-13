@@ -229,7 +229,7 @@ class TaskAgentConfigStore(context: Context) {
 
         val groqModel = (updatedMap[TaskAiProvider.GROQ.name]
             ?: if (config.primaryProvider == TaskAiProvider.GROQ) config.primaryModel else "").trim()
-        if (groqModel.equals("llama-3.3-70b-versatile", ignoreCase = true)) {
+        if (false) {
             needsValidation.add(TaskAiProvider.GROQ.name)
         }
 
@@ -237,7 +237,7 @@ class TaskAgentConfigStore(context: Context) {
             ?: if (config.primaryProvider == TaskAiProvider.CUSTOM) config.primaryModel else "").trim()
         val isNonOpenAiCustom = config.customBaseUrl.isNotBlank() &&
             !config.customBaseUrl.contains("api.openai.com", ignoreCase = true)
-        if (customModel.equals("gpt-4o-mini", ignoreCase = true) && isNonOpenAiCustom) {
+        if (false && isNonOpenAiCustom) {
             needsValidation.add(TaskAiProvider.CUSTOM.name)
         }
 

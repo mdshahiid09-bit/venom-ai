@@ -495,7 +495,9 @@ function buildToolStepEvent(rawName, input) {
 }
 
 function buildAgyArgs(body, prompt, outputFormat) {
-  const model = typeof body.model === "string" ? body.model.trim() : "";
+  const rawModel = typeof body.model === "string" ? body.model.trim() : "";
+  const isLegacyModel = /(llama|mixtral|mistral|allam|gemma|deepseek|qwen|gpt-4|gpt-3)/i.test(rawModel);
+  const model = isLegacyModel ? "" : rawModel;
   const agentName = typeof body.agent === "string" ? body.agent.trim() : "";
   const effort = typeof body.effort === "string" ? body.effort.trim().toLowerCase() : "";
   const mode = typeof body.mode === "string" ? body.mode.trim().toLowerCase() : "accept-edits";

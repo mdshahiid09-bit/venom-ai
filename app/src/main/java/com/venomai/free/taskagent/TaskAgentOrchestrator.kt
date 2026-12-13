@@ -70,10 +70,22 @@ class TaskAgentOrchestrator(
                 )
                 didFixModel = true
             }
-            // Clear stale legacy model IDs (e.g. gemma-4-31b-it, llama-*, gpt-*) that agy rejects
-            val lowerM = cfg.primaryModel.lowercase()
-            if (lowerM.contains("gemma") || lowerM.contains("llama") || lowerM.contains("allam") || lowerM.contains("deepseek") || lowerM.contains("qwen")) {
-                cfg = cfg.copy(primaryModel = "", fastModel = "")
+            // Permanently scrub all stale legacy non-Antigravity models (llama, gemma, deepseek, qwen, mixtral, gpt-4, heavyModel, fastModel)
+            fun isLegacyNonAgyModel(m: String): Boolean {
+                val lm = m.lowercase()
+                return lm.contains("llama") || lm.contains("gemma") || lm.contains("allam") ||
+                    lm.contains("deepseek") || lm.contains("qwen") || lm.contains("mixtral") ||
+                    lm.contains("mistral") || lm.contains("gpt-4") || lm.contains("gpt-3")
+            }
+            if (isLegacyNonAgyModel(cfg.primaryModel) || cfg.heavyModel.isNotBlank() || cfg.fastModel.isNotBlank() || cfg.fallbackModel.isNotBlank() || cfg.useHeavyModelForComplex) {
+                cfg = cfg.copy(
+                    primaryModel = if (isLegacyNonAgyModel(cfg.primaryModel)) "" else cfg.primaryModel,
+                    heavyModel = "",
+                    fastModel = "",
+                    fallbackModel = "",
+                    useHeavyModelForComplex = false,
+                    fallbackEnabled = false
+                )
                 didFixModel = true
             }
             if (didFixModel) {
@@ -874,18 +886,17 @@ class TaskAgentOrchestrator(
         var lastProviderLabel = "${cfg.primaryProvider.displayName} • ${cfg.primaryModel}"
         val maxSteps = cfg.maxStepsPerTask.coerceIn(1, 15)
 
-        val isComplex = prompt.length > 140 || prompt.contains("detail", ignoreCase = true) || prompt.contains("code", ignoreCase = true)
-        val rawSelectedModel = if (cfg.useHeavyModelForComplex && isComplex && cfg.heavyModel.isNotBlank()) {
-            cfg.heavyModel
-        } else {
-            cfg.primaryModel.ifBlank { cfg.fastModel }
+        val liveAgyModels = _uiState.value.agyBridgeStatus.models
+        val candidateModel = cfg.primaryModel.trim()
+        val isStaleLegacy = candidateModel.lowercase().let { lm ->
+            lm.contains("llama") || lm.contains("gemma") || lm.contains("allam") ||
+                lm.contains("deepseek") || lm.contains("qwen") || lm.contains("mixtral") ||
+                lm.contains("mistral") || lm.contains("gpt-4") || lm.contains("gpt-3")
         }
-        val selectedModel = if (cfg.primaryProvider == TaskAiProvider.GROQ && rawSelectedModel.contains("allam", ignoreCase = true)) {
-            val better = _uiState.value.fetchedModels.firstOrNull { TaskProviderClient.isChatModel(it) } ?: "llama-3.3-70b-versatile"
-            updateConfig { it.copy(primaryModel = better, fastModel = better) }
-            better
-        } else {
-            rawSelectedModel
+        val selectedModel = when {
+            candidateModel.isBlank() || isStaleLegacy -> liveAgyModels.firstOrNull().orEmpty()
+            liveAgyModels.isNotEmpty() && liveAgyModels.none { it.equals(candidateModel, ignoreCase = true) } -> liveAgyModels.first()
+            else -> candidateModel
         }
 
         // Dedicated Antigravity CLI (agy) real-time streaming execution
@@ -1029,9 +1040,9 @@ class TaskAgentOrchestrator(
             var completion = callProviderWithFallback(cfg, selectedModel, systemPrompt, conversation)
             if (!completion.success && cfg.primaryProvider == TaskAiProvider.GROQ &&
                 (completion.errorMessage?.contains("Empty response", ignoreCase = true) == true) &&
-                !selectedModel.equals("llama-3.3-70b-versatile", ignoreCase = true)
+                !selectedModel.equals(selectedModel, ignoreCase = true)
             ) {
-                completion = callProviderWithFallback(cfg, "llama-3.3-70b-versatile", systemPrompt, conversation)
+                completion = callProviderWithFallback(cfg, selectedModel, systemPrompt, conversation)
             }
             lastProviderLabel = completion.usedProviderLabel
 
@@ -1045,7 +1056,7 @@ class TaskAgentOrchestrator(
             var rawReply = completion.text.trim()
             if (isDegenerateRepetitionLoop(rawReply)) {
                 // Auto-retry once on a stronger model if a weak model entered a gibberish loop
-                val retryModel = if (cfg.primaryProvider == TaskAiProvider.GROQ) "llama-3.3-70b-versatile" else selectedModel
+                val retryModel = if (cfg.primaryProvider == TaskAiProvider.GROQ) selectedModel else selectedModel
                 val retry = callProviderWithFallback(cfg, retryModel, buildCasualChatSystemPrompt(cfg), conversation)
                 if (retry.success && !isDegenerateRepetitionLoop(retry.text)) {
                     rawReply = retry.text.trim()
