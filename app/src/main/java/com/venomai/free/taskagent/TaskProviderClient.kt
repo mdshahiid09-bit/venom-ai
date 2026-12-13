@@ -1112,14 +1112,23 @@ class TaskProviderClient(context: Context) {
             }.getOrNull()
         }.orEmpty()
 
+        fun strList(key: String): List<String> =
+            root[key]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }?.filter { it.isNotBlank() }.orEmpty()
+
         return AgyBridgeStatus(
             bridgeOnline = root["bridgeOnline"]?.jsonPrimitive?.booleanOrNull ?: true,
+            agyInstalled = root["agyInstalled"]?.jsonPrimitive?.booleanOrNull ?: true,
             authenticated = root["authenticated"]?.jsonPrimitive?.booleanOrNull ?: false,
+            accountEmail = root["accountEmail"]?.jsonPrimitive?.contentOrNull.orEmpty(),
             cliVersion = root["cliVersion"]?.jsonPrimitive?.contentOrNull.orEmpty(),
             quotaText = root["quotaText"]?.jsonPrimitive?.contentOrNull.orEmpty(),
             quotaMetrics = quotaMetrics,
             models = models,
             modelEntries = modelEntries,
+            agents = strList("agents"),
+            mcpServers = strList("mcpServers"),
+            plugins = strList("plugins"),
+            conversations = strList("conversations"),
             uptimeSec = root["uptimeSec"]?.jsonPrimitive?.intOrNull ?: 0,
             lastCheckedMs = System.currentTimeMillis(),
             errorMessage = null
@@ -1213,6 +1222,30 @@ class TaskProviderClient(context: Context) {
         }
     }
 
+    suspend fun updateAgyCli(bridgeBaseUrl: String): Result<String> = withContext(Dispatchers.IO) {
+        val base = bridgeBaseUrl.trim().trimEnd('/').ifBlank { TaskAiProvider.ANTIGRAVITY_CLI.defaultBaseUrl }
+        runCatching {
+            val req = Request.Builder().url("$base/v1/cli/update").post("{}".toRequestBody(jsonMedia)).build()
+            httpClient.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                val root = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull()
+                root?.get("message")?.jsonPrimitive?.contentOrNull ?: "Antigravity CLI update complete."
+            }
+        }
+    }
+
+    suspend fun cleanAgyConversations(bridgeBaseUrl: String): Result<String> = withContext(Dispatchers.IO) {
+        val base = bridgeBaseUrl.trim().trimEnd('/').ifBlank { TaskAiProvider.ANTIGRAVITY_CLI.defaultBaseUrl }
+        runCatching {
+            val req = Request.Builder().url("$base/v1/conversations/clean").post("{}".toRequestBody(jsonMedia)).build()
+            httpClient.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                val root = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull()
+                root?.get("message")?.jsonPrimitive?.contentOrNull ?: "Saved conversations cleaned."
+            }
+        }
+    }
+
     /**
      * Real-time NDJSON streaming execution against Antigravity CLI (`POST /v1/chat/stream`).
      * Emits live step events (creating file, editing code, running shell commands, reasoning)
@@ -1223,6 +1256,7 @@ class TaskProviderClient(context: Context) {
         modelId: String,
         effort: String,
         mode: String,
+        agentName: String = "",
         sandboxMode: Boolean,
         continueSession: Boolean,
         workspaceDir: String,
@@ -1254,6 +1288,7 @@ class TaskProviderClient(context: Context) {
             put("model", modelId)
             put("effort", effort)
             put("mode", mode)
+            if (agentName.isNotBlank()) put("agent", agentName)
             put("sandbox_mode", sandboxMode)
             put("continue_session", continueSession)
             put("workspace_dir", workspaceDir)

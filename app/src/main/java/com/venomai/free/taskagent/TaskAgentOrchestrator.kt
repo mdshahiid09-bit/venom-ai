@@ -349,7 +349,25 @@ class TaskAgentOrchestrator(
         }
     }
 
-    fun setBridgeKeepAlive24x7(enabled: Boolean) {
+    fun updateAgyCli(onDone: (String) -> Unit = {}) {
+        val url = _uiState.value.config.effectiveBaseUrl(TaskAiProvider.ANTIGRAVITY_CLI)
+        scope.launch {
+            val msg = providerClient.updateAgyCli(url).getOrElse { "Update failed: ${it.message}" }
+            refreshAgyBridgeStatus()
+            onDone(msg)
+        }
+    }
+
+    fun cleanAgyConversations(onDone: (String) -> Unit = {}) {
+        val url = _uiState.value.config.effectiveBaseUrl(TaskAiProvider.ANTIGRAVITY_CLI)
+        scope.launch {
+            val msg = providerClient.cleanAgyConversations(url).getOrElse { "Clean failed: ${it.message}" }
+            refreshAgyBridgeStatus()
+            onDone(msg)
+        }
+    }
+
+        fun setBridgeKeepAlive24x7(enabled: Boolean) {
         updateConfig { it.copy(agyKeepAlive24x7 = enabled) }
         if (enabled) {
             com.venomai.free.terminal.VenomBridgeService.start(appContext, keepAlive24x7 = true)
@@ -849,6 +867,7 @@ class TaskAgentOrchestrator(
                 modelId = effectiveModel,
                 effort = cfg.agyEffort,
                 mode = cfg.agyMode,
+                agentName = cfg.agyAgent,
                 sandboxMode = cfg.agySandbox,
                 continueSession = cfg.agyContinueSession,
                 workspaceDir = workspaceDir,

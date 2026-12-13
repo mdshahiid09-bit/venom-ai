@@ -100,6 +100,7 @@ data class TaskAgentConfig(
     val agyBridgeUrl: String = "http://127.0.0.1:8787",
     val agyEffort: String = "high",
     val agyMode: String = "accept-edits",
+    val agyAgent: String = "",
     val agySandbox: Boolean = true,
     val agyContinueSession: Boolean = true,
     val agyKeepAlive24x7: Boolean = false,
@@ -328,12 +329,18 @@ data class LiveWorkStep(
 
 data class AgyBridgeStatus(
     val bridgeOnline: Boolean = false,
+    val agyInstalled: Boolean = false,
     val authenticated: Boolean = false,
+    val accountEmail: String = "",
     val cliVersion: String = "",
     val quotaText: String = "",
     val quotaMetrics: List<AgyQuotaMetric> = emptyList(),
     val models: List<String> = emptyList(),
     val modelEntries: List<AgyModelInfo> = emptyList(),
+    val agents: List<String> = emptyList(),
+    val mcpServers: List<String> = emptyList(),
+    val plugins: List<String> = emptyList(),
+    val conversations: List<String> = emptyList(),
     val uptimeSec: Int = 0,
     val lastCheckedMs: Long = 0L,
     val errorMessage: String? = null

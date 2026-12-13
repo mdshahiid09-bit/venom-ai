@@ -172,31 +172,55 @@ function sendJson(res, status, payload) {
   res.end(body);
 }
 
+function parseSimpleList(raw) {
+  const clean = stripAnsi(raw);
+  if (!clean) return [];
+  return clean
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l.length > 1 && !/^[-=_]{3,}$/.test(l) && !/^(no |none|not logged|error:|usage:)/i.test(l))
+    .slice(0, 30);
+}
+
 async function collectAgyStatus() {
-  const [verRes, usageRes, modelsRes] = await Promise.all([
+  const [verRes, usageRes, modelsRes, agentsRes, mcpRes, pluginRes, convRes] = await Promise.all([
     runCmd(["--version"], { timeoutMs: 8000 }),
     runCmd(["usage"], { timeoutMs: 15000 }),
     runCmd(["models"], { timeoutMs: 15000 }),
+    runCmd(["agents"], { timeoutMs: 10000 }),
+    runCmd(["mcp", "list"], { timeoutMs: 10000 }),
+    runCmd(["plugin", "list"], { timeoutMs: 10000 }),
+    runCmd(["conversations", "list"], { timeoutMs: 10000 }),
   ]);
-  const cliVersion = stripAnsi(verRes.stdout || verRes.stderr).split(/\r?\n/)[0] || "unknown";
+  const agyInstalled = verRes.ok && Boolean(stripAnsi(verRes.stdout));
+  const cliVersion = agyInstalled ? (stripAnsi(verRes.stdout).split(/\r?\n/)[0] || "installed") : "not-installed";
   const usageText = stripAnsi(usageRes.stdout || usageRes.stderr);
   const modelsRaw = stripAnsi(modelsRes.stdout || modelsRes.stderr);
   const { models, entries } = parseModelsDetailed(modelsRaw);
   const quotaMetrics = parseQuotaMetrics(usageText);
+  const emailMatch = usageText.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
   const unauth =
+    !agyInstalled ||
     looksUnauthenticated(usageText) ||
     looksUnauthenticated(modelsRaw) ||
     (!usageRes.ok && !modelsRes.ok);
 
   return {
     bridgeOnline: true,
+    agyInstalled,
+    agyBin: AGY_BIN,
     authenticated: !unauth,
+    accountEmail: emailMatch ? emailMatch[0] : "",
     loginPending: Boolean(activeLoginChild),
     cliVersion,
     quotaText: usageText.slice(0, 2400),
     quotaMetrics,
     models,
     modelEntries: entries,
+    agents: parseSimpleList(agentsRes.stdout),
+    mcpServers: parseSimpleList(mcpRes.stdout),
+    plugins: parseSimpleList(pluginRes.stdout),
+    conversations: parseSimpleList(convRes.stdout),
     uptimeSec: Math.floor((Date.now() - STARTED_AT) / 1000),
     pid: process.pid,
   };
@@ -419,6 +443,7 @@ function buildToolStepEvent(rawName, input) {
 
 function buildAgyArgs(body, prompt, outputFormat) {
   const model = typeof body.model === "string" ? body.model.trim() : "";
+  const agentName = typeof body.agent === "string" ? body.agent.trim() : "";
   const effort = typeof body.effort === "string" ? body.effort.trim().toLowerCase() : "";
   const mode = typeof body.mode === "string" ? body.mode.trim().toLowerCase() : "accept-edits";
   const workspaceDir = typeof body.workspace_dir === "string" ? body.workspace_dir.trim() : "";
@@ -433,6 +458,7 @@ function buildAgyArgs(body, prompt, outputFormat) {
     args.push("--dangerously-skip-permissions");
   }
   if (model) args.push("--model", model);
+  if (agentName) args.push("--agent", agentName);
   if (validEffort) args.push("--effort", validEffort);
   if (sandboxMode) args.push("--sandbox");
   if (continueSession) args.push("--continue");
@@ -557,7 +583,23 @@ const server = http.createServer(async (req, res) => {
     });
   }
 
-  if (req.method === "POST" && url === "/v1/auth/logout") {
+  if (req.method === "POST" && url === "/v1/cli/update") {
+    const out = await runCmd(["update"], { timeoutMs: 60000 });
+    return sendJson(res, 200, {
+      ok: out.ok,
+      message: stripAnsi(out.stdout || out.stderr).slice(0, 400) || "Antigravity CLI update check complete.",
+    });
+  }
+
+  if (req.method === "POST" && url === "/v1/conversations/clean") {
+    const out = await runCmd(["conversations", "clean"], { timeoutMs: 15000 });
+    return sendJson(res, 200, {
+      ok: out.ok,
+      message: stripAnsi(out.stdout || out.stderr).slice(0, 300) || "Antigravity CLI conversations cleaned.",
+    });
+  }
+
+    if (req.method === "POST" && url === "/v1/auth/logout") {
     if (activeLoginChild) {
       try { activeLoginChild.kill("SIGTERM"); } catch {}
       activeLoginChild = null;

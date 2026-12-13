@@ -71,6 +71,7 @@ private enum class TaskSettingsPage(val title: String, val subtitle: String, val
     AGY_ENGINE("1. Antigravity Engine & Auth", "Official Google Sign-In, OAuth Token & 24/7 Service", "Auth"),
     AGY_MODELS("2. Models Studio", "Live Google-plan models, Reasoning Effort & Mode", "Models"),
     AGY_QUOTA("3. Quota & Account Usage", "Live agy usage meters, plan limits & telemetry", "Quota"),
+    AGY_EXTENSIONS("4. Agents, MCP & Plugins", "Live agy agents, MCP servers, plugins & sessions", "CLI"),
     LINUX_ENGINE("4. Built-In Linux Engine", "Standalone ~350-400 MB ARM64 RootFS & PRoot", "Linux"),
     CODING_MEMORY("5. Workspace & Coding Memory", "Sandbox vs Custom Project + Long-Term Memory", "Memory"),
     MEDIA_GEN("6. Image & Video Generation", "Google Flow / Veo, Imagen, Flux & Custom APIs", "Studio"),
@@ -350,6 +351,12 @@ fun TaskAgentSettingsScreen(
                     onFeedback = onFeedback
                 )
 
+                TaskSettingsPage.AGY_EXTENSIONS -> AntigravityExtensionsPage(
+                    taskState = taskState,
+                    onUpdateConfig = onUpdateConfig,
+                    onFeedback = onFeedback
+                )
+
                 TaskSettingsPage.LINUX_ENGINE -> BuiltInLinuxEnginePage(
                     taskState = taskState,
                     onUpdateConfig = onUpdateConfig,
@@ -472,7 +479,7 @@ private fun AntigravityEngineAuthPage(
     val bridgeSvc by com.venomai.free.terminal.VenomBridgeService.state.collectAsState()
     var authCodeInput by remember { mutableStateOf("") }
 
-    // Hero Status Card
+    // 1. Account & Connection Hero Card
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -487,42 +494,59 @@ private fun AntigravityEngineAuthPage(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = when {
+                        !agy.bridgeOnline -> "Engine Offline / Starting"
+                        !agy.agyInstalled -> "Antigravity CLI Missing in RootFS"
+                        !agy.authenticated -> "Google Sign-In Required"
+                        else -> "Account Authenticated"
+                    },
+                    style = MaterialTheme.typography.titleMedium,
+                    color = when {
+                        !agy.bridgeOnline || !agy.agyInstalled -> Color(0xFFF87171)
+                        !agy.authenticated -> Color(0xFFFBBF24)
+                        else -> Color(0xFF34D399)
+                    },
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = if (agy.accountEmail.isNotBlank()) agy.accountEmail
+                    else if (agy.authenticated) "Official Google Antigravity Session Active"
+                    else "Not signed in • Official Google OAuth (zero API keys)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFF94A3B8)
+                )
+            }
             Text(
-                text = when {
-                    !agy.bridgeOnline -> "Bridge Offline"
-                    !agy.authenticated -> "Sign-In Required"
-                    else -> "Authenticated & Ready"
-                },
-                style = MaterialTheme.typography.titleMedium,
-                color = when {
-                    !agy.bridgeOnline -> Color(0xFFF87171)
-                    !agy.authenticated -> Color(0xFFFBBF24)
-                    else -> Color(0xFF34D399)
-                },
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = "agy ${agy.cliVersion.ifBlank { "1.5+" }}",
+                text = "agy ${agy.cliVersion.ifBlank { "--" }}",
                 style = MaterialTheme.typography.labelSmall,
-                color = Color(0xFF94A3B8),
+                color = Color(0xFF38BDF8),
                 fontFamily = FontFamily.Monospace
             )
         }
-        Text(
-            text = if (agy.bridgeOnline && agy.authenticated) {
-                "100% rate-limit-free Antigravity CLI active • ${agy.models.size} Google-plan models synced."
-            } else {
-                "Sign in with your official Google account via Antigravity CLI. Zero API keys required."
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = Color(0xFFCBD5E1)
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ActionPill(if (taskState.isCheckingAgyBridge) "Checking..." else "Sync Bridge") {
-                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyBridgeStatus()
-            }
-            if (agy.bridgeOnline && !agy.authenticated) {
-                ActionPill("Official Sign-In") {
+
+        // Pre-Flight Health Badges
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            StatusChip("RootFS", bridgeSvc.hasRootfs)
+            StatusChip("PRoot", bridgeSvc.hasProot)
+            StatusChip("Node 22", bridgeSvc.hasNode)
+            StatusChip("agy CLI", bridgeSvc.hasAgy || agy.agyInstalled)
+            StatusChip("Auth", agy.authenticated)
+        }
+
+        // Primary Account Actions — ALWAYS VISIBLE (Sign-In, Sync, Logout, Update CLI)
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            ActionPill("Official Sign-In", Color(0xFF2563EB)) {
+                if (!agy.bridgeOnline) {
+                    onFeedback("Pehle Built-In Linux Engine start/reinstall karein taaki Sign-In URL generate ho sake.")
+                } else {
                     com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.triggerAgyLogin { authUrl, msg ->
                         onFeedback(msg)
                         if (authUrl.isNotBlank()) {
@@ -535,47 +559,59 @@ private fun AntigravityEngineAuthPage(
                     }
                 }
             }
-            if (agy.bridgeOnline && agy.authenticated) {
-                ActionPill("Sign Out") {
+            ActionPill(if (taskState.isCheckingAgyBridge) "Syncing..." else "Sync Status", Color(0xFF0EA5E9)) {
+                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyBridgeStatus()
+            }
+            ActionPill("Sign Out", Color(0xFFDC2626)) {
+                if (!agy.bridgeOnline) {
+                    onFeedback("Engine offline hai — Sign Out ke liye engine running hona chahiye.")
+                } else {
                     com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.logoutAgyBridge { msg ->
                         onFeedback(msg)
                     }
                 }
             }
-        }
-    }
-
-    // OAuth Auth Code / Token Paste Card
-    if (agy.bridgeOnline && !agy.authenticated) {
-        SettingsCard(
-            title = "Paste Antigravity Auth Code / Token",
-            subtitle = "Browser sign-in ke baad jo token/code mile use yahan paste karke Submit dabao"
-        ) {
-            ClayTextField(
-                value = authCodeInput,
-                onValueChange = { authCodeInput = it },
-                label = "OAuth Auth Code / Token",
-                placeholder = "Paste copied token here..."
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            ActionPill("Submit Auth Code") {
-                if (authCodeInput.isNotBlank()) {
-                    val code = authCodeInput.trim()
-                    authCodeInput = ""
-                    com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.submitAgyAuthCode(code) { _, msg ->
+            ActionPill("Update CLI", Color(0xFF7C3AED)) {
+                if (!agy.bridgeOnline) {
+                    onFeedback("Engine offline hai.")
+                } else {
+                    com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.updateAgyCli { msg ->
                         onFeedback(msg)
                     }
-                } else {
-                    onFeedback("Pehle Auth Code / Token paste karein.")
                 }
             }
         }
     }
 
-    // 24/7 Background Service & Bridge Endpoint
+    // 2. ALWAYS-VISIBLE OAuth Auth Code / Token Paste & Submit Card
     SettingsCard(
-        title = "24/7 Background Engine Service",
-        subtitle = "Auto-manages Built-In Linux Engine & Bridge watchdog (${bridgeSvc.mode})"
+        title = "Account Sign-In • Paste Auth Code / Token",
+        subtitle = "Official Sign-In ke baad browser se jo Auth Code / Token mile use yahan paste karke Submit dabao"
+    ) {
+        ClayTextField(
+            value = authCodeInput,
+            onValueChange = { authCodeInput = it },
+            label = "Antigravity OAuth Auth Code / Token",
+            placeholder = "Paste copied auth code here..."
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        ActionPill("Submit Auth Code", Color(0xFF059669)) {
+            if (authCodeInput.isNotBlank()) {
+                val code = authCodeInput.trim()
+                authCodeInput = ""
+                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.submitAgyAuthCode(code) { _, msg ->
+                    onFeedback(msg)
+                }
+            } else {
+                onFeedback("Pehle copied Auth Code / Token paste karein.")
+            }
+        }
+    }
+
+    // 3. 24/7 Built-In Linux Engine Service & Live Diagnostics
+    SettingsCard(
+        title = "Built-In Linux Engine Service (${bridgeSvc.mode})",
+        subtitle = bridgeSvc.lastStatusText
     ) {
         ToggleRow(
             title = "Keep Coding Engine Alive 24/7",
@@ -586,21 +622,147 @@ private fun AntigravityEngineAuthPage(
                 onFeedback(if (enabled) "24/7 Coding Engine enabled!" else "24/7 Keep-Alive disabled.")
             }
         )
-        Text(
-            text = "Service Status: ${bridgeSvc.lastStatusText}",
-            style = MaterialTheme.typography.labelSmall,
-            color = if (bridgeSvc.bridgeReachable) Color(0xFF059669) else ClayColors.TextMuted,
-            fontWeight = FontWeight.SemiBold
-        )
         Spacer(modifier = Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ActionPill("Start / Restart Engine") {
                 com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.startOrRestartBridgeService()
-                onFeedback("Starting Built-In Linux Engine...")
+                onFeedback("Restarting Built-In Linux Engine...")
             }
-            ActionPill("Sync Status") {
+            ActionPill("Sync Status", Color(0xFF0EA5E9)) {
                 com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyBridgeStatus()
-                onFeedback("Checking Built-In Linux Engine...")
+            }
+        }
+        if (bridgeSvc.engineLogs.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF0F172A))
+                    .padding(10.dp)
+            ) {
+                Text(
+                    text = bridgeSvc.engineLogs.joinToString("\n"),
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp
+                    ),
+                    color = Color(0xFF93C5FD)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusChip(label: String, ok: Boolean) {
+    Text(
+        text = "${if (ok) "✓" else "✕"} $label",
+        style = MaterialTheme.typography.labelSmall,
+        color = if (ok) Color(0xFF34D399) else Color(0xFFF87171),
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (ok) Color(0x2210B981) else Color(0x22EF4444))
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+    )
+}
+
+@Composable
+private fun AntigravityExtensionsPage(
+    taskState: TaskAgentUiState,
+    onUpdateConfig: ((TaskAgentConfig) -> TaskAgentConfig) -> Unit,
+    onFeedback: (String) -> Unit
+) {
+    val cfg = taskState.config
+    val agy = taskState.agyBridgeStatus
+
+    SettingsCard(
+        title = "Antigravity Agents (${agy.agents.size})",
+        subtitle = "Active agent flag (--agent): ${cfg.agyAgent.ifBlank { "Default" }}"
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionPill("Refresh CLI Data") {
+                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyBridgeStatus()
+                onFeedback("Syncing agents, MCP, plugins & sessions...")
+            }
+            if (cfg.agyAgent.isNotBlank()) {
+                ActionPill("Reset Default", Color(0xFF64748B)) {
+                    onUpdateConfig { it.copy(agyAgent = "") }
+                    onFeedback("Agent reset to Default.")
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        if (agy.agents.isEmpty()) {
+            Text("No custom agents listed yet (or engine offline).", style = MaterialTheme.typography.bodySmall, color = ClayColors.TextMuted)
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                agy.agents.forEach { agentLine ->
+                    val agentId = agentLine.split(Regex("\\s+")).firstOrNull().orEmpty()
+                    val selected = cfg.agyAgent.equals(agentId, ignoreCase = true)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (selected) Color(0xFF0F172A) else ClayColors.UserBubbleSky.copy(alpha = 0.55f))
+                            .clickable {
+                                onUpdateConfig { it.copy(agyAgent = agentId) }
+                                onFeedback("Selected agent: $agentId")
+                            }
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(agentLine, style = MaterialTheme.typography.bodySmall, color = if (selected) Color.White else ClayColors.TextDark)
+                        if (selected) Text("✓", color = Color(0xFF34D399), fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+
+    SettingsCard(
+        title = "MCP Servers (${agy.mcpServers.size})",
+        subtitle = "Live output of `agy mcp list`"
+    ) {
+        if (agy.mcpServers.isEmpty()) {
+            Text("No MCP servers configured yet.", style = MaterialTheme.typography.bodySmall, color = ClayColors.TextMuted)
+        } else {
+            agy.mcpServers.forEach { line ->
+                Text("• $line", style = MaterialTheme.typography.bodySmall, color = ClayColors.TextDark, fontFamily = FontFamily.Monospace)
+            }
+        }
+    }
+
+    SettingsCard(
+        title = "Installed Plugins (${agy.plugins.size})",
+        subtitle = "Live output of `agy plugin list`"
+    ) {
+        if (agy.plugins.isEmpty()) {
+            Text("No plugins installed yet.", style = MaterialTheme.typography.bodySmall, color = ClayColors.TextMuted)
+        } else {
+            agy.plugins.forEach { line ->
+                Text("• $line", style = MaterialTheme.typography.bodySmall, color = ClayColors.TextDark, fontFamily = FontFamily.Monospace)
+            }
+        }
+    }
+
+    SettingsCard(
+        title = "Saved CLI Conversations (${agy.conversations.size})",
+        subtitle = "Live output of `agy conversations list`"
+    ) {
+        ActionPill("Clean Old Conversations", Color(0xFFDC2626)) {
+            com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.cleanAgyConversations { msg ->
+                onFeedback(msg)
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        if (agy.conversations.isEmpty()) {
+            Text("No saved CLI conversations yet.", style = MaterialTheme.typography.bodySmall, color = ClayColors.TextMuted)
+        } else {
+            agy.conversations.take(12).forEach { line ->
+                Text("• $line", style = MaterialTheme.typography.bodySmall, color = ClayColors.TextDark, fontFamily = FontFamily.Monospace)
             }
         }
     }
