@@ -118,7 +118,9 @@ data class EnrollmentStepCheckResult(
     val clippingRatio: Float,
     val wordMatchPercent: Int,
     val recognizedText: String,
-    val feedbackMessage: String,
+    val rejectionReason: String? = null,
+    val feedbackMessage: String = rejectionReason ?: if (passed) "Sample accepted" else "Please try again",
     val embedding: List<Float>? = null,
-    val avgPitchHz: Float = 0f
+    val pitchHz: Float = 0f,
+    val avgPitchHz: Float = pitchHz
 )
