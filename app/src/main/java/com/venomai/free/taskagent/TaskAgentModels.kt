@@ -270,7 +270,8 @@ data class TaskChatMessage(
     val providerLabel: String? = null,
     val toolName: String? = null,
     val isError: Boolean = false,
-    val artifacts: List<TaskMediaArtifact> = emptyList()
+    val artifacts: List<TaskMediaArtifact> = emptyList(),
+    val previewUrl: String = ""
 )
 
 data class TaskAgentUiState(

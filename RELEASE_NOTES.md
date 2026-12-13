@@ -1,3 +1,7 @@
+## v1.0.200 (Build 201)
+- **Automatic Localhost Website Preview Server (`http://127.0.0.1:8788`)**: Whenever Antigravity CLI creates or edits a website/HTML game/web app (including automatic `npm install && npm run build` for Vite/Node projects), Venom AI automatically launches a live localhost server and attaches a **Live On Localhost** card in Tasks chat.
+- **1-Tap Copy Link, Open Live & Stop Server**: Every hosted website card includes **Copy Link** (copies exact URL to clipboard), **Open Live** (launches in phone browser), and **Stop** server controls.
+
 ## v1.0.199 (Build 200)
 - **Permanently Removed Hardcoded Non-Antigravity Models (`llama-3.3-70b-versatile`, etc.)**: Scrubbed legacy `heavyModel`/`fastModel`/`fallbackModel` auto-switching in `TaskAgentOrchestrator.kt`, `TaskAgentConfigStore.kt`, `TaskAgentModels.kt`, and `venom_agy_bridge.mjs` so long coding prompts ALWAYS use your selected live Antigravity CLI (`agy`) model.
 

@@ -946,6 +946,16 @@ private fun TaskMessageItem(
                 }
             }
 
+            val livePreviewUrl = remember(msg.previewUrl, msg.text) {
+                msg.previewUrl.ifBlank {
+                    Regex("https?://(?:localhost|127\\.0\\.0\\.1):\\d+(?:/[^\\s)\"'<>]*)?", RegexOption.IGNORE_CASE)
+                        .find(msg.text)?.value.orEmpty()
+                }
+            }
+            if (!isUser && livePreviewUrl.isNotBlank()) {
+                LocalhostPreviewInlineCard(url = livePreviewUrl)
+            }
+
             msg.artifacts.forEach { art ->
                 ArtifactInlineCard(
                     artifact = art,
@@ -1503,5 +1513,140 @@ private fun AnnotatedString.Builder.appendInlineSpans(line: String, baseColor: C
         }
         append(line[i])
         i++
+    }
+}
+
+
+@Composable
+private fun LocalhostPreviewInlineCard(url: String) {
+    val ctx = LocalContext.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0xFF0B1324))
+            .border(1.dp, Color(0xFF10B981).copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF10B981))
+                )
+                Text(
+                    text = "LIVE ON LOCALHOST",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFF34D399),
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Text(
+                text = "Auto-Hosted",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color(0xFF94A3B8)
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color(0xFF111C33))
+                .padding(horizontal = 10.dp, vertical = 7.dp)
+        ) {
+            Text(
+                text = url,
+                style = MaterialTheme.typography.labelSmall,
+                color = Color(0xFF38BDF8),
+                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF2563EB))
+                    .clickable {
+                        val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                        cm?.setPrimaryClip(android.content.ClipData.newPlainText("Localhost URL", url))
+                        android.widget.Toast.makeText(ctx, "Link copied: $url", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                    .padding(vertical = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Copy Link",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF059669))
+                    .clickable {
+                        runCatching {
+                            val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)).apply {
+                                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            ctx.startActivity(intent)
+                        }.onFailure {
+                            android.widget.Toast.makeText(ctx, "Could not open browser: ${it.message}", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    .padding(vertical = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Open Live",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFFDC2626))
+                    .clickable {
+                        com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.stopLocalhostPreview { msg ->
+                            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Stop",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
     }
 }

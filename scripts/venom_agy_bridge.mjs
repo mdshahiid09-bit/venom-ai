@@ -41,6 +41,145 @@ const AGY_ENV = {
 };
 const STARTED_AT = Date.now();
 
+const PREVIEW_PORT = Number(process.env.VENOM_PREVIEW_PORT || 8788);
+let previewServer = null;
+let previewState = { running: false, dir: "", entryFile: "index.html", url: "", port: PREVIEW_PORT };
+
+const MIME_TYPES = {
+  ".html": "text/html; charset=utf-8",
+  ".htm": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "application/javascript; charset=utf-8",
+  ".mjs": "application/javascript; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".ico": "image/x-icon",
+  ".wasm": "application/wasm",
+  ".mp3": "audio/mpeg",
+  ".wav": "audio/wav",
+  ".ogg": "audio/ogg",
+  ".woff2": "font/woff2",
+  ".woff": "font/woff",
+  ".ttf": "font/ttf",
+  ".txt": "text/plain; charset=utf-8",
+};
+
+function stopPreviewServer() {
+  if (previewServer) {
+    try { previewServer.close(); } catch {}
+    previewServer = null;
+  }
+  previewState = { running: false, dir: "", entryFile: "index.html", url: "", port: PREVIEW_PORT };
+}
+
+function startStaticPreviewServer(rootDir, entryFile = "index.html") {
+  return new Promise((resolve) => {
+    const absRoot = path.resolve(rootDir);
+    if (!fs.existsSync(absRoot)) {
+      return resolve({ ok: false, url: "", error: "Preview directory not found" });
+    }
+    const cleanEntry = String(entryFile || "index.html").replace(/^\/+/, "");
+    const url = `http://127.0.0.1:${PREVIEW_PORT}/${cleanEntry}`;
+
+    // If server already listening, just swap rootDir + entryFile live!
+    if (previewServer && previewState.running) {
+      previewState = { running: true, dir: absRoot, entryFile: cleanEntry, url, port: PREVIEW_PORT };
+      console.log(`[Venom-Preview] Updated live localhost root -> ${absRoot} (${url})`);
+      return resolve({ ok: true, url, dir: absRoot, port: PREVIEW_PORT });
+    }
+
+    const srv = http.createServer((req, res) => {
+      const reqUrl = decodeURIComponent((req.url || "/").split("?")[0]);
+      let rel = reqUrl === "/" ? previewState.entryFile : reqUrl.replace(/^\/+/, "");
+      let target = path.resolve(previewState.dir, rel);
+      if (!target.startsWith(previewState.dir)) {
+        res.writeHead(403);
+        return res.end("Forbidden");
+      }
+      if (fs.existsSync(target) && fs.statSync(target).isDirectory()) {
+        target = path.join(target, "index.html");
+      }
+      if (!fs.existsSync(target) || !fs.statSync(target).isFile()) {
+        // SPA fallback to entryFile
+        const fallback = path.join(previewState.dir, previewState.entryFile);
+        if (fs.existsSync(fallback)) target = fallback;
+        else {
+          res.writeHead(404);
+          return res.end("Not found");
+        }
+      }
+      const ext = path.extname(target).toLowerCase();
+      res.writeHead(200, {
+        "Content-Type": MIME_TYPES[ext] || "application/octet-stream",
+        "Cache-Control": "no-store",
+        "Access-Control-Allow-Origin": "*",
+      });
+      fs.createReadStream(target).pipe(res);
+    });
+
+    srv.on("error", (err) => {
+      console.log(`[Venom-Preview] Server error: ${err.message}`);
+      resolve({ ok: false, url: "", error: err.message });
+    });
+
+    srv.listen(PREVIEW_PORT, "127.0.0.1", () => {
+      previewServer = srv;
+      previewState = { running: true, dir: absRoot, entryFile: cleanEntry, url, port: PREVIEW_PORT };
+      console.log(`[Venom-Preview] Live localhost server running at ${url} (serving ${absRoot})`);
+      resolve({ ok: true, url, dir: absRoot, port: PREVIEW_PORT });
+    });
+  });
+}
+
+async function autoLaunchWebsitePreview(touchedFiles, workspaceDir, replyText) {
+  // 1. Check if reply already mentions a non-bridge localhost URL
+  const urlMatches = (replyText || "").match(/https?:\/\/(?:localhost|127\.0\.0\.1):(\d+)(?:\/[^\s)"'<>]*)?/gi) || [];
+  for (const m of urlMatches) {
+    if (!m.includes(`:${PORT}`)) {
+      return m.replace(/localhost/i, "127.0.0.1");
+    }
+  }
+
+  // 2. Find any created/edited HTML file (prioritizing index.html)
+  const htmlFiles = (touchedFiles || []).filter((f) => /\.html?$/i.test(f) && fs.existsSync(f));
+  let chosenHtml = htmlFiles.find((f) => path.basename(f).toLowerCase() === "index.html") || htmlFiles[0] || "";
+
+  // 3. Check if a Vite/Node web app was created (package.json touched -> build dist/index.html if needed)
+  if (!chosenHtml && workspaceDir && fs.existsSync(workspaceDir)) {
+    const pkgPath = path.join(workspaceDir, "package.json");
+    const pkgTouched = (touchedFiles || []).some((f) => path.basename(f) === "package.json");
+    if (pkgTouched && fs.existsSync(pkgPath)) {
+      try {
+        const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+        if (pkg.scripts && pkg.scripts.build && !fs.existsSync(path.join(workspaceDir, "dist", "index.html"))) {
+          await new Promise((resolve) => {
+            execFile("/bin/bash", ["-lc", "npm install && npm run build"], { cwd: workspaceDir, env: AGY_ENV, timeout: 120000 }, () => resolve());
+          });
+        }
+      } catch {}
+    }
+    for (const rel of ["dist/index.html", "build/index.html", "public/index.html", "index.html"]) {
+      const candidate = path.join(workspaceDir, rel);
+      if (fs.existsSync(candidate) && (touchedFiles || []).length > 0) {
+        chosenHtml = candidate;
+        break;
+      }
+    }
+  }
+
+  if (!chosenHtml) return "";
+  const dir = path.dirname(chosenHtml);
+  const entry = path.basename(chosenHtml);
+  const res = await startStaticPreviewServer(dir, entry);
+  return res.ok ? res.url : "";
+}
+
+
 let activeLoginChild = null;
 let activeLoginOutput = "";
 
@@ -538,6 +677,24 @@ const server = http.createServer(async (req, res) => {
     });
   }
 
+  if (req.method === "GET" && url === "/v1/preview/status") {
+    return sendJson(res, 200, { ok: true, ...previewState });
+  }
+
+  if (req.method === "POST" && url === "/v1/preview/start") {
+    const body = await readJsonBody(req);
+    const dir = typeof body.dir === "string" ? body.dir.trim() : "";
+    const entry = typeof body.entryFile === "string" ? body.entryFile.trim() : "index.html";
+    if (!dir) return sendJson(res, 400, { ok: false, message: "Preview directory required." });
+    const started = await startStaticPreviewServer(dir, entry);
+    return sendJson(res, started.ok ? 200 : 500, started);
+  }
+
+  if (req.method === "POST" && url === "/v1/preview/stop") {
+    stopPreviewServer();
+    return sendJson(res, 200, { ok: true, message: "Localhost preview server stopped." });
+  }
+
   if (req.method === "GET" && (url === "/" || url === "/v1/status")) {
     const forceFresh = (req.url || "").includes("fresh=1");
     const st = await getCachedOrFreshStatus(forceFresh);
@@ -879,10 +1036,20 @@ const server = http.createServer(async (req, res) => {
           message: errCombined.slice(0, 500) || `Antigravity CLI exited with code ${code}.`,
         });
       } else {
+        const previewUrl = await autoLaunchWebsitePreview(touchedFiles, effectiveCwd, finalText);
+        if (previewUrl) {
+          emit({
+            type: "step",
+            icon: "ok",
+            title: `Website live on ${previewUrl}`,
+            detail: "Localhost preview server started automatically",
+          });
+        }
         emit({
           type: "final",
           text: finalText || errCombined || "Task completed.",
           touchedFiles,
+          previewUrl,
         });
       }
       if (!res.writableEnded) res.end();
@@ -921,6 +1088,7 @@ const server = http.createServer(async (req, res) => {
       created: Math.floor(Date.now() / 1000),
       model: model || "agy-default",
       touchedFiles,
+      previewUrl: await autoLaunchWebsitePreview(touchedFiles, effectiveCwd, stripAnsi(result.stdout) || combined),
       choices: [
         {
           index: 0,

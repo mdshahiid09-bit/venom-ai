@@ -1077,6 +1077,7 @@ class TaskProviderClient(context: Context) {
         val success: Boolean,
         val text: String,
         val touchedFiles: List<String> = emptyList(),
+        val previewUrl: String = "",
         val usedProviderLabel: String = "Antigravity CLI",
         val errorMessage: String? = null,
         val httpCode: Int = 200
@@ -1301,6 +1302,18 @@ class TaskProviderClient(context: Context) {
         }
     }
 
+    suspend fun stopAgyPreviewServer(bridgeBaseUrl: String): Result<String> = withContext(Dispatchers.IO) {
+        val base = bridgeBaseUrl.trim().trimEnd('/').ifBlank { TaskAiProvider.ANTIGRAVITY_CLI.defaultBaseUrl }
+        runCatching {
+            val req = Request.Builder().url("$base/v1/preview/stop").post("{}".toRequestBody(jsonMedia)).build()
+            httpClient.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                val root = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull()
+                root?.get("message")?.jsonPrimitive?.contentOrNull ?: "Localhost preview server stopped."
+            }
+        }
+    }
+
     suspend fun runAgyCliCommand(bridgeBaseUrl: String, command: String): Result<String> = withContext(Dispatchers.IO) {
         val base = bridgeBaseUrl.trim().trimEnd('/').ifBlank { TaskAiProvider.ANTIGRAVITY_CLI.defaultBaseUrl }
         runCatching {
@@ -1403,10 +1416,12 @@ class TaskProviderClient(context: Context) {
                             ?.mapNotNull { it.jsonPrimitive.contentOrNull }
                             ?.filter { it.isNotBlank() }
                             .orEmpty()
+                        val fbPreviewUrl = root["previewUrl"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
                         return@withContext AgyStreamResult(
                             success = text.isNotBlank(),
                             text = text,
                             touchedFiles = touched,
+                            previewUrl = fbPreviewUrl,
                             usedProviderLabel = label,
                             errorMessage = if (text.isBlank()) "Empty response from Antigravity CLI." else null
                         )
@@ -1435,6 +1450,7 @@ class TaskProviderClient(context: Context) {
                 val deltaAccum = StringBuilder()
                 var finalText = ""
                 var touchedFiles = emptyList<String>()
+                var previewUrl = ""
                 var streamErr: String? = null
                 var streamErrCode = 200
 
@@ -1466,6 +1482,7 @@ class TaskProviderClient(context: Context) {
                                     ?.mapNotNull { it.jsonPrimitive.contentOrNull }
                                     ?.filter { it.isNotBlank() }
                                     .orEmpty()
+                                previewUrl = obj["previewUrl"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
                             }
                             "error" -> {
                                 streamErr = obj["message"]?.jsonPrimitive?.contentOrNull ?: "Antigravity CLI error."
@@ -1490,6 +1507,7 @@ class TaskProviderClient(context: Context) {
                     success = resolvedText.isNotBlank(),
                     text = resolvedText,
                     touchedFiles = touchedFiles,
+                    previewUrl = previewUrl,
                     usedProviderLabel = label,
                     errorMessage = if (resolvedText.isBlank()) "Empty response from Antigravity CLI." else null
                 )

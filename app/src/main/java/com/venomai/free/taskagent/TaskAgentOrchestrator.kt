@@ -415,6 +415,14 @@ class TaskAgentOrchestrator(
         }
     }
 
+    fun stopLocalhostPreview(onDone: (String) -> Unit = {}) {
+        val url = _uiState.value.config.effectiveBaseUrl(TaskAiProvider.ANTIGRAVITY_CLI)
+        scope.launch {
+            val msg = providerClient.stopAgyPreviewServer(url).getOrElse { "Stop failed: ${it.message}" }
+            onDone(msg)
+        }
+    }
+
     fun runAgyCliCommand(command: String, onDone: (String) -> Unit = {}) {
         val url = _uiState.value.config.effectiveBaseUrl(TaskAiProvider.ANTIGRAVITY_CLI)
         scope.launch {
@@ -1006,13 +1014,18 @@ class TaskAgentOrchestrator(
                     streamingPreviewText = ""
                 )
             }
+            val detectedLocalUrl = streamRes.previewUrl.ifBlank {
+                Regex("https?://(?:localhost|127\\.0\\.0\\.1):\\d+(?:/[^\\s)\"'<>]*)?", RegexOption.IGNORE_CASE)
+                    .find(cleanFinal)?.value.orEmpty()
+            }
             appendMessage(
                 TaskChatMessage(
                     id = UUID.randomUUID().toString(),
                     role = TaskMessageRole.ASSISTANT,
                     text = cleanFinal,
                     providerLabel = streamRes.usedProviderLabel,
-                    artifacts = createdArtifacts
+                    artifacts = createdArtifacts,
+                    previewUrl = detectedLocalUrl
                 )
             )
             if (!_uiState.value.agyBridgeStatus.bridgeOnline || !_uiState.value.agyBridgeStatus.authenticated) {
