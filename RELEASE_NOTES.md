@@ -1,3 +1,8 @@
+## v1.0.196 (Build 197)
+- **RootFS Extraction Critical Fix (`VenomLinuxEnvManager.kt`)**: Fixed Android `/data/user/0` vs `/data/data` `canonicalPath` mismatch that caused tar.gz extraction to skip files; added full PAX (`'x'`) extended header parser (`path=` / `linkpath=`), live extraction file counter, and post-extract `usr/bin/node` verification.
+- **Zero-Timeout Bridge Watchdog (`VenomBridgeService.kt` + `venom_agy_bridge.mjs`)**: Added instant `<2ms` `GET /v1/ping` health probe so watchdog never spawns 7 `agy` subprocesses on poll, deduplicated Live Engine Logs, and wired `XDG_CONFIG_HOME` / `XDG_DATA_HOME` / `NODE_EXTRA_CA_CERTS`.
+- **100% Real Antigravity CLI Suite**: Added real `agy mcp add/remove`, `agy plugin install/remove`, and a Built-In Linux & `agy` CLI Command Console right inside **4. Agents, MCP, Plugins & Console** (plus fixed duplicate menu numbering).
+
 # Venom AI v1.0.195 (Build 196) — Full Antigravity CLI Account/Agents/MCP/Plugins Studio + Full ~350 MB Linux Engine Fix
 
 - **Fixed Built-In Engine Boot Loop (`attempt #16...`)**: Added pre-flight health checks (`RootFS`, `PRoot`, `Node 22`, `agy CLI`, `Auth`), removed `-b /sys` & `LD_PRELOAD`, added clean `env -i` + exponential backoff, and surfaced **Live Engine Diagnostics Logs** directly on Page 1 (`Antigravity Engine & Auth`).

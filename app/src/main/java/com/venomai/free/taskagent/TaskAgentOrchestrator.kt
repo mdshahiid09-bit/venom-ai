@@ -367,6 +367,50 @@ class TaskAgentOrchestrator(
         }
     }
 
+    fun addAgyMcpServer(name: String, target: String, onDone: (String) -> Unit = {}) {
+        val url = _uiState.value.config.effectiveBaseUrl(TaskAiProvider.ANTIGRAVITY_CLI)
+        scope.launch {
+            val msg = providerClient.addAgyMcpServer(url, name, target).getOrElse { "MCP add failed: ${it.message}" }
+            refreshAgyBridgeStatus()
+            onDone(msg)
+        }
+    }
+
+    fun removeAgyMcpServer(name: String, onDone: (String) -> Unit = {}) {
+        val url = _uiState.value.config.effectiveBaseUrl(TaskAiProvider.ANTIGRAVITY_CLI)
+        scope.launch {
+            val msg = providerClient.removeAgyMcpServer(url, name).getOrElse { "MCP remove failed: ${it.message}" }
+            refreshAgyBridgeStatus()
+            onDone(msg)
+        }
+    }
+
+    fun installAgyPlugin(name: String, onDone: (String) -> Unit = {}) {
+        val url = _uiState.value.config.effectiveBaseUrl(TaskAiProvider.ANTIGRAVITY_CLI)
+        scope.launch {
+            val msg = providerClient.installAgyPlugin(url, name).getOrElse { "Plugin install failed: ${it.message}" }
+            refreshAgyBridgeStatus()
+            onDone(msg)
+        }
+    }
+
+    fun removeAgyPlugin(name: String, onDone: (String) -> Unit = {}) {
+        val url = _uiState.value.config.effectiveBaseUrl(TaskAiProvider.ANTIGRAVITY_CLI)
+        scope.launch {
+            val msg = providerClient.removeAgyPlugin(url, name).getOrElse { "Plugin remove failed: ${it.message}" }
+            refreshAgyBridgeStatus()
+            onDone(msg)
+        }
+    }
+
+    fun runAgyCliCommand(command: String, onDone: (String) -> Unit = {}) {
+        val url = _uiState.value.config.effectiveBaseUrl(TaskAiProvider.ANTIGRAVITY_CLI)
+        scope.launch {
+            val out = providerClient.runAgyCliCommand(url, command).getOrElse { "Command error: ${it.message}" }
+            onDone(out)
+        }
+    }
+
         fun setBridgeKeepAlive24x7(enabled: Boolean) {
         updateConfig { it.copy(agyKeepAlive24x7 = enabled) }
         if (enabled) {

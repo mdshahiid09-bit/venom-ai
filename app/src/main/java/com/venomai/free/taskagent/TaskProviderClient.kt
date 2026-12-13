@@ -1246,6 +1246,74 @@ class TaskProviderClient(context: Context) {
         }
     }
 
+    suspend fun addAgyMcpServer(bridgeBaseUrl: String, name: String, target: String): Result<String> = withContext(Dispatchers.IO) {
+        val base = bridgeBaseUrl.trim().trimEnd('/').ifBlank { TaskAiProvider.ANTIGRAVITY_CLI.defaultBaseUrl }
+        runCatching {
+            val payload = buildJsonObject {
+                put("name", name.trim())
+                put("target", target.trim())
+            }.toString()
+            val req = Request.Builder().url("$base/v1/mcp/add").post(payload.toRequestBody(jsonMedia)).build()
+            httpClient.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                val root = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull()
+                root?.get("message")?.jsonPrimitive?.contentOrNull ?: "MCP server added."
+            }
+        }
+    }
+
+    suspend fun removeAgyMcpServer(bridgeBaseUrl: String, name: String): Result<String> = withContext(Dispatchers.IO) {
+        val base = bridgeBaseUrl.trim().trimEnd('/').ifBlank { TaskAiProvider.ANTIGRAVITY_CLI.defaultBaseUrl }
+        runCatching {
+            val payload = buildJsonObject { put("name", name.trim()) }.toString()
+            val req = Request.Builder().url("$base/v1/mcp/remove").post(payload.toRequestBody(jsonMedia)).build()
+            httpClient.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                val root = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull()
+                root?.get("message")?.jsonPrimitive?.contentOrNull ?: "MCP server removed."
+            }
+        }
+    }
+
+    suspend fun installAgyPlugin(bridgeBaseUrl: String, name: String): Result<String> = withContext(Dispatchers.IO) {
+        val base = bridgeBaseUrl.trim().trimEnd('/').ifBlank { TaskAiProvider.ANTIGRAVITY_CLI.defaultBaseUrl }
+        runCatching {
+            val payload = buildJsonObject { put("name", name.trim()) }.toString()
+            val req = Request.Builder().url("$base/v1/plugin/install").post(payload.toRequestBody(jsonMedia)).build()
+            httpClient.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                val root = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull()
+                root?.get("message")?.jsonPrimitive?.contentOrNull ?: "Plugin installed."
+            }
+        }
+    }
+
+    suspend fun removeAgyPlugin(bridgeBaseUrl: String, name: String): Result<String> = withContext(Dispatchers.IO) {
+        val base = bridgeBaseUrl.trim().trimEnd('/').ifBlank { TaskAiProvider.ANTIGRAVITY_CLI.defaultBaseUrl }
+        runCatching {
+            val payload = buildJsonObject { put("name", name.trim()) }.toString()
+            val req = Request.Builder().url("$base/v1/plugin/remove").post(payload.toRequestBody(jsonMedia)).build()
+            httpClient.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                val root = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull()
+                root?.get("message")?.jsonPrimitive?.contentOrNull ?: "Plugin removed."
+            }
+        }
+    }
+
+    suspend fun runAgyCliCommand(bridgeBaseUrl: String, command: String): Result<String> = withContext(Dispatchers.IO) {
+        val base = bridgeBaseUrl.trim().trimEnd('/').ifBlank { TaskAiProvider.ANTIGRAVITY_CLI.defaultBaseUrl }
+        runCatching {
+            val payload = buildJsonObject { put("command", command.trim()) }.toString()
+            val req = Request.Builder().url("$base/v1/cli/exec").post(payload.toRequestBody(jsonMedia)).build()
+            httpClient.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                val root = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull()
+                root?.get("output")?.jsonPrimitive?.contentOrNull ?: raw.ifBlank { "(no output)" }
+            }
+        }
+    }
+
     /**
      * Real-time NDJSON streaming execution against Antigravity CLI (`POST /v1/chat/stream`).
      * Emits live step events (creating file, editing code, running shell commands, reasoning)

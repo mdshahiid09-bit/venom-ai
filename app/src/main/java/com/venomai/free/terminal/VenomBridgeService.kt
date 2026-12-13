@@ -45,10 +45,9 @@ data class BridgeServiceState(
 
 /**
  * Built-In Venom Linux Engine Foreground Service (100% Zero-Termux).
- * - Pre-flights RootFS, POSIX symlinks (/lib, /usr/bin/node), libproot.so, and agy binary before spawning.
- * - Launches `node /venom_bridge/venom_agy_bridge.mjs` via `libproot.so` with `PROOT_NO_SECCOMP=1`,
- *   `PROOT_LOADER`, `LD_PRELOAD=""`, `/etc/resolv.conf`, and `SSH_CONNECTION=1` for headless Google OAuth.
- * - Drains real-time stdout/stderr logs and backs off cleanly if a binary is missing (never tight-loops).
+ * - Uses fast /v1/ping probe (never spawns 7 agy subprocesses on watchdog poll).
+ * - Deduplicates repeated log lines so real PRoot / Node / agy diagnostics stay readable.
+ * - Sets XDG_CONFIG_HOME, XDG_DATA_HOME, SSL_CERT_FILE, NODE_EXTRA_CA_CERTS, and SSH_CONNECTION.
  */
 class VenomBridgeService : Service() {
 
@@ -109,7 +108,8 @@ class VenomBridgeService : Service() {
         val clean = line.trim()
         if (clean.isEmpty()) return
         _state.update { st ->
-            st.copy(engineLogs = (st.engineLogs + clean).takeLast(20))
+            if (st.engineLogs.lastOrNull() == clean) st
+            else st.copy(engineLogs = (st.engineLogs + clean).takeLast(30))
         }
     }
 
@@ -121,13 +121,11 @@ class VenomBridgeService : Service() {
             val rootfsDir = VenomLinuxEnvManager.getRootfsDir(applicationContext)
             val prootBin = VenomLinuxEnvManager.findProotBinary(applicationContext)
             val prootLoader = VenomLinuxEnvManager.findProotLoader(applicationContext)
-            val rootfsReady = VenomLinuxEnvManager.isInstalled(applicationContext)
+            val markerFile = File(rootfsDir, ".venom_rootfs_ready")
             val nodeBin = File(rootfsDir, "usr/bin/node")
             val libExists = File(rootfsDir, "lib").exists() || File(rootfsDir, "usr/lib").exists()
             val agyBinExists = File(rootfsDir, "usr/local/bin/agy").exists() || File(rootfsDir, "root/.local/bin/agy").exists()
-            val hasValidSymlinks = File(rootfsDir, ".venom_rootfs_ready").let { m ->
-                m.exists() && runCatching { m.readText().contains("v2_symlinks") }.getOrDefault(false)
-            }
+            val rootfsReady = markerFile.exists() && nodeBin.exists()
 
             _state.update {
                 it.copy(
@@ -140,7 +138,7 @@ class VenomBridgeService : Service() {
 
             if (isLocalBridgeAlive()) {
                 val text = if (agyBinExists) {
-                    "Built-In Linux Engine active (Node + agy ready)"
+                    "Built-In Linux Engine active (Node 22 + agy ready)"
                 } else {
                     "Built-In Engine active (127.0.0.1:8787)"
                 }
@@ -158,8 +156,9 @@ class VenomBridgeService : Service() {
                 continue
             }
 
-            if (!rootfsReady) {
-                val msg = "Linux RootFS not installed — tap Download & Install (~350 MB) in Built-In Linux Engine."
+            if (!markerFile.exists()) {
+                val msg = "Linux RootFS not installed — tap Download & Install in Built-In Linux Engine."
+                appendLog(msg)
                 _state.update {
                     it.copy(
                         serviceRunning = true,
@@ -173,8 +172,8 @@ class VenomBridgeService : Service() {
                 continue
             }
 
-            if (!hasValidSymlinks || !nodeBin.exists() || !libExists) {
-                val msg = "Old RootFS detected (missing POSIX symlinks/Node). Tap Reinstall in Built-In Linux Engine!"
+            if (!nodeBin.exists() || !libExists) {
+                val msg = "Incomplete RootFS (node=${nodeBin.exists()}, lib=$libExists, agy=$agyBinExists). Tap Download & Install in Built-In Linux Engine!"
                 appendLog(msg)
                 _state.update {
                     it.copy(
@@ -223,7 +222,7 @@ class VenomBridgeService : Service() {
 
                 runCatching {
                     stopChildProcess()
-                    val tmpDir = File(applicationContext.cacheDir, "proot_tmp").apply { mkdirs() }
+                    val tmpDir = File(applicationContext.cacheDir.canonicalFile, "proot_tmp").apply { mkdirs() }
                     val cmd = mutableListOf(
                         prootBin.absolutePath,
                         "--link2symlink",
@@ -232,8 +231,8 @@ class VenomBridgeService : Service() {
                         "-w", "/root",
                         "-b", "/dev",
                         "-b", "/proc",
-                        "-b", "${bridgeScript.parentFile?.absolutePath}:/venom_bridge",
-                        "-b", "${applicationContext.filesDir.absolutePath}:/venom_files"
+                        "-b", "${bridgeScript.parentFile?.canonicalFile?.absolutePath}:/venom_bridge",
+                        "-b", "${applicationContext.filesDir.canonicalFile.absolutePath}:/venom_files"
                     )
                     val extStorage = File("/storage/emulated/0")
                     if (extStorage.exists() && extStorage.canRead()) {
@@ -246,11 +245,15 @@ class VenomBridgeService : Service() {
                             "-i",
                             "HOME=/root",
                             "USER=root",
+                            "XDG_CONFIG_HOME=/root/.config",
+                            "XDG_DATA_HOME=/root/.local/share",
+                            "XDG_STATE_HOME=/root/.local/state",
                             "LANG=C.UTF-8",
                             "TERM=dumb",
                             "BROWSER=echo",
                             "SSH_CONNECTION=127.0.0.1 54321 127.0.0.1 22",
                             "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt",
+                            "NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt",
                             "PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
                             "VENOM_AGY_PORT=8787",
                             "/usr/bin/node",
@@ -300,7 +303,7 @@ class VenomBridgeService : Service() {
 
     private fun isLocalBridgeAlive(): Boolean {
         return runCatching {
-            val conn = (URL("http://127.0.0.1:8787/v1/status").openConnection() as HttpURLConnection).apply {
+            val conn = (URL("http://127.0.0.1:8787/v1/ping").openConnection() as HttpURLConnection).apply {
                 connectTimeout = 1500
                 readTimeout = 2000
                 requestMethod = "GET"
@@ -426,7 +429,7 @@ class VenomBridgeService : Service() {
 
         fun extractBundledBridgeScript(context: Context): File? {
             return runCatching {
-                val outDir = File(context.applicationContext.filesDir, "venom_bridge").apply { mkdirs() }
+                val outDir = File(context.applicationContext.filesDir.canonicalFile, "venom_bridge").apply { mkdirs() }
                 val outFile = File(outDir, "venom_agy_bridge.mjs")
                 context.applicationContext.assets.open("venom_agy_bridge.mjs").use { input ->
                     outFile.outputStream().use { output -> input.copyTo(output) }

@@ -473,6 +473,15 @@ const server = http.createServer(async (req, res) => {
 
   const url = (req.url || "/").split("?")[0];
 
+  if (req.method === "GET" && url === "/v1/ping") {
+    return sendJson(res, 200, {
+      ok: true,
+      bridgeOnline: true,
+      pid: process.pid,
+      uptimeSec: Math.floor((Date.now() - STARTED_AT) / 1000),
+    });
+  }
+
   if (req.method === "GET" && (url === "/" || url === "/v1/status")) {
     const st = await collectAgyStatus();
     return sendJson(res, 200, st);
@@ -596,6 +605,80 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, {
       ok: out.ok,
       message: stripAnsi(out.stdout || out.stderr).slice(0, 300) || "Antigravity CLI conversations cleaned.",
+    });
+  }
+
+  if (req.method === "POST" && url === "/v1/mcp/add") {
+    const body = await readJsonBody(req);
+    const name = typeof body.name === "string" ? body.name.trim() : "";
+    const target = typeof body.target === "string" ? body.target.trim() : "";
+    if (!name || !target) {
+      return sendJson(res, 400, { ok: false, message: "MCP server name and command/URL required." });
+    }
+    const targetArgs = target.split(/\s+/).filter(Boolean);
+    const out = await runCmd(["mcp", "add", name, ...targetArgs], { timeoutMs: 25000 });
+    return sendJson(res, 200, {
+      ok: out.ok,
+      message: stripAnsi(out.stdout || out.stderr).slice(0, 500) || `MCP server '${name}' added.`,
+    });
+  }
+
+  if (req.method === "POST" && url === "/v1/mcp/remove") {
+    const body = await readJsonBody(req);
+    const name = typeof body.name === "string" ? body.name.trim() : "";
+    if (!name) return sendJson(res, 400, { ok: false, message: "MCP server name required." });
+    const out = await runCmd(["mcp", "remove", name], { timeoutMs: 15000 });
+    return sendJson(res, 200, {
+      ok: out.ok,
+      message: stripAnsi(out.stdout || out.stderr).slice(0, 400) || `MCP server '${name}' removed.`,
+    });
+  }
+
+  if (req.method === "POST" && url === "/v1/plugin/install") {
+    const body = await readJsonBody(req);
+    const pkg = typeof body.name === "string" ? body.name.trim() : "";
+    if (!pkg) return sendJson(res, 400, { ok: false, message: "Plugin name required." });
+    const out = await runCmd(["plugin", "install", pkg], { timeoutMs: 60000 });
+    return sendJson(res, 200, {
+      ok: out.ok,
+      message: stripAnsi(out.stdout || out.stderr).slice(0, 500) || `Plugin '${pkg}' installed.`,
+    });
+  }
+
+  if (req.method === "POST" && url === "/v1/plugin/remove") {
+    const body = await readJsonBody(req);
+    const pkg = typeof body.name === "string" ? body.name.trim() : "";
+    if (!pkg) return sendJson(res, 400, { ok: false, message: "Plugin name required." });
+    const out = await runCmd(["plugin", "remove", pkg], { timeoutMs: 20000 });
+    return sendJson(res, 200, {
+      ok: out.ok,
+      message: stripAnsi(out.stdout || out.stderr).slice(0, 400) || `Plugin '${pkg}' removed.`,
+    });
+  }
+
+  if (req.method === "POST" && url === "/v1/cli/exec") {
+    const body = await readJsonBody(req);
+    const rawCmd = typeof body.command === "string" ? body.command.trim() : "";
+    if (!rawCmd) return sendJson(res, 400, { ok: false, output: "Command is empty." });
+    const cwd = typeof body.cwd === "string" && fs.existsSync(body.cwd) ? body.cwd : "/root";
+    const result = await new Promise((resolve) => {
+      execFile(
+        "/bin/bash",
+        ["-lc", rawCmd],
+        { timeout: 60000, maxBuffer: 8 * 1024 * 1024, cwd, env: AGY_ENV },
+        (err, stdout, stderr) => {
+          resolve({
+            ok: !err,
+            code: err?.code ?? 0,
+            output: stripAnsi([stdout, stderr].filter(Boolean).join("\n")).slice(0, 6000),
+          });
+        }
+      );
+    });
+    return sendJson(res, 200, {
+      ok: result.ok,
+      code: result.code,
+      output: result.output || (result.ok ? "(no output)" : `Exited with code ${result.code}`),
     });
   }
 

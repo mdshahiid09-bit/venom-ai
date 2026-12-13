@@ -19,6 +19,7 @@ import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPInputStream
@@ -39,16 +40,17 @@ data class LinuxEnvState(
     val installedSizeBytes: Long = 0L,
     val prootAvailable: Boolean = false,
     val rootfsPath: String = "",
-    val statusMessage: String = "Not installed (~135 MB download • expands to ~350 MB ARM64 Linux)"
+    val statusMessage: String = "Not installed (~400 MB ARM64 Linux + Node 22 + Python 3 + GCC + agy)"
 )
 
 /**
  * Built-In Standalone Venom Linux Engine Manager.
  * - Downloads ARM64 Linux RootFS tarball (.tar.gz) from GitHub Releases or custom URL.
  * - Verifies integrity (optional SHA-256).
- * - Full POSIX tar.gz extractor supporting regular files, directories, symlinks ('2' via Os.symlink),
- *   hardlinks ('1' via Os.link with copy fallback), and GNU LongName/LongLink ('L'/'K').
- * - Provisions /etc/resolv.conf & /etc/hosts so DNS and Google OAuth work natively inside PRoot.
+ * - Full POSIX + PAX tar.gz extractor supporting regular files, directories, symlinks ('2' via Os.symlink),
+ *   hardlinks ('1' via Os.link with copy fallback), GNU LongName/LongLink ('L'/'K'), and PAX ('x') path/linkpath.
+ * - Anchors path-traversal check on canonicalFile so Android /data/user/0 vs /data/data symlinks never skip files.
+ * - Verifies usr/bin/node exists after extraction before writing ready marker.
  */
 object VenomLinuxEnvManager {
 
@@ -57,7 +59,7 @@ object VenomLinuxEnvManager {
 
     private const val ROOTFS_DIR_NAME = "venom_linux_rootfs"
     private const val MARKER_FILE = ".venom_rootfs_ready"
-    private const val ROOTFS_SCHEMA_VERSION = "v2_symlinks"
+    private const val ROOTFS_SCHEMA_VERSION = "v3_pax_symlinks"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var activeJob: Job? = null
@@ -68,16 +70,18 @@ object VenomLinuxEnvManager {
     private val downloadClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(30, TimeUnit.SECONDS)
-            .readTimeout(120, TimeUnit.SECONDS)
+            .readTimeout(180, TimeUnit.SECONDS)
             .followRedirects(true)
             .build()
     }
 
     fun getRootfsDir(context: Context): File =
-        File(context.applicationContext.filesDir, ROOTFS_DIR_NAME)
+        File(context.applicationContext.filesDir.canonicalFile, ROOTFS_DIR_NAME)
 
-    fun isInstalled(context: Context): Boolean =
-        File(getRootfsDir(context), MARKER_FILE).exists()
+    fun isInstalled(context: Context): Boolean {
+        val rootfs = getRootfsDir(context)
+        return File(rootfs, MARKER_FILE).exists() && File(rootfs, "usr/bin/node").exists()
+    }
 
     fun findProotBinary(context: Context): File? {
         val nativeDir = context.applicationContext.applicationInfo.nativeLibraryDir ?: return null
@@ -95,16 +99,37 @@ object VenomLinuxEnvManager {
         runCatching {
             val etcDir = File(rootfs, "etc").apply { mkdirs() }
             val resolv = File(etcDir, "resolv.conf")
-            if (resolv.exists()) resolv.delete()
+            runCatching { Files.deleteIfExists(resolv.toPath()) }
             resolv.writeText("nameserver 8.8.8.8\nnameserver 1.1.1.1\n")
             val hosts = File(etcDir, "hosts")
             if (!hosts.exists() || hosts.length() == 0L) {
+                runCatching { Files.deleteIfExists(hosts.toPath()) }
                 hosts.writeText("127.0.0.1 localhost\n::1 localhost\n")
             }
             File(rootfs, "tmp").mkdirs()
-            File(rootfs, "root").mkdirs()
+            File(rootfs, "root/.config").mkdirs()
+            File(rootfs, "root/.local/share").mkdirs()
+            File(rootfs, "root/.local/state").mkdirs()
+            File(rootfs, "root/.local/bin").mkdirs()
             File(rootfs, "venom_bridge").mkdirs()
             File(rootfs, "venom_files").mkdirs()
+
+            // Ensure critical binaries are executable
+            listOf(
+                "usr/bin/node",
+                "usr/bin/env",
+                "usr/bin/bash",
+                "usr/bin/sh",
+                "bin/sh",
+                "bin/bash",
+                "root/.local/bin/agy",
+                "usr/local/bin/agy"
+            ).forEach { rel ->
+                val f = File(rootfs, rel)
+                if (f.exists() && !Files.isSymbolicLink(f.toPath())) {
+                    f.setExecutable(true, false)
+                }
+            }
         }
     }
 
@@ -112,9 +137,10 @@ object VenomLinuxEnvManager {
         val rootfs = getRootfsDir(context)
         val marker = File(rootfs, MARKER_FILE)
         val proot = findProotBinary(context) != null
-        if (marker.exists()) {
-            val markerText = runCatching { marker.readText() }.getOrDefault("")
-            val hasSymlinks = markerText.contains(ROOTFS_SCHEMA_VERSION) && File(rootfs, "usr/bin/node").exists()
+        val nodeExists = File(rootfs, "usr/bin/node").exists()
+        val agyExists = File(rootfs, "usr/local/bin/agy").exists() || File(rootfs, "root/.local/bin/agy").exists()
+
+        if (marker.exists() && nodeExists) {
             val size = computeDirSize(rootfs)
             _state.value = LinuxEnvState(
                 status = LinuxEnvStatus.INSTALLED,
@@ -122,11 +148,17 @@ object VenomLinuxEnvManager {
                 installedSizeBytes = size,
                 prootAvailable = proot,
                 rootfsPath = rootfs.absolutePath,
-                statusMessage = if (hasSymlinks) {
-                    "Installed (${TerminalFormatters.formatBytes(size)}) • ${if (proot) "PRoot active" else "RootFS ready"}"
-                } else {
-                    "Installed (${TerminalFormatters.formatBytes(size)}) — Tap Reinstall to apply full POSIX symlink + agy upgrade!"
-                }
+                statusMessage = "Installed (${TerminalFormatters.formatBytes(size)}) • Node 22 ${if (agyExists) "+ agy CLI " else ""}• ${if (proot) "PRoot OK" else "RootFS ready"}"
+            )
+        } else if (marker.exists() && !nodeExists) {
+            val size = computeDirSize(rootfs)
+            _state.value = LinuxEnvState(
+                status = LinuxEnvStatus.ERROR,
+                progressPercent = 0,
+                installedSizeBytes = size,
+                prootAvailable = proot,
+                rootfsPath = rootfs.absolutePath,
+                statusMessage = "Incomplete RootFS detected (missing usr/bin/node). Tap Download & Install to extract cleanly."
             )
         } else {
             _state.value = LinuxEnvState(
@@ -134,7 +166,7 @@ object VenomLinuxEnvManager {
                 progressPercent = 0,
                 prootAvailable = proot,
                 rootfsPath = rootfs.absolutePath,
-                statusMessage = "Not installed — 1-tap download (~135 MB compressed ARM64 Linux RootFS)"
+                statusMessage = "Not installed — 1-tap download (~400 MB ARM64 Linux + Node 22 + Python 3 + GCC + agy)"
             )
         }
     }
@@ -145,7 +177,7 @@ object VenomLinuxEnvManager {
         val appCtx = context.applicationContext
         val proot = findProotBinary(appCtx) != null
         val rootfs = getRootfsDir(appCtx)
-        val archiveFile = File(appCtx.cacheDir, "venom_linux_rootfs.tar.gz")
+        val archiveFile = File(appCtx.cacheDir.canonicalFile, "venom_linux_rootfs.tar.gz")
 
         activeJob = scope.launch {
             try {
@@ -221,19 +253,47 @@ object VenomLinuxEnvManager {
                     it.copy(
                         status = LinuxEnvStatus.EXTRACTING,
                         progressPercent = 99,
-                        statusMessage = "Extracting ARM64 Linux RootFS + symlinks into isolated sandbox..."
+                        statusMessage = "Extracting ARM64 Linux RootFS + POSIX symlinks (may take 30-60s)..."
                     )
                 }
 
                 // Stop running engine before replacing RootFS
                 VenomBridgeService.stop(appCtx)
-                if (rootfs.exists()) rootfs.deleteRecursively()
+                if (rootfs.exists()) deleteTreeSafe(rootfs)
                 rootfs.mkdirs()
-                extractTarGzSafe(archiveFile, rootfs)
+
+                var lastExtractUi = 0L
+                val extractedCount = extractTarGzSafe(archiveFile, rootfs) { count ->
+                    val now = System.currentTimeMillis()
+                    if (now - lastExtractUi > 350L) {
+                        lastExtractUi = now
+                        _state.update {
+                            it.copy(
+                                status = LinuxEnvStatus.EXTRACTING,
+                                progressPercent = 99,
+                                statusMessage = "Extracting ARM64 Linux RootFS ($count files extracted)..."
+                            )
+                        }
+                    }
+                }
                 archiveFile.delete()
                 ensureNetworkConfig(rootfs)
+
+                val nodeExists = File(rootfs, "usr/bin/node").exists()
+                val agyExists = File(rootfs, "usr/local/bin/agy").exists() || File(rootfs, "root/.local/bin/agy").exists()
+                if (extractedCount < 50 || !nodeExists) {
+                    val topEntries = rootfs.list()?.take(8)?.joinToString(", ").orEmpty()
+                    _state.update {
+                        it.copy(
+                            status = LinuxEnvStatus.ERROR,
+                            statusMessage = "Extraction verification failed (files=$extractedCount, node=$nodeExists, top=[$topEntries]). Please retry."
+                        )
+                    }
+                    return@launch
+                }
+
                 File(rootfs, MARKER_FILE).writeText(
-                    "schema=$ROOTFS_SCHEMA_VERSION\ninstalled=${System.currentTimeMillis()}\nurl=$url\n"
+                    "schema=$ROOTFS_SCHEMA_VERSION\nfiles=$extractedCount\nagy=$agyExists\ninstalled=${System.currentTimeMillis()}\nurl=$url\n"
                 )
 
                 val finalSize = computeDirSize(rootfs)
@@ -243,7 +303,7 @@ object VenomLinuxEnvManager {
                     installedSizeBytes = finalSize,
                     prootAvailable = proot,
                     rootfsPath = rootfs.absolutePath,
-                    statusMessage = "Venom Linux Engine installed (${TerminalFormatters.formatBytes(finalSize)}) • Starting engine..."
+                    statusMessage = "Linux Engine installed (${TerminalFormatters.formatBytes(finalSize)}, $extractedCount files) • Starting engine..."
                 )
                 // Auto-start Built-In Linux Engine immediately after install!
                 VenomBridgeService.start(appCtx, keepAlive24x7 = VenomBridgeService.getSavedKeepAlive(appCtx))
@@ -275,22 +335,37 @@ object VenomLinuxEnvManager {
         scope.launch {
             withContext(Dispatchers.IO) {
                 VenomBridgeService.stop(appCtx)
-                runCatching { getRootfsDir(appCtx).deleteRecursively() }
+                runCatching { deleteTreeSafe(getRootfsDir(appCtx)) }
                 runCatching { File(appCtx.cacheDir, "venom_linux_rootfs.tar.gz").delete() }
             }
             refreshState(appCtx)
         }
     }
 
+    private fun deleteTreeSafe(dir: File) {
+        if (!dir.exists() && !Files.isSymbolicLink(dir.toPath())) return
+        val path = dir.toPath()
+        if (Files.isSymbolicLink(path) || !dir.isDirectory) {
+            runCatching { Files.deleteIfExists(path) }
+            return
+        }
+        dir.listFiles()?.forEach { child -> deleteTreeSafe(child) }
+        runCatching { Files.deleteIfExists(path) }
+    }
+
     /**
-     * Full POSIX tar.gz extractor with path-traversal guard, symlinks ('2'), hardlinks ('1'),
-     * and GNU LongName/LongLink ('L'/'K') support — required for Debian Bookworm ARM64 RootFS.
+     * Full POSIX + PAX tar.gz extractor with canonical path-traversal guard, symlinks ('2'),
+     * hardlinks ('1'), GNU LongName/LongLink ('L'/'K'), and PAX ('x') path/linkpath support.
      */
-    private fun extractTarGzSafe(tarGz: File, destDir: File) {
-        val canonicalDest = destDir.canonicalPath
+    private fun extractTarGzSafe(tarGz: File, destDir: File, onProgress: (Int) -> Unit = {}): Int {
+        val canonicalDestFile = destDir.canonicalFile
+        val canonicalDestPath = canonicalDestFile.toPath().normalize()
         val deferredHardlinks = mutableListOf<Pair<File, File>>()
         var pendingLongName: String? = null
         var pendingLongLink: String? = null
+        var paxPath: String? = null
+        var paxLinkPath: String? = null
+        var extractedCount = 0
 
         GZIPInputStream(BufferedInputStream(FileInputStream(tarGz), 65536)).use { gis ->
             val header = ByteArray(512)
@@ -317,22 +392,43 @@ object VenomLinuxEnvManager {
                     continue
                 }
 
-                // PAX extended header ('x' / 'g') — skip safely
-                if (typeFlag == 'x' || typeFlag == 'g') {
+                // PAX extended header ('x') — parse path= and linkpath= (used by docker export!)
+                if (typeFlag == 'x') {
+                    val data = readExactBytes(gis, size)
+                    val pad = (512L - (size % 512L)) % 512L
+                    if (pad > 0L) skipFully(gis, pad)
+                    val paxText = String(data, Charsets.UTF_8)
+                    paxText.lines().forEach { line ->
+                        val sp = line.indexOf(' ')
+                        if (sp > 0 && sp < line.length - 1) {
+                            val kv = line.substring(sp + 1)
+                            when {
+                                kv.startsWith("path=") -> paxPath = kv.removePrefix("path=")
+                                kv.startsWith("linkpath=") -> paxLinkPath = kv.removePrefix("linkpath=")
+                            }
+                        }
+                    }
+                    continue
+                }
+
+                // PAX global header ('g') — skip safely
+                if (typeFlag == 'g') {
                     val padded = ((size + 511L) / 512L) * 512L
                     if (padded > 0L) skipFully(gis, padded)
                     continue
                 }
 
-                val fullName = (pendingLongName ?: baseName).trimStart('/').removePrefix("./")
-                val linkTarget = (pendingLongLink ?: rawLink)
+                val fullName = (paxPath ?: pendingLongName ?: baseName).trimStart('/').removePrefix("./")
+                val linkTarget = (paxLinkPath ?: pendingLongLink ?: rawLink)
                 pendingLongName = null
                 pendingLongLink = null
+                paxPath = null
+                paxLinkPath = null
 
                 if (fullName.isNotBlank() && fullName != ".") {
-                    val outFile = File(destDir, fullName)
-                    val normPath = outFile.toPath().normalize().toString()
-                    if (!normPath.startsWith(canonicalDest)) {
+                    val outFile = File(canonicalDestFile, fullName)
+                    val outPath = outFile.toPath().normalize()
+                    if (!outPath.startsWith(canonicalDestPath)) {
                         val padded = ((size + 511L) / 512L) * 512L
                         if (padded > 0L) skipFully(gis, padded)
                         continue
@@ -341,31 +437,34 @@ object VenomLinuxEnvManager {
                     when (typeFlag) {
                         '5' -> {
                             outFile.mkdirs()
+                            extractedCount++
                         }
                         '2' -> {
-                            // POSIX Symlink (critical for /bin, /lib, node, libc, ld-linux)
+                            // POSIX Symlink (critical for /bin, /lib, node, libc, ld-linux, agy)
                             outFile.parentFile?.mkdirs()
-                            runCatching { outFile.delete() }
+                            runCatching { Files.deleteIfExists(outFile.toPath()) }
                             runCatching { Os.symlink(linkTarget, outFile.absolutePath) }
+                            extractedCount++
                         }
                         '1' -> {
                             // POSIX Hardlink (defer until target exists)
                             val targetClean = linkTarget.trimStart('/').removePrefix("./")
                             if (targetClean.isNotBlank()) {
-                                val targetFile = File(destDir, targetClean)
+                                val targetFile = File(canonicalDestFile, targetClean)
                                 if (targetFile.exists()) {
                                     outFile.parentFile?.mkdirs()
-                                    runCatching { outFile.delete() }
+                                    runCatching { Files.deleteIfExists(outFile.toPath()) }
                                     runCatching { Os.link(targetFile.absolutePath, outFile.absolutePath) }
                                         .onFailure { runCatching { targetFile.copyTo(outFile, overwrite = true) } }
                                 } else {
                                     deferredHardlinks.add(outFile to targetFile)
                                 }
                             }
+                            extractedCount++
                         }
                         '0', '\u0000' -> {
                             outFile.parentFile?.mkdirs()
-                            if (outFile.exists()) runCatching { outFile.delete() }
+                            runCatching { Files.deleteIfExists(outFile.toPath()) }
                             FileOutputStream(outFile).use { fos ->
                                 var remaining = size
                                 val buf = ByteArray(32768)
@@ -380,11 +479,14 @@ object VenomLinuxEnvManager {
                             if ((mode and 0b001001001L) != 0L) {
                                 outFile.setExecutable(true, false)
                             }
+                            extractedCount++
+                            if (extractedCount % 250 == 0) onProgress(extractedCount)
                             val pad = (512L - (size % 512L)) % 512L
                             if (pad > 0L) skipFully(gis, pad)
                             continue
                         }
                     }
+                    if (extractedCount % 250 == 0) onProgress(extractedCount)
                 }
                 val padded = ((size + 511L) / 512L) * 512L
                 if (padded > 0L) skipFully(gis, padded)
@@ -395,11 +497,12 @@ object VenomLinuxEnvManager {
         deferredHardlinks.forEach { (linkFile, targetFile) ->
             if (targetFile.exists()) {
                 linkFile.parentFile?.mkdirs()
-                runCatching { linkFile.delete() }
+                runCatching { Files.deleteIfExists(linkFile.toPath()) }
                 runCatching { Os.link(targetFile.absolutePath, linkFile.absolutePath) }
                     .onFailure { runCatching { targetFile.copyTo(linkFile, overwrite = true) } }
             }
         }
+        return extractedCount
     }
 
     private fun readExactBytes(inp: java.io.InputStream, size: Long): ByteArray {
@@ -446,7 +549,16 @@ object VenomLinuxEnvManager {
     private fun computeDirSize(dir: File): Long {
         if (!dir.exists()) return 0L
         var total = 0L
-        dir.walkTopDown().forEach { f -> if (f.isFile) total += f.length() }
+        fun walk(f: File) {
+            val p = f.toPath()
+            if (Files.isSymbolicLink(p)) return
+            if (f.isDirectory) {
+                f.listFiles()?.forEach { walk(it) }
+            } else if (f.isFile) {
+                total += f.length()
+            }
+        }
+        runCatching { walk(dir) }
         return total
     }
 }

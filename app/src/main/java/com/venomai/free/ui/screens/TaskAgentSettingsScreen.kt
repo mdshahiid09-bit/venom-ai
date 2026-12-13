@@ -71,18 +71,18 @@ private enum class TaskSettingsPage(val title: String, val subtitle: String, val
     AGY_ENGINE("1. Antigravity Engine & Auth", "Official Google Sign-In, OAuth Token & 24/7 Service", "Auth"),
     AGY_MODELS("2. Models Studio", "Live Google-plan models, Reasoning Effort & Mode", "Models"),
     AGY_QUOTA("3. Quota & Account Usage", "Live agy usage meters, plan limits & telemetry", "Quota"),
-    AGY_EXTENSIONS("4. Agents, MCP & Plugins", "Live agy agents, MCP servers, plugins & sessions", "CLI"),
-    LINUX_ENGINE("4. Built-In Linux Engine", "Standalone ~350-400 MB ARM64 RootFS & PRoot", "Linux"),
-    CODING_MEMORY("5. Workspace & Coding Memory", "Sandbox vs Custom Project + Long-Term Memory", "Memory"),
-    MEDIA_GEN("6. Image & Video Generation", "Google Flow / Veo, Imagen, Flux & Custom APIs", "Studio"),
-    WORKSPACE("7. Storage Paths & Folders", "Default root (/storage/emulated/0) & protected dirs", "Storage"),
-    SAFETY("8. Safety & Confirmation Rules", "Delete/overwrite guard & blocked shell commands", "Guard"),
-    TERMINAL("9. Hidden Terminal Controls", "File ops, shell, APK/ZIP/PDF/OCR & timeout", "Engine"),
-    INSPECTOR("10. Gemini Live Inspector", "Real-time inspection & automatic voice summary", "Live"),
-    LIMITS("11. Execution Limits & Logs", "Max steps, auto-retry & task chat history", "Limits"),
-    SAFE_TRASH("12. Safe Trash & Undo", "Restore accidentally deleted files (.venom_trash)", "Undo"),
-    PROMPT_STYLE("13. Prompt & Output Style", "Writing style, language, extension & custom rules", "Prompt"),
-    MACROS("14. Quick Task Macros", "1-tap saved automations for Tasks tab", "Macros")
+    AGY_EXTENSIONS("4. Agents, MCP, Plugins & Console", "Manage agy agents, MCP servers, plugins & Linux CLI", "CLI"),
+    LINUX_ENGINE("5. Built-In Linux Engine", "Standalone ~400 MB ARM64 RootFS & PRoot", "Linux"),
+    CODING_MEMORY("6. Workspace & Coding Memory", "Sandbox vs Custom Project + Long-Term Memory", "Memory"),
+    MEDIA_GEN("7. Image & Video Generation", "Google Flow / Veo, Imagen, Flux & Custom APIs", "Studio"),
+    WORKSPACE("8. Storage Paths & Folders", "Default root (/storage/emulated/0) & protected dirs", "Storage"),
+    SAFETY("9. Safety & Confirmation Rules", "Delete/overwrite guard & blocked shell commands", "Guard"),
+    TERMINAL("10. Hidden Terminal Controls", "File ops, shell, APK/ZIP/PDF/OCR & timeout", "Engine"),
+    INSPECTOR("11. Gemini Live Inspector", "Real-time inspection & automatic voice summary", "Live"),
+    LIMITS("12. Execution Limits & Logs", "Max steps, auto-retry & task chat history", "Limits"),
+    SAFE_TRASH("13. Safe Trash & Undo", "Restore accidentally deleted files (.venom_trash)", "Undo"),
+    PROMPT_STYLE("14. Prompt & Output Style", "Writing style, language, extension & custom rules", "Prompt"),
+    MACROS("15. Quick Task Macros", "1-tap saved automations for Tasks tab", "Macros")
 }
 
 @Composable
@@ -722,10 +722,57 @@ private fun AntigravityExtensionsPage(
         }
     }
 
+    var mcpName by remember { mutableStateOf("") }
+    var mcpTarget by remember { mutableStateOf("") }
+    var pluginName by remember { mutableStateOf("") }
+    var cliCommand by remember { mutableStateOf("agy --version && node -v && python3 --version") }
+    var cliOutput by remember { mutableStateOf("") }
+    var runningCli by remember { mutableStateOf(false) }
+
     SettingsCard(
         title = "MCP Servers (${agy.mcpServers.size})",
-        subtitle = "Live output of `agy mcp list`"
+        subtitle = "Add, list & remove real `agy mcp` servers"
     ) {
+        OutlinedTextField(
+            value = mcpName,
+            onValueChange = { mcpName = it },
+            label = { Text("Server Name (e.g. github, filesystem)") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        OutlinedTextField(
+            value = mcpTarget,
+            onValueChange = { mcpTarget = it },
+            label = { Text("Command or URL (e.g. npx -y @modelcontextprotocol/server-github)") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionPill("Add MCP", Color(0xFF059669)) {
+                if (mcpName.isBlank() || mcpTarget.isBlank()) {
+                    onFeedback("Enter both MCP server name and command/URL.")
+                } else {
+                    com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.addAgyMcpServer(mcpName, mcpTarget) { msg ->
+                        mcpName = ""
+                        mcpTarget = ""
+                        onFeedback(msg)
+                    }
+                }
+            }
+            ActionPill("Remove MCP", Color(0xFFDC2626)) {
+                if (mcpName.isBlank()) {
+                    onFeedback("Enter MCP server name to remove.")
+                } else {
+                    com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.removeAgyMcpServer(mcpName) { msg ->
+                        mcpName = ""
+                        onFeedback(msg)
+                    }
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
         if (agy.mcpServers.isEmpty()) {
             Text("No MCP servers configured yet.", style = MaterialTheme.typography.bodySmall, color = ClayColors.TextMuted)
         } else {
@@ -737,13 +784,107 @@ private fun AntigravityExtensionsPage(
 
     SettingsCard(
         title = "Installed Plugins (${agy.plugins.size})",
-        subtitle = "Live output of `agy plugin list`"
+        subtitle = "Install & remove real `agy plugin` packages"
     ) {
+        OutlinedTextField(
+            value = pluginName,
+            onValueChange = { pluginName = it },
+            label = { Text("Plugin name or package") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionPill("Install Plugin", Color(0xFF2563EB)) {
+                if (pluginName.isBlank()) {
+                    onFeedback("Enter plugin name to install.")
+                } else {
+                    com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.installAgyPlugin(pluginName) { msg ->
+                        pluginName = ""
+                        onFeedback(msg)
+                    }
+                }
+            }
+            ActionPill("Remove Plugin", Color(0xFFDC2626)) {
+                if (pluginName.isBlank()) {
+                    onFeedback("Enter plugin name to remove.")
+                } else {
+                    com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.removeAgyPlugin(pluginName) { msg ->
+                        pluginName = ""
+                        onFeedback(msg)
+                    }
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
         if (agy.plugins.isEmpty()) {
             Text("No plugins installed yet.", style = MaterialTheme.typography.bodySmall, color = ClayColors.TextMuted)
         } else {
             agy.plugins.forEach { line ->
                 Text("• $line", style = MaterialTheme.typography.bodySmall, color = ClayColors.TextDark, fontFamily = FontFamily.Monospace)
+            }
+        }
+    }
+
+    SettingsCard(
+        title = "Built-In Linux & agy CLI Console",
+        subtitle = "Run any real agy or Debian Linux command directly inside Venom"
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            listOf(
+                "agy --version",
+                "agy usage",
+                "agy models",
+                "agy changelog",
+                "node -v && python3 --version && gcc --version"
+            ).forEach { preset ->
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF1E293B))
+                        .clickable { cliCommand = preset }
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    Text(preset, style = MaterialTheme.typography.labelSmall, color = Color(0xFF38BDF8), fontFamily = FontFamily.Monospace)
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        OutlinedTextField(
+            value = cliCommand,
+            onValueChange = { cliCommand = it },
+            label = { Text("Linux / agy command") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        ActionPill(if (runningCli) "Running..." else "Run Command", Color(0xFF0EA5E9)) {
+            if (!runningCli && cliCommand.isNotBlank()) {
+                runningCli = true
+                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.runAgyCliCommand(cliCommand) { out ->
+                    cliOutput = out
+                    runningCli = false
+                }
+            }
+        }
+        if (cliOutput.isNotBlank()) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF090D16))
+                    .padding(10.dp)
+            ) {
+                Text(
+                    text = cliOutput,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFF93C5FD),
+                    fontFamily = FontFamily.Monospace
+                )
             }
         }
     }
