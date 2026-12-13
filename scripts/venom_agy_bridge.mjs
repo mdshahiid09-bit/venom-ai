@@ -457,9 +457,10 @@ function buildAgyArgs(body, prompt, outputFormat) {
   if (validMode === "auto" || validMode === "accept-edits") {
     args.push("--dangerously-skip-permissions");
   }
+  const modelHasEmbeddedEffort = /(?:^|[-_])(none|low|medium|high|xhigh|max)$/i.test(model);
   if (model) args.push("--model", model);
   if (agentName) args.push("--agent", agentName);
-  if (validEffort) args.push("--effort", validEffort);
+  if (validEffort && !modelHasEmbeddedEffort) args.push("--effort", validEffort);
   if (sandboxMode) args.push("--sandbox");
   if (continueSession) args.push("--continue");
   if (workspaceDir && fs.existsSync(workspaceDir)) {
@@ -723,7 +724,7 @@ const server = http.createServer(async (req, res) => {
       type: "step",
       icon: "think",
       title: `Starting Antigravity CLI (${model || "default"})`,
-      detail: `mode=${validMode}${validEffort ? ` • effort=${validEffort}` : ""}`,
+      detail: `mode=${validMode}${validEffort && !/(?:^|[-_])(none|low|medium|high|xhigh|max)$/i.test(model) ? ` • effort=${validEffort}` : ""}`,
     });
 
     const child = spawn(AGY_BIN, args, {

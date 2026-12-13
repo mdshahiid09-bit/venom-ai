@@ -1,3 +1,7 @@
+## v1.0.197 (Build 198)
+- **Fixed `--model` vs `--effort` Conflict**: Models with embedded effort tiers (e.g., `gemini-4-hydrogen-xhigh`, `gemini-4-hydrogen-medium`) now automatically omit `--effort` in both `venom_agy_bridge.mjs` and `TaskProviderClient.kt` so `agy 1.5.30` chat & coding work immediately without `invalid model selection` errors.
+- **Updated Production Docs**: Refreshed `docs/ANTIGRAVITY_CODING_ENGINE.md` with the complete verified Zero-Termux Built-In Linux Engine & Antigravity CLI architecture and HTTP API reference.
+
 ## v1.0.196 (Build 197)
 - **RootFS Extraction Critical Fix (`VenomLinuxEnvManager.kt`)**: Fixed Android `/data/user/0` vs `/data/data` `canonicalPath` mismatch that caused tar.gz extraction to skip files; added full PAX (`'x'`) extended header parser (`path=` / `linkpath=`), live extraction file counter, and post-extract `usr/bin/node` verification.
 - **Zero-Timeout Bridge Watchdog (`VenomBridgeService.kt` + `venom_agy_bridge.mjs`)**: Added instant `<2ms` `GET /v1/ping` health probe so watchdog never spawns 7 `agy` subprocesses on poll, deduplicated Live Engine Logs, and wired `XDG_CONFIG_HOME` / `XDG_DATA_HOME` / `NODE_EXTRA_CA_CERTS`.

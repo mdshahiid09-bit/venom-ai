@@ -1354,7 +1354,7 @@ class TaskProviderClient(context: Context) {
         }
         val body = buildJsonObject {
             put("model", modelId)
-            put("effort", effort)
+            if (!Regex("(?:^|[-_])(none|low|medium|high|xhigh|max)$", RegexOption.IGNORE_CASE).containsMatchIn(modelId)) put("effort", effort)
             put("mode", mode)
             if (agentName.isNotBlank()) put("agent", agentName)
             put("sandbox_mode", sandboxMode)
