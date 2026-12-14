@@ -68,9 +68,10 @@ Whenever a new package with `@Serializable` data classes, encrypted stores, or r
 - **Vertex AI Express Mode keys (`AQ....`)** do **NOT** support `GET https://aiplatform.googleapis.com/v1/publishers/google/models` — that endpoint always returns **HTTP 404**.
 
 ### Permanent Rule (`ApiKeyVerificationService.kt`)
-- URL-encode the API key before placing it in query parameters.
-- For `AQ.` keys: validate via zero-cost `POST https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:countTokens?key=...` with automatic fallback to `gemini-2.0-flash:countTokens` and `generativelanguage.googleapis.com/v1beta/models`.
-- For `AIza` keys: validate via `GET $effectiveBase/models?pageSize=1&key=...` with automatic HTTP 404 fallback to `gemini-2.5-flash:countTokens`.
+- **ZERO hardcoded model IDs**: Never hardcode any model name in key verification. Always use model-agnostic `/models?pageSize=1` discovery and/or the caller's dynamic `modelId` (`:countTokens`).
+- URL-encode both the API key and dynamic `modelId` before placing them in URLs.
+- **Dual-Host `AQ.` Rule**: Google issues `AQ.` keys for BOTH Google AI Studio and Vertex AI Express Mode. Always test Google AI Studio (`GET /v1beta/models?pageSize=1` via query param and `x-goog-api-key` header) FIRST, and NEVER abort early on HTTP 400/401/403/404 while Vertex AI Express fallbacks remain. Always surface Google's actual `error.message` if all hosts fail.
+- For `AIza` keys: validate via model-agnostic `GET $effectiveBase/models?pageSize=1&key=...`, falling back to dynamic `<dynamicModelId>:countTokens` on HTTP 404.
 - Surface clear error messages on `HTTP 400 API_KEY_INVALID`, `HTTP 401`, and `HTTP 403`.
 
 ---

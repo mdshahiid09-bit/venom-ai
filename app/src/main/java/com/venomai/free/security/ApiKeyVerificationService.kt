@@ -6,6 +6,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
@@ -25,13 +26,15 @@ sealed class ApiKeyVerificationResult {
 /**
  * Performs real format checks + live lightweight HTTP validation for user API keys.
  *
- * SECURITY RULES:
+ * SECURITY & DESIGN RULES:
  * - Never logs raw API keys.
- * - Never trusts user chat claims ("I added my API key").
- * - A key is marked validated ONLY after format check AND a live 2xx response from the provider.
- * - HTTP 401/403 returns [ApiKeyVerificationResult.Invalid] so callers immediately revoke access.
- * - Supports both Google AI Studio (`AIza...`) and Vertex AI Express Mode (`AQ....`) keys
- *   with automatic HTTP 404 fallback endpoints (`countTokens` -> `models`).
+ * - Never hardcodes any model IDs; uses model-agnostic `/models` discovery and the
+ *   caller-supplied dynamic `modelId` only when needed.
+ * - Google issues `AQ.` keys for BOTH Google AI Studio and Vertex AI Express Mode:
+ *   always tests AI Studio first (`generativelanguage.googleapis.com/v1beta/models`)
+ *   and falls back across Vertex AI Express (`aiplatform.googleapis.com`) even on
+ *   HTTP 400/401/403/404 so a valid key on one Google host is never falsely rejected
+ *   by the other host.
  */
 class ApiKeyVerificationService(
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
@@ -94,8 +97,8 @@ class ApiKeyVerificationService(
 
     /**
      * Performs a lightweight live validation call against the chosen provider.
-     * For Gemini (`AIza` and Vertex Express `AQ.`), automatically tries fallback
-     * endpoints if a specific route returns HTTP 404.
+     * Tests all compatible endpoints (AI Studio + Vertex Express for Gemini) before
+     * returning Invalid, and surfaces the real provider error message if all fail.
      */
     suspend fun verifyLive(
         providerId: String,
@@ -116,7 +119,7 @@ class ApiKeyVerificationService(
             )
         }
 
-        val requests = buildValidationRequests(normalizedProvider, cleanedKey, effectiveBase)
+        val requests = buildValidationRequests(normalizedProvider, cleanedKey, effectiveBase, modelId)
         if (requests.isEmpty()) {
             return@withContext ApiKeyVerificationResult.Invalid(
                 httpCode = 0,
@@ -125,15 +128,17 @@ class ApiKeyVerificationService(
             )
         }
 
-        var lastInvalid: ApiKeyVerificationResult.Invalid? = null
+        var bestInvalid: ApiKeyVerificationResult.Invalid? = null
 
         for ((idx, request) in requests.withIndex()) {
             val attempt = runCatching {
                 httpClient.newCall(request).execute().use { response ->
                     val code = response.code
-                    val errSnippet = if (code !in 200..299) {
-                        runCatching { response.body?.string().orEmpty().take(300) }.getOrDefault("")
+                    val rawBody = if (code !in 200..299) {
+                        runCatching { response.body?.string().orEmpty().take(600) }.getOrDefault("")
                     } else ""
+                    val serverMsg = extractErrorMessage(rawBody)
+
                     when {
                         code in 200..299 -> {
                             val record = ApiKeyVerificationRecord(
@@ -151,21 +156,23 @@ class ApiKeyVerificationService(
                             )
                         }
                         code == 401 || code == 403 -> {
+                            val detail = if (serverMsg.isNotBlank()) " — $serverMsg" else ""
                             ApiKeyVerificationResult.Invalid(
                                 httpCode = code,
-                                reason = "Authentication rejected by $normalizedProvider (HTTP $code). Key is invalid or revoked."
+                                reason = "Authentication rejected by $normalizedProvider (HTTP $code)$detail"
                             )
                         }
-                        code == 400 && errSnippet.contains("API_KEY_INVALID", ignoreCase = true) -> {
+                        code == 400 && rawBody.contains("API_KEY_INVALID", ignoreCase = true) -> {
                             ApiKeyVerificationResult.Invalid(
                                 httpCode = 400,
                                 reason = "Gemini API key is invalid or expired (API_KEY_INVALID)."
                             )
                         }
                         else -> {
+                            val detail = if (serverMsg.isNotBlank()) " — $serverMsg" else ""
                             ApiKeyVerificationResult.Invalid(
                                 httpCode = code,
-                                reason = "$normalizedProvider validation failed (HTTP $code)."
+                                reason = "$normalizedProvider validation failed (HTTP $code)$detail"
                             )
                         }
                     }
@@ -182,19 +189,33 @@ class ApiKeyVerificationService(
             }
 
             val inv = attempt as ApiKeyVerificationResult.Invalid
-            lastInvalid = inv
+            if (bestInvalid == null || inv.httpCode == 401 || inv.httpCode == 403 || inv.httpCode == 400) {
+                bestInvalid = inv
+            }
+
+            // For GEMINI, keep trying remaining candidate hosts/routes (AI Studio <-> Vertex AI Express)
+            // because a valid AI Studio AQ. key gets 403 on Vertex, and a valid Vertex AQ. key gets 400/403 on AI Studio.
             val hasNext = idx < requests.lastIndex
-            // Retry fallback endpoint only on HTTP 404 or transient 400 route mismatch (not auth failure)
-            val shouldFallback = hasNext && (inv.httpCode == 404 || (inv.httpCode == 400 && !inv.reason.contains("API_KEY_INVALID", ignoreCase = true)))
-            if (!shouldFallback) {
+            val shouldContinue = hasNext && (normalizedProvider == "GEMINI" && inv.httpCode != 0)
+            if (!shouldContinue) {
                 return@withContext inv
             }
         }
 
-        lastInvalid ?: ApiKeyVerificationResult.Invalid(
+        bestInvalid ?: ApiKeyVerificationResult.Invalid(
             httpCode = 0,
             reason = "$normalizedProvider validation failed."
         )
+    }
+
+    private fun extractErrorMessage(rawBody: String): String {
+        if (rawBody.isBlank()) return ""
+        return runCatching {
+            val root = JSONObject(rawBody)
+            val errObj = root.optJSONObject("error")
+            val msg = errObj?.optString("message").orEmpty().ifBlank { root.optString("message").orEmpty() }
+            msg.trim().take(160)
+        }.getOrDefault("")
     }
 
     private fun resolveBaseUrl(providerId: String, baseUrl: String): String {
@@ -213,49 +234,65 @@ class ApiKeyVerificationService(
     private fun buildValidationRequests(
         providerId: String,
         cleanedKey: String,
-        effectiveBase: String
+        effectiveBase: String,
+        modelId: String
     ): List<Request> {
         if (effectiveBase.isBlank()) return emptyList()
         val encodedKey = runCatching { URLEncoder.encode(cleanedKey, "UTF-8") }.getOrDefault(cleanedKey)
+        val cleanModel = modelId.trim().removePrefix("models/").trim()
+        val encodedModel = if (cleanModel.isNotEmpty()) {
+            runCatching { URLEncoder.encode(cleanModel, "UTF-8") }.getOrDefault(cleanModel)
+        } else ""
         val jsonMedia = "application/json; charset=utf-8".toMediaType()
         val pingPayload = """{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}"""
 
         return when (providerId) {
             "GEMINI" -> {
                 val out = mutableListOf<Request>()
+                // 1. Always try Google AI Studio model-agnostic GET /models FIRST (works for AIza AND AI Studio AQ. keys)
+                runCatching {
+                    out += Request.Builder()
+                        .url("$effectiveBase/models?pageSize=1&key=$encodedKey")
+                        .get()
+                        .build()
+                }
+                // 2. Same AI Studio endpoint using x-goog-api-key header (handles keys with special chars / header-only configs)
+                runCatching {
+                    out += Request.Builder()
+                        .url("$effectiveBase/models?pageSize=1")
+                        .header("x-goog-api-key", cleanedKey)
+                        .get()
+                        .build()
+                }
+                // 3. Dynamic user modelId on AI Studio countTokens (zero hardcoded model names)
+                if (encodedModel.isNotEmpty()) {
+                    runCatching {
+                        out += Request.Builder()
+                            .url("$effectiveBase/models/$encodedModel:countTokens?key=$encodedKey")
+                            .post(pingPayload.toRequestBody(jsonMedia))
+                            .build()
+                    }
+                }
+                // 4. Vertex AI Express Mode fallbacks for AQ. keys (dynamic modelId + model-agnostic discovery)
                 if (cleanedKey.startsWith("AQ.")) {
-                    // Vertex AI Express Mode keys do NOT support GET /publishers/google/models (returns HTTP 404).
-                    // Use zero-cost countTokens POST on gemini-2.5-flash, with fallbacks.
-                    runCatching {
-                        out += Request.Builder()
-                            .url("https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:countTokens?key=$encodedKey")
-                            .post(pingPayload.toRequestBody(jsonMedia))
-                            .build()
+                    if (encodedModel.isNotEmpty()) {
+                        runCatching {
+                            out += Request.Builder()
+                                .url("https://aiplatform.googleapis.com/v1/publishers/google/models/$encodedModel:countTokens?key=$encodedKey")
+                                .post(pingPayload.toRequestBody(jsonMedia))
+                                .build()
+                        }
+                        runCatching {
+                            out += Request.Builder()
+                                .url("https://aiplatform.googleapis.com/v1beta1/publishers/google/models/$encodedModel:countTokens?key=$encodedKey")
+                                .post(pingPayload.toRequestBody(jsonMedia))
+                                .build()
+                        }
                     }
                     runCatching {
                         out += Request.Builder()
-                            .url("https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.0-flash:countTokens?key=$encodedKey")
-                            .post(pingPayload.toRequestBody(jsonMedia))
-                            .build()
-                    }
-                    runCatching {
-                        out += Request.Builder()
-                            .url("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1&key=$encodedKey")
+                            .url("https://aiplatform.googleapis.com/v1beta1/publishers/google/models?pageSize=1&key=$encodedKey")
                             .get()
-                            .build()
-                    }
-                } else {
-                    // Standard Google AI Studio (AIza...) key: fast GET /models + countTokens fallback
-                    runCatching {
-                        out += Request.Builder()
-                            .url("$effectiveBase/models?pageSize=1&key=$encodedKey")
-                            .get()
-                            .build()
-                    }
-                    runCatching {
-                        out += Request.Builder()
-                            .url("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:countTokens?key=$encodedKey")
-                            .post(pingPayload.toRequestBody(jsonMedia))
                             .build()
                     }
                 }
