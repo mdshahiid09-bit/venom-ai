@@ -1910,8 +1910,7 @@ private fun BigWorkspaceExplorerDialog(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "Workspace folder khali hai.
-'+ Folder' dabao ya Antigravity CLI se project banwao.",
+                        text = "Workspace folder khali hai.\n'+ Folder' dabao ya Antigravity CLI se project banwao.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = ClayColors.TextMuted,
                         textAlign = TextAlign.Center
