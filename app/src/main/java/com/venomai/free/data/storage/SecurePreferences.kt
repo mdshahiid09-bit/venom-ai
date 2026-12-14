@@ -94,7 +94,11 @@ class SecurePreferences(context: Context) {
         val orbStyleId = OrbStyle.fromId(configPrefs.getString(KEY_ORB_STYLE, OrbStyle.DEFAULT.id)).id
         val uiDesignThemeId = UiDesignTheme.fromId(configPrefs.getString(KEY_UI_DESIGN_THEME, UiDesignTheme.DEFAULT.id)).id
         val rawGfVoice = configPrefs.getString(KEY_GIRLFRIEND_VOICE, VoiceCatalog.DEFAULT_GIRLFRIEND_VOICE_ID)
-        val girlfriendVoice = if (VoiceCatalog.isAllowedForGirlfriendMode(rawGfVoice)) rawGfVoice!! else VoiceCatalog.DEFAULT_GIRLFRIEND_VOICE_ID
+        val girlfriendVoice = if (!rawGfVoice.isNullOrBlank() && VoiceCatalog.isAllowedForGirlfriendMode(rawGfVoice)) {
+            rawGfVoice
+        } else {
+            VoiceCatalog.DEFAULT_GIRLFRIEND_VOICE_ID
+        }
         val autoRunWebsite = configPrefs.getBoolean(KEY_AUTO_RUN_WEBSITE, false)
         val wakeWordEnabled = configPrefs.getBoolean(KEY_WAKE_WORD_ENABLED, false)
         val wakeWordBackgroundEnabled = configPrefs.getBoolean(KEY_WAKE_WORD_BG_ENABLED, true)

@@ -1,7 +1,7 @@
 # Venom AI — Audit & Execution Progress Checkpoint (`PROGRESS.md`)
 
 **Active Repository:** `/data/data/com.termux/files/home/projects/venom-ai`  
-**Branch:** `main` (`v1.0.208`, `versionCode = 209` — audited from `377cb7b` / `v1.0.207`)  
+**Branch:** `main` (`v1.0.209`, `versionCode = 210` — emergency Android 14+ launch crash hotfix over `v1.0.208`)  
 **Last Updated:** 2026-12-14
 
 ---
@@ -17,6 +17,7 @@
 | **STAGE 5** | AI Engine, Tools (`run_website`, BAL, WA/YT), Audio/BT & Server-Time Quota Repairs | `DONE` | Completed (`GeminiLiveClient` 67 count, `run_website`, BAL launchers, honest WA send + YT ad-skip, `<31` BT SCO + `AudioDeviceCallback`, `VoiceGateStateMachine`, `SpeakerEmbeddingEngine`, IST quota keys, `venom_agy_bridge.mjs` sync). |
 | **STAGE 6** | Build Studio Website Mode, Forced Update Enforcement, RTDB Transaction & UI Polish | `DONE` | Completed (`VenomProjectsManager`, `MyProjectsGridScreen`, `ForcedUpdateScreen` `isForced`, `FirebaseRtdbRepository` `runTransaction`, `BuyPlanScreen`/`SectionScreens` 30 voices, `ic_check`). |
 | **STAGE 7** | Unit Tests, GitHub Actions CI Build Verification & Full Documentation Sync | `DONE` | Verified `49382512153` (`testDebugUnitTest`, `assembleDebug`, `assembleRelease`, `apksigner` SHA-256 `3af37bd8...` matched `v1.0.207`), preserved `v1.0.207` backups, bumped `v1.0.208` (`209`), and published release via `main` CI. |
+| **STAGE 8** | Emergency Android 14+ Startup Crash Fix & `v1.0.209` Release | `IN_PROGRESS` | Fixed `FavoriteContactsRepository` unguarded `EncryptedSharedPreferences`, added `EncryptedPrefsHelper` MasterKey reset recovery, added R8 rules (`security`, `contacts`, `auth`, `backup`, `edge`), guarded `VenomViewModel.init {}` & FGS `startForeground` calls, and added `VenomCrashGuard`. |
 
 ---
 

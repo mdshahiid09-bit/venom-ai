@@ -87,6 +87,20 @@
     kotlinx.serialization.KSerializer serializer(...);
 }
 
+# Universal Venom AI Kotlinx Serialization & Security / Contacts / Auth / Backup / Edge R8 Rules (v1.0.209)
+-keep,includedescriptorclasses class com.venomai.free.**$$serializer { *; }
+-keepclassmembers class com.venomai.free.** {
+    *** Companion;
+}
+-keepclasseswithmembers class com.venomai.free.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keep class com.venomai.free.security.** { *; }
+-keep class com.venomai.free.data.contacts.** { *; }
+-keep class com.venomai.free.auth.** { *; }
+-keep class com.venomai.free.data.backup.** { *; }
+-keep class com.venomai.free.overlay.edge.** { *; }
+
 # ONNX Runtime Android (Voice Guardian v1.0.166+) & ScheduledStoryWorker (v1.0.167)
 -keep class ai.onnxruntime.** { *; }
 -dontwarn ai.onnxruntime.**

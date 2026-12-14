@@ -151,11 +151,15 @@ class WakeWordForegroundService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        OverlaySettingsRepository.init(this)
-        EdgeVisionRepository.init(this)
-        val isPaid = isPaidUserPlan()
-        OverlaySettingsRepository.enforcePlanEntitlement(this, isPaid)
-        EdgeVisionRepository.enforcePlanEntitlement(this, isPaid)
+        runCatching {
+            OverlaySettingsRepository.init(this)
+            EdgeVisionRepository.init(this)
+            val isPaid = isPaidUserPlan()
+            OverlaySettingsRepository.enforcePlanEntitlement(this, isPaid)
+            EdgeVisionRepository.enforcePlanEntitlement(this, isPaid)
+        }.onFailure { err ->
+            WakeWordDebugTracker.log("S1", "Overlay/Edge init warning: ${err.message}", isError = true)
+        }
         WakeWordDebugTracker.updateStage("S1", DebugStageState.ACTIVE, "Service onCreate called")
         WakeWordServiceBus.update { it.copy(isServiceRunning = true) }
 

@@ -121,6 +121,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        com.venomai.free.security.VenomCrashGuard.install(this)
         installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(

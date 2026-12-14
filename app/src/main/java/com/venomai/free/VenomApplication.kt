@@ -4,10 +4,12 @@ import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.os.Build
+import com.venomai.free.security.VenomCrashGuard
 
 class VenomApplication : Application() {
 
     override fun onCreate() {
+        VenomCrashGuard.install(this)
         super.onCreate()
         createNotificationChannels()
     }

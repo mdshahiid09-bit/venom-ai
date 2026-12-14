@@ -1,15 +1,18 @@
 package com.venomai.free.data.live
 import com.venomai.free.config.DeveloperIdentity
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.venomai.free.MainActivity
@@ -96,22 +99,40 @@ class LiveSessionService : Service() {
             }
         }
 
-        val notification = buildNotification(currentMuted, currentStatus)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val fgsType = if (isBackgroundGuardMode) {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-            } else {
-                0
+        if (!isBackgroundGuardMode && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val hasMic = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!hasMic) {
+                Log.w("LiveSessionService", "Refusing microphone FGS start without RECORD_AUDIO permission")
+                runCatching { stopSelf() }
+                return START_NOT_STICKY
             }
-            if (fgsType != 0) {
-                startForeground(NOTIFICATION_ID, notification, fgsType)
+        }
+
+        val notification = buildNotification(currentMuted, currentStatus)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val fgsType = if (isBackgroundGuardMode) {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                } else {
+                    0
+                }
+                if (fgsType != 0) {
+                    startForeground(NOTIFICATION_ID, notification, fgsType)
+                } else {
+                    startForeground(NOTIFICATION_ID, notification)
+                }
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        } catch (err: Throwable) {
+            Log.e("LiveSessionService", "startForeground failed cleanly: ${err.message}", err)
+            runCatching { stopSelf() }
+            return START_NOT_STICKY
         }
         return START_STICKY
     }

@@ -7,8 +7,10 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.venomai.free.MainActivity
@@ -84,7 +86,18 @@ class VenomBridgeService : Service() {
         saveKeepAlive(applicationContext, keepAlive)
 
         ensureNotificationChannel()
-        startForeground(NOTIFICATION_ID, buildNotification("Starting Built-In Linux Engine..."))
+        val notification = buildNotification("Starting Built-In Linux Engine...")
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        } catch (err: Throwable) {
+            Log.e("VenomBridgeService", "startForeground failed safely: ${err.message}", err)
+            runCatching { stopSelf() }
+            return START_NOT_STICKY
+        }
 
         _state.update {
             it.copy(

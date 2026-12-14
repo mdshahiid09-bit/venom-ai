@@ -2,8 +2,7 @@ package com.venomai.free.data.contacts
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
+import com.venomai.free.security.EncryptedPrefsHelper
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
@@ -204,16 +203,7 @@ class FavoriteContactsRepository(private val prefs: SharedPreferences) {
 
         fun create(context: Context): FavoriteContactsRepository {
             val appCtx = context.applicationContext
-            val masterKey = MasterKey.Builder(appCtx)
-                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                .build()
-            val encrypted = EncryptedSharedPreferences.create(
-                appCtx,
-                PREFS_NAME,
-                masterKey,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-            )
+            val encrypted = EncryptedPrefsHelper.create(appCtx, PREFS_NAME)
             return FavoriteContactsRepository(encrypted)
         }
 

@@ -1147,47 +1147,66 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     init {
-        audioEngine.setVoiceGuardianEngine(voiceGuardianEngine)
-        bindEventTriggersServiceBridge()
-        initializeGoogleAuthSession()
-        com.venomai.free.comms.MessageAlertRuntimeBus.onNotificationReceived = { event ->
-            handleIncomingMessageAlert(event)
-        }
-        viewModelScope.launch {
-            voiceGuardianAssetManager.status.collect { status ->
-                _voiceGuardianUiState.update { it.copy(modelStatus = status) }
+        runCatching { audioEngine.setVoiceGuardianEngine(voiceGuardianEngine) }
+            .onFailure { android.util.Log.e("VenomStartup", "setVoiceGuardianEngine failed", it) }
+        runCatching { bindEventTriggersServiceBridge() }
+            .onFailure { android.util.Log.e("VenomStartup", "bindEventTriggersServiceBridge failed", it) }
+        runCatching { initializeGoogleAuthSession() }
+            .onFailure { android.util.Log.e("VenomStartup", "initializeGoogleAuthSession failed", it) }
+        runCatching {
+            com.venomai.free.comms.MessageAlertRuntimeBus.onNotificationReceived = { event ->
+                handleIncomingMessageAlert(event)
             }
         }
-        val loadedSettings = storage.loadSettings()
-        val loadedTranscripts = storage.loadTranscripts()
-        val loadedMemories = memoryStore.all()
-        val loadedFavContacts = favoriteContactsRepo.getContacts()
-        val loadedFavSettings = favoriteContactsRepo.getSettings()
+        viewModelScope.launch {
+            runCatching {
+                voiceGuardianAssetManager.status.collect { status ->
+                    _voiceGuardianUiState.update { it.copy(modelStatus = status) }
+                }
+            }.onFailure { android.util.Log.e("VenomStartup", "voiceGuardian status collect failed", it) }
+        }
+        val loadedSettings = runCatching { storage.loadSettings() }
+            .onFailure { android.util.Log.e("VenomStartup", "loadSettings failed", it) }
+            .getOrElse { VenomSettings() }
+        val loadedTranscripts = runCatching { storage.loadTranscripts() }
+            .onFailure { android.util.Log.e("VenomStartup", "loadTranscripts failed", it) }
+            .getOrElse { emptyList() }
+        val loadedMemories = runCatching { memoryStore.all() }
+            .onFailure { android.util.Log.e("VenomStartup", "memoryStore.all failed", it) }
+            .getOrElse { emptyList() }
+        val loadedFavContacts = runCatching { favoriteContactsRepo.getContacts() }
+            .onFailure { android.util.Log.e("VenomStartup", "getContacts failed", it) }
+            .getOrElse { emptyList() }
+        val loadedFavSettings = runCatching { favoriteContactsRepo.getSettings() }
+            .onFailure { android.util.Log.e("VenomStartup", "getSettings failed", it) }
+            .getOrElse { com.venomai.free.data.contacts.FavoriteContactsSettings() }
         _uiState.update {
             it.copy(
                 settings = loadedSettings,
-                chatVisionConfig = storage.loadChatVisionConfig(),
+                chatVisionConfig = runCatching { storage.loadChatVisionConfig() }.getOrElse { ChatVisionConfig() },
                 favoriteContacts = loadedFavContacts,
                 favoriteContactsSettings = loadedFavSettings,
-                userProfile = storage.loadUserProfile(),
-                customInstructions = storage.loadCustomInstructions(),
-                girlfriendMode = storage.loadGirlfriendMode(),
-                ownerVoiceConfig = ownerVoiceStore.loadConfig(),
-                enrolledOwners = ownerVoiceStore.loadOwners(),
-                licenseState = storage.loadCustomerLicenseState(),
-                appDarkMode = storage.loadAppDarkMode(),
-                readingModeEnabled = storage.loadReadingModeEnabled(),
-                ultraBatterySaver = storage.loadUltraBatterySaverConfig(),
-                dismissedAnnouncements = storage.loadDismissedAnnouncements(),
-                dailyVoiceSecondsUsed = storage.loadDailyVoiceSecondsUsed(),
-                dailyGirlfriendSecondsUsed = storage.loadDailyGirlfriendSecondsUsed(),
+                userProfile = runCatching { storage.loadUserProfile() }.getOrElse { UserPersonalProfile() },
+                customInstructions = runCatching { storage.loadCustomInstructions() }.getOrElse { GlobalCustomInstructionsConfig() },
+                girlfriendMode = runCatching { storage.loadGirlfriendMode() }.getOrElse { GirlfriendModeConfig.defaultConfig() },
+                ownerVoiceConfig = runCatching { ownerVoiceStore.loadConfig() }.getOrElse { OwnerVoiceConfig() },
+                enrolledOwners = runCatching { ownerVoiceStore.loadOwners() }.getOrElse { emptyList() },
+                licenseState = runCatching { storage.loadCustomerLicenseState() }.getOrElse { CustomerLicenseState() },
+                appDarkMode = runCatching { storage.loadAppDarkMode() }.getOrElse { false },
+                readingModeEnabled = runCatching { storage.loadReadingModeEnabled() }.getOrElse { false },
+                ultraBatterySaver = runCatching { storage.loadUltraBatterySaverConfig() }.getOrElse { UltraBatterySaverConfig() },
+                dismissedAnnouncements = runCatching { storage.loadDismissedAnnouncements() }.getOrElse { emptyMap() },
+                dailyVoiceSecondsUsed = runCatching { storage.loadDailyVoiceSecondsUsed() }.getOrElse { 0 },
+                dailyGirlfriendSecondsUsed = runCatching { storage.loadDailyGirlfriendSecondsUsed() }.getOrElse { 0 },
                 transcripts = loadedTranscripts,
                 memories = loadedMemories,
                 statusMessage = "Offline"
             )
         }
-        seedConversationContextFromTranscripts(loadedTranscripts)
-        syncAudioEngineOwnerGate()
+        runCatching { seedConversationContextFromTranscripts(loadedTranscripts) }
+            .onFailure { android.util.Log.e("VenomStartup", "seedConversationContext failed", it) }
+        runCatching { syncAudioEngineOwnerGate() }
+            .onFailure { android.util.Log.e("VenomStartup", "syncAudioEngineOwnerGate failed", it) }
         toolsExecutor.phase1Executor = com.venomai.free.data.tools.Phase1UtilityToolsExecutor(
             context = appContext,
             isAppDarkMode = { _uiState.value.appDarkMode },
@@ -1222,26 +1241,32 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         )
-        registerBatteryMonitorReceiver()
+        runCatching { registerBatteryMonitorReceiver() }
+            .onFailure { android.util.Log.e("VenomStartup", "registerBatteryMonitorReceiver failed", it) }
         addLog("INIT", "Venom Ai initialized (${loadedMemories.size} memories loaded)")
-        analytics.logSafeEvent("venom_app_started")
-        syncFreeVoiceUsageFromCloud()
+        runCatching { analytics.logSafeEvent("venom_app_started") }
+        runCatching { syncFreeVoiceUsageFromCloud() }
+            .onFailure { android.util.Log.e("VenomStartup", "syncFreeVoiceUsageFromCloud failed", it) }
         val savedLicenseKey = _uiState.value.licenseState.licenseKeyId
         val isLocalAdminOrSimKey = savedLicenseKey == com.venomai.free.auth.MasterAdminConfig.MASTER_ADMIN_LICENSE_KEY_ID ||
             savedLicenseKey.startsWith("SIM-", ignoreCase = true) ||
             com.venomai.free.auth.MasterAdminConfig.isVerifiedMasterAdmin(_authState.value.user)
         if (savedLicenseKey.isNotBlank() && !isLocalAdminOrSimKey) {
-            attachActiveLicenseListener(savedLicenseKey)
+            runCatching { attachActiveLicenseListener(savedLicenseKey) }
+                .onFailure { android.util.Log.e("VenomStartup", "attachActiveLicenseListener failed", it) }
         }
         viewModelScope.launch {
-            rtdbRepository.serverTimeOffsetMs.collect { offsetMs ->
-                storage.updateServerTimeOffsetMs(offsetMs)
-                _uiState.update { it.copy(serverTimeOffsetMs = offsetMs) }
-            }
+            runCatching {
+                rtdbRepository.serverTimeOffsetMs.collect { offsetMs ->
+                    storage.updateServerTimeOffsetMs(offsetMs)
+                    _uiState.update { it.copy(serverTimeOffsetMs = offsetMs) }
+                }
+            }.onFailure { android.util.Log.e("VenomStartup", "serverTimeOffsetMs collect failed", it) }
         }
         viewModelScope.launch {
             rtdbRepository.state.collect { remoteState ->
-                val snapshot = remoteState.snapshot
+                runCatching {
+                    val snapshot = remoteState.snapshot
                 val quotaOutcome = storage.applyRemoteQuotaControl(
                     todayDate = storage.currentQuotaDateKey(),
                     policy = snapshot.freePlanPolicy
@@ -1390,23 +1415,30 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 val policyNeedsUpdate = (vp.minVersionCode > BuildConfig.VERSION_CODE) ||
                     (vp.forceUpdate && vp.latestVersionName.isNotBlank() &&
                         GitHubUpdateManager.isNewerVersion(vp.latestVersionName, cleanCurrent))
-                if (policyNeedsUpdate && !rtdbTriggeredUpdateCheck && _uiState.value.updateState !is UpdateUiState.UpdateRequired) {
-                    rtdbTriggeredUpdateCheck = true
-                    checkForUpdates(silent = true)
-                } else if (!policyNeedsUpdate) {
-                    rtdbTriggeredUpdateCheck = false
+                    if (policyNeedsUpdate && !rtdbTriggeredUpdateCheck && _uiState.value.updateState !is UpdateUiState.UpdateRequired) {
+                        rtdbTriggeredUpdateCheck = true
+                        checkForUpdates(silent = true)
+                    } else if (!policyNeedsUpdate) {
+                        rtdbTriggeredUpdateCheck = false
+                    }
+                }.onFailure { err ->
+                    android.util.Log.e("VenomStartup", "RTDB snapshot handler failed safely", err)
                 }
             }
         }
         viewModelScope.launch {
-            rtdbRepository.attachMaintenanceListener()
-            val synced = rtdbRepository.syncPublicSnapshot(force = false)
-            if (synced.connectionState == RtdbConnectionState.ONLINE_SYNCED) {
-                analytics.logSafeEvent("venom_rtdb_sync_ok")
-                addLog("RTDB", "Public config synced (plans=${synced.snapshot.plans.size})")
-            } else {
-                analytics.logSafeEvent("venom_rtdb_sync_fallback")
-                addLog("RTDB", "RTDB state=${synced.connectionState.name} (cached=${synced.isFromCache})")
+            runCatching {
+                rtdbRepository.attachMaintenanceListener()
+                val synced = rtdbRepository.syncPublicSnapshot(force = false)
+                if (synced.connectionState == RtdbConnectionState.ONLINE_SYNCED) {
+                    analytics.logSafeEvent("venom_rtdb_sync_ok")
+                    addLog("RTDB", "Public config synced (plans=${synced.snapshot.plans.size})")
+                } else {
+                    analytics.logSafeEvent("venom_rtdb_sync_fallback")
+                    addLog("RTDB", "RTDB state=${synced.connectionState.name} (cached=${synced.isFromCache})")
+                }
+            }.onFailure { err ->
+                android.util.Log.e("VenomStartup", "RTDB initial sync failed safely", err)
             }
         }
 
@@ -1443,11 +1475,16 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         // Phase 9: Check Vosk offline wake-word model status & auto-resume if user enabled wake word
-        refreshVoskModelStatus(autoStartIfEnabled = true)
-        setupAssistantAndOverlayBridge()
+        runCatching { refreshVoskModelStatus(autoStartIfEnabled = true) }
+            .onFailure { android.util.Log.e("VenomStartup", "refreshVoskModelStatus failed", it) }
+        runCatching { setupAssistantAndOverlayBridge() }
+            .onFailure { android.util.Log.e("VenomStartup", "setupAssistantAndOverlayBridge failed", it) }
 
         viewModelScope.launch {
-            launch { checkForUpdates(silent = true) }
+            launch {
+                runCatching { checkForUpdates(silent = true) }
+                    .onFailure { android.util.Log.e("VenomStartup", "checkForUpdates failed", it) }
+            }
             delay(1400L)
             _uiState.update { state ->
                 if (state.currentScreen == AppScreen.Splash) {

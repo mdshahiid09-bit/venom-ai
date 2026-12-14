@@ -92,8 +92,12 @@ class TaskAgentOrchestrator(
                 configStore.saveConfig(cfg)
             }
             // Auto-start Built-In Linux Engine automatically whenever RootFS is installed
-            if (com.venomai.free.terminal.VenomLinuxEnvManager.isInstalled(appContext) || cfg.agyKeepAlive24x7) {
-                com.venomai.free.terminal.VenomBridgeService.start(appContext, keepAlive24x7 = cfg.agyKeepAlive24x7)
+            runCatching {
+                if (com.venomai.free.terminal.VenomLinuxEnvManager.isInstalled(appContext) || cfg.agyKeepAlive24x7) {
+                    com.venomai.free.terminal.VenomBridgeService.start(appContext, keepAlive24x7 = cfg.agyKeepAlive24x7)
+                }
+            }.onFailure { err ->
+                android.util.Log.e("VenomStartup", "TaskAgent bridge startup skipped safely", err)
             }
             val cached = configStore.loadCachedModels(cfg.primaryProvider)
             val hist = if (cfg.keepTaskHistory) configStore.loadHistory() else emptyList()

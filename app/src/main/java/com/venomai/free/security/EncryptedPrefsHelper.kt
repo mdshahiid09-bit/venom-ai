@@ -7,6 +7,7 @@ import android.util.Log
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import java.io.File
+import java.security.KeyStore
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArraySet
 
@@ -29,6 +30,27 @@ object EncryptedPrefsHelper {
         createInternal(appCtx, prefsName)?.let { return it }
 
         // Recover once by clearing corrupted encrypted backing file and retrying.
+        deletePrefsBackingFile(appCtx, prefsName)
+
+        createInternal(appCtx, prefsName)?.let {
+            Log.w(TAG, "Recovered encrypted preferences store '$prefsName' after AEAD/file error")
+            return it
+        }
+
+        // If Keystore master key itself is corrupted (e.g. after APK reinstall/OS restore), reset alias and retry once.
+        clearCorruptedMasterKeyAlias()
+        deletePrefsBackingFile(appCtx, prefsName)
+
+        createInternal(appCtx, prefsName)?.let {
+            Log.w(TAG, "Recovered encrypted preferences store '$prefsName' after Keystore master key reset")
+            return it
+        }
+
+        Log.e(TAG, "EncryptedSharedPreferences unavailable for '$prefsName'; using ephemeral in-memory vault")
+        return EphemeralInMemorySharedPreferences()
+    }
+
+    private fun deletePrefsBackingFile(appCtx: Context, prefsName: String) {
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 appCtx.deleteSharedPreferences(prefsName)
@@ -37,14 +59,16 @@ object EncryptedPrefsHelper {
                 if (file.exists()) file.delete()
             }
         }
+    }
 
-        createInternal(appCtx, prefsName)?.let {
-            Log.w(TAG, "Recovered encrypted preferences store '$prefsName' after Keystore error")
-            return it
+    private fun clearCorruptedMasterKeyAlias() {
+        runCatching {
+            val ks = KeyStore.getInstance("AndroidKeyStore")
+            ks.load(null)
+            if (ks.containsAlias(MasterKey.DEFAULT_MASTER_KEY_ALIAS)) {
+                ks.deleteEntry(MasterKey.DEFAULT_MASTER_KEY_ALIAS)
+            }
         }
-
-        Log.e(TAG, "EncryptedSharedPreferences unavailable for '$prefsName'; using ephemeral in-memory vault")
-        return EphemeralInMemorySharedPreferences()
     }
 
     /**
