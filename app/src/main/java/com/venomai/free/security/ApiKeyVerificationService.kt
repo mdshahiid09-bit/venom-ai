@@ -2,8 +2,11 @@ package com.venomai.free.security
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
 sealed class ApiKeyVerificationResult {
@@ -27,6 +30,8 @@ sealed class ApiKeyVerificationResult {
  * - Never trusts user chat claims ("I added my API key").
  * - A key is marked validated ONLY after format check AND a live 2xx response from the provider.
  * - HTTP 401/403 returns [ApiKeyVerificationResult.Invalid] so callers immediately revoke access.
+ * - Supports both Google AI Studio (`AIza...`) and Vertex AI Express Mode (`AQ....`) keys
+ *   with automatic HTTP 404 fallback endpoints (`countTokens` -> `models`).
  */
 class ApiKeyVerificationService(
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
@@ -88,7 +93,9 @@ class ApiKeyVerificationService(
     }
 
     /**
-     * Performs a lightweight live validation call (GET /models) against the chosen provider.
+     * Performs a lightweight live validation call against the chosen provider.
+     * For Gemini (`AIza` and Vertex Express `AQ.`), automatically tries fallback
+     * endpoints if a specific route returns HTTP 404.
      */
     suspend fun verifyLive(
         providerId: String,
@@ -109,52 +116,85 @@ class ApiKeyVerificationService(
             )
         }
 
-        val request = buildLightweightValidationRequest(normalizedProvider, cleanedKey, effectiveBase)
-            ?: return@withContext ApiKeyVerificationResult.Invalid(
+        val requests = buildValidationRequests(normalizedProvider, cleanedKey, effectiveBase)
+        if (requests.isEmpty()) {
+            return@withContext ApiKeyVerificationResult.Invalid(
                 httpCode = 0,
                 reason = "Invalid endpoint URL for $normalizedProvider.",
                 isFormatError = true
             )
+        }
 
-        runCatching {
-            httpClient.newCall(request).execute().use { response ->
-                val code = response.code
-                when {
-                    code in 200..299 -> {
-                        val record = ApiKeyVerificationRecord(
-                            providerId = normalizedProvider,
-                            baseUrl = effectiveBase,
-                            modelId = modelId.trim(),
-                            keyFingerprint = ApiKeyFingerprinter.sha256Hex(cleanedKey),
-                            validated = true,
-                            validatedAt = nowProvider(),
-                            lastFailureReason = ""
-                        )
-                        ApiKeyVerificationResult.Valid(
-                            record = record,
-                            message = "Live verification succeeded ($normalizedProvider)."
-                        )
-                    }
-                    code == 401 || code == 403 -> {
-                        ApiKeyVerificationResult.Invalid(
-                            httpCode = code,
-                            reason = "Authentication rejected by $normalizedProvider (HTTP $code). Key is invalid or revoked."
-                        )
-                    }
-                    else -> {
-                        ApiKeyVerificationResult.Invalid(
-                            httpCode = code,
-                            reason = "$normalizedProvider validation failed (HTTP $code)."
-                        )
+        var lastInvalid: ApiKeyVerificationResult.Invalid? = null
+
+        for ((idx, request) in requests.withIndex()) {
+            val attempt = runCatching {
+                httpClient.newCall(request).execute().use { response ->
+                    val code = response.code
+                    val errSnippet = if (code !in 200..299) {
+                        runCatching { response.body?.string().orEmpty().take(300) }.getOrDefault("")
+                    } else ""
+                    when {
+                        code in 200..299 -> {
+                            val record = ApiKeyVerificationRecord(
+                                providerId = normalizedProvider,
+                                baseUrl = effectiveBase,
+                                modelId = modelId.trim(),
+                                keyFingerprint = ApiKeyFingerprinter.sha256Hex(cleanedKey),
+                                validated = true,
+                                validatedAt = nowProvider(),
+                                lastFailureReason = ""
+                            )
+                            ApiKeyVerificationResult.Valid(
+                                record = record,
+                                message = "Live verification succeeded ($normalizedProvider)."
+                            )
+                        }
+                        code == 401 || code == 403 -> {
+                            ApiKeyVerificationResult.Invalid(
+                                httpCode = code,
+                                reason = "Authentication rejected by $normalizedProvider (HTTP $code). Key is invalid or revoked."
+                            )
+                        }
+                        code == 400 && errSnippet.contains("API_KEY_INVALID", ignoreCase = true) -> {
+                            ApiKeyVerificationResult.Invalid(
+                                httpCode = 400,
+                                reason = "Gemini API key is invalid or expired (API_KEY_INVALID)."
+                            )
+                        }
+                        else -> {
+                            ApiKeyVerificationResult.Invalid(
+                                httpCode = code,
+                                reason = "$normalizedProvider validation failed (HTTP $code)."
+                            )
+                        }
                     }
                 }
+            }.getOrElse { err ->
+                ApiKeyVerificationResult.Invalid(
+                    httpCode = 0,
+                    reason = "Network error during live key verification: ${err.message ?: "connection failed"}."
+                )
             }
-        }.getOrElse { err ->
-            ApiKeyVerificationResult.Invalid(
-                httpCode = 0,
-                reason = "Network error during live key verification: ${err.message ?: "connection failed"}."
-            )
+
+            if (attempt is ApiKeyVerificationResult.Valid) {
+                return@withContext attempt
+            }
+
+            val inv = attempt as ApiKeyVerificationResult.Invalid
+            lastInvalid = inv
+            val hasNext = idx < requests.lastIndex
+            // Retry fallback endpoint only on HTTP 404 or transient 400 route mismatch (not auth failure)
+            val shouldFallback = hasNext && (inv.httpCode == 404 || (inv.httpCode == 400 && !inv.reason.contains("API_KEY_INVALID", ignoreCase = true)))
+            if (!shouldFallback) {
+                return@withContext inv
+            }
         }
+
+        lastInvalid ?: ApiKeyVerificationResult.Invalid(
+            httpCode = 0,
+            reason = "$normalizedProvider validation failed."
+        )
     }
 
     private fun resolveBaseUrl(providerId: String, baseUrl: String): String {
@@ -170,23 +210,59 @@ class ApiKeyVerificationService(
         }
     }
 
-    private fun buildLightweightValidationRequest(
+    private fun buildValidationRequests(
         providerId: String,
         cleanedKey: String,
         effectiveBase: String
-    ): Request? {
-        if (effectiveBase.isBlank()) return null
-        return runCatching {
-            when (providerId) {
-                "GEMINI" -> {
-                    val url = if (cleanedKey.startsWith("AQ.")) {
-                        "https://aiplatform.googleapis.com/v1/publishers/google/models?key=$cleanedKey"
-                    } else {
-                        "$effectiveBase/models?pageSize=1&key=$cleanedKey"
+    ): List<Request> {
+        if (effectiveBase.isBlank()) return emptyList()
+        val encodedKey = runCatching { URLEncoder.encode(cleanedKey, "UTF-8") }.getOrDefault(cleanedKey)
+        val jsonMedia = "application/json; charset=utf-8".toMediaType()
+        val pingPayload = """{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}"""
+
+        return when (providerId) {
+            "GEMINI" -> {
+                val out = mutableListOf<Request>()
+                if (cleanedKey.startsWith("AQ.")) {
+                    // Vertex AI Express Mode keys do NOT support GET /publishers/google/models (returns HTTP 404).
+                    // Use zero-cost countTokens POST on gemini-2.5-flash, with fallbacks.
+                    runCatching {
+                        out += Request.Builder()
+                            .url("https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:countTokens?key=$encodedKey")
+                            .post(pingPayload.toRequestBody(jsonMedia))
+                            .build()
                     }
-                    Request.Builder().url(url).get().build()
+                    runCatching {
+                        out += Request.Builder()
+                            .url("https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.0-flash:countTokens?key=$encodedKey")
+                            .post(pingPayload.toRequestBody(jsonMedia))
+                            .build()
+                    }
+                    runCatching {
+                        out += Request.Builder()
+                            .url("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1&key=$encodedKey")
+                            .get()
+                            .build()
+                    }
+                } else {
+                    // Standard Google AI Studio (AIza...) key: fast GET /models + countTokens fallback
+                    runCatching {
+                        out += Request.Builder()
+                            .url("$effectiveBase/models?pageSize=1&key=$encodedKey")
+                            .get()
+                            .build()
+                    }
+                    runCatching {
+                        out += Request.Builder()
+                            .url("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:countTokens?key=$encodedKey")
+                            .post(pingPayload.toRequestBody(jsonMedia))
+                            .build()
+                    }
                 }
-                else -> {
+                out
+            }
+            else -> {
+                val req = runCatching {
                     val url = if (effectiveBase.endsWith("/models")) effectiveBase else "$effectiveBase/models"
                     val builder = Request.Builder()
                         .url(url)
@@ -197,9 +273,10 @@ class ApiKeyVerificationService(
                         builder.header("X-Title", "Venom AI")
                     }
                     builder.build()
-                }
+                }.getOrNull()
+                listOfNotNull(req)
             }
-        }.getOrNull()
+        }
     }
 
     companion object {
