@@ -1836,7 +1836,7 @@ private fun BigWorkspaceExplorerDialog(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(ClayColors.BgLight)
+                .background(ClayColors.BgTop)
                 .padding(16.dp)
         ) {
             Row(
