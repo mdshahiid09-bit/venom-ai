@@ -4,6 +4,20 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.venomai.free.terminal.VenomLinuxSandbox
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -105,6 +119,7 @@ fun TasksTabBody(
     onRegenerateMedia: (TaskMediaArtifact, String) -> Unit,
     onOpenTaskSettings: () -> Unit,
     onFeedback: (String) -> Unit,
+    onNavigateBackToTranscript: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val listState = rememberLazyListState()
@@ -120,6 +135,60 @@ fun TasksTabBody(
     var attachNotice by remember { mutableStateOf<String?>(null) }
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
     var previewArtifact by remember { mutableStateOf<TaskMediaArtifact?>(null) }
+    var showBigWorkspaceModal by remember { mutableStateOf(false) }
+    var showRunningBackDialog by remember { mutableStateOf(false) }
+    var workspaceRefreshTick by remember { mutableStateOf(0) }
+    val workspaceSummary = remember(workspaceRefreshTick, taskState.messages.size, taskState.isRunning) {
+        VenomLinuxSandbox.inspectBigWorkspace(context)
+    }
+
+    BackHandler(enabled = true) {
+        when {
+            previewArtifact != null -> previewArtifact = null
+            showBigWorkspaceModal -> showBigWorkspaceModal = false
+            showModeMenu -> showModeMenu = false
+            showMacrosRow -> showMacrosRow = false
+            taskState.isRunning -> showRunningBackDialog = true
+            else -> onNavigateBackToTranscript()
+        }
+    }
+
+    if (showRunningBackDialog) {
+        AlertDialog(
+            onDismissRequest = { showRunningBackDialog = false },
+            title = { Text("Task Chal Raha Hai", fontWeight = FontWeight.Bold) },
+            text = {
+                Text("Antigravity CLI abhi task run kar raha hai. Aap background me chalne de sakte ho ya Transcript tab par wapas ja sakte ho.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showRunningBackDialog = false
+                    onNavigateBackToTranscript()
+                }) {
+                    Text("Background Me Rakho")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRunningBackDialog = false }) {
+                    Text("Yahin Ruko")
+                }
+            }
+        )
+    }
+
+    if (showBigWorkspaceModal) {
+        BigWorkspaceExplorerDialog(
+            rootDir = File(workspaceSummary.rootPath),
+            summary = workspaceSummary,
+            onDismiss = { showBigWorkspaceModal = false },
+            onChanged = { workspaceRefreshTick++ },
+            onAskAgyOnFolder = { folderPath ->
+                showBigWorkspaceModal = false
+                inputText = "Open workspace folder $folderPath and inspect all files."
+            },
+            onFeedback = onFeedback
+        )
+    }
 
     val imagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetMultipleContents()
@@ -205,6 +274,50 @@ fun TasksTabBody(
     }
 
     Column(modifier = modifier.fillMaxSize()) {
+        // Big Workspace Quick Bar (2.0 GB Workspace + File Explorer)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 6.dp)
+                .claySurface(color = ClayColors.SurfaceSoft, cornerRadius = 16.dp, depth = 4.dp)
+                .clickable { showBigWorkspaceModal = true }
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (workspaceSummary.isExternalStorage) "Big Workspace • VenomProjects" else "Big Workspace • Local Sandbox",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = ClayColors.TextDark,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val usedMb = workspaceSummary.usedBytes / (1024f * 1024f)
+                val capGb = workspaceSummary.capBytes / (1024f * 1024f * 1024f)
+                Text(
+                    text = "${workspaceSummary.totalFolders} folders • ${workspaceSummary.totalFiles} files • ${"%.1f".format(usedMb)} MB / ${"%.1f".format(capGb)} GB",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ClayColors.TextMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(ClayColors.AccentBlue.copy(alpha = 0.14f))
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
+            ) {
+                Text(
+                    text = "Open Workspace",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ClayColors.AccentBlue,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
         // 2-Second Subtle Hidden Terminal Status Chip
         AnimatedVisibility(
             visible = !taskState.subtleTerminalChip.isNullOrBlank(),
@@ -1185,11 +1298,13 @@ private fun GeminiThinkingTimelineCard(
     activeStepLabel: String?,
     liveWorkSteps: List<com.venomai.free.taskagent.LiveWorkStep> = emptyList()
 ) {
-    var expanded by remember(isRunning) { mutableStateOf(isRunning) }
+    var userToggled by remember { mutableStateOf<Boolean?>(null) }
+    val expanded = userToggled ?: isRunning
+    val totalSteps = (steps.size + liveWorkSteps.size).coerceAtLeast(1)
     val headerTitle = when {
         isRunning -> "Thinking it through"
-        steps.size == 1 -> "Worked through 1 terminal step"
-        else -> "Worked through ${steps.size} terminal steps"
+        totalSteps == 1 -> "Worked through 1 step"
+        else -> "Worked through $totalSteps steps"
     }
 
     Column(
@@ -1197,11 +1312,11 @@ private fun GeminiThinkingTimelineCard(
             .fillMaxWidth()
             .padding(vertical = 2.dp)
     ) {
-        // Collapsible Gemini-style header row ("Thinking it through >")
+        // Collapsible Gemini-style header row ("Thinking it through ^")
         Row(
             modifier = Modifier
                 .clip(RoundedCornerShape(14.dp))
-                .clickable { expanded = !expanded }
+                .clickable { userToggled = !expanded }
                 .padding(horizontal = 6.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1210,7 +1325,7 @@ private fun GeminiThinkingTimelineCard(
                 CircularProgressIndicator(
                     modifier = Modifier.size(14.dp),
                     strokeWidth = 2.dp,
-                    color = ClayColors.TextDark
+                    color = ClayColors.AccentBlue
                 )
             } else {
                 Box(
@@ -1227,7 +1342,7 @@ private fun GeminiThinkingTimelineCard(
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                text = if (expanded) "⌄" else "›",
+                text = if (expanded) "⌃" else "›",
                 style = MaterialTheme.typography.titleSmall,
                 color = ClayColors.TextMuted,
                 fontWeight = FontWeight.Bold
@@ -1245,7 +1360,7 @@ private fun GeminiThinkingTimelineCard(
                     val isHighlight = !isRunning && idx == steps.lastIndex
                     GeminiTimelineRow(
                         label = formatFriendlyTimelineStep(step),
-                        badgeText = badgeForToolIcon(step.toolName),
+                        iconType = step.toolName ?: "cmd",
                         isActive = false,
                         isHighlight = isHighlight,
                         isError = step.isError,
@@ -1255,11 +1370,11 @@ private fun GeminiThinkingTimelineCard(
                 liveWorkSteps.forEachIndexed { idx, ls ->
                     val isLastLive = idx == liveWorkSteps.lastIndex
                     val displayLine = if (ls.detail.isNotBlank() && !ls.title.contains(ls.detail)) {
-                        "${ls.title}  •  ${ls.detail}"
+                        "${ls.title} — ${ls.detail}"
                     } else ls.title
                     GeminiTimelineRow(
                         label = displayLine,
-                        badgeText = badgeForToolIcon(ls.icon),
+                        iconType = ls.icon,
                         isActive = isRunning && isLastLive,
                         isHighlight = isLastLive,
                         isError = ls.icon == "error",
@@ -1269,7 +1384,7 @@ private fun GeminiThinkingTimelineCard(
                 if (isRunning && liveWorkSteps.isEmpty() && !activeStepLabel.isNullOrBlank()) {
                     GeminiTimelineRow(
                         label = activeStepLabel,
-                        badgeText = ">_",
+                        iconType = "think",
                         isActive = true,
                         isHighlight = true,
                         isError = false,
@@ -1281,90 +1396,124 @@ private fun GeminiThinkingTimelineCard(
     }
 }
 
-private fun badgeForToolIcon(icon: String?): String = when (icon?.lowercase()) {
-    "file", "write_file" -> "NEW"
-    "edit", "edit_file" -> "EDT"
-    "cmd", "run_shell" -> ">_"
-    "read" -> "RD"
-    "search" -> "SRC"
-    "think" -> "AI"
-    "ok" -> "OK"
-    "error" -> "!"
-    else -> ">_"
+@Composable
+private fun GeminiStepVectorIcon(
+    iconType: String,
+    tint: Color,
+    modifier: Modifier = Modifier
+) {
+    val kind = iconType.lowercase()
+    Canvas(modifier = modifier.size(16.dp)) {
+        val w = size.width
+        val h = size.height
+        val stroke = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        when {
+            kind in setOf("search", "read", "list_dir") -> {
+                // Magnifying glass / scan icon
+                drawCircle(color = tint, radius = w * 0.28f, center = Offset(w * 0.42f, h * 0.42f), style = stroke)
+                drawLine(color = tint, start = Offset(w * 0.64f, h * 0.64f), end = Offset(w * 0.88f, h * 0.88f), strokeWidth = 1.6.dp.toPx(), cap = StrokeCap.Round)
+            }
+            kind in setOf("file", "write_file", "edit", "edit_file") -> {
+                // Document / code file icon
+                drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(w * 0.18f, h * 0.10f),
+                    size = Size(w * 0.64f, h * 0.80f),
+                    cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
+                    style = stroke
+                )
+                drawLine(color = tint, start = Offset(w * 0.34f, h * 0.42f), end = Offset(w * 0.66f, h * 0.42f), strokeWidth = 1.3.dp.toPx(), cap = StrokeCap.Round)
+                drawLine(color = tint, start = Offset(w * 0.34f, h * 0.62f), end = Offset(w * 0.58f, h * 0.62f), strokeWidth = 1.3.dp.toPx(), cap = StrokeCap.Round)
+            }
+            kind == "error" -> {
+                drawCircle(color = tint, radius = w * 0.40f, center = Offset(w * 0.5f, h * 0.5f), style = stroke)
+                drawLine(color = tint, start = Offset(w * 0.5f, h * 0.28f), end = Offset(w * 0.5f, h * 0.55f), strokeWidth = 1.6.dp.toPx(), cap = StrokeCap.Round)
+                drawCircle(color = tint, radius = 1.dp.toPx(), center = Offset(w * 0.5f, h * 0.72f))
+            }
+            kind == "ok" -> {
+                val p = Path().apply {
+                    moveTo(w * 0.20f, h * 0.52f)
+                    lineTo(w * 0.42f, h * 0.74f)
+                    lineTo(w * 0.82f, h * 0.28f)
+                }
+                drawPath(path = p, color = tint, style = stroke)
+            }
+            kind == "think" -> {
+                // Sparkle / thought node
+                drawCircle(color = tint, radius = w * 0.20f, center = Offset(w * 0.5f, h * 0.5f), style = stroke)
+                drawLine(color = tint, start = Offset(w * 0.5f, h * 0.10f), end = Offset(w * 0.5f, h * 0.24f), strokeWidth = 1.4.dp.toPx(), cap = StrokeCap.Round)
+                drawLine(color = tint, start = Offset(w * 0.5f, h * 0.76f), end = Offset(w * 0.5f, h * 0.90f), strokeWidth = 1.4.dp.toPx(), cap = StrokeCap.Round)
+                drawLine(color = tint, start = Offset(w * 0.10f, h * 0.5f), end = Offset(w * 0.24f, h * 0.5f), strokeWidth = 1.4.dp.toPx(), cap = StrokeCap.Round)
+                drawLine(color = tint, start = Offset(w * 0.76f, h * 0.5f), end = Offset(w * 0.90f, h * 0.5f), strokeWidth = 1.4.dp.toPx(), cap = StrokeCap.Round)
+            }
+            else -> {
+                // Terminal prompt >_
+                val p = Path().apply {
+                    moveTo(w * 0.18f, h * 0.28f)
+                    lineTo(w * 0.44f, h * 0.50f)
+                    lineTo(w * 0.18f, h * 0.72f)
+                }
+                drawPath(path = p, color = tint, style = stroke)
+                drawLine(color = tint, start = Offset(w * 0.52f, h * 0.72f), end = Offset(w * 0.84f, h * 0.72f), strokeWidth = 1.5.dp.toPx(), cap = StrokeCap.Round)
+            }
+        }
+    }
 }
 
 @Composable
 private fun GeminiTimelineRow(
     label: String,
-    badgeText: String = ">_",
+    iconType: String = "cmd",
     isActive: Boolean,
     isHighlight: Boolean,
     isError: Boolean,
     showConnectorBelow: Boolean
 ) {
+    val tint = when {
+        isError -> Color(0xFFFB7185)
+        isActive || isHighlight -> ClayColors.TextDark
+        else -> ClayColors.TextMuted.copy(alpha = 0.65f)
+    }
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Left vertical rail with Gemini-style mini terminal monitor icon + line
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.width(30.dp)
+            modifier = Modifier.width(24.dp)
         ) {
             Box(
-                modifier = Modifier
-                    .size(width = 28.dp, height = 17.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .border(
-                        width = 1.2.dp,
-                        color = when {
-                            isError -> Color(0xFFFB7185)
-                            isActive || isHighlight -> ClayColors.TextDark
-                            else -> ClayColors.TextMuted.copy(alpha = 0.45f)
-                        },
-                        shape = RoundedCornerShape(4.dp)
-                    )
-                    .background(Color.Transparent),
+                modifier = Modifier.size(20.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = if (isError) "!" else badgeText,
-                    fontSize = 8.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = when {
-                        isError -> Color(0xFFFB7185)
-                        isActive || isHighlight -> ClayColors.TextDark
-                        else -> ClayColors.TextMuted.copy(alpha = 0.55f)
-                    }
-                )
+                GeminiStepVectorIcon(iconType = iconType, tint = tint)
             }
             if (showConnectorBelow) {
                 Box(
                     modifier = Modifier
-                        .padding(vertical = 3.dp)
+                        .padding(vertical = 2.dp)
                         .width(1.5.dp)
-                        .height(22.dp)
+                        .height(16.dp)
                         .background(ClayColors.TextMuted.copy(alpha = 0.22f))
                 )
             }
         }
 
-        // Right human-readable step text
         Text(
             text = label,
             style = MaterialTheme.typography.bodySmall,
             color = when {
                 isError -> Color(0xFFFB7185)
                 isActive || isHighlight -> ClayColors.TextDark
-                else -> ClayColors.TextMuted.copy(alpha = 0.72f)
+                else -> ClayColors.TextMuted.copy(alpha = 0.78f)
             },
             fontWeight = if (isActive || isHighlight) FontWeight.Medium else FontWeight.Normal,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
                 .weight(1f)
-                .padding(bottom = if (showConnectorBelow) 10.dp else 2.dp)
+                .padding(bottom = if (showConnectorBelow) 8.dp else 2.dp)
         )
     }
 }
@@ -1648,5 +1797,227 @@ private fun LocalhostPreviewInlineCard(url: String) {
                 )
             }
         }
+    }
+}
+
+
+@Composable
+private fun BigWorkspaceExplorerDialog(
+    rootDir: File,
+    summary: VenomLinuxSandbox.BigWorkspaceSummary,
+    onDismiss: () -> Unit,
+    onChanged: () -> Unit,
+    onAskAgyOnFolder: (String) -> Unit,
+    onFeedback: (String) -> Unit
+) {
+    var currentDir by remember(rootDir) { mutableStateOf(rootDir) }
+    var refreshKey by remember { mutableStateOf(0) }
+    var newFolderName by remember { mutableStateOf("") }
+    var showNewFolderDialog by remember { mutableStateOf(false) }
+    var inspectingFile by remember { mutableStateOf<File?>(null) }
+    var editingText by remember { mutableStateOf("") }
+    var deleteTarget by remember { mutableStateOf<File?>(null) }
+
+    val entries = remember(currentDir, refreshKey) {
+        (currentDir.listFiles()?.toList().orEmpty())
+            .sortedWith(compareBy<File> { !it.isDirectory }.thenBy { it.name.lowercase() })
+    }
+
+    Dialog(
+        onDismissRequest = {
+            when {
+                inspectingFile != null -> inspectingFile = null
+                currentDir.absolutePath != rootDir.absolutePath -> currentDir = currentDir.parentFile ?: rootDir
+                else -> onDismiss()
+            }
+        },
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(ClayColors.BgLight)
+                .padding(16.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Big Coding Workspace (2.0 GB)",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = ClayColors.TextDark,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = currentDir.absolutePath,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ClayColors.TextMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (currentDir.absolutePath != rootDir.absolutePath) {
+                        MiniCardButton(label = "Up") {
+                            currentDir = currentDir.parentFile ?: rootDir
+                        }
+                    }
+                    MiniCardButton(label = "+ Folder") { showNewFolderDialog = true }
+                    MiniCardButton(label = "Close") { onDismiss() }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            if (inspectingFile != null) {
+                val f = inspectingFile!!
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = f.name,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = ClayColors.TextDark,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MiniCardButton(label = "Save") {
+                            runCatching {
+                                f.writeText(editingText)
+                                onFeedback("Saved ${f.name}")
+                                onChanged()
+                                refreshKey++
+                            }.onFailure { onFeedback("Save failed: ${it.message}") }
+                        }
+                        MiniCardButton(label = "Back") { inspectingFile = null }
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = editingText,
+                    onValueChange = { editingText = it },
+                    modifier = Modifier.fillMaxSize(),
+                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
+                )
+            } else if (entries.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Workspace folder khali hai.
+'+ Folder' dabao ya Antigravity CLI se project banwao.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ClayColors.TextMuted,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(entries, key = { it.absolutePath }) { item ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .claySurface(color = ClayColors.SurfaceSoft, cornerRadius = 14.dp, depth = 4.dp)
+                                .clickable {
+                                    if (item.isDirectory) {
+                                        currentDir = item
+                                    } else {
+                                        inspectingFile = item
+                                        editingText = runCatching { item.readText().take(120_000) }.getOrDefault("")
+                                    }
+                                }
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (item.isDirectory) "📁 ${item.name}" else "📄 ${item.name}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = ClayColors.TextDark,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (item.isDirectory) "${item.listFiles()?.size ?: 0} items" else "${item.length() / 1024} KB",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ClayColors.TextMuted
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (item.isDirectory) {
+                                    MiniCardButton(label = "Use with Agy") {
+                                        onAskAgyOnFolder(item.absolutePath)
+                                    }
+                                }
+                                MiniCardButton(label = "Del") {
+                                    deleteTarget = item
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showNewFolderDialog) {
+        AlertDialog(
+            onDismissRequest = { showNewFolderDialog = false },
+            title = { Text("Create Workspace Folder") },
+            text = {
+                OutlinedTextField(
+                    value = newFolderName,
+                    onValueChange = { newFolderName = it },
+                    placeholder = { Text("e.g. expense-tracker") },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val clean = newFolderName.trim().replace(Regex("[^a-zA-Z0-9._-]"), "-")
+                    if (clean.isNotBlank()) {
+                        File(currentDir, clean).mkdirs()
+                        newFolderName = ""
+                        showNewFolderDialog = false
+                        refreshKey++
+                        onChanged()
+                    }
+                }) { Text("Create") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNewFolderDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (deleteTarget != null) {
+        val target = deleteTarget!!
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("Delete ${target.name}?") },
+            text = { Text("Ye action undo nahi ho sakta.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    target.deleteRecursively()
+                    deleteTarget = null
+                    refreshKey++
+                    onChanged()
+                }) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) { Text("Cancel") }
+            }
+        )
     }
 }

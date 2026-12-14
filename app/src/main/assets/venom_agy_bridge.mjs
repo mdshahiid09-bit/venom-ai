@@ -627,7 +627,7 @@ function buildToolStepEvent(rawName, input) {
     return {
       type: "step",
       icon: "file",
-      title: shortFile ? `Creating ${shortFile}` : `Writing file (${name})`,
+      title: shortFile ? `Created ${shortFile}` : `Creating file (${name})`,
       detail: filePath ? String(filePath) : "",
     };
   }
@@ -635,7 +635,7 @@ function buildToolStepEvent(rawName, input) {
     return {
       type: "step",
       icon: "edit",
-      title: shortFile ? `Editing ${shortFile}` : `Updating code (${name})`,
+      title: shortFile ? `Edited ${shortFile}` : `Updating code (${name})`,
       detail: filePath ? String(filePath) : "",
     };
   }
@@ -643,7 +643,7 @@ function buildToolStepEvent(rawName, input) {
     return {
       type: "step",
       icon: "read",
-      title: shortFile ? `Reading ${shortFile}` : `Inspecting files (${name})`,
+      title: shortFile ? `Read ${shortFile} to inspect implementation` : `Inspecting project files`,
       detail: filePath ? String(filePath) : "",
     };
   }
@@ -651,7 +651,7 @@ function buildToolStepEvent(rawName, input) {
     return {
       type: "step",
       icon: "cmd",
-      title: cmd ? `Running: ${String(cmd).slice(0, 64)}` : `Running shell command`,
+      title: cmd ? `Ran ${String(cmd).slice(0, 64)}` : `Running workspace command`,
       detail: cmd ? String(cmd).slice(0, 140) : "",
     };
   }
@@ -659,7 +659,7 @@ function buildToolStepEvent(rawName, input) {
     return {
       type: "step",
       icon: "search",
-      title: query ? `Searching: ${String(query).slice(0, 56)}` : `Scanning workspace (${name})`,
+      title: query ? `Scanning codebase for ${String(query).slice(0, 52)}` : (shortFile ? `Mapped ${shortFile}` : `Scanning your workspace structure`),
       detail: shortFile || String(query || ""),
     };
   }

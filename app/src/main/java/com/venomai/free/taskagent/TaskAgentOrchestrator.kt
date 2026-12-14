@@ -912,7 +912,7 @@ class TaskAgentOrchestrator(
             val workspaceDir = if (cfg.codingWorkspaceMode == "CUSTOM" && cfg.customCodingWorkspacePath.isNotBlank()) {
                 cfg.customCodingWorkspacePath.trim()
             } else {
-                com.venomai.free.terminal.VenomLinuxSandbox.getSandboxRoot(appContext).absolutePath
+                com.venomai.free.terminal.VenomLinuxSandbox.getBigWorkspaceRoot(appContext).absolutePath
             }
             val effectiveModel = selectedModel.ifBlank {
                 _uiState.value.agyBridgeStatus.models.firstOrNull().orEmpty()
@@ -940,7 +940,7 @@ class TaskAgentOrchestrator(
                     _uiState.update { st ->
                         st.copy(
                             activeStepLabel = liveStep.title,
-                            liveWorkSteps = (st.liveWorkSteps + liveStep).takeLast(30)
+                            liveWorkSteps = (st.liveWorkSteps + liveStep).takeLast(60)
                         )
                     }
                 },
@@ -970,7 +970,7 @@ class TaskAgentOrchestrator(
             }
 
             // Persist real live steps into the collapsible timeline history before the final answer
-            capturedSteps.takeLast(14).forEach { ls ->
+            capturedSteps.takeLast(50).forEach { ls ->
                 val detailSuffix = if (ls.detail.isNotBlank()) " — ${ls.detail}" else ""
                 appendMessage(
                     TaskChatMessage(
@@ -1346,7 +1346,7 @@ class TaskAgentOrchestrator(
             val (allowed, reason) = canUseAdvancedFeature("primary")
             if (!allowed) return FileOperationResult(false, reason!!)
         }
-        val sandboxRoot = com.venomai.free.terminal.VenomLinuxSandbox.getSandboxRoot(appContext).absolutePath
+        val sandboxRoot = com.venomai.free.terminal.VenomLinuxSandbox.getBigWorkspaceRoot(appContext).absolutePath
         val customDir = File(cfg.customCodingWorkspacePath.trim())
         val root = if (cfg.codingWorkspaceMode == "CUSTOM" && customDir.exists() && customDir.isDirectory) {
             customDir.absolutePath

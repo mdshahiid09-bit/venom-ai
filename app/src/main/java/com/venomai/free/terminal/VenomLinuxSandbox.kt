@@ -13,7 +13,7 @@ import java.io.File
 object VenomLinuxSandbox {
 
     const val SANDBOX_DIR_NAME = "venom_sandbox"
-    const val SOFT_CAP_BYTES: Long = 200L * 1024L * 1024L // 200 MB
+    const val SOFT_CAP_BYTES: Long = 2048L * 1024L * 1024L // 2.0 GB Big Workspace
 
     const val APK_BLOCK_MESSAGE =
         "APK/App building is disabled in Venom Linux Sandbox. You can create and edit PDF, TXT, MD, HTML/CSS/JS, JSON, CSV, RTF, Python/Shell scripts, and ZIP archives."
@@ -163,4 +163,57 @@ object VenomLinuxSandbox {
         }
         return deleted
     }
+
+    const val BIG_WORKSPACE_FOLDER = "VenomProjects"
+
+    data class BigWorkspaceSummary(
+        val rootPath: String,
+        val isExternalStorage: Boolean,
+        val totalFiles: Int,
+        val totalFolders: Int,
+        val usedBytes: Long,
+        val capBytes: Long = SOFT_CAP_BYTES
+    )
+
+    fun getBigWorkspaceRoot(context: Context): File {
+        val hasAllFiles = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            android.os.Environment.isExternalStorageManager()
+        } else {
+            true
+        }
+        if (hasAllFiles) {
+            val ext = File(android.os.Environment.getExternalStorageDirectory(), BIG_WORKSPACE_FOLDER)
+            if (runCatching { if (!ext.exists()) ext.mkdirs(); ext.exists() && ext.canWrite() }.getOrDefault(false)) {
+                return ext
+            }
+        }
+        return File(context.applicationContext.filesDir, "venom_big_workspace").apply {
+            if (!exists()) mkdirs()
+        }
+    }
+
+    fun inspectBigWorkspace(context: Context): BigWorkspaceSummary {
+        val root = getBigWorkspaceRoot(context)
+        var files = 0
+        var folders = 0
+        var bytes = 0L
+        root.walkTopDown().maxDepth(6).forEach { f ->
+            if (f != root) {
+                if (f.isDirectory) folders++ else {
+                    files++
+                    bytes += f.length()
+                }
+            }
+        }
+        val isExt = root.absolutePath.contains(BIG_WORKSPACE_FOLDER)
+        return BigWorkspaceSummary(
+            rootPath = root.absolutePath,
+            isExternalStorage = isExt,
+            totalFiles = files,
+            totalFolders = folders,
+            usedBytes = bytes,
+            capBytes = SOFT_CAP_BYTES
+        )
+    }
+
 }

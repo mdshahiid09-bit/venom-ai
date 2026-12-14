@@ -36,6 +36,7 @@ import android.media.ExifInterface
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Base64
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -404,6 +405,7 @@ fun ChatScreen(
                 onRegenerateMedia = onRegenerateTaskMedia,
                 onOpenTaskSettings = onOpenTaskSettings,
                 onFeedback = onTaskFeedback,
+                onNavigateBackToTranscript = { selectedChatTab = 0 },
                 modifier = Modifier.weight(1f)
             )
             return
