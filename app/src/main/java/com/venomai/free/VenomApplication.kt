@@ -9,6 +9,7 @@ class VenomApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        com.venomai.free.security.VenomCrashGuard.install(this)
         createNotificationChannels()
     }
 

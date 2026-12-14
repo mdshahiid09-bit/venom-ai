@@ -204,17 +204,29 @@ class FavoriteContactsRepository(private val prefs: SharedPreferences) {
 
         fun create(context: Context): FavoriteContactsRepository {
             val appCtx = context.applicationContext
-            val masterKey = MasterKey.Builder(appCtx)
-                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                .build()
-            val encrypted = EncryptedSharedPreferences.create(
-                appCtx,
-                PREFS_NAME,
-                masterKey,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-            )
-            return FavoriteContactsRepository(encrypted)
+            fun buildEnc(): SharedPreferences {
+                val masterKey = MasterKey.Builder(appCtx)
+                    .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                    .build()
+                return EncryptedSharedPreferences.create(
+                    appCtx,
+                    PREFS_NAME,
+                    masterKey,
+                    EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                    EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+                )
+            }
+            val prefs = try {
+                buildEnc()
+            } catch (_: Throwable) {
+                runCatching { appCtx.deleteSharedPreferences(PREFS_NAME) }
+                try {
+                    buildEnc()
+                } catch (_: Throwable) {
+                    appCtx.getSharedPreferences("${PREFS_NAME}_fallback", Context.MODE_PRIVATE)
+                }
+            }
+            return FavoriteContactsRepository(prefs)
         }
 
         fun normalizePhoneNumber(raw: String, defaultCountryCode: String = "+91"): String? {

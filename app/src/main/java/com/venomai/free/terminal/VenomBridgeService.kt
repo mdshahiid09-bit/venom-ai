@@ -84,7 +84,18 @@ class VenomBridgeService : Service() {
         saveKeepAlive(applicationContext, keepAlive)
 
         ensureNotificationChannel()
-        startForeground(NOTIFICATION_ID, buildNotification("Starting Built-In Linux Engine..."))
+        runCatching {
+            val notif = buildNotification("Starting Built-In Linux Engine...")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notif,
+                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notif)
+            }
+        }
 
         _state.update {
             it.copy(

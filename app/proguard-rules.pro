@@ -91,3 +91,27 @@
 -keep class ai.onnxruntime.** { *; }
 -dontwarn ai.onnxruntime.**
 -keep class com.venomai.free.comms.ScheduledStoryWorker { *; }
+
+# Phase 1 & 2 models & crash-safe serialization keep rules (v1.0.208)
+-keep class com.venomai.free.data.model.** { *; }
+-keep class com.venomai.free.whatsapp.** { *; }
+-keep class com.venomai.free.security.** { *; }
+-keep class com.venomai.free.taskagent.** { *; }
+-keep class com.venomai.free.terminal.** { *; }
+
+# Full Release APK crash-prevention keep rules (v1.0.209)
+-keep class com.venomai.free.modes.** { *; }
+-keep class com.venomai.free.rules.** { *; }
+-keep class com.venomai.free.media.** { *; }
+-keep class com.venomai.free.comms.** { *; }
+-keep class com.venomai.free.applock.** { *; }
+-keep class com.venomai.free.auth.** { *; }
+-keep class com.venomai.free.secret.** { *; }
+-keep class com.venomai.free.triggers.** { *; }
+-keep class com.venomai.free.voiceguardian.** { *; }
+-keep class com.venomai.free.data.contacts.** { *; }
+-keep class com.venomai.free.data.chat.** { *; }
+-keep class com.venomai.free.imagegen.** { *; }
+-keep class com.venomai.free.brain.** { *; }
+-keep class androidx.security.crypto.** { *; }
+-keep class com.google.crypto.tink.** { *; }

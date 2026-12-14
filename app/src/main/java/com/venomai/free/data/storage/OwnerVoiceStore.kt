@@ -31,7 +31,8 @@ class OwnerVoiceStore(context: Context) {
                 EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
                 EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
             )
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
+            runCatching { context.deleteSharedPreferences(PREFS_NAME) }
             context.getSharedPreferences(PREFS_FALLBACK, Context.MODE_PRIVATE)
         }
     }

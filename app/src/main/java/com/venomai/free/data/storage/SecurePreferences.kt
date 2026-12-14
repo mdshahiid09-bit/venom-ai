@@ -56,7 +56,8 @@ class SecurePreferences(context: Context) {
                 EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
                 EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
             )
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
+            runCatching { context.deleteSharedPreferences(SECURE_PREFS_NAME) }
             context.getSharedPreferences(SECURE_PREFS_FALLBACK, Context.MODE_PRIVATE)
         }
     }

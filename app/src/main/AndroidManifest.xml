@@ -119,6 +119,13 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".security.CrashDisplayActivity"
+            android:exported="false"
+            android:process=":crash"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+
+
         <service
             android:name=".data.live.LiveSessionService"
             android:enabled="true"

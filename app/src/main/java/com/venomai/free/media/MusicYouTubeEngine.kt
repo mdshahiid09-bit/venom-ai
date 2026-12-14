@@ -74,8 +74,9 @@ class MusicYouTubeStore(context: Context) {
             EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
         )
-    } catch (_: Exception) {
-        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    } catch (_: Throwable) {
+        runCatching { context.applicationContext.deleteSharedPreferences(PREFS_NAME) }
+        context.applicationContext.getSharedPreferences("${PREFS_NAME}_fallback", Context.MODE_PRIVATE)
     }
 
     fun load(): MusicYouTubeConfig = MusicYouTubeConfig(
