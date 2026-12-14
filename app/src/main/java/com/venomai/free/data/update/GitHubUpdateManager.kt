@@ -281,7 +281,7 @@ class GitHubUpdateManager(private val context: Context) {
     fun inspectDownloadedApk(apkFile: File): ApkArchiveVersion? {
         return try {
             val pm = appContext.packageManager
-            val archivePkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val rawArchivePkg = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 pm.getPackageArchiveInfo(
                     apkFile.absolutePath,
                     PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
@@ -292,9 +292,10 @@ class GitHubUpdateManager(private val context: Context) {
             } else {
                 @Suppress("DEPRECATION")
                 pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.GET_SIGNATURES)
-            } ?: return null
+            }
+            val archivePkgInfo = rawArchivePkg ?: return null
 
-            val installedPkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val rawInstalledPkg: android.content.pm.PackageInfo? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 pm.getPackageInfo(
                     appContext.packageName,
                     PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
@@ -306,6 +307,7 @@ class GitHubUpdateManager(private val context: Context) {
                 @Suppress("DEPRECATION")
                 pm.getPackageInfo(appContext.packageName, PackageManager.GET_SIGNATURES)
             }
+            val installedPkgInfo = rawInstalledPkg ?: return null
 
             val archiveDigests = extractSignatureSha256Set(archivePkgInfo)
             val installedDigests = extractSignatureSha256Set(installedPkgInfo)

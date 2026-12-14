@@ -234,7 +234,10 @@ class FirebaseRtdbRepository(
                     override fun doTransaction(currentData: MutableData): Transaction.Result {
                         rejectionOutcome = null
                         alreadyBoundOutcome = null
-                        val rootMap = (currentData.value as? Map<*, *>)?.toMutableMap() ?: mutableMapOf<Any, Any?>()
+                        val rootMap = mutableMapOf<String, Any?>()
+                        (currentData.value as? Map<*, *>)?.forEach { (k, v) ->
+                            if (k != null) rootMap[k.toString()] = v
+                        }
                         val existingOwnerUid = (rootMap["ownerUid"] as? String)?.trim().orEmpty()
                         val existingOwnerEmail = (rootMap["ownerEmail"] as? String)?.trim().orEmpty()
                         if (existingOwnerUid.isNotBlank() && ownerUid.isNotBlank() && existingOwnerUid != ownerUid) {

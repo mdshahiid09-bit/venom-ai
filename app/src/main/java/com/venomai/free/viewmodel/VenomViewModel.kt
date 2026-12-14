@@ -4841,7 +4841,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             return ApkValidationFailure("Security blocked: APK package '${apkInfo.packageName}' does not match ${appContext.packageName}.")
         }
         if (!apkInfo.signingCertMatchesInstalled) {
-            return ApkValidationFailure("Security blocked: APK signing certificate does not match the official ${DeveloperIdentity.APP_NAME} release key.")
+            return ApkValidationFailure("Security blocked: APK signing certificate does not match the official ${com.venomai.free.config.DeveloperIdentity.APP_NAME} release key.")
         }
         val currentVersion = updateManager.currentCleanVersion()
         val currentCode = BuildConfig.VERSION_CODE.toLong()
