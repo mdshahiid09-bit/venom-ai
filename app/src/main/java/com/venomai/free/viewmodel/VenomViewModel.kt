@@ -1180,24 +1180,24 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         val loadedFavSettings = runCatching { favoriteContactsRepo.getSettings() }
             .onFailure { android.util.Log.e("VenomStartup", "getSettings failed", it) }
             .getOrElse { com.venomai.free.data.contacts.FavoriteContactsSettings() }
-        _uiState.update {
-            it.copy(
+        _uiState.update { state ->
+            state.copy(
                 settings = loadedSettings,
-                chatVisionConfig = runCatching { storage.loadChatVisionConfig() }.getOrElse { it.chatVisionConfig },
+                chatVisionConfig = runCatching { storage.loadChatVisionConfig() }.getOrElse { state.chatVisionConfig },
                 favoriteContacts = loadedFavContacts,
                 favoriteContactsSettings = loadedFavSettings,
-                userProfile = runCatching { storage.loadUserProfile() }.getOrElse { it.userProfile },
-                customInstructions = runCatching { storage.loadCustomInstructions() }.getOrElse { it.customInstructions },
-                girlfriendMode = runCatching { storage.loadGirlfriendMode() }.getOrElse { it.girlfriendMode },
-                ownerVoiceConfig = runCatching { ownerVoiceStore.loadConfig() }.getOrElse { it.ownerVoiceConfig },
-                enrolledOwners = runCatching { ownerVoiceStore.loadOwners() }.getOrElse { it.enrolledOwners },
-                licenseState = runCatching { storage.loadCustomerLicenseState() }.getOrElse { it.licenseState },
-                appDarkMode = runCatching { storage.loadAppDarkMode() }.getOrElse { it.appDarkMode },
-                readingModeEnabled = runCatching { storage.loadReadingModeEnabled() }.getOrElse { it.readingModeEnabled },
-                ultraBatterySaver = runCatching { storage.loadUltraBatterySaverConfig() }.getOrElse { it.ultraBatterySaver },
-                dismissedAnnouncements = runCatching { storage.loadDismissedAnnouncements() }.getOrElse { emptyMap() },
-                dailyVoiceSecondsUsed = runCatching { storage.loadDailyVoiceSecondsUsed() }.getOrElse { 0 },
-                dailyGirlfriendSecondsUsed = runCatching { storage.loadDailyGirlfriendSecondsUsed() }.getOrElse { 0 },
+                userProfile = runCatching { storage.loadUserProfile() }.getOrElse { state.userProfile },
+                customInstructions = runCatching { storage.loadCustomInstructions() }.getOrElse { state.customInstructions },
+                girlfriendMode = runCatching { storage.loadGirlfriendMode() }.getOrElse { state.girlfriendMode },
+                ownerVoiceConfig = runCatching { ownerVoiceStore.loadConfig() }.getOrElse { state.ownerVoiceConfig },
+                enrolledOwners = runCatching { ownerVoiceStore.loadOwners() }.getOrElse { state.enrolledOwners },
+                licenseState = runCatching { storage.loadCustomerLicenseState() }.getOrElse { state.licenseState },
+                appDarkMode = runCatching { storage.loadAppDarkMode() }.getOrElse { state.appDarkMode },
+                readingModeEnabled = runCatching { storage.loadReadingModeEnabled() }.getOrElse { state.readingModeEnabled },
+                ultraBatterySaver = runCatching { storage.loadUltraBatterySaverConfig() }.getOrElse { state.ultraBatterySaver },
+                dismissedAnnouncements = runCatching { storage.loadDismissedAnnouncements() }.getOrElse { state.dismissedAnnouncements },
+                dailyVoiceSecondsUsed = runCatching { storage.loadDailyVoiceSecondsUsed() }.getOrElse { state.dailyVoiceSecondsUsed },
+                dailyGirlfriendSecondsUsed = runCatching { storage.loadDailyGirlfriendSecondsUsed() }.getOrElse { state.dailyGirlfriendSecondsUsed },
                 transcripts = loadedTranscripts,
                 memories = loadedMemories,
                 statusMessage = "Offline"
