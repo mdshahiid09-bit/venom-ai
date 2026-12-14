@@ -1,3 +1,8 @@
+## v1.0.208 (Build 209) — Startup Crash Guard, Keystore Recovery & ProGuard Hardening
+- Added `VenomCrashGuard` in `MainActivity.onCreate()` to log any uncaught crash stacktrace to `files/last_crash.txt`.
+- Hardened `SecurePreferences.createSecurePrefs()` to recover safely from Android Keystore / `EncryptedSharedPreferences` corruption (`Throwable` catch + clean reset fallback).
+- Wrapped `VenomViewModel.init` startup bridges in safe `runCatching` guards and added R8/ProGuard `-keep` rules for all Phase 1 & Phase 2 serializable/model packages.
+
 ## v1.0.207 (Build 208) — Gemini-Style Live Thinking Timeline, Tasks BackHandler & 2.0 GB Big Workspace
 - **Gemini-Style Live Thinking Timeline (`TasksTabContent.kt` + `venom_agy_bridge.mjs`)**: Collapsible `"Thinking it through ^"` live step timeline with custom Canvas vector icons (`search`, `file`, `edit`, `cmd`, `think`, `ok`, `error`), crisp human-readable action summaries, and 50-step retention.
 - **Tasks Tab `BackHandler` (`ChatScreen.kt` + `TasksTabContent.kt`)**: System Back button cleanly closes artifact preview, Big Workspace Explorer, or menus, prompts if a task is actively running (keep in background or stay), or returns to Live Transcript tab.

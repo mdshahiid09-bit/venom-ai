@@ -91,3 +91,10 @@
 -keep class ai.onnxruntime.** { *; }
 -dontwarn ai.onnxruntime.**
 -keep class com.venomai.free.comms.ScheduledStoryWorker { *; }
+
+# Phase 1 & 2 models & crash-safe serialization keep rules (v1.0.208)
+-keep class com.venomai.free.data.model.** { *; }
+-keep class com.venomai.free.whatsapp.** { *; }
+-keep class com.venomai.free.security.** { *; }
+-keep class com.venomai.free.taskagent.** { *; }
+-keep class com.venomai.free.terminal.** { *; }
