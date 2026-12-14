@@ -3,6 +3,7 @@ package com.venomai.free.data.live
 import android.annotation.SuppressLint
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioFormat
@@ -14,6 +15,8 @@ import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.AutomaticGainControl
 import android.media.audiofx.NoiseSuppressor
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.Process
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -88,6 +91,8 @@ class LiveAudioEngine(
     private val enrolledOwnersRef = AtomicReference<List<OwnerVoiceProfile>>(emptyList())
     private val voiceGuardianEngineRef = AtomicReference<com.venomai.free.voiceguardian.VoiceGuardianEngine?>(null)
     private val bluetoothMicActiveFlag = AtomicBoolean(false)
+    private val loudspeakerEnabledRef = AtomicBoolean(true)
+    @Volatile private var audioDeviceCallback: AudioDeviceCallback? = null
 
     @SuppressLint("MissingPermission")
     fun start(
@@ -195,29 +200,54 @@ class LiveAudioEngine(
 
     @Suppress("DEPRECATION")
     private fun configureCommunicationRouting(loudspeakerEnabled: Boolean) {
+        loudspeakerEnabledRef.set(loudspeakerEnabled)
         try {
-            val focusReq = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
-                .setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                        .build()
-                )
-                .setAcceptsDelayedFocusGain(false)
-                .setWillPauseWhenDucked(false)
-                .setOnAudioFocusChangeListener { focusChange ->
-                    val currentMode = runCatching { audioManager.mode }.getOrDefault(AudioManager.MODE_NORMAL)
-                    if (com.venomai.free.data.wakeword.MicrophoneCoexistencePolicy.shouldYieldLiveMicOnFocusLoss(focusChange, currentMode)) {
-                        scope.launch {
-                            stop()
-                            onExternalAudioFocusLost()
+            if (audioFocusRequest == null) {
+                val focusReq = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build()
+                    )
+                    .setAcceptsDelayedFocusGain(false)
+                    .setWillPauseWhenDucked(false)
+                    .setOnAudioFocusChangeListener { focusChange ->
+                        val currentMode = runCatching { audioManager.mode }.getOrDefault(AudioManager.MODE_NORMAL)
+                        if (com.venomai.free.data.wakeword.MicrophoneCoexistencePolicy.shouldYieldLiveMicOnFocusLoss(focusChange, currentMode)) {
+                            scope.launch {
+                                stop()
+                                onExternalAudioFocusLost()
+                            }
                         }
                     }
+                    .build()
+                audioFocusRequest = focusReq
+                audioManager.requestAudioFocus(focusReq)
+            }
+            if (audioDeviceCallback == null) {
+                val cb = object : AudioDeviceCallback() {
+                    override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+                        if (isRunning.get()) applyActiveCommunicationDevice(loudspeakerEnabledRef.get())
+                    }
+
+                    override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
+                        if (isRunning.get()) applyActiveCommunicationDevice(loudspeakerEnabledRef.get())
+                    }
                 }
-                .build()
-            audioFocusRequest = focusReq
-            audioManager.requestAudioFocus(focusReq)
+                audioDeviceCallback = cb
+                audioManager.registerAudioDeviceCallback(cb, Handler(Looper.getMainLooper()))
+            }
             audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+            applyActiveCommunicationDevice(loudspeakerEnabled)
+        } catch (_: Exception) {
+            // Safe fallback
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun applyActiveCommunicationDevice(loudspeakerEnabled: Boolean) {
+        try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val devices = audioManager.availableCommunicationDevices
                 val headsetPriority = listOf(
@@ -246,18 +276,28 @@ class LiveAudioEngine(
                 }
             } else {
                 val outputs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-                val hasExternalHeadset = outputs.any {
+                val hasBtSco = outputs.any {
                     it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
-                        it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                        it.type == AudioDeviceInfo.TYPE_BLE_HEADSET
+                }
+                val hasWiredOrUsb = outputs.any {
+                    it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
                         it.type == AudioDeviceInfo.TYPE_USB_HEADSET
                 }
-                bluetoothMicActiveFlag.set(
-                    outputs.any {
-                        it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
-                            it.type == AudioDeviceInfo.TYPE_BLE_HEADSET
+                bluetoothMicActiveFlag.set(hasBtSco)
+                if (hasBtSco) {
+                    audioManager.isSpeakerphoneOn = false
+                    if (!audioManager.isBluetoothScoOn) {
+                        audioManager.startBluetoothSco()
                     }
-                )
-                audioManager.isSpeakerphoneOn = if (hasExternalHeadset) false else loudspeakerEnabled
+                    audioManager.isBluetoothScoOn = true
+                } else {
+                    if (audioManager.isBluetoothScoOn) {
+                        audioManager.isBluetoothScoOn = false
+                        audioManager.stopBluetoothSco()
+                    }
+                    audioManager.isSpeakerphoneOn = if (hasWiredOrUsb) false else loudspeakerEnabled
+                }
             }
         } catch (_: Exception) {
             // Safe fallback
@@ -267,9 +307,17 @@ class LiveAudioEngine(
     @Suppress("DEPRECATION")
     private fun restoreAudioRouting() {
         try {
+            audioDeviceCallback?.let { cb ->
+                runCatching { audioManager.unregisterAudioDeviceCallback(cb) }
+                audioDeviceCallback = null
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 audioManager.clearCommunicationDevice()
             } else {
+                if (audioManager.isBluetoothScoOn) {
+                    audioManager.isBluetoothScoOn = false
+                    audioManager.stopBluetoothSco()
+                }
                 audioManager.isSpeakerphoneOn = false
             }
             audioManager.mode = AudioManager.MODE_NORMAL
@@ -561,7 +609,11 @@ class LiveAudioEngine(
                                 nowMs = now,
                                 verifyWindowFn = { combinedPcm ->
                                     if (voiceGuardianActive && voiceGuardian != null) {
-                                        val vg = voiceGuardian.verifyPcm16Bytes(combinedPcm, INPUT_SAMPLE_RATE)
+                                        val vg = voiceGuardian.verifyPcm16Bytes(
+                                            combinedPcm,
+                                            INPUT_SAMPLE_RATE,
+                                            com.venomai.free.voiceguardian.VoiceGuardianMath.MIN_LIVE_VERIFY_DURATION_MS
+                                        )
                                         VoiceVerificationDecision(
                                             allowed = vg.isOwner,
                                             similarity = vg.score,
@@ -830,7 +882,11 @@ class LiveAudioEngine(
         val pcm = out.toByteArray()
         val guardian = voiceGuardianEngineRef.get()
         if (guardian != null && guardian.isGateActive()) {
-            val vg = guardian.verifyPcm16Bytes(pcm, INPUT_SAMPLE_RATE)
+            val vg = guardian.verifyPcm16Bytes(
+                pcm,
+                INPUT_SAMPLE_RATE,
+                com.venomai.free.voiceguardian.VoiceGuardianMath.MIN_LIVE_VERIFY_DURATION_MS
+            )
             return VoiceVerificationDecision(
                 allowed = vg.isOwner,
                 similarity = vg.score,

@@ -2,11 +2,14 @@ package com.venomai.free.whatsapp
 
 import android.content.Context
 import android.provider.Settings
+import com.venomai.free.security.EncryptedPrefsHelper
 
 class WhatsAppBridgeConfigStore(context: Context) {
 
     private val appContext = context.applicationContext
-    private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val prefs = EncryptedPrefsHelper.create(appContext, ENCRYPTED_PREFS_NAME).also { encrypted ->
+        EncryptedPrefsHelper.migratePlaintextAndDelete(appContext, LEGACY_PLAIN_PREFS_NAME, encrypted)
+    }
 
     fun load(): WhatsAppBridgeConfig {
         val defaultUserId = runCatching {
@@ -34,7 +37,8 @@ class WhatsAppBridgeConfigStore(context: Context) {
     }
 
     companion object {
-        private const val PREFS_NAME = "venom_whatsapp_automation_prefs"
+        private const val ENCRYPTED_PREFS_NAME = "venom_whatsapp_automation_prefs_enc"
+        private const val LEGACY_PLAIN_PREFS_NAME = "venom_whatsapp_automation_prefs"
         private const val KEY_BASE_URL = "bridge_base_url"
         private const val KEY_AUTH_TOKEN = "bridge_auth_token"
         private const val KEY_MASTER_ENABLED = "master_enabled"

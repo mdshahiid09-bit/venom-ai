@@ -1,8 +1,7 @@
 package com.venomai.free.secret
 
 import android.content.Context
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
+import com.venomai.free.security.EncryptedPrefsHelper
 import java.util.Calendar
 
 enum class SecretGfLevel(
@@ -182,20 +181,7 @@ object HumanEmotionEngine {
 }
 
 class SecretGirlfriendStore(context: Context) {
-    private val prefs = try {
-        val masterKey = MasterKey.Builder(context.applicationContext)
-            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-            .build()
-        EncryptedSharedPreferences.create(
-            context.applicationContext,
-            PREFS_NAME,
-            masterKey,
-            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-        )
-    } catch (_: Exception) {
-        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    }
+    private val prefs = EncryptedPrefsHelper.create(context, PREFS_NAME)
 
     fun load(): SecretGirlfriendConfig = SecretGirlfriendConfig(
         enabled = prefs.getBoolean(KEY_ENABLED, false),

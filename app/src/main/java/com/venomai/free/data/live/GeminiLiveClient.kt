@@ -757,7 +757,7 @@ class GeminiLiveClient(
                     put("properties", buildJsonObject {
                         put("action", buildJsonObject {
                             put("type", "STRING")
-                            put("description", "One of: status, set_verbose_logging, set_plan_preview, force_refresh_rtdb, add_roadmap_idea.")
+                            put("description", "One of: status, open_admin_center, set_verbose_logging, set_plan_preview, force_refresh_rtdb, add_roadmap_idea.")
                         })
                         put("value", buildJsonObject {
                             put("type", "STRING")
@@ -1254,7 +1254,10 @@ class GeminiLiveClient(
         )
 
         fun getLiveDeclaredToolNames(): List<String> =
-            (buildDeviceAndMemoryDeclarations() + AppToolRegistry.buildFunctionDeclarationsList() + buildOverlayAndEdgeToolDeclarations())
+            (buildDeviceAndMemoryDeclarations() +
+                AppToolRegistry.buildFunctionDeclarationsList() +
+                buildOverlayAndEdgeToolDeclarations() +
+                buildTaskAgentAndTerminalToolDeclarations())
                 .mapNotNull { it["name"]?.jsonPrimitive?.contentOrNull?.trim() }
                 .filter { it.isNotEmpty() }
                 .distinct()

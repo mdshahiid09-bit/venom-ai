@@ -2,10 +2,9 @@ package com.venomai.free.data.storage
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import com.venomai.free.data.model.OwnerVoiceConfig
 import com.venomai.free.data.model.OwnerVoiceProfile
+import com.venomai.free.security.EncryptedPrefsHelper
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
@@ -20,19 +19,8 @@ class OwnerVoiceStore(context: Context) {
     private val prefs: SharedPreferences = createSecurePrefs(appContext)
 
     private fun createSecurePrefs(context: Context): SharedPreferences {
-        return try {
-            val masterKey = MasterKey.Builder(context)
-                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                .build()
-            EncryptedSharedPreferences.create(
-                context,
-                PREFS_NAME,
-                masterKey,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-            )
-        } catch (_: Exception) {
-            context.getSharedPreferences(PREFS_FALLBACK, Context.MODE_PRIVATE)
+        return EncryptedPrefsHelper.create(context, PREFS_NAME).also { encrypted ->
+            EncryptedPrefsHelper.migratePlaintextAndDelete(context, PREFS_FALLBACK, encrypted)
         }
     }
 

@@ -8,7 +8,6 @@ import java.io.File
 enum class VenomProjectType(val label: String) {
     REACT_WEB("React / Vite"),
     STATIC_WEB("Website"),
-    ANDROID_APK("Android APK"),
     PDF_DOC("PDF"),
     MARKDOWN("Markdown"),
     TEXT_FILE("Text"),
@@ -42,7 +41,7 @@ data class TaskResumeCheckpoint(
 /**
  * Manages the user's "My Projects" directory (default: /storage/emulated/0/VenomProjects/,
  * customizable in Settings) + crash/reboot-resilient Task Checkpoint persistence
- * + React auto-localhost & dual Local/Cloud Android APK build command helpers.
+ * + Website & React/Vite auto-localhost preview helpers.
  */
 class VenomProjectsManager(context: Context) {
 
@@ -119,17 +118,6 @@ class VenomProjectsManager(context: Context) {
             "then serve it on persistent localhost and return the exact live http://127.0.0.1:8788/index.html URL."
     }
 
-    fun buildAndroidApkMasterPrompt(projectName: String, mode: String, requirements: String): String {
-        val safeName = projectName.trim().ifBlank { "VenomAndroidApp" }
-        val rootPath = resolveWritableRootDir().absolutePath
-        val buildStrategy = if (mode.equals("cloud", ignoreCase = true)) {
-            "Generate a complete Gradle Android Kotlin project inside '$rootPath/$safeName' with a ready-to-run .github/workflows/android-build.yml GitHub Actions APK workflow so it builds cleanly on GitHub Actions Cloud."
-        } else {
-            "Generate a complete Gradle Android Kotlin project inside '$rootPath/$safeName' AND attempt local Linux JDK/Gradle assembleDebug APK build inside the Built-In Linux Engine (also include .github/workflows/android-build.yml as cloud backup)."
-        }
-        return "$buildStrategy\n\nUser Requirements:\n$requirements"
-    }
-
     // ─── Crash & Reboot Resilient Task Checkpoint ─────────────────────────────────
 
     fun saveCheckpoint(checkpoint: TaskResumeCheckpoint) {
@@ -173,7 +161,6 @@ class VenomProjectsManager(context: Context) {
             }
         }
         return when (f.extension.lowercase()) {
-            "apk" -> VenomProjectType.ANDROID_APK
             "pdf" -> VenomProjectType.PDF_DOC
             "md", "markdown" -> VenomProjectType.MARKDOWN
             "txt", "log" -> VenomProjectType.TEXT_FILE

@@ -57,12 +57,14 @@ private data class ResolvedContact(
     val contactId: Long,
     val displayName: String,
     val phoneDigits: String,
-    val last10: String
+    val last10: String,
+    val rawDialNumber: String
 )
 
 private data class PhoneCandidate(
     val digits: String,
     val last10: String,
+    val rawDialNumber: String,
     val isWhatsApp: Boolean,
     val isMobile: Boolean
 )
@@ -130,7 +132,7 @@ class DeviceToolsExecutor(
     // [2] Tool 5: Wi-Fi ON/OFF & Status
     // =========================================================================
     @Suppress("DEPRECATION")
-    private fun executeSetWifi(args: JsonObject): ToolExecutionResult {
+    private suspend fun executeSetWifi(args: JsonObject): ToolExecutionResult {
         val turnOn = args["on"]?.jsonPrimitive?.booleanOrNull ?: true
         val targetLabel = if (turnOn) "ON" else "OFF"
         return try {
@@ -138,10 +140,9 @@ class DeviceToolsExecutor(
                 val panelIntent = Intent(Settings.Panel.ACTION_WIFI).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
-                try {
-                    appContext.startActivity(panelIntent)
-                } catch (_: Exception) {
-                    appContext.startActivity(
+                val panelLaunched = launchIntentSafelyOnMain(panelIntent).isSuccess
+                if (!panelLaunched) {
+                    launchIntentSafelyOnMain(
                         Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     )
                 }
@@ -233,7 +234,7 @@ class DeviceToolsExecutor(
     // =========================================================================
     @Suppress("DEPRECATION")
     @SuppressLint("MissingPermission")
-    private fun executeSetBluetooth(args: JsonObject): ToolExecutionResult {
+    private suspend fun executeSetBluetooth(args: JsonObject): ToolExecutionResult {
         val turnOn = args["on"]?.jsonPrimitive?.booleanOrNull ?: true
         val targetLabel = if (turnOn) "ON" else "OFF"
         return try {
@@ -255,16 +256,12 @@ class DeviceToolsExecutor(
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 if (turnOn && !adapter.isEnabled) {
-                    try {
-                        appContext.startActivity(
-                            Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        )
+                    val promptIntent = Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    if (launchIntentSafelyOnMain(promptIntent).isSuccess) {
                         return ToolExecutionResult(
                             responseText = "Android 13+ requires user confirmation to turn on Bluetooth. Opened the system Bluetooth enable prompt.",
                             chatNotice = "Bluetooth prompt opened"
                         )
-                    } catch (_: Exception) {
-                        // Fall through to Bluetooth settings
                     }
                 }
                 openBluetoothSettings()
@@ -349,18 +346,16 @@ class DeviceToolsExecutor(
         }
     }
 
-    private fun openBluetoothSettings() {
-        try {
-            appContext.startActivity(
-                Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
-        } catch (_: Exception) {}
+    private suspend fun openBluetoothSettings() {
+        launchIntentSafelyOnMain(
+            Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
     }
 
     // =========================================================================
     // [4] Tool 7: Screen Brightness Control (WRITE_SETTINGS, no SYSTEM_ALERT_WINDOW)
     // =========================================================================
-    private fun executeSetBrightness(args: JsonObject): ToolExecutionResult {
+    private suspend fun executeSetBrightness(args: JsonObject): ToolExecutionResult {
         val rawElem = args["percent"]?.jsonPrimitive
         val parsed = rawElem?.doubleOrNull?.roundToInt()
             ?: rawElem?.intOrNull
@@ -373,13 +368,11 @@ class DeviceToolsExecutor(
         val clamped = parsed.coerceIn(0, 100)
 
         if (!Settings.System.canWrite(appContext)) {
-            try {
-                val intent = Intent(
-                    Settings.ACTION_MANAGE_WRITE_SETTINGS,
-                    Uri.parse("package:${appContext.packageName}")
-                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                appContext.startActivity(intent)
-            } catch (_: Exception) {}
+            val intent = Intent(
+                Settings.ACTION_MANAGE_WRITE_SETTINGS,
+                Uri.parse("package:${appContext.packageName}")
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            launchIntentSafelyOnMain(intent)
             return ToolExecutionResult(
                 responseText = "Modify System Settings (WRITE_SETTINGS) permission is required to adjust screen brightness. Opened settings — please allow Venom Ai and try again.",
                 chatNotice = "enable Modify System Settings",
@@ -441,19 +434,17 @@ class DeviceToolsExecutor(
     // =========================================================================
     // [5] Tool 8: Do Not Disturb & Silent Mode
     // =========================================================================
-    private fun executeSetDnd(args: JsonObject): ToolExecutionResult {
+    private suspend fun executeSetDnd(args: JsonObject): ToolExecutionResult {
         val enabled = args["enabled"]?.jsonPrimitive?.booleanOrNull ?: true
         val mode = args["mode"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase(Locale.ENGLISH) ?: "priority"
 
         return try {
             val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             if (!nm.isNotificationPolicyAccessGranted) {
-                try {
-                    appContext.startActivity(
-                        Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    )
-                } catch (_: Exception) {}
+                launchIntentSafelyOnMain(
+                    Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
                 return ToolExecutionResult(
                     responseText = "Do Not Disturb access permission is not granted. Opened Notification Policy Access settings — enable Venom Ai and try again.",
                     chatNotice = "enable DND Access",
@@ -633,7 +624,11 @@ class DeviceToolsExecutor(
             if (fav.aiRules.isNotBlank()) contactRuleNote = " Note contact rule: ${fav.aiRules}."
         } else if (directDigits.length >= 10) {
             resolvedName = query
-            dialNumber = if (directDigits.length == 10) "+91$directDigits" else "+$directDigits"
+            dialNumber = if (query.trim().startsWith("+")) {
+                "+$directDigits"
+            } else {
+                directDigits
+            }
             last4 = directDigits.takeLast(4)
         } else {
             if (ContextCompat.checkSelfPermission(
@@ -675,7 +670,7 @@ class DeviceToolsExecutor(
             }
 
             resolvedName = selected.displayName
-            dialNumber = "+${selected.phoneDigits}"
+            dialNumber = selected.rawDialNumber
             last4 = selected.last10.takeLast(4)
         }
 
@@ -865,15 +860,13 @@ class DeviceToolsExecutor(
         return launchIntentSafelyOnMain(webIntent).isSuccess
     }
 
-    private fun executeGetRecentNotifications(args: JsonObject): ToolExecutionResult {
+    private suspend fun executeGetRecentNotifications(args: JsonObject): ToolExecutionResult {
         val includeMessagingContent = args["include_messaging_content"]?.jsonPrimitive?.booleanOrNull ?: false
 
         if (!VenomNotificationListenerService.isNotificationAccessEnabled(appContext)) {
-            try {
-                appContext.startActivity(
-                    Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                )
-            } catch (_: Exception) {}
+            launchIntentSafelyOnMain(
+                Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
             return ToolExecutionResult(
                 responseText = "Notification Access is disabled. Opened Notification Access settings — enable Venom Ai Notification Reader to read recent notifications.",
                 chatNotice = "enable Notification Access",
@@ -1559,11 +1552,9 @@ class DeviceToolsExecutor(
             )
 
         if (!VenomAccessibilityService.isServiceEnabled(appContext)) {
-            try {
-                appContext.startActivity(
-                    Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                )
-            } catch (_: Exception) {}
+            launchIntentSafelyOnMain(
+                Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
             return ToolExecutionResult(
                 responseText = "WhatsApp Linked Device is not active, and fallback app auto-send requires Venom Ai Accessibility Service. Opened Accessibility settings.",
                 chatNotice = "enable Accessibility",
@@ -1595,13 +1586,21 @@ class DeviceToolsExecutor(
                 setPackage(waPackage)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            VenomAccessibilityService.armAutoSend(15_000L)
+            val waDeferred = VenomAccessibilityService.armAutoSend(8_000L)
             val res = launchIntentSafelyOnMain(intent)
             if (res.isSuccess) {
-                ToolExecutionResult(
-                    responseText = "WhatsApp message sent to $displayName (number ending in $last4)",
-                    chatNotice = "$displayName (••••$last4)"
-                )
+                val sentConfirmed = withTimeoutOrNull(7_000L) { waDeferred.await() } == true
+                if (sentConfirmed) {
+                    ToolExecutionResult(
+                        responseText = "WhatsApp message sent to $displayName (number ending in $last4).",
+                        chatNotice = "$displayName (••••$last4)"
+                    )
+                } else {
+                    ToolExecutionResult(
+                        responseText = "Opened WhatsApp chat for $displayName (••••$last4) with your message prepared, but auto-send did not complete automatically. Please tap Send in WhatsApp to confirm.",
+                        chatNotice = "Opened WA draft ($displayName)"
+                    )
+                }
             } else {
                 val reason = res.exceptionOrNull()?.localizedMessage ?: "system blocked WhatsApp launch"
                 ToolExecutionResult(responseText = "WhatsApp failed: $reason", chatNotice = reason, isError = true)
@@ -1658,6 +1657,10 @@ class DeviceToolsExecutor(
 
                 val last10 = digits.takeLast(10)
                 val fullNumber = normalizeToWhatsAppNumber(digits)
+                val cleanDial = rawNum.trim().let { raw ->
+                    val stripped = raw.filter { it.isDigit() || it == '+' }
+                    if (stripped.startsWith("+") || stripped.length >= 10) stripped else digits
+                }
                 val isMobile = (if (typeIdx >= 0) cursor.getInt(typeIdx) else -1) ==
                     ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE
                 val accountType = (if (acctIdx >= 0) cursor.getString(acctIdx) else null).orEmpty()
@@ -1665,7 +1668,7 @@ class DeviceToolsExecutor(
                     accountType.equals("com.whatsapp.w4b", ignoreCase = true)
 
                 val entry = byContactId.getOrPut(contactId) { Pair(displayName, mutableListOf()) }
-                entry.second.add(PhoneCandidate(fullNumber, last10, isWhatsApp, isMobile))
+                entry.second.add(PhoneCandidate(fullNumber, last10, cleanDial, isWhatsApp, isMobile))
             }
         }
 
@@ -1680,7 +1683,7 @@ class DeviceToolsExecutor(
                 .firstOrNull() ?: continue
 
             if (!dedupedByLast10.containsKey(best.last10)) {
-                dedupedByLast10[best.last10] = ResolvedContact(contactId, name, best.digits, best.last10)
+                dedupedByLast10[best.last10] = ResolvedContact(contactId, name, best.digits, best.last10, best.rawDialNumber)
             }
         }
         return dedupedByLast10.values.toList()

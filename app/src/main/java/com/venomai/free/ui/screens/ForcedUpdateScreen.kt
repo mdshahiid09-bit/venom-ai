@@ -156,7 +156,7 @@ fun ForcedUpdateScreen(
                     modifier = Modifier.size(16.dp)
                 )
                 Text(
-                    text = "APP UPDATE AVAILABLE",
+                    text = if (state.isForced) "REQUIRED UPDATE" else "APP UPDATE AVAILABLE",
                     style = MaterialTheme.typography.labelSmall,
                     color = ClayColors.TextDark,
                     fontWeight = FontWeight.Bold
@@ -448,7 +448,7 @@ fun ForcedUpdateScreen(
                 )
             }
 
-            if (!state.isDownloading) {
+            if (!state.isDownloading && !state.isForced) {
                 Spacer(modifier = Modifier.height(10.dp))
                 Box(
                     modifier = Modifier

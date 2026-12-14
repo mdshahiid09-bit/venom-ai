@@ -204,7 +204,7 @@ fun BuyPlanScreen(
                 Triple(
                     "PRO",
                     "1 Month (30 Days)",
-                    "Unlimited daily voice chat + ALL ${com.venomai.free.data.live.GeminiLiveClient.getTotalDeclaredToolCount()} device/app/gateway tools + ALL current features unlocked (Girlfriend Mode, 2500-char Custom Instructions, all 5 models, 8 voices & ${com.venomai.free.data.model.OrbStyle.entries.size} ORBs)."
+                    "Unlimited daily voice chat + ALL ${com.venomai.free.data.live.GeminiLiveClient.getTotalDeclaredToolCount()} device/app/gateway tools + ALL current features unlocked (Girlfriend Mode, 2500-char Custom Instructions, all ${com.venomai.free.data.model.VenomPresets.models.size} models, ${com.venomai.free.data.model.VoiceCatalog.allVoices.size} voices & ${com.venomai.free.data.model.OrbStyle.entries.size} ORBs)."
                 ),
                 Triple(
                     "MAX",

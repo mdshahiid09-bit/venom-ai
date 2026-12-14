@@ -74,7 +74,7 @@ object Phase6CommunicationSosTools {
                     .put("message", "Saved contact '$cleanName' ($cleanPhone) directly to your phonebook.")
             }
 
-            // Fallback: open native Contacts insert screen pre-filled
+            // Fallback: open native Contacts insert screen pre-filled (BAL-safe on Android 14/15)
             val intent = Intent(ContactsContract.Intents.Insert.ACTION).apply {
                 type = ContactsContract.RawContacts.CONTENT_TYPE
                 putExtra(ContactsContract.Intents.Insert.NAME, cleanName)
@@ -82,7 +82,23 @@ object Phase6CommunicationSosTools {
                 if (email.isNotBlank()) putExtra(ContactsContract.Intents.Insert.EMAIL, email.trim())
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            context.startActivity(intent)
+            if (!VenomAccessibilityService.launchActivityFromBackground(intent)) {
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    val opts = android.app.ActivityOptions.makeBasic()
+                        .setPendingIntentBackgroundActivityStartMode(
+                            android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                        )
+                    val pi = android.app.PendingIntent.getActivity(
+                        context.applicationContext,
+                        (System.currentTimeMillis() and 0x7FFF).toInt(),
+                        intent,
+                        android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+                    )
+                    pi.send(context.applicationContext, 0, null, null, null, null, opts.toBundle())
+                } else {
+                    context.startActivity(intent)
+                }
+            }
             JSONObject()
                 .put("status", "opened_contacts")
                 .put("name", cleanName)

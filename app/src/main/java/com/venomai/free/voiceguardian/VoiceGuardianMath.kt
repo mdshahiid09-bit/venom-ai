@@ -48,6 +48,7 @@ object VoiceGuardianMath {
 
     const val TARGET_SAMPLE_RATE_HZ = 16000
     const val MIN_SPEECH_DURATION_MS = 1200L
+    const val MIN_LIVE_VERIFY_DURATION_MS = 150L
     const val MIN_RMS_ENERGY = 0.012f
     private const val N_FFT = 512
     private const val WIN_LENGTH = 400 // 25ms @ 16kHz
@@ -142,15 +143,16 @@ object VoiceGuardianMath {
         similarity: Float,
         strictness: GuardianStrictness,
         speechDurationMs: Long,
-        usedNeuralOnnx: Boolean
+        usedNeuralOnnx: Boolean,
+        minDurationMs: Long = MIN_SPEECH_DURATION_MS
     ): VerificationResult {
-        if (speechDurationMs < MIN_SPEECH_DURATION_MS) {
+        if (speechDurationMs < minDurationMs) {
             return VerificationResult(
                 isOwner = false,
                 score = similarity,
                 speechDurationMs = speechDurationMs,
                 usedNeuralOnnx = usedNeuralOnnx,
-                reason = "Speech too short (${speechDurationMs}ms < ${MIN_SPEECH_DURATION_MS}ms)"
+                reason = "Speech too short (${speechDurationMs}ms < ${minDurationMs}ms)"
             )
         }
         val allowed = similarity >= strictness.threshold

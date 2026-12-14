@@ -1,6 +1,8 @@
 # Venom Ai (`com.venomai.free`)
 
-Native Android Jarvis-style real-time voice assistant built with **Kotlin**, **Jetpack Compose**, **Material 3**, **Glassmorphism UI/UX**, and the official **Gemini 3.8 Live API (`gemini-3.8-live`)** over WebSockets.
+Native Android Jarvis-style real-time voice & chat assistant built with **Kotlin**, **Jetpack Compose**, **Material 3**, **3D Claymorphism UI**, and **Gemini Live API WebSockets** (`gemini-3.8-live` default, 5 live models).
+
+> **Current Baseline (`v1.0.207` Audit & Hardening):** 48 `AppScreen` routes + 4 `MainTab`s, **67 declared AI function tools** (+ native `googleSearch`), **30 official Gemini Live voices**, **30 Orb styles**, **13 UI themes**, Fail-Closed **Voice Guardian**, AES-256-GCM **EncryptedPrefsHelper**, **Firebase RTDB** transactional device binding, Built-In PRoot Linux Web Studio (`127.0.0.1:8787` / `:8788`), and certificate-verified GitHub Releases OTA updater.
 
 ## Highlights
 - **Real-Time Bidirectional Voice & Transcripts**: Connects directly to `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent` with `models/gemini-3.8-live`, 16kHz PCM microphone capture with hardware AEC/NS, 24kHz PCM native audio playback with instant barge-in interruption, and live input/output transcripts.

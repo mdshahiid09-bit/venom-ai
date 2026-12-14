@@ -262,22 +262,34 @@ async function saveLimits() {
   }
 }
 
+function escapeHtml(val) {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function renderAccounts(accounts) {
   const body = document.getElementById('accountsBody');
   if (!accounts.length) {
     body.innerHTML = '<tr><td colspan="6" style="color:var(--muted)">No accounts linked yet.</td></tr>';
     return;
   }
-  body.innerHTML = accounts.map(a => `
+  body.innerHTML = accounts.map(a => {
+    const statusCls = a.status === 'ONLINE' ? 'ok' : '';
+    return `
     <tr>
-      <td>${a.label || '-'}</td>
-      <td>+${a.phoneNumber || '-'}</td>
-      <td>${a.plan || 'FREE'}</td>
-      <td><span class="badge ${a.status === 'ONLINE' ? 'ok' : ''}">${a.status}</span></td>
-      <td>${a.stats?.totalAutoReplies ?? 0} / ${a.stats?.totalManualSends ?? 0}</td>
-      <td><button class="danger" onclick="forceDisconnect('${a.accountId}')">Force Disconnect</button></td>
+      <td>${escapeHtml(a.label || '-')}</td>
+      <td>+${escapeHtml(a.phoneNumber || '-')}</td>
+      <td>${escapeHtml(a.plan || 'FREE')}</td>
+      <td><span class="badge ${statusCls}">${escapeHtml(a.status || 'UNKNOWN')}</span></td>
+      <td>${Number(a.stats?.totalAutoReplies ?? 0)} / ${Number(a.stats?.totalManualSends ?? 0)}</td>
+      <td><button class="danger" data-account-id="${escapeHtml(a.accountId || '')}" onclick="forceDisconnect(this.dataset.accountId)">Force Disconnect</button></td>
     </tr>
-  `).join('');
+  `;
+  }).join('');
 }
 
 async function forceDisconnect(accountId) {

@@ -6,8 +6,7 @@ import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
 import android.os.CancellationSignal
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
+import com.venomai.free.security.EncryptedPrefsHelper
 import java.security.MessageDigest
 
 enum class AutoLockTimeout(val id: String, val label: String, val timeoutMs: Long) {
@@ -63,20 +62,7 @@ object AppLockCrypto {
 }
 
 class AppLockStore(context: Context) {
-    private val prefs = try {
-        val masterKey = MasterKey.Builder(context.applicationContext)
-            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-            .build()
-        EncryptedSharedPreferences.create(
-            context.applicationContext,
-            PREFS_NAME,
-            masterKey,
-            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-        )
-    } catch (_: Exception) {
-        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    }
+    private val prefs = EncryptedPrefsHelper.create(context, PREFS_NAME)
 
     fun load(): AppLockConfig = AppLockConfig(
         enabled = prefs.getBoolean(KEY_ENABLED, false),

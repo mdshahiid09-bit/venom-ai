@@ -50,7 +50,7 @@ class VenomAccessibilityService : AccessibilityService() {
         val waExpires = pendingWhatsAppExpiresAtMs.get()
         if (waExpires != 0L) {
             if (now > waExpires) {
-                pendingWhatsAppExpiresAtMs.set(0L)
+                finishWhatsAppAttempt(false)
             } else {
                 val root = rootInActiveWindow
                 val pkg = root?.packageName?.toString().orEmpty()
@@ -58,19 +58,25 @@ class VenomAccessibilityService : AccessibilityService() {
                     val sendNode = findWhatsAppSendButton(root, pkg)
                     if (sendNode != null && sendNode.isEnabled) {
                         if (pendingWhatsAppExpiresAtMs.compareAndSet(waExpires, 0L)) {
-                            sendNode.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                            val clicked = sendNode.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                            if (clicked) {
+                                finishWhatsAppAttempt(true)
+                            } else {
+                                pendingWhatsAppExpiresAtMs.set(waExpires)
+                            }
                         }
                     }
                 }
             }
         }
 
-        // 2. YouTube auto-play (only when explicitly armed by play_youtube)
+        // 2. YouTube auto-play & ad-skip (only when explicitly armed by play_youtube)
         val ytExpires = pendingYoutubeExpiresAtMs.get()
         if (ytExpires != 0L) {
             if (now > ytExpires) {
                 finishYouTubeAttempt(null)
             } else {
+                trySkipYouTubeAdIfPresent()
                 tryClickFirstRealYouTubeVideo()
             }
         }
@@ -198,13 +204,35 @@ class VenomAccessibilityService : AccessibilityService() {
         return null
     }
 
-    override fun onInterrupt() {
-        pendingWhatsAppExpiresAtMs.set(0L)
+        override fun onInterrupt() {
+        finishWhatsAppAttempt(false)
         finishYouTubeAttempt(null)
+    }
+
+    private fun trySkipYouTubeAdIfPresent(): Boolean {
+        val root = rootInActiveWindow ?: return false
+        val pkg = root.packageName?.toString().orEmpty()
+        if (pkg != "com.google.android.youtube") return false
+        val skipKeywords = listOf("Skip ad", "Skip ads", "Skip", "विज्ञापन छोड़ें")
+        for (kw in skipKeywords) {
+            val matches = root.findAccessibilityNodeInfosByText(kw).orEmpty()
+            for (node in matches) {
+                val desc = node.contentDescription?.toString().orEmpty()
+                val text = node.text?.toString().orEmpty()
+                val label = "$text $desc".lowercase()
+                if (!label.contains("skip") && !label.contains("छोड़ें")) continue
+                val clickable = findClickableSelfOrAncestor(node) ?: continue
+                if (clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                    return true
+                }
+            }
+        }
+        return false
     }
 
     override fun onDestroy() {
         mainHandler.removeCallbacksAndMessages(null)
+        finishWhatsAppAttempt(false)
         finishYouTubeAttempt(null)
         if (instance === this) instance = null
         super.onDestroy()
@@ -215,12 +243,24 @@ class VenomAccessibilityService : AccessibilityService() {
         private val pendingWhatsAppExpiresAtMs = AtomicLong(0L)
         private val pendingYoutubeExpiresAtMs = AtomicLong(0L)
         @Volatile
+        private var whatsAppResultDeferred: CompletableDeferred<Boolean>? = null
+        @Volatile
         private var youtubeResultDeferred: CompletableDeferred<String?>? = null
         @Volatile
         private var instance: VenomAccessibilityService? = null
 
-        fun armAutoSend(windowMs: Long = 15_000L) {
+        fun armAutoSend(windowMs: Long = 8_000L): CompletableDeferred<Boolean> {
+            finishWhatsAppAttempt(false)
+            val deferred = CompletableDeferred<Boolean>()
+            whatsAppResultDeferred = deferred
             pendingWhatsAppExpiresAtMs.set(System.currentTimeMillis() + windowMs)
+            return deferred
+        }
+
+        private fun finishWhatsAppAttempt(sent: Boolean) {
+            pendingWhatsAppExpiresAtMs.set(0L)
+            whatsAppResultDeferred?.complete(sent)
+            whatsAppResultDeferred = null
         }
 
         fun armYouTubeAutoPlay(windowMs: Long = 15_000L): CompletableDeferred<String?> {

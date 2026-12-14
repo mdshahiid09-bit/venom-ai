@@ -59,6 +59,7 @@ import com.venomai.free.R
 import com.venomai.free.data.model.MemoryCategories
 import com.venomai.free.data.model.MemoryEntry
 import com.venomai.free.data.model.UpdateUiState
+import com.venomai.free.data.model.VoiceCatalog
 import com.venomai.free.data.model.VenomPresets
 import com.venomai.free.data.model.VenomSettings
 import com.venomai.free.data.model.VenomUiState
@@ -1170,19 +1171,19 @@ fun VoiceAudioSectionScreen(
 
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Text(
-                text = "Voice Profile",
+                text = "Voice Profile (${VoiceCatalog.allVoices.size} HD Voices)",
                 style = MaterialTheme.typography.titleLarge,
                 color = VenomColors.TextPrimary
             )
             Spacer(modifier = Modifier.height(12.dp))
-            VenomPresets.voices.forEach { voice ->
+            VoiceCatalog.allVoices.forEach { voice ->
                 OptionTile(
-                    title = voice.label,
-                    subtitle = voice.profile,
-                    selected = uiState.settings.voiceName == voice.id,
+                    title = "${voice.displayName} (${voice.gender.label})",
+                    subtitle = "${voice.toneTag} — ${voice.description}",
+                    selected = uiState.settings.voiceName.equals(voice.id, ignoreCase = true),
                     accent = VenomColors.VioletAccent,
                     onClick = {
-                        onUpdateSettings("Voice set to ${voice.label}") {
+                        onUpdateSettings("Voice set to ${voice.displayName}") {
                             it.copy(voiceName = voice.id)
                         }
                     }

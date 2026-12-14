@@ -1,5 +1,7 @@
 # ARCHITECTURE.md — Venom AI (`com.venomai.free`)
 
+> **Current Sync (`v1.0.207` Audit & Repair):** Architecture expanded to **48 `AppScreen` routes** + 4 `MainTab`s, **67 declared function tools** (+ native `googleSearch`), **30 voices**, **30 Orbs**, **13 themes**, **Task Agent & Built-In Linux PRoot Engine (`VenomBridgeService`, `venom_agy_bridge.mjs` `:8787/:8788`, `run_website`)**, **WhatsApp Cloud Bridge + Local Vault**, **App Lock + Comms/Social Studio**, and hardened **EncryptedPrefsHelper** / **VoiceGuardianEngine** / **GitHubUpdateManager** certificate pinning. *(Historical Part 1–2 baseline notes below retained for reference.)*
+
 > **Status:** Audited & established in Part 1–2 (`v1.0.55`, `versionCode = 56`).  
 > **Project Identity:** Venom AI (`com.venomai.free`), created and developed by **Shahid**.  
 > **Stack:** Native Android, Kotlin, Jetpack Compose (BOM `2024.12.01`), Material 3, OkHttp WebSocket, `kotlinx.serialization`, `EncryptedSharedPreferences`, GitHub Actions CI + GitHub Releases OTA Updater.

@@ -92,4 +92,25 @@ class VoiceGuardianMathTest {
         assertTrue(speechCheck.passed)
         assertTrue(speechCheck.speechDurationMs >= VoiceGuardianMath.MIN_SPEECH_DURATION_MS)
     }
+
+    @Test
+    fun evaluateScore_supportsLiveWindowFloorWhenExplicitlyProvided() {
+        val result = VoiceGuardianMath.evaluateScore(
+            similarity = 0.72f,
+            strictness = GuardianStrictness.MEDIUM,
+            speechDurationMs = 480L,
+            usedNeuralOnnx = false,
+            minDurationMs = VoiceGuardianMath.MIN_LIVE_VERIFY_DURATION_MS
+        )
+        assertTrue("480ms live audio window should verify when live floor is passed", result.isOwner)
+
+        val tooShort = VoiceGuardianMath.evaluateScore(
+            similarity = 0.90f,
+            strictness = GuardianStrictness.MEDIUM,
+            speechDurationMs = 80L,
+            usedNeuralOnnx = false,
+            minDurationMs = VoiceGuardianMath.MIN_LIVE_VERIFY_DURATION_MS
+        )
+        assertFalse("Sub-floor 80ms fragment should fail closed", tooShort.isOwner)
+    }
 }

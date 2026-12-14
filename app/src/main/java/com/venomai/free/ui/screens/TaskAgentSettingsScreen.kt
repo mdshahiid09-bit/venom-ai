@@ -715,7 +715,14 @@ private fun AntigravityExtensionsPage(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(agentLine, style = MaterialTheme.typography.bodySmall, color = if (selected) Color.White else ClayColors.TextDark)
-                        if (selected) Text("✓", color = Color(0xFF34D399), fontWeight = FontWeight.Bold)
+                        if (selected) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_check),
+                                contentDescription = "Selected",
+                                tint = Color(0xFF34D399),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
                 }
             }

@@ -592,24 +592,6 @@ object SpeakerEmbeddingEngine {
         }
         for (c in 0 until NUM_MEL_BANDS) mean[c] /= nFrames.toFloat()
 
-        val std = FloatArray(NUM_MEL_BANDS)
-        for (f in frameMfccs) {
-            for (c in 0 until NUM_MEL_BANDS) {
-                val d = f[c] - mean[c]
-                std[c] += d * d
-            }
-        }
-        for (c in 0 until NUM_MEL_BANDS) {
-            std[c] = sqrt(std[c] / nFrames.toFloat()).coerceAtLeast(1e-4f)
-        }
-
-        // Compute normalized MFCC mean and Delta-MFCCs
-        val mfccNormFrames = Array(nFrames) { t ->
-            FloatArray(NUM_MEL_BANDS) { c ->
-                (frameMfccs[t][c] - mean[c]) / std[c]
-            }
-        }
-
         val embedding = FloatArray(EMBEDDING_DIM)
         // Dims 0..15: Time-scale-invariant MFCC[1..16] (stable across both 280ms live windows & 2.5s sentences)
         var formantAvg = 0f

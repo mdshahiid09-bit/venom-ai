@@ -359,7 +359,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
 
     val forcedUpdate = uiState.updateState as? UpdateUiState.UpdateRequired
     if (forcedUpdate != null && !forcedUpdate.isBackgroundMode && uiState.currentScreen != AppScreen.Splash) {
-        BackHandler(enabled = true) { viewModel.skipUpdateForNow() }
+        BackHandler(enabled = !forcedUpdate.isForced) { viewModel.skipUpdateForNow() }
 
         ForcedUpdateScreen(
             state = forcedUpdate,

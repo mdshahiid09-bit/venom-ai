@@ -23,6 +23,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -40,10 +41,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.venomai.free.R
 import com.venomai.free.taskagent.VenomProjectItem
 import com.venomai.free.taskagent.VenomProjectType
 import com.venomai.free.taskagent.VenomProjectsManager
@@ -160,7 +162,11 @@ fun MyProjectsGridScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
-                        Text(text = "📁", fontSize = 44.sp)
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_document),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
                         Spacer(Modifier.height(12.dp))
                         Text(
                             text = "Abhi koi project ya file nahi hai",
@@ -169,7 +175,7 @@ fun MyProjectsGridScreen(
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = "Tasks tab ya Voice se website, React app, APK, PDF, CSV ya ZIP banayein — sab yahan GridView mein save honge.",
+                            text = "Tasks tab ya Voice se website, React app, PDF, CSV ya ZIP banayein — sab yahan GridView mein save honge.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -238,7 +244,7 @@ fun MyProjectsGridScreen(
     deleteTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
-            title = { Text("⚠ Permanent Delete Warning") },
+            title = { Text("Permanent Delete Warning") },
             text = {
                 Text("Kya aap sach mein '${target.name}' (${target.type.label}) ko permanently delete karna chahte hain? Yeh wapas nahi aayega.")
             },
@@ -291,13 +297,10 @@ private fun ProjectGridCard(
     onRename: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val badgeGlyph = when (item.type) {
-        VenomProjectType.REACT_WEB, VenomProjectType.STATIC_WEB -> "🌐"
-        VenomProjectType.ANDROID_APK -> "🤖"
-        VenomProjectType.ZIP_ARCHIVE -> "🗜"
-        VenomProjectType.PDF_DOC -> "📕"
-        VenomProjectType.FOLDER -> "📁"
-        else -> "📄"
+    val iconRes = when (item.type) {
+        VenomProjectType.REACT_WEB, VenomProjectType.STATIC_WEB -> R.drawable.ic_external_link
+        VenomProjectType.ZIP_ARCHIVE -> R.drawable.ic_attach_file
+        else -> R.drawable.ic_document
     }
     val dateStr = remember(item.lastModifiedMs) {
         SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault()).format(Date(item.lastModifiedMs))
@@ -316,7 +319,11 @@ private fun ProjectGridCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(text = badgeGlyph, fontSize = 22.sp)
+                Icon(
+                    painter = painterResource(id = iconRes),
+                    contentDescription = item.type.label,
+                    tint = MaterialTheme.colorScheme.primary
+                )
                 Surface(
                     shape = RoundedCornerShape(8.dp),
                     color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)

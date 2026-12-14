@@ -70,7 +70,7 @@ android {
             signingConfig = if (releaseConfig.storeFile != null) {
                 releaseConfig
             } else {
-                signingConfigs.getByName("debug")
+                null
             }
         }
     }

@@ -1,5 +1,15 @@
 # AGENTS.md — Venom Ai (`com.venomai.free`)
 
+> **Current Source-Code Reconciliation (Synced for `v1.0.207` Audit & Hardening — Current Baseline)**
+> - **Active Inventory (`app/src/main/java`):** **48 `AppScreen` routes** + **4 `MainTab`s** (`MainActivity.kt`, `VenomModels.kt`), **67 top-level function declarations** across `GeminiLiveClient.kt`, `AppToolRegistry.kt`, `OverlayAiToolHandler` + native `googleSearch` grounding (fixed `getLiveDeclaredToolNames()` from `63` -> `67`), **30 Gemini Live voices** (`16` Male + `14` Female in `VoiceCatalog.kt`), **30 Orb styles** (`8` Free + `22` PRO AGSL/Canvas), and **13 UI themes** (`DEFAULT_CLAY` + `12` PRO).
+> - **Security & Integrity Invariants Enforced:**
+>   - `app/build.gradle.kts` never falls back to `debug` keystore for `release` builds.
+>   - All encrypted preference vaults (`SecurePreferences`, `TaskAgentConfigStore`, `WhatsAppBridgeConfigStore`, `AppLockEngine`, `DirectTlsSmtpEngine`, `OwnerVoiceStore`, `VoiceProfileStore`, `SecretGirlfriendEngine`, `MusicYouTubeEngine`) use `EncryptedPrefsHelper.create()` with Keystore corruption recovery and ephemeral in-memory fail-closed fallback (zero persistent plaintext XML fallbacks).
+>   - RTDB `/users/{uid}` sync no longer writes partial API keys (`geminiKeyPreview = ""`); `SecurePreferences.allStoredSecrets()` and `TaskAgentConfigStore.allStoredSecrets()` cover Gemini, Vision, and Task Agent keys; `GitHubUpdateManager` verifies downloaded APK signing certificate SHA-256 against the installed app.
+>   - `VoiceGuardianEngine` fails closed when neural verification fails and accepts `VoiceGuardianMath.MIN_LIVE_VERIFY_DURATION_MS` (`150L` ms) for real-time 480ms/200ms audio windows while keeping `1200L` ms default for full enrollment/unlock checks.
+>   - `DeviceToolsExecutor.launchIntentSafelyOnMain` / `PendingIntent` BAL-safe launching, honest `VenomAccessibilityService.armAutoSend` completion, `run_website` local preview handler, `< API 31` Bluetooth SCO + `AudioDeviceCallback`, atomic Firebase RTDB `runTransaction` device binding, and IST server-time quota keys (`storage.currentQuotaDateKey()`).
+> - *(Note: Historical reconciliation blocks below are preserved verbatim for audit traceability.)*
+
 > **Current Source-Code Reconciliation (Synced for `v1.0.115`, Build `116` — Phase 2 Complete)**
 > - **Phase 2 Orbs (`OrbStyle.kt`, `PremiumOrbRenderers.kt`, `VenomOrb.kt`, `CustomizationScreen.kt`):** **30 total Orbs** (**8 Free** unlocked on all plans + **22 Paid-Only PRO** AGSL `RuntimeShader` API 33+ / 60fps Canvas Orbs with strict Free lock, Upgrade Plan dialog, voice switching via existing `change_orb` tool without duplicating tools, and auto-fallback to `neon_pulse` on expiry).
 > - **UI/UX Layout & Header Invariants (CRITICAL — DO NOT BREAK):**

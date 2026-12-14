@@ -73,7 +73,8 @@ class VoiceGuardianEngine(
 
     fun verifyPcm16(
         pcm: ShortArray,
-        sampleRateHz: Int = VoiceGuardianMath.TARGET_SAMPLE_RATE_HZ
+        sampleRateHz: Int = VoiceGuardianMath.TARGET_SAMPLE_RATE_HZ,
+        minDurationMs: Long = VoiceGuardianMath.MIN_SPEECH_DURATION_MS
     ): VerificationResult {
         val ownerEmbedding = profileStore.getOwnerEmbedding()
             ?: return VerificationResult(
@@ -84,12 +85,13 @@ class VoiceGuardianEngine(
                 reason = "No owner voice enrolled (pass-through)"
             )
         val rawFloat = VoiceGuardianMath.pcm16ToNormalizedFloat(pcm)
-        return verifyNormalizedFloat(rawFloat, sampleRateHz, ownerEmbedding)
+        return verifyNormalizedFloat(rawFloat, sampleRateHz, ownerEmbedding, minDurationMs)
     }
 
     fun verifyPcm16Bytes(
         pcmBytes: ByteArray,
-        sampleRateHz: Int = VoiceGuardianMath.TARGET_SAMPLE_RATE_HZ
+        sampleRateHz: Int = VoiceGuardianMath.TARGET_SAMPLE_RATE_HZ,
+        minDurationMs: Long = VoiceGuardianMath.MIN_SPEECH_DURATION_MS
     ): VerificationResult {
         val ownerEmbedding = profileStore.getOwnerEmbedding()
             ?: return VerificationResult(
@@ -100,25 +102,27 @@ class VoiceGuardianEngine(
                 reason = "No owner voice enrolled (pass-through)"
             )
         val rawFloat = VoiceGuardianMath.pcm16BytesToNormalizedFloat(pcmBytes)
-        return verifyNormalizedFloat(rawFloat, sampleRateHz, ownerEmbedding)
+        return verifyNormalizedFloat(rawFloat, sampleRateHz, ownerEmbedding, minDurationMs)
     }
 
     private fun verifyNormalizedFloat(
         rawFloat: FloatArray,
         sampleRateHz: Int,
-        ownerEmbedding: FloatArray
+        ownerEmbedding: FloatArray,
+        minDurationMs: Long
     ): VerificationResult {
         val audio16k = VoiceGuardianMath.resampleTo16kHz(rawFloat, sampleRateHz)
         val speech = isolateSpeech(audio16k)
         val speechDurationMs = (speech.size * 1000L) / VoiceGuardianMath.TARGET_SAMPLE_RATE_HZ
         val strictness = profileStore.getStrictnessLevel()
 
-        if (speechDurationMs < VoiceGuardianMath.MIN_SPEECH_DURATION_MS) {
+        if (speechDurationMs < minDurationMs) {
             return VoiceGuardianMath.evaluateScore(
                 similarity = 0f,
                 strictness = strictness,
                 speechDurationMs = speechDurationMs,
-                usedNeuralOnnx = profileStore.isNeuralEmbedding()
+                usedNeuralOnnx = profileStore.isNeuralEmbedding(),
+                minDurationMs = minDurationMs
             )
         }
 
@@ -132,13 +136,13 @@ class VoiceGuardianEngine(
                 candidate = VoiceGuardianMath.l2Normalize(neural)
                 usedNeural = true
             } else {
-                // Safe fallback: if neural session unavailable at runtime, never crash
+                // Fail closed: never allow unverified speakers when neural verification fails
                 return VerificationResult(
-                    isOwner = true,
-                    score = 1f,
+                    isOwner = false,
+                    score = 0f,
                     speechDurationMs = speechDurationMs,
                     usedNeuralOnnx = false,
-                    reason = "Neural ONNX runtime unavailable — safe pass-through"
+                    reason = "Neural speaker verification unavailable — access denied"
                 )
             }
         } else {
@@ -163,7 +167,8 @@ class VoiceGuardianEngine(
             similarity = similarity,
             strictness = strictness,
             speechDurationMs = speechDurationMs,
-            usedNeuralOnnx = usedNeural
+            usedNeuralOnnx = usedNeural,
+            minDurationMs = minDurationMs
         )
     }
 

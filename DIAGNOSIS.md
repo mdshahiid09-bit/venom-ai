@@ -1,5 +1,7 @@
 # Owner Voice ID — Root Cause Diagnosis (`v1.0.70`)
 
+> **Post-Audit Status (`v1.0.207` Repair):** Historical `v1.0.70` MFCC findings below were reconciled with `VoiceGuardianEngine` (Silero VAD + TitaNet ONNX + MFCC fallback). In the `v1.0.207` audit repair, `VoiceGuardianEngine` was hardened to fail closed when neural extraction fails (removed `isOwner = true` bypass), `VoiceGuardianMath.MIN_LIVE_VERIFY_DURATION_MS` (`150ms`) was enabled for `LiveAudioEngine`'s 480ms/200ms real-time gates, `VoiceGateStateMachine` unvoiced tolerance buffer overflow was fixed, and `< API 31` Bluetooth SCO + `AudioDeviceCallback` hot-swap routing was added.
+
 ## Executive Summary
 Owner Voice ID (`com.venomai.free`, `v1.0.70`) suffers from two production symptoms:
 1. **Valid owner speech is dropped (`Owner match fail` / `45 NON-OWNER BLOCKED`) or fails to produce a reply after acceptance.**

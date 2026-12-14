@@ -411,6 +411,7 @@ sealed interface UpdateUiState {
     data class UpdateRequired(
         val currentVersion: String,
         val release: GitHubReleaseInfo,
+        val isForced: Boolean = false,
         val isDownloading: Boolean = false,
         val progressPercent: Int = 0,
         val downloadedBytes: Long = 0L,

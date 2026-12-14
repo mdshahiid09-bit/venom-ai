@@ -17,6 +17,7 @@ import com.venomai.free.R
 import com.venomai.free.VenomApplication
 import com.venomai.free.data.model.GitHubReleaseInfo
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
@@ -28,6 +29,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
 class GitHubUpdateManager(private val context: Context) {
@@ -184,6 +186,7 @@ class GitHubUpdateManager(private val context: Context) {
                     FileOutputStream(targetFile).use { output ->
                         val buffer = ByteArray(16 * 1024)
                         while (true) {
+                            coroutineContext.ensureActive()
                             val read = input.read(buffer)
                             if (read == -1) break
                             output.write(buffer, 0, read)
@@ -271,37 +274,77 @@ class GitHubUpdateManager(private val context: Context) {
     data class ApkArchiveVersion(
         val versionName: String,
         val versionCode: Long,
-        val packageName: String = ""
+        val packageName: String = "",
+        val signingCertMatchesInstalled: Boolean = false
     )
 
     fun inspectDownloadedApk(apkFile: File): ApkArchiveVersion? {
         return try {
             val pm = appContext.packageManager
-            val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val archivePkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 pm.getPackageArchiveInfo(
                     apkFile.absolutePath,
-                    PackageManager.PackageInfoFlags.of(0)
+                    PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
                 )
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                @Suppress("DEPRECATION")
+                pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES)
             } else {
                 @Suppress("DEPRECATION")
-                pm.getPackageArchiveInfo(apkFile.absolutePath, 0)
+                pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.GET_SIGNATURES)
             } ?: return null
 
-            val vName = pkgInfo.versionName?.substringBefore("-")?.trim().orEmpty()
-            val vCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                pkgInfo.longVersionCode
+            val installedPkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageInfo(
+                    appContext.packageName,
+                    PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
+                )
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                @Suppress("DEPRECATION")
+                pm.getPackageInfo(appContext.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
             } else {
                 @Suppress("DEPRECATION")
-                pkgInfo.versionCode.toLong()
+                pm.getPackageInfo(appContext.packageName, PackageManager.GET_SIGNATURES)
+            }
+
+            val archiveDigests = extractSignatureSha256Set(archivePkgInfo)
+            val installedDigests = extractSignatureSha256Set(installedPkgInfo)
+            val certMatches = archiveDigests.isNotEmpty() &&
+                installedDigests.isNotEmpty() &&
+                archiveDigests.any { it in installedDigests }
+
+            val vName = archivePkgInfo.versionName?.substringBefore("-")?.trim().orEmpty()
+            val vCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                archivePkgInfo.longVersionCode
+            } else {
+                @Suppress("DEPRECATION")
+                archivePkgInfo.versionCode.toLong()
             }
             ApkArchiveVersion(
                 versionName = vName,
                 versionCode = vCode,
-                packageName = pkgInfo.packageName.orEmpty()
+                packageName = archivePkgInfo.packageName.orEmpty(),
+                signingCertMatchesInstalled = certMatches
             )
         } catch (_: Exception) {
             null
         }
+    }
+
+    private fun extractSignatureSha256Set(pkgInfo: android.content.pm.PackageInfo): Set<String> {
+        val rawSigners = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            pkgInfo.signingInfo?.let { info ->
+                if (info.hasMultipleSigners()) info.apkContentsSigners else info.signingCertificateHistory
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            pkgInfo.signatures
+        } ?: return emptySet()
+
+        val md = MessageDigest.getInstance("SHA-256")
+        return rawSigners.map { sig ->
+            md.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) }
+        }.toSet()
     }
 
     fun launchApkInstaller(apkFile: File): Boolean {
@@ -337,7 +380,7 @@ class GitHubUpdateManager(private val context: Context) {
     private fun showDownloadNotification(versionName: String, progress: Int, statusText: String) {
         if (!canPostNotifications()) return
         val notification = NotificationCompat.Builder(appContext, VenomApplication.CHANNEL_APP_UPDATES)
-            .setSmallIcon(R.drawable.ic_download)
+            .setSmallIcon(R.drawable.ic_venom_notif)
             .setContentTitle("Downloading ${DeveloperIdentity.APP_NAME} v$versionName")
             .setContentText(statusText)
             .setOnlyAlertOnce(true)
@@ -351,7 +394,7 @@ class GitHubUpdateManager(private val context: Context) {
     private fun showDownloadCompleteNotification(versionName: String) {
         if (!canPostNotifications()) return
         val notification = NotificationCompat.Builder(appContext, VenomApplication.CHANNEL_APP_UPDATES)
-            .setSmallIcon(R.drawable.ic_check)
+            .setSmallIcon(R.drawable.ic_venom_notif)
             .setContentTitle("${DeveloperIdentity.APP_NAME} v$versionName Ready")
             .setContentText("Download complete. Tap Install Update inside ${DeveloperIdentity.APP_NAME}.")
             .setOngoing(false)

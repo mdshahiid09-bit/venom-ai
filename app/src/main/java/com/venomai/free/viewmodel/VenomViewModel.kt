@@ -1235,6 +1235,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             rtdbRepository.serverTimeOffsetMs.collect { offsetMs ->
+                storage.updateServerTimeOffsetMs(offsetMs)
                 _uiState.update { it.copy(serverTimeOffsetMs = offsetMs) }
             }
         }
@@ -1242,7 +1243,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             rtdbRepository.state.collect { remoteState ->
                 val snapshot = remoteState.snapshot
                 val quotaOutcome = storage.applyRemoteQuotaControl(
-                    todayDate = LocalDate.now().toString(),
+                    todayDate = storage.currentQuotaDateKey(),
                     policy = snapshot.freePlanPolicy
                 )
                 if (quotaOutcome.actionTaken != "NONE") {
@@ -1458,12 +1459,16 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private val taskAgentConfigStoreForLogs by lazy {
+        com.venomai.free.taskagent.TaskAgentConfigStore(appContext)
+    }
+
     private fun addLog(tag: String, rawMessage: String, isError: Boolean = false) {
-        // Never allow Live or Build Studio API keys to appear in logs
+        // Never allow Live, Vision, or Task Agent API keys to appear in logs
         val sanitized = aiBrain.sanitizeLog(
             raw = rawMessage,
             apiKey = _uiState.value.settings.apiKey,
-            extraSecrets = storage.allStoredSecrets()
+            extraSecrets = storage.allStoredSecrets() + taskAgentConfigStoreForLogs.allStoredSecrets()
         )
         val entry = AppLogEntry(System.currentTimeMillis(), tag, sanitized, isError)
         _uiState.update { state ->
@@ -2268,11 +2273,152 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             AppToolRegistry.TOOL_MANAGE_PERSONA_STUDIO -> executeManagePersonaStudioTool(call, isLiveSession)
             AppToolRegistry.TOOL_TOGGLE_GIRLFRIEND_MODE -> executeToggleGirlfriendModeTool(call, isLiveSession)
             AppToolRegistry.TOOL_MANAGE_GF_NAME -> executeManageGfNameTool(call, isLiveSession)
+            "run_website" -> executeRunWebsiteTool(call)
             else -> ToolExecutionResult(
                 responseText = "Unknown app tool: ${call.name}",
                 chatNotice = "unknown tool",
                 isError = true
             )
+        }
+    }
+
+    private suspend fun executeRunWebsiteTool(call: LiveFunctionCall): ToolExecutionResult {
+        val action = call.args["action"]?.jsonPrimitive?.contentOrNull
+            ?.trim()?.lowercase()?.ifBlank { "start" } ?: "start"
+        val baseUrl = taskAgentOrchestrator.uiState.value.config.agyBridgeUrl
+            .trim().trimEnd('/').ifBlank { "http://127.0.0.1:8787" }
+
+        return kotlinx.coroutines.withContext(Dispatchers.IO) {
+            fun callBridge(method: String, path: String, jsonBody: String? = null): Pair<Int, org.json.JSONObject?> {
+                val conn = (java.net.URL("$baseUrl$path").openConnection() as java.net.HttpURLConnection).apply {
+                    requestMethod = method
+                    connectTimeout = 4000
+                    readTimeout = 6000
+                    setRequestProperty("Accept", "application/json")
+                    if (jsonBody != null) {
+                        doOutput = true
+                        setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                    }
+                }
+                if (jsonBody != null) {
+                    conn.outputStream.use { it.write(jsonBody.toByteArray(Charsets.UTF_8)) }
+                }
+                val code = conn.responseCode
+                val raw = runCatching {
+                    (if (code in 200..299) conn.inputStream else conn.errorStream)
+                        ?.bufferedReader()?.readText()
+                }.getOrNull().orEmpty()
+                conn.disconnect()
+                val obj = runCatching { org.json.JSONObject(raw) }.getOrNull()
+                return code to obj
+            }
+
+            fun resolveLatestWebsiteEntry(): Pair<String, String>? {
+                val cfg = taskAgentOrchestrator.uiState.value.config
+                val roots = buildList {
+                    if (cfg.codingWorkspaceMode == "CUSTOM" && cfg.customCodingWorkspacePath.isNotBlank()) {
+                        add(File(cfg.customCodingWorkspacePath.trim()))
+                    }
+                    add(File(com.venomai.free.terminal.VenomLinuxEnvManager.getRootfsDir(appContext), "root/venom_workspace"))
+                    add(com.venomai.free.taskagent.VenomProjectsManager(appContext).resolveWritableRootDir())
+                    add(File(android.os.Environment.getExternalStorageDirectory(), "VenomProjects"))
+                }.filter { it.exists() && it.isDirectory }
+                var latestHtml: File? = null
+                for (root in roots) {
+                    root.walkTopDown().maxDepth(4)
+                        .filter { it.isFile && (it.name.equals("index.html", ignoreCase = true) || it.extension.equals("html", ignoreCase = true)) }
+                        .forEach { f ->
+                            if (latestHtml == null || f.lastModified() > latestHtml!!.lastModified()) {
+                                latestHtml = f
+                            }
+                        }
+                }
+                val found = latestHtml ?: return null
+                return found.parentFile?.absolutePath?.let { it to found.name }
+            }
+
+            val result = runCatching {
+                when (action) {
+                    "stop" -> {
+                        val (code, obj) = callBridge("POST", "/v1/preview/stop", "{}")
+                        if (code in 200..299 && obj?.optBoolean("ok", true) != false) {
+                            ToolExecutionResult("Localhost website preview server stopped.", "Preview stopped")
+                        } else {
+                            ToolExecutionResult(obj?.optString("message").orEmpty().ifBlank { "Bridge offline or preview not running." }, "Preview stop failed", isError = true)
+                        }
+                    }
+                    "status" -> {
+                        val (code, obj) = callBridge("GET", "/v1/preview/status")
+                        if (code in 200..299 && obj != null) {
+                            val running = obj.optBoolean("running", false)
+                            val url = obj.optString("url", "")
+                            if (running && url.isNotBlank()) {
+                                ToolExecutionResult("Website preview is live at $url (folder: ${obj.optString("dir")}).", "Live: $url")
+                            } else {
+                                ToolExecutionResult("Website preview server is idle (not currently serving).", "Preview idle")
+                            }
+                        } else {
+                            ToolExecutionResult("Built-In Linux Engine bridge is offline; start Built-In Linux Engine first.", "Engine offline", isError = true)
+                        }
+                    }
+                    "start", "refresh", "open_chrome" -> {
+                        val (_, statusObj) = callBridge("GET", "/v1/preview/status")
+                        var activeUrl = statusObj?.takeIf { it.optBoolean("running", false) }?.optString("url", "").orEmpty()
+                        val targetDirAndEntry = resolveLatestWebsiteEntry()
+                        if (action == "refresh" || activeUrl.isBlank()) {
+                            if (targetDirAndEntry == null) {
+                                return@runCatching ToolExecutionResult(
+                                    "No website index.html project found yet. Ask Venom to build a website in Tasks tab first.",
+                                    "No website found",
+                                    isError = true
+                                )
+                            }
+                            val bodyJson = org.json.JSONObject()
+                                .put("dir", targetDirAndEntry.first)
+                                .put("entryFile", targetDirAndEntry.second)
+                                .toString()
+                            val (code, startObj) = callBridge("POST", "/v1/preview/start", bodyJson)
+                            if (code !in 200..299 || startObj?.optBoolean("ok", false) != true) {
+                                val err = startObj?.optString("message").orEmpty().ifBlank { "Built-In Linux Engine bridge unavailable on $baseUrl." }
+                                return@runCatching ToolExecutionResult(err, "Preview error", isError = true)
+                            }
+                            activeUrl = startObj.optString("url", "http://127.0.0.1:8788/${targetDirAndEntry.second}")
+                        }
+                        if (action == "open_chrome") {
+                            val openRes = kotlinx.coroutines.withContext(Dispatchers.Main) {
+                                runCatching {
+                                    val viewIntent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(activeUrl)).apply {
+                                        addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        val hasChrome = runCatching { appContext.packageManager.getPackageInfo("com.android.chrome", 0); true }.getOrDefault(false)
+                                        if (hasChrome) setPackage("com.android.chrome")
+                                    }
+                                    if (!com.venomai.free.data.tools.VenomAccessibilityService.launchActivityFromBackground(viewIntent)) {
+                                        appContext.startActivity(viewIntent)
+                                    }
+                                }
+                            }
+                            if (openRes.isFailure) {
+                                ToolExecutionResult(
+                                    "Website is running at $activeUrl, but could not open browser automatically (${openRes.exceptionOrNull()?.localizedMessage ?: "error"}).",
+                                    "Running: $activeUrl"
+                                )
+                            } else {
+                                ToolExecutionResult("Opened live website in browser at $activeUrl.", "Opened $activeUrl")
+                            }
+                        } else {
+                            ToolExecutionResult("Website preview is live on $activeUrl.", "Live: $activeUrl")
+                        }
+                    }
+                    else -> ToolExecutionResult("Unsupported run_website action '$action'.", "Invalid action", isError = true)
+                }
+            }
+            result.getOrElse { err ->
+                ToolExecutionResult(
+                    responseText = "Localhost preview bridge unavailable: ${err.localizedMessage ?: "start Built-In Linux Engine"}",
+                    chatNotice = "Preview unavailable",
+                    isError = true
+                )
+            }
         }
     }
 
@@ -2938,35 +3084,28 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             result.onSuccess { apkFile ->
-                val info = updateManager.inspectDownloadedApk(apkFile)
-                val packageMismatch = info == null || (info.packageName.isNotBlank() && info.packageName != appContext.packageName)
-                if (packageMismatch) {
+                val rejection = validateDownloadedUpdateArchive(apkFile)
+                if (rejection != null) {
                     apkFile.delete()
-                    val errMsg = "Downloaded APK failed package verification and was discarded."
-                    addLog("UPDATE", errMsg, isError = true)
+                    addLog("UPDATE", rejection.message, isError = !rejection.isAlreadyCurrentVersion)
                     _uiState.update { state ->
-                        val upd = state.updateState as? UpdateUiState.UpdateRequired ?: return@update state
-                        state.copy(
-                            updateState = upd.copy(
-                                isDownloading = false,
-                                downloadedApkPath = null,
-                                errorMessage = errMsg,
-                                isBackgroundMode = true
-                            ),
-                            snackbarMessage = errMsg
-                        )
-                    }
-                    return@onSuccess
-                }
-                val isNewer = GitHubUpdateManager.isNewerVersion(info!!.versionName, currentVersion) ||
-                    info.versionCode > BuildConfig.VERSION_CODE.toLong()
-                if (!isNewer) {
-                    apkFile.delete()
-                    _uiState.update {
-                        it.copy(
-                            updateState = UpdateUiState.UpToDate(currentVersion),
-                            snackbarMessage = "Already on latest v$currentVersion."
-                        )
+                        if (rejection.isAlreadyCurrentVersion) {
+                            state.copy(
+                                updateState = UpdateUiState.UpToDate(updateManager.currentCleanVersion()),
+                                snackbarMessage = rejection.message
+                            )
+                        } else {
+                            val upd = state.updateState as? UpdateUiState.UpdateRequired ?: return@update state
+                            state.copy(
+                                updateState = upd.copy(
+                                    isDownloading = false,
+                                    downloadedApkPath = null,
+                                    errorMessage = rejection.message,
+                                    isBackgroundMode = true
+                                ),
+                                snackbarMessage = rejection.message
+                            )
+                        }
                     }
                     return@onSuccess
                 }
@@ -4574,6 +4713,12 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
     fun skipUpdateForNow() {
         val cur = _uiState.value.updateState as? UpdateUiState.UpdateRequired ?: return
+        if (cur.isForced) {
+            _uiState.update {
+                it.copy(snackbarMessage = "This update is mandatory — please download and install to continue.")
+            }
+            return
+        }
         _uiState.update {
             it.copy(
                 updateState = cur.copy(isBackgroundMode = true),
@@ -4590,7 +4735,12 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 if (release != null) {
                     addLog("UPDATE", "New release found: ${release.tagName}")
                     val curState = _uiState.value.updateState
-                    val keepBackground = curState is UpdateUiState.UpdateRequired &&
+                    val vp = _uiState.value.rtdbState.snapshot.versionPolicy
+                    val isMandatory = (vp.minVersionCode > BuildConfig.VERSION_CODE) ||
+                        (vp.forceUpdate && vp.latestVersionName.isNotBlank() &&
+                            GitHubUpdateManager.isNewerVersion(vp.latestVersionName, updateManager.currentCleanVersion()))
+                    val keepBackground = !isMandatory &&
+                        curState is UpdateUiState.UpdateRequired &&
                         curState.release.tagName == release.tagName &&
                         curState.isBackgroundMode
                     _uiState.update {
@@ -4598,6 +4748,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                             updateState = UpdateUiState.UpdateRequired(
                                 currentVersion = updateManager.currentCleanVersion(),
                                 release = release,
+                                isForced = isMandatory,
                                 isBackgroundMode = keepBackground
                             ),
                             snackbarMessage = "New update ${release.tagName} available!"
@@ -4678,6 +4829,33 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private data class ApkValidationFailure(
+        val message: String,
+        val isAlreadyCurrentVersion: Boolean = false
+    )
+
+    private fun validateDownloadedUpdateArchive(apkFile: File): ApkValidationFailure? {
+        val apkInfo = updateManager.inspectDownloadedApk(apkFile)
+            ?: return ApkValidationFailure("Downloaded APK archive is corrupted or unreadable.")
+        if (apkInfo.packageName != appContext.packageName) {
+            return ApkValidationFailure("Security blocked: APK package '${apkInfo.packageName}' does not match ${appContext.packageName}.")
+        }
+        if (!apkInfo.signingCertMatchesInstalled) {
+            return ApkValidationFailure("Security blocked: APK signing certificate does not match the official ${DeveloperIdentity.APP_NAME} release key.")
+        }
+        val currentVersion = updateManager.currentCleanVersion()
+        val currentCode = BuildConfig.VERSION_CODE.toLong()
+        val isApkNewer = GitHubUpdateManager.isNewerVersion(apkInfo.versionName, currentVersion) ||
+            apkInfo.versionCode > currentCode
+        if (!isApkNewer) {
+            return ApkValidationFailure(
+                message = "Already on v$currentVersion (code $currentCode) — skipped mismatched release APK v${apkInfo.versionName}.",
+                isAlreadyCurrentVersion = true
+            )
+        }
+        return null
+    }
+
     fun installDownloadedUpdate() {
         val current = _uiState.value.updateState as? UpdateUiState.UpdateRequired ?: return
         val path = current.downloadedApkPath ?: return
@@ -4686,26 +4864,29 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             startForcedUpdateDownload()
             return
         }
-        val apkInfo = updateManager.inspectDownloadedApk(apkFile)
-        val currentVersion = updateManager.currentCleanVersion()
-        val currentCode = BuildConfig.VERSION_CODE.toLong()
-        if (apkInfo != null) {
-            val isApkNewer = GitHubUpdateManager.isNewerVersion(apkInfo.versionName, currentVersion) ||
-                apkInfo.versionCode > currentCode
-            if (!isApkNewer) {
-                apkFile.delete()
-                addLog(
-                    "UPDATE",
-                    "Blocked update loop: release ${current.release.tagName} has APK v${apkInfo.versionName} (code ${apkInfo.versionCode}), already on v$currentVersion (code $currentCode)."
-                )
-                _uiState.update {
-                    it.copy(
-                        updateState = UpdateUiState.UpToDate(currentVersion),
-                        snackbarMessage = "Already on v$currentVersion — skipped mismatched release APK."
+        val rejection = validateDownloadedUpdateArchive(apkFile)
+        if (rejection != null) {
+            apkFile.delete()
+            addLog("UPDATE", rejection.message, isError = !rejection.isAlreadyCurrentVersion)
+            _uiState.update { state ->
+                if (rejection.isAlreadyCurrentVersion) {
+                    state.copy(
+                        updateState = UpdateUiState.UpToDate(updateManager.currentCleanVersion()),
+                        snackbarMessage = rejection.message
+                    )
+                } else {
+                    val upd = state.updateState as? UpdateUiState.UpdateRequired ?: return@update state
+                    state.copy(
+                        updateState = upd.copy(
+                            downloadedApkPath = null,
+                            isDownloading = false,
+                            errorMessage = rejection.message
+                        ),
+                        snackbarMessage = rejection.message
                     )
                 }
-                return
             }
+            return
         }
         if (!updateManager.canInstallPackages()) {
             _uiState.update { it.copy(showInstallPermissionDialog = true) }
@@ -4930,7 +5111,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun syncFreeVoiceUsageFromCloud() {
         viewModelScope.launch {
-            val today = LocalDate.now().toString()
+            val today = storage.currentQuotaDateKey()
             val deviceHash = storage.getPermanentDeviceQuotaHash()
             val localVoice = storage.loadDailyVoiceSecondsUsed()
             val localGf = storage.loadDailyGirlfriendSecondsUsed()
@@ -4953,7 +5134,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         secondsUsed: Int,
         gfSecondsUsed: Int = storage.loadDailyGirlfriendSecondsUsed()
     ) {
-        val today = LocalDate.now().toString()
+        val today = storage.currentQuotaDateKey()
         val deviceHash = storage.getPermanentDeviceQuotaHash()
         val activeEpoch = storage.loadAppliedQuotaEpoch()
         rtdbRepository.pushFreeVoiceUsage(deviceHash, today, secondsUsed, gfSecondsUsed, activeEpoch)
@@ -5286,7 +5467,6 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         val user = _authState.value.user ?: return
         val lic = licenseOverride ?: _uiState.value.licenseState
         val apiKey = _uiState.value.settings.apiKey.trim()
-        val keyPreview = if (apiKey.length >= 8) "${apiKey.take(4)}••••${apiKey.takeLast(4)}" else ""
         val record = com.venomai.free.data.remote.RemoteUserAccountRecord(
             uid = user.uid,
             email = user.email,
@@ -5298,7 +5478,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             licenseStatus = lic.status.name,
             expiresAtMs = lic.expiresAtMs,
             geminiKeyConfigured = apiKey.isNotEmpty(),
-            geminiKeyPreview = keyPreview,
+            geminiKeyPreview = "",
             boundDeviceId = storage.getOrCreateDeviceInstallId(),
             appVersion = com.venomai.free.BuildConfig.VERSION_NAME,
             lastActiveAtMs = System.currentTimeMillis()

@@ -2,8 +2,7 @@ package com.venomai.free.taskagent
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
+import com.venomai.free.security.EncryptedPrefsHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
@@ -26,28 +25,13 @@ class TaskAgentConfigStore(context: Context) {
         appContext.getSharedPreferences("venom_task_agent_prefs", Context.MODE_PRIVATE)
     }
 
-    private val fallbackPrefs: SharedPreferences by lazy {
-        appContext.getSharedPreferences("venom_task_agent_keys_fallback", Context.MODE_PRIVATE)
-    }
-
     @Volatile
     private var cachedSecurePrefs: SharedPreferences? = null
 
     private fun getSecurePrefs(): SharedPreferences {
         cachedSecurePrefs?.let { return it }
-        val prefs = runCatching {
-            val masterKey = MasterKey.Builder(appContext)
-                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                .build()
-            EncryptedSharedPreferences.create(
-                appContext,
-                "venom_task_agent_keys_enc",
-                masterKey,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-            )
-        }.getOrElse {
-            fallbackPrefs
+        val prefs = EncryptedPrefsHelper.create(appContext, "venom_task_agent_keys_enc").also { encrypted ->
+            EncryptedPrefsHelper.migratePlaintextAndDelete(appContext, "venom_task_agent_keys_fallback", encrypted)
         }
         cachedSecurePrefs = prefs
         return prefs
@@ -112,26 +96,16 @@ class TaskAgentConfigStore(context: Context) {
     private fun providerKeyName(provider: TaskAiProvider): String = "provider_api_key_${provider.name}"
 
     private fun readKeyInternal(keyName: String): String {
-        val fromEnc = runCatching { sanitizeApiKey(getSecurePrefs().getString(keyName, "")) }.getOrDefault("")
-        if (fromEnc.isNotBlank()) return fromEnc
-        return runCatching { sanitizeApiKey(fallbackPrefs.getString(keyName, "")) }.getOrDefault("")
+        return runCatching { sanitizeApiKey(getSecurePrefs().getString(keyName, "")) }.getOrDefault("")
     }
 
     private fun writeKeyInternal(keyName: String, rawValue: String) {
         val clean = sanitizeApiKey(rawValue)
-        val encOk = runCatching {
+        runCatching {
             if (clean.isBlank()) {
                 getSecurePrefs().edit().remove(keyName).commit()
             } else {
                 getSecurePrefs().edit().putString(keyName, clean).commit()
-            }
-        }.getOrDefault(false)
-        // Mirror removal or fallback if EncryptedSharedPreferences failed on device
-        runCatching {
-            if (clean.isBlank()) {
-                fallbackPrefs.edit().remove(keyName).commit()
-            } else if (!encOk) {
-                fallbackPrefs.edit().putString(keyName, clean).commit()
             }
         }
     }
@@ -280,6 +254,11 @@ class TaskAgentConfigStore(context: Context) {
             writeKeyInternal(KEY_LEGACY_PRIMARY_API, "")
         }
     }
+
+    fun allStoredSecrets(): List<String> =
+        TaskAiProvider.entries
+            .mapNotNull { readKeyInternal(providerKeyName(it)).takeIf { k -> k.isNotBlank() } }
+            .distinct()
 
     fun moveProviderKey(from: TaskAiProvider, to: TaskAiProvider): Boolean {
         val key = getProviderApiKey(from)

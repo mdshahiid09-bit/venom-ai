@@ -3,9 +3,8 @@ package com.venomai.free.data.storage
 import android.content.Context
 import android.provider.Settings
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import com.venomai.free.BuildConfig
+import com.venomai.free.security.EncryptedPrefsHelper
 import com.venomai.free.data.chat.ChatVisionConfig
 import com.venomai.free.data.chat.ChatVisionProviderType
 import com.venomai.free.data.model.BargeInSensitivity
@@ -43,21 +42,19 @@ class SecurePreferences(context: Context) {
     private val configPrefs: SharedPreferences =
         appContext.getSharedPreferences(CONFIG_PREFS_NAME, Context.MODE_PRIVATE)
     private val transcriptFile = File(appContext.filesDir, "venom_transcripts.json")
+    @Volatile
+    private var serverTimeOffsetMs: Long = 0L
+
+    fun updateServerTimeOffsetMs(offsetMs: Long) {
+        serverTimeOffsetMs = offsetMs
+    }
+
+    fun currentQuotaDateKey(): String =
+        com.venomai.free.security.AntiCheatDeviceLock.currentIstDateKey(serverTimeOffsetMs)
 
     private fun createSecurePrefs(context: Context): SharedPreferences {
-        return try {
-            val masterKey = MasterKey.Builder(context)
-                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                .build()
-            EncryptedSharedPreferences.create(
-                context,
-                SECURE_PREFS_NAME,
-                masterKey,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-            )
-        } catch (_: Exception) {
-            context.getSharedPreferences(SECURE_PREFS_FALLBACK, Context.MODE_PRIVATE)
+        return EncryptedPrefsHelper.create(context, SECURE_PREFS_NAME).also { encrypted ->
+            EncryptedPrefsHelper.migratePlaintextAndDelete(context, SECURE_PREFS_FALLBACK, encrypted)
         }
     }
 
@@ -403,7 +400,7 @@ class SecurePreferences(context: Context) {
     }
 
     fun loadDailyTurnsUsed(): Int {
-        val today = LocalDate.now().toString()
+        val today = currentQuotaDateKey()
         val storedDate = configPrefs.getString(KEY_DAILY_QUOTA_DATE, "") ?: ""
         return if (storedDate == today) {
             configPrefs.getInt(KEY_DAILY_QUOTA_COUNT, 0).coerceAtLeast(0)
@@ -413,7 +410,7 @@ class SecurePreferences(context: Context) {
     }
 
     fun loadDailyVisionSessionsUsed(): Int {
-        val today = LocalDate.now().toString()
+        val today = currentQuotaDateKey()
         val storedDate = configPrefs.getString(KEY_DAILY_VISION_DATE, "") ?: ""
         return if (storedDate == today) {
             configPrefs.getInt(KEY_DAILY_VISION_COUNT, 0).coerceAtLeast(0)
@@ -421,7 +418,7 @@ class SecurePreferences(context: Context) {
     }
 
     fun incrementDailyVisionSessionsUsed(): Int {
-        val today = LocalDate.now().toString()
+        val today = currentQuotaDateKey()
         val next = loadDailyVisionSessionsUsed() + 1
         configPrefs.edit()
             .putString(KEY_DAILY_VISION_DATE, today)
@@ -431,7 +428,7 @@ class SecurePreferences(context: Context) {
     }
 
     fun incrementDailyTurnsUsed(): Int {
-        val today = LocalDate.now().toString()
+        val today = currentQuotaDateKey()
         val next = loadDailyTurnsUsed() + 1
         configPrefs.edit()
             .putString(KEY_DAILY_QUOTA_DATE, today)
@@ -441,7 +438,7 @@ class SecurePreferences(context: Context) {
     }
 
     fun loadDailyVoiceSecondsUsed(): Int {
-        val today = LocalDate.now().toString()
+        val today = currentQuotaDateKey()
         val storedDate = configPrefs.getString(KEY_DAILY_VOICE_DATE, "") ?: ""
         return if (storedDate == today) {
             configPrefs.getInt(KEY_DAILY_VOICE_SECONDS, 0).coerceAtLeast(0)
@@ -451,7 +448,7 @@ class SecurePreferences(context: Context) {
     }
 
     fun setDailyVoiceSecondsUsed(seconds: Int): Int {
-        val today = LocalDate.now().toString()
+        val today = currentQuotaDateKey()
         val safe = maxOf(loadDailyVoiceSecondsUsed(), seconds.coerceAtLeast(0))
         configPrefs.edit()
             .putString(KEY_DAILY_VOICE_DATE, today)
@@ -462,7 +459,7 @@ class SecurePreferences(context: Context) {
 
     fun addDailyVoiceSecondsUsed(deltaSeconds: Int): Int {
         if (deltaSeconds <= 0) return loadDailyVoiceSecondsUsed()
-        val today = LocalDate.now().toString()
+        val today = currentQuotaDateKey()
         val next = (loadDailyVoiceSecondsUsed() + deltaSeconds).coerceAtLeast(0)
         configPrefs.edit()
             .putString(KEY_DAILY_VOICE_DATE, today)
@@ -472,7 +469,7 @@ class SecurePreferences(context: Context) {
     }
 
     fun loadDailyGirlfriendSecondsUsed(): Int {
-        val today = LocalDate.now().toString()
+        val today = currentQuotaDateKey()
         val storedDate = configPrefs.getString(KEY_DAILY_GF_DATE, "") ?: ""
         return if (storedDate == today) {
             configPrefs.getInt(KEY_DAILY_GF_SECONDS, 0).coerceAtLeast(0)
@@ -482,7 +479,7 @@ class SecurePreferences(context: Context) {
     }
 
     fun setDailyGirlfriendSecondsUsed(seconds: Int): Int {
-        val today = LocalDate.now().toString()
+        val today = currentQuotaDateKey()
         val safe = maxOf(loadDailyGirlfriendSecondsUsed(), seconds.coerceAtLeast(0))
         configPrefs.edit()
             .putString(KEY_DAILY_GF_DATE, today)
@@ -493,7 +490,7 @@ class SecurePreferences(context: Context) {
 
     fun addDailyGirlfriendSecondsUsed(deltaSeconds: Int): Int {
         if (deltaSeconds <= 0) return loadDailyGirlfriendSecondsUsed()
-        val today = LocalDate.now().toString()
+        val today = currentQuotaDateKey()
         val next = (loadDailyGirlfriendSecondsUsed() + deltaSeconds).coerceAtLeast(0)
         configPrefs.edit()
             .putString(KEY_DAILY_GF_DATE, today)
@@ -596,7 +593,7 @@ class SecurePreferences(context: Context) {
         val preservedBackupEpoch = configPrefs.getLong(KEY_QUOTA_BACKUP_EPOCH, -1L)
         val preservedBackupVoice = configPrefs.getInt(KEY_QUOTA_BACKUP_VOICE_SEC, 0)
         val preservedBackupGf = configPrefs.getInt(KEY_QUOTA_BACKUP_GF_SEC, 0)
-        val today = LocalDate.now().toString()
+        val today = currentQuotaDateKey()
         encryptedPrefs.edit().clear().apply()
         configPrefs.edit().clear().apply()
         val restoreEdit = configPrefs.edit()
@@ -737,7 +734,11 @@ class SecurePreferences(context: Context) {
 
     fun allStoredSecrets(): List<String> = buildList {
         loadSettings().apiKey.takeIf { it.isNotBlank() }?.let(::add)
-    }
+        ChatVisionProviderType.entries.forEach { provider ->
+            val visionKey = encryptedPrefs.getString("${KEY_CHAT_VISION_KEY_PREFIX}${provider.id}", "")?.trim().orEmpty()
+            if (visionKey.isNotBlank()) add(visionKey)
+        }
+    }.distinct()
 
     companion object {
         private const val SECURE_PREFS_NAME = "venom_ai_secure_vault"

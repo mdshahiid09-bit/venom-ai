@@ -7,6 +7,8 @@ import com.google.firebase.database.DataSnapshot
 import com.google.firebase.database.DatabaseError
 import com.google.firebase.database.DatabaseReference
 import com.google.firebase.database.FirebaseDatabase
+import com.google.firebase.database.MutableData
+import com.google.firebase.database.Transaction
 import com.google.firebase.database.ValueEventListener
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -223,85 +225,102 @@ class FirebaseRtdbRepository(
             ?: return DeviceBindingClaimResult(false, 0, safeMax, message = "Firebase RTDB is unavailable for device binding.")
 
         val bindingRef = db.getReference(FirebaseRtdbPaths.licenseDeviceBindingsPath(cleanKey))
-        val initialRaw = withTimeoutOrNull(FETCH_TIMEOUT_MS) { fetchSingleValue(bindingRef) }
-            ?: return DeviceBindingClaimResult(false, 0, safeMax, message = "Device binding check timed out. Check internet.")
+        var rejectionOutcome: DeviceBindingClaimResult? = null
+        var alreadyBoundOutcome: DeviceBindingClaimResult? = null
 
-        val rootMap = initialRaw.getOrNull() as? Map<*, *>
-        val existingOwnerUid = (rootMap?.get("ownerUid") as? String)?.trim().orEmpty()
-        val existingOwnerEmail = (rootMap?.get("ownerEmail") as? String)?.trim().orEmpty()
-        if (existingOwnerUid.isNotBlank() && ownerUid.isNotBlank() && existingOwnerUid != ownerUid) {
-            return DeviceBindingClaimResult(
-                allowed = false,
-                boundCount = 1,
-                maxDevices = safeMax,
-                message = "Yeh License Key pehle se dusre Google account (${existingOwnerEmail.ifBlank { "another user" }}) par active hai. Owner se transfer karwayein."
-            )
-        }
-        val devicesMap = rootMap?.get("devices") as? Map<*, *> ?: emptyMap<Any, Any>()
-        val activeCount = (rootMap?.get("activeCount") as? Number)?.toInt() ?: devicesMap.size
-        val currentBoundCount = maxOf(activeCount, devicesMap.size)
+        val txResult = withTimeoutOrNull(FETCH_TIMEOUT_MS) {
+            suspendCancellableCoroutine<Pair<Boolean, DataSnapshot?>> { cont ->
+                bindingRef.runTransaction(object : Transaction.Handler {
+                    override fun doTransaction(currentData: MutableData): Transaction.Result {
+                        rejectionOutcome = null
+                        alreadyBoundOutcome = null
+                        val rootMap = (currentData.value as? Map<*, *>)?.toMutableMap() ?: mutableMapOf<Any, Any?>()
+                        val existingOwnerUid = (rootMap["ownerUid"] as? String)?.trim().orEmpty()
+                        val existingOwnerEmail = (rootMap["ownerEmail"] as? String)?.trim().orEmpty()
+                        if (existingOwnerUid.isNotBlank() && ownerUid.isNotBlank() && existingOwnerUid != ownerUid) {
+                            rejectionOutcome = DeviceBindingClaimResult(
+                                allowed = false,
+                                boundCount = 1,
+                                maxDevices = safeMax,
+                                message = "Yeh License Key pehle se dusre Google account (${existingOwnerEmail.ifBlank { "another user" }}) par active hai. Owner se transfer karwayein."
+                            )
+                            return Transaction.abort()
+                        }
 
-        if (devicesMap.containsKey(cleanDevice)) {
-            return DeviceBindingClaimResult(
-                allowed = true,
-                boundCount = currentBoundCount.coerceAtLeast(1),
-                maxDevices = safeMax,
-                alreadyBound = true,
-                message = "Device verified ($currentBoundCount/$safeMax)."
-            )
-        }
+                        val rawDevices = rootMap["devices"] as? Map<*, *> ?: emptyMap<Any, Any>()
+                        val devicesMap = mutableMapOf<Any, Any?>()
+                        rawDevices.forEach { (k, v) -> if (k != null) devicesMap[k] = v }
+                        val activeCount = (rootMap["activeCount"] as? Number)?.toInt() ?: devicesMap.size
+                        val currentBoundCount = maxOf(activeCount, devicesMap.size)
 
-        if (currentBoundCount >= safeMax) {
-            return DeviceBindingClaimResult(
-                allowed = false,
-                boundCount = currentBoundCount,
-                maxDevices = safeMax,
-                message = "Device limit reached ($currentBoundCount/$safeMax device(s) already active on this key). Request a device transfer from Admin."
-            )
-        }
+                        if (devicesMap.containsKey(cleanDevice)) {
+                            alreadyBoundOutcome = DeviceBindingClaimResult(
+                                allowed = true,
+                                boundCount = currentBoundCount.coerceAtLeast(1),
+                                maxDevices = safeMax,
+                                alreadyBound = true,
+                                message = "Device verified ($currentBoundCount/$safeMax)."
+                            )
+                            return Transaction.success(currentData)
+                        }
 
-        val nextCount = currentBoundCount + 1
-        val updates = mutableMapOf<String, Any>(
-            "activeCount" to nextCount,
-            "devices/$cleanDevice" to mapOf(
-                "deviceId" to cleanDevice,
-                "model" to modelName.take(64),
-                "ownerUid" to ownerUid,
-                "ownerEmail" to ownerEmail,
-                "boundAtMs" to System.currentTimeMillis()
-            )
-        )
-        if (ownerUid.isNotBlank() && existingOwnerUid.isBlank()) {
-            updates["ownerUid"] = ownerUid
-        }
-        if (ownerEmail.isNotBlank() && existingOwnerEmail.isBlank()) {
-            updates["ownerEmail"] = ownerEmail
-        }
+                        if (currentBoundCount >= safeMax) {
+                            rejectionOutcome = DeviceBindingClaimResult(
+                                allowed = false,
+                                boundCount = currentBoundCount,
+                                maxDevices = safeMax,
+                                message = "Device limit reached ($currentBoundCount/$safeMax device(s) already active on this key). Request a device transfer from Admin."
+                            )
+                            return Transaction.abort()
+                        }
 
-        val writeOk = try {
-            withTimeoutOrNull(FETCH_TIMEOUT_MS) {
-                kotlinx.coroutines.suspendCancellableCoroutine<Boolean> { cont ->
-                    bindingRef.updateChildren(updates) { error, _ ->
-                        if (cont.isActive) cont.resume(error == null) {}
+                        val nextCount = currentBoundCount + 1
+                        devicesMap[cleanDevice] = mapOf(
+                            "deviceId" to cleanDevice,
+                            "model" to modelName.take(64),
+                            "ownerUid" to ownerUid,
+                            "ownerEmail" to ownerEmail,
+                            "boundAtMs" to System.currentTimeMillis()
+                        )
+                        rootMap["activeCount"] = nextCount
+                        rootMap["devices"] = devicesMap
+                        if (ownerUid.isNotBlank() && existingOwnerUid.isBlank()) {
+                            rootMap["ownerUid"] = ownerUid
+                        }
+                        if (ownerEmail.isNotBlank() && existingOwnerEmail.isBlank()) {
+                            rootMap["ownerEmail"] = ownerEmail
+                        }
+                        currentData.value = rootMap
+                        return Transaction.success(currentData)
                     }
-                }
-            } ?: false
-        } catch (_: Exception) {
-            false
-        }
 
-        if (!writeOk) {
+                    override fun onComplete(
+                        error: DatabaseError?,
+                        committed: Boolean,
+                        currentData: DataSnapshot?
+                    ) {
+                        if (cont.isActive) {
+                            cont.resume((error == null && committed) to currentData)
+                        }
+                    }
+                })
+            }
+        } ?: return DeviceBindingClaimResult(false, 0, safeMax, message = "Device binding check timed out. Check internet.")
+
+        rejectionOutcome?.let { return it }
+        alreadyBoundOutcome?.let { return it }
+
+        val (committed, snap) = txResult
+        if (!committed || snap == null) {
             return DeviceBindingClaimResult(
                 allowed = false,
-                boundCount = currentBoundCount,
+                boundCount = safeMax,
                 maxDevices = safeMax,
                 message = "Device limit reached ($safeMax/$safeMax device(s) allowed on this key)."
             )
         }
 
-        // Re-read to confirm this device owns the claimed slot
-        val verifyRaw = withTimeoutOrNull(FETCH_TIMEOUT_MS) { fetchSingleValue(bindingRef) }
-        val verifyMap = verifyRaw?.getOrNull() as? Map<*, *>
+        val verifyMap = snap.value as? Map<*, *>
         val verifyDevices = verifyMap?.get("devices") as? Map<*, *> ?: emptyMap<Any, Any>()
         val verifyCount = maxOf((verifyMap?.get("activeCount") as? Number)?.toInt() ?: verifyDevices.size, verifyDevices.size)
         return if (verifyDevices.containsKey(cleanDevice)) {

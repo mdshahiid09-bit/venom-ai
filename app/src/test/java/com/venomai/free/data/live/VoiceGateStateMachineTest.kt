@@ -172,4 +172,32 @@ class VoiceGateStateMachineTest {
         assertTrue(passed.acceptedNow)
         assertTrue("Expected bounded pre-roll + 3 onset frames (<= 7)", passed.chunks.size in 4..7)
     }
+
+    @Test
+    fun unvoicedToleranceFramesNeverOverflowVerifyWindow() {
+        val gate = VoiceGateStateMachine(
+            preBufferFrames = 2,
+            verifyWindowFrames = 4,
+            maxUnvoicedToleranceFrames = 3,
+            utteranceHangoverFrames = 4,
+            rejectCooldownMs = 0L
+        )
+        var maxVerifyBytes = 0
+        // Trigger first verify at 4 voiced frames, return false -> retains 2 frames
+        for (i in 1..4) {
+            gate.processIdleFrame(chunk(i.toByte()), true, true, ownerGateActive = true, nowMs = i * 40L) {
+                maxVerifyBytes = maxOf(maxVerifyBytes, it.size)
+                VoiceVerificationDecision(false, 0.2f, reason = "reject", usedThreshold = 0.7f)
+            }
+        }
+        // Feed 2 voiced + 3 unvoiced gap frames + 2 voiced -> unvoiced frames must stay bounded <= verifyWindowFrames
+        val sequence = listOf(true, true, false, false, false, true, true)
+        sequence.forEachIndexed { idx, speech ->
+            gate.processIdleFrame(chunk(idx.toByte()), speech, speech, ownerGateActive = true, nowMs = 300L + idx * 40L) {
+                maxVerifyBytes = maxOf(maxVerifyBytes, it.size)
+                VoiceVerificationDecision(true, 0.9f, reason = "ok", usedThreshold = 0.7f)
+            }
+        }
+        assertTrue("verifyBuffer exceeded 4-frame window ($maxVerifyBytes bytes)", maxVerifyBytes <= 4 * 1280)
+    }
 }

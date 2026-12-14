@@ -178,8 +178,11 @@ class VoiceGateStateMachine(
             }
             return FrameOutcome.DropSilence()
         } else if (verifyBuffer.isNotEmpty() && unvoicedGapInOnset < maxUnvoicedToleranceFrames) {
-            // Tolerate brief unvoiced consonant gap inside onset without clearing verifyBuffer
+            // Tolerate brief unvoiced consonant gap inside onset without exceeding verifyWindowFrames
             unvoicedGapInOnset++
+            if (verifyBuffer.size >= verifyWindowFrames) {
+                verifyBuffer.removeFirst()
+            }
             verifyBuffer.addLast(frame)
             return FrameOutcome.DropSilence()
         } else {
