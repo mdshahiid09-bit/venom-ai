@@ -1147,9 +1147,9 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     init {
-        runCatching { audioEngine.setVoiceGuardianEngine(voiceGuardianEngine) }
-        runCatching { bindEventTriggersServiceBridge() }
-        runCatching { initializeGoogleAuthSession() }
+        audioEngine.setVoiceGuardianEngine(voiceGuardianEngine)
+        bindEventTriggersServiceBridge()
+        initializeGoogleAuthSession()
         com.venomai.free.comms.MessageAlertRuntimeBus.onNotificationReceived = { event ->
             handleIncomingMessageAlert(event)
         }
