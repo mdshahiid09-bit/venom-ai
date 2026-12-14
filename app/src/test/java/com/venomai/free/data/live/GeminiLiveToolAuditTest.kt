@@ -26,14 +26,10 @@ class GeminiLiveToolAuditTest {
     fun runWebsiteSchemaAllowsAllLifecycleActions() {
         val actions = listOf("start", "stop", "refresh", "open_chrome", "status")
         actions.forEach { action ->
-            val call = LiveFunctionCall(
-                id = "id_$action",
-                name = "run_website",
-                args = kotlinx.serialization.json.buildJsonObject {
-                    put("action", kotlinx.serialization.json.JsonPrimitive(action))
-                }
-            )
-            assertNull("Expected $action to pass argument validation", AIToolOrchestrator.validateCallArguments(call))
+            val args = kotlinx.serialization.json.buildJsonObject {
+                put("action", kotlinx.serialization.json.JsonPrimitive(action))
+            }
+            assertNull("Expected $action to pass argument validation", AIToolOrchestrator.validateToolArgs("run_website", args))
         }
     }
 
