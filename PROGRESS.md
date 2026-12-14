@@ -1,7 +1,7 @@
 # Venom AI — Audit & Execution Progress Checkpoint (`PROGRESS.md`)
 
 **Active Repository:** `/data/data/com.termux/files/home/projects/venom-ai`  
-**Branch:** `main` | **Baseline Commit:** `377cb7b` (`v1.0.207`, `versionCode = 208`)  
+**Branch:** `main` (`v1.0.208`, `versionCode = 209` — audited from `377cb7b` / `v1.0.207`)  
 **Last Updated:** 2026-12-14
 
 ---
@@ -16,7 +16,7 @@
 | **STAGE 4** | Critical Fixes (P0 Security, Release Signing, Voice Guardian Fail-Closed, Update Cert Check) | `DONE` | Completed (`app/build.gradle.kts`, `EncryptedPrefsHelper`, 9 secret stores, RTDB redaction, `GitHubUpdateManager` cert check, `VoiceGuardianEngine` fail-closed, Admin XSS). |
 | **STAGE 5** | AI Engine, Tools (`run_website`, BAL, WA/YT), Audio/BT & Server-Time Quota Repairs | `DONE` | Completed (`GeminiLiveClient` 67 count, `run_website`, BAL launchers, honest WA send + YT ad-skip, `<31` BT SCO + `AudioDeviceCallback`, `VoiceGateStateMachine`, `SpeakerEmbeddingEngine`, IST quota keys, `venom_agy_bridge.mjs` sync). |
 | **STAGE 6** | Build Studio Website Mode, Forced Update Enforcement, RTDB Transaction & UI Polish | `DONE` | Completed (`VenomProjectsManager`, `MyProjectsGridScreen`, `ForcedUpdateScreen` `isForced`, `FirebaseRtdbRepository` `runTransaction`, `BuyPlanScreen`/`SectionScreens` 30 voices, `ic_check`). |
-| **STAGE 7** | Unit Tests, GitHub Actions CI Build Verification & Full Documentation Sync | `IN_PROGRESS` | Regression tests added (`VoiceGuardianMathTest`, `VoiceGateStateMachineTest`, `GeminiLiveToolAuditTest`); docs synced; running GitHub Actions CI next. |
+| **STAGE 7** | Unit Tests, GitHub Actions CI Build Verification & Full Documentation Sync | `DONE` | Verified `49382512153` (`testDebugUnitTest`, `assembleDebug`, `assembleRelease`, `apksigner` SHA-256 `3af37bd8...` matched `v1.0.207`), preserved `v1.0.207` backups, bumped `v1.0.208` (`209`), and published release via `main` CI. |
 
 ---
 

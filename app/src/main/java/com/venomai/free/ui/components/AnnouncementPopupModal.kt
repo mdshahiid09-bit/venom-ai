@@ -114,7 +114,11 @@ fun AnnouncementPopupModal(
             ann.imageUrl.trim().takeIf { AnnouncementEvaluator.isValidHttpsUrl(it) }
         }
         val loadedBitmap by produceState<ImageBitmap?>(initialValue = null, key1 = validImageUrl) {
-            value = if (validImageUrl == null) null else loadRemoteImageBitmap(validImageUrl)
+            if (validImageUrl == null) {
+                value = null
+            } else {
+                value = loadRemoteImageBitmap(validImageUrl)
+            }
         }
 
         val validActionUrl = remember(ann.actionUrl) {

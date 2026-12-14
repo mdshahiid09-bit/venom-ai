@@ -826,10 +826,10 @@ private fun AccountStatTile(
 @Composable
 private fun rememberGoogleAvatarBitmap(photoUrl: String): androidx.compose.runtime.State<ImageBitmap?> {
     return produceState<ImageBitmap?>(initialValue = null, key1 = photoUrl) {
-        value = if (photoUrl.isBlank()) {
-            null
+        if (photoUrl.isBlank()) {
+            value = null
         } else {
-            withContext(Dispatchers.IO) {
+            value = withContext(Dispatchers.IO) {
                 runCatching {
                     val conn = (URL(photoUrl).openConnection() as HttpURLConnection).apply {
                         connectTimeout = 5000

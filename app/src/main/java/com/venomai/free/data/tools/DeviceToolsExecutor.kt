@@ -320,8 +320,8 @@ class DeviceToolsExecutor(
                 emptyList()
             }
 
-            val audioConnected = adapter.getProfileConnectionState(BluetoothProfile.A2DP) == BluetoothProfile.STATE_CONNECTED ||
-                adapter.getProfileConnectionState(BluetoothProfile.HEADSET) == BluetoothProfile.STATE_CONNECTED
+            val audioConnected = adapter.getProfileConnectionState(BluetoothProfile.A2DP) == BluetoothAdapter.STATE_CONNECTED ||
+                adapter.getProfileConnectionState(BluetoothProfile.HEADSET) == BluetoothAdapter.STATE_CONNECTED
 
             val result = when {
                 gattConnected.isNotEmpty() -> "Bluetooth is ON, connected to ${gattConnected.joinToString(", ")}"
