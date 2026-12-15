@@ -162,7 +162,13 @@ class SecurePreferences(context: Context) {
             thermalAutoCoolCelsius = configPrefs.getInt(KEY_THERMAL_AUTOCOOL_C, 43).coerceIn(40, 47),
             thermalPauseScreenVision = configPrefs.getBoolean(KEY_THERMAL_PAUSE_VISION, true),
             thermalStopIdleLinuxEngine = configPrefs.getBoolean(KEY_THERMAL_STOP_LINUX, true),
-            thermalVoiceAlertsEnabled = configPrefs.getBoolean(KEY_THERMAL_VOICE_ALERTS, true)
+            thermalVoiceAlertsEnabled = configPrefs.getBoolean(KEY_THERMAL_VOICE_ALERTS, true),
+            pomodoroFocusMinutes = configPrefs.getInt(KEY_POMODORO_FOCUS_MIN, 25).coerceIn(5, 90),
+            pomodoroBreakMinutes = configPrefs.getInt(KEY_POMODORO_BREAK_MIN, 5).coerceIn(1, 30),
+            productivityAlwaysGeminiVoice = configPrefs.getBoolean(KEY_PRODUCTIVITY_ALWAYS_VOICE, true),
+            briefingIncludeCalendar = configPrefs.getBoolean(KEY_BRIEFING_INC_CALENDAR, true),
+            briefingIncludeBatteryThermal = configPrefs.getBoolean(KEY_BRIEFING_INC_BATTERY, true),
+            briefingIncludeNetwork = configPrefs.getBoolean(KEY_BRIEFING_INC_NETWORK, true)
         )
     }
 
@@ -285,6 +291,12 @@ class SecurePreferences(context: Context) {
             .putBoolean(KEY_THERMAL_PAUSE_VISION, settings.thermalPauseScreenVision)
             .putBoolean(KEY_THERMAL_STOP_LINUX, settings.thermalStopIdleLinuxEngine)
             .putBoolean(KEY_THERMAL_VOICE_ALERTS, settings.thermalVoiceAlertsEnabled)
+            .putInt(KEY_POMODORO_FOCUS_MIN, settings.pomodoroFocusMinutes.coerceIn(5, 90))
+            .putInt(KEY_POMODORO_BREAK_MIN, settings.pomodoroBreakMinutes.coerceIn(1, 30))
+            .putBoolean(KEY_PRODUCTIVITY_ALWAYS_VOICE, settings.productivityAlwaysGeminiVoice)
+            .putBoolean(KEY_BRIEFING_INC_CALENDAR, settings.briefingIncludeCalendar)
+            .putBoolean(KEY_BRIEFING_INC_BATTERY, settings.briefingIncludeBatteryThermal)
+            .putBoolean(KEY_BRIEFING_INC_NETWORK, settings.briefingIncludeNetwork)
             .apply()
     }
 
@@ -886,6 +898,12 @@ class SecurePreferences(context: Context) {
         private const val KEY_THERMAL_PAUSE_VISION = "venom_thermal_pause_vision"
         private const val KEY_THERMAL_STOP_LINUX = "venom_thermal_stop_linux"
         private const val KEY_THERMAL_VOICE_ALERTS = "venom_thermal_voice_alerts"
+        private const val KEY_POMODORO_FOCUS_MIN = "venom_pomodoro_focus_min"
+        private const val KEY_POMODORO_BREAK_MIN = "venom_pomodoro_break_min"
+        private const val KEY_PRODUCTIVITY_ALWAYS_VOICE = "venom_productivity_always_voice"
+        private const val KEY_BRIEFING_INC_CALENDAR = "venom_briefing_inc_calendar"
+        private const val KEY_BRIEFING_INC_BATTERY = "venom_briefing_inc_battery"
+        private const val KEY_BRIEFING_INC_NETWORK = "venom_briefing_inc_network"
         private const val MAX_STORED_MESSAGES = 250
     }
 }

@@ -1232,6 +1232,9 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         com.venomai.free.automation.AppInstallMonitorEngine.register(appContext) { directive, allowIdleVoice ->
             handleAppInstallMonitorDirective(directive, allowIdleVoice)
         }
+        com.venomai.free.automation.ProductivityToolsEngine.registerVoiceCallback { directive, allowIdleVoice ->
+            handleAppInstallMonitorDirective(directive, allowIdleVoice)
+        }
         viewModelScope.launch {
             voiceGuardianAssetManager.status.collect { status ->
                 _voiceGuardianUiState.update { it.copy(modelStatus = status) }
@@ -1718,6 +1721,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 AppScreen.UpdatesSection,
                 AppScreen.AppInstallMonitorSection,
                 AppScreen.ThermalCoolingSection,
+                AppScreen.ProductivitySection,
                 AppScreen.AboutSection,
                 AppScreen.CustomizationSection,
                 AppScreen.VoiceStudioSection,
@@ -7334,6 +7338,14 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             ignoreSystemApps = settings.ignoreSystemAppUpdates,
             alwaysGeminiVoice = settings.appMonitorAlwaysGeminiVoice
         )
+        com.venomai.free.automation.ProductivityToolsEngine.updateConfig(
+            focusMinutes = settings.pomodoroFocusMinutes,
+            breakMinutes = settings.pomodoroBreakMinutes,
+            alwaysVoice = settings.productivityAlwaysGeminiVoice,
+            includeCalendar = settings.briefingIncludeCalendar,
+            includeBatteryThermal = settings.briefingIncludeBatteryThermal,
+            includeNetwork = settings.briefingIncludeNetwork
+        )
     }
 
     private fun handleAppInstallMonitorDirective(directive: String, allowIdleVoice: Boolean = true): Boolean {
@@ -7393,6 +7405,33 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             allowIdleVoice = true
         )
         showSnackbar(if (ok) "Speaking live thermal alert ($tempStr)..." else "Set Gemini API key & internet to test thermal alert.")
+    }
+
+    fun startPomodoroFromSettings() {
+        val s = _uiState.value.settings
+        com.venomai.free.automation.ProductivityToolsEngine.startPomodoro(
+            focusMin = s.pomodoroFocusMinutes,
+            breakMin = s.pomodoroBreakMinutes
+        )
+        showSnackbar("Pomodoro started (${s.pomodoroFocusMinutes}m focus / ${s.pomodoroBreakMinutes}m break)")
+    }
+
+    fun stopPomodoroFromSettings() {
+        com.venomai.free.automation.ProductivityToolsEngine.stopPomodoro()
+        showSnackbar("Pomodoro stopped.")
+    }
+
+    fun cancelScheduledReminder(id: String) {
+        com.venomai.free.automation.ProductivityToolsEngine.cancelReminder(id)
+        showSnackbar("Reminder cancelled.")
+    }
+
+    fun speakMorningBriefingNow() {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val res = toolsExecutor.execute("morning_daily_briefing", kotlinx.serialization.json.buildJsonObject {})
+            val ok = handleAppInstallMonitorDirective(res.responseText, allowIdleVoice = true)
+            showSnackbar(if (ok) "Speaking Morning Briefing via Gemini Live..." else "Set Gemini API key & internet to speak briefing.")
+        }
     }
 
     private fun evaluateThermalGuardTick() {

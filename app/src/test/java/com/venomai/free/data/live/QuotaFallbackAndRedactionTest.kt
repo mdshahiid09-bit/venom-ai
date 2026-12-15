@@ -131,7 +131,7 @@ class QuotaFallbackAndRedactionTest {
         assertTrue(fnDecls.isNotEmpty())
         val blockingReadTools = setOf(
             "get_time", "get_battery", "get_device_info", "get_storage_info",
-            "get_network_info", "audio_routing_and_bt_info", "smart_thermal_cooling_guard", "get_wifi_status",
+            "get_network_info", "audio_routing_and_bt_info", "smart_thermal_cooling_guard", "get_calendar_agenda", "morning_daily_briefing", "get_wifi_status",
             "get_bluetooth_status", "get_brightness", "get_dnd_status"
         )
         fnDecls.forEach { decl ->

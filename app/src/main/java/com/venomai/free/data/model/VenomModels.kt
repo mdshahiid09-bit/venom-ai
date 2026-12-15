@@ -180,7 +180,13 @@ data class VenomSettings(
     val thermalAutoCoolCelsius: Int = 43,
     val thermalPauseScreenVision: Boolean = true,
     val thermalStopIdleLinuxEngine: Boolean = true,
-    val thermalVoiceAlertsEnabled: Boolean = true
+    val thermalVoiceAlertsEnabled: Boolean = true,
+    val pomodoroFocusMinutes: Int = 25,
+    val pomodoroBreakMinutes: Int = 5,
+    val productivityAlwaysGeminiVoice: Boolean = true,
+    val briefingIncludeCalendar: Boolean = true,
+    val briefingIncludeBatteryThermal: Boolean = true,
+    val briefingIncludeNetwork: Boolean = true
 ) {
     val hasApiKey: Boolean
         get() = apiKey.isNotBlank()
@@ -459,6 +465,7 @@ sealed interface AppScreen {
     data object UpdatesSection : AppScreen
     data object AppInstallMonitorSection : AppScreen
     data object ThermalCoolingSection : AppScreen
+    data object ProductivitySection : AppScreen
     data object AboutSection : AppScreen
     data object CustomizationSection : AppScreen
     data object UiDesignStudioSection : AppScreen

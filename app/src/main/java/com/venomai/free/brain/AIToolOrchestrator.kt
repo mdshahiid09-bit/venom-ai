@@ -29,7 +29,7 @@ class AIToolOrchestrator(
     private val responseProcessor: AIResponseProcessor
 ) {
     private val launchTools = setOf("open_app", "play_youtube", "send_whatsapp_message", "call_contact")
-    private val liveStatusTools = setOf("get_time", "get_battery", "get_device_info", "get_storage_info", "get_network_info", "audio_routing_and_bt_info", "smart_thermal_cooling_guard", "get_brightness", "get_wifi_status", "get_bluetooth_status", "get_dnd_status", "get_recent_notifications")
+    private val liveStatusTools = setOf("get_time", "get_battery", "get_device_info", "get_storage_info", "get_network_info", "audio_routing_and_bt_info", "smart_thermal_cooling_guard", "get_calendar_agenda", "morning_daily_briefing", "get_brightness", "get_wifi_status", "get_bluetooth_status", "get_dnd_status", "get_recent_notifications")
     private val chainRepeatableTools = setOf("set_torch", "screen_action_tool", "read_screen_tool", "set_volume", "set_brightness", "whatsapp_automation_gateway", "send_whatsapp_message")
     private var lastToolSignature: String = ""
     private var consecutiveSameSignatureCount: Int = 0

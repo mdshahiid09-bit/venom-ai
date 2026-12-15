@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.venomai.free.automation.AppInstallMonitorEngine
+import com.venomai.free.automation.ProductivityToolsEngine
 import com.venomai.free.automation.ThermalCoolingEngine
 import com.venomai.free.data.model.VenomSettings
 import com.venomai.free.data.model.VenomUiState
@@ -512,5 +513,245 @@ private fun MonitorToggleRow(
                 uncheckedTrackColor = VenomColors.MidnightSurface
             )
         )
+    }
+}
+
+@Composable
+fun ProductivitySectionScreen(
+    uiState: VenomUiState,
+    onBack: () -> Unit,
+    onUpdateSettings: (String, (VenomSettings) -> VenomSettings) -> Unit,
+    onStartPomodoro: () -> Unit,
+    onStopPomodoro: () -> Unit,
+    onSpeakMorningBriefing: () -> Unit,
+    onCancelReminder: (String) -> Unit
+) {
+    val settings = uiState.settings
+    val pomo by ProductivityToolsEngine.pomodoroState.collectAsState()
+    val reminders by ProductivityToolsEngine.reminders.collectAsState()
+    val savedDocs by ProductivityToolsEngine.savedDocs.collectAsState()
+
+    SectionScaffold(
+        title = "Productivity & Daily Briefing",
+        subtitle = "Pomodoro coach, morning briefing, reminders & docs",
+        onBack = onBack
+    ) {
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            borderAccent = VenomColors.CyanAccent.copy(alpha = 0.60f)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        text = "FOCUS POMODORO COACH",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = VenomColors.CyanAccent
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = ProductivityToolsEngine.formatCountdown(pomo.remainingSeconds),
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = VenomColors.TextPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        text = pomo.phase,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (pomo.isRunning) VenomColors.EmeraldAccent else VenomColors.TextSecondary,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .background(VenomColors.MidnightSurface, RoundedCornerShape(8.dp))
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Sessions: ${pomo.completedSessions}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = VenomColors.TextMuted
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = onStartPomodoro,
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = VenomColors.EmeraldAccent,
+                        contentColor = Color.Black
+                    ),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text(if (pomo.isRunning) "Restart ${settings.pomodoroFocusMinutes}m" else "Start ${settings.pomodoroFocusMinutes}m Focus", fontWeight = FontWeight.SemiBold)
+                }
+                OutlinedButton(
+                    onClick = onStopPomodoro,
+                    border = BorderStroke(1.dp, VenomColors.CrimsonAccent.copy(alpha = 0.6f)),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("Stop", color = VenomColors.CrimsonAccent)
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = "Focus Duration: ${settings.pomodoroFocusMinutes} min",
+                style = MaterialTheme.typography.bodyMedium,
+                color = VenomColors.TextPrimary
+            )
+            Slider(
+                value = settings.pomodoroFocusMinutes.toFloat(),
+                onValueChange = { v ->
+                    val mins = v.roundToInt().coerceIn(10, 60)
+                    onUpdateSettings("Focus duration: ${mins}m") { it.copy(pomodoroFocusMinutes = mins) }
+                },
+                valueRange = 10f..60f,
+                steps = 9,
+                colors = SliderDefaults.colors(thumbColor = VenomColors.CyanAccent, activeTrackColor = VenomColors.CyanAccent)
+            )
+            Text(
+                text = "Break Duration: ${settings.pomodoroBreakMinutes} min",
+                style = MaterialTheme.typography.bodyMedium,
+                color = VenomColors.TextPrimary
+            )
+            Slider(
+                value = settings.pomodoroBreakMinutes.toFloat(),
+                onValueChange = { v ->
+                    val mins = v.roundToInt().coerceIn(3, 15)
+                    onUpdateSettings("Break duration: ${mins}m") { it.copy(pomodoroBreakMinutes = mins) }
+                },
+                valueRange = 3f..15f,
+                steps = 11,
+                colors = SliderDefaults.colors(thumbColor = VenomColors.EmeraldAccent, activeTrackColor = VenomColors.EmeraldAccent)
+            )
+        }
+
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            borderAccent = VenomColors.AmberAccent.copy(alpha = 0.55f)
+        ) {
+            Text(
+                text = "MORNING DAILY BRIEFING",
+                style = MaterialTheme.typography.labelLarge,
+                color = VenomColors.AmberAccent
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            MonitorToggleRow(
+                title = "Include Calendar Agenda",
+                subtitle = "Read today's Android Calendar events in briefing",
+                checked = settings.briefingIncludeCalendar,
+                onCheckedChange = { on ->
+                    onUpdateSettings("Briefing Calendar ${if (on) "ON" else "OFF"}") { it.copy(briefingIncludeCalendar = on) }
+                }
+            )
+            MonitorToggleRow(
+                title = "Include Battery & Thermal °C",
+                subtitle = "Include live battery level & phone temperature",
+                checked = settings.briefingIncludeBatteryThermal,
+                onCheckedChange = { on ->
+                    onUpdateSettings("Briefing Battery/Temp ${if (on) "ON" else "OFF"}") { it.copy(briefingIncludeBatteryThermal = on) }
+                }
+            )
+            MonitorToggleRow(
+                title = "Include Network Status",
+                subtitle = "Include Wi-Fi / 5G speed & status in briefing",
+                checked = settings.briefingIncludeNetwork,
+                onCheckedChange = { on ->
+                    onUpdateSettings("Briefing Network ${if (on) "ON" else "OFF"}") { it.copy(briefingIncludeNetwork = on) }
+                }
+            )
+            MonitorToggleRow(
+                title = "Always Gemini Live Voice",
+                subtitle = "Speak Pomodoro transitions & voice reminders in Gemini Live voice even when idle",
+                checked = settings.productivityAlwaysGeminiVoice,
+                onCheckedChange = { on ->
+                    onUpdateSettings("Productivity Gemini Voice ${if (on) "Always ON" else "Active Live Only"}") {
+                        it.copy(productivityAlwaysGeminiVoice = on)
+                    }
+                }
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Button(
+                onClick = onSpeakMorningBriefing,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = VenomColors.AmberAccent,
+                    contentColor = Color.Black
+                ),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text("Speak Morning Briefing Now", fontWeight = FontWeight.SemiBold)
+            }
+        }
+
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            borderAccent = VenomColors.VioletAccent.copy(alpha = 0.50f)
+        ) {
+            Text(
+                text = "SCHEDULED VOICE REMINDERS (${reminders.size})",
+                style = MaterialTheme.typography.labelLarge,
+                color = VenomColors.VioletAccent
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            if (reminders.isEmpty()) {
+                Text(
+                    text = "No active voice reminders. Say: '5 minute baad paani peene ka reminder lagao'.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = VenomColors.TextMuted
+                )
+            } else {
+                val fmt = SimpleDateFormat("h:mm:ss a", Locale.ENGLISH)
+                reminders.forEach { rem ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(rem.message, style = MaterialTheme.typography.bodyMedium, color = VenomColors.TextPrimary)
+                            Text("Due: ${fmt.format(Date(rem.triggerAtMs))}", style = MaterialTheme.typography.labelSmall, color = VenomColors.TextMuted)
+                        }
+                        OutlinedButton(onClick = { onCancelReminder(rem.id) }, shape = RoundedCornerShape(10.dp)) {
+                            Text("Cancel", style = MaterialTheme.typography.labelSmall, color = VenomColors.CrimsonAccent)
+                        }
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = "RECENT SAVED SUMMARY DOCS (${savedDocs.size})",
+                style = MaterialTheme.typography.labelLarge,
+                color = VenomColors.CyanAccent
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            if (savedDocs.isEmpty()) {
+                Text(
+                    text = "No summary docs saved yet. Say: 'Is chat ka summary document save karo'.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = VenomColors.TextMuted
+                )
+            } else {
+                savedDocs.forEach { doc ->
+                    Text(
+                        text = "• ${doc.title}
+  ${doc.filePath}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = VenomColors.TextSecondary,
+                        modifier = Modifier.padding(vertical = 3.dp)
+                    )
+                }
+            }
+        }
     }
 }

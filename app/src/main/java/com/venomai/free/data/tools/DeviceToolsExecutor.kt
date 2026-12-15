@@ -99,6 +99,11 @@ class DeviceToolsExecutor(
             "open_system_settings_panel" -> executeOpenSystemSettingsPanel(args)
             "audio_routing_and_bt_info" -> executeAudioRoutingAndBtInfo(args)
             "smart_thermal_cooling_guard" -> executeSmartThermalCoolingGuard(args)
+            "get_calendar_agenda" -> executeGetCalendarAgenda(args)
+            "morning_daily_briefing" -> executeMorningDailyBriefing()
+            "focus_pomodoro_coach" -> executeFocusPomodoroCoach(args)
+            "save_chat_or_meeting_summary_doc" -> executeSaveSummaryDoc(args)
+            "smart_voice_scheduled_reminder" -> executeSmartVoiceScheduledReminder(args)
             "open_app" -> executeOpenApp(args)
             "set_volume" -> executeSetVolume(args)
             "play_youtube" -> executePlayYouTube(args)
@@ -1947,6 +1952,225 @@ class DeviceToolsExecutor(
                 )
             }
         }
+    }
+
+    private fun executeGetCalendarAgenda(args: JsonObject): ToolExecutionResult {
+        val range = args["range"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty().ifBlank { "today" }
+        val hasPerm = ContextCompat.checkSelfPermission(
+            appContext,
+            Manifest.permission.READ_CALENDAR
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!hasPerm) {
+            return ToolExecutionResult(
+                responseText = "Calendar permission (READ_CALENDAR) is not granted yet. Ask the user to allow Calendar permission in Permission Manager.",
+                chatNotice = "Calendar permission needed",
+                isError = true
+            )
+        }
+        val cal = java.util.Calendar.getInstance()
+        cal.set(java.util.Calendar.HOUR_OF_DAY, 0)
+        cal.set(java.util.Calendar.MINUTE, 0)
+        cal.set(java.util.Calendar.SECOND, 0)
+        cal.set(java.util.Calendar.MILLISECOND, 0)
+        val startMs: Long
+        val endMs: Long
+        when (range) {
+            "tomorrow" -> {
+                cal.add(java.util.Calendar.DAY_OF_YEAR, 1)
+                startMs = cal.timeInMillis
+                cal.add(java.util.Calendar.DAY_OF_YEAR, 1)
+                endMs = cal.timeInMillis - 1L
+            }
+            "week", "7days", "upcoming" -> {
+                startMs = cal.timeInMillis
+                cal.add(java.util.Calendar.DAY_OF_YEAR, 7)
+                endMs = cal.timeInMillis - 1L
+            }
+            else -> {
+                startMs = cal.timeInMillis
+                cal.add(java.util.Calendar.DAY_OF_YEAR, 1)
+                endMs = cal.timeInMillis - 1L
+            }
+        }
+        val events = mutableListOf<String>()
+        val timeFmt = SimpleDateFormat("EEE d MMM, h:mm a", Locale.ENGLISH)
+        runCatching {
+            val builder = android.provider.CalendarContract.Instances.CONTENT_URI.buildUpon()
+            android.content.ContentUris.appendId(builder, startMs)
+            android.content.ContentUris.appendId(builder, endMs)
+            val projection = arrayOf(
+                android.provider.CalendarContract.Instances.TITLE,
+                android.provider.CalendarContract.Instances.BEGIN,
+                android.provider.CalendarContract.Instances.ALL_DAY,
+                android.provider.CalendarContract.Instances.EVENT_LOCATION
+            )
+            appContext.contentResolver.query(
+                builder.build(),
+                projection,
+                null,
+                null,
+                "${android.provider.CalendarContract.Instances.BEGIN} ASC"
+            )?.use { cursor ->
+                while (cursor.moveToNext() && events.size < 15) {
+                    val title = cursor.getString(0)?.trim().orEmpty().ifBlank { "Untitled Event" }
+                    val begin = cursor.getLong(1)
+                    val allDay = cursor.getInt(2) == 1
+                    val loc = cursor.getString(3)?.trim().orEmpty()
+                    val whenTxt = if (allDay) "All-day" else timeFmt.format(Date(begin))
+                    val locTxt = if (loc.isNotBlank()) " @ $loc" else ""
+                    events += "$title ($whenTxt$locTxt)"
+                }
+            }
+        }.onFailure { e ->
+            return ToolExecutionResult(
+                responseText = "Failed to read calendar: ${e.localizedMessage ?: "query error"}",
+                chatNotice = "Calendar error",
+                isError = true
+            )
+        }
+        return if (events.isEmpty()) {
+            ToolExecutionResult("No calendar events scheduled for $range.", "No events ($range)")
+        } else {
+            ToolExecutionResult(
+                responseText = "Calendar agenda for $range (${events.size} events): ${events.joinToString(" | ")}",
+                chatNotice = "${events.size} events ($range)"
+            )
+        }
+    }
+
+    private fun executeMorningDailyBriefing(): ToolExecutionResult {
+        val parts = mutableListOf<String>()
+        val timeRes = executeGetTime()
+        parts += timeRes.chatNotice
+        if (com.venomai.free.automation.ProductivityToolsEngine.briefingIncludeBatteryThermal) {
+            val batRes = executeGetBattery()
+            val thermal = com.venomai.free.automation.ThermalCoolingEngine.readSnapshot(appContext)
+            val tempTxt = if (thermal.tempCelsius > 0f) String.format(Locale.ENGLISH, "%.1f°C", thermal.tempCelsius) else "N/A"
+            parts += "Battery: ${batRes.chatNotice} | Temp: $tempTxt (${thermal.thermalStatusLabel})"
+        }
+        if (com.venomai.free.automation.ProductivityToolsEngine.briefingIncludeNetwork) {
+            val netRes = executeGetNetworkInfo()
+            parts += "Network: ${netRes.chatNotice}"
+        }
+        if (com.venomai.free.automation.ProductivityToolsEngine.briefingIncludeCalendar) {
+            val calRes = executeGetCalendarAgenda(
+                kotlinx.serialization.json.buildJsonObject {
+                    put("range", kotlinx.serialization.json.JsonPrimitive("today"))
+                }
+            )
+            parts += if (!calRes.isError) calRes.responseText else "Calendar: permission not granted"
+        }
+        val activeRem = com.venomai.free.automation.ProductivityToolsEngine.reminders.value.size
+        if (activeRem > 0) parts += "Active voice reminders: $activeRem"
+        return ToolExecutionResult(
+            responseText = "MORNING DAILY BRIEFING DATA -> ${parts.joinToString(" || ")}. Deliver this warmly in 3-4 concise Hinglish sentences.",
+            chatNotice = "Morning Briefing Ready"
+        )
+    }
+
+    private fun executeFocusPomodoroCoach(args: JsonObject): ToolExecutionResult {
+        val action = args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty().ifBlank { "start" }
+        val focusMin = args["focus_minutes"]?.jsonPrimitive?.intOrNull
+            ?: com.venomai.free.automation.ProductivityToolsEngine.defaultFocusMinutes
+        val breakMin = args["break_minutes"]?.jsonPrimitive?.intOrNull
+            ?: com.venomai.free.automation.ProductivityToolsEngine.defaultBreakMinutes
+        val task = args["task"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        return when (action) {
+            "start" -> {
+                val st = com.venomai.free.automation.ProductivityToolsEngine.startPomodoro(focusMin, breakMin, task)
+                val taskTxt = if (st.taskLabel.isNotBlank()) " for '${st.taskLabel}'" else ""
+                ToolExecutionResult(
+                    responseText = "Pomodoro Focus session started: ${st.focusMinutes} minutes focus + ${st.breakMinutes} minutes break$taskTxt. I will announce automatically in Gemini Live voice when focus ends.",
+                    chatNotice = "Pomodoro ${st.focusMinutes}m started"
+                )
+            }
+            "pause" -> {
+                val st = com.venomai.free.automation.ProductivityToolsEngine.pausePomodoro()
+                ToolExecutionResult(
+                    responseText = "Pomodoro paused at ${com.venomai.free.automation.ProductivityToolsEngine.formatCountdown(st.remainingSeconds)} (${st.phase}).",
+                    chatNotice = "Pomodoro paused"
+                )
+            }
+            "resume" -> {
+                val st = com.venomai.free.automation.ProductivityToolsEngine.resumePomodoro()
+                ToolExecutionResult(
+                    responseText = "Pomodoro resumed (${st.phase}, ${com.venomai.free.automation.ProductivityToolsEngine.formatCountdown(st.remainingSeconds)} left).",
+                    chatNotice = "Pomodoro resumed"
+                )
+            }
+            "stop", "cancel" -> {
+                com.venomai.free.automation.ProductivityToolsEngine.stopPomodoro()
+                ToolExecutionResult("Pomodoro timer stopped.", "Pomodoro stopped")
+            }
+            else -> {
+                val st = com.venomai.free.automation.ProductivityToolsEngine.pomodoroState.value
+                val rem = com.venomai.free.automation.ProductivityToolsEngine.formatCountdown(st.remainingSeconds)
+                ToolExecutionResult(
+                    responseText = "Pomodoro status: ${st.phase} | Running: ${st.isRunning} | Remaining: $rem | Completed sessions today: ${st.completedSessions}.",
+                    chatNotice = "${st.phase} ($rem)"
+                )
+            }
+        }
+    }
+
+    private fun executeSaveSummaryDoc(args: JsonObject): ToolExecutionResult {
+        val title = args["title"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty().ifBlank { "Venom_AI_Summary" }
+        val content = args["content"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val format = args["format"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty().ifBlank { "md" }
+        if (content.isBlank()) {
+            return ToolExecutionResult("Summary content cannot be empty.", "Empty summary", isError = true)
+        }
+        val saved = com.venomai.free.automation.ProductivityToolsEngine.saveSummaryDocument(
+            context = appContext,
+            title = title,
+            content = content,
+            format = format
+        )
+        return saved.fold(
+            onSuccess = { doc ->
+                ToolExecutionResult(
+                    responseText = "Saved summary document '${doc.title}' to ${doc.filePath}.",
+                    chatNotice = "Saved: ${doc.title}"
+                )
+            },
+            onFailure = { e ->
+                ToolExecutionResult(
+                    responseText = "Failed to save summary file: ${e.localizedMessage ?: "storage error"}",
+                    chatNotice = "Save failed",
+                    isError = true
+                )
+            }
+        )
+    }
+
+    private fun executeSmartVoiceScheduledReminder(args: JsonObject): ToolExecutionResult {
+        val action = args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty().ifBlank { "schedule" }
+        if (action == "list") {
+            val list = com.venomai.free.automation.ProductivityToolsEngine.reminders.value
+            if (list.isEmpty()) return ToolExecutionResult("No active scheduled voice reminders.", "No reminders")
+            val fmt = SimpleDateFormat("h:mm a", Locale.ENGLISH)
+            val txt = list.joinToString(" | ") { "[${it.id}] ${it.message} at ${fmt.format(Date(it.triggerAtMs))}" }
+            return ToolExecutionResult("Active voice reminders (${list.size}): $txt", "${list.size} reminders")
+        }
+        if (action == "cancel") {
+            val id = args["id"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            val ok = if (id.isNotBlank()) com.venomai.free.automation.ProductivityToolsEngine.cancelReminder(id) else false
+            return if (ok) ToolExecutionResult("Cancelled voice reminder $id.", "Reminder cancelled")
+            else ToolExecutionResult("Reminder ID '$id' not found.", "Not found", isError = true)
+        }
+        val message = args["message"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        if (message.isBlank()) {
+            return ToolExecutionResult("Missing reminder message.", "Missing message", isError = true)
+        }
+        val delaySec = args["delay_seconds"]?.jsonPrimitive?.intOrNull?.toLong()
+            ?: (args["delay_minutes"]?.jsonPrimitive?.intOrNull?.toLong()?.times(60L))
+            ?: 60L
+        val item = com.venomai.free.automation.ProductivityToolsEngine.scheduleVoiceReminder(message, delaySec)
+        val fmt = SimpleDateFormat("h:mm:ss a", Locale.ENGLISH)
+        return ToolExecutionResult(
+            responseText = "Scheduled Gemini Live voice reminder [${item.id}] for '${item.message}' at ${fmt.format(Date(item.triggerAtMs))}.",
+            chatNotice = "Reminder @ ${fmt.format(Date(item.triggerAtMs))}"
+        )
     }
 
     private suspend fun executePlayStoreInstall(appName: String): ToolExecutionResult {

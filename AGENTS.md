@@ -656,3 +656,12 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
 - **Dedicated Settings Hub Sections (`MonitorControlScreens.kt`):**
   1. `AppInstallMonitorSection`: Master Toggle, Install/Uninstall toggles, Play Store Auto-Tap toggle, Quiet/Ignore System Updates toggle, Always Gemini Live vs Active Live Only voice mode, Test Gemini Voice Alert, and Recent 10 Install/Uninstall History Log.
   2. `ThermalCoolingSection`: Real °C + OS thermal status sensor, Warning (`40°C`) & Auto-Cool (`43°C`) sliders, Pause Screen Vision & Stop Idle Linux Engine toggles, Always Gemini Live Voice Alerts (10-min cooldown), Cool Down Now & Test Thermal Alert buttons.
+
+## 20. Phase 3 Expansion — 5 Productivity & Daily Briefing Tools + Dedicated Section (`v1.0.245`, Build `246`)
+- **Total Declared Tools:** `82` (up from `77`, adding 5 Phase 3 tools + `ProductivityToolsEngine.kt` + `ProductivitySectionScreen` in Settings Hub).
+- **5 New Phase 3 Tools:**
+  1. `get_calendar_agenda` (reads real Android `CalendarContract.Instances` for `today`, `tomorrow`, or `week`).
+  2. `morning_daily_briefing` (combines live time, battery/temperature, network, today's calendar agenda, and active reminders).
+  3. `focus_pomodoro_coach` (real Focus/Break countdown timer with automatic Gemini Live voice transitions).
+  4. `save_chat_or_meeting_summary_doc` (saves real `.md`/`.txt` summary files to `Documents/VenomAI_Summaries`).
+  5. `smart_voice_scheduled_reminder` (timed Gemini Live voice reminders — zero local TTS).

@@ -92,6 +92,7 @@ import com.venomai.free.ui.screens.AboutSectionScreen
 import com.venomai.free.ui.screens.UpdatesSectionScreen
 import com.venomai.free.ui.screens.AppInstallMonitorSectionScreen
 import com.venomai.free.ui.screens.ThermalCoolingSectionScreen
+import com.venomai.free.ui.screens.ProductivitySectionScreen
 import com.venomai.free.ui.screens.VoiceAudioSectionScreen
 import com.venomai.free.ui.screens.WakeWordDebugScreen
 import com.venomai.free.ui.screens.BackupRestoreScreen
@@ -628,6 +629,16 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onRefreshSensor = { viewModel.refreshThermalSensor() },
                     onCoolDownNow = { viewModel.triggerManualCoolDownNow() },
                     onTestThermalAlert = { viewModel.testThermalVoiceAlert() }
+                )
+
+                AppScreen.ProductivitySection -> ProductivitySectionScreen(
+                    uiState = uiState,
+                    onBack = { viewModel.navigateBack() },
+                    onUpdateSettings = { msg, fn -> viewModel.updateSettings(msg, fn) },
+                    onStartPomodoro = { viewModel.startPomodoroFromSettings() },
+                    onStopPomodoro = { viewModel.stopPomodoroFromSettings() },
+                    onSpeakMorningBriefing = { viewModel.speakMorningBriefingNow() },
+                    onCancelReminder = { id -> viewModel.cancelScheduledReminder(id) }
                 )
 
                 AppScreen.AboutSection -> AboutSectionScreen(

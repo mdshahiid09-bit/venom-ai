@@ -467,6 +467,16 @@ fun SettingsScreen(
             onClick = { onNavigateSection(AppScreen.ThermalCoolingSection) }
         )
 
+        // 9D. Productivity & Daily Briefing (Phase 3 Dedicated Section)
+        SectionNavCard(
+            iconRes = R.drawable.ic_document,
+            accent = VenomColors.CyanAccent,
+            title = "Productivity & Daily Briefing",
+            subtitle = "Calendar agenda, Morning Briefing, Pomodoro coach, voice reminders & summary docs.",
+            badge = "5 TOOLS",
+            onClick = { onNavigateSection(AppScreen.ProductivitySection) }
+        )
+
         // 10. Software Updates & Storage
         SectionNavCard(
             iconRes = R.drawable.ic_update,

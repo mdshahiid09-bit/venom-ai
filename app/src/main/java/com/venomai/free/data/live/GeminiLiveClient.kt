@@ -1450,6 +1450,64 @@ class GeminiLiveClient(
                         put("action", buildJsonObject { put("type", "STRING"); put("description", "status, cool_now, or resume") })
                     })
                 })
+            },
+            buildJsonObject {
+                put("name", "get_calendar_agenda")
+                put("description", "Read real Android Calendar events for today, tomorrow, or the next 7 days (week).")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("range", buildJsonObject { put("type", "STRING"); put("description", "today, tomorrow, or week") })
+                    })
+                })
+            },
+            buildJsonObject {
+                put("name", "morning_daily_briefing")
+                put("description", "Generate a 1-shot real Morning Daily Briefing combining live time, battery/temperature, network status, today's calendar agenda, and reminders.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {})
+                })
+            },
+            buildJsonObject {
+                put("name", "focus_pomodoro_coach")
+                put("description", "Start, pause, resume, stop, or check a real Focus Pomodoro timer with automatic Gemini Live voice break/resume coaching.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("action", buildJsonObject { put("type", "STRING"); put("description", "start, pause, resume, stop, or status") })
+                        put("focus_minutes", buildJsonObject { put("type", "INTEGER"); put("description", "Optional focus duration in minutes (default 25)") })
+                        put("break_minutes", buildJsonObject { put("type", "INTEGER"); put("description", "Optional break duration in minutes (default 5)") })
+                        put("task", buildJsonObject { put("type", "STRING"); put("description", "Optional task name to focus on") })
+                    })
+                })
+            },
+            buildJsonObject {
+                put("name", "save_chat_or_meeting_summary_doc")
+                put("description", "Save a structured chat or meeting summary as a real .md or .txt file in Documents/VenomAI_Summaries.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("title", buildJsonObject { put("type", "STRING"); put("description", "Document title") })
+                        put("content", buildJsonObject { put("type", "STRING"); put("description", "Full summary body text") })
+                        put("format", buildJsonObject { put("type", "STRING"); put("description", "md or txt (default md)") })
+                    })
+                    put("required", buildJsonArray { add("title"); add("content") })
+                })
+            },
+            buildJsonObject {
+                put("name", "smart_voice_scheduled_reminder")
+                put("description", "Schedule, list, or cancel a real timed Gemini Live voice reminder (fires in Gemini Live voice, never local TTS).")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("action", buildJsonObject { put("type", "STRING"); put("description", "schedule, list, or cancel") })
+                        put("message", buildJsonObject { put("type", "STRING"); put("description", "What to remind the user about") })
+                        put("delay_minutes", buildJsonObject { put("type", "INTEGER"); put("description", "Delay in minutes") })
+                        put("delay_seconds", buildJsonObject { put("type", "INTEGER"); put("description", "Delay in seconds (for short reminders)") })
+                        put("id", buildJsonObject { put("type", "STRING"); put("description", "Reminder ID when cancelling") })
+                    })
+                })
             }
         )
 
@@ -1738,7 +1796,7 @@ class GeminiLiveClient(
         ): JsonArray = buildJsonArray {
             val blockingInstantReadTools = setOf(
                 "get_time", "get_battery", "get_device_info", "get_storage_info",
-                "get_network_info", "audio_routing_and_bt_info", "smart_thermal_cooling_guard", "get_wifi_status",
+                "get_network_info", "audio_routing_and_bt_info", "smart_thermal_cooling_guard", "get_calendar_agenda", "morning_daily_briefing", "get_wifi_status",
                 "get_bluetooth_status", "get_brightness", "get_dnd_status"
             )
             fun decorate(decl: JsonObject): JsonObject {

@@ -13,7 +13,7 @@ class GeminiLiveCompactTpmTest {
     fun fullToolArrayRemainsAt67AndCompactStaysUnder20() {
         val full = GeminiLiveClient.buildAllToolsJsonArray(includeGoogleSearch = false)
         val fullCount = full.first().jsonObject["functionDeclarations"]!!.jsonArray.size
-        assertEquals(77, fullCount)
+        assertEquals(82, fullCount)
 
         val compact = GeminiLiveClient.buildCompactLiveToolsJsonArray(includeGoogleSearch = false)
         val compactDecls = compact.first().jsonObject["functionDeclarations"]!!.jsonArray
