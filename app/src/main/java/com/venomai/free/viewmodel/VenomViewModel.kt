@@ -1229,6 +1229,9 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         com.venomai.free.comms.MessageAlertRuntimeBus.onNotificationReceived = { event ->
             handleIncomingMessageAlert(event)
         }
+        com.venomai.free.automation.AppInstallMonitorEngine.register(appContext) { directive ->
+            handleAppInstallMonitorDirective(directive)
+        }
         viewModelScope.launch {
             voiceGuardianAssetManager.status.collect { status ->
                 _voiceGuardianUiState.update { it.copy(modelStatus = status) }
@@ -7317,10 +7320,22 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         proactiveHomeMonitorJob = null
     }
 
+    private fun handleAppInstallMonitorDirective(directive: String): Boolean {
+        val clean = directive.trim()
+        if (clean.isEmpty()) return false
+        if (liveClient.isConnected()) {
+            return liveClient.sendGuaranteedSpokenDirective(clean)
+        }
+        val state = _uiState.value
+        if (state.settings.apiKey.isBlank() || !isInternetConnected()) return false
+        announceUpdateWithGeminiVoice(clean)
+        return true
+    }
+
     private fun startContinuousLiveScreenVision() {
         com.venomai.free.brain.DeviceHomeAwarenessEngine.ensureTorchTrackerRegistered(appContext)
         com.venomai.free.automation.AppInstallMonitorEngine.register(appContext) { directive ->
-            if (liveClient.isConnected()) liveClient.sendGuaranteedSpokenDirective(directive) else false
+            handleAppInstallMonitorDirective(directive)
         }
         com.venomai.free.automation.TimedActionSchedulerEngine.registerCallbacks(
             onLiveAnnounce = { directive ->

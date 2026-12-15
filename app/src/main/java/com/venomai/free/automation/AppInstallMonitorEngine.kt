@@ -4,17 +4,12 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.media.AudioAttributes
-import android.os.Handler
-import android.os.Looper
-import android.speech.tts.TextToSpeech
 import androidx.core.content.ContextCompat
-import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Monitors real-time Android package installations & removals (ACTION_PACKAGE_ADDED / REMOVED).
- * When a user-requested app finishes downloading/installing from Google Play Store,
- * immediately notifies Venom AI (Live session guaranteed speech + offline TTS fallback).
+ * Always routes install & uninstall announcements to Gemini Live voice (never robotic local Android TTS).
  */
 object AppInstallMonitorEngine {
 
@@ -31,16 +26,27 @@ object AppInstallMonitorEngine {
     @Volatile
     private var onLiveAnnounceCallback: ((String) -> Boolean)? = null
 
-    private val mainHandler = Handler(Looper.getMainLooper())
-    @Volatile private var fallbackTts: TextToSpeech? = null
-    @Volatile private var fallbackTtsReady: Boolean = false
+    private val appLabelCache = ConcurrentHashMap<String, String>()
 
     fun register(context: Context, liveAnnouncer: ((String) -> Boolean)? = null) {
         if (liveAnnouncer != null) {
             onLiveAnnounceCallback = liveAnnouncer
         }
-        if (receiverRegistered) return
         val appCtx = context.applicationContext
+        if (appLabelCache.isEmpty()) {
+            Thread {
+                runCatching {
+                    val pm = appCtx.packageManager
+                    @Suppress("DEPRECATION")
+                    val apps = pm.getInstalledApplications(0)
+                    for (ai in apps) {
+                        val lbl = runCatching { pm.getApplicationLabel(ai).toString().trim() }.getOrNull().orEmpty()
+                        if (lbl.isNotBlank()) appLabelCache[ai.packageName] = lbl
+                    }
+                }
+            }.start()
+        }
+        if (receiverRegistered) return
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_PACKAGE_ADDED)
             addAction(Intent.ACTION_PACKAGE_REMOVED)
@@ -65,6 +71,14 @@ object AppInstallMonitorEngine {
     fun watchForUninstall(packageName: String, appLabel: String) {
         watchedUninstallPackage = packageName.trim()
         watchedUninstallLabel = appLabel.trim()
+        if (watchedUninstallPackage.isNotBlank() && watchedUninstallLabel.isNotBlank()) {
+            appLabelCache[watchedUninstallPackage] = watchedUninstallLabel
+        }
+    }
+
+    private fun prettifyPackageName(pkg: String): String {
+        val tail = pkg.substringAfterLast('.').ifBlank { pkg }
+        return tail.replace('_', ' ').replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
     }
 
     private val packageReceiver = object : BroadcastReceiver() {
@@ -80,7 +94,8 @@ object AppInstallMonitorEngine {
                     val label = runCatching {
                         val ai = context.packageManager.getApplicationInfo(pkg, 0)
                         context.packageManager.getApplicationLabel(ai).toString().trim()
-                    }.getOrNull().orEmpty().ifBlank { pkg }
+                    }.getOrNull().orEmpty().ifBlank { prettifyPackageName(pkg) }
+                    appLabelCache[pkg] = label
 
                     val now = System.currentTimeMillis()
                     val wasWatching = watchedInstallQuery.isNotBlank() &&
@@ -88,55 +103,28 @@ object AppInstallMonitorEngine {
 
                     val directive = if (wasWatching) {
                         watchedInstallQuery = ""
-                        "[APP INSTALL COMPLETED RIGHT NOW]: '$label' ($pkg) has finished downloading and installing on the phone! Immediately announce happily in 1 short sentence that '$label' is now installed and ready, and ask if the user wants you to open it."
+                        "[APP INSTALL COMPLETED RIGHT NOW]: '$label' ($pkg) has finished downloading and installing from Play Store! Speak 1 short, natural Hinglish sentence happily telling the user that '$label' install ho chuka hai, and ask if they want you to open it."
                     } else {
-                        "[NEW APP INSTALLED]: '$label' ($pkg) was just installed on the phone. Briefly mention in 1 short sentence that '$label' has been installed."
+                        "[NEW APP INSTALLED]: '$label' ($pkg) was just installed on the phone. Speak 1 short, natural Hinglish sentence telling the user that '$label' install ho gaya hai, and ask if they want to open it."
                     }
 
-                    val spokenByLive = runCatching { onLiveAnnounceCallback?.invoke(directive) == true }.getOrDefault(false)
-                    if (!spokenByLive) {
-                        speakFallback(context, "$label install ho chuka hai. Kya main ise open kar doon?")
-                    }
+                    runCatching { onLiveAnnounceCallback?.invoke(directive) }
                 }
 
                 Intent.ACTION_PACKAGE_REMOVED -> {
                     val isWatched = watchedUninstallPackage.equals(pkg, ignoreCase = true)
-                    val label = if (isWatched && watchedUninstallLabel.isNotBlank()) watchedUninstallLabel else pkg
+                    val cachedLabel = appLabelCache.remove(pkg).orEmpty()
+                    val label = when {
+                        isWatched && watchedUninstallLabel.isNotBlank() -> watchedUninstallLabel
+                        cachedLabel.isNotBlank() -> cachedLabel
+                        else -> prettifyPackageName(pkg)
+                    }
                     if (isWatched) {
                         watchedUninstallPackage = ""
                         watchedUninstallLabel = ""
                     }
-                    val directive = "[APP UNINSTALLED RIGHT NOW]: '$label' ($pkg) has been completely uninstalled from the phone. Briefly confirm this to the user in 1 short sentence."
-                    val spokenByLive = runCatching { onLiveAnnounceCallback?.invoke(directive) == true }.getOrDefault(false)
-                    if (!spokenByLive && isWatched) {
-                        speakFallback(context, "$label uninstall ho chuka hai.")
-                    }
-                }
-            }
-        }
-    }
-
-    private fun speakFallback(context: Context, text: String) {
-        val appCtx = context.applicationContext
-        mainHandler.post {
-            val engine = fallbackTts
-            if (engine != null && fallbackTtsReady) {
-                runCatching {
-                    engine.language = Locale("hi", "IN")
-                    engine.setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                            .build()
-                    )
-                    engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "venom_pkg_monitor")
-                }
-            } else if (engine == null) {
-                fallbackTts = TextToSpeech(appCtx) { status ->
-                    fallbackTtsReady = status == TextToSpeech.SUCCESS
-                    if (fallbackTtsReady) {
-                        speakFallback(appCtx, text)
-                    }
+                    val directive = "[APP UNINSTALLED RIGHT NOW]: '$label' ($pkg) has been completely uninstalled from the phone. Speak 1 short, natural Hinglish sentence confirming to the user that '$label' uninstall ho chuka hai."
+                    runCatching { onLiveAnnounceCallback?.invoke(directive) }
                 }
             }
         }
