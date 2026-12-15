@@ -1730,7 +1730,8 @@ class DeviceToolsExecutor(
             val batteryByName = mutableMapOf<String, Int>()
             val connectedBonded = mutableListOf<String>()
             for (dev in bonded) {
-                val devName = runCatching { dev.name }.getOrNull().orEmpty().ifBlank { continue }
+                val devName = runCatching { dev.name }.getOrNull().orEmpty().trim()
+                if (devName.isBlank()) continue
                 val bat = runCatching {
                     val m = dev.javaClass.getMethod("getBatteryLevel")
                     (m.invoke(dev) as? Int)?.takeIf { it in 0..100 }
