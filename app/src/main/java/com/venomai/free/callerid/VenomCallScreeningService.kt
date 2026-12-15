@@ -28,7 +28,7 @@ class VenomCallScreeningService : CallScreeningService() {
 
         val rawNumber = callDetails.handle?.schemeSpecificPart.orEmpty()
         val isGirlfriendActive = runCatching {
-            SecurePreferences(applicationContext).loadGirlfriendModeConfig().enabled
+            SecurePreferences(applicationContext).loadGirlfriendMode().enabled
         }.getOrDefault(false)
 
         val eval = CallerIdShieldEvaluator.evaluateIncomingCall(
