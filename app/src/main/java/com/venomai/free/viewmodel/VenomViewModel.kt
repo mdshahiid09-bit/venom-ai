@@ -7355,15 +7355,20 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             var lastSignature = 0L
             var lastActiveApp = ""
             var lastTorchState: Boolean? = null
+            var unchangedFrameStreak = 0
             kotlinx.coroutines.delay(900L)
             while (true) {
                 if (!liveClient.isConnected()) break
                 if (companionSleeping) {
-                    kotlinx.coroutines.delay(1_500L)
+                    kotlinx.coroutines.delay(5_000L)
                     continue
                 }
                 val pm = appContext.getSystemService(android.content.Context.POWER_SERVICE) as? android.os.PowerManager
                 val isScreenOn = runCatching { pm?.isInteractive == true }.getOrDefault(true)
+                if (!isScreenOn) {
+                    kotlinx.coroutines.delay(6_000L)
+                    continue
+                }
                 val accRunning = com.venomai.free.data.tools.VenomAccessibilityService.isRunning()
                 val currentApp = if (accRunning && !companionPrivacyStopped) {
                     com.venomai.free.data.tools.VenomAccessibilityService.captureActiveAppBrief(appContext)
@@ -7383,8 +7388,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 if (isScreenOn && accRunning && !companionPrivacyStopped) {
                     val jpeg = runCatching {
                         com.venomai.free.data.tools.VenomAccessibilityService.captureScreenJpegFast(
-                            maxDim = 640,
-                            quality = 55
+                            maxDim = 512,
+                            quality = 48
                         )
                     }.getOrNull()
                     if (jpeg != null && jpeg.isNotEmpty()) {
@@ -7395,9 +7400,12 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                             sig = sig * 131L + (jpeg[idx].toInt() and 0xFF)
                             idx += step
                         }
-                        if (sig != lastSignature) {
+                        if (sig != lastSignature || appChanged) {
                             lastSignature = sig
+                            unchangedFrameStreak = 0
                             liveClient.sendLiveScreenFrame(jpeg)
+                        } else {
+                            unchangedFrameStreak = (unchangedFrameStreak + 1).coerceAtMost(4)
                         }
                     }
                 }
@@ -7429,7 +7437,14 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     liveClient.sendGuaranteedSpokenDirective(proactivePrompt)
                 }
 
-                kotlinx.coroutines.delay(3_000L)
+                val nextDelayMs = when {
+                    companionPrivacyStopped -> 10_000L
+                    unchangedFrameStreak == 0 -> 3_000L
+                    unchangedFrameStreak == 1 -> 5_000L
+                    unchangedFrameStreak == 2 -> 8_000L
+                    else -> 12_000L
+                }
+                kotlinx.coroutines.delay(nextDelayMs)
             }
         }
     }

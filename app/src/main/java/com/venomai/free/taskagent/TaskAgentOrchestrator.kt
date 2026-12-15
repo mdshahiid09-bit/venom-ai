@@ -93,9 +93,10 @@ class TaskAgentOrchestrator(
             if (didFixModel) {
                 configStore.saveConfig(cfg)
             }
-            // Auto-start Built-In Linux Engine automatically whenever RootFS is installed
-            if (com.venomai.free.terminal.VenomLinuxEnvManager.isInstalled(appContext) || cfg.agyKeepAlive24x7) {
-                com.venomai.free.terminal.VenomBridgeService.start(appContext, keepAlive24x7 = cfg.agyKeepAlive24x7)
+            // Thermal guard: only auto-start Built-In Linux Engine on app launch when user explicitly enabled 24/7 Keep-Alive.
+            // Otherwise it starts automatically on-demand when Coding Studio / terminal / hidden tools run.
+            if (cfg.agyKeepAlive24x7) {
+                com.venomai.free.terminal.VenomBridgeService.start(appContext, keepAlive24x7 = true)
             }
             val cached = configStore.loadCachedModels(cfg.primaryProvider)
             val hist = if (cfg.keepTaskHistory) configStore.loadHistory() else emptyList()
@@ -425,7 +426,16 @@ class TaskAgentOrchestrator(
         }
     }
 
+    private fun ensureLinuxBridgeOnDemand() {
+        if (com.venomai.free.terminal.VenomLinuxEnvManager.isInstalled(appContext) &&
+            !com.venomai.free.terminal.VenomBridgeService.state.value.serviceRunning
+        ) {
+            com.venomai.free.terminal.VenomBridgeService.start(appContext, keepAlive24x7 = false)
+        }
+    }
+
     fun runAgyCliCommand(command: String, onDone: (String) -> Unit = {}) {
+        ensureLinuxBridgeOnDemand()
         val url = _uiState.value.config.effectiveBaseUrl(TaskAiProvider.ANTIGRAVITY_CLI)
         scope.launch {
             val out = providerClient.runAgyCliCommand(url, command).getOrElse { "Command error: ${it.message}" }
@@ -1340,6 +1350,7 @@ class TaskAgentOrchestrator(
         args: JsonObject,
         confirmed: Boolean
     ): FileOperationResult {
+        ensureLinuxBridgeOnDemand()
         val isWriteOrShell = toolName in setOf(
             "create_folder", "write_file", "edit_file", "create_pdf", "create_rtf", "html_to_pdf",
             "rename_move", "delete_path", "zip_path", "unzip_file", "run_shell"
