@@ -6,13 +6,9 @@ import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.graphics.Rect
-import android.media.AudioAttributes
 import android.os.Build
 import android.os.Environment
-import android.os.Handler
-import android.os.Looper
 import android.provider.MediaStore
-import android.speech.tts.TextToSpeech
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.google.mlkit.vision.face.Face
@@ -590,68 +586,69 @@ object IntruderGallerySaver {
 }
 
 object FaceGuardVoiceAnnouncer {
-    private val mainHandler = Handler(Looper.getMainLooper())
-    @Volatile private var tts: TextToSpeech? = null
-    @Volatile private var ready: Boolean = false
-    @Volatile private var pendingText: String? = null
-    @Volatile private var pendingLang: String = "Hinglish"
+    @Volatile private var liveVoiceHandler: ((String) -> Boolean)? = null
+    @Volatile private var pendingDirective: String? = null
+    @Volatile private var lastDirective: String = ""
+    @Volatile private var lastDispatchedAtMs: Long = 0L
+
+    fun registerLiveVoiceHandler(handler: (String) -> Boolean) {
+        liveVoiceHandler = handler
+        val queued = pendingDirective
+        if (!queued.isNullOrBlank()) {
+            val handled = runCatching { handler(queued) }.getOrDefault(false)
+            if (handled) {
+                pendingDirective = null
+            }
+        }
+    }
+
+    fun consumePendingDirective(): String? {
+        val current = pendingDirective
+        pendingDirective = null
+        return current
+    }
 
     fun speakIntruderWarning(context: Context, language: String) {
-        val msg = when (language) {
-            "English" -> "Warning! You are not the authorized owner of this phone. Your face photo has been captured and saved for the owner."
-            "Hindi" -> "चेतावनी! आप इस फोन के मालिक नहीं हैं। आपकी फोटो कैमरे से सेव कर ली गई है और मालिक को बता दिया जाएगा।"
-            else -> "Warning! Aap is phone ke owner nahi hain. Aapki photo capture karke gallery mein save kar li gayi hai aur owner ko turant bata diya jayega."
+        val langLabel = when (language) {
+            "English" -> "natural English"
+            "Hindi" -> "natural Hindi"
+            else -> "natural Hinglish (Hindi + English mix)"
         }
-        speak(context, msg, language)
+        val directive =
+            "[OWNER FACE GUARD — INTRUDER ALERT]: An unauthorized person (NOT the phone owner) just picked up or touched this phone, and their face photo was just captured and saved in Gallery for the owner. " +
+            "Immediately speak a firm, urgent 1 to 2 sentence security warning out loud in $langLabel: tell them they are NOT the authorized owner of this phone, their photo has been captured and saved, and the owner will be alerted immediately. " +
+            "Speak ONLY the warning naturally in your Gemini Live voice."
+        dispatchLiveDirective(directive)
     }
 
     fun speakOwnerReturnReport(context: Context, unreported: List<IntruderEventRecord>, language: String) {
         if (unreported.isEmpty()) return
         val count = unreported.size
         val latestTime = SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date(unreported.first().timestampMs))
-        val msg = when (language) {
-            "English" -> "Welcome back Boss! Alert: $count unauthorized person tried to use your phone, last at $latestTime. Their photo is saved in your Gallery inside VenomFaceGuard."
-            "Hindi" -> "बॉस, सावधान! आपकी गैरमौजूदगी में $count अनजान व्यक्ति ने आपका फोन पकड़ा था, आखिरी बार $latestTime बजे। उनकी फोटो गैलरी में सेव कर दी गई है।"
-            else -> "Boss, alert! Aapke na hone par $count anjaan person ne aapka phone pakda tha, last time $latestTime baje. Unki photo Gallery ke VenomFaceGuard folder mein save kar di gayi hai."
+        val langLabel = when (language) {
+            "English" -> "natural English"
+            "Hindi" -> "natural Hindi"
+            else -> "natural Hinglish (Hindi + English mix)"
         }
-        speak(context, msg, language)
+        val directive =
+            "[OWNER FACE GUARD — OWNER RETURN REPORT]: The authorized owner (Boss) has just returned to the phone. " +
+            "While they were away, $count unauthorized person(s) tried to use the phone (last attempt at $latestTime), and their photo was saved in the Gallery inside the VenomFaceGuard folder. " +
+            "Immediately greet Boss and report this security alert out loud in 1 to 2 natural sentences in $langLabel. " +
+            "Speak ONLY the report in your Gemini Live voice."
+        dispatchLiveDirective(directive)
     }
 
-    private fun speak(context: Context, text: String, language: String) {
-        val appCtx = context.applicationContext
-        mainHandler.post {
-            val engine = tts
-            if (engine != null && ready) {
-                speakNow(engine, text, language)
-            } else {
-                pendingText = text
-                pendingLang = language
-                if (engine == null) {
-                    tts = TextToSpeech(appCtx) { status ->
-                        ready = status == TextToSpeech.SUCCESS
-                        if (ready) {
-                            val pt = pendingText
-                            val pl = pendingLang
-                            pendingText = null
-                            if (!pt.isNullOrBlank()) tts?.let { speakNow(it, pt, pl) }
-                        }
-                    }
-                }
-            }
+    private fun dispatchLiveDirective(directive: String) {
+        val now = System.currentTimeMillis()
+        if (directive == lastDirective && (now - lastDispatchedAtMs) < 2500L) {
+            return
         }
-    }
-
-    private fun speakNow(engine: TextToSpeech, text: String, language: String) {
-        runCatching {
-            engine.language = if (language == "English") Locale("en", "IN") else Locale("hi", "IN")
-            engine.setSpeechRate(1.0f)
-            engine.setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .build()
-            )
-            engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "venom_face_guard")
+        lastDirective = directive
+        lastDispatchedAtMs = now
+        pendingDirective = directive
+        val handled = runCatching { liveVoiceHandler?.invoke(directive) == true }.getOrDefault(false)
+        if (handled) {
+            pendingDirective = null
         }
     }
 }

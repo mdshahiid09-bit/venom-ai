@@ -602,21 +602,37 @@ class VenomAccessibilityService : AccessibilityService() {
         return null
     }
 
+    private fun findYouTubeRootWindow(): AccessibilityNodeInfo? {
+        val active = rootInActiveWindow
+        if (active?.packageName?.toString() == "com.google.android.youtube") return active
+        val wins = runCatching { windows }.getOrNull().orEmpty()
+        for (w in wins) {
+            val r = w.root ?: continue
+            if (r.packageName?.toString() == "com.google.android.youtube") return r
+        }
+        return null
+    }
+
     private fun tryClickFirstRealYouTubeVideo(): Boolean {
         val expiresAt = pendingYoutubeExpiresAtMs.get()
         if (expiresAt == 0L || System.currentTimeMillis() > expiresAt) return false
 
-        val root = rootInActiveWindow ?: return false
-        val pkg = root.packageName?.toString().orEmpty()
-        if (pkg != "com.google.android.youtube") return false
+        val root = findYouTubeRootWindow() ?: return false
 
-        val candidate = findFirstRealYouTubeVideoNode(root) ?: return false
-        val clickable = findClickableSelfOrAncestor(candidate) ?: return false
+        val candidate = findBestRealYouTubeVideoNode(root, pendingYoutubeQuery) ?: return false
+        val clickable = findClickableSelfOrAncestor(candidate) ?: candidate
         val title = extractCleanVideoTitle(candidate)
 
         if (pendingYoutubeExpiresAtMs.compareAndSet(expiresAt, 0L)) {
             mainHandler.removeCallbacks(youtubePoller)
-            val clicked = clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            var clicked = clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            if (!clicked) {
+                val rect = android.graphics.Rect()
+                clickable.getBoundsInScreen(rect)
+                if (rect.width() > 20 && rect.height() > 20) {
+                    clicked = ScreenVisionManager.tapByCoordinates(this, rect.centerX(), rect.centerY(), longPress = false)
+                }
+            }
             if (clicked) {
                 finishYouTubeAttempt(title)
                 return true
@@ -626,6 +642,56 @@ class VenomAccessibilityService : AccessibilityService() {
             }
         }
         return false
+    }
+
+    private fun findBestRealYouTubeVideoNode(root: AccessibilityNodeInfo, query: String): AccessibilityNodeInfo? {
+        val tokens = query.lowercase().split(Regex("\\s+")).filter { it.length >= 2 }
+        var bestNode: AccessibilityNodeInfo? = null
+        var bestScore = Int.MIN_VALUE
+
+        fun dfs(node: AccessibilityNodeInfo?) {
+            if (node == null) return
+            val desc = node.contentDescription?.toString()?.trim().orEmpty()
+            val text = node.text?.toString()?.trim().orEmpty()
+            val combined = "$desc $text".trim()
+            if (combined.length >= 6) {
+                val lower = combined.lowercase()
+                val isBlocked = lower.contains("sponsored") ||
+                    lower.contains("promoted") ||
+                    lower.contains("shorts") ||
+                    lower.contains("प्रायोजित") ||
+                    lower.contains("विज्ञापन") ||
+                    Regex("\\bad\\b").containsMatchIn(lower) ||
+                    lower.startsWith("ad ") ||
+                    lower.contains("· ad") ||
+                    lower.contains("advertisement") ||
+                    lower.startsWith("search youtube") ||
+                    lower == "navigate up" ||
+                    lower == "clear query"
+                if (!isBlocked) {
+                    val rect = android.graphics.Rect()
+                    node.getBoundsInScreen(rect)
+                    if (rect.top >= 150 && rect.width() >= 180 && rect.height() >= 60) {
+                        var score = 0
+                        if (isRealYouTubeVideoDescription(combined)) score += 60
+                        if (lower.contains("play video")) score += 45
+                        if (Regex("\\b\\d+:\\d{2}\\b").containsMatchIn(lower) || lower.contains("minute") || lower.contains("second")) score += 25
+                        for (tok in tokens) {
+                            if (lower.contains(tok)) score += 35
+                        }
+                        if (score >= 55 && score > bestScore) {
+                            bestScore = score
+                            bestNode = node
+                        }
+                    }
+                }
+            }
+            for (i in 0 until node.childCount) {
+                dfs(node.getChild(i))
+            }
+        }
+        dfs(root)
+        return bestNode ?: findFirstRealYouTubeVideoNode(root)
     }
 
     private fun findFirstRealYouTubeVideoNode(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
@@ -765,6 +831,7 @@ class VenomAccessibilityService : AccessibilityService() {
         private const val YOUTUBE_POLL_INTERVAL_MS = 500L
         private val pendingWhatsAppExpiresAtMs = AtomicLong(0L)
         private val pendingYoutubeExpiresAtMs = AtomicLong(0L)
+        @Volatile private var pendingYoutubeQuery: String = ""
         @Volatile
         private var pendingWhatsAppMessage: String = ""
         @Volatile
@@ -823,10 +890,11 @@ class VenomAccessibilityService : AccessibilityService() {
             whatsappResultDeferred = null
         }
 
-        fun armYouTubeAutoPlay(windowMs: Long = 15_000L): CompletableDeferred<String?> {
+        fun armYouTubeAutoPlay(windowMs: Long = 15_000L, query: String = ""): CompletableDeferred<String?> {
             finishYouTubeAttempt(null)
             val deferred = CompletableDeferred<String?>()
             youtubeResultDeferred = deferred
+            pendingYoutubeQuery = query.trim()
             pendingYoutubeExpiresAtMs.set(System.currentTimeMillis() + windowMs)
             instance?.let { svc ->
                 svc.mainHandler.removeCallbacks(svc.youtubePoller)
@@ -837,6 +905,7 @@ class VenomAccessibilityService : AccessibilityService() {
 
         private fun finishYouTubeAttempt(title: String?) {
             pendingYoutubeExpiresAtMs.set(0L)
+            pendingYoutubeQuery = ""
             youtubeResultDeferred?.complete(title)
             youtubeResultDeferred = null
         }

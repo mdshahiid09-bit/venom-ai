@@ -852,9 +852,51 @@ class DeviceToolsExecutor(
         lastYouTubeQuery = query
         lastYouTubeAttemptMs = now
 
+        // Fast Path: Resolve exact top non-ad YouTube videoId & deep-link straight to YouTube watch player
+        val directResolved = withTimeoutOrNull(3_800L) { resolveYouTubeFirstVideo(query) }
+        if (directResolved != null) {
+            val (videoId, resolvedTitle) = directResolved
+            val launchedDirect = withTimeoutOrNull(4_000L) { launchYouTubeWatchVideo(videoId) } ?: false
+            if (launchedDirect) {
+                val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                var isAudioActive = audioManager?.isMusicActive == true
+                if (!isAudioActive) {
+                    for (step in 0 until 14) {
+                        kotlinx.coroutines.delay(250L)
+                        if (audioManager?.isMusicActive == true) {
+                            isAudioActive = true
+                            break
+                        }
+                        if (step == 7 && audioManager != null) {
+                            runCatching {
+                                audioManager.dispatchMediaKeyEvent(
+                                    android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_PLAY)
+                                )
+                                audioManager.dispatchMediaKeyEvent(
+                                    android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_MEDIA_PLAY)
+                                )
+                            }
+                        }
+                    }
+                }
+                return if (isAudioActive) {
+                    ToolExecutionResult(
+                        responseText = "playing: $resolvedTitle",
+                        chatNotice = "playing: $resolvedTitle"
+                    )
+                } else {
+                    ToolExecutionResult(
+                        responseText = "playing: $resolvedTitle (opened directly in YouTube player)",
+                        chatNotice = "playing: $resolvedTitle"
+                    )
+                }
+            }
+        }
+
+        // Fallback Path: Open YouTube Search Results via ACTION_VIEW + Overlay-Proof Accessibility Auto-Tap
         val accessibilityEnabled = VenomAccessibilityService.isServiceEnabled(appContext)
         val deferred = if (accessibilityEnabled) {
-            VenomAccessibilityService.armYouTubeAutoPlay(14_000L)
+            VenomAccessibilityService.armYouTubeAutoPlay(14_000L, query)
         } else {
             null
         }
@@ -947,24 +989,102 @@ class DeviceToolsExecutor(
         }
     }
 
+    private suspend fun resolveYouTubeFirstVideo(query: String): Pair<String, String>? = withContext(Dispatchers.IO) {
+        runCatching {
+            val encoded = URLEncoder.encode(query, "UTF-8")
+            val conn = (java.net.URL("https://www.youtube.com/results?search_query=$encoded").openConnection() as java.net.HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 2500
+                readTimeout = 3000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
+                setRequestProperty("Accept-Language", "en-US,en;q=0.9,hi;q=0.8")
+            }
+            try {
+                if (conn.responseCode !in 200..299) return@runCatching null
+                val html = conn.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+                    val sb = StringBuilder(131072)
+                    val buf = CharArray(8192)
+                    var total = 0
+                    while (total < 650_000) {
+                        val n = reader.read(buf)
+                        if (n <= 0) break
+                        sb.append(buf, 0, n)
+                        total += n
+                        if (sb.indexOf("\"videoRenderer\":{\"videoId\":\"") >= 0 && total > 140_000) break
+                    }
+                    sb.toString()
+                }
+                val withTitle = Regex(
+                    "\"videoRenderer\":\\{\"videoId\":\"([A-Za-z0-9_-]{11})\".{0,1200}?\"title\":\\{\"runs\":\\[\\{\"text\":\"([^\"]{1,160})\"",
+                    setOf(RegexOption.DOT_MATCHES_ALL)
+                ).find(html)
+                if (withTitle != null) {
+                    val vid = withTitle.groupValues[1]
+                    val title = withTitle.groupValues[2]
+                        .replace("\\u0026", "&")
+                        .replace("\\\"", "\"")
+                        .replace("\\\\", "\\")
+                        .trim()
+                        .ifBlank { query }
+                    return@runCatching vid to title
+                }
+                val idOnly = Regex("\"videoRenderer\":\\{\"videoId\":\"([A-Za-z0-9_-]{11})\"").find(html)
+                if (idOnly != null) {
+                    return@runCatching idOnly.groupValues[1] to query
+                }
+                null
+            } finally {
+                conn.disconnect()
+            }
+        }.getOrNull()
+    }
+
+    private suspend fun launchYouTubeWatchVideo(videoId: String): Boolean {
+        val hasBal = isAppInForeground() ||
+            VenomAccessibilityService.isRunning() ||
+            Settings.canDrawOverlays(appContext)
+        if (!hasBal) return false
+
+        val watchUri = Uri.parse("https://www.youtube.com/watch?v=$videoId")
+        val ytAppIntent = Intent(Intent.ACTION_VIEW, watchUri).apply {
+            setPackage("com.google.android.youtube")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        }
+        if (launchIntentSafelyOnMain(ytAppIntent).isSuccess) return true
+
+        val webIntent = Intent(Intent.ACTION_VIEW, watchUri).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return launchIntentSafelyOnMain(webIntent).isSuccess
+    }
+
     private suspend fun launchYouTubeSearch(query: String): Boolean {
         val hasBal = isAppInForeground() ||
             VenomAccessibilityService.isRunning() ||
             Settings.canDrawOverlays(appContext)
         if (!hasBal) return false
 
-        val ytIntent = Intent(Intent.ACTION_SEARCH).apply {
+        val encoded = URLEncoder.encode(query, "UTF-8")
+        val searchUri = Uri.parse("https://www.youtube.com/results?search_query=$encoded")
+
+        // Prefer ACTION_VIEW search URL inside YouTube app (ACTION_SEARCH often drops query and opens Home)
+        val ytViewIntent = Intent(Intent.ACTION_VIEW, searchUri).apply {
+            setPackage("com.google.android.youtube")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        }
+        if (launchIntentSafelyOnMain(ytViewIntent).isSuccess) return true
+
+        val ytSearchIntent = Intent(Intent.ACTION_SEARCH).apply {
             setPackage("com.google.android.youtube")
             putExtra("query", query)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        if (launchIntentSafelyOnMain(ytIntent).isSuccess) return true
+        if (launchIntentSafelyOnMain(ytSearchIntent).isSuccess) return true
 
-        val encoded = URLEncoder.encode(query, "UTF-8")
-        val webIntent = Intent(
-            Intent.ACTION_VIEW,
-            Uri.parse("https://www.youtube.com/results?search_query=$encoded")
-        ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+        val webIntent = Intent(Intent.ACTION_VIEW, searchUri).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
         return launchIntentSafelyOnMain(webIntent).isSuccess
     }
 
