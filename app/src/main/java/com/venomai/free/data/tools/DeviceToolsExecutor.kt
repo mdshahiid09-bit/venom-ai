@@ -1967,13 +1967,12 @@ class DeviceToolsExecutor(
             val startOffsetMin = (args["start_minutes_from_now"]?.jsonPrimitive?.intOrNull ?: 60).coerceIn(1, 30 * 24 * 60)
             val durationMin = (args["duration_minutes"]?.jsonPrimitive?.intOrNull ?: 30).coerceIn(5, 8 * 60)
             val startMs = System.currentTimeMillis() + startOffsetMin * 60_000L
-            val endMs = startMs + durationMin * 60_000L
             val resJson = Phase7ProductivityMediaTools.createCalendarEvent(
                 context = appContext,
                 title = title,
                 description = "Scheduled by Venom AI",
                 startMillis = startMs,
-                endMillis = endMs
+                durationMinutes = durationMin.toLong()
             )
             val status = resJson.optString("status")
             val msg = resJson.optString("message").ifBlank { "Calendar event processed." }
