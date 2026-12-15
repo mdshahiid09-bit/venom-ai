@@ -129,8 +129,18 @@ class QuotaFallbackAndRedactionTest {
         val tools = GeminiLiveClient.buildAllToolsJsonArray(includeGoogleSearch = true, nonBlockingTools = true)
         val fnDecls = tools.first().jsonObject["functionDeclarations"]!!.jsonArray
         assertTrue(fnDecls.isNotEmpty())
+        val blockingReadTools = setOf(
+            "get_time", "get_battery", "get_device_info", "get_storage_info",
+            "get_network_info", "audio_routing_and_bt_info", "get_wifi_status",
+            "get_bluetooth_status", "get_brightness", "get_dnd_status"
+        )
         fnDecls.forEach { decl ->
-            assertEquals("NON_BLOCKING", decl.jsonObject["behavior"]?.jsonPrimitive?.content)
+            val name = decl.jsonObject["name"]?.jsonPrimitive?.content.orEmpty()
+            if (name in blockingReadTools) {
+                assertEquals(null, decl.jsonObject["behavior"]?.jsonPrimitive?.content)
+            } else {
+                assertEquals("NON_BLOCKING", decl.jsonObject["behavior"]?.jsonPrimitive?.content)
+            }
         }
     }
 
