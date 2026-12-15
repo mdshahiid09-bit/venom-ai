@@ -128,8 +128,12 @@ class ResponsePlaybackController(
             onDiagnosticLog("Rejected out-of-order/duplicate chunkIndex=$chunkIndex (id=$responseId)")
             return PlaybackDispatchResult.REJECTED_DUPLICATE_CHUNK
         }
-        // Note: Do NOT drop identical PCM frames when chunkIndex strictly advanced
-        // (valid silence/pause frames share CRC32 and dropping them causes silent cutoffs).
+        // Reject duplicate non-silent audio frame while allowing consecutive genuine silence/pause frames
+        val isNonSilent = pcmBytes.any { it.toInt() != 0 }
+        if (activeChunksPlayed > 0 && isNonSilent && sig == lastChunkSignature && pcmBytes.size >= 64) {
+            onDiagnosticLog("Rejected identical duplicate audio frame (id=$responseId, idx=$chunkIndex)")
+            return PlaybackDispatchResult.REJECTED_DUPLICATE_CHUNK
+        }
 
         val accepted = enqueueToAudioEngine(pcmBytes)
         if (!accepted) {
