@@ -1,19 +1,30 @@
 package com.venomai.free.ui.screens
 
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,12 +36,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.venomai.free.BuildConfig
@@ -38,7 +51,11 @@ import com.venomai.free.R
 import com.venomai.free.config.DeveloperIdentity
 
 @Composable
-fun SplashScreen(isGirlfriendMode: Boolean = false) {
+fun SplashScreen(
+    isGirlfriendMode: Boolean = false,
+    progress: Float = 0.1f,
+    stageLabel: String = "Initializing Venom A.I...."
+) {
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { visible = true }
 
@@ -57,6 +74,22 @@ fun SplashScreen(isGirlfriendMode: Boolean = false) {
         animationSpec = tween(650),
         label = "splashAlpha"
     )
+    val animatedProgress by animateFloatAsState(
+        targetValue = progress.coerceIn(0.05f, 1f),
+        animationSpec = tween(320, easing = FastOutSlowInEasing),
+        label = "splashRealProgress"
+    )
+    val shimmerTransition = rememberInfiniteTransition(label = "splashShimmer")
+    val shimmerAlpha by shimmerTransition.animateFloat(
+        initialValue = 0.65f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(750, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "splashShimmerAlpha"
+    )
+    val pct = (animatedProgress * 100f).toInt().coerceIn(1, 100)
 
     if (isGirlfriendMode) {
         Box(
@@ -74,16 +107,28 @@ fun SplashScreen(isGirlfriendMode: Boolean = false) {
                     .scale(gfScale)
             )
 
-            Text(
-                text = "v${BuildConfig.VERSION_NAME}",
-                style = MaterialTheme.typography.labelSmall,
-                color = Color(0xB3CBD5E1),
+            Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(bottom = 14.dp)
-                    .alpha(alpha)
-            )
+                    .padding(horizontal = 28.dp, vertical = 14.dp)
+                    .widthIn(max = 320.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color(0xA6060916))
+                    .border(1.dp, Color(0x4038BDF8), RoundedCornerShape(18.dp))
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .alpha(alpha),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                SplashProgressBarContent(
+                    animatedProgress = animatedProgress,
+                    shimmerAlpha = shimmerAlpha,
+                    pct = pct,
+                    stageLabel = stageLabel,
+                    versionText = "v${BuildConfig.VERSION_NAME}",
+                    accentColors = listOf(Color(0xFF00E5FF), Color(0xFFA855F7), Color(0xFFEC4899))
+                )
+            }
         }
         return
     }
@@ -139,13 +184,82 @@ fun SplashScreen(isGirlfriendMode: Boolean = false) {
                 letterSpacing = 2.2.sp
             )
 
-            Spacer(modifier = Modifier.height(40.dp))
+            Spacer(modifier = Modifier.height(34.dp))
 
+            Box(modifier = Modifier.widthIn(max = 260.dp)) {
+                SplashProgressBarContent(
+                    animatedProgress = animatedProgress,
+                    shimmerAlpha = shimmerAlpha,
+                    pct = pct,
+                    stageLabel = stageLabel,
+                    versionText = "v${BuildConfig.VERSION_NAME}",
+                    accentColors = listOf(Color(0xFF38BDF8), Color(0xFF6366F1), Color(0xFFA855F7))
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SplashProgressBarContent(
+    animatedProgress: Float,
+    shimmerAlpha: Float,
+    pct: Int,
+    stageLabel: String,
+    versionText: String,
+    accentColors: List<Color>
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Text(
-                text = "v${BuildConfig.VERSION_NAME}",
+                text = stageLabel,
                 style = MaterialTheme.typography.labelSmall,
-                color = Color(0xFF94A3B8)
+                color = Color(0xFFE2E8F0),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = "$pct%",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color(0xFF38BDF8),
+                fontWeight = FontWeight.Bold
             )
         }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(CircleShape)
+                .background(Color(0x3394A3B8))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(animatedProgress.coerceIn(0.05f, 1f))
+                    .height(6.dp)
+                    .clip(CircleShape)
+                    .alpha(shimmerAlpha)
+                    .background(Brush.horizontalGradient(accentColors))
+            )
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Text(
+            text = versionText,
+            style = MaterialTheme.typography.labelSmall,
+            color = Color(0xFF94A3B8),
+            fontSize = 11.sp
+        )
     }
 }

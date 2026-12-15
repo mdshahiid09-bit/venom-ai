@@ -251,7 +251,7 @@ class GeminiLiveClient(
                     put("responseModalities", buildJsonArray { add(JsonPrimitive("AUDIO")) })
                     // Gemini 3.8 Live & 4 Live use calibrated native-audio defaults; only set temperature on legacy/non-compat models
                     if (!compatSetupMode && !isNextGenNativeVad) {
-                        put("temperature", 0.45)
+                        put("temperature", if (girlfriendMode.enabled) 0.92 else 0.45)
                     }
                     put("speechConfig", buildJsonObject {
                         put("voiceConfig", buildJsonObject {

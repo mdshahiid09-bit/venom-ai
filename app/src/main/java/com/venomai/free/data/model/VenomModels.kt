@@ -485,6 +485,8 @@ sealed interface AppScreen {
 
 data class VenomUiState(
     val currentScreen: AppScreen = AppScreen.Splash,
+    val splashProgress: Float = 0.08f,
+    val splashStageLabel: String = "Initializing Venom A.I....",
     val previousScreen: AppScreen = AppScreen.Main,
     val activeTab: MainTab = MainTab.HOME,
     val settings: VenomSettings = VenomSettings(),

@@ -1495,8 +1495,15 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         setupAssistantAndOverlayBridge()
 
         viewModelScope.launch {
+            _uiState.update { it.copy(splashProgress = 0.28f, splashStageLabel = "Loading voice & profile...") }
+            delay(280L)
+            _uiState.update { it.copy(splashProgress = 0.56f, splashStageLabel = "Initializing AI tools & sensors...") }
             launch { checkForUpdates(silent = true) }
-            delay(1400L)
+            delay(380L)
+            _uiState.update { it.copy(splashProgress = 0.84f, splashStageLabel = "Syncing cloud & updates...") }
+            delay(420L)
+            _uiState.update { it.copy(splashProgress = 1.0f, splashStageLabel = "Ready") }
+            delay(260L)
             _uiState.update { state ->
                 if (state.currentScreen == AppScreen.Splash) {
                     state.copy(currentScreen = AppScreen.Main)
@@ -4311,6 +4318,15 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         if (isLive && current.settings.hasApiKey) {
+            val toneOrVoiceChanged = clean.enabled && (
+                clean.activeToneFamily != current.girlfriendMode.activeToneFamily ||
+                    clean.activeTonePreset != current.girlfriendMode.activeTonePreset ||
+                    clean.conversationBehaviour != current.girlfriendMode.conversationBehaviour ||
+                    clean.femaleVoiceId != current.girlfriendMode.femaleVoiceId
+                )
+            if (toneOrVoiceChanged) {
+                pendingVoicePreviewPrompt = com.venomai.free.data.model.GirlfriendVoiceEngine.buildToneSwitchLivePreviewPrompt(clean)
+            }
             reconnectLiveWithCurrentState("Girlfriend Mode updated")
         }
     }
@@ -4693,11 +4709,13 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     if (lastAnnouncedUpdateTag != release.tagName) {
                         lastAnnouncedUpdateTag = release.tagName
+                        val shortNotes = release.releaseNotes.replace("\n", " ").trim().take(180)
                         val geminiUpdatePrompt =
-                            "System notice: Venom A.I. (pronounced 'Venom ए-आई', clearly saying the letters A and I separately) ka naya update version ${release.versionName} (${release.tagName}) aa gaya hai. " +
-                                "Speak a brief, warm 1-2 sentence Hindi/Hinglish voice announcement telling the user that Venom A.I. (say 'Venom ए-आई' clearly, never 'Venom eye') version ${release.versionName} update is available and they can download it now, skip it, or ask you to download it in the background."
+                            "System notice: Venom A.I. (pronounced 'Venom ए-आई', clearly saying A and I separately) ka naya update version ${release.versionName} (${release.tagName}) aa gaya hai. " +
+                                (if (shortNotes.isNotBlank()) "Highlights: $shortNotes. " else "") +
+                                "Speak a warm 2-sentence Hindi/Hinglish voice announcement telling the user about Venom A.I. version ${release.versionName} and its key update, and explicitly ask for their confirmation: 'Kya main abhi automatic download aur install start kar doon, ya aap baad mein download karna chahenge?' Wait for user confirmation before downloading."
                         if (isLiveSessionActive(_uiState.value.connectionState)) {
-                            liveClient.sendTextMessage(geminiUpdatePrompt)
+                            liveClient.sendGuaranteedSpokenDirective(geminiUpdatePrompt)
                         } else {
                             announceUpdateWithGeminiVoice(geminiUpdatePrompt)
                         }
@@ -4754,6 +4772,11 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                             downloadedApkPath = apkFile.absolutePath,
                             errorMessage = null
                         )
+                    )
+                }
+                if (isLiveSessionActive(_uiState.value.connectionState)) {
+                    liveClient.sendGuaranteedSpokenDirective(
+                        "System notice: Venom A.I. update download 100% complete ho gaya hai aur installer open ho raha hai. Tell the user in 1 short friendly sentence that the update is ready to install."
                     )
                 }
                 installDownloadedUpdate()

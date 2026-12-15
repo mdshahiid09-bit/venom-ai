@@ -437,7 +437,7 @@ fun ForcedUpdateScreen(
                         state.isDownloading && hasKnownSize -> "Downloading Update ($displayPercent%)..."
                         state.isDownloading -> "Downloading Update..."
                         isReadyToInstall -> "Install ${DeveloperIdentity.APP_NAME} v${state.release.versionName}"
-                        hasKnownSize -> "Download Update ($preDownloadSizeText)"
+                        hasKnownSize -> "Confirm & Auto-Download ($preDownloadSizeText)"
                         else -> "Download & Update Now"
                     },
                     style = MaterialTheme.typography.titleSmall,
@@ -463,7 +463,7 @@ fun ForcedUpdateScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "Skip / Update Later",
+                        text = "Download Later (Baad Mein)",
                         style = MaterialTheme.typography.titleSmall,
                         color = ClayColors.TextMuted,
                         fontWeight = FontWeight.SemiBold

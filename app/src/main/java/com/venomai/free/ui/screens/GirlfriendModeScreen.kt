@@ -495,7 +495,16 @@ fun GirlfriendModeScreen(
                         accent = accentPink,
                         onClick = {
                             val firstTone = family.tones.first()
-                            saveInstant { it.copy(activeToneFamily = family.id, activeTonePreset = firstTone) }
+                            val matchedVoice = GirlfriendVoiceEngine.recommendedVoiceForToneFamily(family.id)
+                            val matchedBehaviour = GirlfriendVoiceEngine.recommendedBehaviourForToneFamily(family.id)
+                            saveInstant {
+                                it.copy(
+                                    activeToneFamily = family.id,
+                                    activeTonePreset = firstTone,
+                                    femaleVoiceId = matchedVoice,
+                                    conversationBehaviour = matchedBehaviour
+                                )
+                            }
                         }
                     )
                 }
