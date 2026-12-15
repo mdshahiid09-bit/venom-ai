@@ -379,6 +379,26 @@ class GeminiLiveClient(
         return ws.send(payload.toString())
     }
 
+    /**
+     * Lightweight continuous phone screen frame streamer (realtimeInput.video ONLY, zero clientContent spam).
+     */
+    fun isConnected(): Boolean = webSocket != null && isSetupCompleted.get()
+
+    fun sendLiveScreenFrame(jpegBytes: ByteArray): Boolean {
+        val ws = webSocket ?: return false
+        if (!isSetupCompleted.get() || jpegBytes.isEmpty()) return false
+        val b64 = Base64.encodeToString(jpegBytes, Base64.NO_WRAP)
+        val payload = buildJsonObject {
+            put("realtimeInput", buildJsonObject {
+                put("video", buildJsonObject {
+                    put("data", b64)
+                    put("mimeType", "image/jpeg")
+                })
+            })
+        }
+        return ws.send(payload.toString())
+    }
+
     fun sendAudioStreamEnd(): Boolean {
         val ws = webSocket ?: return false
         if (!isSetupCompleted.get()) return false
@@ -1499,6 +1519,7 @@ class GeminiLiveClient(
             val essentialNames = setOf(
                 "set_torch", "set_brightness", "set_volume", "set_alarm",
                 "play_youtube", "send_whatsapp_message", "make_call", "open_app",
+                "read_screen_tool", "screen_action_tool",
                 "remember", "recall_memory", "get_time", "web_search",
                 "control_media", "toggle_girlfriend_mode", "switch_live_model",
                 "whatsapp_automation_gateway", "task_agent_gateway"

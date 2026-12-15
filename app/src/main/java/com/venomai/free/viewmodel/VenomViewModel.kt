@@ -441,6 +441,9 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private var backgroundUpdateJob: kotlinx.coroutines.Job? = null
     private var freeVoiceTimerJob: kotlinx.coroutines.Job? = null
     private var brainAnalysisJob: kotlinx.coroutines.Job? = null
+    private var liveScreenVisionJob: kotlinx.coroutines.Job? = null
+    private var proactiveHomeMonitorJob: kotlinx.coroutines.Job? = null
+    private val proactiveHomeState = com.venomai.free.brain.ProactiveHomeState()
     private var lastSentText: String = ""
     private var lastSentAtMs: Long = 0L
     private var lastActiveChatImages: List<com.venomai.free.data.chat.ChatAttachment> = emptyList()
@@ -483,6 +486,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             LiveSessionService.start(appContext, isMuted = _uiState.value.isMuted, status = if (_uiState.value.isMuted) "Microphone muted" else "Listening on $activeModel")
             retryAttempts = 0
             addLog("LIVE", "Connected to $activeModel in ${handshakeLatencyMs}ms" + if (liveFallbackModelOverride != null) " (fallback)" else "")
+            startContinuousLiveScreenVision()
+            startProactiveHomeMonitor()
             val previewPrompt = pendingVoicePreviewPrompt
             if (previewPrompt != null) {
                 pendingVoicePreviewPrompt = null
@@ -825,6 +830,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         override fun onDisconnected(code: Int, reason: String) {
+            stopContinuousLiveScreenVisionAndHomeMonitor()
             stopAudioAndService()
             commitPendingUserTurnIfNeeded()
             commitPendingModelTurnIfNeeded()
@@ -1782,6 +1788,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         retryJob?.cancel()
         toolExecutionJob?.cancel()
         brainAnalysisJob?.cancel()
+        stopContinuousLiveScreenVisionAndHomeMonitor()
         liveClient.disconnect()
         stopAudioAndService()
         commitPendingUserTurnIfNeeded()
@@ -7021,7 +7028,79 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
     // ==================== FAVORITE CONTACTS MODULE ====================
 
+    private fun stopContinuousLiveScreenVisionAndHomeMonitor() {
+        liveScreenVisionJob?.cancel()
+        liveScreenVisionJob = null
+        proactiveHomeMonitorJob?.cancel()
+        proactiveHomeMonitorJob = null
+    }
+
+    private fun startContinuousLiveScreenVision() {
+        liveScreenVisionJob?.cancel()
+        liveScreenVisionJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            var lastSignature = 0L
+            kotlinx.coroutines.delay(1_800L)
+            while (true) {
+                if (!liveClient.isConnected()) break
+                val pm = appContext.getSystemService(android.content.Context.POWER_SERVICE) as? android.os.PowerManager
+                val isScreenOn = runCatching { pm?.isInteractive == true }.getOrDefault(true)
+                if (isScreenOn && com.venomai.free.data.tools.VenomAccessibilityService.isRunning()) {
+                    val jpeg = runCatching {
+                        com.venomai.free.data.tools.VenomAccessibilityService.captureScreenJpegFast(
+                            maxDim = 640,
+                            quality = 55
+                        )
+                    }.getOrNull()
+                    if (jpeg != null && jpeg.isNotEmpty()) {
+                        var sig = jpeg.size.toLong() * 31L
+                        val step = (jpeg.size / 32).coerceAtLeast(1)
+                        var idx = 0
+                        while (idx < jpeg.size) {
+                            sig = sig * 131L + (jpeg[idx].toInt() and 0xFF)
+                            idx += step
+                        }
+                        if (sig != lastSignature) {
+                            lastSignature = sig
+                            liveClient.sendLiveScreenFrame(jpeg)
+                        }
+                    }
+                }
+                kotlinx.coroutines.delay(2_800L)
+            }
+        }
+    }
+
+    private fun startProactiveHomeMonitor() {
+        proactiveHomeMonitorJob?.cancel()
+        proactiveHomeMonitorJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            // Seed initial notification key so old notifications aren't announced on connect
+            runCatching {
+                val initSnap = com.venomai.free.brain.DeviceHomeAwarenessEngine.captureHomeSnapshot(appContext)
+                proactiveHomeState.lastAlertedNotifKey = initSnap.latestNotificationKey
+            }
+            kotlinx.coroutines.delay(15_000L)
+            while (true) {
+                if (!liveClient.isConnected()) break
+                val snap = runCatching {
+                    com.venomai.free.brain.DeviceHomeAwarenessEngine.captureHomeSnapshot(appContext)
+                }.getOrNull()
+                if (snap != null) {
+                    val alert = com.venomai.free.brain.DeviceHomeAwarenessEngine.evaluateProactiveAlert(
+                        snapshot = snap,
+                        state = proactiveHomeState
+                    )
+                    if (alert != null && liveClient.isConnected()) {
+                        addLog("HOME", "Proactive alert triggered: ${alert.type}")
+                        liveClient.sendTextMessage(alert.promptDirective)
+                    }
+                }
+                kotlinx.coroutines.delay(25_000L)
+            }
+        }
+    }
+
     private fun buildCombinedAiContext(state: VenomUiState, extra: String = ""): String {
+        val homeBlock = com.venomai.free.brain.DeviceHomeAwarenessEngine.buildHomePromptBlock(appContext)
         val rulesBlock = venomRulesStore.buildPromptBlock()
         val musicBlock = musicYouTubeStore.buildAiContextBlock(appContext)
         val modeBlock = venomModeStore.buildPromptBlock(_venomModeConfig.value)
@@ -7051,7 +7130,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         )
         val nudgeBlock = nudge.spokenPromptDirective
         // Top priority order: Mandatory Venom Rules -> Quota/Renewal Emotional Nudge -> Music/YouTube Prefs -> Mode -> Favourites -> Secret GF -> Admin Diagnostics
-        return listOf(rulesBlock, nudgeBlock, musicBlock, modeBlock, favSummary, secretBlock, extra, base)
+        return listOf(homeBlock, rulesBlock, nudgeBlock, musicBlock, modeBlock, favSummary, secretBlock, extra, base)
             .filter { it.isNotBlank() }
             .joinToString("\n\n")
     }

@@ -103,11 +103,13 @@ class VenomAccessibilityService : AccessibilityService() {
         val pkg = root.packageName?.toString().orEmpty()
         if (pkg != "com.whatsapp" && pkg != "com.whatsapp.w4b") return false
 
+        // A. Detect "not on WhatsApp" dialog immediately
         if (hasNotOnWhatsAppDialog(root)) {
             finishWhatsAppAttempt(WhatsAppSendResult.NOT_ON_WHATSAPP)
             return true
         }
 
+        // B. If Send was already tapped, verify the draft actually cleared
         val clickedAt = whatsappSendClickedAtMs
         if (clickedAt > 0L) {
             if (now - clickedAt < 350L) return false
@@ -115,12 +117,14 @@ class VenomAccessibilityService : AccessibilityService() {
                 finishWhatsAppAttempt(WhatsAppSendResult.VERIFIED_SENT)
                 return true
             }
+            // Retry clicking Send up to 3 times if draft is still sitting in the box
             if (now - clickedAt >= 900L && whatsappClickAttempts < 3) {
                 whatsappSendClickedAtMs = 0L
             }
             return false
         }
 
+        // C. If chat opened without pre-filling the message text, inject it via ACTION_SET_TEXT
         val expectedMsg = pendingWhatsAppMessage
         val entryNode = findWhatsAppEntryBox(root, pkg)
         if (expectedMsg.isNotBlank() && entryNode != null && isEntryEmptyOrHint(entryNode) && !whatsappTextInjected) {
@@ -134,6 +138,7 @@ class VenomAccessibilityService : AccessibilityService() {
             }
         }
 
+        // D. Locate and tap the real Send button (never the Voice Mic button)
         val sendNode = findWhatsAppSendButton(root, pkg) ?: return false
         val clicked = sendNode.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         if (clicked) {
@@ -164,6 +169,7 @@ class VenomAccessibilityService : AccessibilityService() {
     private fun isWhatsAppDraftCleared(root: AccessibilityNodeInfo, pkg: String): Boolean {
         val entry = findWhatsAppEntryBox(root, pkg)
         if (entry != null && isEntryEmptyOrHint(entry)) return true
+        // When message is sent, WhatsApp swaps Send button back to Voice Mic / Camera
         return findWhatsAppSendButton(root, pkg) == null
     }
 
@@ -497,6 +503,29 @@ class VenomAccessibilityService : AccessibilityService() {
             }.getOrDefault(false)
         }
 
+        @Volatile
+        private var lastScreenshotAtMs: Long = 0L
+        @Volatile
+        private var lastScreenshotJpeg: ByteArray? = null
+
+        fun captureActiveAppBrief(context: Context): String {
+            val svc = instance ?: return "Accessibility OFF"
+            val root = runCatching {
+                svc.windows
+                    ?.filter { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION }
+                    ?.sortedByDescending { it.layer }
+                    ?.mapNotNull { it.root }
+                    ?.firstOrNull { it.packageName?.toString() != context.packageName }
+                    ?: svc.rootInActiveWindow
+            }.getOrNull() ?: return "Home / Idle"
+            val pkg = root.packageName?.toString().orEmpty().ifBlank { return "Home / Idle" }
+            val label = runCatching {
+                val ai = context.packageManager.getApplicationInfo(pkg, 0)
+                context.packageManager.getApplicationLabel(ai).toString().trim()
+            }.getOrNull().orEmpty().ifBlank { pkg }
+            return "$label ($pkg)"
+        }
+
         fun captureScreenSummary(maxElements: Int = 65): String {
             val svc = instance ?: return "Venom Accessibility Service is not running."
             return ScreenVisionManager.captureScreenSummary(svc, maxElements)
@@ -505,6 +534,11 @@ class VenomAccessibilityService : AccessibilityService() {
         suspend fun captureScreenJpegFast(maxDim: Int = 1080, quality: Int = 82): ByteArray? {
             val svc = instance ?: return null
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+            val now = System.currentTimeMillis()
+            val cached = lastScreenshotJpeg
+            if (cached != null && (now - lastScreenshotAtMs) < 1_150L) {
+                return cached
+            }
             val deferred = CompletableDeferred<ByteArray?>()
             return try {
                 svc.takeScreenshot(
@@ -538,7 +572,10 @@ class VenomAccessibilityService : AccessibilityService() {
                                 }
                                 val out = ByteArrayOutputStream(64 * 1024)
                                 target.compress(Bitmap.CompressFormat.JPEG, quality.coerceIn(50, 95), out)
-                                deferred.complete(out.toByteArray())
+                                val bytes = out.toByteArray()
+                                lastScreenshotAtMs = System.currentTimeMillis()
+                                lastScreenshotJpeg = bytes
+                                deferred.complete(bytes)
                             } catch (_: Throwable) {
                                 deferred.complete(null)
                             } finally {

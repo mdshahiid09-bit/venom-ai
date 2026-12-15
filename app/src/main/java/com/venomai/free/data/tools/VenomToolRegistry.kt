@@ -78,8 +78,9 @@ class VenomToolRegistry(context: Context) {
                 isError = true
             )
         }
-        com.venomai.free.overlay.edge.EdgeVisionOverlayController.show(appContext, durationMs = 4500L)
+        // Capture crisp screenshot BEFORE showing edge glow overlay so overlay never steals active window or obscures screen
         val jpeg = VenomAccessibilityService.captureScreenJpegFast(maxDim = 1080, quality = 82)
+        com.venomai.free.overlay.edge.EdgeVisionOverlayController.show(appContext, durationMs = 4200L)
         val pushedVisual = if (jpeg != null && liveFrameSender != null) {
             liveFrameSender.invoke(jpeg)
         } else {
@@ -87,8 +88,10 @@ class VenomToolRegistry(context: Context) {
         }
         val ocrText = if (jpeg != null) extractFastOcrFromJpeg(jpeg) else ""
         val summary = VenomAccessibilityService.captureScreenSummary(maxElements)
+        val homeLine = com.venomai.free.brain.DeviceHomeAwarenessEngine.captureCompactStatusLine(appContext)
         val sb = StringBuilder()
         if (pushedVisual) sb.append("[Visual phone screenshot sent to Gemini + live UI tree captured]\n")
+        if (homeLine.isNotBlank()) sb.append(homeLine).append("\n")
         sb.append(summary)
         if (ocrText.isNotBlank()) {
             sb.append("\n\n[Visible Screen Text (OCR)]:\n").append(ocrText.take(1200))
