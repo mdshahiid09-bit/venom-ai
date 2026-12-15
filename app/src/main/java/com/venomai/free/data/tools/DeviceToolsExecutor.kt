@@ -137,25 +137,25 @@ class DeviceToolsExecutor(
     // [2] Tool 5: Wi-Fi ON/OFF & Status
     // =========================================================================
     @Suppress("DEPRECATION")
-    private fun executeSetWifi(args: JsonObject): ToolExecutionResult {
+    private suspend fun executeSetWifi(args: JsonObject): ToolExecutionResult {
         val turnOn = args["on"]?.jsonPrimitive?.booleanOrNull ?: true
         val targetLabel = if (turnOn) "ON" else "OFF"
         return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val panelIntent = Intent(Settings.Panel.ACTION_WIFI).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                try {
-                    appContext.startActivity(panelIntent)
-                } catch (_: Exception) {
-                    appContext.startActivity(
-                        Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                val opened = launchSettingsSubScreen(Intent(Settings.ACTION_WIFI_SETTINGS), isFloatingPanel = false).isSuccess ||
+                    launchSettingsSubScreen(Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY), isFloatingPanel = true).isSuccess
+                if (opened) {
+                    ToolExecutionResult(
+                        responseText = "Android 10+ restricts apps from toggling Wi-Fi directly. Opened Wi-Fi Settings so the user can turn Wi-Fi $targetLabel manually.",
+                        chatNotice = "Wi-Fi settings opened"
+                    )
+                } else {
+                    ToolExecutionResult(
+                        responseText = "Unable to open Wi-Fi Settings from background. Please open Wi-Fi settings manually to turn Wi-Fi $targetLabel.",
+                        chatNotice = "Wi-Fi settings blocked",
+                        isError = true
                     )
                 }
-                ToolExecutionResult(
-                    responseText = "Android 10+ restricts apps from toggling Wi-Fi directly. Opened the Wi-Fi panel so the user can turn Wi-Fi $targetLabel manually.",
-                    chatNotice = "Wi-Fi panel opened (toggle $targetLabel)"
-                )
             } else {
                 val wm = appContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
                 val ok = wm.setWifiEnabled(turnOn)
@@ -1598,7 +1598,8 @@ class DeviceToolsExecutor(
     }
 
     private suspend fun launchSettingsSubScreen(intent: Intent, isFloatingPanel: Boolean = false): Result<Unit> {
-        return withContext(Dispatchers.Main) {
+        val prevPkg = VenomAccessibilityService.getCurrentForegroundPackage()
+        val dispatched = withContext(Dispatchers.Main) {
             try {
                 val flags = if (isFloatingPanel) {
                     Intent.FLAG_ACTIVITY_NEW_TASK
@@ -1606,18 +1607,16 @@ class DeviceToolsExecutor(
                     Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
                 }
                 intent.addFlags(flags)
-                runCatching {
-                    appContext.startActivity(intent)
-                }.onSuccess {
-                    return@withContext Result.success(Unit)
-                }.onFailure { err ->
-                    if (err is android.content.ActivityNotFoundException || err is SecurityException) {
-                        return@withContext Result.failure(err)
+
+                // 1. Prefer active AccessibilityService FIRST (BAL-exempt on Android 10-15 & synchronous error reporting)
+                if (VenomAccessibilityService.isRunning()) {
+                    if (VenomAccessibilityService.launchActivityFromBackground(intent)) {
+                        return@withContext Result.success(Unit)
                     }
+                    return@withContext Result.failure(IllegalStateException("Settings activity not exported or unavailable"))
                 }
-                if (VenomAccessibilityService.launchActivityFromBackground(intent)) {
-                    return@withContext Result.success(Unit)
-                }
+
+                // 2. Android 14+ PendingIntent with explicit BAL allow when Accessibility is not active
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                     val opts = ActivityOptions.makeBasic()
                         .setPendingIntentBackgroundActivityStartMode(
@@ -1632,12 +1631,26 @@ class DeviceToolsExecutor(
                     pi.send(appContext, 0, null, null, null, null, opts.toBundle())
                     return@withContext Result.success(Unit)
                 }
+
+                // 3. Direct foreground startActivity
                 appContext.startActivity(intent)
                 Result.success(Unit)
             } catch (e: Throwable) {
                 Result.failure(e)
             }
         }
+        if (dispatched.isFailure) return dispatched
+
+        // 4. Real on-screen verification when AccessibilityService is active (prevents fake success claims!)
+        if (VenomAccessibilityService.isRunning()) {
+            kotlinx.coroutines.delay(500L)
+            val afterPkg = VenomAccessibilityService.getCurrentForegroundPackage()
+            val stayedInVenom = afterPkg == appContext.packageName && prevPkg == appContext.packageName
+            if (stayedInVenom) {
+                return Result.failure(IllegalStateException("Screen remained on Venom AI (OS did not open target settings screen)"))
+            }
+        }
+        return Result.success(Unit)
     }
 
     private suspend fun executeOpenSystemSettingsPanel(args: JsonObject): ToolExecutionResult {
@@ -1652,6 +1665,7 @@ class DeviceToolsExecutor(
             .ifBlank { rawPanel }
         val isQPlus = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
 
+        // Pair(Intent, isFloatingPanel)
         val candidates: List<Pair<Intent, Boolean>> = when (panel) {
             "wifi", "wi-fi", "wi_fi" -> buildList {
                 add(Intent(Settings.ACTION_WIFI_SETTINGS) to false)
@@ -1739,6 +1753,7 @@ class DeviceToolsExecutor(
         val am = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
             ?: return ToolExecutionResult("Audio service unavailable.", "Audio unavailable", isError = true)
 
+        // 1. Permission-free live audio device inspection via AudioManager (works on Android 8-15 without BLUETOOTH_CONNECT)
         val outputs = runCatching { am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList() }.getOrDefault(emptyList())
         val btTypes = buildSet {
             add(android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)
@@ -1758,6 +1773,7 @@ class DeviceToolsExecutor(
                 it.type == android.media.AudioDeviceInfo.TYPE_USB_HEADSET
         }
 
+        // 2. Optional BluetoothManager enrichment (adapter state + battery % if BLUETOOTH_CONNECT is granted)
         val hasBtPerm = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
             ContextCompat.checkSelfPermission(appContext, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
         val bm = appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
@@ -1797,6 +1813,7 @@ class DeviceToolsExecutor(
             else -> "No Bluetooth audio device connected"
         }
 
+        // 3. Handle audio route switch requests reliably
         if (action in setOf("speaker", "loudspeaker", "bluetooth", "bt", "earpiece", "phone")) {
             val switchOutcome: String = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val available = runCatching { am.availableCommunicationDevices }.getOrDefault(emptyList())
@@ -1864,6 +1881,7 @@ class DeviceToolsExecutor(
             )
         }
 
+        // 4. Info-only mode
         val activeRoute = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             when (am.communicationDevice?.type) {
                 android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Phone Speaker"
@@ -2006,6 +2024,8 @@ class DeviceToolsExecutor(
             return executeAppUninstall(appName, confirmed)
         }
 
+        // If model called open_app with a specific Settings sub-screen (e.g. "Wi-Fi settings", "Hotspot settings"),
+        // route directly to executeOpenSystemSettingsPanel instead of launching the generic Settings root app!
         val lowApp = rawName.lowercase()
         val mappedPanel = when {
             lowApp.contains("wi-fi") || lowApp.contains("wifi") -> "wifi"

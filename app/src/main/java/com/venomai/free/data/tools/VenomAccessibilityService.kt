@@ -1098,6 +1098,9 @@ class VenomAccessibilityService : AccessibilityService() {
 
         fun isRunning(): Boolean = instance != null
 
+        fun getCurrentForegroundPackage(): String =
+            runCatching { instance?.rootInActiveWindow?.packageName?.toString().orEmpty() }.getOrDefault("")
+
         fun performYouTubePlayerAction(action: String): Boolean {
             val svc = instance ?: return false
             val root = svc.rootInActiveWindow ?: return false
@@ -1135,30 +1138,39 @@ class VenomAccessibilityService : AccessibilityService() {
 
         fun launchActivityFromBackground(intent: Intent): Boolean {
             val svc = instance ?: return false
+            val hasClearTask = (intent.flags and Intent.FLAG_ACTIVITY_CLEAR_TASK) != 0
+            if (hasClearTask) {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            } else {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+            }
             return try {
-                intent.addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
-                )
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    val opts = ActivityOptions.makeBasic()
-                        .setPendingIntentBackgroundActivityStartMode(
-                            ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
-                        )
-                    val pi = PendingIntent.getActivity(
-                        svc,
-                        (System.currentTimeMillis() and 0x7FFF).toInt(),
-                        intent,
-                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                    )
-                    pi.send(svc, 0, null, null, null, null, opts.toBundle())
-                } else {
-                    svc.startActivity(intent)
-                }
+                // Active AccessibilityService is BAL-exempt on Android 10-15 and throws synchronously
+                // on ActivityNotFoundException / SecurityException (unlike PendingIntent.send).
+                svc.startActivity(intent)
                 true
+            } catch (e: android.content.ActivityNotFoundException) {
+                false
+            } catch (e: SecurityException) {
+                false
             } catch (_: Exception) {
                 try {
-                    svc.startActivity(intent)
-                    true
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        val opts = ActivityOptions.makeBasic()
+                            .setPendingIntentBackgroundActivityStartMode(
+                                ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                            )
+                        val pi = PendingIntent.getActivity(
+                            svc,
+                            (System.currentTimeMillis() and 0x7FFF).toInt(),
+                            intent,
+                            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                        )
+                        pi.send(svc, 0, null, null, null, null, opts.toBundle())
+                        true
+                    } else {
+                        false
+                    }
                 } catch (_: Exception) {
                     false
                 }

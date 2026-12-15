@@ -1682,7 +1682,7 @@ class GeminiLiveClient(
             nonBlockingTools: Boolean = false
         ): JsonArray {
             val essentialNames = setOf(
-                "get_time", "get_battery",
+                "get_time", "get_battery", "open_system_settings_panel",
                 "set_torch", "set_brightness", "set_volume", "play_youtube",
                 "send_whatsapp_message", "make_call", "open_app",
                 "read_screen_tool", "screen_action_tool",
