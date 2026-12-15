@@ -66,8 +66,7 @@ data class GirlfriendModeConfig(
 
     fun resolveActiveVoice(normalVoiceId: String): Result<GeminiVoiceProfile> {
         return if (enabled) {
-            val strictFemaleId = GirlfriendVoiceEngine.resolveLockedFemaleVoiceId(femaleVoiceId)
-            VoiceCatalog.validateGirlfriendVoice(strictFemaleId)
+            VoiceCatalog.validateGirlfriendVoice(femaleVoiceId)
         } else {
             VoiceCatalog.validateVoice(normalVoiceId)
         }
