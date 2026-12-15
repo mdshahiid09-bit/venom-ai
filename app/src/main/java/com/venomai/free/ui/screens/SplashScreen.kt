@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
@@ -37,7 +38,7 @@ import com.venomai.free.R
 import com.venomai.free.config.DeveloperIdentity
 
 @Composable
-fun SplashScreen() {
+fun SplashScreen(isGirlfriendMode: Boolean = false) {
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { visible = true }
 
@@ -46,11 +47,46 @@ fun SplashScreen() {
         animationSpec = tween(700, easing = FastOutSlowInEasing),
         label = "splashScale"
     )
+    val gfScale by animateFloatAsState(
+        targetValue = if (visible) 1f else 1.04f,
+        animationSpec = tween(800, easing = FastOutSlowInEasing),
+        label = "gfSplashScale"
+    )
     val alpha by animateFloatAsState(
         targetValue = if (visible) 1f else 0f,
         animationSpec = tween(650),
         label = "splashAlpha"
     )
+
+    if (isGirlfriendMode) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xFF050712))
+        ) {
+            Image(
+                painter = painterResource(id = R.drawable.bg_splash_girlfriend),
+                contentDescription = "${DeveloperIdentity.APP_NAME} Companion Splash",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .alpha(alpha)
+                    .scale(gfScale)
+            )
+
+            Text(
+                text = "v${BuildConfig.VERSION_NAME}",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color(0xB3CBD5E1),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 14.dp)
+                    .alpha(alpha)
+            )
+        }
+        return
+    }
 
     Box(
         modifier = Modifier

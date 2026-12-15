@@ -480,7 +480,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
     val rootContent: @Composable () -> Unit = {
         Crossfade(targetState = uiState.currentScreen, label = "screenTransition") { screen ->
             when (screen) {
-                AppScreen.Splash -> SplashScreen()
+                AppScreen.Splash -> SplashScreen(isGirlfriendMode = uiState.girlfriendMode.enabled)
 
                 AppScreen.SettingsHub -> SettingsScreen(
                     uiState = uiState,
