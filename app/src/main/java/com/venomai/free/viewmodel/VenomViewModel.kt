@@ -443,6 +443,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private var brainAnalysisJob: kotlinx.coroutines.Job? = null
     private var liveScreenVisionJob: kotlinx.coroutines.Job? = null
     @Volatile private var companionSleeping: Boolean = false
+    @Volatile private var companionSleepAudioMuted: Boolean = false
     @Volatile private var companionPrivacyStopped: Boolean = false
     @Volatile private var companionAutoSpeechEnabled: Boolean = true
     @Volatile private var companionInitialGreetingSent: Boolean = false
@@ -493,6 +494,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             retryAttempts = 0
             addLog("LIVE", "Connected to $activeModel in ${handshakeLatencyMs}ms" + if (liveFallbackModelOverride != null) " (fallback)" else "")
             companionSleeping = false
+            companionSleepAudioMuted = false
             companionInitialGreetingSent = false
             lastProactiveSpeechAtMs = System.currentTimeMillis()
             startContinuousLiveScreenVision()
@@ -522,6 +524,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         override fun onAudioChunkReceived(sessionId: Long, responseId: String, chunkIndex: Int, pcmBytes: ByteArray) {
+            if (companionSleeping && companionSleepAudioMuted) return
             val dispatch = playbackController.enqueueAudioChunk(
                 sessionId = sessionId,
                 responseId = responseId,
@@ -544,6 +547,23 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
         override fun onInputTranscription(text: String) {
             val nowMs = System.currentTimeMillis()
+            if (companionSleeping) {
+                val lower = text.trim().lowercase()
+                val wakeTriggered = listOf(
+                    "wake up", "venom wake", "hey venom", "jaag", "jag jao", "uth jao", "uth jaao", "utho", "sun rahe"
+                ).any { lower.contains(it) }
+                if (wakeTriggered) {
+                    companionSleeping = false
+                    companionSleepAudioMuted = false
+                    companionAutoSpeechEnabled = true
+                    lastProactiveSpeechAtMs = nowMs
+                    _uiState.update { it.copy(statusMessage = "Listening", snackbarMessage = "Venom is awake!") }
+                    startContinuousLiveScreenVision()
+                    liveClient.sendGuaranteedSpokenDirective(
+                        "System wake-up: User just woke you up from sleep saying '${text.trim()}'. Respond warmly in 1 short Hinglish sentence that you are awake and ready to help!"
+                    )
+                }
+            }
             latestUserMoodText = text
             if (com.venomai.free.secret.HumanEmotionEngine.detectMinorContext(text)) {
                 sessionForcedFriendlyDueToMinor = true
@@ -7233,26 +7253,40 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         return when (action) {
             "sleep" -> {
                 companionSleeping = true
+                companionSleepAudioMuted = false
                 companionAutoSpeechEnabled = false
+                val canHandoffToVosk = _uiState.value.settings.wakeWordEnabled && cachedVoskModelDir != null
                 if (isLiveSession) {
                     viewModelScope.launch {
                         kotlinx.coroutines.delay(2_800L)
                         if (companionSleeping && liveClient.isConnected()) {
-                            stopLiveSession()
+                            if (canHandoffToVosk) {
+                                stopLiveSession()
+                            } else {
+                                companionSleepAudioMuted = true
+                                liveClient.injectSilentContext(
+                                    "[SLEEP STANDBY MODE ACTIVE]: User told you to sleep. Stay 100% SILENT and do NOT respond to noise or unrelated talk. Only wake up if user explicitly says 'Venom wake up', 'Hey Venom', or 'jaag jaao'."
+                                )
+                                _uiState.update { it.copy(statusMessage = "Sleeping (Say 'Venom wake up')") }
+                            }
                         }
                     }
                 }
                 ToolExecutionResult(
-                    "Sleep mode activated: screen watching and proactive speech stopped. Disconnecting mic cleanly so wake word listens without conflict. Say 'Venom wake up' anytime.",
+                    "Sleep mode activated: screen watching and proactive speech stopped. Say 'Venom wake up' anytime to wake me up.",
                     "Sleeping (standby)"
                 )
             }
             "wake_up", "wake", "start_watch" -> {
                 companionSleeping = false
+                companionSleepAudioMuted = false
                 companionPrivacyStopped = false
                 companionAutoSpeechEnabled = true
                 lastProactiveSpeechAtMs = System.currentTimeMillis()
-                if (liveClient.isConnected()) startContinuousLiveScreenVision()
+                if (liveClient.isConnected()) {
+                    _uiState.update { it.copy(statusMessage = "Listening") }
+                    startContinuousLiveScreenVision()
+                }
                 ToolExecutionResult(
                     "Proactive Screen Companion active: 3-second live screen watch and 15-second autonomous guidance enabled with zero mic conflict.",
                     "Screen Companion ON"
