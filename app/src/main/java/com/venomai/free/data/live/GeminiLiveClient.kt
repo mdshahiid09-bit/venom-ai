@@ -1517,12 +1517,13 @@ class GeminiLiveClient(
             nonBlockingTools: Boolean = false
         ): JsonArray {
             val essentialNames = setOf(
-                "set_torch", "set_brightness", "set_volume", "set_alarm",
-                "play_youtube", "send_whatsapp_message", "make_call", "open_app",
+                "set_torch", "set_brightness", "set_volume", "play_youtube",
+                "send_whatsapp_message", "make_call", "open_app",
                 "read_screen_tool", "screen_action_tool",
-                "remember", "recall_memory", "get_time", "web_search",
+                "change_orb", "set_ui_design_tool",
+                "remember", "recall_memory", "web_search",
                 "control_media", "toggle_girlfriend_mode", "switch_live_model",
-                "whatsapp_automation_gateway", "task_agent_gateway"
+                "whatsapp_automation_gateway", "task_agent_gateway", "manage_persona_studio"
             )
             val fullArr = buildAllToolsJsonArray(
                 includeGoogleSearch = false,

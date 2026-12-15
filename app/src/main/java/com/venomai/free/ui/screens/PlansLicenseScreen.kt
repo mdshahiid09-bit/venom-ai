@@ -45,6 +45,7 @@ import com.venomai.free.config.DeveloperIdentity
 import com.venomai.free.data.model.LicenseStatus
 import com.venomai.free.data.model.PlanEntitlementEngine
 import com.venomai.free.data.model.PlanTier
+import com.venomai.free.security.LicenseKeyCryptoVault
 import com.venomai.free.data.model.VenomUiState
 import com.venomai.free.data.remote.RtdbConnectionState
 import com.venomai.free.ui.components.GlassCard
@@ -384,10 +385,22 @@ fun PlansLicenseScreen(
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Enter the key issued by ${DeveloperIdentity.DEVELOPER_NAME} after manual payment verification or temporary evaluation.",
+                text = "Enter the key issued by ${DeveloperIdentity.DEVELOPER_NAME} after manual payment verification. Keys are sealed locally with AES-256-GCM + device-bound HMAC-SHA256 anti-tamper protection.",
                 style = MaterialTheme.typography.bodySmall,
                 color = VenomColors.TextMuted
             )
+            if (license.licenseKeyId.isNotBlank()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                val keyHashShort = remember(license.licenseKeyId) {
+                    LicenseKeyCryptoVault.hashLicenseKeySha256(license.licenseKeyId).take(12).uppercase()
+                }
+                Text(
+                    text = "Vault Sealed: ${LicenseKeyCryptoVault.maskLicenseKey(license.licenseKeyId)} • SHA-256: $keyHashShort…",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = VenomColors.EmeraldAccent,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
             Spacer(modifier = Modifier.height(8.dp))
             OutlinedTextField(
                 value = keyDraft,
@@ -409,7 +422,7 @@ fun PlansLicenseScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Button(
-                    onClick = { onActivateLicense(keyDraft) },
+                    onClick = { onActivateLicense(LicenseKeyCryptoVault.normalizeLicenseKey(keyDraft)) },
                     enabled = keyDraft.isNotBlank() && !license.isVerifying,
                     modifier = Modifier
                         .weight(1f)
@@ -553,12 +566,13 @@ fun PlansLicenseScreen(
                                     color = VenomColors.TextPrimary,
                                     fontWeight = FontWeight.Bold
                                 )
+                                val inrLabel = if (plan.id.equals("FREE", ignoreCase = true)) {
+                                    "₹0 / Free"
+                                } else {
+                                    plan.formatInrSummary()
+                                }
                                 Text(
-                                    text = if (plan.available) {
-                                        listOf(plan.priceDisplay, plan.billingCycle).filter { it.isNotBlank() }.joinToString(" • ").ifBlank { "Available" }
-                                    } else {
-                                        "Unavailable"
-                                    },
+                                    text = if (plan.available) inrLabel else "Unavailable",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = if (plan.available) VenomColors.EmeraldAccent else VenomColors.TextMuted,
                                     fontWeight = FontWeight.Bold
@@ -588,6 +602,25 @@ fun PlansLicenseScreen(
                                         text = "• $b",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = VenomColors.TextSecondary
+                                    )
+                                }
+                            }
+                            if (plan.available && !plan.id.equals("FREE", ignoreCase = true) && !isCurrent) {
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Button(
+                                    onClick = onOpenBuyPlan,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(42.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = VenomColors.VioletAccent,
+                                        contentColor = VenomColors.onAccent(VenomColors.VioletAccent)
+                                    ),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Text(
+                                        text = "Buy ${plan.name} (${plan.formatInrSummary()})",
+                                        fontWeight = FontWeight.Bold
                                     )
                                 }
                             }

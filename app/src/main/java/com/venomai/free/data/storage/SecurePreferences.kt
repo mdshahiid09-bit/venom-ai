@@ -22,6 +22,7 @@ import com.venomai.free.data.model.VenomGenderOption
 import com.venomai.free.data.model.VenomLanguageCatalog
 import com.venomai.free.data.model.VenomSettings
 import com.venomai.free.security.ApiKeyVerificationRecord
+import com.venomai.free.security.LicenseKeyCryptoVault
 import com.venomai.free.data.remote.DismissedAnnouncementRecord
 import com.venomai.free.data.remote.RemoteFreePlanPolicy
 import kotlinx.serialization.encodeToString
@@ -40,6 +41,7 @@ class SecurePreferences(context: Context) {
     }
 
     private val encryptedPrefs: SharedPreferences = createSecurePrefs(appContext)
+    private val licenseCryptoVault: LicenseKeyCryptoVault by lazy { LicenseKeyCryptoVault(appContext) }
     private val configPrefs: SharedPreferences =
         appContext.getSharedPreferences(CONFIG_PREFS_NAME, Context.MODE_PRIVATE)
     private val transcriptFile = File(appContext.filesDir, "venom_transcripts.json")
@@ -380,20 +382,47 @@ class SecurePreferences(context: Context) {
     }
 
     fun loadCustomerLicenseState(): CustomerLicenseState {
+        val deviceId = getOrCreateDeviceInstallId()
         val raw = encryptedPrefs.getString(KEY_CUSTOMER_LICENSE_JSON, null)
-            ?: return CustomerLicenseState(authorizedDeviceId = getOrCreateDeviceInstallId())
+            ?: return CustomerLicenseState(authorizedDeviceId = deviceId)
         return try {
-            json.decodeFromString<CustomerLicenseState>(raw).copy(isVerifying = false)
+            val decoded = json.decodeFromString<CustomerLicenseState>(raw).copy(isVerifying = false)
+            if (decoded.licenseKeyId.isNotBlank() && !decoded.isAdminLicense()) {
+                val vaultKey = runCatching { licenseCryptoVault.readStoredKeyOrNull() }.getOrNull()
+                if (vaultKey != null && !licenseCryptoVault.verifyStoredIntegrity(deviceId)) {
+                    // Local tampering detected -> reset cleanly to FREE
+                    clearCustomerLicenseState()
+                    return CustomerLicenseState(
+                        authorizedDeviceId = deviceId,
+                        errorMessage = "License vault integrity check failed. Please re-verify your key."
+                    )
+                }
+            }
+            decoded
         } catch (_: Exception) {
-            CustomerLicenseState(authorizedDeviceId = getOrCreateDeviceInstallId())
+            CustomerLicenseState(authorizedDeviceId = deviceId)
         }
     }
 
     fun saveCustomerLicenseState(state: CustomerLicenseState) {
         try {
+            val deviceId = state.authorizedDeviceId.ifBlank { getOrCreateDeviceInstallId() }
+            val clean = state.copy(isVerifying = false, authorizedDeviceId = deviceId)
             encryptedPrefs.edit()
-                .putString(KEY_CUSTOMER_LICENSE_JSON, json.encodeToString(state.copy(isVerifying = false)))
+                .putString(KEY_CUSTOMER_LICENSE_JSON, json.encodeToString(clean))
                 .apply()
+            if (clean.licenseKeyId.isNotBlank() && !clean.isAdminLicense()) {
+                runCatching {
+                    licenseCryptoVault.saveSealedLicense(
+                        rawKey = clean.licenseKeyId,
+                        planTier = clean.planTier.name,
+                        expiresAtMs = clean.expiresAtMs ?: 0L,
+                        deviceFingerprintHash = deviceId
+                    )
+                }
+            } else if (clean.licenseKeyId.isBlank()) {
+                runCatching { licenseCryptoVault.clear() }
+            }
         } catch (_: Exception) {
             // Non-fatal
         }
@@ -401,6 +430,7 @@ class SecurePreferences(context: Context) {
 
     fun clearCustomerLicenseState() {
         encryptedPrefs.edit().remove(KEY_CUSTOMER_LICENSE_JSON).apply()
+        runCatching { licenseCryptoVault.clear() }
     }
 
     fun loadDailyTurnsUsed(): Int {

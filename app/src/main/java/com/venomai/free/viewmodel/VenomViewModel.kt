@@ -2304,12 +2304,25 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 chatNotice = "${UiDesignTheme.entries.size} UI themes"
             )
         }
-        val target = UiDesignTheme.resolveByQuery(rawTheme)
-            ?: return ToolExecutionResult(
-                responseText = "Unknown UI Design theme '$rawTheme'. Available: ${UiDesignTheme.entries.joinToString(", ") { it.displayName }}.",
-                chatNotice = "Unknown UI theme",
-                isError = true
-            )
+        val lowerTheme = rawTheme.lowercase()
+        val wantsCycle = lowerTheme.isBlank() ||
+            lowerTheme in setOf("next", "change", "switch", "random", "agla", "badlo", "new", "another", "dusra")
+        val target = if (wantsCycle) {
+            val allowed = UiDesignTheme.entries.filter { ent.isUiDesignAllowed(it.id) }
+            val pool = if (allowed.isNotEmpty()) allowed else listOf(UiDesignTheme.DEFAULT)
+            val curIdx = pool.indexOfFirst { it.id == state.settings.uiDesignThemeId }
+            pool[(curIdx + 1) % pool.size]
+        } else {
+            UiDesignTheme.resolveByQuery(rawTheme)
+                ?: UiDesignTheme.entries.firstOrNull {
+                    it.displayName.contains(lowerTheme, ignoreCase = true) ||
+                        it.id.contains(lowerTheme.replace(" ", "_"), ignoreCase = true)
+                }
+        } ?: return ToolExecutionResult(
+            responseText = "Unknown UI Design theme '$rawTheme'. Available: ${UiDesignTheme.entries.joinToString(", ") { it.displayName }}.",
+            chatNotice = "Unknown UI theme",
+            isError = true
+        )
         if (!ent.isUiDesignAllowed(target.id)) {
             navigateTo(AppScreen.PlansLicenseSection)
             return ToolExecutionResult(
@@ -4553,11 +4566,16 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             }
             return
         }
-        val prevModelId = _uiState.value.settings.modelId
+        val prevSettings = _uiState.value.settings
+        val prevModelId = prevSettings.modelId
         val updated = rawUpdated.copy(
             modelId = VenomPresets.normalizeCustomModelId(rawUpdated.modelId).ifBlank { prevModelId }
         )
         val modelChanged = updated.modelId != prevModelId
+        val voiceChanged = updated.voiceName != prevSettings.voiceName ||
+            updated.girlfriendVoiceName != prevSettings.girlfriendVoiceName
+        val langChanged = updated.languageCode != prevSettings.languageCode ||
+            updated.preferredLanguageId != prevSettings.preferredLanguageId
         if (modelChanged) {
             liveFallbackModelOverride = null
             liveDisableGoogleSearchForSession = false
@@ -4576,14 +4594,28 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 isBargeInEnabled = updated.bargeInEnabled,
                 activeLiveModelId = if (modelChanged) updated.modelId else it.activeLiveModelId,
                 isUsingFallbackLiveModel = if (modelChanged) false else it.isUsingFallbackLiveModel,
-                snackbarMessage = if (modelChanged && isLiveActive) "$feedback — reconnecting Live session..." else feedback
+                snackbarMessage = if ((modelChanged || voiceChanged) && isLiveActive) "$feedback — updating Live session..." else feedback
             )
         }
-        if (modelChanged && isLiveActive && updated.hasApiKey) {
+        val diffs = com.venomai.free.brain.LiveSettingsReactionEngine.describeSettingsChanges(prevSettings, updated)
+        if ((modelChanged || voiceChanged || langChanged) && isLiveActive && updated.hasApiKey) {
+            if (diffs.isNotEmpty()) {
+                pendingVoicePreviewPrompt = com.venomai.free.brain.LiveSettingsReactionEngine.buildInstantReactionPrompt(diffs.joinToString("; "))
+            }
             stopAudioAndService()
             liveClient.disconnect()
             connectLiveWithState(settings = updated)
+        } else if (diffs.isNotEmpty() && isLiveActive) {
+            notifyInstantLiveSettingChange(diffs.joinToString("; "))
         }
+    }
+
+    private fun notifyInstantLiveSettingChange(changeSummary: String) {
+        if (changeSummary.isBlank()) return
+        if (!liveClient.isConnected()) return
+        val directive = com.venomai.free.brain.LiveSettingsReactionEngine.buildInstantReactionPrompt(changeSummary)
+        addLog("LIVE_REACT", "Instant setting reaction: $changeSummary")
+        liveClient.sendTextMessage(directive)
     }
 
     @Volatile private var lastAnnouncedUpdateTag: String? = null
@@ -5770,11 +5802,13 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private var batteryReceiver: android.content.BroadcastReceiver? = null
 
     fun setAppDarkMode(enabled: Boolean) {
+        notifyInstantLiveSettingChange("App Dark Mode turned ${if (enabled) "ON" else "OFF"}")
         storage.saveAppDarkMode(enabled)
         _uiState.update { it.copy(appDarkMode = enabled) }
     }
 
     fun setReadingModeEnabled(enabled: Boolean) {
+        notifyInstantLiveSettingChange("Reading Mode turned ${if (enabled) "ON" else "OFF"}")
         storage.saveReadingModeEnabled(enabled)
         _uiState.update { it.copy(readingModeEnabled = enabled) }
     }
@@ -6190,6 +6224,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setWakeWordEnabled(enabled: Boolean) {
+        notifyInstantLiveSettingChange("Hey Venom Wake Word turned ${if (enabled) "ON" else "OFF"}")
         if (!enabled) {
             updateSettings("Offline Wake Word ('Hey Venom') turned OFF.") { it.copy(wakeWordEnabled = false) }
             wakeWordEngine.shutdown()
@@ -6570,6 +6605,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setVoiceGuardianEnabled(enabled: Boolean) {
+        notifyInstantLiveSettingChange("Voice Guardian security shield turned ${if (enabled) "ON" else "OFF"}")
         val effective = enabled && voiceGuardianStore.hasEnrolledVoice()
         voiceGuardianStore.setGuardianEnabled(effective)
         _voiceGuardianUiState.update { it.copy(isEnabled = effective) }
@@ -6636,6 +6672,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleVenomRule(id: String, enabled: Boolean) {
+        notifyInstantLiveSettingChange("Venom custom rule '$id' turned ${if (enabled) "ON" else "OFF"}")
         _venomRules.value = venomRulesStore.toggleRule(id, enabled)
         syncActiveLiveAfterRulesOrMusicChange("Venom Rule updated")
     }
@@ -6902,6 +6939,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleEventTriggerRule(id: String, enabled: Boolean) {
+        notifyInstantLiveSettingChange("Automation event trigger '$id' turned ${if (enabled) "ON" else "OFF"}")
         val updated = _eventTriggerRules.value.map { if (it.id == id) it.copy(enabled = enabled) else it }
         eventTriggersStore.saveRules(updated)
         _eventTriggerRules.value = updated
@@ -6965,6 +7003,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleBargeInEnabled(enabled: Boolean) {
+        notifyInstantLiveSettingChange("Barge-In voice interrupt turned ${if (enabled) "ON" else "OFF"}")
         audioEngine.setBargeInEnabled(enabled)
         updateSettings(if (enabled) "Voice Barge-In enabled." else "Voice Barge-In disabled (no accidental voice interrupts).") {
             it.copy(bargeInEnabled = enabled)
