@@ -131,7 +131,7 @@ class VenomToolRegistry(context: Context) {
         }.orEmpty()
     }
 
-    private fun executeScreenAction(args: JsonObject): ToolExecutionResult {
+    private suspend fun executeScreenAction(args: JsonObject): ToolExecutionResult {
         if (!VenomAccessibilityService.isRunning()) {
             return ToolExecutionResult(
                 responseText = "Venom Accessibility Service is not running. Please enable Automation Service in Permission Manager to tap or scroll.",
@@ -143,29 +143,24 @@ class VenomToolRegistry(context: Context) {
         val label = args["target_label"]?.jsonPrimitive?.contentOrNull
         val text = args["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
         val direction = args["direction"]?.jsonPrimitive?.contentOrNull ?: "down"
+        val count = args["count"]?.jsonPrimitive?.intOrNull ?: 1
         val x = args["x"]?.jsonPrimitive?.intOrNull
         val y = args["y"]?.jsonPrimitive?.intOrNull
 
-        val ok = VenomAccessibilityService.performScreenAction(
+        val outcome = VenomAccessibilityService.performScreenActionDetailed(
             action = action,
             targetLabel = label,
             text = text,
             direction = direction,
+            count = count,
             x = x,
             y = y
         )
-        return if (ok) {
-            ToolExecutionResult(
-                responseText = "Executed screen action '$action'${label?.let { " on '$it'" } ?: ""}.",
-                chatNotice = "Screen: $action"
-            )
-        } else {
-            ToolExecutionResult(
-                responseText = "Could not complete screen action '$action'${label?.let { " on '$it'" } ?: ""}. Try calling read_screen_tool first to inspect current elements.",
-                chatNotice = "Screen action failed",
-                isError = true
-            )
-        }
+        return ToolExecutionResult(
+            responseText = outcome.message,
+            chatNotice = outcome.chatNotice,
+            isError = !outcome.success && !outcome.needsDisambiguation
+        )
     }
 
     // ─── PHASE 6: COMMUNICATION, NOTIFICATIONS & EMERGENCY SOS ────────────────────

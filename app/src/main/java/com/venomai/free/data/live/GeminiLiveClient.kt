@@ -1245,14 +1245,15 @@ class GeminiLiveClient(
             },
             buildJsonObject {
                 put("name", "screen_action_tool")
-                put("description", "Perform an action on screen: tap, long_press, type, scroll (up/down/left/right), back, home, or recents.")
+                put("description", "Perform accurate actions on screen: tap (by label, #index, or x/y; disambiguates if 2+ same-name buttons exist), long_press, type, scroll (up/down/left/right x count), scroll_and_tap (scroll until button appears then tap), back, home, or recents.")
                 put("parameters", buildJsonObject {
                     put("type", "OBJECT")
                     put("properties", buildJsonObject {
-                        put("action", buildJsonObject { put("type", "STRING"); put("description", "tap, long_press, type, scroll, back, home, recents") })
-                        put("target_label", buildJsonObject { put("type", "STRING"); put("description", "Visible button/field label to target") })
+                        put("action", buildJsonObject { put("type", "STRING"); put("description", "tap, long_press, type, scroll, scroll_and_tap, back, home, recents") })
+                        put("target_label", buildJsonObject { put("type", "STRING"); put("description", "Visible button/field label or '#N' index from read_screen_tool / disambiguation") })
                         put("text", buildJsonObject { put("type", "STRING"); put("description", "Text to type when action=type") })
-                        put("direction", buildJsonObject { put("type", "STRING"); put("description", "up, down, left, right for scroll") })
+                        put("direction", buildJsonObject { put("type", "STRING"); put("description", "down (reveal content below / next Reel), up (reveal content above), left, right") })
+                        put("count", buildJsonObject { put("type", "INTEGER"); put("description", "Repeat count for scroll (e.g. 3 for '3 baar neeche scroll karo') or max scrolls for scroll_and_tap") })
                         put("x", buildJsonObject { put("type", "INTEGER"); put("description", "Optional X coordinate") })
                         put("y", buildJsonObject { put("type", "INTEGER"); put("description", "Optional Y coordinate") })
                     })

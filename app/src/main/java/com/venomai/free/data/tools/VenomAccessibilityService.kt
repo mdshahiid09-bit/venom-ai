@@ -1154,6 +1154,51 @@ class VenomAccessibilityService : AccessibilityService() {
             }
         }
 
+        suspend fun performScreenActionDetailed(
+            action: String,
+            targetLabel: String? = null,
+            text: String = "",
+            direction: String = "down",
+            count: Int = 1,
+            x: Int? = null,
+            y: Int? = null
+        ): ScreenActionOutcome {
+            val svc = instance ?: return ScreenActionOutcome(
+                success = false,
+                message = "Venom Accessibility Service is not running.",
+                chatNotice = "Enable Accessibility"
+            )
+            return when (action.trim().lowercase()) {
+                "tap", "click" -> when {
+                    !targetLabel.isNullOrBlank() -> ScreenVisionManager.tapElementByLabelDetailed(svc, targetLabel, longPress = false)
+                    x != null && y != null -> {
+                        val ok = ScreenVisionManager.tapByCoordinatesSuspend(svc, x, y, longPress = false)
+                        ScreenActionOutcome(ok, if (ok) "Tapped coordinates ($x, $y)." else "Coordinate tap failed at ($x, $y).", if (ok) "Tapped ($x,$y)" else "Tap failed")
+                    }
+                    else -> ScreenActionOutcome(false, "Provide target_label (or #index) or x,y coordinates to tap.", "Missing tap target")
+                }
+                "long_press", "long_click" -> when {
+                    !targetLabel.isNullOrBlank() -> ScreenVisionManager.tapElementByLabelDetailed(svc, targetLabel, longPress = true)
+                    x != null && y != null -> {
+                        val ok = ScreenVisionManager.tapByCoordinatesSuspend(svc, x, y, longPress = true)
+                        ScreenActionOutcome(ok, if (ok) "Long-pressed ($x, $y)." else "Long-press failed at ($x, $y).", if (ok) "Long-pressed" else "Long-press failed")
+                    }
+                    else -> ScreenActionOutcome(false, "Provide target_label or x,y coordinates to long-press.", "Missing target")
+                }
+                "type", "input", "set_text" -> {
+                    val ok = ScreenVisionManager.typeTextIntoTarget(svc, targetLabel, text)
+                    ScreenActionOutcome(ok, if (ok) "Typed text into target input." else "Could not find editable input field on screen.", if (ok) "Typed text" else "Type failed")
+                }
+                "scroll", "swipe" -> ScreenVisionManager.scrollDirectionSuspend(svc, direction, count)
+                "scroll_and_tap", "find_and_tap" -> ScreenVisionManager.scrollAndTapSuspend(svc, targetLabel.orEmpty(), direction, maxScrolls = count.coerceIn(3, 10))
+                "back", "home", "recents", "overview" -> {
+                    val ok = ScreenVisionManager.performGlobalNavigation(svc, action)
+                    ScreenActionOutcome(ok, if (ok) "Performed '$action'." else "Failed to perform '$action'.", "Nav: $action")
+                }
+                else -> ScreenActionOutcome(false, "Unsupported screen action '$action'.", "Unknown action")
+            }
+        }
+
         fun performScreenAction(
             action: String,
             targetLabel: String? = null,
