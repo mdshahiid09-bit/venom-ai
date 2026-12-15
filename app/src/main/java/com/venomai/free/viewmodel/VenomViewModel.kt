@@ -444,6 +444,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private var liveScreenVisionJob: kotlinx.coroutines.Job? = null
     private var proactiveHomeMonitorJob: kotlinx.coroutines.Job? = null
     private val proactiveHomeState = com.venomai.free.brain.ProactiveHomeState()
+    private val recentExecutedToolCalls = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private var lastSentText: String = ""
     private var lastSentAtMs: Long = 0L
     private var lastActiveChatImages: List<com.venomai.free.data.chat.ChatAttachment> = emptyList()
@@ -743,10 +744,38 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
 
-                val executedRuns = executeUnifiedToolBatch(calls, isLiveSession = true)
+                val dedupNowMs = System.currentTimeMillis()
+                val seenInBatch = HashSet<String>()
+                val freshCalls = mutableListOf<LiveFunctionCall>()
+                val skippedDuplicateResponses = mutableListOf<Triple<String, String, String>>()
+                calls.forEach { call ->
+                    val sig = "${call.name}|${call.args.toString().trim().lowercase()}"
+                    val prevAt = recentExecutedToolCalls[sig]
+                    val isDupInBatch = !seenInBatch.add(sig)
+                    val isDupRecent = prevAt != null && (dedupNowMs - prevAt) < 8_000L
+                    if (isDupInBatch || isDupRecent) {
+                        addLog("DEDUP", "Skipped duplicate live tool call: ${call.name}")
+                        skippedDuplicateResponses += Triple(
+                            call.id,
+                            call.name,
+                            "Already executed just now (duplicate call skipped). Do NOT call ${call.name} again for this same action."
+                        )
+                    } else {
+                        recentExecutedToolCalls[sig] = dedupNowMs
+                        freshCalls += call
+                    }
+                }
+                if (recentExecutedToolCalls.size > 40) {
+                    recentExecutedToolCalls.entries.removeIf { dedupNowMs - it.value > 20_000L }
+                }
+                val executedRuns = if (freshCalls.isNotEmpty()) {
+                    executeUnifiedToolBatch(freshCalls, isLiveSession = true)
+                } else {
+                    emptyList()
+                }
                 val wireBatch = executedRuns.map { run ->
                     Triple(run.call.id, run.call.name, run.wireResponse)
-                }
+                } + skippedDuplicateResponses
 
                 val sent = liveClient.sendToolResponses(wireBatch)
                 if (!sent) {
@@ -7075,15 +7104,35 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun startContinuousLiveScreenVision() {
+        com.venomai.free.brain.DeviceHomeAwarenessEngine.ensureTorchTrackerRegistered(appContext)
+        recentExecutedToolCalls.clear()
         liveScreenVisionJob?.cancel()
         liveScreenVisionJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             var lastSignature = 0L
+            var lastActiveApp = ""
+            var lastTorchState: Boolean? = null
             kotlinx.coroutines.delay(1_800L)
             while (true) {
                 if (!liveClient.isConnected()) break
                 val pm = appContext.getSystemService(android.content.Context.POWER_SERVICE) as? android.os.PowerManager
                 val isScreenOn = runCatching { pm?.isInteractive == true }.getOrDefault(true)
-                if (isScreenOn && com.venomai.free.data.tools.VenomAccessibilityService.isRunning()) {
+                val accRunning = com.venomai.free.data.tools.VenomAccessibilityService.isRunning()
+                val currentApp = if (accRunning) {
+                    com.venomai.free.data.tools.VenomAccessibilityService.captureActiveAppBrief(appContext)
+                } else ""
+                val currentTorch = com.venomai.free.brain.DeviceHomeAwarenessEngine.isTorchCurrentlyOn()
+                val appChanged = currentApp.isNotBlank() && currentApp != lastActiveApp
+                val torchChanged = currentTorch != null && currentTorch != lastTorchState
+                if (appChanged || torchChanged) {
+                    lastActiveApp = currentApp
+                    lastTorchState = currentTorch
+                    val torchTxt = when (currentTorch) { true -> "ON"; false -> "OFF"; null -> "Unknown" }
+                    val appTxt = currentApp.ifBlank { "Unknown" }
+                    liveClient.injectSilentContext(
+                        "[LIVE DEVICE STATE SYNC]: Active foreground app is now '$appTxt' | Phone Flashlight/Torch is currently $torchTxt. Always use this exact live truth."
+                    )
+                }
+                if (isScreenOn && accRunning) {
                     val jpeg = runCatching {
                         com.venomai.free.data.tools.VenomAccessibilityService.captureScreenJpegFast(
                             maxDim = 640,

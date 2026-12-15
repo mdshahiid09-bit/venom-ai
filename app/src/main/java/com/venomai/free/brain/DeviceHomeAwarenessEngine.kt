@@ -8,7 +8,10 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.hardware.camera2.CameraManager
 import android.media.AudioManager
+import android.os.Handler
+import android.os.Looper
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.BatteryManager
@@ -68,7 +71,33 @@ data class ProactiveHomeAlert(
 object DeviceHomeAwarenessEngine {
 
     @Volatile
+    private var torchCallbackRegistered: Boolean = false
+    @Volatile
+    private var liveTorchOn: Boolean? = null
+    @Volatile
     private var cachedInstalledApps: Pair<Int, List<String>>? = null
+
+    fun ensureTorchTrackerRegistered(context: Context) {
+        if (torchCallbackRegistered) return
+        val appCtx = context.applicationContext
+        runCatching {
+            val cm = appCtx.getSystemService(Context.CAMERA_SERVICE) as? CameraManager ?: return
+            cm.registerTorchCallback(
+                object : CameraManager.TorchCallback() {
+                    override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
+                        liveTorchOn = enabled
+                    }
+                    override fun onTorchModeUnavailable(cameraId: String) {
+                        liveTorchOn = false
+                    }
+                },
+                Handler(Looper.getMainLooper())
+            )
+            torchCallbackRegistered = true
+        }
+    }
+
+    fun isTorchCurrentlyOn(): Boolean? = liveTorchOn
     @Volatile
     private var cachedInstalledAppsAtMs: Long = 0L
     private const val INSTALLED_APPS_CACHE_MS = 5 * 60_000L
@@ -241,7 +270,8 @@ object DeviceHomeAwarenessEngine {
         sb.append("- Device: ${snap.deviceModel} | ${snap.androidVersion}\n")
         sb.append("- Battery: ${snap.batteryPercent}% (${snap.chargeSource}, Temp: $tempStr, PowerSaver: ${if (snap.powerSaveMode) "ON" else "OFF"})\n")
         sb.append("- Memory & Storage: RAM ${snap.ramUsedMb}/${snap.ramTotalMb} MB used | Storage ${freeGbStr}/${totalGbStr} GB free\n")
-        sb.append("- Connectivity & Controls: Network=${snap.networkStatus}, Bluetooth=$btStr, Brightness=${snap.brightnessPercent}%, MediaVol=${snap.mediaVolumePercent}%, RingVol=${snap.ringVolumePercent}%, DND=${snap.dndStatus}, MusicPlaying=${if (snap.isMusicPlaying) "YES" else "NO"}\n")
+        val torchLabel = when (liveTorchOn) { true -> "ON"; false -> "OFF"; null -> "Unknown" }
+        sb.append("- Connectivity & Controls: Torch/Flashlight=$torchLabel, Network=${snap.networkStatus}, Bluetooth=$btStr, Brightness=${snap.brightnessPercent}%, MediaVol=${snap.mediaVolumePercent}%, RingVol=${snap.ringVolumePercent}%, DND=${snap.dndStatus}, MusicPlaying=${if (snap.isMusicPlaying) "YES" else "NO"}\n")
         sb.append("- Live Screen Eyes: ${if (snap.accessibilityRunning) "ACTIVE (continuous live screen frames streaming)" else "INACTIVE (ask user to enable Venom AI Accessibility Service)"} | Foreground: ${snap.activeAppBrief}\n")
         if (snap.installedUserAppsCount > 0) {
             sb.append("- Installed User Apps (${snap.installedUserAppsCount}): ${snap.topInstalledApps.joinToString(", ")}\n")
@@ -257,7 +287,8 @@ object DeviceHomeAwarenessEngine {
         val snap = runCatching { captureHomeSnapshot(context) }.getOrNull() ?: return ""
         val tempStr = String.format(Locale.US, "%.1f°C", snap.batteryTempC)
         val freeGbStr = String.format(Locale.US, "%.1fGB", snap.storageFreeGb)
-        return "[Phone Home Live: Battery ${snap.batteryPercent}% (${snap.chargeSource}, $tempStr) | RAM ${snap.ramUsedMb}/${snap.ramTotalMb}MB | Free $freeGbStr | ${snap.networkStatus} | Music=${if (snap.isMusicPlaying) "Playing" else "Idle"}]"
+        val torchStr = when (liveTorchOn) { true -> "ON"; false -> "OFF"; null -> "?" }
+        return "[Phone Home Live: Torch=$torchStr | App=${snap.activeAppBrief} | Battery ${snap.batteryPercent}% (${snap.chargeSource}, $tempStr) | RAM ${snap.ramUsedMb}/${snap.ramTotalMb}MB | Free $freeGbStr | ${snap.networkStatus}]"
     }
 
     fun evaluateProactiveAlert(

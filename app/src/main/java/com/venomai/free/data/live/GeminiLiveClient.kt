@@ -201,10 +201,35 @@ class GeminiLiveClient(
             developerName = developerName,
             pastSessionsDigest = if (!isTightTpm && settings.crossSessionRecallEnabled) pastSessionsDigest else ""
         )
-        val fullSystemPrompt = if (isTightTpm && assembledSystemPrompt.length > 3500) {
-            assembledSystemPrompt.take(3480).trimEnd() + "\n[Compact 65K-TPM mode active]"
+        val pinnedPriorityBlock = buildString {
+            val sanitizedCi = customInstructions.sanitizedForPrompt()
+            if (sanitizedCi.isNotBlank()) {
+                append("[PRIORITY #1 — MANDATORY USER CUSTOM INSTRUCTIONS (STRICTLY OBEY ALWAYS)]\n")
+                append(sanitizedCi.take(900)).append("\n\n")
+            }
+            if (adminDiagnosticContext.isNotBlank()) {
+                val rulesOnly = adminDiagnosticContext
+                    .lineSequence()
+                    .filter { it.isNotBlank() }
+                    .take(18)
+                    .joinToString("\n")
+                if (rulesOnly.isNotBlank()) {
+                    append("[PRIORITY #1 — LIVE PHONE HOME & ADDED VENOM RULES (STRICTLY OBEY)]\n")
+                    append(rulesOnly.take(1100)).append("\n\n")
+                }
+            }
+            val langPref = settings.preferredLanguageId.ifBlank { settings.languageCode }.ifBlank { "Hinglish" }
+            append("[STRICT LANGUAGE & ANTI-DUPLICATE LOCK]\n")
+            append("- LANGUAGE LOCK: Always respond in the user's preferred/configured language ($langPref) or the exact language requested in Custom Instructions. NEVER switch to English randomly when the user speaks Hindi/Hinglish.\n")
+            append("- ANTI-DUPLICATE TOOL RULE: Call each tool ONCE per user request. NEVER emit duplicate/repeated calls for the same tool and arguments.\n\n")
+        }
+        val combinedPrompt = pinnedPriorityBlock + assembledSystemPrompt
+        val fullSystemPrompt = if (isTightTpm && combinedPrompt.length > 3600) {
+            val pinnedPart = pinnedPriorityBlock.take(1750)
+            val remainBudget = (3550 - pinnedPart.length).coerceAtLeast(800)
+            pinnedPart + assembledSystemPrompt.take(remainBudget).trimEnd() + "\n[Compact 65K-TPM mode — Priority Rules Pinned]"
         } else {
-            assembledSystemPrompt
+            combinedPrompt
         }
 
         val payload = buildJsonObject {
