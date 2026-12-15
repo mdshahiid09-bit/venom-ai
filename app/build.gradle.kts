@@ -19,8 +19,8 @@ android {
         applicationId = "com.venomai.free"
         minSdk = 26
         targetSdk = 35
-        versionCode = 220
-        versionName = "1.0.219"
+        versionCode = 221
+        versionName = "1.0.220"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -139,6 +139,7 @@ dependencies {
     // Phase 7: On-Device ML Kit QR/Barcode & OCR + WorkManager Reminders
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
     implementation("com.google.mlkit:text-recognition:16.0.1")
+    implementation("com.google.mlkit:face-detection:16.1.7")
     implementation("androidx.work:work-runtime-ktx:2.10.0")
 
     // Phase 6 & 8: Location Services (SOS GPS, Weather, Nearby Places, Parking Spot)

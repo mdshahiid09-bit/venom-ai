@@ -458,6 +458,7 @@ sealed interface AppScreen {
     data object LogsSection : AppScreen
     data object VoicePersonalitySection : AppScreen
     data object OwnerVoiceIdSection : AppScreen
+    data object OwnerFaceLockSection : AppScreen
     data object InterruptBargeInSection : AppScreen
     data object FavoriteContactsSection : AppScreen
     data object CallerIdShieldSection : AppScreen

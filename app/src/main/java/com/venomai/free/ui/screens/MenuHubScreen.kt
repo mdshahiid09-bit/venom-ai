@@ -265,6 +265,15 @@ fun MenuHubScreen(
         )
 
         SectionNavCard(
+            iconRes = R.drawable.ic_camera,
+            accent = VenomColors.CrimsonAccent,
+            title = "Owner Face Lock",
+            subtitle = "5-angle AI face enrollment, strict owner match, silent intruder photo to Gallery & owner alerts.",
+            badge = "FACE GUARD",
+            onClick = { onNavigateSection(AppScreen.OwnerFaceLockSection) }
+        )
+
+        SectionNavCard(
             iconRes = R.drawable.ic_shield,
             accent = VenomColors.EmeraldAccent,
             title = "Permission Manager",

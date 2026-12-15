@@ -69,6 +69,7 @@ import com.venomai.free.ui.screens.ModelsSectionScreen
 import com.venomai.free.ui.screens.PermissionsSectionScreen
 import com.venomai.free.ui.screens.FavoriteContactsScreen
 import com.venomai.free.ui.screens.CallerIdShieldScreen
+import com.venomai.free.ui.screens.OwnerFaceLockScreen
 import com.venomai.free.ui.screens.FavoriteContactsSettingsScreen
 import com.venomai.free.ui.screens.GirlfriendModeScreen
 import com.venomai.free.ui.screens.GlobalInstructionsScreen
@@ -121,6 +122,45 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private var faceUnlockReceiver: com.venomai.free.facelock.ScreenUnlockFaceGuardReceiver? = null
+    private var lastAppOpenFaceCheckMs: Long = 0L
+
+    private fun registerOwnerFaceUnlockGuard() {
+        if (faceUnlockReceiver != null) return
+        runCatching {
+            val receiver = com.venomai.free.facelock.ScreenUnlockFaceGuardReceiver()
+            val filter = android.content.IntentFilter(android.content.Intent.ACTION_USER_PRESENT)
+            androidx.core.content.ContextCompat.registerReceiver(
+                applicationContext,
+                receiver,
+                filter,
+                androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+            faceUnlockReceiver = receiver
+        }
+    }
+
+    private fun triggerAppOpenFaceGuardIfEnabled() {
+        val cfg = com.venomai.free.facelock.OwnerFaceLockStore.loadConfig(applicationContext)
+        val prof = com.venomai.free.facelock.OwnerFaceLockStore.loadProfile(applicationContext)
+        if (!cfg.enabled || !cfg.checkOnAppOpenAndLive || !prof.isComplete()) return
+        val now = System.currentTimeMillis()
+        if (now - lastAppOpenFaceCheckMs < 20_000L) return
+        lastAppOpenFaceCheckMs = now
+        if (androidx.core.content.ContextCompat.checkSelfPermission(
+                applicationContext,
+                android.Manifest.permission.CAMERA
+            ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) return
+        runCatching {
+            startActivity(
+                android.content.Intent(this, com.venomai.free.facelock.OwnerFaceGuardActivity::class.java).apply {
+                    putExtra(com.venomai.free.facelock.OwnerFaceGuardActivity.EXTRA_TRIGGER_SOURCE, "App Open")
+                }
+            )
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         com.venomai.free.security.VenomCrashGuard.install(applicationContext)
@@ -130,6 +170,8 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
         )
         handleIncomingIntent(intent)
+        registerOwnerFaceUnlockGuard()
+        triggerAppOpenFaceGuardIfEnabled()
         setContent {
             val rootState by viewModel.uiState.collectAsStateWithLifecycle()
             val appLockConfig by viewModel.appLockConfig.collectAsStateWithLifecycle()
@@ -843,6 +885,12 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onManualInterruptNow = { viewModel.manualInterruptCurrentSpeech() },
                     onRefreshTelemetry = { viewModel.refreshInterruptTelemetry() },
                     onResetTelemetry = { viewModel.resetInterruptTelemetry() }
+                )
+
+                AppScreen.OwnerFaceLockSection -> OwnerFaceLockScreen(
+                    ownerDisplayName = uiState.userProfile.fullName.ifBlank { uiState.effectiveDeveloperName() },
+                    onBack = { viewModel.navigateBack() },
+                    onFeedback = { viewModel.showSnackbar(it) }
                 )
 
                 AppScreen.CallerIdShieldSection -> CallerIdShieldScreen(
