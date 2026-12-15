@@ -1297,24 +1297,30 @@ class DeviceToolsExecutor(
     }
 
     private fun executeGetTime(): ToolExecutionResult {
-        val nowMs = System.currentTimeMillis()
-        val tz = TimeZone.getDefault()
-        val cal = java.util.Calendar.getInstance(tz).apply { timeInMillis = nowMs }
-        val hour24 = cal.get(java.util.Calendar.HOUR_OF_DAY)
-        val period = when (hour24) {
-            in 0..4 -> "late night / early morning"
-            in 5..11 -> "morning"
-            in 12..16 -> "afternoon"
-            in 17..20 -> "evening"
-            else -> "night"
+        val zone = java.time.ZoneId.systemDefault()
+        val now = java.time.ZonedDateTime.now(zone)
+        val hour24 = now.hour
+        val hour12 = when {
+            hour24 == 0 -> 12
+            hour24 > 12 -> hour24 - 12
+            else -> hour24
         }
-        val time12 = SimpleDateFormat("h:mm a", Locale.ENGLISH).apply { timeZone = tz }.format(Date(nowMs))
-        val time24 = SimpleDateFormat("HH:mm:ss", Locale.ENGLISH).apply { timeZone = tz }.format(Date(nowMs))
-        val dateStr = SimpleDateFormat("EEEE, d MMMM yyyy", Locale.ENGLISH).apply { timeZone = tz }.format(Date(nowMs))
-        val tzShort = tz.getDisplayName(tz.inDaylightTime(Date(nowMs)), TimeZone.SHORT, Locale.ENGLISH)
+        val minute = now.minute
+        val amPm = if (hour24 < 12) "AM" else "PM"
+        val period = when (hour24) {
+            in 0..4 -> "early morning (subah)"
+            in 5..11 -> "morning (subah)"
+            in 12..16 -> "afternoon (dopahar)"
+            in 17..20 -> "evening (shaam)"
+            else -> "night (raat)"
+        }
+        val time12 = now.format(java.time.format.DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH))
+        val time24 = now.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss", Locale.ENGLISH))
+        val dateStr = now.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", Locale.ENGLISH))
+        val tzShort = now.format(java.time.format.DateTimeFormatter.ofPattern("z", Locale.ENGLISH))
         val notice = "$time12 • $dateStr"
         return ToolExecutionResult(
-            responseText = "EXACT LIVE DEVICE CLOCK RIGHT NOW: $time12 ($time24, $period) on $dateStr ($tzShort / ${tz.id}). Speak this EXACT hour and minute verbatim — NEVER guess, round, or reuse any previous time.",
+            responseText = "EXACT DEVICE CLOCK RIGHT NOW: $time12 (hour=$hour12, minute=$minute, $amPm, 24h=$time24, $period) | DATE: $dateStr | TIMEZONE: $tzShort (${zone.id}). MUST speak $hour12:$minute $amPm verbatim — NEVER guess, shift timezone, or reuse an old time.",
             chatNotice = notice
         )
     }
@@ -1955,6 +1961,28 @@ class DeviceToolsExecutor(
     }
 
     private fun executeGetCalendarAgenda(args: JsonObject): ToolExecutionResult {
+        val action = args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty().ifBlank { "read" }
+        if (action == "create" || action == "add") {
+            val title = args["title"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty().ifBlank { "Venom AI Event" }
+            val startOffsetMin = (args["start_minutes_from_now"]?.jsonPrimitive?.intOrNull ?: 60).coerceIn(1, 30 * 24 * 60)
+            val durationMin = (args["duration_minutes"]?.jsonPrimitive?.intOrNull ?: 30).coerceIn(5, 8 * 60)
+            val startMs = System.currentTimeMillis() + startOffsetMin * 60_000L
+            val endMs = startMs + durationMin * 60_000L
+            val resJson = Phase7ProductivityMediaTools.createCalendarEvent(
+                context = appContext,
+                title = title,
+                description = "Scheduled by Venom AI",
+                startMillis = startMs,
+                endMillis = endMs
+            )
+            val status = resJson.optString("status")
+            val msg = resJson.optString("message").ifBlank { "Calendar event processed." }
+            return ToolExecutionResult(
+                responseText = msg,
+                chatNotice = if (status == "created") "Event saved: $title" else "Calendar: $title",
+                isError = status == "error"
+            )
+        }
         val range = args["range"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty().ifBlank { "today" }
         val hasPerm = ContextCompat.checkSelfPermission(
             appContext,
@@ -1962,7 +1990,7 @@ class DeviceToolsExecutor(
         ) == PackageManager.PERMISSION_GRANTED
         if (!hasPerm) {
             return ToolExecutionResult(
-                responseText = "Calendar permission (READ_CALENDAR) is not granted yet. Ask the user to allow Calendar permission in Permission Manager.",
+                responseText = "Calendar permission (READ_CALENDAR) is not granted yet. Tell the user to open Settings -> Productivity & Daily Briefing and tap 'Grant Calendar Access' (or Permission Manager).",
                 chatNotice = "Calendar permission needed",
                 isError = true
             )
@@ -2027,6 +2055,35 @@ class DeviceToolsExecutor(
                 chatNotice = "Calendar error",
                 isError = true
             )
+        }
+        if (events.isEmpty()) {
+            // Fallback query directly on CalendarContract.Events for OEM phones where Instances table lags
+            runCatching {
+                val evProj = arrayOf(
+                    android.provider.CalendarContract.Events.TITLE,
+                    android.provider.CalendarContract.Events.DTSTART,
+                    android.provider.CalendarContract.Events.ALL_DAY,
+                    android.provider.CalendarContract.Events.EVENT_LOCATION
+                )
+                val sel = "${android.provider.CalendarContract.Events.DTSTART} >= ? AND ${android.provider.CalendarContract.Events.DTSTART} <= ? AND ${android.provider.CalendarContract.Events.DELETED} != 1"
+                appContext.contentResolver.query(
+                    android.provider.CalendarContract.Events.CONTENT_URI,
+                    evProj,
+                    sel,
+                    arrayOf(startMs.toString(), endMs.toString()),
+                    "${android.provider.CalendarContract.Events.DTSTART} ASC"
+                )?.use { cursor ->
+                    while (cursor.moveToNext() && events.size < 15) {
+                        val title = cursor.getString(0)?.trim().orEmpty().ifBlank { "Untitled Event" }
+                        val begin = cursor.getLong(1)
+                        val allDay = cursor.getInt(2) == 1
+                        val loc = cursor.getString(3)?.trim().orEmpty()
+                        val whenTxt = if (allDay) "All-day" else timeFmt.format(Date(begin))
+                        val locTxt = if (loc.isNotBlank()) " @ $loc" else ""
+                        events += "$title ($whenTxt$locTxt)"
+                    }
+                }
+            }
         }
         return if (events.isEmpty()) {
             ToolExecutionResult("No calendar events scheduled for $range.", "No events ($range)")

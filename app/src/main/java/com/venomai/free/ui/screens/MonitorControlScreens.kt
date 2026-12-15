@@ -22,7 +22,16 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -526,10 +535,22 @@ fun ProductivitySectionScreen(
     onSpeakMorningBriefing: () -> Unit,
     onCancelReminder: (String) -> Unit
 ) {
+    val context = LocalContext.current
     val settings = uiState.settings
     val pomo by ProductivityToolsEngine.pomodoroState.collectAsState()
     val reminders by ProductivityToolsEngine.reminders.collectAsState()
     val savedDocs by ProductivityToolsEngine.savedDocs.collectAsState()
+    var calPermTick by remember { mutableIntStateOf(0) }
+    val calPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { _ -> calPermTick++ }
+    val hasCalendarRead = remember(calPermTick) {
+        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
+    }
+    val hasCalendarWrite = remember(calPermTick) {
+        ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CALENDAR) == PackageManager.PERMISSION_GRANTED
+    }
+    val calendarReady = hasCalendarRead && hasCalendarWrite
 
     SectionScaffold(
         title = "Productivity & Daily Briefing",
@@ -632,6 +653,57 @@ fun ProductivitySectionScreen(
                 steps = 11,
                 colors = SliderDefaults.colors(thumbColor = VenomColors.EmeraldAccent, activeTrackColor = VenomColors.EmeraldAccent)
             )
+        }
+
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            borderAccent = if (calendarReady) VenomColors.EmeraldAccent.copy(alpha = 0.55f) else VenomColors.AmberAccent.copy(alpha = 0.65f)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "ANDROID CALENDAR INTEGRATION",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (calendarReady) VenomColors.EmeraldAccent else VenomColors.AmberAccent
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = if (calendarReady) "Read & Write Calendar access active for agenda & event creation." else "Grant Calendar access so Venom can read your agenda & create events.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VenomColors.TextSecondary
+                    )
+                }
+                if (calendarReady) {
+                    Text(
+                        text = "ACTIVE",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = VenomColors.EmeraldAccent,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .background(VenomColors.MidnightSurface, RoundedCornerShape(8.dp))
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                } else {
+                    Button(
+                        onClick = {
+                            calPermLauncher.launch(
+                                arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
+                            )
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = VenomColors.AmberAccent,
+                            contentColor = Color.Black
+                        ),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text("Grant", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
         }
 
         GlassCard(

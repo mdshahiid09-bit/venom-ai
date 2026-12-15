@@ -70,6 +70,7 @@ class LiveAudioEngine(
     private val isRunning = AtomicBoolean(false)
     private val isMutedFlag = AtomicBoolean(false)
     private val aecActiveFlag = AtomicBoolean(false)
+    private val agcActiveFlag = AtomicBoolean(false)
     private val bargeInEnabledFlag = AtomicBoolean(true)
     private val antiSelfInterruptGuardFlag = AtomicBoolean(true)
     private val bargeInSensitivityRef = AtomicReference(BargeInSensitivity.BALANCED)
@@ -176,6 +177,7 @@ class LiveAudioEngine(
             }
 
             aecActiveFlag.set(aecEnabled)
+            agcActiveFlag.set(agcEnabled)
             onAudioEffectsStatus(aecEnabled, nsEnabled, agcEnabled, loudspeakerEnabled)
 
             val track = createOutputAudioTrack()
@@ -381,8 +383,8 @@ class LiveAudioEngine(
                                 postSpeechSilenceFrames = 0
                                 wasStreamingUserSpeech = true
                                 onSpeechConfidenceFrame(true, analysis.speechConfidence)
-                                if (micGainBoostEnabled) {
-                                    applySoftMicGain(data, read, gain = 1.24f)
+                                if (micGainBoostEnabled && !agcActiveFlag.get()) {
+                                    applySoftMicGain(data, read, gain = 1.10f)
                                 }
                                 onInputAmplitude(analysis.rms)
                                 onPcmCaptured(data)
@@ -533,8 +535,8 @@ class LiveAudioEngine(
                                 postSpeechSilenceFrames = 0
                                 while (echoTailPreBuffer.isNotEmpty()) {
                                     val buffered = echoTailPreBuffer.removeFirst()
-                                    if (micGainBoostEnabled) {
-                                        applySoftMicGain(buffered, buffered.size, gain = 1.24f)
+                                    if (micGainBoostEnabled && !agcActiveFlag.get()) {
+                                        applySoftMicGain(buffered, buffered.size, gain = 1.10f)
                                     }
                                     onPcmCaptured(buffered)
                                 }
@@ -555,6 +557,26 @@ class LiveAudioEngine(
                             echoTailConfirmStreak = 0
                             echoTailPreBuffer.clear()
                             bargePreBuffer.clear()
+
+                            if (!ownerGateActive) {
+                                // Stream continuous, unchopped 16kHz PCM directly to Gemini Live neural ASR
+                                // so Hindi/Hinglish consonants and natural pauses are NEVER clipped or replaced by silence holes.
+                                if (sustainedTalkFrame) {
+                                    talkConfirmStreak++
+                                    if (talkConfirmStreak >= TALK_CONFIRM_CONSECUTIVE_FRAMES) {
+                                        lastUserSpeechAtMs.set(now)
+                                    }
+                                } else {
+                                    talkConfirmStreak = 0
+                                }
+                                onSpeechConfidenceFrame(analysis.isSpeechCandidate || sustainedTalkFrame, analysis.speechConfidence)
+                                onInputAmplitude(analysis.rms)
+                                if (micGainBoostEnabled && !agcActiveFlag.get()) {
+                                    applySoftMicGain(data, read, gain = 1.10f)
+                                }
+                                onPcmCaptured(data)
+                                continue
+                            }
 
                             val isSpeechEnergy = analysis.rms >= maxOf(0.018f, analysis.noiseFloor * 1.45f) &&
                                 !analysis.isTransientImpulse &&
@@ -618,8 +640,8 @@ class LiveAudioEngine(
                                     onSpeechConfidenceFrame(true, analysis.speechConfidence)
                                     onInputAmplitude(analysis.rms)
                                     for (chunk in outcome.chunks) {
-                                        if (micGainBoostEnabled) {
-                                            applySoftMicGain(chunk, chunk.size, gain = 1.24f)
+                                        if (micGainBoostEnabled && !agcActiveFlag.get()) {
+                                            applySoftMicGain(chunk, chunk.size, gain = 1.10f)
                                         }
                                         onPcmCaptured(chunk)
                                     }

@@ -748,11 +748,18 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
         override fun onToolCalls(calls: List<LiveFunctionCall>) {
             val nowMs = System.currentTimeMillis()
-            val safeForTools = SpeechConfidenceFilter.isSafeForToolExecution(
-                hasRecentConfirmedTranscript = (nowMs - lastConfirmedInputTranscriptAtMs) <= 6000L,
-                hasRecentLocalSpeech = (nowMs - lastLocalSpeechConfirmedAtMs) <= 6000L,
+            val readOnlyInstantTools = setOf(
+                "get_time", "get_battery", "get_calendar_agenda", "morning_daily_briefing",
+                "smart_thermal_cooling_guard", "get_network_info", "get_device_info",
+                "get_storage_info", "audio_routing_and_bt_info", "get_wifi_status",
+                "get_bluetooth_status", "get_brightness", "get_dnd_status"
+            )
+            val allReadOnlyInstant = calls.isNotEmpty() && calls.all { it.name in readOnlyInstantTools }
+            val safeForTools = allReadOnlyInstant || SpeechConfidenceFilter.isSafeForToolExecution(
+                hasRecentConfirmedTranscript = (nowMs - lastConfirmedInputTranscriptAtMs) <= 10_000L,
+                hasRecentLocalSpeech = (nowMs - lastLocalSpeechConfirmedAtMs) <= 10_000L,
                 isMicMuted = _uiState.value.isMuted || audioEngine.isMuted(),
-                isRecentTextTurn = (nowMs - lastLiveTextExchangeAtMs) <= 8000L
+                isRecentTextTurn = (nowMs - lastLiveTextExchangeAtMs) <= 12_000L
             )
             if (!safeForTools) {
                 android.util.Log.w("VenomVoiceTurn", "[NOISE_GUARD] Blocked ${calls.size} tool call(s) without confirmed user speech")
@@ -784,7 +791,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     val sig = "${call.name}|${call.args.toString().trim().lowercase()}"
                     val prevAt = recentExecutedToolCalls[sig]
                     val isDupInBatch = !seenInBatch.add(sig)
-                    val isDupRecent = prevAt != null && (dedupNowMs - prevAt) < 8_000L
+                    val isReadOnlyFresh = call.name in readOnlyInstantTools
+                    val isDupRecent = !isReadOnlyFresh && prevAt != null && (dedupNowMs - prevAt) < 8_000L
                     if (isDupInBatch || isDupRecent) {
                         addLog("DEDUP", "Skipped duplicate live tool call: ${call.name}")
                         skippedDuplicateResponses += Triple(
@@ -6040,6 +6048,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private var updateAnnounceClient: GeminiLiveClient? = null
     private var updateAnnounceTrack: android.media.AudioTrack? = null
     private var updateAnnounceTimeoutJob: kotlinx.coroutines.Job? = null
+    private var updateAnnouncePlaybackJob: kotlinx.coroutines.Job? = null
     private val updateAnnounceAudioLock = Any()
     @Volatile private var cachedVoskModelDir: java.io.File? = null
 
@@ -6087,6 +6096,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private fun stopUpdateVoiceAnnouncement() {
         updateAnnounceTimeoutJob?.cancel()
         updateAnnounceTimeoutJob = null
+        updateAnnouncePlaybackJob?.cancel()
+        updateAnnouncePlaybackJob = null
         runCatching { updateAnnounceClient?.disconnect() }
         updateAnnounceClient = null
         synchronized(updateAnnounceAudioLock) {
@@ -6100,8 +6111,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * Announces an incoming app update using real Gemini Live native AI voice
-     * (output-only AudioTrack, zero mic usage, zero Android local TTS).
+     * Announces an incoming app update / briefing / alert using real Gemini Live native AI voice
+     * (output-only AudioTrack with full queued playback drain so speech NEVER cuts off mid-sentence).
      */
     private fun announceUpdateWithGeminiVoice(prompt: String) {
         val state = _uiState.value
@@ -6131,7 +6142,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                         .setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO)
                         .build()
                 )
-                .setBufferSizeInBytes(minBuf * 2)
+                .setBufferSizeInBytes(minBuf * 4)
                 .setTransferMode(android.media.AudioTrack.MODE_STREAM)
                 .build()
                 .apply { play() }
@@ -6139,6 +6150,48 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
         synchronized(updateAnnounceAudioLock) {
             updateAnnounceTrack = track
+        }
+
+        val audioQueue = java.util.concurrent.LinkedBlockingQueue<ByteArray>()
+        val turnCompleteFlag = java.util.concurrent.atomic.AtomicBoolean(false)
+        val totalFramesWritten = java.util.concurrent.atomic.AtomicLong(0L)
+
+        updateAnnouncePlaybackJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                while (true) {
+                    val chunk = audioQueue.poll(120L, java.util.concurrent.TimeUnit.MILLISECONDS)
+                    if (chunk != null) {
+                        val written = synchronized(updateAnnounceAudioLock) {
+                            val activeTrack = updateAnnounceTrack ?: return@synchronized -1
+                            runCatching {
+                                activeTrack.write(chunk, 0, chunk.size, android.media.AudioTrack.WRITE_BLOCKING)
+                            }.getOrDefault(-1)
+                        }
+                        if (written > 0) {
+                            totalFramesWritten.addAndGet((written / 2).toLong())
+                        }
+                    } else if (turnCompleteFlag.get()) {
+                        val writtenFrames = totalFramesWritten.get()
+                        if (writtenFrames > 0L) {
+                            val deadlineMs = System.currentTimeMillis() + 18_000L
+                            while (System.currentTimeMillis() < deadlineMs) {
+                                val headPos = synchronized(updateAnnounceAudioLock) {
+                                    runCatching { updateAnnounceTrack?.playbackHeadPosition?.toLong() ?: writtenFrames }
+                                        .getOrDefault(writtenFrames)
+                                }
+                                val remainingFrames = (writtenFrames - headPos).coerceAtLeast(0L)
+                                if (remainingFrames <= 0L) break
+                                val stepWait = ((remainingFrames * 1000L) / LiveAudioEngine.OUTPUT_SAMPLE_RATE).coerceIn(80L, 400L)
+                                kotlinx.coroutines.delay(stepWait)
+                            }
+                            kotlinx.coroutines.delay(500L)
+                        }
+                        break
+                    }
+                }
+            } finally {
+                viewModelScope.launch { stopUpdateVoiceAnnouncement() }
+            }
         }
 
         val announcer = GeminiLiveClient(object : GeminiLiveClient.Listener {
@@ -6152,9 +6205,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 chunkIndex: Int,
                 pcmBytes: ByteArray
             ) {
-                synchronized(updateAnnounceAudioLock) {
-                    val activeTrack = updateAnnounceTrack ?: return
-                    runCatching { activeTrack.write(pcmBytes, 0, pcmBytes.size) }
+                if (pcmBytes.isNotEmpty()) {
+                    audioQueue.offer(pcmBytes)
                 }
             }
 
@@ -6165,14 +6217,11 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             override fun onInterrupted(sessionId: Long, responseId: String?) {}
 
             override fun onTurnComplete(sessionId: Long, responseId: String?) {
-                viewModelScope.launch {
-                    kotlinx.coroutines.delay(1400L)
-                    stopUpdateVoiceAnnouncement()
-                }
+                turnCompleteFlag.set(true)
             }
 
             override fun onDisconnected(code: Int, reason: String) {
-                stopUpdateVoiceAnnouncement()
+                turnCompleteFlag.set(true)
             }
 
             override fun onError(message: String) {
@@ -6183,7 +6232,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
         updateAnnounceClient = announcer
         updateAnnounceTimeoutJob = viewModelScope.launch {
-            kotlinx.coroutines.delay(18_000L)
+            kotlinx.coroutines.delay(75_000L)
             stopUpdateVoiceAnnouncement()
         }
 

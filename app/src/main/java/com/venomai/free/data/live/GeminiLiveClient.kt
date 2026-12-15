@@ -269,9 +269,15 @@ class GeminiLiveClient(
                         }
                     }
                 })
+                val sessionClockAnchor = runCatching {
+                    val now = java.time.ZonedDateTime.now(java.time.ZoneId.systemDefault())
+                    val t12 = now.format(java.time.format.DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.ENGLISH))
+                    val dStr = now.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", java.util.Locale.ENGLISH))
+                    "\n\n[LIVE DEVICE CLOCK ANCHOR]: Session connected at $t12 on $dStr (${now.zone.id}). Whenever the user asks the current time or date, ALWAYS call get_time fresh and speak the exact returned time verbatim."
+                }.getOrDefault("")
                 put("systemInstruction", buildJsonObject {
                     put("parts", buildJsonArray {
-                        add(buildJsonObject { put("text", fullSystemPrompt) })
+                        add(buildJsonObject { put("text", fullSystemPrompt + sessionClockAnchor) })
                     })
                 })
                 val requiresNonBlockingTools = cleanModelId.contains("extended-thinking", ignoreCase = true)
@@ -297,9 +303,9 @@ class GeminiLiveClient(
                         put("automaticActivityDetection", buildJsonObject {
                             put("disabled", false)
                             put("startOfSpeechSensitivity", startSensitivity)
-                            put("endOfSpeechSensitivity", "END_SENSITIVITY_HIGH")
-                            put("prefixPaddingMs", 120)
-                            put("silenceDurationMs", settings.vadSilenceMs.coerceIn(240, 1200))
+                            put("endOfSpeechSensitivity", "END_SENSITIVITY_LOW")
+                            put("prefixPaddingMs", 300)
+                            put("silenceDurationMs", settings.vadSilenceMs.coerceIn(700, 1500))
                         })
                     }
                     put(
@@ -1453,11 +1459,15 @@ class GeminiLiveClient(
             },
             buildJsonObject {
                 put("name", "get_calendar_agenda")
-                put("description", "Read real Android Calendar events for today, tomorrow, or the next 7 days (week).")
+                put("description", "Read real Android Calendar events (today, tomorrow, week) OR create a new Android Calendar event directly (action='create').")
                 put("parameters", buildJsonObject {
                     put("type", "OBJECT")
                     put("properties", buildJsonObject {
-                        put("range", buildJsonObject { put("type", "STRING"); put("description", "today, tomorrow, or week") })
+                        put("action", buildJsonObject { put("type", "STRING"); put("description", "read (default) or create") })
+                        put("range", buildJsonObject { put("type", "STRING"); put("description", "today, tomorrow, or week (when action='read')") })
+                        put("title", buildJsonObject { put("type", "STRING"); put("description", "Event title (when action='create')") })
+                        put("start_minutes_from_now", buildJsonObject { put("type", "INTEGER"); put("description", "Minutes from now to start event (when action='create', default 60)") })
+                        put("duration_minutes", buildJsonObject { put("type", "INTEGER"); put("description", "Duration in minutes (when action='create', default 30)") })
                     })
                 })
             },
@@ -1750,7 +1760,7 @@ class GeminiLiveClient(
             nonBlockingTools: Boolean = false
         ): JsonArray {
             val essentialNames = setOf(
-                "get_time", "get_battery", "open_system_settings_panel",
+                "get_time", "get_battery", "open_system_settings_panel", "get_calendar_agenda", "morning_daily_briefing",
                 "set_torch", "set_brightness", "set_volume", "play_youtube",
                 "send_whatsapp_message", "make_call", "open_app",
                 "read_screen_tool", "screen_action_tool",
