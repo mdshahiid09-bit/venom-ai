@@ -169,7 +169,7 @@ fun BuyPlanScreen(
                         color = if (isSelected) accent else VenomColors.GlassBorderSubtle,
                         shape = RoundedCornerShape(20.dp)
                     ),
-                cornerRadius = 20.dp
+                shape = RoundedCornerShape(20.dp)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
@@ -252,7 +252,7 @@ fun BuyPlanScreen(
         }
 
         // Dynamic Owner Contact / Purchase Card
-        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+        GlassCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     text = "Complete Purchase — $selectedTier ($selectedSummary)",
