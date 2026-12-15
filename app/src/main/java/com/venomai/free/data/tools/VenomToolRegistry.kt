@@ -353,8 +353,20 @@ class VenomToolRegistry(context: Context) {
         return when (action) {
             "run_task" -> {
                 if (prompt.isBlank()) return ToolExecutionResult("prompt is required for run_task", "Missing prompt", isError = true)
-                val summary = orch.executePromptSuspend(prompt, emptyList(), com.venomai.free.taskagent.TaskInputMode.ASK_OR_TASK, fromGeminiLive = true)
-                ToolExecutionResult(summary, "Task executed")
+                when (val decision = orch.dispatchGuard.tryAcquire(prompt, externalIsRunning = orch.uiState.value.isRunning)) {
+                    is com.venomai.free.taskagent.TaskDispatchDecision.BlockedAlreadyRunning ->
+                        ToolExecutionResult(decision.message, "Already running")
+                    is com.venomai.free.taskagent.TaskDispatchDecision.BlockedDuplicate ->
+                        ToolExecutionResult(decision.message, "Duplicate blocked")
+                    is com.venomai.free.taskagent.TaskDispatchDecision.Allowed -> {
+                        try {
+                            val summary = orch.executePromptSuspend(prompt, emptyList(), com.venomai.free.taskagent.TaskInputMode.ASK_OR_TASK, fromGeminiLive = true)
+                            ToolExecutionResult(summary, "Task executed")
+                        } finally {
+                            orch.dispatchGuard.release()
+                        }
+                    }
+                }
             }
             "generate_image" -> {
                 if (prompt.isBlank()) return ToolExecutionResult("prompt is required for generate_image", "Missing prompt", isError = true)

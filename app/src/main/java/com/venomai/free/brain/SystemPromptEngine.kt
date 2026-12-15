@@ -267,6 +267,11 @@ class SystemPromptEngine {
             sb.append("Summaries of earlier local sessions (use `search_past_sessions` tool if you need exact full messages from any past session):\n")
             sb.append(pastSessionsDigest)
         }
+                sb.appendLine(
+            "WEBSITE BUILDER & MULTI-ACTION RULE: Call task_agent_gateway AT MOST ONCE per user website request. " +
+                "Once task_agent_gateway returns STARTED, ALREADY_RUNNING, or DUPLICATE_BLOCKED, NEVER call it again in the same or follow-up turn. " +
+                "For multi-step actions, report ONLY steps verified as PASS and state exact errors for any FAIL/SKIPPED steps."
+        )
         return sb.toString().trim()
     }
 

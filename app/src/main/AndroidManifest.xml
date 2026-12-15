@@ -134,6 +134,13 @@
             android:stopWithTask="false" />
 
         <service
+            android:name=".service.MultiActionForegroundService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            android:stopWithTask="false" />
+
+        <service
             android:name=".terminal.VenomBridgeService"
             android:enabled="true"
             android:exported="false"

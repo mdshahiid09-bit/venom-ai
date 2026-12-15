@@ -180,9 +180,10 @@ class GeminiLiveClient(
         val modelMeta = VenomPresets.modelById(cleanModelId)
         val modelPath = "models/$cleanModelId"
         val isNextGenNativeVad = isNextGenNativeVadModel(cleanModelId)
+        val isTightTpm = isTightTpmLiveModel(cleanModelId)
         val startSensitivity = if (settings.highSpeechSensitivity) "START_SENSITIVITY_HIGH" else "START_SENSITIVITY_LOW"
 
-        val fullSystemPrompt = promptEngine.assemble(
+        val assembledSystemPrompt = promptEngine.assemble(
             settings = settings,
             memories = memories,
             recentContext = recentContext,
@@ -198,8 +199,13 @@ class GeminiLiveClient(
             featureFlags = featureFlags,
             appName = appName,
             developerName = developerName,
-            pastSessionsDigest = if (settings.crossSessionRecallEnabled) pastSessionsDigest else ""
+            pastSessionsDigest = if (!isTightTpm && settings.crossSessionRecallEnabled) pastSessionsDigest else ""
         )
+        val fullSystemPrompt = if (isTightTpm && assembledSystemPrompt.length > 3500) {
+            assembledSystemPrompt.take(3480).trimEnd() + "\n[Compact 65K-TPM mode active]"
+        } else {
+            assembledSystemPrompt
+        }
 
         val payload = buildJsonObject {
             put("setup", buildJsonObject {
@@ -221,7 +227,7 @@ class GeminiLiveClient(
                                 put("voiceName", safeVoiceName)
                             })
                         })
-                        if (!compatSetupMode && modelMeta.supportsLanguageCode && settings.languageCode.isNotBlank()) {
+                        if (!compatSetupMode && !isTightTpm && modelMeta.supportsLanguageCode && settings.languageCode.isNotBlank()) {
                             put("languageCode", settings.languageCode)
                         }
                     })
@@ -239,10 +245,17 @@ class GeminiLiveClient(
                 val requiresNonBlockingTools = cleanModelId.contains("extended-thinking", ignoreCase = true)
                 put(
                     "tools",
-                    buildAllToolsJsonArray(
-                        includeGoogleSearch = includeGoogleSearch && !compatSetupMode,
-                        nonBlockingTools = requiresNonBlockingTools
-                    )
+                    if (isTightTpm) {
+                        buildCompactLiveToolsJsonArray(
+                            includeGoogleSearch = false,
+                            nonBlockingTools = requiresNonBlockingTools
+                        )
+                    } else {
+                        buildAllToolsJsonArray(
+                            includeGoogleSearch = includeGoogleSearch && !compatSetupMode,
+                            nonBlockingTools = requiresNonBlockingTools
+                        )
+                    }
                 )
                 put("inputAudioTranscription", buildJsonObject {})
                 put("outputAudioTranscription", buildJsonObject {})
@@ -1467,6 +1480,59 @@ class GeminiLiveClient(
         )
 
         fun buildFunctionDeclarationsOnlyJsonArray(): JsonArray = buildAllToolsJsonArray(includeGoogleSearch = false)
+
+        fun isTightTpmLiveModel(modelId: String): Boolean {
+            val lower = modelId.trim().lowercase()
+            return lower.contains("gemini-3.8-live") ||
+                lower.contains("gemini-4-live") ||
+                lower.contains("gemini-3-flash-live")
+        }
+
+        /**
+         * Slim 16-tool essential live voice set for 65K-TPM preview models so setup stays < 4K tokens.
+         * Leaves [buildAllToolsJsonArray] untouched at exact 67 tools for full-budget models & unit tests.
+         */
+        fun buildCompactLiveToolsJsonArray(
+            includeGoogleSearch: Boolean = false,
+            nonBlockingTools: Boolean = false
+        ): JsonArray {
+            val essentialNames = setOf(
+                "set_torch", "set_brightness", "set_volume", "set_alarm",
+                "play_youtube", "send_whatsapp_message", "make_call", "open_app",
+                "remember", "recall_memory", "get_time", "web_search",
+                "control_media", "toggle_girlfriend_mode", "switch_live_model",
+                "whatsapp_automation_gateway", "task_agent_gateway"
+            )
+            val fullArr = buildAllToolsJsonArray(
+                includeGoogleSearch = false,
+                nonBlockingTools = nonBlockingTools
+            )
+            val slimDecls = mutableListOf<JsonObject>()
+            fullArr.forEach { el ->
+                val decls = el.jsonObject["functionDeclarations"]?.jsonArray ?: return@forEach
+                decls.forEach { dEl ->
+                    val dObj = dEl.jsonObject
+                    val name = dObj["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    if (name in essentialNames) {
+                        val desc = dObj["description"]?.jsonPrimitive?.contentOrNull.orEmpty().take(90)
+                        slimDecls += buildJsonObject {
+                            put("name", name)
+                            put("description", desc)
+                            dObj["parameters"]?.let { put("parameters", it) }
+                            dObj["behavior"]?.let { put("behavior", it) }
+                        }
+                    }
+                }
+            }
+            return buildJsonArray {
+                add(buildJsonObject {
+                    put("functionDeclarations", JsonArray(slimDecls))
+                })
+                if (includeGoogleSearch) {
+                    add(buildJsonObject { put("googleSearch", buildJsonObject {}) })
+                }
+            }
+        }
 
         fun buildAllToolsJsonArray(
             includeGoogleSearch: Boolean = true,

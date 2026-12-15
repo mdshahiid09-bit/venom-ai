@@ -186,19 +186,7 @@ data class CustomerLicenseState(
         if (plans.isNotEmpty()) {
             sb.append("LIVE ADMIN-CONFIGURED PLANS CATALOG (from RTDB /public/plans — cite exact details when asked about plans/pricing/features):\n")
             plans.forEach { p ->
-                val priceText = buildString {
-                    if (p.priceUsd > 0.0) {
-                        val disc = p.safeDiscountPercent()
-                        val effUsd = p.effectivePriceUsd()
-                        val effInr = p.effectivePriceInr().roundToInt()
-                        append("$${String.format(Locale.US, "%.2f", effUsd)} USD (~Rs $effInr INR)")
-                        if (disc > 0) append(" [$disc% OFF from $${String.format(Locale.US, "%.2f", p.priceUsd)}]")
-                    } else if (p.priceDisplay.isNotBlank()) {
-                        append(p.priceDisplay)
-                    } else {
-                        append("Free")
-                    }
-                }
+                val priceText = p.formatInrSummary()
                 val availTxt = if (p.available) "Available" else "Unavailable"
                 val benefitsTxt = if (p.benefits.isNotEmpty()) p.benefits.joinToString("; ") else "Standard tier"
                 sb.append("- ${p.name.ifBlank { p.id }} (${p.id}, $availTxt): Price=$priceText | Cycle=${p.billingCycle.ifBlank { "Standard" }} | Limit=${p.dailyLimitNote.ifBlank { "See plan rules" }} | Benefits: $benefitsTxt\n")

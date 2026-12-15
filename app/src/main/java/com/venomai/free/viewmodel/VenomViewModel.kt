@@ -461,6 +461,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     @Volatile private var liveFallbackModelOverride: String? = null
     private val triedLiveFallbackModels = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     private val sentAudioPacketCounter = java.util.concurrent.atomic.AtomicLong(0L)
+    private val audioChunksPlayedInTurn = java.util.concurrent.atomic.AtomicInteger(0)
     private var rtdbTriggeredUpdateCheck: Boolean = false
     private var lastRtdbPolicySignature: String? = null
 
@@ -510,6 +511,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 pcmBytes = pcmBytes
             )
             if (dispatch != PlaybackDispatchResult.PLAYED) return
+            audioChunksPlayedInTurn.incrementAndGet()
             lastModelAudioAtMs = System.currentTimeMillis()
             _uiState.update { state ->
                 state.copy(
@@ -786,10 +788,17 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 android.util.Log.i("VenomVoiceTurn", "[$reqId] TURN_COMPLETE session=$sessionId responseId=$responseId")
             }
             activeVoiceTurnRequestId = null
+            val silentTranscriptFallback = synchronized(transcriptLock) {
+                pendingModelTranscript.toString().trim()
+            }
+            val playedAudioChunks = audioChunksPlayedInTurn.getAndSet(0)
             playbackController.markResponseCompleted(sessionId, responseId)
             audioEngine.resetVadForNextTurn()
             commitPendingUserTurnIfNeeded()
             commitPendingModelTurnIfNeeded()
+            if (silentTranscriptFallback.isNotBlank() && playedAudioChunks == 0) {
+                runCatching { spokenAnnouncer.speak(silentTranscriptFallback.take(500)) }
+            }
             _uiState.update { state ->
                 if (state.connectionState == LiveConnectionState.SPEAKING ||
                     state.connectionState == LiveConnectionState.THINKING ||

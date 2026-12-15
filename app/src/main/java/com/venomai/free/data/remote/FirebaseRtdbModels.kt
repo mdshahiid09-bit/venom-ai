@@ -26,6 +26,7 @@ data class RemotePlanCatalogItem(
     val id: String = "",
     val name: String = "",
     val priceDisplay: String = "",
+    val priceInr: Double = 0.0,
     val priceUsd: Double = 0.0,
     val discountPercent: Int = 0,
     val usdToInrRate: Double = 85.0,
@@ -36,6 +37,16 @@ data class RemotePlanCatalogItem(
 ) {
     fun safeDiscountPercent(): Int = discountPercent.coerceIn(0, 95)
 
+    fun basePriceInr(): Double {
+        if (priceInr > 0.0) return priceInr
+        if (priceUsd > 0.0) return priceUsd * (if (usdToInrRate > 0.0) usdToInrRate else 85.0)
+        return when (id.uppercase()) {
+            "PRO" -> 99.0
+            "MAX" -> 499.0
+            else -> 0.0
+        }
+    }
+
     fun effectivePriceUsd(): Double {
         if (priceUsd <= 0.0) return 0.0
         val disc = safeDiscountPercent()
@@ -43,10 +54,31 @@ data class RemotePlanCatalogItem(
     }
 
     fun effectivePriceInr(liveRate: Double = usdToInrRate): Double {
-        val effUsd = effectivePriceUsd()
-        if (effUsd <= 0.0) return 0.0
-        val rate = if (liveRate > 0.0) liveRate else 85.0
-        return effUsd * rate
+        val base = if (priceInr > 0.0) {
+            priceInr
+        } else if (priceUsd > 0.0) {
+            priceUsd * (if (liveRate > 0.0) liveRate else 85.0)
+        } else {
+            basePriceInr()
+        }
+        if (base <= 0.0) return 0.0
+        val disc = safeDiscountPercent()
+        return if (disc > 0) base * (100.0 - disc) / 100.0 else base
+    }
+
+    fun formatInrSummary(): String {
+        val eff = kotlin.math.round(effectivePriceInr()).toInt()
+        if (eff <= 0) return "₹0 (Free)"
+        val disc = safeDiscountPercent()
+        val base = kotlin.math.round(basePriceInr()).toInt()
+        val cycle = billingCycle.ifBlank {
+            when (id.uppercase()) {
+                "PRO" -> "30 Days"
+                "MAX" -> "365 Days"
+                else -> "Plan"
+            }
+        }
+        return if (disc > 0 && base > eff) "₹$eff / $cycle ($disc% OFF, MRP ₹$base)" else "₹$eff / $cycle"
     }
 }
 
@@ -241,6 +273,7 @@ object RtdbPayloadMapper {
                     id = id.uppercase(),
                     name = asString(item["name"]).ifBlank { id.uppercase() },
                     priceDisplay = asString(item["priceDisplay"]),
+                    priceInr = asDouble(item["priceInr"]),
                     priceUsd = asDouble(item["priceUsd"]),
                     discountPercent = asInt(item["discountPercent"], 0).coerceIn(0, 95),
                     usdToInrRate = asDouble(item["usdToInrRate"], 85.0),

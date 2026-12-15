@@ -49,6 +49,8 @@ class TaskAgentOrchestrator(
     val fileEngine = VenomFileManagerEngine(appContext)
     val terminalEngine = VenomTerminalEngine()
     val codingMemoryStore = CodingMemoryStore(appContext)
+    val dispatchGuard = TaskDispatchGuard()
+    @Volatile var activeWebsiteProjectDir: String? = null
 
     private val _uiState = MutableStateFlow(TaskAgentUiState())
     val uiState: StateFlow<TaskAgentUiState> = _uiState.asStateFlow()

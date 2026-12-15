@@ -207,11 +207,19 @@ class LiveAudioEngine(
                 .setWillPauseWhenDucked(false)
                 .setOnAudioFocusChangeListener { focusChange ->
                     val currentMode = runCatching { audioManager.mode }.getOrDefault(AudioManager.MODE_NORMAL)
-                    if (com.venomai.free.data.wakeword.MicrophoneCoexistencePolicy.shouldYieldLiveMicOnFocusLoss(focusChange, currentMode)) {
+                    val isPhoneCall = currentMode == AudioManager.MODE_IN_CALL ||
+                        currentMode == AudioManager.MODE_RINGTONE
+                    if (isPhoneCall) {
                         scope.launch {
                             stop()
                             onExternalAudioFocusLost()
                         }
+                    } else if (focusChange == AudioManager.AUDIOFOCUS_LOSS ||
+                        focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
+                    ) {
+                        // External media (e.g., YouTube opened by Venom AI) took audio focus:
+                        // keep output AudioTrack alive so Venom AI finishes speaking its confirmation!
+                        bargeInHoldUntilMs.set(0L)
                     }
                 }
                 .build()

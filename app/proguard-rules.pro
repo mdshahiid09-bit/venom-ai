@@ -115,3 +115,4 @@
 -keep class com.venomai.free.brain.** { *; }
 -keep class androidx.security.crypto.** { *; }
 -keep class com.google.crypto.tink.** { *; }
+-keep class com.venomai.free.service.** { *; }
