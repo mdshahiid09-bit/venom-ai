@@ -90,7 +90,7 @@ class LicenseKeyCryptoVault(context: Context) {
         private const val HMAC_PEPPER = "VenomAi::LicenseIntegrity::v1::AES256"
 
         fun normalizeLicenseKey(raw: String): String =
-            raw.trim().uppercase().replace(Regex("\s+"), "")
+            raw.trim().uppercase().replace(Regex("\\s+"), "")
 
         fun hashLicenseKeySha256(raw: String): String {
             val clean = normalizeLicenseKey(raw)

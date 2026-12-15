@@ -55,7 +55,7 @@ class TaskDispatchGuard(
 
     companion object {
         fun normalizePrompt(raw: String): String =
-            raw.trim().lowercase().replace(Regex("\s+"), " ")
+            raw.trim().lowercase().replace(Regex("\\s+"), " ")
 
         fun sha256(text: String): String {
             val digest = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
