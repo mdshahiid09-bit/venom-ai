@@ -114,6 +114,52 @@ class WhatsAppVoiceGateway(context: Context) {
 
     suspend fun execute(args: JsonObject): ToolExecutionResult {
         val action = args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+        if (action == "delete_message" || action == "delete_for_everyone" || action == "delete_for_me") {
+            val targetText = args["query"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            val deleteForEveryone = when (action) {
+                "delete_for_me" -> false
+                "delete_for_everyone" -> true
+                else -> args["enabled"]?.jsonPrimitive?.booleanOrNull ?: true
+            }
+            if (!com.venomai.free.data.tools.VenomAccessibilityService.isRunning()) {
+                return ToolExecutionResult(
+                    responseText = "NOT_DELETED: Venom AI Accessibility Service is not running. Enable it in Settings -> Accessibility so I can delete the WhatsApp message.",
+                    chatNotice = "Enable Accessibility",
+                    isError = true
+                )
+            }
+            val deferred = com.venomai.free.data.tools.VenomAccessibilityService.armWhatsAppDeleteMessage(
+                targetText = targetText,
+                deleteForEveryone = deleteForEveryone,
+                windowMs = 14_000L
+            )
+            val outcome = kotlinx.coroutines.withTimeoutOrNull(14_500L) { deferred.await() }
+                ?: com.venomai.free.data.tools.VenomAccessibilityService.WhatsAppDeleteResult.MESSAGE_NOT_FOUND_TIMEOUT
+            return when (outcome) {
+                com.venomai.free.data.tools.VenomAccessibilityService.WhatsAppDeleteResult.DELETED_FOR_EVERYONE -> ToolExecutionResult(
+                    responseText = "VERIFIED_DELETED: WhatsApp message was deleted for everyone.",
+                    chatNotice = "Deleted for everyone"
+                )
+                com.venomai.free.data.tools.VenomAccessibilityService.WhatsAppDeleteResult.DELETED_FOR_ME -> ToolExecutionResult(
+                    responseText = "VERIFIED_DELETED: WhatsApp message was deleted for me.",
+                    chatNotice = "Deleted for me"
+                )
+                com.venomai.free.data.tools.VenomAccessibilityService.WhatsAppDeleteResult.DELETE_FOR_EVERYONE_UNAVAILABLE -> ToolExecutionResult(
+                    responseText = "DELETE_FOR_EVERYONE_UNAVAILABLE: 'Delete for everyone' is not available for this message. Ask the user if they want you to delete it with 'Delete for me' instead (call whatsapp_automation_gateway with action='delete_for_me').",
+                    chatNotice = "Ask Delete for me?"
+                )
+                com.venomai.free.data.tools.VenomAccessibilityService.WhatsAppDeleteResult.SERVICE_NOT_RUNNING -> ToolExecutionResult(
+                    responseText = "NOT_DELETED: Accessibility Service stopped before deleting the message.",
+                    chatNotice = "Accessibility stopped",
+                    isError = true
+                )
+                com.venomai.free.data.tools.VenomAccessibilityService.WhatsAppDeleteResult.MESSAGE_NOT_FOUND_TIMEOUT -> ToolExecutionResult(
+                    responseText = "NOT_DELETED: Could not locate the WhatsApp message on screen. Open the exact WhatsApp chat first and retry.",
+                    chatNotice = "Message not found",
+                    isError = true
+                )
+            }
+        }
         val cfg = configStore.load()
         if (cfg.bridgeBaseUrl.isBlank() || cfg.bridgeAuthToken.isBlank()) {
             return ToolExecutionResult(

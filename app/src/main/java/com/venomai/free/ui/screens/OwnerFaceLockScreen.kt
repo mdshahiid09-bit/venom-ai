@@ -398,7 +398,9 @@ fun OwnerFaceLockScreen(
                                                 liveCameraStatus = "${curStep.instruction} (Yaw:${face.headEulerAngleY.toInt()}° Pitch:${face.headEulerAngleX.toInt()}°)"
                                             }
                                         } else if (cameraMode == FaceCameraMode.VERIFYING) {
-                                            val res = OwnerFaceDescriptorExtractor.verifyAgainstProfile(upright, face, profile, config)
+                                            val freshProfile = OwnerFaceLockStore.loadProfile(context)
+                                            val freshConfig = OwnerFaceLockStore.loadConfig(context)
+                                            val res = OwnerFaceDescriptorExtractor.verifyAgainstProfile(upright, face, freshProfile, freshConfig)
                                             liveMatchPercent = res.similarityPercent
                                             if (res.isOwner) {
                                                 intruderVerifyStreak = 0
@@ -412,7 +414,7 @@ fun OwnerFaceLockScreen(
                                             } else {
                                                 intruderVerifyStreak++
                                                 liveCameraStatus = "UNAUTHORIZED PERSON! (${res.reason})"
-                                                if (intruderVerifyStreak == 4) {
+                                                if (intruderVerifyStreak == 5) {
                                                     val path = if (config.silentGalleryCapture) {
                                                         IntruderGallerySaver.saveIntruderPhotoToGallery(context, upright)
                                                     } else ""

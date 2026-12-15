@@ -79,7 +79,7 @@ class OwnerFaceGuardActivity : ComponentActivity() {
         val triggerSource = intent?.getStringExtra(EXTRA_TRIGGER_SOURCE) ?: "App Guard"
 
         // Hard 3.5s safety timeout so the silent guard never lingers
-        mainHandler.postDelayed({ finishSafely() }, 3_500L)
+        mainHandler.postDelayed({ finishSafely() }, 5_000L)
 
         val options = FaceDetectorOptions.Builder()
             .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
@@ -134,7 +134,7 @@ class OwnerFaceGuardActivity : ComponentActivity() {
                         } else {
                             consecutiveIntruderFrames++
                             // Require 2 consecutive mismatch frames to avoid single-frame motion blur false positives
-                            if (consecutiveIntruderFrames >= 2 && finished.compareAndSet(false, true)) {
+                            if (consecutiveIntruderFrames >= 3 && finished.compareAndSet(false, true)) {
                                 val savedPath = if (cfg.silentGalleryCapture) {
                                     IntruderGallerySaver.saveIntruderPhotoToGallery(applicationContext, upright)
                                 } else ""
