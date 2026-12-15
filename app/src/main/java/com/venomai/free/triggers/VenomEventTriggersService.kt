@@ -127,6 +127,12 @@ class VenomEventTriggersService : Service() {
         }
     }
 
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        EventTriggerRuntimeBus.setServiceRunning(false)
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        stopSelf(startId)
+    }
+
     override fun onDestroy() {
         EventTriggerRuntimeBus.setServiceRunning(false)
         unregisterMonitors()
@@ -140,11 +146,11 @@ class VenomEventTriggersService : Service() {
         val activeCount = activeCountOverride ?: store.loadRules().count { it.enabled }
         val notification = buildNotification(activeCount)
         runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 startForeground(
                     NOTIFICATION_ID,
                     notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
                 )
             } else {
                 startForeground(NOTIFICATION_ID, notification)
