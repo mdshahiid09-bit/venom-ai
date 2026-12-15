@@ -709,7 +709,11 @@ class GeminiLiveClient(
             },
             buildJsonObject {
                 put("name", "get_time")
-                put("description", "Get the exact real-time current device clock (hours, minutes, seconds, timezone, and date). MUST be called fresh every single time the user asks for the time or date; never reuse earlier times from history.")
+                put("description", "Get the exact real-time current device clock (hours, minutes, seconds, AM/PM, timezone, and date). MUST be called fresh every single time the user asks for the time or date; NEVER guess or reuse earlier times.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {})
+                })
             },
             buildJsonObject {
                 put("name", "get_battery")
@@ -1678,6 +1682,7 @@ class GeminiLiveClient(
             nonBlockingTools: Boolean = false
         ): JsonArray {
             val essentialNames = setOf(
+                "get_time", "get_battery",
                 "set_torch", "set_brightness", "set_volume", "play_youtube",
                 "send_whatsapp_message", "make_call", "open_app",
                 "read_screen_tool", "screen_action_tool",
@@ -1721,8 +1726,14 @@ class GeminiLiveClient(
             includeGoogleSearch: Boolean = true,
             nonBlockingTools: Boolean = false
         ): JsonArray = buildJsonArray {
+            val blockingInstantReadTools = setOf(
+                "get_time", "get_battery", "get_device_info", "get_storage_info",
+                "get_network_info", "audio_routing_and_bt_info", "get_wifi_status",
+                "get_bluetooth_status", "get_brightness", "get_dnd_status"
+            )
             fun decorate(decl: JsonObject): JsonObject {
-                if (!nonBlockingTools || decl.containsKey("behavior")) return decl
+                val toolName = decl["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                if (!nonBlockingTools || decl.containsKey("behavior") || toolName in blockingInstantReadTools) return decl
                 return buildJsonObject {
                     decl.forEach { (k, v) -> put(k, v) }
                     put("behavior", "NON_BLOCKING")

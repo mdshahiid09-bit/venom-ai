@@ -1291,14 +1291,25 @@ class DeviceToolsExecutor(
     }
 
     private fun executeGetTime(): ToolExecutionResult {
+        val nowMs = System.currentTimeMillis()
         val tz = TimeZone.getDefault()
-        val sdf = SimpleDateFormat("EEEE, d MMMM yyyy, h:mm:ss a z", Locale.ENGLISH).apply {
-            timeZone = tz
+        val cal = java.util.Calendar.getInstance(tz).apply { timeInMillis = nowMs }
+        val hour24 = cal.get(java.util.Calendar.HOUR_OF_DAY)
+        val period = when (hour24) {
+            in 0..4 -> "late night / early morning"
+            in 5..11 -> "morning"
+            in 12..16 -> "afternoon"
+            in 17..20 -> "evening"
+            else -> "night"
         }
-        val formatted = sdf.format(Date(System.currentTimeMillis()))
+        val time12 = SimpleDateFormat("h:mm a", Locale.ENGLISH).apply { timeZone = tz }.format(Date(nowMs))
+        val time24 = SimpleDateFormat("HH:mm:ss", Locale.ENGLISH).apply { timeZone = tz }.format(Date(nowMs))
+        val dateStr = SimpleDateFormat("EEEE, d MMMM yyyy", Locale.ENGLISH).apply { timeZone = tz }.format(Date(nowMs))
+        val tzShort = tz.getDisplayName(tz.inDaylightTime(Date(nowMs)), TimeZone.SHORT, Locale.ENGLISH)
+        val notice = "$time12 • $dateStr"
         return ToolExecutionResult(
-            responseText = "Exact current device time: $formatted",
-            chatNotice = formatted
+            responseText = "EXACT LIVE DEVICE CLOCK RIGHT NOW: $time12 ($time24, $period) on $dateStr ($tzShort / ${tz.id}). Speak this EXACT hour and minute verbatim — NEVER guess, round, or reuse any previous time.",
+            chatNotice = notice
         )
     }
 
