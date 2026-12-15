@@ -744,8 +744,7 @@ fun ProductivitySectionScreen(
             } else {
                 savedDocs.forEach { doc ->
                     Text(
-                        text = "• ${doc.title}
-  ${doc.filePath}",
+                        text = "• ${doc.title}\n  ${doc.filePath}",
                         style = MaterialTheme.typography.labelSmall,
                         color = VenomColors.TextSecondary,
                         modifier = Modifier.padding(vertical = 3.dp)
