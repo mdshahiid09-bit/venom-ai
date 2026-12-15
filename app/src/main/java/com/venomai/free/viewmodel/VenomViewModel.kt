@@ -442,6 +442,11 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private var freeVoiceTimerJob: kotlinx.coroutines.Job? = null
     private var brainAnalysisJob: kotlinx.coroutines.Job? = null
     private var liveScreenVisionJob: kotlinx.coroutines.Job? = null
+    @Volatile private var companionSleeping: Boolean = false
+    @Volatile private var companionPrivacyStopped: Boolean = false
+    @Volatile private var companionAutoSpeechEnabled: Boolean = true
+    @Volatile private var companionInitialGreetingSent: Boolean = false
+    @Volatile private var lastProactiveSpeechAtMs: Long = 0L
     private var proactiveHomeMonitorJob: kotlinx.coroutines.Job? = null
     private val proactiveHomeState = com.venomai.free.brain.ProactiveHomeState()
     private val recentExecutedToolCalls = java.util.concurrent.ConcurrentHashMap<String, Long>()
@@ -487,6 +492,9 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             LiveSessionService.start(appContext, isMuted = _uiState.value.isMuted, status = if (_uiState.value.isMuted) "Microphone muted" else "Listening on $activeModel")
             retryAttempts = 0
             addLog("LIVE", "Connected to $activeModel in ${handshakeLatencyMs}ms" + if (liveFallbackModelOverride != null) " (fallback)" else "")
+            companionSleeping = false
+            companionInitialGreetingSent = false
+            lastProactiveSpeechAtMs = System.currentTimeMillis()
             startContinuousLiveScreenVision()
             startProactiveHomeMonitor()
             val previewPrompt = pendingVoicePreviewPrompt
@@ -2325,6 +2333,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             AppToolRegistry.TOOL_MANAGE_PERSONA_STUDIO -> executeManagePersonaStudioTool(call, isLiveSession)
             AppToolRegistry.TOOL_TOGGLE_GIRLFRIEND_MODE -> executeToggleGirlfriendModeTool(call, isLiveSession)
             AppToolRegistry.TOOL_MANAGE_GF_NAME -> executeManageGfNameTool(call, isLiveSession)
+            "auto_update_app" -> executeAutoUpdateAppTool(call)
+            "proactive_screen_companion" -> executeProactiveScreenCompanionTool(call, isLiveSession)
             else -> ToolExecutionResult(
                 responseText = "Unknown app tool: ${call.name}",
                 chatNotice = "unknown tool",
@@ -4707,7 +4717,21 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                             snackbarMessage = "New update ${release.tagName} available!"
                         )
                     }
-                    if (lastAnnouncedUpdateTag != release.tagName) {
+                    val autoUpdateNoConfirm = _uiState.value.settings.autoUpdateWithoutConfirmation
+                    if (autoUpdateNoConfirm) {
+                        if (lastAnnouncedUpdateTag != release.tagName) {
+                            lastAnnouncedUpdateTag = release.tagName
+                            val autoPrompt =
+                                "System notice: Venom A.I. ka naya update version ${release.versionName} mil gaya hai aur Auto-Update ON hai. " +
+                                    "Speak 1 short friendly Hinglish sentence telling the user that automatic download and install is starting now without waiting for confirmation."
+                            if (isLiveSessionActive(_uiState.value.connectionState)) {
+                                liveClient.sendGuaranteedSpokenDirective(autoPrompt)
+                            } else {
+                                announceUpdateWithGeminiVoice(autoPrompt)
+                            }
+                        }
+                        startForcedUpdateDownload()
+                    } else if (lastAnnouncedUpdateTag != release.tagName) {
                         lastAnnouncedUpdateTag = release.tagName
                         val shortNotes = release.releaseNotes.replace("\n", " ").trim().take(180)
                         val geminiUpdatePrompt =
@@ -4821,6 +4845,11 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         if (!updateManager.canInstallPackages()) {
             _uiState.update { it.copy(showInstallPermissionDialog = true) }
             return
+        }
+        if (_uiState.value.settings.autoInstallViaAccessibility &&
+            com.venomai.free.data.tools.VenomAccessibilityService.isRunning()
+        ) {
+            com.venomai.free.data.tools.VenomAccessibilityService.armSelfUpdateAutoInstall(15_000L)
         }
         if (!updateManager.launchApkInstaller(apkFile)) {
             _uiState.update { state ->
@@ -7157,6 +7186,96 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
     // ==================== FAVORITE CONTACTS MODULE ====================
 
+    private fun executeAutoUpdateAppTool(call: LiveFunctionCall): ToolExecutionResult {
+        val action = call.args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+        return when (action) {
+            "enable", "on" -> {
+                updateSettings("Auto-Update enabled") { it.copy(autoUpdateWithoutConfirmation = true) }
+                ToolExecutionResult("Auto-update without confirmation is now ON. New updates will download and launch automatically.", "Auto-Update ON")
+            }
+            "disable", "off" -> {
+                updateSettings("Auto-Update disabled") { it.copy(autoUpdateWithoutConfirmation = false) }
+                ToolExecutionResult("Auto-update without confirmation is now OFF. I will ask before downloading.", "Auto-Update OFF")
+            }
+            "enable_auto_install" -> {
+                updateSettings("Auto-Install via Accessibility enabled") {
+                    it.copy(autoUpdateWithoutConfirmation = true, autoInstallViaAccessibility = true)
+                }
+                val accNote = if (com.venomai.free.data.tools.VenomAccessibilityService.isRunning()) {
+                    "Accessibility is active for hands-free Update button tap."
+                } else {
+                    "Note: Enable Venom Accessibility Service for hands-free Update button tap."
+                }
+                ToolExecutionResult("Hands-free Auto-Update & Auto-Install enabled. $accNote", "Auto-Install ON")
+            }
+            "disable_auto_install" -> {
+                updateSettings("Auto-Install disabled") { it.copy(autoInstallViaAccessibility = false) }
+                ToolExecutionResult("Hands-free Accessibility Auto-Install disabled.", "Auto-Install OFF")
+            }
+            "run_now", "check_and_install" -> {
+                updateSettings("Auto-Update triggered") { it.copy(autoUpdateWithoutConfirmation = true) }
+                checkForUpdates(silent = false)
+                ToolExecutionResult("Checking GitHub Releases now; any newer update will auto-download and install without confirmation.", "Checking auto-update")
+            }
+            "status" -> {
+                val st = _uiState.value.settings
+                ToolExecutionResult(
+                    "Auto-Update without confirmation: ${if (st.autoUpdateWithoutConfirmation) "ON" else "OFF"}, Hands-Free Auto-Install (Accessibility): ${if (st.autoInstallViaAccessibility) "ON" else "OFF"}.",
+                    "Auto-update status"
+                )
+            }
+            else -> ToolExecutionResult("Invalid action '$action'. Use: enable, disable, enable_auto_install, disable_auto_install, run_now, or status.", "Invalid action", isError = true)
+        }
+    }
+
+    private fun executeProactiveScreenCompanionTool(call: LiveFunctionCall, isLiveSession: Boolean): ToolExecutionResult {
+        val action = call.args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+        return when (action) {
+            "sleep" -> {
+                companionSleeping = true
+                companionAutoSpeechEnabled = false
+                if (isLiveSession) {
+                    viewModelScope.launch {
+                        kotlinx.coroutines.delay(2_800L)
+                        if (companionSleeping && liveClient.isConnected()) {
+                            stopLiveSession()
+                        }
+                    }
+                }
+                ToolExecutionResult(
+                    "Sleep mode activated: screen watching and proactive speech stopped. Disconnecting mic cleanly so wake word listens without conflict. Say 'Venom wake up' anytime.",
+                    "Sleeping (standby)"
+                )
+            }
+            "wake_up", "wake", "start_watch" -> {
+                companionSleeping = false
+                companionPrivacyStopped = false
+                companionAutoSpeechEnabled = true
+                lastProactiveSpeechAtMs = System.currentTimeMillis()
+                if (liveClient.isConnected()) startContinuousLiveScreenVision()
+                ToolExecutionResult(
+                    "Proactive Screen Companion active: 3-second live screen watch and 15-second autonomous guidance enabled with zero mic conflict.",
+                    "Screen Companion ON"
+                )
+            }
+            "stop_watching", "privacy_stop" -> {
+                companionPrivacyStopped = true
+                ToolExecutionResult(
+                    "Strict privacy stop enabled: screen reading and visual capture are 100% OFF until you ask me to watch again.",
+                    "Screen Watch OFF"
+                )
+            }
+            "status" -> {
+                val acc = com.venomai.free.data.tools.VenomAccessibilityService.isRunning()
+                ToolExecutionResult(
+                    "Companion state: sleeping=$companionSleeping, privacyStopped=$companionPrivacyStopped, autoSpeech15s=$companionAutoSpeechEnabled, accessibilityRunning=$acc.",
+                    "Companion status"
+                )
+            }
+            else -> ToolExecutionResult("Invalid action '$action'. Use: start_watch, sleep, wake_up, stop_watching, or status.", "Invalid action", isError = true)
+        }
+    }
+
     private fun stopContinuousLiveScreenVisionAndHomeMonitor() {
         liveScreenVisionJob?.cancel()
         liveScreenVisionJob = null
@@ -7187,13 +7306,17 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             var lastSignature = 0L
             var lastActiveApp = ""
             var lastTorchState: Boolean? = null
-            kotlinx.coroutines.delay(1_800L)
+            kotlinx.coroutines.delay(900L)
             while (true) {
                 if (!liveClient.isConnected()) break
+                if (companionSleeping) {
+                    kotlinx.coroutines.delay(1_500L)
+                    continue
+                }
                 val pm = appContext.getSystemService(android.content.Context.POWER_SERVICE) as? android.os.PowerManager
                 val isScreenOn = runCatching { pm?.isInteractive == true }.getOrDefault(true)
                 val accRunning = com.venomai.free.data.tools.VenomAccessibilityService.isRunning()
-                val currentApp = if (accRunning) {
+                val currentApp = if (accRunning && !companionPrivacyStopped) {
                     com.venomai.free.data.tools.VenomAccessibilityService.captureActiveAppBrief(appContext)
                 } else ""
                 val currentTorch = com.venomai.free.brain.DeviceHomeAwarenessEngine.isTorchCurrentlyOn()
@@ -7203,12 +7326,12 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     lastActiveApp = currentApp
                     lastTorchState = currentTorch
                     val torchTxt = when (currentTorch) { true -> "ON"; false -> "OFF"; null -> "Unknown" }
-                    val appTxt = currentApp.ifBlank { "Unknown" }
+                    val appTxt = if (companionPrivacyStopped) "Privacy-Locked" else currentApp.ifBlank { "Unknown" }
                     liveClient.injectSilentContext(
                         "[LIVE DEVICE STATE SYNC]: Active foreground app is now '$appTxt' | Phone Flashlight/Torch is currently $torchTxt. Always use this exact live truth."
                     )
                 }
-                if (isScreenOn && accRunning) {
+                if (isScreenOn && accRunning && !companionPrivacyStopped) {
                     val jpeg = runCatching {
                         com.venomai.free.data.tools.VenomAccessibilityService.captureScreenJpegFast(
                             maxDim = 640,
@@ -7229,7 +7352,36 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
                 }
-                kotlinx.coroutines.delay(2_800L)
+
+                // Auto screen-aware greeting on connect + 15-second proactive autonomous speech
+                val now = System.currentTimeMillis()
+                val isListeningIdle = _uiState.value.connectionState == LiveConnectionState.LISTENING
+                val userSilentLongEnough = (now - lastConfirmedInputTranscriptAtMs) >= 6_000L
+                if (!companionInitialGreetingSent && isListeningIdle && pendingVoicePreviewPrompt == null) {
+                    companionInitialGreetingSent = true
+                    lastProactiveSpeechAtMs = now
+                    val screenHint = if (!companionPrivacyStopped && accRunning) {
+                        val svc = com.venomai.free.data.tools.VenomAccessibilityService.getActiveInstance()
+                        svc?.let { com.venomai.free.data.tools.ScreenVisionManager.captureScreenSummary(it, maxElements = 24) }.orEmpty()
+                    } else ""
+                    val greetPrompt = if (screenHint.isNotBlank()) {
+                        "System proactive greeting: User just connected Venom Live and hasn't spoken yet. Look at what's currently on their screen ($screenHint) and speak 1-2 warm, natural Hinglish sentences greeting them and offering specific help based on their screen."
+                    } else {
+                        "System proactive greeting: User just connected Venom Live. Speak 1 warm, natural Hinglish sentence greeting them and asking how you can help right now."
+                    }
+                    liveClient.sendGuaranteedSpokenDirective(greetPrompt)
+                } else if (companionAutoSpeechEnabled && !companionPrivacyStopped && isListeningIdle &&
+                    userSilentLongEnough && (now - lastProactiveSpeechAtMs >= 15_000L)
+                ) {
+                    lastProactiveSpeechAtMs = now
+                    val appLabel = currentApp.ifBlank { "current screen" }
+                    val proactivePrompt =
+                        "System 15s proactive companion check-in: User has been quiet while viewing '$appLabel'. " +
+                            "Using the latest live screen frame you received, speak 1 short, genuinely helpful or friendly natural Hinglish remark/suggestion (do NOT repeat old greetings)."
+                    liveClient.sendGuaranteedSpokenDirective(proactivePrompt)
+                }
+
+                kotlinx.coroutines.delay(3_000L)
             }
         }
     }

@@ -1393,7 +1393,8 @@ fun UpdatesSectionScreen(
     uiState: VenomUiState,
     onBack: () -> Unit,
     onCheckUpdates: () -> Unit,
-    onRequestReset: () -> Unit
+    onRequestReset: () -> Unit,
+    onUpdateSettings: (String, (VenomSettings) -> VenomSettings) -> Unit = { _, _ -> }
 ) {
     SectionScaffold(
         title = "Updates & Storage",
@@ -1476,6 +1477,29 @@ fun UpdatesSectionScreen(
                     fontWeight = FontWeight.Bold
                 )
             }
+
+            Spacer(modifier = Modifier.height(14.dp))
+            ToggleRow(
+                title = "Auto-Update Without Confirmation",
+                subtitle = "Naya update aate hi bina puche AI background mein automatic download karega",
+                checked = uiState.settings.autoUpdateWithoutConfirmation,
+                onCheckedChange = { enabled ->
+                    onUpdateSettings(
+                        if (enabled) "Auto-Update enabled" else "Auto-Update disabled"
+                    ) { it.copy(autoUpdateWithoutConfirmation = enabled) }
+                }
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            ToggleRow(
+                title = "Hands-Free Auto-Install (Accessibility)",
+                subtitle = "Download ke baad installer khulne par Accessibility se verified Update button auto-tap karega",
+                checked = uiState.settings.autoInstallViaAccessibility,
+                onCheckedChange = { enabled ->
+                    onUpdateSettings(
+                        if (enabled) "Auto-Install via Accessibility enabled" else "Auto-Install disabled"
+                    ) { it.copy(autoInstallViaAccessibility = enabled) }
+                }
+            )
         }
 
         GlassCard(

@@ -60,6 +60,39 @@ object ScreenVisionManager {
         }
     }
 
+    /**
+     * V3 All-Window Top-Down Scanner: returns all visible interactive roots (dialogs, popups,
+     * bottom sheets, permission boxes, and main app windows) ordered from topmost layer down.
+     */
+    fun resolveAllTargetRoots(service: AccessibilityService): List<AccessibilityNodeInfo> {
+        val roots = mutableListOf<AccessibilityNodeInfo>()
+        val seenPkgLayer = mutableSetOf<String>()
+        runCatching {
+            service.windows
+                ?.filter {
+                    it.type == AccessibilityWindowInfo.TYPE_APPLICATION ||
+                        it.type == AccessibilityWindowInfo.TYPE_SYSTEM
+                }
+                ?.sortedByDescending { it.layer }
+                ?.forEach { win ->
+                    val r = win.root ?: return@forEach
+                    val pkg = r.packageName?.toString().orEmpty()
+                    if (pkg == "com.venomai.free" || pkg == "com.android.systemui" && !win.isActive) return@forEach
+                    val key = "$pkg:${win.id}"
+                    if (seenPkgLayer.add(key)) roots.add(r)
+                }
+        }
+        val activeRoot = service.rootInActiveWindow
+        if (activeRoot != null && activeRoot.packageName?.toString() != "com.venomai.free") {
+            val activePkg = activeRoot.packageName?.toString().orEmpty()
+            if (roots.none { it.packageName?.toString() == activePkg }) {
+                roots.add(0, activeRoot)
+            }
+        }
+        if (roots.isEmpty() && activeRoot != null) roots.add(activeRoot)
+        return roots
+    }
+
     fun captureScreenSummary(service: AccessibilityService, maxElements: Int = 65): String {
         val root = resolveActiveTargetRoot(service)
             ?: return "Unable to read screen: no active window found. Ensure Venom Accessibility Service is enabled."
@@ -199,14 +232,31 @@ object ScreenVisionManager {
             }
         }
 
-        val root = resolveActiveTargetRoot(service)
-            ?: return ScreenActionOutcome(false, "No active app window found to tap '$clean'.", "No active window")
+        val roots = resolveAllTargetRoots(service)
+        if (roots.isEmpty()) {
+            return ScreenActionOutcome(false, "No active app window found to tap '$clean'.", "No active window")
+        }
 
-        val matches = findVisibleMatchingNodes(service, root, clean, preferEditable = false)
+        var matches = roots.flatMap { r -> findVisibleMatchingNodes(service, r, clean, preferEditable = false) }
+            .sortedByDescending { it.score }
         if (matches.isEmpty()) {
+            // V3 Auto-Scroll Retry: scroll down once cleanly if button is slightly below viewport
+            if (scrollDirectionSuspend(service, "down", count = 1)) {
+                kotlinx.coroutines.delay(380L)
+                val refreshedRoots = resolveAllTargetRoots(service)
+                matches = refreshedRoots.flatMap { r -> findVisibleMatchingNodes(service, r, clean, preferEditable = false) }
+                    .sortedByDescending { it.score }
+            }
+        }
+        if (matches.isEmpty()) {
+            val primaryRoot = roots.first()
+            val visibleButtons = mutableListOf<ScreenUiElement>()
+            collectNodes(service, primaryRoot, visibleButtons, 18)
+            val buttonHints = visibleButtons.filter { it.clickable }.take(5).joinToString(", ") { "'${it.label}'" }
+            val hintSuffix = if (buttonHints.isNotBlank()) " Visible buttons: $buttonHints." else ""
             return ScreenActionOutcome(
                 success = false,
-                message = "Button '$clean' not found on current screen. Try 'scroll_and_tap' or call read_screen_tool first.",
+                message = "Button '$clean' not found on current screen.$hintSuffix Try 'scroll_and_tap' or call read_screen_tool first.",
                 chatNotice = "Not found: $clean"
             )
         }
@@ -293,6 +343,13 @@ object ScreenVisionManager {
         bounds: Rect,
         longPress: Boolean
     ): Boolean {
+        val dm = service.resources.displayMetrics
+        val safeX = bounds.centerX().coerceIn(4, (dm.widthPixels - 4).coerceAtLeast(5))
+        val safeY = bounds.centerY().coerceIn(4, (dm.heightPixels - 4).coerceAtLeast(5))
+        if (bounds.width() > 6 && bounds.height() > 6) {
+            // V3 Gesture-First Tap: real finger touch works reliably on Compose, WebView, YouTube & Instagram
+            if (tapByCoordinatesSuspend(service, safeX, safeY, longPress)) return true
+        }
         val action = if (longPress) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK
         var cur: AccessibilityNodeInfo? = node
         var depth = 0
@@ -305,11 +362,7 @@ object ScreenVisionManager {
             cur = cur.parent
             depth++
         }
-        return if (bounds.width() > 0 && bounds.height() > 0) {
-            tapByCoordinatesSuspend(service, bounds.centerX(), bounds.centerY(), longPress)
-        } else {
-            false
-        }
+        return false
     }
 
     fun typeTextIntoTarget(service: AccessibilityService, targetLabel: String?, text: String): Boolean {
@@ -540,19 +593,23 @@ object ScreenVisionManager {
                 val t = n.text?.toString()?.trim().orEmpty()
                 val d = n.contentDescription?.toString()?.trim().orEmpty()
                 val hint = n.hintText?.toString()?.trim().orEmpty()
-                val tl = t.lowercase()
-                val dl = d.lowercase()
-                val hl = hint.lowercase()
-                val exact = (tl == q || dl == q || hl == q)
-                val starts = (tl.startsWith(q) || dl.startsWith(q) || hl.startsWith(q))
-                val contains = (tl.contains(q) || dl.contains(q) || hl.contains(q))
+                val tip = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                    n.tooltipText?.toString()?.trim().orEmpty()
+                } else ""
+                val resId = n.viewIdResourceName?.substringAfterLast('/')?.replace('_', ' ')?.trim().orEmpty()
+                val fields = listOf(t.lowercase(), d.lowercase(), hint.lowercase(), tip.lowercase(), resId.lowercase())
+                    .filter { it.isNotEmpty() }
+                val queryVariants = expandUiSynonyms(q)
+                val exact = fields.any { f -> queryVariants.any { v -> f == v } }
+                val starts = fields.any { f -> queryVariants.any { v -> f.startsWith(v) } }
+                val contains = fields.any { f -> queryVariants.any { v -> f.contains(v) } }
                 if ((exact || starts || contains) && (!preferEditable || n.isEditable)) {
                     val b = Rect()
                     n.getBoundsInScreen(b)
                     val onScreen = b.width() > 6 && b.height() > 6 &&
                         b.right > 0 && b.bottom > 0 && b.left < sw && b.top < sh
                     if (onScreen) {
-                        val display = t.ifBlank { d }.ifBlank { hint }.ifBlank { query }
+                        val display = t.ifBlank { d }.ifBlank { tip }.ifBlank { hint }.ifBlank { resId }.ifBlank { query }
                         val clickableBonus = if (n.isClickable || hasClickableAncestor(n)) 200 else 0
                         val matchScore = when {
                             exact -> 1000 + clickableBonus
@@ -574,6 +631,27 @@ object ScreenVisionManager {
             }
         }
         return results.sortedByDescending { it.score }
+    }
+
+
+    private fun expandUiSynonyms(q: String): List<String> {
+        val base = q.trim().lowercase()
+        val variants = linkedSetOf(base)
+        when {
+            base in setOf("three dots", "3 dots", "more options", "menu", "overflow", "dot") ->
+                variants.addAll(listOf("more options", "more", "overflow", "menu", "options"))
+            base in setOf("send", "bhejo", "bhej do") ->
+                variants.addAll(listOf("send", "submit", "post"))
+            base in setOf("search", "dhundo", "khojo") ->
+                variants.addAll(listOf("search", "find"))
+            base in setOf("back", "peeche", "wapas") ->
+                variants.addAll(listOf("navigate up", "back", "up"))
+            base in setOf("close", "band", "band karo", "cut", "cross") ->
+                variants.addAll(listOf("close", "dismiss", "cancel"))
+            base in setOf("allow", "haan", "permission do", "accept") ->
+                variants.addAll(listOf("allow", "while using the app", "only this time", "grant", "accept", "ok"))
+        }
+        return variants.toList()
     }
 
     private fun findFirstEditableNode(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {

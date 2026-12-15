@@ -166,7 +166,9 @@ data class VenomSettings(
     val venomGender: String = VenomGenderOption.MALE.id,
     val autoMatchVoiceToVenomGender: Boolean = true,
     val preferredLanguageId: String = VenomLanguageCatalog.DEFAULT_LANGUAGE_ID,
-    val understandAllLanguages: Boolean = true
+    val understandAllLanguages: Boolean = true,
+    val autoUpdateWithoutConfirmation: Boolean = false,
+    val autoInstallViaAccessibility: Boolean = false
 ) {
     val hasApiKey: Boolean
         get() = apiKey.isNotBlank()

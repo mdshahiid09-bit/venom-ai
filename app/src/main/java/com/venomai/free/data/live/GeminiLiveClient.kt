@@ -1348,6 +1348,44 @@ class GeminiLiveClient(
                     })
                     put("required", buildJsonArray { add(JsonPrimitive("tool")) })
                 })
+            },
+            buildJsonObject {
+                put("name", "get_device_info")
+                put("description", "Get real-time phone hardware & system info: model, Android version, free/total RAM, battery temperature & health, screen resolution, and uptime.")
+                put("parameters", buildJsonObject { put("type", "OBJECT"); put("properties", buildJsonObject {}) })
+            },
+            buildJsonObject {
+                put("name", "get_storage_info")
+                put("description", "Get exact internal device storage: free, used, and total GB plus low-storage warning.")
+                put("parameters", buildJsonObject { put("type", "OBJECT"); put("properties", buildJsonObject {}) })
+            },
+            buildJsonObject {
+                put("name", "auto_update_app")
+                put("description", "Control hands-free Venom AI auto-update & auto-install without confirmation: enable, disable, enable_auto_install, disable_auto_install, run_now, or status.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("action", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Action: enable, disable, enable_auto_install, disable_auto_install, run_now, or status.")
+                        })
+                    })
+                    put("required", buildJsonArray { add(JsonPrimitive("action")) })
+                })
+            },
+            buildJsonObject {
+                put("name", "proactive_screen_companion")
+                put("description", "Control Venom AI's 3-second live screen monitoring, 15-second proactive autonomous voice, sleep mode ('so jaao'), wake up ('Venom wake up'), and strict privacy stop ('abhi kuch mat dekho').")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("action", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Action: start_watch, sleep, wake_up, stop_watching, or status.")
+                        })
+                    })
+                    put("required", buildJsonArray { add(JsonPrimitive("action")) })
+                })
             }
         )
 

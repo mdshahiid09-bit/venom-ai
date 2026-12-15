@@ -607,7 +607,8 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     uiState = uiState,
                     onBack = { viewModel.navigateBack() },
                     onCheckUpdates = { viewModel.checkForUpdates(silent = false) },
-                    onRequestReset = { viewModel.requestResetSettings() }
+                    onRequestReset = { viewModel.requestResetSettings() },
+                    onUpdateSettings = { msg, fn -> viewModel.updateSettings(msg, fn) }
                 )
 
                 AppScreen.AboutSection -> AboutSectionScreen(

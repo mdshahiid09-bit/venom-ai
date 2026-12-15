@@ -85,6 +85,43 @@ class VenomAccessibilityService : AccessibilityService() {
         }
     }
 
+    private val selfUpdatePoller = object : Runnable {
+        override fun run() {
+            val exp = pendingSelfUpdateExpiresAtMs.get()
+            if (exp == 0L) return
+            if (System.currentTimeMillis() > exp) {
+                pendingSelfUpdateExpiresAtMs.set(0L)
+                return
+            }
+            if (!tryExecuteSelfUpdateTap()) {
+                mainHandler.postDelayed(this, 400L)
+            }
+        }
+    }
+
+    private fun tryExecuteSelfUpdateTap(): Boolean {
+        val pkg = rootInActiveWindow?.packageName?.toString().orEmpty()
+        val isPackageInstaller = pkg in setOf(
+            "com.android.packageinstaller",
+            "com.google.android.packageinstaller",
+            "com.miui.packageinstaller",
+            "com.samsung.android.packageinstaller",
+            "com.oplus.packageinstaller",
+            "com.coloros.packageinstaller"
+        )
+        if (!isPackageInstaller) return false
+        val root = rootInActiveWindow ?: return false
+        val targets = listOf("Update", "Install", "Install anyway", "अपडेट करें", "इंस्टॉल करें")
+        for (label in targets) {
+            if (ScreenVisionManager.tapElementByLabel(this, label, longPress = false)) {
+                pendingSelfUpdateExpiresAtMs.set(0L)
+                mainHandler.removeCallbacks(selfUpdatePoller)
+                return true
+            }
+        }
+        return false
+    }
+
     private val uninstallPoller = object : Runnable {
         override fun run() {
             val exp = pendingUninstallExpiresAtMs.get()
@@ -948,6 +985,16 @@ class VenomAccessibilityService : AccessibilityService() {
             instance?.let { it.mainHandler.removeCallbacks(it.playStorePoller) }
             playStoreDeferred?.complete(res)
             playStoreDeferred = null
+        }
+
+        private val pendingSelfUpdateExpiresAtMs = AtomicLong(0L)
+
+        fun armSelfUpdateAutoInstall(windowMs: Long = 15_000L): Boolean {
+            val svc = instance ?: return false
+            pendingSelfUpdateExpiresAtMs.set(System.currentTimeMillis() + windowMs)
+            svc.mainHandler.removeCallbacks(svc.selfUpdatePoller)
+            svc.mainHandler.postDelayed(svc.selfUpdatePoller, 450L)
+            return true
         }
 
         fun armUninstallAutoConfirm(windowMs: Long = 10_000L): CompletableDeferred<Boolean> {

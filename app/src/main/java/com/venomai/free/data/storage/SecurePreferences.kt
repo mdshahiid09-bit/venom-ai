@@ -148,7 +148,9 @@ class SecurePreferences(context: Context) {
             preferredLanguageId = VenomLanguageCatalog.getOrDefault(
                 configPrefs.getString(KEY_PREFERRED_LANGUAGE_ID, VenomLanguageCatalog.DEFAULT_LANGUAGE_ID)
             ).id,
-            understandAllLanguages = configPrefs.getBoolean(KEY_UNDERSTAND_ALL_LANGUAGES, true)
+            understandAllLanguages = configPrefs.getBoolean(KEY_UNDERSTAND_ALL_LANGUAGES, true),
+            autoUpdateWithoutConfirmation = configPrefs.getBoolean(KEY_AUTO_UPDATE_NO_CONFIRM, false),
+            autoInstallViaAccessibility = configPrefs.getBoolean(KEY_AUTO_INSTALL_ACCESSIBILITY, false)
         )
     }
 
@@ -257,6 +259,8 @@ class SecurePreferences(context: Context) {
             .putBoolean(KEY_AUTO_MATCH_VOICE_GENDER, settings.autoMatchVoiceToVenomGender)
             .putString(KEY_PREFERRED_LANGUAGE_ID, VenomLanguageCatalog.getOrDefault(settings.preferredLanguageId).id)
             .putBoolean(KEY_UNDERSTAND_ALL_LANGUAGES, settings.understandAllLanguages)
+            .putBoolean(KEY_AUTO_UPDATE_NO_CONFIRM, settings.autoUpdateWithoutConfirmation)
+            .putBoolean(KEY_AUTO_INSTALL_ACCESSIBILITY, settings.autoInstallViaAccessibility)
             .apply()
     }
 
@@ -844,6 +848,8 @@ class SecurePreferences(context: Context) {
         private const val KEY_AUTO_MATCH_VOICE_GENDER = "venom_auto_match_voice_gender"
         private const val KEY_PREFERRED_LANGUAGE_ID = "venom_preferred_language_id"
         private const val KEY_UNDERSTAND_ALL_LANGUAGES = "venom_understand_all_languages"
+        private const val KEY_AUTO_UPDATE_NO_CONFIRM = "venom_auto_update_no_confirm"
+        private const val KEY_AUTO_INSTALL_ACCESSIBILITY = "venom_auto_install_accessibility"
         private const val MAX_STORED_MESSAGES = 250
     }
 }

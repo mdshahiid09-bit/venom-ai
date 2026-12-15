@@ -91,6 +91,8 @@ class DeviceToolsExecutor(
             "set_torch" -> executeSetTorch(args)
             "get_time" -> executeGetTime()
             "get_battery" -> executeGetBattery()
+            "get_device_info" -> executeGetDeviceInfo()
+            "get_storage_info" -> executeGetStorageInfo()
             "open_app" -> executeOpenApp(args)
             "set_volume" -> executeSetVolume(args)
             "play_youtube" -> executePlayYouTube(args)
@@ -1331,6 +1333,80 @@ class DeviceToolsExecutor(
             else -> "Battery $pct%, not charging"
         }
         return ToolExecutionResult(responseText = result, chatNotice = result)
+    }
+
+    private fun executeGetDeviceInfo(): ToolExecutionResult {
+        return runCatching {
+            val am = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+            val memInfo = android.app.ActivityManager.MemoryInfo()
+            am?.getMemoryInfo(memInfo)
+            val totalRamGb = memInfo.totalMem / (1024.0 * 1024.0 * 1024.0)
+            val availRamGb = memInfo.availMem / (1024.0 * 1024.0 * 1024.0)
+            val usedRamGb = (totalRamGb - availRamGb).coerceAtLeast(0.0)
+
+            val batIntent = appContext.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val tempTenths = batIntent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1) ?: -1
+            val tempC = if (tempTenths > 0) String.format(java.util.Locale.US, "%.1f°C", tempTenths / 10.0) else "N/A"
+            val healthCode = batIntent?.getIntExtra(BatteryManager.EXTRA_HEALTH, BatteryManager.BATTERY_HEALTH_UNKNOWN)
+                ?: BatteryManager.BATTERY_HEALTH_UNKNOWN
+            val healthLabel = when (healthCode) {
+                BatteryManager.BATTERY_HEALTH_GOOD -> "Good"
+                BatteryManager.BATTERY_HEALTH_OVERHEAT -> "Overheat"
+                BatteryManager.BATTERY_HEALTH_DEAD -> "Dead"
+                BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE -> "Over Voltage"
+                BatteryManager.BATTERY_HEALTH_COLD -> "Cold"
+                else -> "Unknown"
+            }
+
+            val dm = appContext.resources.displayMetrics
+            val uptimeMins = android.os.SystemClock.elapsedRealtime() / 60_000L
+            val upHours = uptimeMins / 60L
+            val upRemMins = uptimeMins % 60L
+
+            val brandModel = "${android.os.Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${android.os.Build.MODEL}".trim()
+            val ramStr = String.format(java.util.Locale.US, "%.2f/%.2f GB free (%.2f GB used%s)", availRamGb, totalRamGb, usedRamGb, if (memInfo.lowMemory) ", LOW RAM" else "")
+            val msg = "Device: $brandModel | Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT}) | RAM: $ramStr | Battery Temp: $tempC ($healthLabel) | Screen: ${dm.widthPixels}x${dm.heightPixels} (${dm.densityDpi} dpi) | Uptime: ${upHours}h ${upRemMins}m"
+            ToolExecutionResult(responseText = msg, chatNotice = "$brandModel • RAM ${String.format(java.util.Locale.US, "%.1f", availRamGb)}GB free")
+        }.getOrElse { e ->
+            ToolExecutionResult(
+                responseText = "Unable to read device info: ${e.localizedMessage ?: "unknown error"}",
+                chatNotice = "Device info error",
+                isError = true
+            )
+        }
+    }
+
+    private fun executeGetStorageInfo(): ToolExecutionResult {
+        return runCatching {
+            val dataDir = android.os.Environment.getDataDirectory()
+            val stat = android.os.StatFs(dataDir.path)
+            val totalBytes = stat.totalBytes.coerceAtLeast(1L)
+            val availBytes = stat.availableBytes.coerceAtLeast(0L)
+            val usedBytes = (totalBytes - availBytes).coerceAtLeast(0L)
+
+            val gbDiv = 1024.0 * 1024.0 * 1024.0
+            val totalGb = totalBytes / gbDiv
+            val availGb = availBytes / gbDiv
+            val usedGb = usedBytes / gbDiv
+            val freePct = ((availBytes * 100.0) / totalBytes).toInt().coerceIn(0, 100)
+            val lowFlag = if (freePct < 10 || availGb < 2.0) " [LOW STORAGE WARNING]" else ""
+
+            val msg = String.format(
+                java.util.Locale.US,
+                "Internal Storage: %.2f GB free of %.2f GB (%.2f GB used, %d%% free)%s",
+                availGb, totalGb, usedGb, freePct, lowFlag
+            )
+            ToolExecutionResult(
+                responseText = msg,
+                chatNotice = String.format(java.util.Locale.US, "%.1f GB free (%d%%)", availGb, freePct)
+            )
+        }.getOrElse { e ->
+            ToolExecutionResult(
+                responseText = "Unable to read storage info: ${e.localizedMessage ?: "unknown error"}",
+                chatNotice = "Storage info error",
+                isError = true
+            )
+        }
     }
 
     private suspend fun executePlayStoreInstall(appName: String): ToolExecutionResult {

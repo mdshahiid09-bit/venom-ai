@@ -631,3 +631,12 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
   - `StudioIdeHomeScreen` (`HOME`), `BuildStudioScreen` (`CHAT`), `StudioIdeProjectsScreen` (`PROJECTS`), `StudioFileExplorerScreen` (`EXPLORER`), `StudioCodeEditorIdeScreen` (`EDITOR`), `StudioPersistentTerminalScreen` (`TERMINAL`), `StudioLivePreviewIdeScreen` (`PREVIEW`), `StudioAgentActivityScreen` (`ACTIVITY`), `StudioChatHistoryIdeScreen` (`HISTORY`), `StudioSettingsHubScreen` (`SETTINGS` with 10 nested sub-screens).
 - **Persistent Multi-Session Shell (`PersistentShellSessionManager.kt`)**: Live `/system/bin/sh` `ProcessBuilder` sessions sharing the workspace filesystem with the AI agent (`onCommandExecuted` streams AI commands directly into the active terminal session).
 - **Real Localhost Live Preview (`LocalWebsiteServer.kt`)**: Serves HTML/CSS/JS and React/JSX (`.jsx`, `.tsx`, `.mjs` MIME types + SPA fallback) on `127.0.0.1:<port>` with WebView runtime console error capture and 1-tap "Ask AI to Fix Error".
+
+## 17. Phase 1 Real Working Tools Expansion (`v1.0.235`, Build `236`)
+- **Total Declared Tools:** **71** (`67` preserved + `get_device_info`, `get_storage_info`, `auto_update_app`, `proactive_screen_companion`) + `smart_screen_click_v3_fix` upgrade in `ScreenVisionManager.kt` + native `googleSearch`.
+- **Delivered in Phase 1:**
+  1. `auto_update_app` (+ `UpdatesSectionScreen` Auto-Update & Accessibility Auto-Install toggles, `VenomAccessibilityService.armSelfUpdateAutoInstall()`).
+  2. `proactive_screen_companion` (initial screen-aware greeting, 3s live screen monitor, 15s autonomous spoken check-in, Sleep/Wake with strict zero-mic-conflict handoff, strict Privacy Stop).
+  3. `smart_screen_click_v3_fix` (All-Window Top-Down Scanner, Gesture-First Tap, tooltip/`viewIdResourceName`/Hinglish synonym matching, auto-scroll retry).
+  4. `get_device_info` (model, Android version, free/total RAM, battery temp/health, screen resolution, uptime).
+  5. `get_storage_info` (internal storage free/used/total GB + low-storage warning).

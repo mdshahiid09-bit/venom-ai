@@ -312,7 +312,8 @@ class VenomEntitlementManager(
             "update_edge_setting",
             "preview_edge_style",
             "reset_overlay_style",
-            "manage_app_update"
+            "manage_app_update",
+            "auto_update_app"
         )
 
         private val BYOK_OR_SUBSCRIPTION_TOOLS = setOf(
