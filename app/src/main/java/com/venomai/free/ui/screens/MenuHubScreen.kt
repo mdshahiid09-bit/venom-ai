@@ -82,6 +82,15 @@ fun MenuHubScreen(
         )
 
         SectionNavCard(
+            iconRes = R.drawable.ic_shield,
+            accent = VenomColors.CrimsonAccent,
+            title = "Caller ID & Scam Shield",
+            subtitle = "Live incoming Fraud/Scam/Safe detection, TRAI rules & spoken caller announcements.",
+            badge = "SHIELD",
+            onClick = { onNavigateSection(AppScreen.CallerIdShieldSection) }
+        )
+
+        SectionNavCard(
             iconRes = R.drawable.ic_info,
             accent = VenomColors.EmeraldAccent,
             title = "Personal Information",

@@ -68,6 +68,7 @@ import com.venomai.free.ui.screens.MenuHubScreen
 import com.venomai.free.ui.screens.ModelsSectionScreen
 import com.venomai.free.ui.screens.PermissionsSectionScreen
 import com.venomai.free.ui.screens.FavoriteContactsScreen
+import com.venomai.free.ui.screens.CallerIdShieldScreen
 import com.venomai.free.ui.screens.FavoriteContactsSettingsScreen
 import com.venomai.free.ui.screens.GirlfriendModeScreen
 import com.venomai.free.ui.screens.GlobalInstructionsScreen
@@ -842,6 +843,12 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onManualInterruptNow = { viewModel.manualInterruptCurrentSpeech() },
                     onRefreshTelemetry = { viewModel.refreshInterruptTelemetry() },
                     onResetTelemetry = { viewModel.resetInterruptTelemetry() }
+                )
+
+                AppScreen.CallerIdShieldSection -> CallerIdShieldScreen(
+                    isGirlfriendModeActive = uiState.girlfriendMode.enabled,
+                    onBack = { viewModel.navigateBack() },
+                    onFeedback = { viewModel.showSnackbar(it) }
                 )
 
                 AppScreen.FavoriteContactsSection -> FavoriteContactsScreen(
