@@ -223,9 +223,15 @@ class GeminiLiveClient(
             append("- LANGUAGE LOCK: Always respond in the user's preferred/configured language ($langPref) or the exact language requested in Custom Instructions. NEVER switch to English randomly when the user speaks Hindi/Hinglish.\n")
             append("- ANTI-DUPLICATE TOOL RULE: Call each tool ONCE per user request. NEVER emit duplicate/repeated calls for the same tool and arguments.\n\n")
         }
-        val combinedPrompt = pinnedPriorityBlock + assembledSystemPrompt
+        val gfPinnedBlock = if (girlfriendMode.enabled) {
+            com.venomai.free.data.model.GirlfriendVoiceEngine.buildCompactPinnedDirective(girlfriendMode)
+        } else {
+            ""
+        }
+        val combinedPrompt = gfPinnedBlock + pinnedPriorityBlock + assembledSystemPrompt
         val fullSystemPrompt = if (isTightTpm && combinedPrompt.length > 3600) {
-            val pinnedPart = pinnedPriorityBlock.take(1750)
+            val gfBudget = gfPinnedBlock.take(1250)
+            val pinnedPart = gfBudget + pinnedPriorityBlock.take((1750 - gfBudget.length).coerceAtLeast(700))
             val remainBudget = (3550 - pinnedPart.length).coerceAtLeast(800)
             pinnedPart + assembledSystemPrompt.take(remainBudget).trimEnd() + "\n[Compact 65K-TPM mode — Priority Rules Pinned]"
         } else {
@@ -235,10 +241,11 @@ class GeminiLiveClient(
         val payload = buildJsonObject {
             put("setup", buildJsonObject {
                 put("model", modelPath)
-                val safeVoiceName = if (com.venomai.free.data.model.PlanEntitlementEngine.resolve(licenseState, freePlanPolicy, featureFlags).girlfriendModeAllowed) {
-                    girlfriendMode.resolveActiveVoice(settings.voiceName).getOrThrow().id
+                // IRONCLAD FEMALE VOICE LOCK: Whenever Girlfriend Mode is enabled, NEVER fall back to a male voice!
+                val safeVoiceName = if (girlfriendMode.enabled) {
+                    com.venomai.free.data.model.GirlfriendVoiceEngine.resolveLockedFemaleVoiceId(girlfriendMode.femaleVoiceId)
                 } else {
-                    settings.voiceName
+                    girlfriendMode.resolveActiveVoice(settings.voiceName).getOrNull()?.id ?: settings.voiceName
                 }
                 put("generationConfig", buildJsonObject {
                     put("responseModalities", buildJsonArray { add(JsonPrimitive("AUDIO")) })
@@ -1661,7 +1668,7 @@ class GeminiLiveClient(
             "2) Time, date, or battery: never guess, call get_time or get_battery. " +
             "3) Open any app: call open_app. " +
             "4) Volume: call set_volume. " +
-            "5) YouTube song/video & playback control: if the song name is unclear or missing, ask the user for the song name first. Call play_youtube(action='play', query='...') to play or switch songs, and play_youtube(action='pause'|'resume'|'next'|'previous'|'stop') for follow-up playback controls. ONLY say playback started if the tool result starts with 'playing:'; if it returns 'buffering:' or an error, report that exact status honestly. " +
+            "5) YouTube song/video & playback control: if the song name is unclear or missing, ask the user for the song name first. Whenever user says 'YouTube kholo aur <song> play karo' or asks to play any song/video on YouTube, NEVER call open_app('YouTube') first — call play_youtube(action='play', query='...') DIRECTLY in one shot so it opens straight into the video player and starts playing immediately! Use play_youtube(action='pause'|'resume'|'next'|'previous'|'stop') for follow-up playback controls. ONLY say playback started if the tool result starts with 'playing:'; if it returns 'buffering:' or an error, report that exact status honestly. " +
             "6) WhatsApp message, contacts & chat memory: call send_whatsapp_message (it AUTOMATICALLY sends silently via the Linked Device WhatsApp Bridge without opening the WhatsApp app whenever linked, and automatically falls back to opening WhatsApp only if not linked). To view WhatsApp contacts or recall past WhatsApp chats/memories for any person, call whatsapp_automation_gateway(action='list_contacts'|'search_contacts'|'chat_memory'|'recent_chats', query='...'). " +
             "7) Memory: call remember for lasting personal facts, forget to delete, list_memories to inspect; never guess remembered facts. " +
             "8) Wi-Fi: call set_wifi or get_wifi_status; if Android restricts direct toggling, tell the user clearly to toggle it manually in the opened panel. " +

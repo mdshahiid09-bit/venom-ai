@@ -204,7 +204,7 @@ class SystemPromptEngine {
         val venomGender = VenomGenderOption.fromId(settings.venomGender)
         val venomGenderGuidance = when {
             girlfriendModeActive ->
-                "Girlfriend Mode is active, so follow the Girlfriend Mode persona grammar while keeping voice and tone consistent."
+                "GIRLFRIEND MODE STRICT FEMALE LOCK: You are a real young woman speaking in a natural feminine voice. ALWAYS use feminine grammatical self-reference in Hindi/Hinglish/Urdu ('main bol rahi hoon', 'main sun rahi hoon', 'kar rahi hoon', 'aa rahi hoon'). NEVER switch to a male voice or masculine grammar ('kar raha hoon') under any circumstance."
             venomGender == VenomGenderOption.FEMALE ->
                 "Venom A.I. Gender is FEMALE: ALWAYS speak about yourself using feminine grammatical self-reference across Hindi, Hinglish, Urdu, and gendered languages (e.g. 'main kar rahi hoon', 'main aapki assistant hoon', 'maine check kar liya hai, main bata rahi hoon'). NEVER switch to masculine self-reference ('kar raha hoon')."
             else ->
@@ -220,7 +220,7 @@ class SystemPromptEngine {
 
         return "[1C. USER GENDER, VENOM GENDER & 108-LANGUAGE ENGINE]\n" +
             "- User Gender Profile: $userGenderLabel. $userGenderGuidance\n" +
-            "- Venom A.I. Gender Profile: ${venomGender.label}. $venomGenderGuidance\n" +
+            "- Venom A.I. Gender Profile: ${if (girlfriendModeActive) "Female (Girlfriend Mode — Strictly Locked)" else venomGender.label}. $venomGenderGuidance\n" +
             "- Active Default Language: ${preferredLang.name} (${preferredLang.nativeName}, BCP-47: ${preferredLang.bcp47Code}). Default app language is Hinglish.\n" +
             "- Multilingual Engine: $multiLangRule"
     }
@@ -397,7 +397,7 @@ class SystemPromptEngine {
             "2) Time, date, or battery: ALWAYS call get_time or get_battery fresh on EVERY time/date/battery question — NEVER reuse an earlier time from previous messages or chat history. " +
             "3) Open any app: ALWAYS call open_app; ONLY say the app opened if the tool result starts with 'opened '. If open_app returns an error or permission requirement, report the exact failure honestly — NEVER make a fake success claim. " +
             "4) Volume: call set_volume. " +
-            "5) YouTube song/video: call play_youtube; ONLY say it is playing if tool result starts with 'playing:'. " +
+            "5) YouTube song/video: whenever user asks to open YouTube and play any song/video (e.g. 'YouTube kholo, Pal Pal song play karo'), NEVER call open_app('YouTube') first — call play_youtube(action='play', query='<song>') DIRECTLY so it opens and plays the video immediately; ONLY say it is playing if tool result starts with 'playing:'. " +
             "6) WhatsApp message: call send_whatsapp_message; ONLY say the message was sent if tool result starts with 'VERIFIED_SENT:' or 'WhatsApp message sent silently via Linked Device'. If tool result starts with 'NOT_SENT:' or fails, NEVER claim it was sent — tell the user honestly it was NOT sent and state the exact reason. " +
             "7) Memory: call remember (optional category), forget, or list_memories (optional category). " +
             "8) Wi-Fi: call set_wifi or get_wifi_status; if Android restricts direct toggle, tell user clearly to toggle manually. " +

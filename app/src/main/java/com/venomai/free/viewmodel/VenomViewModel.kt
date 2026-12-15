@@ -494,6 +494,10 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 pendingVoicePreviewPrompt = null
                 liveClient.sendGuaranteedSpokenDirective(previewPrompt)
             }
+            val pendingFaceGuard = com.venomai.free.facelock.FaceGuardVoiceAnnouncer.consumePendingDirective()
+            if (!pendingFaceGuard.isNullOrBlank()) {
+                liveClient.sendGuaranteedSpokenDirective(pendingFaceGuard)
+            }
             _uiState.update { state ->
                 state.copy(
                     connectionState = LiveConnectionState.LISTENING,
@@ -1232,6 +1236,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
         seedConversationContextFromTranscripts(loadedTranscripts)
         syncAudioEngineOwnerGate()
+        registerFaceGuardLiveVoiceBridge()
         toolsExecutor.phase1Executor = com.venomai.free.data.tools.Phase1UtilityToolsExecutor(
             context = appContext,
             isAppDarkMode = { _uiState.value.appDarkMode },
@@ -4408,7 +4413,13 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             ""
         }
         val baseSettings = if (adminLiveOverride.isNotEmpty()) settings.copy(modelId = adminLiveOverride) else settings
-        val effectiveSettings = liveFallbackModelOverride?.let { baseSettings.copy(modelId = it) } ?: baseSettings
+        val rawEffectiveSettings = liveFallbackModelOverride?.let { baseSettings.copy(modelId = it) } ?: baseSettings
+        val effectiveSettings = if (girlfriendMode.enabled) {
+            val lockedFemaleVoice = com.venomai.free.data.model.GirlfriendVoiceEngine.resolveLockedFemaleVoiceId(girlfriendMode.femaleVoiceId)
+            rawEffectiveSettings.copy(voiceName = lockedFemaleVoice, venomGender = "female")
+        } else {
+            rawEffectiveSettings
+        }
         _uiState.update {
             it.copy(
                 activeLiveModelId = effectiveSettings.modelId,
@@ -5727,6 +5738,32 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
         syncAudioEngineOwnerGate()
         syncCurrentAuthUserToRtdb()
+    }
+
+    private fun registerFaceGuardLiveVoiceBridge() {
+        com.venomai.free.facelock.FaceGuardVoiceAnnouncer.registerLiveVoiceHandler { directive ->
+            if (liveClient.isConnected()) {
+                liveClient.sendGuaranteedSpokenDirective(directive)
+                addLog("FACE_GUARD", "Spoken via active Gemini Live voice")
+                true
+            } else {
+                val currentSettings = _uiState.value.settings
+                if (currentSettings.hasApiKey) {
+                    pendingVoicePreviewPrompt = directive
+                    val conn = _uiState.value.connectionState
+                    if (conn != LiveConnectionState.CONNECTING && conn != LiveConnectionState.RECONNECTING) {
+                        viewModelScope.launch {
+                            addLog("FACE_GUARD", "Auto-connecting Gemini Live for Face Guard voice alert...")
+                            connectLiveWithState(settings = currentSettings)
+                        }
+                    }
+                    true
+                } else {
+                    addLog("FACE_GUARD", "Gemini Live API key missing — Face Guard voice alert queued")
+                    false
+                }
+            }
+        }
     }
 
     private fun syncAudioEngineOwnerGate() {

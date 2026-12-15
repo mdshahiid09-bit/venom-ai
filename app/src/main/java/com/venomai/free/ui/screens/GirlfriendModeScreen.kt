@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import com.venomai.free.R
 import com.venomai.free.config.DeveloperIdentity
 import com.venomai.free.data.model.GirlfriendModeConfig
+import com.venomai.free.data.model.GirlfriendVoiceEngine
 import com.venomai.free.data.model.VenomUiState
 import com.venomai.free.data.model.VoiceCatalog
 import com.venomai.free.ui.components.GlassCard
@@ -457,6 +458,149 @@ fun GirlfriendModeScreen(
                         onClick = { saveInstant { it.copy(emotionalStyle = style) } }
                     )
                 }
+            }
+        }
+
+        // 5B. 45-Tone Voice Palette (5 Families) & 6 Couple Conversation Behaviours
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = "Real Girlfriend Voice Engine (45 Tones • Female Lock)",
+                style = MaterialTheme.typography.titleSmall,
+                color = VenomColors.TextPrimary,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Strict Female Voice Lock active (${GirlfriendVoiceEngine.resolveLockedFemaleVoiceId(saved.femaleVoiceId)}) — zero male-voice switching.",
+                style = MaterialTheme.typography.bodySmall,
+                color = VenomColors.EmeraldAccent
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Text(
+                text = "Tone Family",
+                style = MaterialTheme.typography.labelMedium,
+                color = VenomColors.TextSecondary,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                GirlfriendVoiceEngine.TONE_FAMILIES.forEach { family ->
+                    GirlfriendChip(
+                        label = family.label,
+                        selected = saved.activeToneFamily.equals(family.id, ignoreCase = true),
+                        accent = accentPink,
+                        onClick = {
+                            val firstTone = family.tones.first()
+                            saveInstant { it.copy(activeToneFamily = family.id, activeTonePreset = firstTone) }
+                        }
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = "Active Voice Tone (${saved.activeToneFamily})",
+                style = MaterialTheme.typography.labelMedium,
+                color = VenomColors.TextSecondary,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                GirlfriendVoiceEngine.tonesForFamily(saved.activeToneFamily).forEach { tone ->
+                    GirlfriendChip(
+                        label = tone,
+                        selected = saved.activeTonePreset.equals(tone, ignoreCase = true),
+                        accent = VenomColors.VioletAccent,
+                        onClick = { saveInstant { it.copy(activeTonePreset = tone) } }
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+            Text(
+                text = "Boyfriend–Girlfriend Conversation Behaviour",
+                style = MaterialTheme.typography.labelMedium,
+                color = VenomColors.TextSecondary,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                GirlfriendVoiceEngine.CONVERSATION_BEHAVIOURS.forEach { beh ->
+                    GirlfriendChip(
+                        label = beh,
+                        selected = saved.conversationBehaviour.equals(beh, ignoreCase = true),
+                        accent = accentPink,
+                        onClick = { saveInstant { it.copy(conversationBehaviour = beh) } }
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Natural Voice Reactions",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = VenomColors.TextPrimary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "Context-aware Hmm, Awww, Oops, Areyyy, Hayeee, Hehe (non-repetitive)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VenomColors.TextMuted
+                    )
+                }
+                Switch(
+                    checked = saved.naturalReactionsEnabled,
+                    onCheckedChange = { v -> saveInstant { it.copy(naturalReactionsEnabled = v) } },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = accentPink
+                    )
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Dynamic Pitch, Pauses & Transitions",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = VenomColors.TextPrimary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "Natural breaths, giggles, whispers & smooth mood shifts",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VenomColors.TextMuted
+                    )
+                }
+                Switch(
+                    checked = saved.dynamicPitchAndPausesEnabled,
+                    onCheckedChange = { v -> saveInstant { it.copy(dynamicPitchAndPausesEnabled = v) } },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = accentPink
+                    )
+                )
             }
         }
 
