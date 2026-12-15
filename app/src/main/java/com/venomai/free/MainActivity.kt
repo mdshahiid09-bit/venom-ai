@@ -888,7 +888,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                 )
 
                 AppScreen.OwnerFaceLockSection -> OwnerFaceLockScreen(
-                    ownerDisplayName = uiState.userProfile.fullName.ifBlank { uiState.effectiveDeveloperName() },
+                    ownerDisplayName = uiState.userProfile.name.ifBlank { uiState.effectiveDeveloperName() },
                     onBack = { viewModel.navigateBack() },
                     onFeedback = { viewModel.showSnackbar(it) }
                 )
