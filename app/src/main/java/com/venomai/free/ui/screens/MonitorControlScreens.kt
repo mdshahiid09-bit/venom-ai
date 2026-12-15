@@ -16,6 +16,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -63,7 +65,7 @@ fun AppInstallMonitorSectionScreen(
                 color = VenomColors.CyanAccent
             )
             Spacer(modifier = Modifier.height(6.dp))
-            ToggleRow(
+            MonitorToggleRow(
                 title = "Master App Monitor",
                 subtitle = "Enable or disable all Play Store install & uninstall voice alerts",
                 checked = settings.appInstallMonitorEnabled,
@@ -73,7 +75,7 @@ fun AppInstallMonitorSectionScreen(
                     }
                 }
             )
-            ToggleRow(
+            MonitorToggleRow(
                 title = "New App Install Voice Alert",
                 subtitle = "Announce via Gemini Live whenever a new app finishes installing",
                 checked = settings.announceAppInstall,
@@ -83,7 +85,7 @@ fun AppInstallMonitorSectionScreen(
                     }
                 }
             )
-            ToggleRow(
+            MonitorToggleRow(
                 title = "App Uninstall Voice Alert",
                 subtitle = "Announce via Gemini Live whenever any app is uninstalled",
                 checked = settings.announceAppUninstall,
@@ -93,7 +95,7 @@ fun AppInstallMonitorSectionScreen(
                     }
                 }
             )
-            ToggleRow(
+            MonitorToggleRow(
                 title = "Play Store Auto-Tap Install",
                 subtitle = "Use Accessibility Service to auto-tap Install button on Play Store",
                 checked = settings.playStoreAutoTapInstall,
@@ -103,7 +105,7 @@ fun AppInstallMonitorSectionScreen(
                     }
                 }
             )
-            ToggleRow(
+            MonitorToggleRow(
                 title = "Quiet / Ignore System Updates",
                 subtitle = "Only announce user apps — skip background Android system package updates",
                 checked = settings.ignoreSystemAppUpdates,
@@ -144,7 +146,7 @@ fun AppInstallMonitorSectionScreen(
                     },
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (alwaysOn) VenomColors.EmeraldAccent else VenomColors.SurfaceElevated,
+                        containerColor = if (alwaysOn) VenomColors.EmeraldAccent else VenomColors.MidnightSurface,
                         contentColor = if (alwaysOn) Color.Black else VenomColors.TextPrimary
                     ),
                     shape = RoundedCornerShape(12.dp)
@@ -159,7 +161,7 @@ fun AppInstallMonitorSectionScreen(
                     },
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (!alwaysOn) VenomColors.CyanAccent else VenomColors.SurfaceElevated,
+                        containerColor = if (!alwaysOn) VenomColors.CyanAccent else VenomColors.MidnightSurface,
                         contentColor = if (!alwaysOn) Color.Black else VenomColors.TextPrimary
                     ),
                     shape = RoundedCornerShape(12.dp)
@@ -416,7 +418,7 @@ fun ThermalCoolingSectionScreen(
                 color = VenomColors.CyanAccent
             )
             Spacer(modifier = Modifier.height(6.dp))
-            ToggleRow(
+            MonitorToggleRow(
                 title = "Master Thermal Guard",
                 subtitle = "Monitor phone temperature automatically with 10-minute alert cooldown",
                 checked = settings.thermalGuardEnabled,
@@ -426,7 +428,7 @@ fun ThermalCoolingSectionScreen(
                     }
                 }
             )
-            ToggleRow(
+            MonitorToggleRow(
                 title = "Pause Live Screen Vision",
                 subtitle = "Temporarily pause continuous screen JPEG capture when hot (biggest heat reducer)",
                 checked = settings.thermalPauseScreenVision,
@@ -436,7 +438,7 @@ fun ThermalCoolingSectionScreen(
                     }
                 }
             )
-            ToggleRow(
+            MonitorToggleRow(
                 title = "Stop Idle Linux Coding Engine",
                 subtitle = "Stop background PRoot Linux engine when temperature crosses Auto-Cool threshold",
                 checked = settings.thermalStopIdleLinuxEngine,
@@ -446,7 +448,7 @@ fun ThermalCoolingSectionScreen(
                     }
                 }
             )
-            ToggleRow(
+            MonitorToggleRow(
                 title = "Always Gemini Live Voice Alerts",
                 subtitle = "Speak live °C warning & real cooling tips in Gemini Live voice (10-min cooldown)",
                 checked = settings.thermalVoiceAlertsEnabled,
@@ -466,5 +468,49 @@ fun ThermalCoolingSectionScreen(
                 Text("Test Thermal Gemini Alert", color = VenomColors.AmberAccent)
             }
         }
+    }
+}
+
+@Composable
+private fun MonitorToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 12.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = VenomColors.TextPrimary
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = VenomColors.TextSecondary
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.Black,
+                checkedTrackColor = VenomColors.CyanAccent,
+                uncheckedThumbColor = VenomColors.TextSecondary,
+                uncheckedTrackColor = VenomColors.MidnightSurface
+            )
+        )
     }
 }
