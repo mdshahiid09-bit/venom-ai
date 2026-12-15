@@ -1386,6 +1386,56 @@ class GeminiLiveClient(
                     })
                     put("required", buildJsonArray { add(JsonPrimitive("action")) })
                 })
+            },
+            buildJsonObject {
+                put("name", "get_network_info")
+                put("description", "Get live internet/network info: 5G/4G/Wi-Fi type, Wi-Fi link speed Mbps, signal quality, metered status, and local IP.")
+                put("parameters", buildJsonObject { put("type", "OBJECT"); put("properties", buildJsonObject {}) })
+            },
+            buildJsonObject {
+                put("name", "set_screen_timeout")
+                put("description", "Set or read screen sleep timeout (15s to 30m). Pass seconds/minutes or action='status'.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("seconds", buildJsonObject { put("type", "INTEGER"); put("description", "Timeout in seconds (15..1800)") })
+                        put("minutes", buildJsonObject { put("type", "INTEGER"); put("description", "Timeout in minutes (1..30)") })
+                        put("action", buildJsonObject { put("type", "STRING"); put("description", "Optional 'status' to read current timeout") })
+                    })
+                })
+            },
+            buildJsonObject {
+                put("name", "set_stream_volume")
+                put("description", "Set or read individual audio stream volume: media, ringtone, alarm, notification, or call.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("stream", buildJsonObject { put("type", "STRING"); put("description", "media, ringtone, alarm, notification, or call") })
+                        put("percent", buildJsonObject { put("type", "INTEGER"); put("description", "Target volume 0..100 (omit or -1 to read current)") })
+                    })
+                    put("required", buildJsonArray { add(JsonPrimitive("stream")) })
+                })
+            },
+            buildJsonObject {
+                put("name", "open_system_settings_panel")
+                put("description", "Open native Android quick panels or settings: wifi, internet, hotspot, bluetooth, battery, display, sound, accessibility, app_info.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("panel", buildJsonObject { put("type", "STRING"); put("description", "wifi, internet, hotspot, bluetooth, battery, display, sound, accessibility, app_info") })
+                    })
+                    put("required", buildJsonArray { add(JsonPrimitive("panel")) })
+                })
+            },
+            buildJsonObject {
+                put("name", "audio_routing_and_bt_info")
+                put("description", "Check connected Bluetooth device name & battery level, or switch audio output to speaker, bluetooth, or earpiece.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("action", buildJsonObject { put("type", "STRING"); put("description", "info, speaker, bluetooth, or earpiece") })
+                    })
+                })
             }
         )
 

@@ -93,6 +93,11 @@ class DeviceToolsExecutor(
             "get_battery" -> executeGetBattery()
             "get_device_info" -> executeGetDeviceInfo()
             "get_storage_info" -> executeGetStorageInfo()
+            "get_network_info" -> executeGetNetworkInfo()
+            "set_screen_timeout" -> executeSetScreenTimeout(args)
+            "set_stream_volume" -> executeSetStreamVolume(args)
+            "open_system_settings_panel" -> executeOpenSystemSettingsPanel(args)
+            "audio_routing_and_bt_info" -> executeAudioRoutingAndBtInfo(args)
             "open_app" -> executeOpenApp(args)
             "set_volume" -> executeSetVolume(args)
             "play_youtube" -> executePlayYouTube(args)
@@ -1407,6 +1412,279 @@ class DeviceToolsExecutor(
                 isError = true
             )
         }
+    }
+
+    private fun executeGetNetworkInfo(): ToolExecutionResult {
+        return runCatching {
+            val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+                ?: return ToolExecutionResult("Connectivity service unavailable.", "Network unavailable", isError = true)
+            val active = cm.activeNetwork
+            val caps = active?.let { cm.getNetworkCapabilities(it) }
+            if (active == null || caps == null) {
+                return ToolExecutionResult("Device is currently OFFLINE (no active internet connection).", "Offline")
+            }
+
+            val validated = caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            val unmetered = caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+            val vpn = caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)
+            val downKbps = caps.linkDownstreamBandwidthKbps
+            val upKbps = caps.linkUpstreamBandwidthKbps
+
+            var transportLabel = "Connected"
+            var extraDetail = ""
+            if (caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)) {
+                transportLabel = "Wi-Fi"
+                val wm = appContext.applicationContext.getSystemService(Context.WIFI_SERVICE) as? android.net.wifi.WifiManager
+                @Suppress("DEPRECATION")
+                val info = wm?.connectionInfo
+                if (info != null) {
+                    val speedMbps = info.linkSpeed
+                    val rssi = info.rssi
+                    val sigQuality = when {
+                        rssi >= -55 -> "Excellent"
+                        rssi >= -70 -> "Good"
+                        rssi >= -82 -> "Fair"
+                        else -> "Weak"
+                    }
+                    extraDetail = "Link ${speedMbps} Mbps, Signal $sigQuality (${rssi} dBm)"
+                }
+            } else if (caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR)) {
+                val tm = appContext.getSystemService(Context.TELEPHONY_SERVICE) as? android.telephony.TelephonyManager
+                val hasPhonePerm = androidx.core.content.ContextCompat.checkSelfPermission(
+                    appContext, android.Manifest.permission.READ_PHONE_STATE
+                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                val netName = if (hasPhonePerm && tm != null) {
+                    @Suppress("DEPRECATION")
+                    when (tm.dataNetworkType) {
+                        android.telephony.TelephonyManager.NETWORK_TYPE_NR -> "5G NR"
+                        android.telephony.TelephonyManager.NETWORK_TYPE_LTE -> "4G LTE"
+                        android.telephony.TelephonyManager.NETWORK_TYPE_HSPAP,
+                        android.telephony.TelephonyManager.NETWORK_TYPE_HSPA,
+                        android.telephony.TelephonyManager.NETWORK_TYPE_UMTS -> "3G"
+                        android.telephony.TelephonyManager.NETWORK_TYPE_EDGE,
+                        android.telephony.TelephonyManager.NETWORK_TYPE_GPRS -> "2G"
+                        else -> "Mobile Data"
+                    }
+                } else "Mobile Data"
+                transportLabel = netName
+                val op = tm?.networkOperatorName?.trim().orEmpty()
+                if (op.isNotBlank()) extraDetail = "Carrier: $op"
+            } else if (caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET)) {
+                transportLabel = "Ethernet"
+            }
+
+            val localIp = runCatching {
+                java.net.NetworkInterface.getNetworkInterfaces()?.toList()
+                    ?.flatMap { it.inetAddresses.toList() }
+                    ?.firstOrNull { !it.isLoopbackAddress && it is java.net.Inet4Address }
+                    ?.hostAddress.orEmpty()
+            }.getOrDefault("")
+
+            val parts = buildList {
+                add("Network: $transportLabel (${if (validated) "Internet OK" else "Limited/No Internet"})")
+                if (extraDetail.isNotBlank()) add(extraDetail)
+                add(if (unmetered) "Unmetered" else "Metered")
+                if (downKbps > 0) add("Est. cap ${downKbps / 1000} Mbps down / ${upKbps / 1000} Mbps up")
+                if (localIp.isNotBlank()) add("IP: $localIp")
+                if (vpn) add("VPN Active")
+            }
+            val msg = parts.joinToString(" | ")
+            ToolExecutionResult(responseText = msg, chatNotice = "$transportLabel • ${if (validated) "Online" else "Limited"}")
+        }.getOrElse { e ->
+            ToolExecutionResult("Unable to read network info: ${e.localizedMessage ?: "unknown error"}", "Network info error", isError = true)
+        }
+    }
+
+    private suspend fun executeSetScreenTimeout(args: JsonObject): ToolExecutionResult {
+        val rawSeconds = args["seconds"]?.jsonPrimitive?.intOrNull
+        val rawMinutes = args["minutes"]?.jsonPrimitive?.intOrNull
+        val action = args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+
+        val currentMs = runCatching {
+            Settings.System.getInt(appContext.contentResolver, Settings.System.SCREEN_OFF_TIMEOUT)
+        }.getOrDefault(60_000)
+
+        if (action == "status" || action == "get" || (rawSeconds == null && rawMinutes == null)) {
+            val sec = currentMs / 1000
+            val label = if (sec >= 60 && sec % 60 == 0) "${sec / 60} min" else "$sec sec"
+            return ToolExecutionResult("Current screen timeout is $label ($sec seconds).", "Timeout: $label")
+        }
+
+        if (!Settings.System.canWrite(appContext)) {
+            val intent = Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, android.net.Uri.parse("package:${appContext.packageName}"))
+            launchIntentSafelyOnMain(intent)
+            return ToolExecutionResult(
+                "Modify System Settings permission is required to change screen timeout. Opened Settings — please allow it and try again.",
+                "Write settings permission needed",
+                isError = true
+            )
+        }
+
+        val requestedSec = (rawSeconds ?: ((rawMinutes ?: 1) * 60)).coerceIn(15, 1800)
+        val targetMs = requestedSec * 1000
+        val ok = runCatching {
+            Settings.System.putInt(appContext.contentResolver, Settings.System.SCREEN_OFF_TIMEOUT, targetMs)
+        }.getOrDefault(false)
+        if (!ok) {
+            return ToolExecutionResult("Device rejected screen timeout update.", "Timeout failed", isError = true)
+        }
+        val actualMs = runCatching {
+            Settings.System.getInt(appContext.contentResolver, Settings.System.SCREEN_OFF_TIMEOUT)
+        }.getOrDefault(targetMs)
+        val actualSec = actualMs / 1000
+        val label = if (actualSec >= 60 && actualSec % 60 == 0) "${actualSec / 60} minute(s)" else "$actualSec seconds"
+        return ToolExecutionResult("Screen timeout set to $label.", "Timeout: $label")
+    }
+
+    private fun executeSetStreamVolume(args: JsonObject): ToolExecutionResult {
+        val am = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            ?: return ToolExecutionResult("Audio service unavailable.", "Audio error", isError = true)
+        val streamRaw = args["stream"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+        val pctArg = args["percent"]?.jsonPrimitive?.intOrNull
+
+        val (streamType, streamLabel) = when (streamRaw) {
+            "ring", "ringtone", "ringer" -> AudioManager.STREAM_RING to "Ringtone"
+            "alarm", "alarms" -> AudioManager.STREAM_ALARM to "Alarm"
+            "notification", "notifications", "notif" -> AudioManager.STREAM_NOTIFICATION to "Notification"
+            "call", "voice", "voice_call" -> AudioManager.STREAM_VOICE_CALL to "Call"
+            "media", "music", "" -> AudioManager.STREAM_MUSIC to "Media"
+            else -> return ToolExecutionResult(
+                "Unknown stream '$streamRaw'. Supported: media, ringtone, alarm, notification, call.",
+                "Invalid stream",
+                isError = true
+            )
+        }
+
+        val maxVol = am.getStreamMaxVolume(streamType).coerceAtLeast(1)
+        if (pctArg == null || pctArg < 0) {
+            val cur = am.getStreamVolume(streamType)
+            val curPct = ((cur * 100f) / maxVol).toInt().coerceIn(0, 100)
+            return ToolExecutionResult("$streamLabel volume is currently $curPct% ($cur/$maxVol).", "$streamLabel: $curPct%")
+        }
+
+        val clampedPct = pctArg.coerceIn(0, 100)
+        val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager
+        if ((streamType == AudioManager.STREAM_RING || streamType == AudioManager.STREAM_NOTIFICATION) &&
+            nm != null && nm.currentInterruptionFilter != android.app.NotificationManager.INTERRUPTION_FILTER_ALL &&
+            !nm.isNotificationPolicyAccessGranted
+        ) {
+            return ToolExecutionResult(
+                "Do Not Disturb is active; grant DND access to Venom AI before changing $streamLabel volume.",
+                "DND blocks $streamLabel",
+                isError = true
+            )
+        }
+
+        val targetIndex = kotlin.math.round((clampedPct / 100f) * maxVol).toInt().coerceIn(0, maxVol)
+        return runCatching {
+            am.setStreamVolume(streamType, targetIndex, 0)
+            val verified = am.getStreamVolume(streamType)
+            val verifiedPct = ((verified * 100f) / maxVol).toInt().coerceIn(0, 100)
+            ToolExecutionResult("$streamLabel volume set to $verifiedPct% ($verified/$maxVol).", "$streamLabel: $verifiedPct%")
+        }.getOrElse { e ->
+            ToolExecutionResult("Failed to set $streamLabel volume: ${e.localizedMessage ?: "restricted by OS"}", "Volume error", isError = true)
+        }
+    }
+
+    private suspend fun executeOpenSystemSettingsPanel(args: JsonObject): ToolExecutionResult {
+        val panel = args["panel"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+        val isQPlus = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q
+        val intent = when (panel) {
+            "wifi", "wi-fi" -> if (isQPlus) Intent(Settings.Panel.ACTION_WIFI) else Intent(Settings.ACTION_WIFI_SETTINGS)
+            "internet", "sim", "data", "network" -> if (isQPlus) Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY) else Intent(Settings.ACTION_WIRELESS_SETTINGS)
+            "volume", "sound" -> if (isQPlus) Intent(Settings.Panel.ACTION_VOLUME) else Intent(Settings.ACTION_SOUND_SETTINGS)
+            "hotspot", "tethering" -> Intent().setClassName("com.android.settings", "com.android.settings.TetherSettings")
+            "bluetooth", "bt" -> Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+            "battery" -> Intent(Intent.ACTION_POWER_USAGE_SUMMARY)
+            "display", "brightness" -> Intent(Settings.ACTION_DISPLAY_SETTINGS)
+            "accessibility" -> Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+            "app_info" -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:${appContext.packageName}"))
+            else -> return ToolExecutionResult(
+                "Unknown panel '$panel'. Supported: wifi, internet, hotspot, bluetooth, battery, display, sound, accessibility, app_info.",
+                "Unknown panel",
+                isError = true
+            )
+        }
+        val res = launchIntentSafelyOnMain(intent)
+        return if (res.isSuccess) {
+            ToolExecutionResult("Opened system $panel panel.", "Opened $panel")
+        } else if (panel == "hotspot") {
+            val fallback = launchIntentSafelyOnMain(Intent(Settings.ACTION_WIRELESS_SETTINGS))
+            if (fallback.isSuccess) ToolExecutionResult("Opened Wireless & Hotspot settings.", "Opened hotspot settings")
+            else ToolExecutionResult("Unable to open hotspot settings on this device.", "Panel blocked", isError = true)
+        } else {
+            ToolExecutionResult("Unable to open $panel panel: ${res.exceptionOrNull()?.localizedMessage ?: "OS blocked"}", "Panel failed", isError = true)
+        }
+    }
+
+    private fun executeAudioRoutingAndBtInfo(args: JsonObject): ToolExecutionResult {
+        val action = args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty().ifBlank { "info" }
+        val am = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            ?: return ToolExecutionResult("Audio service unavailable.", "Audio unavailable", isError = true)
+
+        if (action in setOf("speaker", "loudspeaker", "bluetooth", "bt", "earpiece", "phone")) {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                val targetTypes = when (action) {
+                    "speaker", "loudspeaker" -> setOf(android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
+                    "bluetooth", "bt" -> setOf(android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO, android.media.AudioDeviceInfo.TYPE_BLE_HEADSET)
+                    else -> setOf(android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE)
+                }
+                val device = am.availableCommunicationDevices.firstOrNull { it.type in targetTypes }
+                    ?: return ToolExecutionResult("Target audio device ($action) is not currently connected/available.", "Device not connected", isError = true)
+                val switched = am.setCommunicationDevice(device)
+                return if (switched) {
+                    ToolExecutionResult("Audio output switched to ${device.productName} ($action).", "Audio -> $action")
+                } else {
+                    ToolExecutionResult("OS declined switching audio to $action.", "Route failed", isError = true)
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                when (action) {
+                    "speaker", "loudspeaker" -> { am.isSpeakerphoneOn = true }
+                    "bluetooth", "bt" -> { am.isSpeakerphoneOn = false; am.startBluetoothSco() }
+                    else -> { am.isSpeakerphoneOn = false }
+                }
+                return ToolExecutionResult("Audio output switched to $action.", "Audio -> $action")
+            }
+        }
+
+        // Info mode: inspect Bluetooth connected audio devices + battery level (where OS/headset reports)
+        val hasBtPerm = android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S ||
+            androidx.core.content.ContextCompat.checkSelfPermission(
+                appContext, android.Manifest.permission.BLUETOOTH_CONNECT
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (!hasBtPerm) {
+            return ToolExecutionResult(
+                "Bluetooth permission (BLUETOOTH_CONNECT) is required to inspect connected Bluetooth devices.",
+                "BT permission needed",
+                isError = true
+            )
+        }
+        val bm = appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? android.bluetooth.BluetoothManager
+        val adapter = bm?.adapter
+        val connectedDevices = runCatching {
+            adapter?.bondedDevices?.filter { dev ->
+                runCatching {
+                    val m = dev.javaClass.getMethod("isConnected")
+                    (m.invoke(dev) as? Boolean) == true
+                }.getOrDefault(false)
+            }.orEmpty()
+        }.getOrDefault(emptyList())
+
+        if (connectedDevices.isEmpty()) {
+            return ToolExecutionResult("No Bluetooth device is currently connected.", "No BT connected")
+        }
+
+        val summaries = connectedDevices.map { dev ->
+            val name = runCatching { dev.name }.getOrNull().orEmpty().ifBlank { "Bluetooth Device" }
+            val bat = runCatching {
+                val m = dev.javaClass.getMethod("getBatteryLevel")
+                (m.invoke(dev) as? Int)?.takeIf { it in 0..100 }
+            }.getOrNull()
+            if (bat != null) "$name (Battery: $bat%)" else "$name (Battery: not reported)"
+        }
+        val msg = "Connected Bluetooth: ${summaries.joinToString(", ")}"
+        return ToolExecutionResult(responseText = msg, chatNotice = summaries.first())
     }
 
     private suspend fun executePlayStoreInstall(appName: String): ToolExecutionResult {

@@ -640,3 +640,12 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
   3. `smart_screen_click_v3_fix` (All-Window Top-Down Scanner, Gesture-First Tap, tooltip/`viewIdResourceName`/Hinglish synonym matching, auto-scroll retry).
   4. `get_device_info` (model, Android version, free/total RAM, battery temp/health, screen resolution, uptime).
   5. `get_storage_info` (internal storage free/used/total GB + low-storage warning).
+
+## 18. Phase 2 Expansion — 5 System & Audio Tools (`v1.0.237`, Build `238`)
+- **Total Declared Tools:** `76` (up from `71`, adding 5 Phase 2 tools in `GeminiLiveClient.kt` + `DeviceToolsExecutor.kt` + `SystemPromptEngine.kt`).
+- **5 New Phase 2 Tools:**
+  1. `get_network_info` (Wi-Fi SSID/RSSI/link speed/frequency, mobile network type, VPN/metered status, live ConnectivityManager capabilities — exempted in `AIToolOrchestrator.liveStatusTools`).
+  2. `set_screen_timeout` (safe `WRITE_SETTINGS` check + `Settings.System.SCREEN_OFF_TIMEOUT` update with user-friendly fallback prompt to grant Modify System Settings).
+  3. `set_stream_volume` (percentage or step control for `media`, `ring`, `alarm`, `notification`, `call` streams via `AudioManager`).
+  4. `open_system_settings_panel` (opens Android Settings panels: `wifi`, `bluetooth`, `mobile_data`, `display`, `sound`, `battery`, `location`, `apps`, `accessibility`, `security`, `storage`, `all_settings`).
+  5. `audio_routing_and_bt_info` (reports active audio output route: speaker, wired headset, Bluetooth A2DP/SCO/BLE, plus connected BT audio devices — exempted in `AIToolOrchestrator.liveStatusTools`).
