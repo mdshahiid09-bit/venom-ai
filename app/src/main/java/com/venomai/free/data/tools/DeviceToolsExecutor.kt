@@ -722,12 +722,115 @@ class DeviceToolsExecutor(
     @Volatile private var lastYouTubeQuery: String = ""
     @Volatile private var lastYouTubeAttemptMs: Long = 0L
 
+    private suspend fun executeYouTubeChannelSub(
+        channelName: String,
+        subscribe: Boolean,
+        confirmed: Boolean
+    ): ToolExecutionResult {
+        if (channelName.isBlank()) {
+            return ToolExecutionResult(
+                responseText = "Please specify the YouTube channel name (for example, MrBeast).",
+                chatNotice = "Missing channel name",
+                isError = true
+            )
+        }
+        if (!subscribe && !confirmed) {
+            return ToolExecutionResult(
+                responseText = "CONFIRMATION_REQUIRED: Ask the user to confirm before unsubscribing from '$channelName' on YouTube. Once confirmed, call play_youtube with action='unsubscribe_channel', query='$channelName', and confirm=true.",
+                chatNotice = "Confirm unsubscribe $channelName?"
+            )
+        }
+        if (!VenomAccessibilityService.isRunning()) {
+            return ToolExecutionResult(
+                responseText = "Venom Accessibility Service is not running. Enable it in Settings -> Accessibility so I can subscribe/unsubscribe on YouTube.",
+                chatNotice = "Enable Accessibility",
+                isError = true
+            )
+        }
+        val deferred = VenomAccessibilityService.armYouTubeChannelSubscription(
+            channelName = channelName,
+            subscribe = subscribe,
+            setBellAll = subscribe,
+            windowMs = 24_000L
+        )
+        val launched = withTimeoutOrNull(4_000L) { launchYouTubeSearch("$channelName channel") } ?: false
+        if (!launched) {
+            return ToolExecutionResult(
+                responseText = "Could not open YouTube app to find '$channelName'.",
+                chatNotice = "YouTube launch failed",
+                isError = true
+            )
+        }
+        val outcome = withTimeoutOrNull(24_500L) { deferred.await() }
+            ?: VenomAccessibilityService.YouTubeChannelSubResult.CHANNEL_NOT_FOUND_TIMEOUT
+        return when (outcome) {
+            VenomAccessibilityService.YouTubeChannelSubResult.SUBSCRIBED_BELL_ALL -> ToolExecutionResult(
+                responseText = "VERIFIED_SUBSCRIBED_BELL_ALL: Subscribed to '$channelName' on YouTube and set notification bell to All.",
+                chatNotice = "Subscribed + Bell All ($channelName)"
+            )
+            VenomAccessibilityService.YouTubeChannelSubResult.SUBSCRIBED_BELL_SKIPPED -> ToolExecutionResult(
+                responseText = "VERIFIED_SUBSCRIBED: Subscribed to '$channelName' on YouTube.",
+                chatNotice = "Subscribed ($channelName)"
+            )
+            VenomAccessibilityService.YouTubeChannelSubResult.ALREADY_SUBSCRIBED_BELL_ALL -> ToolExecutionResult(
+                responseText = "ALREADY_SUBSCRIBED_BELL_ALL: '$channelName' was already subscribed; ensured notification bell is set to All.",
+                chatNotice = "Bell set to All ($channelName)"
+            )
+            VenomAccessibilityService.YouTubeChannelSubResult.UNSUBSCRIBED -> ToolExecutionResult(
+                responseText = "VERIFIED_UNSUBSCRIBED: Unsubscribed from '$channelName' on YouTube.",
+                chatNotice = "Unsubscribed ($channelName)"
+            )
+            VenomAccessibilityService.YouTubeChannelSubResult.NOT_SUBSCRIBED -> ToolExecutionResult(
+                responseText = "NOT_SUBSCRIBED: You are not currently subscribed to '$channelName' on YouTube.",
+                chatNotice = "Not subscribed ($channelName)"
+            )
+            VenomAccessibilityService.YouTubeChannelSubResult.SERVICE_NOT_RUNNING -> ToolExecutionResult(
+                responseText = "Accessibility Service stopped while updating YouTube subscription for '$channelName'.",
+                chatNotice = "Accessibility stopped",
+                isError = true
+            )
+            VenomAccessibilityService.YouTubeChannelSubResult.CHANNEL_NOT_FOUND_TIMEOUT -> ToolExecutionResult(
+                responseText = "Opened YouTube search for '$channelName', but could not auto-complete subscription step within timeout. Please tap manually on screen.",
+                chatNotice = "YouTube channel timeout",
+                isError = true
+            )
+        }
+    }
+
     private suspend fun executePlayYouTube(args: JsonObject): ToolExecutionResult {
         val action = args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty().ifBlank { "play" }
-        val query = args["query"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        var query = args["query"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val confirmed = args["confirm"]?.jsonPrimitive?.booleanOrNull == true
+
+        if (action in setOf("subscribe_channel", "subscribe")) {
+            return executeYouTubeChannelSub(query, subscribe = true, confirmed = true)
+        }
+        if (action in setOf("unsubscribe_channel", "unsubscribe")) {
+            return executeYouTubeChannelSub(query, subscribe = false, confirmed = confirmed)
+        }
 
         if (action in setOf("pause", "resume", "next", "previous", "stop")) {
             return executeYouTubePlaybackControl(action)
+        }
+
+        if (action == "play_random_hindi" ||
+            (query.contains("random", ignoreCase = true) && query.contains("hindi", ignoreCase = true))
+        ) {
+            val hindiPool = listOf(
+                "Kesariya Arijit Singh official video",
+                "Apna Bana Le Arijit Singh",
+                "Chaleya Jawan song official",
+                "Tum Hi Ho Arijit Singh",
+                "Raataan Lambiyan official song",
+                "Heeriye Arijit Singh official",
+                "Pehle Bhi Main Animal song",
+                "O Maahi Dunki song",
+                "Ve Kamleya song official",
+                "Tera Ban Jaunga Kabir Singh",
+                "Shayad Love Aaj Kal Arijit Singh",
+                "Sajni Laapataa Ladies song"
+            )
+            query = hindiPool.random()
         }
 
         if (query.isEmpty()) {
@@ -1110,8 +1213,118 @@ class DeviceToolsExecutor(
         return ToolExecutionResult(responseText = result, chatNotice = result)
     }
 
+    private suspend fun executePlayStoreInstall(appName: String): ToolExecutionResult {
+        com.venomai.free.automation.AppInstallMonitorEngine.watchForInstall(appName)
+        val encoded = URLEncoder.encode(appName, "UTF-8")
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("market://search?q=$encoded&c=apps")).apply {
+            setPackage("com.android.vending")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val deferred = VenomAccessibilityService.armPlayStoreAutoInstall(appName, 18_000L)
+        val launched = launchIntentSafelyOnMain(intent)
+        if (!launched.isSuccess) {
+            return ToolExecutionResult(
+                responseText = "Failed to open Google Play Store for '$appName'.",
+                chatNotice = "Play Store failed",
+                isError = true
+            )
+        }
+        val outcome = withTimeoutOrNull(18_500L) { deferred.await() }
+            ?: VenomAccessibilityService.PlayStoreInstallResult.BUTTON_NOT_FOUND_TIMEOUT
+        return when (outcome) {
+            VenomAccessibilityService.PlayStoreInstallResult.INSTALL_STARTED -> ToolExecutionResult(
+                responseText = "INSTALL_STARTED: Opened Play Store and tapped Install for '$appName'. Live install monitor is active — I will announce automatically the moment '$appName' finishes installing!",
+                chatNotice = "Installing $appName..."
+            )
+            VenomAccessibilityService.PlayStoreInstallResult.ALREADY_INSTALLED -> ToolExecutionResult(
+                responseText = "ALREADY_INSTALLED: '$appName' is already installed on this phone. Ask if the user wants to open it.",
+                chatNotice = "$appName already installed"
+            )
+            VenomAccessibilityService.PlayStoreInstallResult.SERVICE_NOT_RUNNING -> ToolExecutionResult(
+                responseText = "Opened Play Store search for '$appName', but Accessibility Service is not running so please tap Install manually. I will still announce once installed.",
+                chatNotice = "Tap Install in Play Store"
+            )
+            VenomAccessibilityService.PlayStoreInstallResult.BUTTON_NOT_FOUND_TIMEOUT -> ToolExecutionResult(
+                responseText = "Opened Play Store search for '$appName', but could not auto-tap Install. Please tap Install manually — live monitor is active and will announce once installed.",
+                chatNotice = "Opened Play Store ($appName)"
+            )
+        }
+    }
+
+    private suspend fun executeAppUninstall(appName: String, confirmed: Boolean): ToolExecutionResult {
+        val pm = appContext.packageManager
+        val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val resolveList = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.queryIntentActivities(launcherIntent, PackageManager.ResolveInfoFlags.of(0L))
+        } else {
+            @Suppress("DEPRECATION")
+            pm.queryIntentActivities(launcherIntent, 0)
+        }
+        val match = resolveList.firstOrNull { info ->
+            val lbl = info.loadLabel(pm).toString().trim()
+            lbl.equals(appName, ignoreCase = true) || lbl.contains(appName, ignoreCase = true)
+        } ?: return ToolExecutionResult(
+            responseText = "App '$appName' is not installed on this phone.",
+            chatNotice = "Not installed",
+            isError = true
+        )
+        val pkg = match.activityInfo.packageName
+        val label = match.loadLabel(pm).toString().trim()
+        if (!confirmed) {
+            return ToolExecutionResult(
+                responseText = "CONFIRMATION_REQUIRED: Ask the user to confirm before uninstalling '$label' ($pkg). Once user confirms, call open_app with name='uninstall:$label' and confirm=true.",
+                chatNotice = "Confirm uninstall $label?"
+            )
+        }
+        com.venomai.free.automation.AppInstallMonitorEngine.watchForUninstall(pkg, label)
+        val intent = Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg")).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val deferred = VenomAccessibilityService.armUninstallAutoConfirm(10_000L)
+        val launched = launchIntentSafelyOnMain(intent)
+        if (!launched.isSuccess) {
+            return ToolExecutionResult("Could not open uninstall dialog for '$label'.", "Uninstall failed", isError = true)
+        }
+        val ok = withTimeoutOrNull(10_500L) { deferred.await() } == true
+        return if (ok) {
+            ToolExecutionResult(
+                responseText = "UNINSTALL_CONFIRMED: Confirmed uninstall for '$label'. Android is removing it now.",
+                chatNotice = "Uninstalling $label"
+            )
+        } else {
+            ToolExecutionResult(
+                responseText = "Opened Android uninstall prompt for '$label'. Please tap OK/Uninstall on screen if not auto-confirmed.",
+                chatNotice = "Confirm uninstall ($label)"
+            )
+        }
+    }
+
     private suspend fun executeOpenApp(args: JsonObject): ToolExecutionResult {
-        val query = args["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val rawAction = args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+        val rawName = args["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val confirmed = args["confirm"]?.jsonPrimitive?.booleanOrNull == true
+
+        // Support Play Store auto-install via open_app(name="install:Instagram") or action="install"
+        if (rawAction == "install" || rawAction == "download" ||
+            rawName.startsWith("install:", ignoreCase = true) || rawName.startsWith("download:", ignoreCase = true)
+        ) {
+            val appName = rawName.substringAfter(":", rawName).trim()
+            if (appName.isBlank()) {
+                return ToolExecutionResult("Missing app name to install from Play Store.", "empty app name", isError = true)
+            }
+            return executePlayStoreInstall(appName)
+        }
+
+        // Support confirmed uninstall via open_app(name="uninstall:Instagram", confirm=true) or action="uninstall"
+        if (rawAction == "uninstall" || rawName.startsWith("uninstall:", ignoreCase = true)) {
+            val appName = rawName.substringAfter(":", rawName).trim()
+            if (appName.isBlank()) {
+                return ToolExecutionResult("Missing app name to uninstall.", "empty app name", isError = true)
+            }
+            return executeAppUninstall(appName, confirmed)
+        }
+
+        val query = rawName
         if (query.isEmpty()) {
             return ToolExecutionResult(
                 responseText = "app not found: empty app name",

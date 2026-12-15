@@ -459,6 +459,34 @@ class GeminiLiveClient(
      * so follow-up voice questions immediately understand attached images without triggering a
      * duplicate spoken response.
      */
+    /**
+     * Sends a guaranteed spoken directive via clientContent(turnComplete = true) so even
+     * Gemini 3.8 Live with an open PCM mic stream IMMEDIATELY speaks a reaction/announcement!
+     */
+    fun sendGuaranteedSpokenDirective(directiveText: String): Boolean {
+        val ws = webSocket ?: return false
+        if (!isSetupCompleted.get() || directiveText.isBlank()) return false
+        if (pendingLocalInterruptRotation) {
+            activeResponseId = null
+            activeChunkIndex = 0
+            pendingLocalInterruptRotation = false
+        }
+        val payload = buildJsonObject {
+            put("clientContent", buildJsonObject {
+                put("turns", buildJsonArray {
+                    add(buildJsonObject {
+                        put("role", "user")
+                        put("parts", buildJsonArray {
+                            add(buildJsonObject { put("text", directiveText.take(1800)) })
+                        })
+                    })
+                })
+                put("turnComplete", true)
+            })
+        }
+        return ws.send(payload.toString())
+    }
+
     fun injectSilentContext(contextText: String): Boolean {
         val ws = webSocket ?: return false
         if (!isSetupCompleted.get() || contextText.isBlank()) return false
@@ -710,17 +738,21 @@ class GeminiLiveClient(
             },
             buildJsonObject {
                 put("name", "play_youtube")
-                put("description", "Search and play a song/video on YouTube, or control active YouTube playback (pause, resume, next, previous, stop).")
+                put("description", "Search & play a song/video on YouTube, control playback, or subscribe (with notification bell set to All) / unsubscribe a YouTube channel.")
                 put("parameters", buildJsonObject {
                     put("type", "OBJECT")
                     put("properties", buildJsonObject {
                         put("action", buildJsonObject {
                             put("type", "STRING")
-                            put("description", "Playback action: 'play' (default), 'pause', 'resume', 'next', 'previous', or 'stop'")
+                            put("description", "Action: 'play' (default), 'play_random_hindi', 'subscribe_channel' (auto-subscribes + sets bell to All), 'unsubscribe_channel' (requires confirm=true), 'pause', 'resume', 'next', 'previous', or 'stop'")
                         })
                         put("query", buildJsonObject {
                             put("type", "STRING")
-                            put("description", "Song or video name to search & play on YouTube (required when action is 'play' or playing another song)")
+                            put("description", "Song/video name or YouTube channel name (e.g. 'MrBeast')")
+                        })
+                        put("confirm", buildJsonObject {
+                            put("type", "BOOLEAN")
+                            put("description", "Set true ONLY after user confirms 'unsubscribe_channel'")
                         })
                     })
                     put("required", buildJsonArray { })
@@ -1417,17 +1449,25 @@ class GeminiLiveClient(
         private fun buildTaskAgentAndTerminalToolDeclarations(): List<JsonObject> = listOf(
             buildJsonObject {
                 put("name", "task_agent_gateway")
-                put("description", "Dispatch multi-step tasks (folder/file creation, writing detailed content, duplicate APK scans, image/video generation) to the Chat Tasks tab AI provider, inspect live progress, or confirm/cancel pending destructive actions.")
+                put("description", "Run long chronological multi-step phone command chains with exact delays (run_command_chain), schedule precision timed voice wake-up/notify alerts (voice_wakeup), cancel active chains (cancel_command_chain), or dispatch file/content/image/video tasks to Chat Tasks tab.")
                 put("parameters", buildJsonObject {
                     put("type", "OBJECT")
                     put("properties", buildJsonObject {
                         put("action", buildJsonObject {
                             put("type", "STRING")
-                            put("description", "One of: run_task, inspect_status, confirm_pending, cancel_pending, generate_image, generate_video")
+                            put("description", "One of: run_command_chain, voice_wakeup, cancel_command_chain, run_task, inspect_status, confirm_pending, cancel_pending, generate_image, generate_video")
                         })
                         put("prompt", buildJsonObject {
                             put("type", "STRING")
-                            put("description", "Full task, image, or video instruction from the user")
+                            put("description", "Chain title, voice wake-up message, or task instruction")
+                        })
+                        put("delay_seconds", buildJsonObject {
+                            put("type", "INTEGER")
+                            put("description", "Exact countdown seconds for action='voice_wakeup' (e.g. 10, 15, 60)")
+                        })
+                        put("steps_json", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "JSON array for action='run_command_chain', e.g. [{\"tool\":\"play_youtube\",\"args\":{\"action\":\"play_random_hindi\"},\"delay_seconds\":0,\"label\":\"Play Hindi song\"},{\"tool\":\"open_app\",\"args\":{\"name\":\"Instagram\"},\"delay_seconds\":4,\"label\":\"Open Instagram\"},{\"tool\":\"set_torch\",\"args\":{\"enabled\":true},\"delay_seconds\":10,\"label\":\"Flashlight ON\"},{\"tool\":\"set_torch\",\"args\":{\"enabled\":false},\"delay_seconds\":15,\"label\":\"Flashlight OFF\"}]")
                         })
                     })
                     put("required", buildJsonArray { add("action") })

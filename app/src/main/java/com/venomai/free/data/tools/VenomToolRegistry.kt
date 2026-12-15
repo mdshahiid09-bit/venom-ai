@@ -352,6 +352,39 @@ class VenomToolRegistry(context: Context) {
     private suspend fun executeTaskAgentGateway(args: JsonObject): ToolExecutionResult {
         val action = args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
         val prompt = args["prompt"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+
+        // Local precision timed voice wake-up & chronological multi-step command chain engine
+        when (action) {
+            "voice_wakeup", "timed_notify", "schedule_wakeup" -> {
+                val delaySec = args["delay_seconds"]?.jsonPrimitive?.intOrNull
+                    ?: args["seconds"]?.jsonPrimitive?.intOrNull
+                    ?: 10
+                val msg = prompt.ifBlank {
+                    args["message"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                }
+                return com.venomai.free.automation.TimedActionSchedulerEngine.scheduleVoiceWakeup(
+                    context = appContext,
+                    delaySeconds = delaySec,
+                    message = msg
+                )
+            }
+            "run_command_chain", "multi_command", "run_multi_step" -> {
+                val stepsJson = args["steps_json"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                return com.venomai.free.automation.TimedActionSchedulerEngine.startTimedCommandChain(
+                    context = appContext,
+                    title = prompt.ifBlank { "Multi-Step Command" },
+                    stepsJson = stepsJson
+                )
+            }
+            "cancel_command_chain", "cancel_timers" -> {
+                val count = com.venomai.free.automation.TimedActionSchedulerEngine.cancelAll(appContext)
+                return ToolExecutionResult(
+                    responseText = if (count > 0) "Cancelled $count active timed command/timer job(s)." else "No active timed commands or timers were running.",
+                    chatNotice = "Cancelled ($count)"
+                )
+            }
+        }
+
         val orch = getOrCreateTaskOrchestrator()
         return when (action) {
             "run_task" -> {

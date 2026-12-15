@@ -492,7 +492,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             val previewPrompt = pendingVoicePreviewPrompt
             if (previewPrompt != null) {
                 pendingVoicePreviewPrompt = null
-                liveClient.sendTextMessage(previewPrompt)
+                liveClient.sendGuaranteedSpokenDirective(previewPrompt)
             }
             _uiState.update { state ->
                 state.copy(
@@ -4644,7 +4644,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         if (!liveClient.isConnected()) return
         val directive = com.venomai.free.brain.LiveSettingsReactionEngine.buildInstantReactionPrompt(changeSummary)
         addLog("LIVE_REACT", "Instant setting reaction: $changeSummary")
-        liveClient.sendTextMessage(directive)
+        liveClient.sendGuaranteedSpokenDirective(directive)
     }
 
     @Volatile private var lastAnnouncedUpdateTag: String? = null
@@ -5843,6 +5843,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updateUltraBatterySaverConfig(config: com.venomai.free.data.model.UltraBatterySaverConfig) {
+        notifyInstantLiveSettingChange("Ultra Battery Saver updated (enabled=${config.enabled})")
         val safe = config.copy(autoThresholdPercent = config.clampedThreshold())
         storage.saveUltraBatterySaverConfig(safe)
         _uiState.update { it.copy(ultraBatterySaver = safe) }
@@ -7105,6 +7106,21 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun startContinuousLiveScreenVision() {
         com.venomai.free.brain.DeviceHomeAwarenessEngine.ensureTorchTrackerRegistered(appContext)
+        com.venomai.free.automation.AppInstallMonitorEngine.register(appContext) { directive ->
+            if (liveClient.isConnected()) liveClient.sendGuaranteedSpokenDirective(directive) else false
+        }
+        com.venomai.free.automation.TimedActionSchedulerEngine.registerCallbacks(
+            onLiveAnnounce = { directive ->
+                if (liveClient.isConnected()) liveClient.sendGuaranteedSpokenDirective(directive) else false
+            },
+            onExecuteStepTool = { stepToolName, stepArgs ->
+                if (phaseToolRegistry.handles(stepToolName)) {
+                    phaseToolRegistry.execute(stepToolName, stepArgs)
+                } else {
+                    toolsExecutor.execute(stepToolName, stepArgs)
+                }
+            }
+        )
         recentExecutedToolCalls.clear()
         liveScreenVisionJob?.cancel()
         liveScreenVisionJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {

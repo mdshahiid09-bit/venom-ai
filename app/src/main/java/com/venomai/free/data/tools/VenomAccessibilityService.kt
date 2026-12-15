@@ -29,6 +29,31 @@ class VenomAccessibilityService : AccessibilityService() {
         SERVICE_NOT_RUNNING
     }
 
+    enum class WhatsAppDeleteResult {
+        DELETED_FOR_EVERYONE,
+        DELETED_FOR_ME,
+        DELETE_FOR_EVERYONE_UNAVAILABLE,
+        MESSAGE_NOT_FOUND_TIMEOUT,
+        SERVICE_NOT_RUNNING
+    }
+
+    enum class PlayStoreInstallResult {
+        INSTALL_STARTED,
+        ALREADY_INSTALLED,
+        BUTTON_NOT_FOUND_TIMEOUT,
+        SERVICE_NOT_RUNNING
+    }
+
+    enum class YouTubeChannelSubResult {
+        SUBSCRIBED_BELL_ALL,
+        SUBSCRIBED_BELL_SKIPPED,
+        ALREADY_SUBSCRIBED_BELL_ALL,
+        UNSUBSCRIBED,
+        NOT_SUBSCRIBED,
+        CHANNEL_NOT_FOUND_TIMEOUT,
+        SERVICE_NOT_RUNNING
+    }
+
     private val mainHandler = Handler(Looper.getMainLooper())
     private val whatsappPoller = object : Runnable {
         override fun run() {
@@ -45,6 +70,62 @@ class VenomAccessibilityService : AccessibilityService() {
             }
         }
     }
+    private val playStorePoller = object : Runnable {
+        override fun run() {
+            val exp = pendingPlayStoreExpiresAtMs.get()
+            if (exp == 0L) return
+            if (System.currentTimeMillis() > exp) {
+                finishPlayStoreAttempt(PlayStoreInstallResult.BUTTON_NOT_FOUND_TIMEOUT)
+                return
+            }
+            if (!tryExecutePlayStoreAutoInstall()) {
+                mainHandler.postDelayed(this, 450L)
+            }
+        }
+    }
+
+    private val uninstallPoller = object : Runnable {
+        override fun run() {
+            val exp = pendingUninstallExpiresAtMs.get()
+            if (exp == 0L) return
+            if (System.currentTimeMillis() > exp) {
+                finishUninstallAttempt(false)
+                return
+            }
+            if (!tryExecuteUninstallConfirm()) {
+                mainHandler.postDelayed(this, 350L)
+            }
+        }
+    }
+
+    private val waDeletePoller = object : Runnable {
+        override fun run() {
+            val exp = pendingWaDeleteExpiresAtMs.get()
+            if (exp == 0L) return
+            if (System.currentTimeMillis() > exp) {
+                finishWaDeleteAttempt(WhatsAppDeleteResult.MESSAGE_NOT_FOUND_TIMEOUT)
+                return
+            }
+            if (!tryExecuteWhatsAppDelete()) {
+                mainHandler.postDelayed(this, 400L)
+            }
+        }
+    }
+
+    private val ytSubPoller = object : Runnable {
+        override fun run() {
+            val exp = pendingYtSubExpiresAtMs.get()
+            if (exp == 0L) return
+            if (System.currentTimeMillis() > exp) {
+                finishYtSubAttempt(YouTubeChannelSubResult.CHANNEL_NOT_FOUND_TIMEOUT)
+                return
+            }
+            if (!tryExecuteYouTubeChannelSub()) {
+                mainHandler.postDelayed(this, 450L)
+            }
+        }
+    }
+
     private val youtubePoller = object : Runnable {
         override fun run() {
             val expiresAt = pendingYoutubeExpiresAtMs.get()
@@ -187,6 +268,321 @@ class VenomAccessibilityService : AccessibilityService() {
             if (hasNotOnWhatsAppDialog(node.getChild(i))) return true
         }
         return false
+    }
+
+    private fun tryExecutePlayStoreAutoInstall(): Boolean {
+        val exp = pendingPlayStoreExpiresAtMs.get()
+        if (exp == 0L) return true
+        if (System.currentTimeMillis() > exp) {
+            finishPlayStoreAttempt(PlayStoreInstallResult.BUTTON_NOT_FOUND_TIMEOUT)
+            return true
+        }
+        val root = rootInActiveWindow ?: return false
+        val pkg = root.packageName?.toString().orEmpty()
+        if (pkg != "com.android.vending") return false
+
+        // 1. Check if Install button is already visible
+        val installLabels = listOf("Install", "इंस्टॉल करें", "Get")
+        for (lbl in installLabels) {
+            val btn = findClickableByTextOrDesc(root, lbl)
+            if (btn != null && btn.isEnabled) {
+                val clicked = btn.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                if (clicked) {
+                    finishPlayStoreAttempt(PlayStoreInstallResult.INSTALL_STARTED)
+                    return true
+                }
+            }
+        }
+
+        // 2. Check if already installed ("Open" / "Uninstall" visible on app detail page)
+        val openBtn = findClickableByTextOrDesc(root, "Uninstall") ?: findClickableByTextOrDesc(root, "अनइंस्टॉल करें")
+        if (openBtn != null) {
+            finishPlayStoreAttempt(PlayStoreInstallResult.ALREADY_INSTALLED)
+            return true
+        }
+
+        // 3. On search results list, tap the top matching app row once to open detail page
+        val targetApp = pendingPlayStoreAppName
+        if (targetApp.isNotBlank() && !playStoreOpenedResultCard) {
+            val matchNode = findNodeContainingText(root, targetApp)
+            val clickable = findClickableSelfOrAncestor(matchNode)
+            if (clickable != null) {
+                if (clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                    playStoreOpenedResultCard = true
+                }
+            }
+        }
+        return false
+    }
+
+    private fun tryExecuteUninstallConfirm(): Boolean {
+        val exp = pendingUninstallExpiresAtMs.get()
+        if (exp == 0L) return true
+        if (System.currentTimeMillis() > exp) {
+            finishUninstallAttempt(false)
+            return true
+        }
+        val root = rootInActiveWindow ?: return false
+        val pkg = root.packageName?.toString().orEmpty()
+        if (!pkg.contains("packageinstaller", ignoreCase = true) && !pkg.contains("permissioncontroller", ignoreCase = true)) {
+            return false
+        }
+        val confirmLabels = listOf("OK", "Uninstall", "ठीक है", "अनइंस्टॉल करें")
+        for (lbl in confirmLabels) {
+            val btn = findClickableByTextOrDesc(root, lbl)
+            if (btn != null && btn.isEnabled) {
+                if (btn.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                    finishUninstallAttempt(true)
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    private fun tryExecuteWhatsAppDelete(): Boolean {
+        val exp = pendingWaDeleteExpiresAtMs.get()
+        if (exp == 0L) return true
+        if (System.currentTimeMillis() > exp) {
+            finishWaDeleteAttempt(WhatsAppDeleteResult.MESSAGE_NOT_FOUND_TIMEOUT)
+            return true
+        }
+        val root = rootInActiveWindow ?: return false
+        val pkg = root.packageName?.toString().orEmpty()
+        if (pkg != "com.whatsapp" && pkg != "com.whatsapp.w4b") return false
+
+        // Stage 3: Delete confirmation dialog is open -> click Delete for everyone / Delete for me
+        if (waDeleteStage == 2) {
+            val dfeBtn = findClickableByTextOrDesc(root, "Delete for everyone")
+                ?: findClickableByTextOrDesc(root, "सभी के लिए मिटाएँ")
+            val dfmBtn = findClickableByTextOrDesc(root, "Delete for me")
+                ?: findClickableByTextOrDesc(root, "मेरे लिए मिटाएँ")
+
+            if (pendingWaDeleteForEveryone) {
+                if (dfeBtn != null && dfeBtn.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                    finishWaDeleteAttempt(WhatsAppDeleteResult.DELETED_FOR_EVERYONE)
+                    return true
+                }
+                if (dfmBtn != null) {
+                    // Dialog is open, but "Delete for everyone" is not offered
+                    finishWaDeleteAttempt(WhatsAppDeleteResult.DELETE_FOR_EVERYONE_UNAVAILABLE)
+                    return true
+                }
+            } else {
+                if (dfmBtn != null && dfmBtn.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                    finishWaDeleteAttempt(WhatsAppDeleteResult.DELETED_FOR_ME)
+                    return true
+                }
+            }
+            return false
+        }
+
+        // Stage 2: Message selected -> click top toolbar Delete trash icon
+        if (waDeleteStage == 1) {
+            val delById = root.findAccessibilityNodeInfosByViewId("$pkg:id/menuitem_delete")
+                ?.firstOrNull { it.isEnabled }
+            val delBtn = findClickableSelfOrAncestor(delById)
+                ?: findClickableByTextOrDesc(root, "Delete")
+                ?: findClickableByTextOrDesc(root, "मिटाएँ")
+            if (delBtn != null && delBtn.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                waDeleteStage = 2
+                return false
+            }
+            return false
+        }
+
+        // Stage 1: Find target message bubble (matching text or bottom-most message) and LONG CLICK it
+        val msgNodes = root.findAccessibilityNodeInfosByViewId("$pkg:id/message_text").orEmpty()
+        if (msgNodes.isEmpty()) return false
+        val targetQuery = pendingWaDeleteText
+        val targetNode = if (targetQuery.isNotBlank()) {
+            msgNodes.lastOrNull { it.text?.toString()?.contains(targetQuery, ignoreCase = true) == true }
+                ?: msgNodes.last()
+        } else {
+            msgNodes.last()
+        }
+        val longClickable = findLongClickableSelfOrAncestor(targetNode) ?: targetNode
+        if (longClickable.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)) {
+            waDeleteStage = 1
+        }
+        return false
+    }
+
+    private fun findLongClickableSelfOrAncestor(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+        var cur = node
+        var depth = 0
+        while (cur != null && depth < 6) {
+            if (cur.isLongClickable && cur.isEnabled) return cur
+            cur = cur.parent
+            depth++
+        }
+        return null
+    }
+
+    private fun findClickableByTextOrDesc(node: AccessibilityNodeInfo?, target: String): AccessibilityNodeInfo? {
+        if (node == null) return null
+        val t = node.text?.toString()?.trim().orEmpty()
+        val d = node.contentDescription?.toString()?.trim().orEmpty()
+        if (t.equals(target, ignoreCase = true) || d.equals(target, ignoreCase = true)) {
+            findClickableSelfOrAncestor(node)?.let { return it }
+        }
+        for (i in 0 until node.childCount) {
+            findClickableByTextOrDesc(node.getChild(i), target)?.let { return it }
+        }
+        return null
+    }
+
+    private fun findNodeContainingText(node: AccessibilityNodeInfo?, needle: String): AccessibilityNodeInfo? {
+        if (node == null) return null
+        val t = node.text?.toString()?.trim().orEmpty()
+        if (t.isNotEmpty() && t.contains(needle, ignoreCase = true)) return node
+        for (i in 0 until node.childCount) {
+            findNodeContainingText(node.getChild(i), needle)?.let { return it }
+        }
+        return null
+    }
+
+    private fun tryExecuteYouTubeChannelSub(): Boolean {
+        val exp = pendingYtSubExpiresAtMs.get()
+        if (exp == 0L) return true
+        if (System.currentTimeMillis() > exp) {
+            finishYtSubAttempt(YouTubeChannelSubResult.CHANNEL_NOT_FOUND_TIMEOUT)
+            return true
+        }
+        val root = rootInActiveWindow ?: return false
+        val pkg = root.packageName?.toString().orEmpty()
+        if (pkg != "com.google.android.youtube") return false
+
+        val wantSubscribe = pendingYtSubSubscribeMode
+        val targetChannel = pendingYtSubChannelName
+
+        if (wantSubscribe) {
+            // Stage 2: Notification Bell bottom sheet open -> tap "All"
+            if (ytSubStage == 2) {
+                val allBtn = findClickableByTextOrDesc(root, "All")
+                    ?: findClickableByTextOrDesc(root, "सभी")
+                    ?: findNodeContainingText(root, "All")?.let { findClickableSelfOrAncestor(it) }
+                if (allBtn != null && allBtn.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                    val res = if (ytSubWasAlreadySubscribed) {
+                        YouTubeChannelSubResult.ALREADY_SUBSCRIBED_BELL_ALL
+                    } else {
+                        YouTubeChannelSubResult.SUBSCRIBED_BELL_ALL
+                    }
+                    finishYtSubAttempt(res)
+                    return true
+                }
+                return false
+            }
+
+            // Stage 1: Subscribed -> tap "Subscribed" / Bell pill to open notification options
+            if (ytSubStage == 1) {
+                if (!pendingYtSubSetBellAll) {
+                    finishYtSubAttempt(YouTubeChannelSubResult.SUBSCRIBED_BELL_SKIPPED)
+                    return true
+                }
+                val bellBtn = findClickableByTextOrDesc(root, "Subscribed")
+                    ?: findClickableByTextOrDesc(root, "सदस्यता ली गई")
+                    ?: findNodeContainingDescKeyword(root, "notification")
+                    ?: findNodeContainingDescKeyword(root, "Subscribed")
+                if (bellBtn != null && bellBtn.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                    ytSubStage = 2
+                    return false
+                }
+                return false
+            }
+
+            // Stage 0: Find "Subscribe" button (or "Subscribed" if already subscribed)
+            val subBtn = findClickableByTextOrDesc(root, "Subscribe")
+                ?: findClickableByTextOrDesc(root, "सदस्यता लें")
+            if (subBtn != null && subBtn.isEnabled) {
+                if (subBtn.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                    ytSubWasAlreadySubscribed = false
+                    ytSubStage = 1
+                    return false
+                }
+            }
+            val alreadySub = findClickableByTextOrDesc(root, "Subscribed")
+                ?: findClickableByTextOrDesc(root, "सदस्यता ली गई")
+            if (alreadySub != null && alreadySub.isEnabled) {
+                ytSubWasAlreadySubscribed = true
+                if (pendingYtSubSetBellAll && alreadySub.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                    ytSubStage = 2
+                    return false
+                }
+                finishYtSubAttempt(YouTubeChannelSubResult.ALREADY_SUBSCRIBED_BELL_ALL)
+                return true
+            }
+
+            // If still on search results, tap matching channel row once to open channel page
+            if (targetChannel.isNotBlank() && !ytSubOpenedChannelPage) {
+                val matchNode = findNodeContainingText(root, targetChannel)
+                val clickable = findClickableSelfOrAncestor(matchNode)
+                if (clickable != null && clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                    ytSubOpenedChannelPage = true
+                }
+            }
+            return false
+        } else {
+            // UNSUBSCRIBE FLOW
+            // Stage 2: Confirm "Unsubscribe" dialog button
+            if (ytSubStage == 2) {
+                val confirmBtn = findClickableByTextOrDesc(root, "Unsubscribe")
+                    ?: findClickableByTextOrDesc(root, "सदस्यता छोड़ें")
+                    ?: findClickableByTextOrDesc(root, "OK")
+                if (confirmBtn != null && confirmBtn.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                    finishYtSubAttempt(YouTubeChannelSubResult.UNSUBSCRIBED)
+                    return true
+                }
+                return false
+            }
+
+            // Stage 1: Sheet open -> tap "Unsubscribe" menu row
+            if (ytSubStage == 1) {
+                val unsubOption = findClickableByTextOrDesc(root, "Unsubscribe")
+                    ?: findClickableByTextOrDesc(root, "सदस्यता छोड़ें")
+                if (unsubOption != null && unsubOption.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                    ytSubStage = 2
+                    return false
+                }
+                return false
+            }
+
+            // Stage 0: Find "Subscribed" pill and tap it
+            val subscribedBtn = findClickableByTextOrDesc(root, "Subscribed")
+                ?: findClickableByTextOrDesc(root, "सदस्यता ली गई")
+            if (subscribedBtn != null && subscribedBtn.isEnabled) {
+                if (subscribedBtn.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                    ytSubStage = 1
+                    return false
+                }
+            }
+            val notSubBtn = findClickableByTextOrDesc(root, "Subscribe")
+                ?: findClickableByTextOrDesc(root, "सदस्यता लें")
+            if (notSubBtn != null && ytSubOpenedChannelPage) {
+                finishYtSubAttempt(YouTubeChannelSubResult.NOT_SUBSCRIBED)
+                return true
+            }
+            if (targetChannel.isNotBlank() && !ytSubOpenedChannelPage) {
+                val matchNode = findNodeContainingText(root, targetChannel)
+                val clickable = findClickableSelfOrAncestor(matchNode)
+                if (clickable != null && clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                    ytSubOpenedChannelPage = true
+                }
+            }
+            return false
+        }
+    }
+
+    private fun findNodeContainingDescKeyword(node: AccessibilityNodeInfo?, keyword: String): AccessibilityNodeInfo? {
+        if (node == null) return null
+        val d = node.contentDescription?.toString()?.trim().orEmpty()
+        if (d.contains(keyword, ignoreCase = true)) {
+            findClickableSelfOrAncestor(node)?.let { return it }
+        }
+        for (i in 0 until node.childCount) {
+            findNodeContainingDescKeyword(node.getChild(i), keyword)?.let { return it }
+        }
+        return null
     }
 
     private fun tryClickFirstRealYouTubeVideo(): Boolean {
@@ -424,6 +820,145 @@ class VenomAccessibilityService : AccessibilityService() {
             pendingYoutubeExpiresAtMs.set(0L)
             youtubeResultDeferred?.complete(title)
             youtubeResultDeferred = null
+        }
+
+        private val pendingPlayStoreExpiresAtMs = AtomicLong(0L)
+        @Volatile private var pendingPlayStoreAppName: String = ""
+        @Volatile private var playStoreOpenedResultCard: Boolean = false
+        @Volatile private var playStoreDeferred: CompletableDeferred<PlayStoreInstallResult>? = null
+
+        private val pendingUninstallExpiresAtMs = AtomicLong(0L)
+        @Volatile private var uninstallDeferred: CompletableDeferred<Boolean>? = null
+
+        private val pendingWaDeleteExpiresAtMs = AtomicLong(0L)
+        @Volatile private var pendingWaDeleteText: String = ""
+        @Volatile private var pendingWaDeleteForEveryone: Boolean = true
+        @Volatile private var waDeleteStage: Int = 0
+        @Volatile private var waDeleteDeferred: CompletableDeferred<WhatsAppDeleteResult>? = null
+
+        fun armPlayStoreAutoInstall(appName: String, windowMs: Long = 18_000L): CompletableDeferred<PlayStoreInstallResult> {
+            finishPlayStoreAttempt(PlayStoreInstallResult.BUTTON_NOT_FOUND_TIMEOUT)
+            val deferred = CompletableDeferred<PlayStoreInstallResult>()
+            val svc = instance
+            if (svc == null) {
+                deferred.complete(PlayStoreInstallResult.SERVICE_NOT_RUNNING)
+                return deferred
+            }
+            pendingPlayStoreAppName = appName.trim()
+            playStoreOpenedResultCard = false
+            playStoreDeferred = deferred
+            pendingPlayStoreExpiresAtMs.set(System.currentTimeMillis() + windowMs)
+            svc.mainHandler.removeCallbacks(svc.playStorePoller)
+            svc.mainHandler.postDelayed(svc.playStorePoller, 500L)
+            return deferred
+        }
+
+        private fun finishPlayStoreAttempt(res: PlayStoreInstallResult) {
+            pendingPlayStoreExpiresAtMs.set(0L)
+            pendingPlayStoreAppName = ""
+            playStoreOpenedResultCard = false
+            instance?.let { it.mainHandler.removeCallbacks(it.playStorePoller) }
+            playStoreDeferred?.complete(res)
+            playStoreDeferred = null
+        }
+
+        fun armUninstallAutoConfirm(windowMs: Long = 10_000L): CompletableDeferred<Boolean> {
+            finishUninstallAttempt(false)
+            val deferred = CompletableDeferred<Boolean>()
+            val svc = instance
+            if (svc == null) {
+                deferred.complete(false)
+                return deferred
+            }
+            uninstallDeferred = deferred
+            pendingUninstallExpiresAtMs.set(System.currentTimeMillis() + windowMs)
+            svc.mainHandler.removeCallbacks(svc.uninstallPoller)
+            svc.mainHandler.postDelayed(svc.uninstallPoller, 400L)
+            return deferred
+        }
+
+        private fun finishUninstallAttempt(ok: Boolean) {
+            pendingUninstallExpiresAtMs.set(0L)
+            instance?.let { it.mainHandler.removeCallbacks(it.uninstallPoller) }
+            uninstallDeferred?.complete(ok)
+            uninstallDeferred = null
+        }
+
+        fun armWhatsAppDeleteMessage(
+            targetText: String = "",
+            deleteForEveryone: Boolean = true,
+            windowMs: Long = 14_000L
+        ): CompletableDeferred<WhatsAppDeleteResult> {
+            finishWaDeleteAttempt(WhatsAppDeleteResult.MESSAGE_NOT_FOUND_TIMEOUT)
+            val deferred = CompletableDeferred<WhatsAppDeleteResult>()
+            val svc = instance
+            if (svc == null) {
+                deferred.complete(WhatsAppDeleteResult.SERVICE_NOT_RUNNING)
+                return deferred
+            }
+            pendingWaDeleteText = targetText.trim()
+            pendingWaDeleteForEveryone = deleteForEveryone
+            waDeleteStage = 0
+            waDeleteDeferred = deferred
+            pendingWaDeleteExpiresAtMs.set(System.currentTimeMillis() + windowMs)
+            svc.mainHandler.removeCallbacks(svc.waDeletePoller)
+            svc.mainHandler.postDelayed(svc.waDeletePoller, 500L)
+            return deferred
+        }
+
+        private fun finishWaDeleteAttempt(res: WhatsAppDeleteResult) {
+            pendingWaDeleteExpiresAtMs.set(0L)
+            pendingWaDeleteText = ""
+            waDeleteStage = 0
+            instance?.let { it.mainHandler.removeCallbacks(it.waDeletePoller) }
+            waDeleteDeferred?.complete(res)
+            waDeleteDeferred = null
+        }
+
+        private val pendingYtSubExpiresAtMs = AtomicLong(0L)
+        @Volatile private var pendingYtSubChannelName: String = ""
+        @Volatile private var pendingYtSubSubscribeMode: Boolean = true
+        @Volatile private var pendingYtSubSetBellAll: Boolean = true
+        @Volatile private var ytSubStage: Int = 0
+        @Volatile private var ytSubOpenedChannelPage: Boolean = false
+        @Volatile private var ytSubWasAlreadySubscribed: Boolean = false
+        @Volatile private var ytSubDeferred: CompletableDeferred<YouTubeChannelSubResult>? = null
+
+        fun armYouTubeChannelSubscription(
+            channelName: String,
+            subscribe: Boolean = true,
+            setBellAll: Boolean = true,
+            windowMs: Long = 24_000L
+        ): CompletableDeferred<YouTubeChannelSubResult> {
+            finishYtSubAttempt(YouTubeChannelSubResult.CHANNEL_NOT_FOUND_TIMEOUT)
+            val deferred = CompletableDeferred<YouTubeChannelSubResult>()
+            val svc = instance
+            if (svc == null) {
+                deferred.complete(YouTubeChannelSubResult.SERVICE_NOT_RUNNING)
+                return deferred
+            }
+            pendingYtSubChannelName = channelName.trim()
+            pendingYtSubSubscribeMode = subscribe
+            pendingYtSubSetBellAll = setBellAll
+            ytSubStage = 0
+            ytSubOpenedChannelPage = false
+            ytSubWasAlreadySubscribed = false
+            ytSubDeferred = deferred
+            pendingYtSubExpiresAtMs.set(System.currentTimeMillis() + windowMs)
+            svc.mainHandler.removeCallbacks(svc.ytSubPoller)
+            svc.mainHandler.postDelayed(svc.ytSubPoller, 600L)
+            return deferred
+        }
+
+        private fun finishYtSubAttempt(res: YouTubeChannelSubResult) {
+            pendingYtSubExpiresAtMs.set(0L)
+            pendingYtSubChannelName = ""
+            ytSubStage = 0
+            ytSubOpenedChannelPage = false
+            ytSubWasAlreadySubscribed = false
+            instance?.let { it.mainHandler.removeCallbacks(it.ytSubPoller) }
+            ytSubDeferred?.complete(res)
+            ytSubDeferred = null
         }
 
         fun isRunning(): Boolean = instance != null
