@@ -5,6 +5,7 @@ import android.app.ActivityOptions
 import android.app.PendingIntent
 import android.content.ComponentName
 import android.os.Build
+import android.os.Bundle
 import android.content.Context
 import android.content.Intent
 import android.os.Handler
@@ -21,7 +22,29 @@ import java.util.concurrent.atomic.AtomicLong
 
 class VenomAccessibilityService : AccessibilityService() {
 
+    enum class WhatsAppSendResult {
+        VERIFIED_SENT,
+        NOT_ON_WHATSAPP,
+        SEND_BUTTON_NOT_FOUND_TIMEOUT,
+        SERVICE_NOT_RUNNING
+    }
+
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val whatsappPoller = object : Runnable {
+        override fun run() {
+            val expiresAt = pendingWhatsAppExpiresAtMs.get()
+            if (expiresAt == 0L) return
+
+            if (System.currentTimeMillis() > expiresAt) {
+                finishWhatsAppAttempt(WhatsAppSendResult.SEND_BUTTON_NOT_FOUND_TIMEOUT)
+                return
+            }
+
+            if (!tryExecuteWhatsAppAutoSend()) {
+                mainHandler.postDelayed(this, WHATSAPP_POLL_INTERVAL_MS)
+            }
+        }
+    }
     private val youtubePoller = object : Runnable {
         override fun run() {
             val expiresAt = pendingYoutubeExpiresAtMs.get()
@@ -46,22 +69,13 @@ class VenomAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val now = System.currentTimeMillis()
 
-        // 1. WhatsApp auto-send
+        // 1. WhatsApp verified auto-send
         val waExpires = pendingWhatsAppExpiresAtMs.get()
         if (waExpires != 0L) {
             if (now > waExpires) {
-                pendingWhatsAppExpiresAtMs.set(0L)
+                finishWhatsAppAttempt(WhatsAppSendResult.SEND_BUTTON_NOT_FOUND_TIMEOUT)
             } else {
-                val root = rootInActiveWindow
-                val pkg = root?.packageName?.toString().orEmpty()
-                if (root != null && (pkg == "com.whatsapp" || pkg == "com.whatsapp.w4b")) {
-                    val sendNode = findWhatsAppSendButton(root, pkg)
-                    if (sendNode != null && sendNode.isEnabled) {
-                        if (pendingWhatsAppExpiresAtMs.compareAndSet(waExpires, 0L)) {
-                            sendNode.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-                        }
-                    }
-                }
+                tryExecuteWhatsAppAutoSend()
             }
         }
 
@@ -74,6 +88,99 @@ class VenomAccessibilityService : AccessibilityService() {
                 tryClickFirstRealYouTubeVideo()
             }
         }
+    }
+
+    private fun tryExecuteWhatsAppAutoSend(): Boolean {
+        val expiresAt = pendingWhatsAppExpiresAtMs.get()
+        if (expiresAt == 0L) return true
+        val now = System.currentTimeMillis()
+        if (now > expiresAt) {
+            finishWhatsAppAttempt(WhatsAppSendResult.SEND_BUTTON_NOT_FOUND_TIMEOUT)
+            return true
+        }
+
+        val root = rootInActiveWindow ?: return false
+        val pkg = root.packageName?.toString().orEmpty()
+        if (pkg != "com.whatsapp" && pkg != "com.whatsapp.w4b") return false
+
+        if (hasNotOnWhatsAppDialog(root)) {
+            finishWhatsAppAttempt(WhatsAppSendResult.NOT_ON_WHATSAPP)
+            return true
+        }
+
+        val clickedAt = whatsappSendClickedAtMs
+        if (clickedAt > 0L) {
+            if (now - clickedAt < 350L) return false
+            if (isWhatsAppDraftCleared(root, pkg)) {
+                finishWhatsAppAttempt(WhatsAppSendResult.VERIFIED_SENT)
+                return true
+            }
+            if (now - clickedAt >= 900L && whatsappClickAttempts < 3) {
+                whatsappSendClickedAtMs = 0L
+            }
+            return false
+        }
+
+        val expectedMsg = pendingWhatsAppMessage
+        val entryNode = findWhatsAppEntryBox(root, pkg)
+        if (expectedMsg.isNotBlank() && entryNode != null && isEntryEmptyOrHint(entryNode) && !whatsappTextInjected) {
+            val bundle = Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, expectedMsg)
+            }
+            val injected = entryNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, bundle)
+            if (injected) {
+                whatsappTextInjected = true
+                return false
+            }
+        }
+
+        val sendNode = findWhatsAppSendButton(root, pkg) ?: return false
+        val clicked = sendNode.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        if (clicked) {
+            whatsappClickAttempts += 1
+            whatsappSendClickedAtMs = System.currentTimeMillis()
+        }
+        return false
+    }
+
+    private fun findWhatsAppEntryBox(root: AccessibilityNodeInfo, pkg: String): AccessibilityNodeInfo? {
+        val byId = root.findAccessibilityNodeInfosByViewId("$pkg:id/entry")
+        if (!byId.isNullOrEmpty()) return byId.firstOrNull { it.isEnabled } ?: byId.first()
+        return null
+    }
+
+    private fun isEntryEmptyOrHint(entry: AccessibilityNodeInfo): Boolean {
+        val text = entry.text?.toString()?.trim().orEmpty()
+        if (text.isEmpty()) return true
+        val hint = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            entry.hintText?.toString()?.trim().orEmpty()
+        } else ""
+        if (hint.isNotEmpty() && text.equals(hint, ignoreCase = true)) return true
+        return text.equals("Message", ignoreCase = true) ||
+            text.equals("Type a message", ignoreCase = true) ||
+            text == "मैसेज"
+    }
+
+    private fun isWhatsAppDraftCleared(root: AccessibilityNodeInfo, pkg: String): Boolean {
+        val entry = findWhatsAppEntryBox(root, pkg)
+        if (entry != null && isEntryEmptyOrHint(entry)) return true
+        return findWhatsAppSendButton(root, pkg) == null
+    }
+
+    private fun hasNotOnWhatsAppDialog(node: AccessibilityNodeInfo?): Boolean {
+        if (node == null) return false
+        val combined = "${node.text ?: ""} ${node.contentDescription ?: ""}".lowercase()
+        if (combined.contains("isn't on whatsapp") ||
+            combined.contains("is not on whatsapp") ||
+            combined.contains("not on whatsapp") ||
+            combined.contains("whatsapp पर नहीं है")
+        ) {
+            return true
+        }
+        for (i in 0 until node.childCount) {
+            if (hasNotOnWhatsAppDialog(node.getChild(i))) return true
+        }
+        return false
     }
 
     private fun tryClickFirstRealYouTubeVideo(): Boolean {
@@ -174,12 +281,33 @@ class VenomAccessibilityService : AccessibilityService() {
         return null
     }
 
+    private fun isVoiceMicNode(node: AccessibilityNodeInfo): Boolean {
+        val desc = node.contentDescription?.toString()?.lowercase().orEmpty()
+        return desc.contains("voice") ||
+            desc.contains("mic") ||
+            desc.contains("record") ||
+            desc.contains("वॉइस") ||
+            desc.contains("माइक")
+    }
+
     private fun findWhatsAppSendButton(root: AccessibilityNodeInfo, pkg: String): AccessibilityNodeInfo? {
-        val byId = root.findAccessibilityNodeInfosByViewId("$pkg:id/send")
-        if (!byId.isNullOrEmpty()) {
-            return byId.firstOrNull { it.isClickable && it.isEnabled } ?: byId.first()
+        val candidateIds = listOf("$pkg:id/send", "$pkg:id/send_container")
+        for (id in candidateIds) {
+            val nodes = root.findAccessibilityNodeInfosByViewId(id)
+            if (!nodes.isNullOrEmpty()) {
+                for (n in nodes) {
+                    if (isVoiceMicNode(n)) continue
+                    val clickable = findClickableSelfOrAncestor(n)
+                    if (clickable != null && !isVoiceMicNode(clickable)) return clickable
+                }
+            }
         }
-        return findClickableByContentDescription(root, "Send")
+        val labels = listOf("Send", "भेजें", "Send message", "Send button", "भेजे")
+        for (label in labels) {
+            val found = findClickableByContentDescription(root, label)
+            if (found != null && found.isEnabled && !isVoiceMicNode(found)) return found
+        }
+        return null
     }
 
     private fun findClickableByContentDescription(
@@ -199,28 +327,79 @@ class VenomAccessibilityService : AccessibilityService() {
     }
 
     override fun onInterrupt() {
-        pendingWhatsAppExpiresAtMs.set(0L)
+        finishWhatsAppAttempt(WhatsAppSendResult.SERVICE_NOT_RUNNING)
         finishYouTubeAttempt(null)
     }
 
     override fun onDestroy() {
         mainHandler.removeCallbacksAndMessages(null)
+        finishWhatsAppAttempt(WhatsAppSendResult.SERVICE_NOT_RUNNING)
         finishYouTubeAttempt(null)
         if (instance === this) instance = null
         super.onDestroy()
     }
 
     companion object {
+        private const val WHATSAPP_POLL_INTERVAL_MS = 300L
         private const val YOUTUBE_POLL_INTERVAL_MS = 500L
         private val pendingWhatsAppExpiresAtMs = AtomicLong(0L)
         private val pendingYoutubeExpiresAtMs = AtomicLong(0L)
+        @Volatile
+        private var pendingWhatsAppMessage: String = ""
+        @Volatile
+        private var whatsappResultDeferred: CompletableDeferred<WhatsAppSendResult>? = null
+        @Volatile
+        private var whatsappSendClickedAtMs: Long = 0L
+        @Volatile
+        private var whatsappClickAttempts: Int = 0
+        @Volatile
+        private var whatsappTextInjected: Boolean = false
         @Volatile
         private var youtubeResultDeferred: CompletableDeferred<String?>? = null
         @Volatile
         private var instance: VenomAccessibilityService? = null
 
         fun armAutoSend(windowMs: Long = 15_000L) {
+            armWhatsAppAutoSend(expectedMessage = "", windowMs = windowMs)
+        }
+
+        fun armWhatsAppAutoSend(
+            expectedMessage: String,
+            windowMs: Long = 10_000L
+        ): CompletableDeferred<WhatsAppSendResult> {
+            finishWhatsAppAttempt(WhatsAppSendResult.SEND_BUTTON_NOT_FOUND_TIMEOUT)
+            val deferred = CompletableDeferred<WhatsAppSendResult>()
+            val svc = instance
+            if (svc == null) {
+                deferred.complete(WhatsAppSendResult.SERVICE_NOT_RUNNING)
+                return deferred
+            }
+            pendingWhatsAppMessage = expectedMessage.trim()
+            whatsappSendClickedAtMs = 0L
+            whatsappClickAttempts = 0
+            whatsappTextInjected = false
+            whatsappResultDeferred = deferred
             pendingWhatsAppExpiresAtMs.set(System.currentTimeMillis() + windowMs)
+            svc.mainHandler.removeCallbacks(svc.whatsappPoller)
+            svc.mainHandler.postDelayed(svc.whatsappPoller, WHATSAPP_POLL_INTERVAL_MS)
+            return deferred
+        }
+
+        fun cancelWhatsAppAutoSend() {
+            finishWhatsAppAttempt(WhatsAppSendResult.SEND_BUTTON_NOT_FOUND_TIMEOUT)
+        }
+
+        private fun finishWhatsAppAttempt(result: WhatsAppSendResult) {
+            pendingWhatsAppExpiresAtMs.set(0L)
+            pendingWhatsAppMessage = ""
+            whatsappSendClickedAtMs = 0L
+            whatsappClickAttempts = 0
+            whatsappTextInjected = false
+            instance?.let { svc ->
+                svc.mainHandler.removeCallbacks(svc.whatsappPoller)
+            }
+            whatsappResultDeferred?.complete(result)
+            whatsappResultDeferred = null
         }
 
         fun armYouTubeAutoPlay(windowMs: Long = 15_000L): CompletableDeferred<String?> {

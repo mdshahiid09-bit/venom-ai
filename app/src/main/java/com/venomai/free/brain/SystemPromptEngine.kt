@@ -398,7 +398,7 @@ class SystemPromptEngine {
             "3) Open any app: ALWAYS call open_app; ONLY say the app opened if the tool result starts with 'opened '. If open_app returns an error or permission requirement, report the exact failure honestly — NEVER make a fake success claim. " +
             "4) Volume: call set_volume. " +
             "5) YouTube song/video: call play_youtube; ONLY say it is playing if tool result starts with 'playing:'. " +
-            "6) WhatsApp message: call send_whatsapp_message. " +
+            "6) WhatsApp message: call send_whatsapp_message; ONLY say the message was sent if tool result starts with 'VERIFIED_SENT:' or 'WhatsApp message sent silently via Linked Device'. If tool result starts with 'NOT_SENT:' or fails, NEVER claim it was sent — tell the user honestly it was NOT sent and state the exact reason. " +
             "7) Memory: call remember (optional category), forget, or list_memories (optional category). " +
             "8) Wi-Fi: call set_wifi or get_wifi_status; if Android restricts direct toggle, tell user clearly to toggle manually. " +
             "9) Bluetooth: call set_bluetooth or get_bluetooth_status. " +

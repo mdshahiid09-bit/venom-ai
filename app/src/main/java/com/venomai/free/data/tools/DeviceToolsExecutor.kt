@@ -1493,6 +1493,7 @@ class DeviceToolsExecutor(
         }
 
         val matches = findDeduplicatedContacts(recipient, allowFuzzy = false)
+            .ifEmpty { findDeduplicatedContacts(recipient, allowFuzzy = true) }
         if (matches.isEmpty()) {
             if (linkedMatches.size > 1) {
                 val namesList = linkedMatches.take(6).joinToString(", ") { it.name.ifBlank { "+${it.phone}" } }
@@ -1565,8 +1566,16 @@ class DeviceToolsExecutor(
                 )
             } catch (_: Exception) {}
             return ToolExecutionResult(
-                responseText = "WhatsApp Linked Device is not active, and fallback app auto-send requires Venom Ai Accessibility Service. Opened Accessibility settings.",
-                chatNotice = "enable Accessibility",
+                responseText = "NOT_SENT: WhatsApp Linked Device is not active, and app auto-send requires Venom AI Accessibility Service. Opened Accessibility settings — DO NOT claim the message was sent.",
+                chatNotice = "Enable Accessibility",
+                isError = true
+            )
+        }
+
+        if (!VenomAccessibilityService.isRunning()) {
+            return ToolExecutionResult(
+                responseText = "NOT_SENT: Venom AI Accessibility Service is turned ON in Settings, but Android stopped it in the background. Tell the user honestly the message was NOT sent and ask them to toggle Venom AI Accessibility OFF and ON once in Settings.",
+                chatNotice = "Restart Accessibility Service",
                 isError = true
             )
         }
@@ -1585,7 +1594,7 @@ class DeviceToolsExecutor(
             VenomAccessibilityService.isRunning() ||
             Settings.canDrawOverlays(appContext)
         if (!hasBal) {
-            val errMsg = "Cannot open WhatsApp from background on Android 14/15: enable Venom AI Accessibility Service or 'Display over other apps' in Permission Manager."
+            val errMsg = "NOT_SENT: Cannot open WhatsApp from background on Android 14/15. Enable Venom AI Accessibility Service or 'Display over other apps' in Permission Manager."
             return ToolExecutionResult(responseText = errMsg, chatNotice = "background launch permission needed", isError = true)
         }
         return try {
@@ -1595,20 +1604,52 @@ class DeviceToolsExecutor(
                 setPackage(waPackage)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            VenomAccessibilityService.armAutoSend(15_000L)
+            val sendDeferred = VenomAccessibilityService.armWhatsAppAutoSend(
+                expectedMessage = message,
+                windowMs = 10_000L
+            )
             val res = launchIntentSafelyOnMain(intent)
-            if (res.isSuccess) {
-                ToolExecutionResult(
-                    responseText = "WhatsApp message sent to $displayName (number ending in $last4)",
-                    chatNotice = "$displayName (••••$last4)"
-                )
-            } else {
+            if (!res.isSuccess) {
+                VenomAccessibilityService.cancelWhatsAppAutoSend()
                 val reason = res.exceptionOrNull()?.localizedMessage ?: "system blocked WhatsApp launch"
-                ToolExecutionResult(responseText = "WhatsApp failed: $reason", chatNotice = reason, isError = true)
+                return ToolExecutionResult(
+                    responseText = "NOT_SENT: Could not open WhatsApp ($reason). Tell the user honestly the message was NOT sent.",
+                    chatNotice = reason,
+                    isError = true
+                )
+            }
+            val outcome = withTimeoutOrNull(10_800L) { sendDeferred.await() }
+                ?: VenomAccessibilityService.WhatsAppSendResult.SEND_BUTTON_NOT_FOUND_TIMEOUT
+
+            when (outcome) {
+                VenomAccessibilityService.WhatsAppSendResult.VERIFIED_SENT -> ToolExecutionResult(
+                    responseText = "VERIFIED_SENT: WhatsApp message actually sent to $displayName (number ending in $last4).",
+                    chatNotice = "Sent to $displayName (••••$last4)"
+                )
+                VenomAccessibilityService.WhatsAppSendResult.NOT_ON_WHATSAPP -> ToolExecutionResult(
+                    responseText = "NOT_SENT: $displayName (number ending in $last4) is not registered on WhatsApp. Tell the user honestly the message was NOT sent.",
+                    chatNotice = "Not on WhatsApp",
+                    isError = true
+                )
+                VenomAccessibilityService.WhatsAppSendResult.SERVICE_NOT_RUNNING -> ToolExecutionResult(
+                    responseText = "NOT_SENT: Venom AI Accessibility Service stopped before sending. Tell the user honestly the message was NOT sent and ask them to re-enable Accessibility.",
+                    chatNotice = "Accessibility stopped",
+                    isError = true
+                )
+                VenomAccessibilityService.WhatsAppSendResult.SEND_BUTTON_NOT_FOUND_TIMEOUT -> ToolExecutionResult(
+                    responseText = "NOT_SENT: WhatsApp opened for $displayName (••••$last4), but auto-send did NOT verify tapping Send. DO NOT claim it was sent — tell the user honestly it was NOT sent and they can tap Send manually or check Accessibility permission.",
+                    chatNotice = "Not sent (tap Send manually)",
+                    isError = true
+                )
             }
         } catch (e: Exception) {
+            VenomAccessibilityService.cancelWhatsAppAutoSend()
             val reason = e.localizedMessage ?: "could not open WhatsApp"
-            ToolExecutionResult(responseText = "WhatsApp failed: $reason", chatNotice = reason, isError = true)
+            ToolExecutionResult(
+                responseText = "NOT_SENT: WhatsApp failed ($reason). Tell the user honestly the message was NOT sent.",
+                chatNotice = reason,
+                isError = true
+            )
         }
     }
 
