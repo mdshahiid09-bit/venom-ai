@@ -130,7 +130,7 @@ fun OwnerFaceLockScreen(
 
     SectionScaffold(
         title = "Owner Face Lock",
-        subtitle = "5-Angle AI Face Enrollment • Strict Match (>= 78%) • Silent Intruder Capture",
+        subtitle = "V3 Eye-Aligned AI Face Lock • Owner Safe • Silent Intruder Photo Capture",
         onBack = {
             cameraMode = FaceCameraMode.IDLE
             onBack()
@@ -163,7 +163,7 @@ fun OwnerFaceLockScreen(
                         )
                         Text(
                             text = if (profile.isComplete()) {
-                                "Owner Enrolled (5/5 Angles) • Strict >= 78% + Eyes Liveness"
+                                if (OwnerFaceDescriptorExtractor.isLegacyProfile(profile)) "V3 Upgrade Ready — Tap Re-Enroll once (5 sec)" else "Owner Enrolled (5/5 V3 Eye-Aligned) • Active"
                             } else {
                                 "Not Enrolled — Tap 'Start 5-Angle Face Enrollment' below"
                             },

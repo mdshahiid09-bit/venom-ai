@@ -25,20 +25,21 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 class ScreenUnlockFaceGuardReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
-        if (intent?.action != Intent.ACTION_USER_PRESENT) return
+        val act = intent?.action ?: return
+        if (act != Intent.ACTION_USER_PRESENT && act != Intent.ACTION_SCREEN_ON) return
         val cfg = OwnerFaceLockStore.loadConfig(context)
         val profile = OwnerFaceLockStore.loadProfile(context)
-        if (!cfg.enabled || !cfg.checkOnScreenUnlock || !profile.isComplete()) return
+        if (!cfg.enabled || !cfg.checkOnScreenUnlock || !profile.isComplete() || OwnerFaceDescriptorExtractor.isLegacyProfile(profile)) return
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) return
 
         val now = System.currentTimeMillis()
-        if (now - lastTriggeredAtMs < 15_000L) return
+        if (now - lastTriggeredAtMs < 20_000L) return
         lastTriggeredAtMs = now
 
         runCatching {
             val launch = Intent(context, OwnerFaceGuardActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                putExtra(OwnerFaceGuardActivity.EXTRA_TRIGGER_SOURCE, "Screen Unlock")
+                putExtra(OwnerFaceGuardActivity.EXTRA_TRIGGER_SOURCE, if (act == Intent.ACTION_SCREEN_ON) "Phone Touch / Wake" else "Screen Unlock")
             }
             context.startActivity(launch)
         }
@@ -69,7 +70,7 @@ class OwnerFaceGuardActivity : ComponentActivity() {
 
         val cfg = OwnerFaceLockStore.loadConfig(this)
         val profile = OwnerFaceLockStore.loadProfile(this)
-        if (!cfg.enabled || !profile.isComplete() ||
+        if (!cfg.enabled || !profile.isComplete() || OwnerFaceDescriptorExtractor.isLegacyProfile(profile) ||
             ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED
         ) {
             finishSafely()
@@ -79,7 +80,7 @@ class OwnerFaceGuardActivity : ComponentActivity() {
         val triggerSource = intent?.getStringExtra(EXTRA_TRIGGER_SOURCE) ?: "App Guard"
 
         // Hard 3.5s safety timeout so the silent guard never lingers
-        mainHandler.postDelayed({ finishSafely() }, 5_000L)
+        mainHandler.postDelayed({ finishSafely() }, 5_500L)
 
         val options = FaceDetectorOptions.Builder()
             .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)

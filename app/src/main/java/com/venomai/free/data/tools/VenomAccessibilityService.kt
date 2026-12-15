@@ -55,6 +55,7 @@ class VenomAccessibilityService : AccessibilityService() {
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var faceGuardReceiver: com.venomai.free.facelock.ScreenUnlockFaceGuardReceiver? = null
     private val whatsappPoller = object : Runnable {
         override fun run() {
             val expiresAt = pendingWhatsAppExpiresAtMs.get()
@@ -145,6 +146,22 @@ class VenomAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        if (faceGuardReceiver == null) {
+            runCatching {
+                val r = com.venomai.free.facelock.ScreenUnlockFaceGuardReceiver()
+                val filter = android.content.IntentFilter().apply {
+                    addAction(Intent.ACTION_USER_PRESENT)
+                    addAction(Intent.ACTION_SCREEN_ON)
+                }
+                androidx.core.content.ContextCompat.registerReceiver(
+                    this,
+                    r,
+                    filter,
+                    androidx.core.content.ContextCompat.RECEIVER_EXPORTED
+                )
+                faceGuardReceiver = r
+            }
+        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -737,6 +754,8 @@ class VenomAccessibilityService : AccessibilityService() {
         mainHandler.removeCallbacksAndMessages(null)
         finishWhatsAppAttempt(WhatsAppSendResult.SERVICE_NOT_RUNNING)
         finishYouTubeAttempt(null)
+        faceGuardReceiver?.let { r -> runCatching { unregisterReceiver(r) } }
+        faceGuardReceiver = null
         if (instance === this) instance = null
         super.onDestroy()
     }
