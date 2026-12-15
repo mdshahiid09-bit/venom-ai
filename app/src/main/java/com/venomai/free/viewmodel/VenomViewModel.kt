@@ -7361,8 +7361,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     companionInitialGreetingSent = true
                     lastProactiveSpeechAtMs = now
                     val screenHint = if (!companionPrivacyStopped && accRunning) {
-                        val svc = com.venomai.free.data.tools.VenomAccessibilityService.getActiveInstance()
-                        svc?.let { com.venomai.free.data.tools.ScreenVisionManager.captureScreenSummary(it, maxElements = 24) }.orEmpty()
+                        com.venomai.free.data.tools.VenomAccessibilityService.captureScreenSummary(maxElements = 24)
                     } else ""
                     val greetPrompt = if (screenHint.isNotBlank()) {
                         "System proactive greeting: User just connected Venom Live and hasn't spoken yet. Look at what's currently on their screen ($screenHint) and speak 1-2 warm, natural Hinglish sentences greeting them and offering specific help based on their screen."

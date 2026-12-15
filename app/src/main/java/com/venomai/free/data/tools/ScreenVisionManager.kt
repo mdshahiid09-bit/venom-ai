@@ -241,7 +241,7 @@ object ScreenVisionManager {
             .sortedByDescending { it.score }
         if (matches.isEmpty()) {
             // V3 Auto-Scroll Retry: scroll down once cleanly if button is slightly below viewport
-            if (scrollDirectionSuspend(service, "down", count = 1)) {
+            if (scrollDirectionSuspend(service, "down", count = 1).success) {
                 kotlinx.coroutines.delay(380L)
                 val refreshedRoots = resolveAllTargetRoots(service)
                 matches = refreshedRoots.flatMap { r -> findVisibleMatchingNodes(service, r, clean, preferEditable = false) }
@@ -250,8 +250,9 @@ object ScreenVisionManager {
         }
         if (matches.isEmpty()) {
             val primaryRoot = roots.first()
+            val dm = service.resources.displayMetrics
             val visibleButtons = mutableListOf<ScreenUiElement>()
-            collectNodes(service, primaryRoot, visibleButtons, 18)
+            collectNodes(primaryRoot, visibleButtons, 18, dm.widthPixels, dm.heightPixels)
             val buttonHints = visibleButtons.filter { it.clickable }.take(5).joinToString(", ") { "'${it.label}'" }
             val hintSuffix = if (buttonHints.isNotBlank()) " Visible buttons: $buttonHints." else ""
             return ScreenActionOutcome(
