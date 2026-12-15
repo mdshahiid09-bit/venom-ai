@@ -1586,105 +1586,273 @@ class DeviceToolsExecutor(
         }
     }
 
+    private fun isExportedAndResolvable(intent: Intent): Boolean {
+        val pm = appContext.packageManager
+        val resolved = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.resolveActivity(intent, PackageManager.ResolveInfoFlags.of(0L))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.resolveActivity(intent, 0)
+            }
+        }.getOrNull() ?: return false
+        return resolved.activityInfo?.exported == true
+    }
+
     private suspend fun executeOpenSystemSettingsPanel(args: JsonObject): ToolExecutionResult {
         val panel = args["panel"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
-        val isQPlus = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q
-        val intent = when (panel) {
-            "wifi", "wi-fi" -> if (isQPlus) Intent(Settings.Panel.ACTION_WIFI) else Intent(Settings.ACTION_WIFI_SETTINGS)
-            "internet", "sim", "data", "network" -> if (isQPlus) Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY) else Intent(Settings.ACTION_WIRELESS_SETTINGS)
-            "volume", "sound" -> if (isQPlus) Intent(Settings.Panel.ACTION_VOLUME) else Intent(Settings.ACTION_SOUND_SETTINGS)
-            "hotspot", "tethering" -> Intent().setClassName("com.android.settings", "com.android.settings.TetherSettings")
-            "bluetooth", "bt" -> Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
-            "battery" -> Intent(Intent.ACTION_POWER_USAGE_SUMMARY)
-            "display", "brightness" -> Intent(Settings.ACTION_DISPLAY_SETTINGS)
-            "accessibility" -> Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-            "app_info" -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:${appContext.packageName}"))
+        val isQPlus = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+        val isPreU = Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+
+        val candidates: List<Intent> = when (panel) {
+            "wifi", "wi-fi", "wifi_panel", "wifi_settings" -> buildList {
+                if (isQPlus && isPreU) add(Intent(Settings.Panel.ACTION_WIFI))
+                add(Intent(Settings.ACTION_WIFI_SETTINGS))
+                add(Intent(Settings.ACTION_WIRELESS_SETTINGS))
+            }
+            "internet", "sim", "data", "mobile_data", "network" -> buildList {
+                if (isQPlus && isPreU) add(Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY))
+                add(Intent(Settings.ACTION_WIRELESS_SETTINGS))
+                add(Intent(Settings.ACTION_DATA_ROAMING_SETTINGS))
+                add(Intent(Settings.ACTION_WIFI_SETTINGS))
+            }
+            "volume", "sound", "audio" -> buildList {
+                if (isQPlus) add(Intent(Settings.Panel.ACTION_VOLUME))
+                add(Intent(Settings.ACTION_SOUND_SETTINGS))
+            }
+            "hotspot", "tethering", "hotspot_settings" -> listOf(
+                Intent("android.settings.TETHER_SETTINGS"),
+                Intent().setClassName("com.android.settings", "com.android.settings.TetherSettings"),
+                Intent(Settings.ACTION_WIRELESS_SETTINGS),
+                Intent(Settings.ACTION_SETTINGS)
+            )
+            "bluetooth", "bt", "bluetooth_settings" -> listOf(
+                Intent(Settings.ACTION_BLUETOOTH_SETTINGS),
+                Intent(Settings.ACTION_SETTINGS)
+            )
+            "battery", "power", "battery_settings" -> listOf(
+                Intent(Intent.ACTION_POWER_USAGE_SUMMARY),
+                Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS),
+                Intent(Settings.ACTION_SETTINGS)
+            )
+            "display", "brightness", "display_settings" -> listOf(
+                Intent(Settings.ACTION_DISPLAY_SETTINGS),
+                Intent(Settings.ACTION_SETTINGS)
+            )
+            "accessibility", "accessibility_settings" -> listOf(
+                Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
+                Intent(Settings.ACTION_SETTINGS)
+            )
+            "location", "gps", "location_settings" -> listOf(
+                Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS),
+                Intent(Settings.ACTION_SETTINGS)
+            )
+            "storage", "storage_settings" -> listOf(
+                Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS),
+                Intent(Settings.ACTION_SETTINGS)
+            )
+            "apps", "applications" -> listOf(
+                Intent(Settings.ACTION_APPLICATION_SETTINGS),
+                Intent(Settings.ACTION_SETTINGS)
+            )
+            "app_info" -> listOf(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${appContext.packageName}")),
+                Intent(Settings.ACTION_APPLICATION_SETTINGS)
+            )
+            "security", "privacy" -> listOf(
+                Intent(Settings.ACTION_SECURITY_SETTINGS),
+                Intent(Settings.ACTION_SETTINGS)
+            )
+            "notifications", "notification" -> listOf(
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, appContext.packageName),
+                Intent(Settings.ACTION_SETTINGS)
+            )
+            "settings", "all_settings", "" -> listOf(
+                Intent(Settings.ACTION_SETTINGS)
+            )
             else -> return ToolExecutionResult(
-                "Unknown panel '$panel'. Supported: wifi, internet, hotspot, bluetooth, battery, display, sound, accessibility, app_info.",
+                "Unknown panel '$panel'. Supported: wifi, internet, hotspot, bluetooth, battery, display, sound, accessibility, location, storage, apps, app_info, security, notifications, settings.",
                 "Unknown panel",
                 isError = true
             )
         }
-        val res = launchIntentSafelyOnMain(intent)
-        return if (res.isSuccess) {
-            ToolExecutionResult("Opened system $panel panel.", "Opened $panel")
-        } else if (panel == "hotspot") {
-            val fallback = launchIntentSafelyOnMain(Intent(Settings.ACTION_WIRELESS_SETTINGS))
-            if (fallback.isSuccess) ToolExecutionResult("Opened Wireless & Hotspot settings.", "Opened hotspot settings")
-            else ToolExecutionResult("Unable to open hotspot settings on this device.", "Panel blocked", isError = true)
-        } else {
-            ToolExecutionResult("Unable to open $panel panel: ${res.exceptionOrNull()?.localizedMessage ?: "OS blocked"}", "Panel failed", isError = true)
+
+        val label = panel.ifBlank { "settings" }
+        var lastError: String? = null
+        for (candidate in candidates) {
+            if (!isExportedAndResolvable(candidate)) continue
+            val res = launchIntentSafelyOnMain(candidate)
+            if (res.isSuccess) {
+                return ToolExecutionResult("Opened $label settings panel.", "Opened $label")
+            }
+            lastError = res.exceptionOrNull()?.localizedMessage
         }
+        return ToolExecutionResult(
+            "Unable to open $label settings on this device: ${lastError ?: "no matching exported settings screen"}",
+            "Panel unavailable",
+            isError = true
+        )
     }
 
+    @Suppress("DEPRECATION")
     private fun executeAudioRoutingAndBtInfo(args: JsonObject): ToolExecutionResult {
         val action = args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty().ifBlank { "info" }
         val am = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
             ?: return ToolExecutionResult("Audio service unavailable.", "Audio unavailable", isError = true)
 
-        if (action in setOf("speaker", "loudspeaker", "bluetooth", "bt", "earpiece", "phone")) {
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                val targetTypes = when (action) {
-                    "speaker", "loudspeaker" -> setOf(android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
-                    "bluetooth", "bt" -> setOf(android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO, android.media.AudioDeviceInfo.TYPE_BLE_HEADSET)
-                    else -> setOf(android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE)
-                }
-                val device = am.availableCommunicationDevices.firstOrNull { it.type in targetTypes }
-                    ?: return ToolExecutionResult("Target audio device ($action) is not currently connected/available.", "Device not connected", isError = true)
-                val switched = am.setCommunicationDevice(device)
-                return if (switched) {
-                    ToolExecutionResult("Audio output switched to ${device.productName} ($action).", "Audio -> $action")
-                } else {
-                    ToolExecutionResult("OS declined switching audio to $action.", "Route failed", isError = true)
-                }
-            } else {
-                @Suppress("DEPRECATION")
-                when (action) {
-                    "speaker", "loudspeaker" -> { am.isSpeakerphoneOn = true }
-                    "bluetooth", "bt" -> { am.isSpeakerphoneOn = false; am.startBluetoothSco() }
-                    else -> { am.isSpeakerphoneOn = false }
-                }
-                return ToolExecutionResult("Audio output switched to $action.", "Audio -> $action")
+        val outputs = runCatching { am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList() }.getOrDefault(emptyList())
+        val btTypes = buildSet {
+            add(android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)
+            add(android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                add(android.media.AudioDeviceInfo.TYPE_BLE_HEADSET)
+                add(android.media.AudioDeviceInfo.TYPE_BLE_SPEAKER)
             }
         }
-
-        // Info mode: inspect Bluetooth connected audio devices + battery level (where OS/headset reports)
-        val hasBtPerm = android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S ||
-            androidx.core.content.ContextCompat.checkSelfPermission(
-                appContext, android.Manifest.permission.BLUETOOTH_CONNECT
-            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-        if (!hasBtPerm) {
-            return ToolExecutionResult(
-                "Bluetooth permission (BLUETOOTH_CONNECT) is required to inspect connected Bluetooth devices.",
-                "BT permission needed",
-                isError = true
-            )
+        val btOutputNames = outputs
+            .filter { it.type in btTypes }
+            .map { it.productName?.toString()?.trim().orEmpty().ifBlank { "Bluetooth Audio" } }
+            .distinct()
+        val hasWiredHeadset = outputs.any {
+            it.type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                it.type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                it.type == android.media.AudioDeviceInfo.TYPE_USB_HEADSET
         }
-        val bm = appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? android.bluetooth.BluetoothManager
+
+        val hasBtPerm = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            ContextCompat.checkSelfPermission(appContext, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+        val bm = appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
         val adapter = bm?.adapter
-        val connectedDevices = runCatching {
-            adapter?.bondedDevices?.filter { dev ->
-                runCatching {
+        val btEnabled = runCatching { adapter?.isEnabled == true }.getOrDefault(false)
+        val enrichedBtSummaries = mutableListOf<String>()
+        if (hasBtPerm && adapter != null && btEnabled) {
+            val bonded = runCatching { adapter.bondedDevices.orEmpty() }.getOrDefault(emptySet())
+            val batteryByName = mutableMapOf<String, Int>()
+            val connectedBonded = mutableListOf<String>()
+            for (dev in bonded) {
+                val devName = runCatching { dev.name }.getOrNull().orEmpty().ifBlank { continue }
+                val bat = runCatching {
+                    val m = dev.javaClass.getMethod("getBatteryLevel")
+                    (m.invoke(dev) as? Int)?.takeIf { it in 0..100 }
+                }.getOrNull()
+                if (bat != null) batteryByName[devName] = bat
+                val isConn = runCatching {
                     val m = dev.javaClass.getMethod("isConnected")
                     (m.invoke(dev) as? Boolean) == true
                 }.getOrDefault(false)
-            }.orEmpty()
-        }.getOrDefault(emptyList())
-
-        if (connectedDevices.isEmpty()) {
-            return ToolExecutionResult("No Bluetooth device is currently connected.", "No BT connected")
+                if (isConn) connectedBonded.add(devName)
+            }
+            val mergedNames = (btOutputNames + connectedBonded).distinct()
+            for (name in mergedNames) {
+                val bat = batteryByName[name]
+                enrichedBtSummaries.add(if (bat != null) "$name (Battery: $bat%)" else name)
+            }
+        } else {
+            enrichedBtSummaries.addAll(btOutputNames)
         }
 
-        val summaries = connectedDevices.map { dev ->
-            val name = runCatching { dev.name }.getOrNull().orEmpty().ifBlank { "Bluetooth Device" }
-            val bat = runCatching {
-                val m = dev.javaClass.getMethod("getBatteryLevel")
-                (m.invoke(dev) as? Int)?.takeIf { it in 0..100 }
-            }.getOrNull()
-            if (bat != null) "$name (Battery: $bat%)" else "$name (Battery: not reported)"
+        val btStatusSummary = when {
+            enrichedBtSummaries.isNotEmpty() -> "Connected Bluetooth: ${enrichedBtSummaries.joinToString(", ")}"
+            !btEnabled && adapter != null -> "Bluetooth is OFF (no Bluetooth device connected)"
+            else -> "No Bluetooth audio device connected"
         }
-        val msg = "Connected Bluetooth: ${summaries.joinToString(", ")}"
-        return ToolExecutionResult(responseText = msg, chatNotice = summaries.first())
+
+        if (action in setOf("speaker", "loudspeaker", "bluetooth", "bt", "earpiece", "phone")) {
+            val switchOutcome: String = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val available = runCatching { am.availableCommunicationDevices }.getOrDefault(emptyList())
+                when (action) {
+                    "speaker", "loudspeaker" -> {
+                        val speakerDev = available.firstOrNull { it.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+                        val ok = speakerDev != null && runCatching { am.setCommunicationDevice(speakerDev) }.getOrDefault(false)
+                        if (ok) {
+                            "Audio output switched to Phone Speaker."
+                        } else {
+                            runCatching { am.clearCommunicationDevice() }
+                            runCatching { am.isSpeakerphoneOn = true }
+                            "Audio output set to Phone Speaker."
+                        }
+                    }
+                    "bluetooth", "bt" -> {
+                        val btDev = available.firstOrNull {
+                            it.type == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                                it.type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+                        }
+                        if (btDev != null) {
+                            val ok = runCatching { am.setCommunicationDevice(btDev) }.getOrDefault(false)
+                            if (ok) "Audio output switched to Bluetooth (${btDev.productName})."
+                            else "Bluetooth device (${btDev.productName}) is connected, but Android kept the current route."
+                        } else if (btOutputNames.isNotEmpty()) {
+                            "Bluetooth media device (${btOutputNames.first()}) is connected via A2DP."
+                        } else {
+                            "Cannot switch to Bluetooth because no Bluetooth audio device is currently connected."
+                        }
+                    }
+                    else -> {
+                        val earDev = available.firstOrNull { it.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE }
+                        val ok = earDev != null && runCatching { am.setCommunicationDevice(earDev) }.getOrDefault(false)
+                        if (ok) "Audio output switched to Earpiece."
+                        else {
+                            runCatching { am.clearCommunicationDevice() }
+                            runCatching { am.isSpeakerphoneOn = false }
+                            "Audio output set to Earpiece."
+                        }
+                    }
+                }
+            } else {
+                when (action) {
+                    "speaker", "loudspeaker" -> {
+                        runCatching { am.stopBluetoothSco(); am.isBluetoothScoOn = false; am.isSpeakerphoneOn = true }
+                        "Audio output switched to Phone Speaker."
+                    }
+                    "bluetooth", "bt" -> {
+                        if (btOutputNames.isEmpty()) {
+                            "Cannot switch to Bluetooth because no Bluetooth audio device is currently connected."
+                        } else {
+                            runCatching { am.isSpeakerphoneOn = false; am.startBluetoothSco(); am.isBluetoothScoOn = true }
+                            "Audio output switched to Bluetooth (${btOutputNames.first()})."
+                        }
+                    }
+                    else -> {
+                        runCatching { am.stopBluetoothSco(); am.isBluetoothScoOn = false; am.isSpeakerphoneOn = false }
+                        "Audio output switched to Earpiece."
+                    }
+                }
+            }
+            return ToolExecutionResult(
+                responseText = "$switchOutcome $btStatusSummary.",
+                chatNotice = "Audio -> $action"
+            )
+        }
+
+        val activeRoute = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            when (am.communicationDevice?.type) {
+                android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Phone Speaker"
+                android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "Earpiece"
+                android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+                android.media.AudioDeviceInfo.TYPE_BLE_HEADSET,
+                android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "Bluetooth (${am.communicationDevice?.productName ?: btOutputNames.firstOrNull() ?: "Headset"})"
+                android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET,
+                android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+                android.media.AudioDeviceInfo.TYPE_USB_HEADSET -> "Wired/USB Headset"
+                else -> when {
+                    btOutputNames.isNotEmpty() -> "Bluetooth (${btOutputNames.first()})"
+                    hasWiredHeadset -> "Wired/USB Headset"
+                    else -> "Phone Speaker"
+                }
+            }
+        } else {
+            when {
+                am.isBluetoothScoOn || am.isBluetoothA2dpOn || btOutputNames.isNotEmpty() -> "Bluetooth (${btOutputNames.firstOrNull() ?: "Audio"})"
+                hasWiredHeadset -> "Wired/USB Headset"
+                am.isSpeakerphoneOn -> "Phone Speaker"
+                else -> "Phone Speaker / Earpiece"
+            }
+        }
+        val msg = "Active audio output: $activeRoute. $btStatusSummary."
+        return ToolExecutionResult(
+            responseText = msg,
+            chatNotice = enrichedBtSummaries.firstOrNull() ?: activeRoute
+        )
     }
 
     private suspend fun executePlayStoreInstall(appName: String): ToolExecutionResult {
