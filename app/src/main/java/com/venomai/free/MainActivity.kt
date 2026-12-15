@@ -90,6 +90,8 @@ import com.venomai.free.ui.screens.TelemetrySectionScreen
 import com.venomai.free.ui.screens.UltraBatterySaverScreen
 import com.venomai.free.ui.screens.AboutSectionScreen
 import com.venomai.free.ui.screens.UpdatesSectionScreen
+import com.venomai.free.ui.screens.AppInstallMonitorSectionScreen
+import com.venomai.free.ui.screens.ThermalCoolingSectionScreen
 import com.venomai.free.ui.screens.VoiceAudioSectionScreen
 import com.venomai.free.ui.screens.WakeWordDebugScreen
 import com.venomai.free.ui.screens.BackupRestoreScreen
@@ -609,6 +611,23 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onCheckUpdates = { viewModel.checkForUpdates(silent = false) },
                     onRequestReset = { viewModel.requestResetSettings() },
                     onUpdateSettings = { msg, fn -> viewModel.updateSettings(msg, fn) }
+                )
+
+                AppScreen.AppInstallMonitorSection -> AppInstallMonitorSectionScreen(
+                    uiState = uiState,
+                    onBack = { viewModel.navigateBack() },
+                    onUpdateSettings = { msg, fn -> viewModel.updateSettings(msg, fn) },
+                    onTestGeminiVoiceAlert = { viewModel.testAppInstallVoiceAlert() },
+                    onClearHistory = { viewModel.clearAppInstallHistory() }
+                )
+
+                AppScreen.ThermalCoolingSection -> ThermalCoolingSectionScreen(
+                    uiState = uiState,
+                    onBack = { viewModel.navigateBack() },
+                    onUpdateSettings = { msg, fn -> viewModel.updateSettings(msg, fn) },
+                    onRefreshSensor = { viewModel.refreshThermalSensor() },
+                    onCoolDownNow = { viewModel.triggerManualCoolDownNow() },
+                    onTestThermalAlert = { viewModel.testThermalVoiceAlert() }
                 )
 
                 AppScreen.AboutSection -> AboutSectionScreen(

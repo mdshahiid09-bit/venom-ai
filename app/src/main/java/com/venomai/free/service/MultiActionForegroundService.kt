@@ -56,18 +56,7 @@ class MultiActionForegroundService : Service() {
     }
 
     private fun ensureChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val mgr = getSystemService(NotificationManager::class.java) ?: return
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "Venom Multi-Action Chain",
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = "Live progress for chained cross-app commands"
-                setShowBadge(false)
-            }
-            mgr.createNotificationChannel(channel)
-        }
+        // Unified silent minimized channel is created centrally in VenomApplication.
     }
 
     private fun buildNotification(text: String): Notification {
@@ -88,14 +77,16 @@ class MultiActionForegroundService : Service() {
             .setContentTitle("Venom AI Multi-Action")
             .setContentText(text)
             .setOngoing(true)
+            .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
             .setContentIntent(openIntent)
             .addAction(0, "Cancel", cancelIntent)
             .build()
     }
 
     companion object {
-        const val CHANNEL_ID = "venom_multi_action_channel"
-        const val NOTIFICATION_ID = 4912
+        const val CHANNEL_ID = com.venomai.free.VenomApplication.CHANNEL_UNIFIED_STATUS
+        const val NOTIFICATION_ID = com.venomai.free.VenomApplication.UNIFIED_FOREGROUND_NOTIFICATION_ID
         const val ACTION_UPDATE = "com.venomai.free.service.MULTI_ACTION_UPDATE"
         const val ACTION_STOP = "com.venomai.free.service.MULTI_ACTION_STOP"
         const val ACTION_CANCEL = "com.venomai.free.service.MULTI_ACTION_CANCEL"

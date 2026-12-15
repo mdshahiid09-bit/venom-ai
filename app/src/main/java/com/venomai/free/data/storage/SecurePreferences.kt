@@ -150,7 +150,19 @@ class SecurePreferences(context: Context) {
             ).id,
             understandAllLanguages = configPrefs.getBoolean(KEY_UNDERSTAND_ALL_LANGUAGES, true),
             autoUpdateWithoutConfirmation = configPrefs.getBoolean(KEY_AUTO_UPDATE_NO_CONFIRM, false),
-            autoInstallViaAccessibility = configPrefs.getBoolean(KEY_AUTO_INSTALL_ACCESSIBILITY, false)
+            autoInstallViaAccessibility = configPrefs.getBoolean(KEY_AUTO_INSTALL_ACCESSIBILITY, false),
+            appInstallMonitorEnabled = configPrefs.getBoolean(KEY_APP_INSTALL_MONITOR_ENABLED, true),
+            announceAppInstall = configPrefs.getBoolean(KEY_ANNOUNCE_APP_INSTALL, true),
+            announceAppUninstall = configPrefs.getBoolean(KEY_ANNOUNCE_APP_UNINSTALL, true),
+            playStoreAutoTapInstall = configPrefs.getBoolean(KEY_PLAYSTORE_AUTO_TAP_INSTALL, true),
+            ignoreSystemAppUpdates = configPrefs.getBoolean(KEY_IGNORE_SYSTEM_APP_UPDATES, true),
+            appMonitorAlwaysGeminiVoice = configPrefs.getBoolean(KEY_APP_MONITOR_ALWAYS_GEMINI, true),
+            thermalGuardEnabled = configPrefs.getBoolean(KEY_THERMAL_GUARD_ENABLED, true),
+            thermalWarningCelsius = configPrefs.getInt(KEY_THERMAL_WARNING_C, 40).coerceIn(37, 44),
+            thermalAutoCoolCelsius = configPrefs.getInt(KEY_THERMAL_AUTOCOOL_C, 43).coerceIn(40, 47),
+            thermalPauseScreenVision = configPrefs.getBoolean(KEY_THERMAL_PAUSE_VISION, true),
+            thermalStopIdleLinuxEngine = configPrefs.getBoolean(KEY_THERMAL_STOP_LINUX, true),
+            thermalVoiceAlertsEnabled = configPrefs.getBoolean(KEY_THERMAL_VOICE_ALERTS, true)
         )
     }
 
@@ -261,6 +273,18 @@ class SecurePreferences(context: Context) {
             .putBoolean(KEY_UNDERSTAND_ALL_LANGUAGES, settings.understandAllLanguages)
             .putBoolean(KEY_AUTO_UPDATE_NO_CONFIRM, settings.autoUpdateWithoutConfirmation)
             .putBoolean(KEY_AUTO_INSTALL_ACCESSIBILITY, settings.autoInstallViaAccessibility)
+            .putBoolean(KEY_APP_INSTALL_MONITOR_ENABLED, settings.appInstallMonitorEnabled)
+            .putBoolean(KEY_ANNOUNCE_APP_INSTALL, settings.announceAppInstall)
+            .putBoolean(KEY_ANNOUNCE_APP_UNINSTALL, settings.announceAppUninstall)
+            .putBoolean(KEY_PLAYSTORE_AUTO_TAP_INSTALL, settings.playStoreAutoTapInstall)
+            .putBoolean(KEY_IGNORE_SYSTEM_APP_UPDATES, settings.ignoreSystemAppUpdates)
+            .putBoolean(KEY_APP_MONITOR_ALWAYS_GEMINI, settings.appMonitorAlwaysGeminiVoice)
+            .putBoolean(KEY_THERMAL_GUARD_ENABLED, settings.thermalGuardEnabled)
+            .putInt(KEY_THERMAL_WARNING_C, settings.thermalWarningCelsius.coerceIn(37, 44))
+            .putInt(KEY_THERMAL_AUTOCOOL_C, settings.thermalAutoCoolCelsius.coerceIn(40, 47))
+            .putBoolean(KEY_THERMAL_PAUSE_VISION, settings.thermalPauseScreenVision)
+            .putBoolean(KEY_THERMAL_STOP_LINUX, settings.thermalStopIdleLinuxEngine)
+            .putBoolean(KEY_THERMAL_VOICE_ALERTS, settings.thermalVoiceAlertsEnabled)
             .apply()
     }
 
@@ -850,6 +874,18 @@ class SecurePreferences(context: Context) {
         private const val KEY_UNDERSTAND_ALL_LANGUAGES = "venom_understand_all_languages"
         private const val KEY_AUTO_UPDATE_NO_CONFIRM = "venom_auto_update_no_confirm"
         private const val KEY_AUTO_INSTALL_ACCESSIBILITY = "venom_auto_install_accessibility"
+        private const val KEY_APP_INSTALL_MONITOR_ENABLED = "venom_app_install_monitor_enabled"
+        private const val KEY_ANNOUNCE_APP_INSTALL = "venom_announce_app_install"
+        private const val KEY_ANNOUNCE_APP_UNINSTALL = "venom_announce_app_uninstall"
+        private const val KEY_PLAYSTORE_AUTO_TAP_INSTALL = "venom_playstore_auto_tap_install"
+        private const val KEY_IGNORE_SYSTEM_APP_UPDATES = "venom_ignore_system_app_updates"
+        private const val KEY_APP_MONITOR_ALWAYS_GEMINI = "venom_app_monitor_always_gemini"
+        private const val KEY_THERMAL_GUARD_ENABLED = "venom_thermal_guard_enabled"
+        private const val KEY_THERMAL_WARNING_C = "venom_thermal_warning_c"
+        private const val KEY_THERMAL_AUTOCOOL_C = "venom_thermal_autocool_c"
+        private const val KEY_THERMAL_PAUSE_VISION = "venom_thermal_pause_vision"
+        private const val KEY_THERMAL_STOP_LINUX = "venom_thermal_stop_linux"
+        private const val KEY_THERMAL_VOICE_ALERTS = "venom_thermal_voice_alerts"
         private const val MAX_STORED_MESSAGES = 250
     }
 }

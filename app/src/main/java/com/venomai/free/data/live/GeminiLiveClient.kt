@@ -1440,6 +1440,16 @@ class GeminiLiveClient(
                         put("action", buildJsonObject { put("type", "STRING"); put("description", "info, speaker, bluetooth, or earpiece") })
                     })
                 })
+            },
+            buildJsonObject {
+                put("name", "smart_thermal_cooling_guard")
+                put("description", "Read exact live phone temperature (°C) & Android OS thermal status, get real cooling tips, or run real Venom cool-down (pauses Screen Vision & stops idle Linux engine).")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("action", buildJsonObject { put("type", "STRING"); put("description", "status, cool_now, or resume") })
+                    })
+                })
             }
         )
 
@@ -1728,7 +1738,7 @@ class GeminiLiveClient(
         ): JsonArray = buildJsonArray {
             val blockingInstantReadTools = setOf(
                 "get_time", "get_battery", "get_device_info", "get_storage_info",
-                "get_network_info", "audio_routing_and_bt_info", "get_wifi_status",
+                "get_network_info", "audio_routing_and_bt_info", "smart_thermal_cooling_guard", "get_wifi_status",
                 "get_bluetooth_status", "get_brightness", "get_dnd_status"
             )
             fun decorate(decl: JsonObject): JsonObject {

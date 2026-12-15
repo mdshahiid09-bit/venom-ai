@@ -192,7 +192,7 @@ class VenomEventTriggersService : Service() {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setContentIntent(openPi)
             .addAction(0, "Pause", stopPi)
@@ -512,7 +512,7 @@ class VenomEventTriggersService : Service() {
     }
 
     companion object {
-        const val NOTIFICATION_ID = 4109
+        const val NOTIFICATION_ID = VenomApplication.UNIFIED_FOREGROUND_NOTIFICATION_ID
         const val ACTION_START_OR_SYNC = "com.venomai.free.triggers.ACTION_START_OR_SYNC"
         const val ACTION_STOP = "com.venomai.free.triggers.ACTION_STOP"
         const val ACTION_TEST_FIRE = "com.venomai.free.triggers.ACTION_TEST_FIRE"

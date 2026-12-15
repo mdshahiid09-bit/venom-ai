@@ -335,18 +335,7 @@ class VenomBridgeService : Service() {
     }
 
     private fun ensureNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val nm = getSystemService(NotificationManager::class.java)
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "Venom Coding Engine",
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = "Runs Venom Built-In Linux Coding Engine & Antigravity CLI"
-                setShowBadge(false)
-            }
-            nm.createNotificationChannel(channel)
-        }
+        // Unified silent minimized channel is created centrally in VenomApplication.
     }
 
     private fun buildNotification(text: String): Notification {
@@ -366,7 +355,7 @@ class VenomBridgeService : Service() {
             .setContentIntent(pi)
             .setOngoing(true)
             .setSilent(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
             .build()
     }
 
@@ -391,8 +380,8 @@ class VenomBridgeService : Service() {
     }
 
     companion object {
-        private const val CHANNEL_ID = "venom_coding_engine_channel"
-        private const val NOTIFICATION_ID = 43117
+        private const val CHANNEL_ID = com.venomai.free.VenomApplication.CHANNEL_UNIFIED_STATUS
+        private const val NOTIFICATION_ID = com.venomai.free.VenomApplication.UNIFIED_FOREGROUND_NOTIFICATION_ID
         private const val PREFS_NAME = "venom_bridge_service_prefs"
         private const val KEY_KEEP_ALIVE = "keep_alive_24x7"
 

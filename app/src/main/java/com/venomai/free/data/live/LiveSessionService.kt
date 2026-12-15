@@ -202,6 +202,7 @@ class LiveSessionService : Service() {
             .setOngoing(true)
             .setSilent(true)
             .setOnlyAlertOnce(true)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setContentIntent(openPending)
             .addAction(toggleIcon, toggleLabel, toggleMutePending)
@@ -210,7 +211,7 @@ class LiveSessionService : Service() {
     }
 
     companion object {
-        private const val NOTIFICATION_ID = 4101
+        private const val NOTIFICATION_ID = VenomApplication.UNIFIED_FOREGROUND_NOTIFICATION_ID
         private const val ACTION_START = "com.venomai.free.ACTION_START_LIVE"
         private const val ACTION_UPDATE = "com.venomai.free.ACTION_UPDATE_LIVE"
         private const val ACTION_STOP = "com.venomai.free.ACTION_STOP_LIVE"

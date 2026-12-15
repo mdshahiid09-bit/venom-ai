@@ -1229,8 +1229,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         com.venomai.free.comms.MessageAlertRuntimeBus.onNotificationReceived = { event ->
             handleIncomingMessageAlert(event)
         }
-        com.venomai.free.automation.AppInstallMonitorEngine.register(appContext) { directive ->
-            handleAppInstallMonitorDirective(directive)
+        com.venomai.free.automation.AppInstallMonitorEngine.register(appContext) { directive, allowIdleVoice ->
+            handleAppInstallMonitorDirective(directive, allowIdleVoice)
         }
         viewModelScope.launch {
             voiceGuardianAssetManager.status.collect { status ->
@@ -1238,6 +1238,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         val loadedSettings = storage.loadSettings()
+        syncMonitorConfigsFromSettings(loadedSettings)
+        com.venomai.free.automation.ThermalCoolingEngine.readSnapshot(appContext)
         val loadedTranscripts = storage.loadTranscripts()
         val loadedMemories = memoryStore.all()
         val loadedFavContacts = favoriteContactsRepo.getContacts()
@@ -1714,6 +1716,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 AppScreen.PersonaSection,
                 AppScreen.TelemetrySection,
                 AppScreen.UpdatesSection,
+                AppScreen.AppInstallMonitorSection,
+                AppScreen.ThermalCoolingSection,
                 AppScreen.AboutSection,
                 AppScreen.CustomizationSection,
                 AppScreen.VoiceStudioSection,
@@ -2407,6 +2411,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
         val updated = state.settings.copy(uiDesignThemeId = target.id)
         storage.saveSettings(updated)
+        syncMonitorConfigsFromSettings(updated)
         _uiState.update {
             it.copy(
                 settings = updated,
@@ -7320,22 +7325,114 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         proactiveHomeMonitorJob = null
     }
 
-    private fun handleAppInstallMonitorDirective(directive: String): Boolean {
+    private fun syncMonitorConfigsFromSettings(settings: VenomSettings) {
+        com.venomai.free.automation.AppInstallMonitorEngine.updateConfig(
+            master = settings.appInstallMonitorEnabled,
+            announceInstall = settings.announceAppInstall,
+            announceUninstall = settings.announceAppUninstall,
+            playStoreAutoTap = settings.playStoreAutoTapInstall,
+            ignoreSystemApps = settings.ignoreSystemAppUpdates,
+            alwaysGeminiVoice = settings.appMonitorAlwaysGeminiVoice
+        )
+    }
+
+    private fun handleAppInstallMonitorDirective(directive: String, allowIdleVoice: Boolean = true): Boolean {
         val clean = directive.trim()
         if (clean.isEmpty()) return false
         if (liveClient.isConnected()) {
             return liveClient.sendGuaranteedSpokenDirective(clean)
         }
+        if (!allowIdleVoice) return false
         val state = _uiState.value
         if (state.settings.apiKey.isBlank() || !isInternetConnected()) return false
         announceUpdateWithGeminiVoice(clean)
         return true
     }
 
+    fun testAppInstallVoiceAlert() {
+        val ok = handleAppInstallMonitorDirective(
+            "[TEST APP MONITOR ALERT]: Speak 1 short, natural Hinglish sentence confirming that Venom AI App Install & Uninstall Gemini Live alerts bilkul sahi kaam kar rahe hain.",
+            allowIdleVoice = true
+        )
+        showSnackbar(if (ok) "Speaking via Gemini Live voice..." else "Set Gemini API key & internet to test voice alert.")
+    }
+
+    fun clearAppInstallHistory() {
+        com.venomai.free.automation.AppInstallMonitorEngine.clearHistory()
+        showSnackbar("App install/uninstall history cleared.")
+    }
+
+    fun refreshThermalSensor() {
+        com.venomai.free.automation.ThermalCoolingEngine.readSnapshot(appContext)
+    }
+
+    fun triggerManualCoolDownNow() {
+        val s = _uiState.value.settings
+        val summary = com.venomai.free.automation.ThermalCoolingEngine.executeRealCoolDown(
+            context = appContext,
+            pauseScreenVision = s.thermalPauseScreenVision,
+            stopIdleLinuxEngine = s.thermalStopIdleLinuxEngine
+        )
+        showSnackbar("Cool-Down applied: $summary")
+        if (s.thermalVoiceAlertsEnabled) {
+            val snap = com.venomai.free.automation.ThermalCoolingEngine.readSnapshot(appContext)
+            val tempStr = String.format(java.util.Locale.ENGLISH, "%.1f°C", snap.tempCelsius)
+            val tips = com.venomai.free.automation.ThermalCoolingEngine.buildContextualTips(snap)
+            handleAppInstallMonitorDirective(
+                "[THERMAL COOL-DOWN APPLIED]: Phone temperature is $tempStr (${snap.thermalStatusLabel}). Actions done: $summary. Speak 1-2 short natural Hinglish sentences sharing this real temperature, what you paused, and this tip: $tips.",
+                allowIdleVoice = true
+            )
+        }
+    }
+
+    fun testThermalVoiceAlert() {
+        val snap = com.venomai.free.automation.ThermalCoolingEngine.readSnapshot(appContext)
+        val tempStr = String.format(java.util.Locale.ENGLISH, "%.1f°C", snap.tempCelsius)
+        val ok = handleAppInstallMonitorDirective(
+            "[TEST THERMAL GUARD ALERT]: Current phone temperature is $tempStr (${snap.thermalStatusLabel}). Speak 1 short, natural Hinglish sentence confirming Thermal Cooling Guard alerts are working with this live temperature.",
+            allowIdleVoice = true
+        )
+        showSnackbar(if (ok) "Speaking live thermal alert ($tempStr)..." else "Set Gemini API key & internet to test thermal alert.")
+    }
+
+    private fun evaluateThermalGuardTick() {
+        val s = _uiState.value.settings
+        if (!s.thermalGuardEnabled) return
+        val snap = com.venomai.free.automation.ThermalCoolingEngine.readSnapshot(appContext)
+        if (snap.tempCelsius <= 0f) return
+        val now = System.currentTimeMillis()
+        if (snap.tempCelsius >= s.thermalAutoCoolCelsius) {
+            val summary = com.venomai.free.automation.ThermalCoolingEngine.executeRealCoolDown(
+                context = appContext,
+                pauseScreenVision = s.thermalPauseScreenVision,
+                stopIdleLinuxEngine = s.thermalStopIdleLinuxEngine
+            )
+            if (s.thermalVoiceAlertsEnabled && com.venomai.free.automation.ThermalCoolingEngine.shouldFireVoiceAlert(now)) {
+                com.venomai.free.automation.ThermalCoolingEngine.markVoiceAlertSpoken(now)
+                val tempStr = String.format(java.util.Locale.ENGLISH, "%.1f°C", snap.tempCelsius)
+                val tips = com.venomai.free.automation.ThermalCoolingEngine.buildContextualTips(snap)
+                handleAppInstallMonitorDirective(
+                    "[AUTO THERMAL COOL-DOWN TRIGGERED]: Phone reached $tempStr (${snap.thermalStatusLabel}). You automatically applied: $summary. Warn the user warmly in 1-2 short Hinglish sentences and give this practical tip: $tips.",
+                    allowIdleVoice = true
+                )
+            }
+        } else if (snap.tempCelsius >= s.thermalWarningCelsius) {
+            if (s.thermalVoiceAlertsEnabled && com.venomai.free.automation.ThermalCoolingEngine.shouldFireVoiceAlert(now)) {
+                com.venomai.free.automation.ThermalCoolingEngine.markVoiceAlertSpoken(now)
+                val tempStr = String.format(java.util.Locale.ENGLISH, "%.1f°C", snap.tempCelsius)
+                val tips = com.venomai.free.automation.ThermalCoolingEngine.buildContextualTips(snap)
+                handleAppInstallMonitorDirective(
+                    "[THERMAL WARNING]: Phone temperature is $tempStr (${snap.thermalStatusLabel}). Politely alert the user in 1-2 short Hinglish sentences and share this tip: $tips.",
+                    allowIdleVoice = true
+                )
+            }
+        }
+    }
+
     private fun startContinuousLiveScreenVision() {
         com.venomai.free.brain.DeviceHomeAwarenessEngine.ensureTorchTrackerRegistered(appContext)
-        com.venomai.free.automation.AppInstallMonitorEngine.register(appContext) { directive ->
-            handleAppInstallMonitorDirective(directive)
+        com.venomai.free.automation.AppInstallMonitorEngine.register(appContext) { directive, allowIdleVoice ->
+            handleAppInstallMonitorDirective(directive, allowIdleVoice)
         }
         com.venomai.free.automation.TimedActionSchedulerEngine.registerCallbacks(
             onLiveAnnounce = { directive ->
@@ -7385,7 +7482,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                         "[LIVE DEVICE STATE SYNC]: Active foreground app is now '$appTxt' | Phone Flashlight/Torch is currently $torchTxt. Always use this exact live truth."
                     )
                 }
-                if (isScreenOn && accRunning && !companionPrivacyStopped) {
+                if (isScreenOn && accRunning && !companionPrivacyStopped && !com.venomai.free.automation.ThermalCoolingEngine.screenVisionThermalPaused) {
                     val jpeg = runCatching {
                         com.venomai.free.data.tools.VenomAccessibilityService.captureScreenJpegFast(
                             maxDim = 512,
@@ -7473,6 +7570,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                         liveClient.sendTextMessage(alert.promptDirective)
                     }
                 }
+                runCatching { evaluateThermalGuardTick() }
                 kotlinx.coroutines.delay(25_000L)
             }
         }

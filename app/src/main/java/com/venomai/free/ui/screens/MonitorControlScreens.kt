@@ -1,0 +1,470 @@
+package com.venomai.free.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.venomai.free.automation.AppInstallMonitorEngine
+import com.venomai.free.automation.ThermalCoolingEngine
+import com.venomai.free.data.model.VenomSettings
+import com.venomai.free.data.model.VenomUiState
+import com.venomai.free.ui.components.GlassCard
+import com.venomai.free.ui.theme.VenomColors
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.roundToInt
+
+@Composable
+fun AppInstallMonitorSectionScreen(
+    uiState: VenomUiState,
+    onBack: () -> Unit,
+    onUpdateSettings: (String, (VenomSettings) -> VenomSettings) -> Unit,
+    onTestGeminiVoiceAlert: () -> Unit,
+    onClearHistory: () -> Unit
+) {
+    val settings = uiState.settings
+    val recentEvents by AppInstallMonitorEngine.recentEvents.collectAsState()
+
+    SectionScaffold(
+        title = "App Install & Uninstall",
+        subtitle = "Gemini Live voice alerts & Play Store automation",
+        onBack = onBack
+    ) {
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            borderAccent = VenomColors.CyanAccent.copy(alpha = 0.55f)
+        ) {
+            Text(
+                text = "MONITOR CONTROLS",
+                style = MaterialTheme.typography.labelLarge,
+                color = VenomColors.CyanAccent
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            ToggleRow(
+                title = "Master App Monitor",
+                subtitle = "Enable or disable all Play Store install & uninstall voice alerts",
+                checked = settings.appInstallMonitorEnabled,
+                onCheckedChange = { enabled ->
+                    onUpdateSettings(if (enabled) "App Monitor enabled" else "App Monitor disabled") {
+                        it.copy(appInstallMonitorEnabled = enabled)
+                    }
+                }
+            )
+            ToggleRow(
+                title = "New App Install Voice Alert",
+                subtitle = "Announce via Gemini Live whenever a new app finishes installing",
+                checked = settings.announceAppInstall,
+                onCheckedChange = { enabled ->
+                    onUpdateSettings(if (enabled) "Install alerts ON" else "Install alerts OFF") {
+                        it.copy(announceAppInstall = enabled)
+                    }
+                }
+            )
+            ToggleRow(
+                title = "App Uninstall Voice Alert",
+                subtitle = "Announce via Gemini Live whenever any app is uninstalled",
+                checked = settings.announceAppUninstall,
+                onCheckedChange = { enabled ->
+                    onUpdateSettings(if (enabled) "Uninstall alerts ON" else "Uninstall alerts OFF") {
+                        it.copy(announceAppUninstall = enabled)
+                    }
+                }
+            )
+            ToggleRow(
+                title = "Play Store Auto-Tap Install",
+                subtitle = "Use Accessibility Service to auto-tap Install button on Play Store",
+                checked = settings.playStoreAutoTapInstall,
+                onCheckedChange = { enabled ->
+                    onUpdateSettings(if (enabled) "Play Store Auto-Tap ON" else "Play Store Auto-Tap OFF") {
+                        it.copy(playStoreAutoTapInstall = enabled)
+                    }
+                }
+            )
+            ToggleRow(
+                title = "Quiet / Ignore System Updates",
+                subtitle = "Only announce user apps — skip background Android system package updates",
+                checked = settings.ignoreSystemAppUpdates,
+                onCheckedChange = { enabled ->
+                    onUpdateSettings(if (enabled) "System updates ignored" else "System updates announced") {
+                        it.copy(ignoreSystemAppUpdates = enabled)
+                    }
+                }
+            )
+        }
+
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            borderAccent = VenomColors.EmeraldAccent.copy(alpha = 0.50f)
+        ) {
+            Text(
+                text = "GEMINI LIVE VOICE MODE",
+                style = MaterialTheme.typography.labelLarge,
+                color = VenomColors.EmeraldAccent
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "100% Gemini Live native voice — Android local robotic TTS is completely disabled.",
+                style = MaterialTheme.typography.bodySmall,
+                color = VenomColors.TextSecondary
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val alwaysOn = settings.appMonitorAlwaysGeminiVoice
+                Button(
+                    onClick = {
+                        onUpdateSettings("Voice mode: Always Gemini Live") {
+                            it.copy(appMonitorAlwaysGeminiVoice = true)
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (alwaysOn) VenomColors.EmeraldAccent else VenomColors.SurfaceElevated,
+                        contentColor = if (alwaysOn) Color.Black else VenomColors.TextPrimary
+                    ),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("Always Gemini Live", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                }
+                Button(
+                    onClick = {
+                        onUpdateSettings("Voice mode: Active Live Session Only") {
+                            it.copy(appMonitorAlwaysGeminiVoice = false)
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (!alwaysOn) VenomColors.CyanAccent else VenomColors.SurfaceElevated,
+                        contentColor = if (!alwaysOn) Color.Black else VenomColors.TextPrimary
+                    ),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("Active Live Only", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            OutlinedButton(
+                onClick = onTestGeminiVoiceAlert,
+                modifier = Modifier.fillMaxWidth(),
+                border = BorderStroke(1.dp, VenomColors.CyanAccent.copy(alpha = 0.6f)),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text("Test Gemini Voice Alert", color = VenomColors.CyanAccent)
+            }
+        }
+
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            borderAccent = VenomColors.VioletAccent.copy(alpha = 0.45f)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "RECENT ACTIVITY (${recentEvents.size}/10)",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = VenomColors.VioletAccent
+                )
+                if (recentEvents.isNotEmpty()) {
+                    OutlinedButton(
+                        onClick = onClearHistory,
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text("Clear", style = MaterialTheme.typography.labelSmall, color = VenomColors.TextSecondary)
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            if (recentEvents.isEmpty()) {
+                Text(
+                    text = "No app install or uninstall events recorded yet in this session.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = VenomColors.TextMuted
+                )
+            } else {
+                val fmt = SimpleDateFormat("h:mm a", Locale.ENGLISH)
+                recentEvents.forEach { ev ->
+                    val badgeColor = if (ev.isInstall) VenomColors.EmeraldAccent else VenomColors.CrimsonAccent
+                    val badgeLabel = if (ev.isInstall) "INSTALLED" else "UNINSTALLED"
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 5.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = ev.appName,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = VenomColors.TextPrimary,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "${ev.packageName} • ${fmt.format(Date(ev.timestampMs))}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = VenomColors.TextMuted
+                            )
+                        }
+                        Text(
+                            text = badgeLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = badgeColor,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .background(badgeColor.copy(alpha = 0.14f), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ThermalCoolingSectionScreen(
+    uiState: VenomUiState,
+    onBack: () -> Unit,
+    onUpdateSettings: (String, (VenomSettings) -> VenomSettings) -> Unit,
+    onRefreshSensor: () -> Unit,
+    onCoolDownNow: () -> Unit,
+    onTestThermalAlert: () -> Unit
+) {
+    val settings = uiState.settings
+    val snap by ThermalCoolingEngine.snapshot.collectAsState()
+
+    LaunchedEffect(Unit) {
+        onRefreshSensor()
+    }
+
+    val tempColor = when {
+        snap.tempCelsius >= settings.thermalAutoCoolCelsius -> VenomColors.CrimsonAccent
+        snap.tempCelsius >= settings.thermalWarningCelsius -> VenomColors.AmberAccent
+        else -> VenomColors.EmeraldAccent
+    }
+
+    SectionScaffold(
+        title = "Thermal & Cooling Guard",
+        subtitle = "Real °C sensor, Gemini alerts & safe auto-cooling",
+        onBack = onBack
+    ) {
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            borderAccent = tempColor.copy(alpha = 0.65f)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        text = "LIVE DEVICE TEMPERATURE",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = VenomColors.TextMuted
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = if (snap.tempCelsius > 0f) String.format(Locale.ENGLISH, "%.1f°C", snap.tempCelsius) else "--°C",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = tempColor,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        text = snap.thermalStatusLabel.uppercase(Locale.ENGLISH),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = tempColor,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .background(tempColor.copy(alpha = 0.16f), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = if (snap.isCharging) "Charging Active" else "On Battery",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = VenomColors.TextSecondary
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "Status: ${snap.lastActionSummary}",
+                style = MaterialTheme.typography.bodySmall,
+                color = VenomColors.TextSecondary
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = onCoolDownNow,
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = VenomColors.CyanAccent,
+                        contentColor = Color.Black
+                    ),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("Cool Down Now", fontWeight = FontWeight.SemiBold)
+                }
+                OutlinedButton(
+                    onClick = onRefreshSensor,
+                    border = BorderStroke(1.dp, VenomColors.TextMuted.copy(alpha = 0.4f)),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("Refresh", color = VenomColors.TextPrimary)
+                }
+            }
+        }
+
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            borderAccent = VenomColors.AmberAccent.copy(alpha = 0.55f)
+        ) {
+            Text(
+                text = "TEMPERATURE THRESHOLDS",
+                style = MaterialTheme.typography.labelLarge,
+                color = VenomColors.AmberAccent
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "Warning Alert: ${settings.thermalWarningCelsius}°C",
+                style = MaterialTheme.typography.bodyMedium,
+                color = VenomColors.TextPrimary,
+                fontWeight = FontWeight.SemiBold
+            )
+            Slider(
+                value = settings.thermalWarningCelsius.toFloat(),
+                onValueChange = { v ->
+                    val warn = v.roundToInt().coerceIn(37, 44)
+                    val cool = settings.thermalAutoCoolCelsius.coerceAtLeast(warn + 1)
+                    onUpdateSettings("Warning threshold set to ${warn}°C") {
+                        it.copy(thermalWarningCelsius = warn, thermalAutoCoolCelsius = cool)
+                    }
+                },
+                valueRange = 37f..44f,
+                steps = 6,
+                colors = SliderDefaults.colors(
+                    thumbColor = VenomColors.AmberAccent,
+                    activeTrackColor = VenomColors.AmberAccent
+                )
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "Auto-Cool Trigger: ${settings.thermalAutoCoolCelsius}°C",
+                style = MaterialTheme.typography.bodyMedium,
+                color = VenomColors.TextPrimary,
+                fontWeight = FontWeight.SemiBold
+            )
+            Slider(
+                value = settings.thermalAutoCoolCelsius.toFloat(),
+                onValueChange = { v ->
+                    val cool = v.roundToInt().coerceIn(40, 47)
+                    val warn = settings.thermalWarningCelsius.coerceAtMost(cool - 1)
+                    onUpdateSettings("Auto-Cool threshold set to ${cool}°C") {
+                        it.copy(thermalAutoCoolCelsius = cool, thermalWarningCelsius = warn)
+                    }
+                },
+                valueRange = 40f..47f,
+                steps = 6,
+                colors = SliderDefaults.colors(
+                    thumbColor = VenomColors.CrimsonAccent,
+                    activeTrackColor = VenomColors.CrimsonAccent
+                )
+            )
+        }
+
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            borderAccent = VenomColors.CyanAccent.copy(alpha = 0.50f)
+        ) {
+            Text(
+                text = "AUTO-COOLING & ALERTS",
+                style = MaterialTheme.typography.labelLarge,
+                color = VenomColors.CyanAccent
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            ToggleRow(
+                title = "Master Thermal Guard",
+                subtitle = "Monitor phone temperature automatically with 10-minute alert cooldown",
+                checked = settings.thermalGuardEnabled,
+                onCheckedChange = { enabled ->
+                    onUpdateSettings(if (enabled) "Thermal Guard ON" else "Thermal Guard OFF") {
+                        it.copy(thermalGuardEnabled = enabled)
+                    }
+                }
+            )
+            ToggleRow(
+                title = "Pause Live Screen Vision",
+                subtitle = "Temporarily pause continuous screen JPEG capture when hot (biggest heat reducer)",
+                checked = settings.thermalPauseScreenVision,
+                onCheckedChange = { enabled ->
+                    onUpdateSettings(if (enabled) "Thermal Screen Vision pause ON" else "Thermal Screen Vision pause OFF") {
+                        it.copy(thermalPauseScreenVision = enabled)
+                    }
+                }
+            )
+            ToggleRow(
+                title = "Stop Idle Linux Coding Engine",
+                subtitle = "Stop background PRoot Linux engine when temperature crosses Auto-Cool threshold",
+                checked = settings.thermalStopIdleLinuxEngine,
+                onCheckedChange = { enabled ->
+                    onUpdateSettings(if (enabled) "Thermal Linux Engine stop ON" else "Thermal Linux Engine stop OFF") {
+                        it.copy(thermalStopIdleLinuxEngine = enabled)
+                    }
+                }
+            )
+            ToggleRow(
+                title = "Always Gemini Live Voice Alerts",
+                subtitle = "Speak live °C warning & real cooling tips in Gemini Live voice (10-min cooldown)",
+                checked = settings.thermalVoiceAlertsEnabled,
+                onCheckedChange = { enabled ->
+                    onUpdateSettings(if (enabled) "Thermal voice alerts ON" else "Thermal voice alerts OFF") {
+                        it.copy(thermalVoiceAlertsEnabled = enabled)
+                    }
+                }
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = onTestThermalAlert,
+                modifier = Modifier.fillMaxWidth(),
+                border = BorderStroke(1.dp, VenomColors.AmberAccent.copy(alpha = 0.65f)),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text("Test Thermal Gemini Alert", color = VenomColors.AmberAccent)
+            }
+        }
+    }
+}

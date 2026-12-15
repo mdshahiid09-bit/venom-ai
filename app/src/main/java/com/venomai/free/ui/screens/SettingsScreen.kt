@@ -447,6 +447,26 @@ fun SettingsScreen(
             onClick = { onNavigateSection(AppScreen.LogsSection) }
         )
 
+        // 9B. App Install & Uninstall Monitor (Dedicated Section)
+        SectionNavCard(
+            iconRes = R.drawable.ic_install,
+            accent = VenomColors.EmeraldAccent,
+            title = "App Install & Uninstall",
+            subtitle = "Gemini Live install/uninstall alerts, Play Store Auto-Tap & recent 10 log.",
+            badge = if (uiState.settings.appInstallMonitorEnabled) "ACTIVE" else "OFF",
+            onClick = { onNavigateSection(AppScreen.AppInstallMonitorSection) }
+        )
+
+        // 9C. Thermal & Cooling Guard (Dedicated Section)
+        SectionNavCard(
+            iconRes = R.drawable.ic_bolt,
+            accent = VenomColors.AmberAccent,
+            title = "Thermal & Cooling Guard",
+            subtitle = "Live °C sensor, ${uiState.settings.thermalWarningCelsius}°C/${uiState.settings.thermalAutoCoolCelsius}°C thresholds, auto-cool & Gemini alerts.",
+            badge = if (uiState.settings.thermalGuardEnabled) "${uiState.settings.thermalAutoCoolCelsius}°C GUARD" else "OFF",
+            onClick = { onNavigateSection(AppScreen.ThermalCoolingSection) }
+        )
+
         // 10. Software Updates & Storage
         SectionNavCard(
             iconRes = R.drawable.ic_update,

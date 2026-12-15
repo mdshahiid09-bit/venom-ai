@@ -98,6 +98,7 @@ class DeviceToolsExecutor(
             "set_stream_volume" -> executeSetStreamVolume(args)
             "open_system_settings_panel" -> executeOpenSystemSettingsPanel(args)
             "audio_routing_and_bt_info" -> executeAudioRoutingAndBtInfo(args)
+            "smart_thermal_cooling_guard" -> executeSmartThermalCoolingGuard(args)
             "open_app" -> executeOpenApp(args)
             "set_volume" -> executeSetVolume(args)
             "play_youtube" -> executePlayYouTube(args)
@@ -1913,6 +1914,41 @@ class DeviceToolsExecutor(
         )
     }
 
+    private fun executeSmartThermalCoolingGuard(args: JsonObject): ToolExecutionResult {
+        val action = args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty().ifBlank { "status" }
+        val snap = com.venomai.free.automation.ThermalCoolingEngine.readSnapshot(appContext)
+        val tempStr = if (snap.tempCelsius > 0f) String.format(Locale.ENGLISH, "%.1f°C", snap.tempCelsius) else "unavailable"
+        val tips = com.venomai.free.automation.ThermalCoolingEngine.buildContextualTips(snap)
+        val chargeStr = if (snap.isCharging) "Charging ON" else "Not charging"
+
+        return when (action) {
+            "cool_now", "cool", "cooldown", "cool_down" -> {
+                val summary = com.venomai.free.automation.ThermalCoolingEngine.executeRealCoolDown(
+                    context = appContext,
+                    pauseScreenVision = true,
+                    stopIdleLinuxEngine = true
+                )
+                ToolExecutionResult(
+                    responseText = "Phone temperature is $tempStr (${snap.thermalStatusLabel}, $chargeStr). Real cooling actions applied: $summary. Cooling tips: $tips.",
+                    chatNotice = "Cooled ($tempStr)"
+                )
+            }
+            "resume", "normal" -> {
+                com.venomai.free.automation.ThermalCoolingEngine.resumeFromCoolDown(appContext)
+                ToolExecutionResult(
+                    responseText = "Thermal cool-down paused state cleared; Screen Vision resumed. Current phone temperature: $tempStr (${snap.thermalStatusLabel}).",
+                    chatNotice = "Thermal resumed ($tempStr)"
+                )
+            }
+            else -> {
+                ToolExecutionResult(
+                    responseText = "Live phone temperature: $tempStr | OS Thermal Status: ${snap.thermalStatusLabel} | $chargeStr | Cool-Down Active: ${snap.coolDownActive}. Real tips: $tips.",
+                    chatNotice = "$tempStr • ${snap.thermalStatusLabel}"
+                )
+            }
+        }
+    }
+
     private suspend fun executePlayStoreInstall(appName: String): ToolExecutionResult {
         com.venomai.free.automation.AppInstallMonitorEngine.watchForInstall(appName)
         val encoded = URLEncoder.encode(appName, "UTF-8")
@@ -1920,13 +1956,20 @@ class DeviceToolsExecutor(
             setPackage("com.android.vending")
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        val deferred = VenomAccessibilityService.armPlayStoreAutoInstall(appName, 18_000L)
+        val autoTapOn = com.venomai.free.automation.AppInstallMonitorEngine.playStoreAutoTapEnabled
+        val deferred = if (autoTapOn) VenomAccessibilityService.armPlayStoreAutoInstall(appName, 18_000L) else null
         val launched = launchIntentSafelyOnMain(intent)
         if (!launched.isSuccess) {
             return ToolExecutionResult(
                 responseText = "Failed to open Google Play Store for '$appName'.",
                 chatNotice = "Play Store failed",
                 isError = true
+            )
+        }
+        if (deferred == null) {
+            return ToolExecutionResult(
+                responseText = "Opened Google Play Store for '$appName'. Play Store Auto-Tap Install is turned OFF in Settings — please tap Install manually; I will announce via Gemini Live once installed.",
+                chatNotice = "Opened Play Store ($appName)"
             )
         }
         val outcome = withTimeoutOrNull(18_500L) { deferred.await() }

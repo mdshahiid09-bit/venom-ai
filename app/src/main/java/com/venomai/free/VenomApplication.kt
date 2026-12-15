@@ -17,22 +17,26 @@ class VenomApplication : Application() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = getSystemService(NotificationManager::class.java) ?: return
 
-            val liveChannel = NotificationChannel(
-                CHANNEL_LIVE_VOICE,
-                "Venom Live Voice Session",
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = "Active real-time Gemini 3.8 Live microphone session"
-                setShowBadge(false)
+            // Remove legacy spam/duplicate notification channels so Android Settings stays clean
+            listOf(
+                "venom_live_voice_channel",
+                "venom_event_triggers_channel",
+                "venom_build_studio_channel",
+                "venom_coding_engine_channel",
+                "venom_multi_action_channel"
+            ).forEach { legacyId ->
+                runCatching { manager.deleteNotificationChannel(legacyId) }
             }
 
-            val triggersChannel = NotificationChannel(
-                CHANNEL_EVENT_TRIGGERS,
-                "Venom Event Triggers (24/7)",
-                NotificationManager.IMPORTANCE_LOW
+            val unifiedChannel = NotificationChannel(
+                CHANNEL_UNIFIED_STATUS,
+                "Venom AI Active Status",
+                NotificationManager.IMPORTANCE_MIN
             ).apply {
-                description = "Keeps charger, battery, Bluetooth, headset & Wi-Fi triggers active even when app is closed"
+                description = "Single silent minimized notification for active Venom AI services"
                 setShowBadge(false)
+                setSound(null, null)
+                enableVibration(false)
             }
 
             val updateChannel = NotificationChannel(
@@ -40,30 +44,21 @@ class VenomApplication : Application() {
                 "Venom Ai Updates",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Real-time download progress for Venom Ai updates"
+                description = "Shown only when a new Venom AI update is available or downloading"
                 setShowBadge(false)
             }
 
-            val buildStudioChannel = NotificationChannel(
-                CHANNEL_BUILD_STUDIO,
-                "Venom Build Studio",
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = "Background website & Android ZIP generation status"
-                setShowBadge(false)
-            }
-
-            manager.createNotificationChannel(liveChannel)
-            manager.createNotificationChannel(triggersChannel)
+            manager.createNotificationChannel(unifiedChannel)
             manager.createNotificationChannel(updateChannel)
-            manager.createNotificationChannel(buildStudioChannel)
         }
     }
 
     companion object {
-        const val CHANNEL_LIVE_VOICE = "venom_live_voice_channel"
-        const val CHANNEL_EVENT_TRIGGERS = "venom_event_triggers_channel"
+        const val CHANNEL_UNIFIED_STATUS = "venom_unified_status_v2"
+        const val CHANNEL_LIVE_VOICE = CHANNEL_UNIFIED_STATUS
+        const val CHANNEL_EVENT_TRIGGERS = CHANNEL_UNIFIED_STATUS
+        const val CHANNEL_BUILD_STUDIO = CHANNEL_UNIFIED_STATUS
         const val CHANNEL_APP_UPDATES = "venom_app_updates_channel"
-        const val CHANNEL_BUILD_STUDIO = "venom_build_studio_channel"
+        const val UNIFIED_FOREGROUND_NOTIFICATION_ID = 4101
     }
 }

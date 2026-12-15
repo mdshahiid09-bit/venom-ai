@@ -649,3 +649,10 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
   3. `set_stream_volume` (percentage or step control for `media`, `ring`, `alarm`, `notification`, `call` streams via `AudioManager`).
   4. `open_system_settings_panel` (opens Android Settings panels: `wifi`, `bluetooth`, `mobile_data`, `display`, `sound`, `battery`, `location`, `apps`, `accessibility`, `security`, `storage`, `all_settings`).
   5. `audio_routing_and_bt_info` (reports active audio output route: speaker, wired headset, Bluetooth A2DP/SCO/BLE, plus connected BT audio devices — exempted in `AIToolOrchestrator.liveStatusTools`).
+
+## 19. Unified Single Notification + App Install Monitor Section + Smart Thermal Cooling Guard (`v1.0.244`, Build `245`)
+- **Total Declared Tools:** `77` (added `#77 smart_thermal_cooling_guard` — blocking instant read + real Venom cool-down).
+- **1 Unified Silent Minimized Notification:** All 5 foreground services (`LiveSessionService`, `WakeWordForegroundService`, `VenomEventTriggersService`, `VenomBridgeService`, `MultiActionForegroundService`) merged onto `VenomApplication.UNIFIED_FOREGROUND_NOTIFICATION_ID` (`4101`) and `CHANNEL_UNIFIED_STATUS` (`IMPORTANCE_MIN`, `PRIORITY_MIN`, silent, no badge); legacy clutter channels deleted on startup.
+- **Dedicated Settings Hub Sections (`MonitorControlScreens.kt`):**
+  1. `AppInstallMonitorSection`: Master Toggle, Install/Uninstall toggles, Play Store Auto-Tap toggle, Quiet/Ignore System Updates toggle, Always Gemini Live vs Active Live Only voice mode, Test Gemini Voice Alert, and Recent 10 Install/Uninstall History Log.
+  2. `ThermalCoolingSection`: Real °C + OS thermal status sensor, Warning (`40°C`) & Auto-Cool (`43°C`) sliders, Pause Screen Vision & Stop Idle Linux Engine toggles, Always Gemini Live Voice Alerts (10-min cooldown), Cool Down Now & Test Thermal Alert buttons.

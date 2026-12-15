@@ -1127,7 +1127,7 @@ class WakeWordForegroundService : Service() {
     }
 
     companion object {
-        private const val NOTIFICATION_ID = 4102
+        private const val NOTIFICATION_ID = com.venomai.free.VenomApplication.UNIFIED_FOREGROUND_NOTIFICATION_ID
         const val ACTION_START_WAKE_WORD = "com.venomai.free.wakeword.ACTION_START"
         const val ACTION_PAUSE_FOR_LIVE = "com.venomai.free.wakeword.ACTION_PAUSE_FOR_LIVE"
         const val ACTION_TOGGLE_MANUAL_MIC_PAUSE = "com.venomai.free.wakeword.ACTION_TOGGLE_MANUAL_MIC_PAUSE"
