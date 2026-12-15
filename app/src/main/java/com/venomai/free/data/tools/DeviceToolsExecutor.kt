@@ -1597,92 +1597,121 @@ class DeviceToolsExecutor(
         }
     }
 
-    private fun isExportedAndResolvable(intent: Intent): Boolean {
-        val pm = appContext.packageManager
-        val resolved = runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                pm.resolveActivity(intent, PackageManager.ResolveInfoFlags.of(0L))
-            } else {
-                @Suppress("DEPRECATION")
-                pm.resolveActivity(intent, 0)
+    private suspend fun launchSettingsSubScreen(intent: Intent, isFloatingPanel: Boolean = false): Result<Unit> {
+        return withContext(Dispatchers.Main) {
+            try {
+                val flags = if (isFloatingPanel) {
+                    Intent.FLAG_ACTIVITY_NEW_TASK
+                } else {
+                    Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                }
+                intent.addFlags(flags)
+                runCatching {
+                    appContext.startActivity(intent)
+                }.onSuccess {
+                    return@withContext Result.success(Unit)
+                }.onFailure { err ->
+                    if (err is android.content.ActivityNotFoundException || err is SecurityException) {
+                        return@withContext Result.failure(err)
+                    }
+                }
+                if (VenomAccessibilityService.launchActivityFromBackground(intent)) {
+                    return@withContext Result.success(Unit)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    val opts = ActivityOptions.makeBasic()
+                        .setPendingIntentBackgroundActivityStartMode(
+                            ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                        )
+                    val pi = PendingIntent.getActivity(
+                        appContext,
+                        (System.currentTimeMillis() and 0x7FFF).toInt(),
+                        intent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
+                    pi.send(appContext, 0, null, null, null, null, opts.toBundle())
+                    return@withContext Result.success(Unit)
+                }
+                appContext.startActivity(intent)
+                Result.success(Unit)
+            } catch (e: Throwable) {
+                Result.failure(e)
             }
-        }.getOrNull() ?: return false
-        return resolved.activityInfo?.exported == true
+        }
     }
 
     private suspend fun executeOpenSystemSettingsPanel(args: JsonObject): ToolExecutionResult {
-        val panel = args["panel"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+        val rawPanel = args["panel"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+        val panel = rawPanel
+            .replace("settings", "")
+            .replace("setting", "")
+            .replace("panel", "")
+            .replace("_", " ")
+            .trim()
+            .replace(" ", "_")
+            .ifBlank { rawPanel }
         val isQPlus = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
-        val isPreU = Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE
 
-        val candidates: List<Intent> = when (panel) {
-            "wifi", "wi-fi", "wifi_panel", "wifi_settings" -> buildList {
-                if (isQPlus && isPreU) add(Intent(Settings.Panel.ACTION_WIFI))
-                add(Intent(Settings.ACTION_WIFI_SETTINGS))
-                add(Intent(Settings.ACTION_WIRELESS_SETTINGS))
+        val candidates: List<Pair<Intent, Boolean>> = when (panel) {
+            "wifi", "wi-fi", "wi_fi" -> buildList {
+                add(Intent(Settings.ACTION_WIFI_SETTINGS) to false)
+                if (isQPlus) add(Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY) to true)
+                add(Intent(Settings.ACTION_WIRELESS_SETTINGS) to false)
             }
             "internet", "sim", "data", "mobile_data", "network" -> buildList {
-                if (isQPlus && isPreU) add(Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY))
-                add(Intent(Settings.ACTION_WIRELESS_SETTINGS))
-                add(Intent(Settings.ACTION_DATA_ROAMING_SETTINGS))
-                add(Intent(Settings.ACTION_WIFI_SETTINGS))
+                if (isQPlus) add(Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY) to true)
+                add(Intent(Settings.ACTION_DATA_ROAMING_SETTINGS) to false)
+                add(Intent(Settings.ACTION_WIRELESS_SETTINGS) to false)
+                add(Intent(Settings.ACTION_WIFI_SETTINGS) to false)
             }
             "volume", "sound", "audio" -> buildList {
-                if (isQPlus) add(Intent(Settings.Panel.ACTION_VOLUME))
-                add(Intent(Settings.ACTION_SOUND_SETTINGS))
+                if (isQPlus) add(Intent(Settings.Panel.ACTION_VOLUME) to true)
+                add(Intent(Settings.ACTION_SOUND_SETTINGS) to false)
             }
-            "hotspot", "tethering", "hotspot_settings" -> listOf(
-                Intent("android.settings.TETHER_SETTINGS"),
-                Intent().setClassName("com.android.settings", "com.android.settings.TetherSettings"),
-                Intent(Settings.ACTION_WIRELESS_SETTINGS),
-                Intent(Settings.ACTION_SETTINGS)
+            "hotspot", "tethering", "portable_hotspot" -> listOf(
+                Intent("android.settings.TETHER_SETTINGS") to false,
+                Intent().setClassName("com.android.settings", "com.android.settings.TetherSettings") to false,
+                Intent().setClassName("com.android.settings", "com.android.settings.SubSettings")
+                    .putExtra(":settings:show_fragment", "com.android.settings.TetherSettings") to false,
+                Intent(Settings.ACTION_WIRELESS_SETTINGS) to false
             )
-            "bluetooth", "bt", "bluetooth_settings" -> listOf(
-                Intent(Settings.ACTION_BLUETOOTH_SETTINGS),
-                Intent(Settings.ACTION_SETTINGS)
+            "bluetooth", "bt" -> listOf(
+                Intent(Settings.ACTION_BLUETOOTH_SETTINGS) to false
             )
-            "battery", "power", "battery_settings" -> listOf(
-                Intent(Intent.ACTION_POWER_USAGE_SUMMARY),
-                Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS),
-                Intent(Settings.ACTION_SETTINGS)
+            "battery", "power" -> listOf(
+                Intent(Intent.ACTION_POWER_USAGE_SUMMARY) to false,
+                Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS) to false
             )
-            "display", "brightness", "display_settings" -> listOf(
-                Intent(Settings.ACTION_DISPLAY_SETTINGS),
-                Intent(Settings.ACTION_SETTINGS)
+            "display", "brightness", "screen" -> listOf(
+                Intent(Settings.ACTION_DISPLAY_SETTINGS) to false
             )
-            "accessibility", "accessibility_settings" -> listOf(
-                Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
-                Intent(Settings.ACTION_SETTINGS)
+            "accessibility" -> listOf(
+                Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS) to false
             )
-            "location", "gps", "location_settings" -> listOf(
-                Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS),
-                Intent(Settings.ACTION_SETTINGS)
+            "location", "gps" -> listOf(
+                Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS) to false
             )
-            "storage", "storage_settings" -> listOf(
-                Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS),
-                Intent(Settings.ACTION_SETTINGS)
+            "storage" -> listOf(
+                Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS) to false
             )
             "apps", "applications" -> listOf(
-                Intent(Settings.ACTION_APPLICATION_SETTINGS),
-                Intent(Settings.ACTION_SETTINGS)
+                Intent(Settings.ACTION_APPLICATION_SETTINGS) to false
             )
             "app_info" -> listOf(
-                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${appContext.packageName}")),
-                Intent(Settings.ACTION_APPLICATION_SETTINGS)
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${appContext.packageName}")) to false,
+                Intent(Settings.ACTION_APPLICATION_SETTINGS) to false
             )
             "security", "privacy" -> listOf(
-                Intent(Settings.ACTION_SECURITY_SETTINGS),
-                Intent(Settings.ACTION_SETTINGS)
+                Intent(Settings.ACTION_SECURITY_SETTINGS) to false
             )
             "notifications", "notification" -> listOf(
-                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, appContext.packageName),
-                Intent(Settings.ACTION_SETTINGS)
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, appContext.packageName) to false
             )
-            "settings", "all_settings", "" -> listOf(
-                Intent(Settings.ACTION_SETTINGS)
+            "all", "settings", "" -> listOf(
+                Intent(Settings.ACTION_SETTINGS) to false
             )
             else -> return ToolExecutionResult(
-                "Unknown panel '$panel'. Supported: wifi, internet, hotspot, bluetooth, battery, display, sound, accessibility, location, storage, apps, app_info, security, notifications, settings.",
+                "Unknown panel '$rawPanel'. Supported: wifi, internet, hotspot, bluetooth, battery, display, sound, accessibility, location, storage, apps, app_info, security, notifications.",
                 "Unknown panel",
                 isError = true
             )
@@ -1690,16 +1719,15 @@ class DeviceToolsExecutor(
 
         val label = panel.ifBlank { "settings" }
         var lastError: String? = null
-        for (candidate in candidates) {
-            if (!isExportedAndResolvable(candidate)) continue
-            val res = launchIntentSafelyOnMain(candidate)
+        for ((candidate, isFloating) in candidates) {
+            val res = launchSettingsSubScreen(candidate, isFloatingPanel = isFloating)
             if (res.isSuccess) {
-                return ToolExecutionResult("Opened $label settings panel.", "Opened $label")
+                return ToolExecutionResult("Opened $label settings screen directly.", "Opened $label")
             }
             lastError = res.exceptionOrNull()?.localizedMessage
         }
         return ToolExecutionResult(
-            "Unable to open $label settings on this device: ${lastError ?: "no matching exported settings screen"}",
+            "Unable to open $label settings on this device: ${lastError ?: "blocked by OS"}",
             "Panel unavailable",
             isError = true
         )
@@ -1976,6 +2004,26 @@ class DeviceToolsExecutor(
                 return ToolExecutionResult("Missing app name to uninstall.", "empty app name", isError = true)
             }
             return executeAppUninstall(appName, confirmed)
+        }
+
+        val lowApp = rawName.lowercase()
+        val mappedPanel = when {
+            lowApp.contains("wi-fi") || lowApp.contains("wifi") -> "wifi"
+            lowApp.contains("hotspot") || lowApp.contains("tether") -> "hotspot"
+            lowApp.contains("bluetooth") -> "bluetooth"
+            lowApp.contains("battery") && lowApp.contains("setting") -> "battery"
+            lowApp.contains("display") && lowApp.contains("setting") -> "display"
+            lowApp.contains("sound") && lowApp.contains("setting") -> "sound"
+            lowApp.contains("accessibility") -> "accessibility"
+            lowApp.contains("mobile data") || lowApp.contains("internet setting") -> "internet"
+            else -> null
+        }
+        if (mappedPanel != null) {
+            return executeOpenSystemSettingsPanel(
+                kotlinx.serialization.json.buildJsonObject {
+                    put("panel", kotlinx.serialization.json.JsonPrimitive(mappedPanel))
+                }
+            )
         }
 
         val query = rawName
