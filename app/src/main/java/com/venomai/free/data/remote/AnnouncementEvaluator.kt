@@ -99,7 +99,7 @@ object AnnouncementEvaluator {
         }
     }
 
-    fun selectActiveAnnouncement(
+    fun selectActiveAnnouncementQueue(
         announcements: List<RemoteAnnouncement>,
         announcementsEnabled: Boolean,
         hasPaidAccess: Boolean,
@@ -107,15 +107,15 @@ object AnnouncementEvaluator {
         persistedRecords: Map<String, DismissedAnnouncementRecord>,
         sessionDismissedKeys: Set<String>,
         localNowMs: Long = System.currentTimeMillis()
-    ): RemoteAnnouncement? {
-        if (!announcementsEnabled || announcements.isEmpty()) return null
+    ): List<RemoteAnnouncement> {
+        if (!announcementsEnabled || announcements.isEmpty()) return emptyList()
         val nowMs = serverNowMs(serverTimeOffsetMs, localNowMs)
         val todayDate = serverDateString(nowMs)
         return announcements
             .asSequence()
             .filter { ann ->
                 ann.active &&
-                    (ann.title.isNotBlank() || ann.message.isNotBlank()) &&
+                    (ann.title.isNotBlank() || ann.message.isNotBlank() || isValidHttpsUrl(ann.imageUrl)) &&
                     isAudienceEligible(ann.audience, hasPaidAccess) &&
                     isWithinSchedule(ann, nowMs) &&
                     !isDismissed(ann, persistedRecords, sessionDismissedKeys, todayDate)
@@ -125,6 +125,26 @@ object AnnouncementEvaluator {
                     .thenByDescending { it.updatedAtMs }
                     .thenBy { it.id }
             )
-            .firstOrNull()
+            .toList()
+    }
+
+    fun selectActiveAnnouncement(
+        announcements: List<RemoteAnnouncement>,
+        announcementsEnabled: Boolean,
+        hasPaidAccess: Boolean,
+        serverTimeOffsetMs: Long,
+        persistedRecords: Map<String, DismissedAnnouncementRecord>,
+        sessionDismissedKeys: Set<String>,
+        localNowMs: Long = System.currentTimeMillis()
+    ): RemoteAnnouncement? {
+        return selectActiveAnnouncementQueue(
+            announcements = announcements,
+            announcementsEnabled = announcementsEnabled,
+            hasPaidAccess = hasPaidAccess,
+            serverTimeOffsetMs = serverTimeOffsetMs,
+            persistedRecords = persistedRecords,
+            sessionDismissedKeys = sessionDismissedKeys,
+            localNowMs = localNowMs
+        ).firstOrNull()
     }
 }

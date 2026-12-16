@@ -79,6 +79,37 @@ class AnnouncementEvaluatorTest {
     }
 
     @Test
+    fun posterOnlyAnnouncementWithBlankTextIsEligibleAndQueuedInPriorityOrder() {
+        val poster1 = RemoteAnnouncement(
+            id = "poster_1",
+            title = "",
+            message = "",
+            imageUrl = "https://cdn.example.com/venom-poster-1.png",
+            active = true,
+            priority = 20,
+            dismissPolicy = "every_open"
+        )
+        val poster2 = RemoteAnnouncement(
+            id = "poster_2",
+            title = "",
+            message = "",
+            imageUrl = "https://cdn.example.com/venom-poster-2.png",
+            active = true,
+            priority = 10,
+            dismissPolicy = "every_open"
+        )
+        val queue = AnnouncementEvaluator.selectActiveAnnouncementQueue(
+            announcements = listOf(poster2, poster1),
+            announcementsEnabled = true,
+            hasPaidAccess = false,
+            serverTimeOffsetMs = 0L,
+            persistedRecords = emptyMap(),
+            sessionDismissedKeys = emptySet()
+        )
+        assertEquals(listOf("poster_1", "poster_2"), queue.map { it.id })
+    }
+
+    @Test
     fun audienceFilteringRespectsFreeAndPaidPlans() {
         val paidOnly = RemoteAnnouncement(id = "p1", title = "Pro", active = true, audience = "paid")
         val freeOnly = RemoteAnnouncement(id = "f1", title = "Upgrade", active = true, audience = "free")

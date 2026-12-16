@@ -1,3 +1,33 @@
+## [1.0.267] - 2026-12-16 (`feature/poster-announcement-queue`)
+### Added & Upgraded
+- **Full-Bleed Neon Poster Announcement Queue (`AnnouncementPopupModal.kt`, `AnnouncementEvaluator.kt`, `HomeScreen.kt`, `VenomViewModel.kt`, `MainActivity.kt`)**:
+  - Upgraded Announcement modal to **100% clean full-bleed neon poster mode** (zero text overlay on poster images; obsidian text card fallback only when `imageUrl` is blank).
+  - Enabled **Poster-Only RTDB announcements** (`title`/`message` can be blank when a valid HTTPS `imageUrl` is provided) with safe HTTPS redirect support (up to 3 hops, 8 MB limit).
+  - Added **multi-card sequential queue** (`1 / 4` -> `2 / 4` -> `3 / 4` -> `4 / 4`) with smooth `AnimatedContent` slide/fade transitions on `X` close, floating **`Skip All`** button, per-card frequency (`every_open` / `daily` / `once`), and optional Action Button / tap link (HTTPS URLs + `venom://buy_plan`, `venom://mood`, `venom://settings` in-app routes).
+  - Added `AnnouncementEvaluatorTest` coverage for poster-only eligibility and priority queue ordering.
+  - Bundled standalone **Web Admin Poster Announcements Manager** (`admin-panel-announcements/index.html`) synced directly to Firebase RTDB `public/announcements` with Add More, Image URL + Live Poster Preview, Show/Hide Toggle, Frequency selector, Priority, Optional Action Link, and Delete.
+
+## [1.0.266] - 2026-12-16 (`feature/fix-auto-speech-echo-heat`)
+### Fixed
+- **Stopped Unprompted Continuous AI Speech (`VenomViewModel.kt`)**:
+  - Disabled default 15-second proactive auto-speech loop (`companionAutoSpeechEnabled = false`) and removed unsolicited on-connect greeting so Venom speaks ONLY when the user speaks, asks, or triggers an explicit reminder/wake-up.
+  - Gated unsolicited home notification speech behind `companionAutoSpeechEnabled` while keeping silent background thermal monitoring active.
+- **Eliminated 1x Voice Repeat (`LiveAudioEngine.kt`, `VenomViewModel.kt`)**:
+  - Extended post-playback loudspeaker echo-tail guard (`ACTIVE_PLAYBACK_WINDOW_MS = 320ms/400ms`, `ECHO_GATE_TAIL_MS = 900ms/1150ms`), required 3 consecutive voiced frames to break echo tail or trigger BALANCED barge-in, and tightened non-AEC loudspeaker echo ratio (`0.65f`).
+  - Removed local Android TTS fallback (`spokenAnnouncer.speak`) from `onTurnComplete` to prevent duplicate playback and keep audio 100% Gemini Live.
+- **Reduced Phone Heating & Added Smart Mild-Heat Voice Alert (`VenomOrb.kt`, `VenomViewModel.kt`, `ThermalCoolingEngine.kt`, `VenomModels.kt`, `SecurePreferences.kt`)**:
+  - Capped `VenomOrb` animation to thermal-friendly `~30fps` in IDLE/LISTENING and `~45fps` in SPEAKING/THINKING (instead of uncapped 120fps AGSL shader).
+  - Throttled `onInputAmplitude` / `onOutputAmplitude` Compose state updates to `~15fps` (`65ms` + `0.02f` delta) and lightened live Screen Vision capture (`720px`, quality `62`, backoff `5s -> 8s -> 14s -> 20s`).
+  - Lowered default mild-heat alert threshold to `38°C` (auto-cool `41°C`) so Venom politely informs the user with exact `°C`, charging/load context, and practical cooling tips (with 10-minute anti-spam cooldown).
+
+## [1.0.265] - 2026-12-16 (`feature/live-rtdb-benefit-minicards`)
+### Changed
+- **100% Live RTDB Plan Benefits Mini-Cards (`BuyPlanScreen.kt`, `PlansLicenseScreen.kt`)**:
+  - Upgraded each FREE / PRO / MAX plan card with a dedicated glowing **Price Mini-Card** and full-width **Obsidian Benefit Mini-Cards** synced live from Firebase RTDB (`/public/plans/{tier}/benefits`).
+  - Added smart **Expand / Show Fewer** toggle so detailed 1,500–2,000+ character plan benefits render cleanly with zero squishing or truncation.
+  - Replaced hardcoded PRO/MAX mini-card bullets in `PlansLicenseScreen.kt` with live RTDB benefits (full wrap, zero `...` truncation).
+  - Removed decorative emojis from Plans, BuyPlan, and all section Hero Banners (keeping emojis strictly in Venom Mood).
+
 ## [1.0.264] - 2026-12-16 (`feature/flagship-neon-hero-banners`)
 ### Added & Fixed
 - **Reusable Obsidian-Neon Hero Banner System (`VenomSectionHeroBanner.kt` + 7 custom WebP banners, ~0.85 MB total)**:
