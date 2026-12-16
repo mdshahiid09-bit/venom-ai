@@ -56,7 +56,7 @@ class SleepWakeWordMatcher(private val windowMs: Long = 4_000L) {
             val text = normalizedLowerText.trim().lowercase()
             if (text.isEmpty()) return false
             if (SUBSTRING_TRIGGERS.any { text.contains(it) }) return true
-            val words = text.split(Regex("[\s,.;:!?]+"))
+            val words = text.split(Regex("[\\s,.;:!?]+"))
             return words.any { it in EXACT_WORD_TRIGGERS }
         }
     }
