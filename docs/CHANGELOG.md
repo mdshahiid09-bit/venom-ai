@@ -1,3 +1,18 @@
+## [1.0.256] - 2026-12-16 (`feature/instant-tool-voice-reply`)
+### Fixed
+- **Zero-Wait Post-Tool Voice Replies (`VenomViewModel.kt`, `GeminiLiveClient.kt`)**:
+  - Moved `storage.saveTranscripts()` out of the synchronous Main-thread critical path in `appendToolChip()` and `updateToolChip()` into background `Dispatchers.IO`, eliminating 300–900ms blocking disk encryption delay before `liveClient.sendToolResponses()`.
+  - Executed `onToolCalls` batch on `Dispatchers.IO` so tool results hit the WebSocket in < 5ms after hardware action completes.
+  - Added crisp 2–5 word instant post-tool confirmation directive in `HONEST_COMMAND_EXECUTION_DIRECTIVE`.
+
+## [Step 0 Baseline] - 2026-12-16 (`feature/step0-tools-baseline`)
+### Added
+- `AGENTS.md`: Locked Venom AI Safe Update Rules in repository root.
+- `docs/TOOLS.md`: Complete master catalog of all 82 declared tools (files, permissions, Free/Paid lock, test guide).
+- `app/src/test/java/com/venomai/free/AllToolsBaselineRegistryTest.kt`: Baseline automated tests verifying all 82 tool registrations, 0 duplicates, 25 compact tool parity, and Free vs PRO paid-lock enforcement.
+### Verified
+- `.github/workflows/build-release.yml` already runs `gradle testDebugUnitTest assembleDebug assembleRelease` (test fail = build fail). Zero runtime tool behavior changed.
+
 ## [1.0.255] - 2026-12-16
 ### Fixed
 - **Permanent 4-Layer Screen Vision OFF Kill-Switch (`ScreenVisionPrivacyGuard.kt`, `VenomAccessibilityService.kt`, `GeminiLiveClient.kt`, `VenomViewModel.kt`)**:

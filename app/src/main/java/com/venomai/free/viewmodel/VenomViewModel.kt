@@ -777,7 +777,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 return
             }
             toolExecutionJob?.cancel()
-            toolExecutionJob = viewModelScope.launch {
+            toolExecutionJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
                 _uiState.update {
                     it.copy(
                         connectionState = LiveConnectionState.THINKING,
@@ -3650,20 +3650,32 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             toolName = toolName,
             toolStatus = status
         )
+        var snapshotToPersist: List<TranscriptMessage>? = null
         _uiState.update { state ->
             val updated = state.transcripts + chip
-            storage.saveTranscripts(updated)
+            snapshotToPersist = updated
             state.copy(transcripts = updated)
+        }
+        snapshotToPersist?.let { list ->
+            viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                storage.saveTranscripts(list)
+            }
         }
     }
 
     private fun updateToolChip(chipId: String, text: String, status: ToolChipStatus) {
+        var snapshotToPersist: List<TranscriptMessage>? = null
         _uiState.update { state ->
             val updated = state.transcripts.map { msg ->
                 if (msg.id == chipId) msg.copy(text = text, toolStatus = status) else msg
             }
-            storage.saveTranscripts(updated)
+            snapshotToPersist = updated
             state.copy(transcripts = updated)
+        }
+        snapshotToPersist?.let { list ->
+            viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                storage.saveTranscripts(list)
+            }
         }
     }
 

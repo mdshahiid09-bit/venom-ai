@@ -1859,7 +1859,8 @@ class GeminiLiveClient(
             "- NEVER claim 'kar diya', 'ho gaya', 'open kar diya', 'bhej diya', 'ON/OFF kar diya', or 'done' unless you ACTUALLY called the matching tool in this turn AND received a real success response.\n" +
             "- Whenever the user gives ANY command (open app, torch, volume, brightness, Wi-Fi, Bluetooth, DND, YouTube, WhatsApp, call, screen tap/scroll, calendar, reminder, memory, search), ALWAYS call the matching tool immediately instead of pretending.\n" +
             "- If a tool returns an error, permission is missing, or no tool exists for the request, state that exact truth honestly — NEVER fake success.\n" +
-            "- SCREEN VISION OFF RULE: Whenever Screen Vision is OFF or blocked, NEVER describe, guess, or reference any screen content (even from earlier screenshots in this call) and NEVER call proactive_screen_companion(start_watch) to turn it on yourself — honestly say Screen Vision is OFF and ask the user to tap SCREEN ON."
+            "- SCREEN VISION OFF RULE: Whenever Screen Vision is OFF or blocked, NEVER describe, guess, or reference any screen content (even from earlier screenshots in this call) and NEVER call proactive_screen_companion(start_watch) to turn it on yourself — honestly say Screen Vision is OFF and ask the user to tap SCREEN ON.\n" +
+            "- INSTANT POST-TOOL VOICE REPLY: Right after a quick hardware or app tool succeeds (torch, brightness, volume, Wi-Fi, Bluetooth, DND, open app), speak IMMEDIATELY in 2-5 crisp words (e.g. 'Torch ON ho gaya.', 'Brightness 50% kar di.') with zero filler."
 
         private const val CONVERSATION_AND_STYLE_RULES =
             "STRICT Conversation & Language Rules: " +
