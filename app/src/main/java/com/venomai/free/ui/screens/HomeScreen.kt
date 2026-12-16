@@ -26,6 +26,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -505,6 +508,12 @@ fun HomeScreen(
                 uiState.connectionState == LiveConnectionState.THINKING ||
                 uiState.connectionState == LiveConnectionState.LISTENING
             )
+        val captionScrollState = rememberScrollState()
+        LaunchedEffect(venomCaption) {
+            if (venomCaption.isNotEmpty()) {
+                captionScrollState.animateScrollTo(captionScrollState.maxValue)
+            }
+        }
         AnimatedVisibility(
             visible = showVenomCaption,
             enter = fadeIn(animationSpec = tween(220)),
@@ -520,8 +529,10 @@ fun HomeScreen(
                         depth = 5.dp
                     )
                     .animateContentSize(animationSpec = tween(180))
+                    .heightIn(max = 112.dp)
+                    .verticalScroll(captionScrollState)
                     .padding(horizontal = 16.dp, vertical = 10.dp),
-                contentAlignment = Alignment.Center
+                contentAlignment = Alignment.TopCenter
             ) {
                 Text(
                     text = venomCaption,
@@ -529,8 +540,6 @@ fun HomeScreen(
                     color = ClayColors.TextDark,
                     fontWeight = FontWeight.Medium,
                     textAlign = TextAlign.Center,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
                     lineHeight = 20.sp
                 )
             }
