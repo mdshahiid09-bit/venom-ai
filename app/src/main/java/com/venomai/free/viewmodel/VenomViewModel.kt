@@ -7992,6 +7992,98 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun selectMoodFromUi(moodId: String) {
+        val currentUi = _uiState.value
+        val ent = PlanEntitlementEngine.resolve(currentUi.licenseState, currentUi.rtdbState.snapshot.freePlanPolicy)
+        val isPaid = com.venomai.free.mood.VenomMoodEngine.isPaidUnlocked(ent)
+        val guarded = refreshMoodLifecycleGuards(isPaid)
+        when (
+            val res = com.venomai.free.mood.VenomMoodEngine.selectMood(
+                state = guarded,
+                moodIdOrQuery = moodId,
+                isPaidUnlocked = isPaid,
+                todayLocalDate = venomMoodStore.todayIsoDate()
+            )
+        ) {
+            is com.venomai.free.mood.MoodSelectionResult.Success -> {
+                _venomMoodState.value = res.updatedState
+                venomMoodStore.save(res.updatedState)
+                if (liveClient.isConnected()) {
+                    liveClient.injectSilentContext(
+                        com.venomai.free.mood.VenomMoodEngine.buildLiveMoodSwitchInjection(res.mood)
+                    )
+                }
+                showSnackbar("Mood set to ${res.mood.emoji} ${res.mood.name}")
+            }
+            is com.venomai.free.mood.MoodSelectionResult.LockedPaid -> {
+                showSnackbar("${res.mood.emoji} ${res.mood.name} requires PRO or MAX plan.")
+            }
+            com.venomai.free.mood.MoodSelectionResult.FeatureDisabled -> {
+                showSnackbar("Turn ON Venom Mood in Menu Hub -> Venom Mood first.")
+            }
+            is com.venomai.free.mood.MoodSelectionResult.NotFound -> {
+                showSnackbar("Mood not found.")
+            }
+        }
+    }
+
+    fun resetMoodToNormal() {
+        selectMoodFromUi(com.venomai.free.mood.VenomMoodCatalog.DEFAULT_MOOD_ID)
+    }
+
+    fun updateMoodSettings(transform: (com.venomai.free.mood.VenomMoodState) -> com.venomai.free.mood.VenomMoodState) {
+        val updated = transform(_venomMoodState.value)
+        _venomMoodState.value = updated
+        venomMoodStore.save(updated)
+    }
+
+    fun saveCustomMoodFromUi(
+        existingId: String?,
+        name: String,
+        emoji: String,
+        stylePrompt: String,
+        accentColorHex: Long,
+        preferredVoiceId: String
+    ) {
+        val currentUi = _uiState.value
+        val ent = PlanEntitlementEngine.resolve(currentUi.licenseState, currentUi.rtdbState.snapshot.freePlanPolicy)
+        val isPaid = com.venomai.free.mood.VenomMoodEngine.isPaidUnlocked(ent)
+        when (
+            val res = com.venomai.free.mood.VenomMoodEngine.upsertCustomMood(
+                state = _venomMoodState.value,
+                isPaidUnlocked = isPaid,
+                existingId = existingId,
+                name = name,
+                emoji = emoji,
+                stylePrompt = stylePrompt,
+                accentColorHex = accentColorHex,
+                preferredVoiceId = preferredVoiceId
+            )
+        ) {
+            is com.venomai.free.mood.CustomMoodMutationResult.Success -> {
+                _venomMoodState.value = res.updatedState
+                venomMoodStore.save(res.updatedState)
+                showSnackbar("Saved custom mood: ${res.customMood.emoji} ${res.customMood.name}")
+            }
+            com.venomai.free.mood.CustomMoodMutationResult.LockedPaid -> {
+                showSnackbar("Custom Mood Studio requires PRO or MAX plan.")
+            }
+            com.venomai.free.mood.CustomMoodMutationResult.LimitReached -> {
+                showSnackbar("Maximum ${com.venomai.free.mood.VenomMoodCatalog.MAX_CUSTOM_MOODS} custom moods reached.")
+            }
+            is com.venomai.free.mood.CustomMoodMutationResult.InvalidInput -> {
+                showSnackbar(res.reason)
+            }
+        }
+    }
+
+    fun deleteCustomMoodFromUi(customMoodId: String) {
+        val updated = com.venomai.free.mood.VenomMoodEngine.deleteCustomMood(_venomMoodState.value, customMoodId)
+        _venomMoodState.value = updated
+        venomMoodStore.save(updated)
+        showSnackbar("Custom mood deleted.")
+    }
+
     private fun executeGetMoodTool(): ToolExecutionResult {
         val currentUi = _uiState.value
         val ent = PlanEntitlementEngine.resolve(currentUi.licenseState, currentUi.rtdbState.snapshot.freePlanPolicy)

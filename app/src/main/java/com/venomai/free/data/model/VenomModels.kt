@@ -494,6 +494,7 @@ sealed interface AppScreen {
     data object ScreenEdgeSection : AppScreen
     data object ScreenVisionGlowStudioSection : AppScreen
     data object ScreenVisionControlSection : AppScreen
+    data object VenomMoodSection : AppScreen
     data object IdentityLanguageStudioSection : AppScreen
     data object BackupRestoreSection : AppScreen
     data object ModeVoicesSection : AppScreen

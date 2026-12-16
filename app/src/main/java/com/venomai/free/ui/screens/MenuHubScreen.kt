@@ -18,6 +18,7 @@ fun MenuHubScreen(
     onNavigateSection: (AppScreen) -> Unit,
     onOpenChat: () -> Unit,
     isVerifiedMasterAdmin: Boolean = false,
+    activeMoodBadge: String = "✨ Normal",
     extraBottomPadding: androidx.compose.ui.unit.Dp = 16.dp
 ) {
     SectionScaffold(
@@ -26,6 +27,15 @@ fun MenuHubScreen(
         onBack = onBack,
         extraBottomPadding = extraBottomPadding
     ) {
+        SectionNavCard(
+            iconRes = R.drawable.ic_spark,
+            accent = VenomColors.CyanAccent,
+            title = "Venom Mood",
+            subtitle = "25 built-in moods (6 Free + 19 PRO), Custom Mood Studio & Home shortcut chip.",
+            badge = activeMoodBadge,
+            onClick = { onNavigateSection(AppScreen.VenomMoodSection) }
+        )
+
         SectionNavCard(
             iconRes = R.drawable.ic_spark,
             accent = VenomColors.VioletAccent,

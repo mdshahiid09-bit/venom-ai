@@ -42,11 +42,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -86,6 +88,12 @@ fun HomeScreen(
     onCameraFrameCaptured: (ByteArray) -> Unit = {},
     isVerifiedMasterAdmin: Boolean = false,
     onOpenAdminCenter: () -> Unit = {},
+    moodState: com.venomai.free.mood.VenomMoodState = com.venomai.free.mood.VenomMoodState(),
+    isMoodPaidUnlocked: Boolean = false,
+    onSelectMood: (String) -> Unit = {},
+    onResetMood: () -> Unit = {},
+    onOpenMoodStudio: () -> Unit = {},
+    onOpenUpgradePlan: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -461,17 +469,60 @@ fun HomeScreen(
 
         Spacer(modifier = Modifier.weight(1f))
 
-        // Centered 3D Clay Ball Orb (Listening / Thinking / Speaking animations)
-        VenomOrb(
-            connectionState = uiState.connectionState,
-            inputAmplitude = if (uiState.isMuted) 0f else uiState.inputAmplitude,
-            outputAmplitude = uiState.outputAmplitude,
-            onTap = onOrbTap,
-            orbSize = orbDp,
-            orbStyle = OrbStyle.fromId(uiState.settings.orbStyleId),
-            lowPowerMode = uiState.ultraBatterySaver.enabled && uiState.ultraBatterySaver.capOrbFps,
-            pauseParticles = uiState.ultraBatterySaver.enabled && uiState.ultraBatterySaver.pauseParticles
-        )
+        val activeMood = remember(moodState, isMoodPaidUnlocked) {
+            com.venomai.free.mood.VenomMoodEngine.resolveActiveMood(moodState, isMoodPaidUnlocked)
+        }
+        var showMoodSheet by remember { mutableStateOf(false) }
+
+        // Centered 3D Clay Ball Orb with subtle optional Venom Mood halo sync
+        Box(contentAlignment = Alignment.Center) {
+            if (moodState.featureEnabled && moodState.orbSyncEnabled && activeMood.id != com.venomai.free.mood.VenomMoodCatalog.DEFAULT_MOOD_ID) {
+                val moodGlowColor = Color(activeMood.accentColorHex)
+                Box(
+                    modifier = Modifier
+                        .size(orbDp + 22.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.radialGradient(
+                                listOf(moodGlowColor.copy(alpha = 0.24f), Color.Transparent)
+                            )
+                        )
+                )
+            }
+            VenomOrb(
+                connectionState = uiState.connectionState,
+                inputAmplitude = if (uiState.isMuted) 0f else uiState.inputAmplitude,
+                outputAmplitude = uiState.outputAmplitude,
+                onTap = onOrbTap,
+                orbSize = orbDp,
+                orbStyle = OrbStyle.fromId(uiState.settings.orbStyleId),
+                lowPowerMode = uiState.ultraBatterySaver.enabled && uiState.ultraBatterySaver.capOrbFps,
+                pauseParticles = uiState.ultraBatterySaver.enabled && uiState.ultraBatterySaver.pauseParticles
+            )
+        }
+
+        if (moodState.featureEnabled && moodState.showHomeChip) {
+            Spacer(modifier = Modifier.height(8.dp))
+            com.venomai.free.mood.ui.HomeMoodShortcutChip(
+                activeMood = activeMood,
+                onClick = { showMoodSheet = true }
+            )
+        }
+
+        if (showMoodSheet) {
+            com.venomai.free.mood.ui.VenomMoodPickerBottomSheet(
+                moodState = moodState,
+                isPaidUnlocked = isMoodPaidUnlocked,
+                onDismiss = { showMoodSheet = false },
+                onSelectMood = onSelectMood,
+                onResetToNormal = onResetMood,
+                onOpenFullStudio = onOpenMoodStudio,
+                onUpgradeRequired = {
+                    showMoodSheet = false
+                    onOpenUpgradePlan()
+                }
+            )
+        }
 
         Spacer(modifier = Modifier.height(10.dp))
 
