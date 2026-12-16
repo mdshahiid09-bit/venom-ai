@@ -26,6 +26,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -561,10 +563,16 @@ fun BuyPlanScreen(
                     }
                 }
 
-                GuideStepRow("1", "Open $botHandleDisplay", "Tap 'Upgrade Now' or 'Open Telegram Bot' below and press Start in Telegram.")
-                GuideStepRow("2", "Pick Plan & Pay via UPI QR", "Choose PRO or MAX (apply coupon if any) and pay via PhonePe / GPay / Paytm before the 10-min timer ends.")
-                GuideStepRow("3", "Submit 12-Digit UTR", "Send your exact 12-digit UPI UTR / Reference number (or payment screenshot + UTR) inside the bot chat.")
-                GuideStepRow("4", "Activate Real License Key", "Once verified, copy your VENOM-PRO / VENOM-MAX key from the bot, tap 'Activate License Key' below & paste!")
+                Text(
+                    text = "Swipe cards left → right to see all 4 steps",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFF94A3B8)
+                )
+                TelegramPurchaseStepsCarousel(
+                    botHandleDisplay = botHandleDisplay,
+                    onOpenBot = { openTelegramSalesBot(billingTab) },
+                    onActivateKey = onGoToActivateKey
+                )
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -874,41 +882,132 @@ private fun NeonPlanTierCard(
     }
 }
 
+private data class PurchaseStepCardData(
+    val stepTag: String,
+    val emoji: String,
+    val title: String,
+    val detail: String,
+    val accent: Color,
+    val actionHint: String? = null
+)
+
 @Composable
-private fun GuideStepRow(stepNumber: String, title: String, detail: String) {
-    Row(
+internal fun TelegramPurchaseStepsCarousel(
+    botHandleDisplay: String,
+    onOpenBot: () -> Unit,
+    onActivateKey: () -> Unit
+) {
+    val steps = remember(botHandleDisplay) {
+        listOf(
+            PurchaseStepCardData(
+                stepTag = "STEP 01",
+                emoji = "✈️",
+                title = "Open $botHandleDisplay",
+                detail = "Tap Upgrade Now or Open Bot and press Start in Telegram.",
+                accent = Color(0xFF38BDF8),
+                actionHint = "Tap to open →"
+            ),
+            PurchaseStepCardData(
+                stepTag = "STEP 02",
+                emoji = "💳",
+                title = "Pay via UPI QR",
+                detail = "Pick PRO or MAX (apply coupon if any) and scan the 10-min locked UPI QR.",
+                accent = Color(0xFFA855F7)
+            ),
+            PurchaseStepCardData(
+                stepTag = "STEP 03",
+                emoji = "🔢",
+                title = "Send 12-Digit UTR",
+                detail = "Reply with your exact 12-digit UPI UTR / Ref No. inside the bot chat.",
+                accent = Color(0xFFF59E0B)
+            ),
+            PurchaseStepCardData(
+                stepTag = "STEP 04",
+                emoji = "🔑",
+                title = "Paste & Unlock",
+                detail = "Copy your real VENOM key from the bot, tap Paste & Activate!",
+                accent = Color(0xFF10B981),
+                actionHint = "Activate key →"
+            )
+        )
+    }
+
+    LazyRow(
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .size(22.dp)
-                .clip(CircleShape)
-                .background(Color(0xFF38BDF8).copy(alpha = 0.22f))
-                .border(1.dp, Color(0xFF38BDF8).copy(alpha = 0.65f), CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = stepNumber,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color(0xFF38BDF8)
-            )
-        }
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-                color = Color.White
-            )
-            Text(
-                text = detail,
-                style = MaterialTheme.typography.bodySmall,
-                color = Color(0xFF94A3B8),
-                lineHeight = 16.sp
-            )
+        items(steps, key = { it.stepTag }) { step ->
+            Column(
+                modifier = Modifier
+                    .width(210.dp)
+                    .height(142.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                step.accent.copy(alpha = 0.16f),
+                                Color(0xFF0A1022),
+                                Color(0xFF070B18)
+                            )
+                        )
+                    )
+                    .border(1.2.dp, step.accent.copy(alpha = 0.52f), RoundedCornerShape(16.dp))
+                    .clickable(enabled = step.actionHint != null) {
+                        if (step.stepTag == "STEP 01") onOpenBot()
+                        else if (step.stepTag == "STEP 04") onActivateKey()
+                    }
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(step.accent.copy(alpha = 0.2f))
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = step.stepTag,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = step.accent
+                        )
+                    }
+                    Text(text = step.emoji, fontSize = 18.sp)
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        text = step.title,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color.White,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = step.detail,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        color = Color(0xFFCBD5E1),
+                        maxLines = 3
+                    )
+                }
+
+                if (step.actionHint != null) {
+                    Text(
+                        text = step.actionHint,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = step.accent
+                    )
+                } else {
+                    Spacer(modifier = Modifier.height(2.dp))
+                }
+            }
         }
     }
 }

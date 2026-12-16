@@ -1,3 +1,12 @@
+## [1.0.263] - 2026-12-16 (`feature/plans-license-obsidian-step-cards`)
+### Changed & Added
+- **Plans & License Obsidian-Neon Redesign (`PlansLicenseScreen.kt`)**:
+  - Upgraded entire screen to matching `#050814` Obsidian-Neon dashboard style with live RTDB sync pill, Creator Master Admin Crown Card, Account & Security Vault strip with 1-Tap Copy Key, and Current Plan Hero Card with glowing status pill + live Daily Talk-Time visual progress bar.
+  - Replaced duplicate 3-card Plan Catalog with a single glowing **Upgrade / View Plans** showcase card displaying live RTDB PRO/MAX prices and direct `@venom_zbot` CTA.
+  - Upgraded License Key Vault with 1-Tap Paste, Clear (`✕`), and zero-clipping buttons; organized Guide, Support Links, and Verification History into clean collapsible accordions.
+- **Horizontal Swipeable 4-Step Telegram Guide Carousel (`BuyPlanScreen.kt`, reused in `PlansLicenseScreen.kt`)**:
+  - Replaced plain stacked text steps with 4 glowing horizontal swipeable neon mini-cards (`STEP 01` -> `STEP 04`) with tap-to-open `@venom_zbot` and tap-to-activate shortcuts.
+
 ## [1.0.262] - 2026-12-16 (`feature/plans-telegram-sales-upgrade`)
 ### Changed & Added
 - **Plans & License Neon Redesign + Telegram Sales Bot Integration (`BuyPlanScreen.kt`, `PlansLicenseScreen.kt`, `FirebaseRtdbModels.kt`)**:
