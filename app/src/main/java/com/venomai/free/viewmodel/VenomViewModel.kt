@@ -1723,7 +1723,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val secDecision = com.venomai.free.data.remote.AdminRealtimePolicyEvaluator.evaluateSectionAccess(
-            sectionName = screen.name,
+            sectionName = screen.javaClass.simpleName,
             effectiveTier = _uiState.value.currentEntitlements().effectivePlan,
             snapshot = _uiState.value.rtdbState.snapshot,
             isOwnerBypass = _uiState.value.licenseState.isOwnerMasterBypass()
