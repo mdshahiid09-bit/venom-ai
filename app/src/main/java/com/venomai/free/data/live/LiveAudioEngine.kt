@@ -301,6 +301,7 @@ class LiveAudioEngine(
             val echoTailPreBuffer = ArrayDeque<ByteArray>(3)
             var bargeInConfirmFrames = 0
             var bargeInVoicedFrames = 0
+            var bargeInMissStreak = 0
             var talkConfirmStreak = 0
             var echoTailConfirmStreak = 0
             var wasStreamingUserSpeech = false
@@ -365,10 +366,28 @@ class LiveAudioEngine(
 
                     when {
                         isInBargeInHold -> {
-                            // User confirmed barge-in: stream speech cleanly and close turn immediately once user stops talking
+                            // User confirmed barge-in: stream continuous unchopped PCM so full interrupting sentence is heard
                             bargeInConfirmFrames = 0
                             bargeInVoicedFrames = 0
+                            bargeInMissStreak = 0
                             bargePreBuffer.clear()
+                            if (!ownerGateActive) {
+                                if (sustainedTalkFrame) {
+                                    talkConfirmStreak++
+                                    if (talkConfirmStreak >= TALK_CONFIRM_CONSECUTIVE_FRAMES) {
+                                        lastUserSpeechAtMs.set(now)
+                                    }
+                                } else {
+                                    talkConfirmStreak = 0
+                                }
+                                onSpeechConfidenceFrame(analysis.isSpeechCandidate || sustainedTalkFrame, analysis.speechConfidence)
+                                onInputAmplitude(analysis.rms)
+                                if (micGainBoostEnabled && !agcActiveFlag.get()) {
+                                    applySoftMicGain(data, read, gain = 1.10f)
+                                }
+                                onPcmCaptured(data)
+                                continue
+                            }
                             val bargeSpeechActive = sustainedTalkFrame ||
                                 (analysis.isSpeechCandidate && !analysis.isTransientImpulse && analysis.rms >= maxOf(0.020f, analysis.noiseFloor * 1.5f))
                             if (sustainedTalkFrame) {
@@ -416,8 +435,9 @@ class LiveAudioEngine(
                                 aecActive = aecActiveFlag.get()
                             )
                             if (bargeInEnabledFlag.get() && now >= bargeInCooldownUntilMs.get() && strongUserSpeech) {
+                                bargeInMissStreak = 0
                                 bargeInConfirmFrames++
-                                if (analysis.isVoicedSpeech) {
+                                if (analysis.isVoicedSpeech || analysis.speechConfidence >= 0.52f) {
                                     bargeInVoicedFrames++
                                 }
                                 if (bargePreBuffer.size >= MAX_PRE_BUFFER_FRAMES) {
@@ -425,8 +445,16 @@ class LiveAudioEngine(
                                 }
                                 bargePreBuffer.addLast(data)
 
-                                val requiredConsecutive = maxOf(sensitivity.minConsecutiveFrames, if (strictEchoGuard) 3 else vadConfig.bargeInMinConsecutiveFrames)
-                                val requiredVoiced = maxOf(sensitivity.minVoicedFrames, if (strictEchoGuard) 2 else vadConfig.bargeInMinVoicedFrames)
+                                val requiredConsecutive = when (sensitivity) {
+                                    BargeInSensitivity.HIGH -> 2
+                                    BargeInSensitivity.BALANCED -> 2
+                                    BargeInSensitivity.LOW -> 4
+                                }
+                                val requiredVoiced = when (sensitivity) {
+                                    BargeInSensitivity.HIGH -> 1
+                                    BargeInSensitivity.BALANCED -> 2
+                                    BargeInSensitivity.LOW -> 3
+                                }
                                 if (bargeInConfirmFrames >= requiredConsecutive &&
                                     bargeInVoicedFrames >= requiredVoiced
                                 ) {
@@ -492,10 +520,13 @@ class LiveAudioEngine(
                                 if (analysis.isSpeechCandidate && !strongUserSpeech) {
                                     suppressedEchoCount.incrementAndGet()
                                 }
-                                bargeInConfirmFrames = 0
-                                bargeInVoicedFrames = 0
+                                bargeInMissStreak++
+                                if (bargeInMissStreak > 1) {
+                                    bargeInConfirmFrames = 0
+                                    bargeInVoicedFrames = 0
+                                    bargePreBuffer.clear()
+                                }
                                 talkConfirmStreak = 0
-                                bargePreBuffer.clear()
                                 onInputAmplitude(0f)
                                 onPcmCaptured(if (read == CAPTURE_CHUNK_BYTES) silenceChunk else ByteArray(read))
                             }
@@ -1081,15 +1112,15 @@ class LiveAudioEngine(
         ): Boolean {
             if (!analysis.isSpeechCandidate || analysis.isTransientImpulse) return false
             var minRms = if (antiSelfInterruptGuard) {
-                maxOf(sensitivity.minRmsFloor * 1.15f, analysis.noiseFloor * 2.8f)
+                maxOf(sensitivity.minRmsFloor * 0.76f, analysis.noiseFloor * 2.15f)
             } else {
-                maxOf(sensitivity.minRmsFloor * 0.85f, analysis.noiseFloor * 2.1f)
+                maxOf(sensitivity.minRmsFloor * 0.62f, analysis.noiseFloor * 1.85f)
             }
             // Adaptive echo-ratio protection when hardware AEC is unavailable on loudspeaker
             if (antiSelfInterruptGuard && !aecActive && speakerOutputRms > 0.04f) {
                 minRms = maxOf(minRms, speakerOutputRms * 0.55f)
             }
-            val minConf = if (antiSelfInterruptGuard) 0.64f else 0.48f
+            val minConf = if (antiSelfInterruptGuard) 0.52f else 0.42f
             return analysis.rms >= minRms && analysis.speechConfidence >= minConf
         }
 
