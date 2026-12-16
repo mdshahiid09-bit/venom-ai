@@ -1,3 +1,11 @@
+## [1.0.261] - 2026-12-16 (`feature/telegram-automation`)
+### Added
+- **Telegram Automation — Hybrid (PRO/MAX/Admin) (`telegram/` package)**:
+  - Official Telegram Bot API client (`getMe`, `getUpdates`, `sendMessage`, `sendDocument`, `sendPhoto`) with AES-256-GCM encrypted Bot Token vault (`EncryptedSharedPreferences`).
+  - Hybrid Telegram App Notification capture & Android `RemoteInput` direct quick-reply bridge (`VenomNotificationListenerService.kt` + `TelegramHybridNotificationBridge`).
+  - Dedicated Menu Hub **Telegram Automation** screen (`AppScreen.TelegramAutomationSection`) with Paid lock gate, 4 persisted toggles (Master ON/OFF, Bot API, Hybrid Quick-Reply, Confirm Before Send), built-in 5-step **BotFather Setup Guide** + 1-tap `Open @BotFather`, auto-discover chats, manual Chat ID add, and test message sender.
+  - Registered `telegram_automation_gateway` voice/chat tool (total tools: `84 -> 85`), added `TelegramAutomationTest.kt`, and updated tool-count tests (`84 -> 85`).
+
 ## [1.0.260] - 2026-12-16 (`feature/venom-mood-phase-b`)
 ### Added
 - **Venom Mood — Phase B UI (`mood/ui/`, `HomeScreen.kt`, `MenuHubScreen.kt`, `MainActivity.kt`)**:

@@ -447,6 +447,10 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private val venomMoodStore = com.venomai.free.mood.VenomMoodStore(appContext)
     private val _venomMoodState = MutableStateFlow(venomMoodStore.load())
     val venomMoodState: StateFlow<com.venomai.free.mood.VenomMoodState> = _venomMoodState.asStateFlow()
+    private val telegramAutomationStore = com.venomai.free.telegram.TelegramAutomationStore(appContext)
+    private val telegramApiClient = com.venomai.free.telegram.TelegramApiClient()
+    private val _telegramState = MutableStateFlow(buildInitialTelegramUiState())
+    val telegramState: StateFlow<com.venomai.free.telegram.TelegramRuntimeUiState> = _telegramState.asStateFlow()
     @Volatile private var companionSleepAudioMuted: Boolean = false
     @Volatile private var companionPrivacyStopped: Boolean = false
     @Volatile private var companionAutoSpeechEnabled: Boolean = true
@@ -2382,6 +2386,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             "proactive_screen_companion" -> executeProactiveScreenCompanionTool(call, isLiveSession)
             "set_mood" -> executeSetMoodTool(call, isLiveSession)
             "get_mood" -> executeGetMoodTool()
+            "telegram_automation_gateway" -> executeTelegramAutomationTool(call)
             else -> ToolExecutionResult(
                 responseText = "Unknown app tool: ${call.name}",
                 chatNotice = "unknown tool",

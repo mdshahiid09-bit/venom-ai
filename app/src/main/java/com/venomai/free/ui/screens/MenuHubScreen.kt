@@ -19,6 +19,7 @@ fun MenuHubScreen(
     onOpenChat: () -> Unit,
     isVerifiedMasterAdmin: Boolean = false,
     activeMoodBadge: String = "✨ Normal",
+    telegramBadge: String = "PRO",
     extraBottomPadding: androidx.compose.ui.unit.Dp = 16.dp
 ) {
     SectionScaffold(
@@ -34,6 +35,15 @@ fun MenuHubScreen(
             subtitle = "25 built-in moods (6 Free + 19 PRO), Custom Mood Studio & Home shortcut chip.",
             badge = activeMoodBadge,
             onClick = { onNavigateSection(AppScreen.VenomMoodSection) }
+        )
+
+        SectionNavCard(
+            iconRes = R.drawable.ic_spark,
+            accent = VenomColors.CyanAccent,
+            title = "Telegram Automation",
+            subtitle = "Hybrid Bot API + Personal Notification Quick-Reply & BotFather Setup Guide.",
+            badge = telegramBadge,
+            onClick = { onNavigateSection(AppScreen.TelegramAutomationSection) }
         )
 
         SectionNavCard(

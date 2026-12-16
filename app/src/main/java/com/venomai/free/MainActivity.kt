@@ -268,6 +268,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val authState by viewModel.authState.collectAsStateWithLifecycle()
     val venomMoodState by viewModel.venomMoodState.collectAsStateWithLifecycle()
+    val telegramState by viewModel.telegramState.collectAsStateWithLifecycle()
     val backupRestorePhase by viewModel.backupRestorePhase.collectAsStateWithLifecycle()
     val taskAgentState by viewModel.taskAgentState.collectAsStateWithLifecycle()
     val imageGenerateConfig by viewModel.imageGenerateConfig.collectAsStateWithLifecycle()
@@ -504,7 +505,8 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onNavigateSection = { viewModel.navigateTo(it) },
                     onOpenChat = { viewModel.selectTab(MainTab.CHAT) },
                     isVerifiedMasterAdmin = com.venomai.free.auth.MasterAdminConfig.isVerifiedMasterAdmin(authState.user),
-                    activeMoodBadge = com.venomai.free.mood.VenomMoodEngine.resolveActiveMood(venomMoodState, com.venomai.free.mood.VenomMoodEngine.isPaidUnlocked(uiState.currentEntitlements())).let { "${it.emoji} ${it.name}" }
+                    activeMoodBadge = com.venomai.free.mood.VenomMoodEngine.resolveActiveMood(venomMoodState, com.venomai.free.mood.VenomMoodEngine.isPaidUnlocked(uiState.currentEntitlements())).let { "${it.emoji} ${it.name}" },
+                    telegramBadge = if (telegramState.config.enabled && telegramState.hasBotToken) "ACTIVE" else "PRO"
                 )
 
                 AppScreen.ApiKeySection -> ApiKeySectionScreen(
@@ -665,6 +667,20 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                 AppScreen.ScreenVisionGlowStudioSection -> ScreenVisionGlowStudioScreen(
                     onBack = { viewModel.navigateBack() },
                     onShowMessage = { viewModel.showSnackbar(it) }
+                )
+
+                AppScreen.TelegramAutomationSection -> com.venomai.free.telegram.ui.TelegramAutomationScreen(
+                    state = telegramState,
+                    isPaidUnlocked = com.venomai.free.telegram.TelegramAutomationEngine.isPaidUnlocked(uiState.currentEntitlements()),
+                    onBack = { viewModel.navigateBack() },
+                    onOpenUpgradePlan = { viewModel.navigateTo(AppScreen.BuyPlanSection) },
+                    onUpdateConfig = { fn -> viewModel.updateTelegramConfig(fn) },
+                    onSaveAndVerifyBotToken = { viewModel.saveAndVerifyTelegramBotToken(it) },
+                    onClearBotToken = { viewModel.clearTelegramBotToken() },
+                    onDiscoverChatsAndUpdates = { viewModel.discoverTelegramChatsAndUpdates() },
+                    onAddManualChat = { id, alias -> viewModel.addManualTelegramChat(id, alias) },
+                    onDeleteSavedChat = { viewModel.deleteSavedTelegramChat(it) },
+                    onSendTestMessage = { id, msg -> viewModel.sendTelegramTestMessage(id, msg) }
                 )
 
                 AppScreen.VenomMoodSection -> com.venomai.free.mood.ui.VenomMoodScreen(
@@ -1141,6 +1157,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                                     onOpenChat = { viewModel.selectTab(MainTab.CHAT) },
                                     isVerifiedMasterAdmin = com.venomai.free.auth.MasterAdminConfig.isVerifiedMasterAdmin(authState.user),
                                     activeMoodBadge = com.venomai.free.mood.VenomMoodEngine.resolveActiveMood(venomMoodState, com.venomai.free.mood.VenomMoodEngine.isPaidUnlocked(uiState.currentEntitlements())).let { "${it.emoji} ${it.name}" },
+                                    telegramBadge = if (telegramState.config.enabled && telegramState.hasBotToken) "ACTIVE" else "PRO",
                                     extraBottomPadding = 112.dp
                                 )
                             }
