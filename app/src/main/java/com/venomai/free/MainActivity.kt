@@ -1096,6 +1096,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                                     onMinimizeApp = { (context as? Activity)?.moveTaskToBack(true) },
                                     onDismissError = { viewModel.dismissErrorBanner() },
                                     onDismissAnnouncement = { viewModel.dismissAnnouncement(it) },
+                                    onDismissAllAnnouncements = { viewModel.dismissAllAnnouncements(it) },
                                     onAnnouncementViewed = { viewModel.markAnnouncementViewed(it) },
                                     onToggleCamera = { requestCameraAndToggle() },
                                     onFlipCameraLens = { viewModel.flipLiveCameraLens() },

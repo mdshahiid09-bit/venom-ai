@@ -82,6 +82,7 @@ fun HomeScreen(
     onMinimizeApp: () -> Unit,
     onDismissError: () -> Unit,
     onDismissAnnouncement: (com.venomai.free.data.remote.RemoteAnnouncement) -> Unit = {},
+    onDismissAllAnnouncements: (List<com.venomai.free.data.remote.RemoteAnnouncement>) -> Unit = {},
     onAnnouncementViewed: (com.venomai.free.data.remote.RemoteAnnouncement) -> Unit = {},
     onToggleCamera: () -> Unit = {},
     onFlipCameraLens: () -> Unit = {},
@@ -141,7 +142,7 @@ fun HomeScreen(
         else -> ClayColors.TextMuted
     }
 
-    val activeAnnouncement = remember(
+    val announcementQueue = remember(
         uiState.rtdbState.snapshot.featureFlags.announcementsEnabled,
         uiState.rtdbState.snapshot.announcements,
         uiState.licenseState,
@@ -150,7 +151,7 @@ fun HomeScreen(
         uiState.dismissedAnnouncements,
         uiState.dismissedAnnouncementKeys
     ) {
-        com.venomai.free.data.remote.AnnouncementEvaluator.selectActiveAnnouncement(
+        com.venomai.free.data.remote.AnnouncementEvaluator.selectActiveAnnouncementQueue(
             announcements = uiState.rtdbState.snapshot.announcements,
             announcementsEnabled = uiState.rtdbState.snapshot.featureFlags.announcementsEnabled,
             hasPaidAccess = uiState.currentEntitlements().effectivePlan != com.venomai.free.data.model.PlanTier.FREE,
@@ -159,6 +160,19 @@ fun HomeScreen(
             sessionDismissedKeys = uiState.dismissedAnnouncementKeys
         )
     }
+    val activeAnnouncement = announcementQueue.firstOrNull()
+    var announcementBatchTotal by remember { mutableStateOf(0) }
+    LaunchedEffect(announcementQueue.size) {
+        if (announcementQueue.isEmpty()) {
+            announcementBatchTotal = 0
+        } else if (announcementQueue.size > announcementBatchTotal) {
+            announcementBatchTotal = announcementQueue.size
+        }
+    }
+    val effectiveQueueTotal = maxOf(announcementBatchTotal, announcementQueue.size)
+    val effectiveQueuePosition = if (effectiveQueueTotal > 0) {
+        (effectiveQueueTotal - announcementQueue.size + 1).coerceIn(1, effectiveQueueTotal)
+    } else 1
 
     LaunchedEffect(activeAnnouncement?.id) {
         activeAnnouncement?.let(onAnnouncementViewed)
@@ -748,7 +762,19 @@ fun HomeScreen(
 
     com.venomai.free.ui.components.AnnouncementPopupModal(
         announcement = activeAnnouncement,
-        onDismiss = onDismissAnnouncement
+        queuePosition = effectiveQueuePosition,
+        queueTotal = effectiveQueueTotal,
+        onDismiss = onDismissAnnouncement,
+        onSkipAll = { onDismissAllAnnouncements(announcementQueue) },
+        onOpenInAppRoute = { route ->
+            when {
+                route.contains("buy_plan") || route.contains("upgrade") -> onOpenUpgradePlan()
+                route.contains("mood") -> onOpenMoodStudio()
+                route.contains("settings") -> onOpenSettings()
+                route.contains("menu") || route.contains("modules") -> onOpenMenu()
+                else -> onOpenUpgradePlan()
+            }
+        }
     )
 
     }

@@ -453,8 +453,10 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     val telegramState: StateFlow<com.venomai.free.telegram.TelegramRuntimeUiState> = _telegramState.asStateFlow()
     @Volatile private var companionSleepAudioMuted: Boolean = false
     @Volatile private var companionPrivacyStopped: Boolean = false
-    @Volatile private var companionAutoSpeechEnabled: Boolean = true
-    @Volatile private var companionInitialGreetingSent: Boolean = false
+    @Volatile private var companionAutoSpeechEnabled: Boolean = false
+    @Volatile private var companionInitialGreetingSent: Boolean = true
+    private val lastInputAmpUiUpdateMs = java.util.concurrent.atomic.AtomicLong(0L)
+    private val lastOutputAmpUiUpdateMs = java.util.concurrent.atomic.AtomicLong(0L)
     @Volatile private var lastProactiveSpeechAtMs: Long = 0L
     private var proactiveHomeMonitorJob: kotlinx.coroutines.Job? = null
     private val proactiveHomeState = com.venomai.free.brain.ProactiveHomeState()
@@ -503,7 +505,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             addLog("LIVE", "Connected to $activeModel in ${handshakeLatencyMs}ms" + if (liveFallbackModelOverride != null) " (fallback)" else "")
             companionSleeping = false
             companionSleepAudioMuted = false
-            companionInitialGreetingSent = false
+            companionInitialGreetingSent = true
             lastProactiveSpeechAtMs = System.currentTimeMillis()
             startContinuousLiveScreenVision()
             startProactiveHomeMonitor()
@@ -559,7 +561,6 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 if (sleepWakeMatcher.appendChunkAndCheckWake(text, nowMs)) {
                     companionSleeping = false
                     companionSleepAudioMuted = false
-                    companionAutoSpeechEnabled = true
                     lastProactiveSpeechAtMs = nowMs
                     _uiState.update { it.copy(statusMessage = "Listening", snackbarMessage = "Venom is awake!") }
                     startContinuousLiveScreenVision()
@@ -880,9 +881,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             audioEngine.resetVadForNextTurn()
             commitPendingUserTurnIfNeeded()
             commitPendingModelTurnIfNeeded()
-            if (silentTranscriptFallback.isNotBlank() && playedAudioChunks == 0) {
-                runCatching { spokenAnnouncer.speak(silentTranscriptFallback.take(500)) }
-            }
+            // Gemini Live audio only — never invoke local Android TTS fallback (prevents 1x voice repeats)
             _uiState.update { state ->
                 if (state.connectionState == LiveConnectionState.SPEAKING ||
                     state.connectionState == LiveConnectionState.THINKING ||
@@ -1109,8 +1108,24 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         },
-        onInputAmplitude = { amp -> _uiState.update { if (amp == 0f && it.inputAmplitude == 0f) it else it.copy(inputAmplitude = amp) } },
-        onOutputAmplitude = { amp -> _uiState.update { it.copy(outputAmplitude = amp) } },
+        onInputAmplitude = { amp ->
+            val nowMs = System.currentTimeMillis()
+            val cur = _uiState.value.inputAmplitude
+            val isZeroTransition = (amp == 0f && cur != 0f)
+            if (isZeroTransition || (nowMs - lastInputAmpUiUpdateMs.get() >= 65L && kotlin.math.abs(amp - cur) >= 0.02f)) {
+                lastInputAmpUiUpdateMs.set(nowMs)
+                _uiState.update { if (amp == 0f && it.inputAmplitude == 0f) it else it.copy(inputAmplitude = amp) }
+            }
+        },
+        onOutputAmplitude = { amp ->
+            val nowMs = System.currentTimeMillis()
+            val cur = _uiState.value.outputAmplitude
+            val isZeroTransition = (amp == 0f && cur != 0f)
+            if (isZeroTransition || (nowMs - lastOutputAmpUiUpdateMs.get() >= 65L && kotlin.math.abs(amp - cur) >= 0.02f)) {
+                lastOutputAmpUiUpdateMs.set(nowMs)
+                _uiState.update { if (amp == 0f && it.outputAmplitude == 0f) it else it.copy(outputAmplitude = amp) }
+            }
+        },
         onAudioEffectsStatus = { aec, ns, agc, speaker ->
             _uiState.update { state ->
                 state.copy(
@@ -5354,6 +5369,48 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(dismissedAnnouncements = updated) }
     }
 
+    fun dismissAllAnnouncements(remaining: List<com.venomai.free.data.remote.RemoteAnnouncement>) {
+        if (remaining.isEmpty()) return
+        viewModelScope.launch {
+            remaining.forEach { ann ->
+                announcementAnalyticsTracker.recordEventOnce(
+                    ann.id,
+                    com.venomai.free.data.remote.AnnouncementAnalyticsEvent.DISMISSED
+                )
+            }
+        }
+        val state = _uiState.value
+        val serverNow = com.venomai.free.data.remote.AnnouncementEvaluator.serverNowMs(state.serverTimeOffsetMs)
+        val serverDate = com.venomai.free.data.remote.AnnouncementEvaluator.serverDateString(serverNow)
+        val newSessionKeys = state.dismissedAnnouncementKeys.toMutableSet()
+        val newPersisted = state.dismissedAnnouncements.toMutableMap()
+        var persistedChanged = false
+        remaining.forEach { ann ->
+            val policy = com.venomai.free.data.remote.AnnouncementEvaluator.effectiveDismissPolicy(ann)
+            if (policy == "every_open") {
+                newSessionKeys.add(com.venomai.free.data.remote.AnnouncementEvaluator.sessionKey(ann))
+            } else {
+                newPersisted[ann.id] = com.venomai.free.data.remote.DismissedAnnouncementRecord(
+                    id = ann.id,
+                    dismissPolicy = policy,
+                    reshowVersion = ann.reshowVersion.coerceAtLeast(1),
+                    dismissedAtMs = serverNow,
+                    dismissedDate = serverDate
+                )
+                persistedChanged = true
+            }
+        }
+        if (persistedChanged) {
+            storage.saveDismissedAnnouncements(newPersisted)
+        }
+        _uiState.update {
+            it.copy(
+                dismissedAnnouncementKeys = newSessionKeys,
+                dismissedAnnouncements = newPersisted
+            )
+        }
+    }
+
     fun bypassMaintenanceForSession() {
         val state = _uiState.value
         if (!state.licenseState.isOwnerMasterBypass()) {
@@ -7625,8 +7682,9 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 com.venomai.free.automation.ThermalCoolingEngine.markVoiceAlertSpoken(now)
                 val tempStr = String.format(java.util.Locale.ENGLISH, "%.1f°C", snap.tempCelsius)
                 val tips = com.venomai.free.automation.ThermalCoolingEngine.buildContextualTips(snap)
+                val chargeNote = if (snap.isCharging) "phone abhi charging par hai" else "charging par nahi hai"
                 handleAppInstallMonitorDirective(
-                    "[AUTO THERMAL COOL-DOWN TRIGGERED]: Phone reached $tempStr (${snap.thermalStatusLabel}). You automatically applied: $summary. Warn the user warmly in 1-2 short Hinglish sentences and give this practical tip: $tips.",
+                    "[AUTO THERMAL COOL-DOWN TRIGGERED]: Phone temperature $tempStr (${snap.thermalStatusLabel}, $chargeNote) pahunch gaya hai. Tumne automatically apply kiya: $summary. User ko clear aur helpful Hinglish mein 1-2 short sentences mein batao ki phone zyada garam ho raha hai ($tempStr), kya cool-down kiya gaya, aur ye tip do: $tips.",
                     allowIdleVoice = true
                 )
             }
@@ -7635,8 +7693,9 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 com.venomai.free.automation.ThermalCoolingEngine.markVoiceAlertSpoken(now)
                 val tempStr = String.format(java.util.Locale.ENGLISH, "%.1f°C", snap.tempCelsius)
                 val tips = com.venomai.free.automation.ThermalCoolingEngine.buildContextualTips(snap)
+                val chargeNote = if (snap.isCharging) "charging chal rahi hai" else "battery use par hai"
                 handleAppInstallMonitorDirective(
-                    "[THERMAL WARNING]: Phone temperature is $tempStr (${snap.thermalStatusLabel}). Politely alert the user in 1-2 short Hinglish sentences and share this tip: $tips.",
+                    "[MILD HEAT ALERT]: Phone thoda garam ho raha hai — abhi temperature $tempStr (${snap.thermalStatusLabel}, $chargeNote) hai. User ko pyaar se aur sahi detail ke saath 1-2 short Hinglish sentences mein batao (exact $tempStr bolo) aur ye practical tip do: $tips.",
                     allowIdleVoice = true
                 )
             }
@@ -7760,8 +7819,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 if (isScreenOn && accRunning && !companionPrivacyStopped && sensitiveAppLabel == null && !com.venomai.free.automation.ThermalCoolingEngine.screenVisionThermalPaused) {
                     val jpeg = runCatching {
                         com.venomai.free.data.tools.VenomAccessibilityService.captureScreenJpegFast(
-                            maxDim = 896,
-                            quality = 72
+                            maxDim = 720,
+                            quality = 62
                         )
                     }.getOrNull()
                     if (jpeg != null && jpeg.isNotEmpty()) {
@@ -7791,39 +7850,27 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
 
-                // Auto screen-aware greeting on connect + 15-second proactive autonomous speech
+                // Opt-in only proactive screen check-in (OFF by default so AI NEVER talks unprompted)
                 val now = System.currentTimeMillis()
                 val isListeningIdle = _uiState.value.connectionState == LiveConnectionState.LISTENING
-                val userSilentLongEnough = (now - lastConfirmedInputTranscriptAtMs) >= 6_000L
-                if (!companionInitialGreetingSent && isListeningIdle && pendingVoicePreviewPrompt == null) {
-                    companionInitialGreetingSent = true
-                    lastProactiveSpeechAtMs = now
-                    val screenHint = if (!companionPrivacyStopped && accRunning) {
-                        com.venomai.free.data.tools.VenomAccessibilityService.captureScreenSummary(maxElements = 24)
-                    } else ""
-                    val greetPrompt = if (screenHint.isNotBlank()) {
-                        "System proactive greeting: User just connected Venom Live and hasn't spoken yet. Look at what's currently on their screen ($screenHint) and speak 1-2 warm, natural Hinglish sentences greeting them and offering specific help based on their screen."
-                    } else {
-                        "System proactive greeting: User just connected Venom Live. Speak 1 warm, natural Hinglish sentence greeting them and asking how you can help right now."
-                    }
-                    liveClient.sendGuaranteedSpokenDirective(greetPrompt)
-                } else if (companionAutoSpeechEnabled && !companionPrivacyStopped && isListeningIdle &&
-                    userSilentLongEnough && (now - lastProactiveSpeechAtMs >= 15_000L)
+                val userSilentLongEnough = (now - lastConfirmedInputTranscriptAtMs) >= 15_000L
+                if (companionAutoSpeechEnabled && !companionPrivacyStopped && isListeningIdle &&
+                    userSilentLongEnough && (now - lastProactiveSpeechAtMs >= 30_000L)
                 ) {
                     lastProactiveSpeechAtMs = now
                     val appLabel = currentApp.ifBlank { "current screen" }
                     val proactivePrompt =
-                        "System 15s proactive companion check-in: User has been quiet while viewing '$appLabel'. " +
-                            "Using the latest live screen frame you received, speak 1 short, genuinely helpful or friendly natural Hinglish remark/suggestion (do NOT repeat old greetings)."
+                        "System opt-in screen check-in: User explicitly enabled proactive screen companion while viewing '$appLabel'. " +
+                            "Speak 1 short, genuinely helpful Hinglish suggestion only if useful (do NOT repeat old remarks)."
                     liveClient.sendGuaranteedSpokenDirective(proactivePrompt)
                 }
 
                 val nextDelayMs = when {
-                    companionPrivacyStopped -> 10_000L
-                    unchangedFrameStreak == 0 -> 3_000L
-                    unchangedFrameStreak == 1 -> 5_000L
-                    unchangedFrameStreak == 2 -> 8_000L
-                    else -> 12_000L
+                    companionPrivacyStopped -> 15_000L
+                    unchangedFrameStreak == 0 -> 5_000L
+                    unchangedFrameStreak == 1 -> 8_000L
+                    unchangedFrameStreak == 2 -> 14_000L
+                    else -> 20_000L
                 }
                 kotlinx.coroutines.delay(nextDelayMs)
             }
@@ -7849,7 +7896,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                         snapshot = snap,
                         state = proactiveHomeState
                     )
-                    if (alert != null && liveClient.isConnected()) {
+                    if (alert != null && companionAutoSpeechEnabled && liveClient.isConnected()) {
                         addLog("HOME", "Proactive alert triggered: ${alert.type}")
                         liveClient.sendTextMessage(alert.promptDirective)
                     }

@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Venom AI — Poster Announcements Admin Manager</title>
+  <style>
+    :root {
+      --bg: #050814;
+      --card: #0c1224;
+      --border: #1e2a4a;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --cyan: #00e5ff;
+      --purple: #a855f7;
+      --green: #10b981;
+      --red: #ef4444;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 18px; }
+    .wrap { max-width: 1120px; margin: 0 auto; display: grid; gap: 16px; }
+    .header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
+    .title { font-size: 20px; font-weight: 800; background: linear-gradient(90deg, var(--cyan), var(--purple)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 16px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+    label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; font-weight: 600; }
+    input, select, textarea { width: 100%; background: #070b18; border: 1px solid var(--border); color: var(--text); padding: 10px 12px; border-radius: 10px; font-size: 13px; }
+    button { cursor: pointer; border: 0; border-radius: 10px; padding: 10px 15px; font-weight: 700; font-size: 13px; background: linear-gradient(90deg, var(--cyan), var(--purple)); color: #050814; }
+    button.secondary { background: #16203a; color: var(--text); border: 1px solid var(--border); }
+    button.danger { background: var(--red); color: #fff; }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .preview-box { background: #060914; border: 1px dashed var(--border); border-radius: 14px; min-height: 220px; display: flex; align-items: center; justify-content: center; overflow: hidden; padding: 8px; }
+    .preview-box img { max-width: 100%; max-height: 360px; border-radius: 12px; object-fit: contain; }
+    .ann-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
+    .ann-card { background: #080d1d; border: 1px solid var(--border); border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; }
+    .ann-thumb { width: 100%; height: 220px; background: #040711; display: flex; align-items: center; justify-content: center; }
+    .ann-thumb img { width: 100%; height: 100%; object-fit: cover; }
+    .ann-body { padding: 12px; display: grid; gap: 8px; }
+    .pill { display: inline-block; font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: rgba(0,229,255,.15); color: var(--cyan); }
+    .pill.off { background: rgba(239,68,68,.15); color: #fca5a5; }
+    #toast { position: fixed; bottom: 18px; right: 18px; background: #101933; border: 1px solid var(--cyan); color: var(--text); padding: 10px 14px; border-radius: 10px; display: none; z-index: 99; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="header">
+      <div class="title">Venom AI — Live Poster Announcements Manager</div>
+      <div class="row">
+        <button class="secondary" id="masterToggleBtn">Master Announcements: Loading...</button>
+        <button class="secondary" id="reloadBtn">Refresh Live RTDB</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="grid">
+        <div>
+          <label>Firebase RTDB Base URL</label>
+          <input id="rtdbUrl" value="https://venom-ai-pro-default-rtdb.asia-southeast1.firebasedatabase.app" />
+        </div>
+        <div>
+          <label>Firebase Admin Auth Token (ID Token / Secret)</label>
+          <input id="authToken" type="password" placeholder="Paste Firebase auth token (saved in browser)" />
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 style="margin:0 0 12px 0;font-size:15px;">Add / Edit Poster Announcement</h3>
+      <div class="grid">
+        <div>
+          <label>Poster Image URL (HTTPS — full-bleed clean poster)</label>
+          <input id="imageUrl" placeholder="https://i.ibb.co/.../venom-poster.png" />
+        </div>
+        <div>
+          <label>Show Frequency</label>
+          <select id="dismissPolicy">
+            <option value="every_open">Every App Open (har baar app khulne par)</option>
+            <option value="daily">Once Per Day (din mein 1 baar)</option>
+            <option value="once">Only Once (sirf 1 baar)</option>
+          </select>
+        </div>
+        <div>
+          <label>Priority (higher number shows FIRST in 1/4 queue)</label>
+          <input id="priority" type="number" value="10" />
+        </div>
+        <div>
+          <label>Audience</label>
+          <select id="audience">
+            <option value="all">All Users</option>
+            <option value="free">Free Users Only</option>
+            <option value="paid">PRO / MAX Users Only</option>
+          </select>
+        </div>
+        <div>
+          <label>Optional Action Link (HTTPS URL or venom://buy_plan, venom://mood)</label>
+          <input id="actionUrl" placeholder="Leave blank for pure clean poster + X" />
+        </div>
+        <div>
+          <label>Optional Action Button Label</label>
+          <input id="actionLabel" placeholder="Explore Now / Upgrade PRO" />
+        </div>
+        <div>
+          <label>Optional Title (shown ONLY if Poster Image URL is blank)</label>
+          <input id="title" placeholder="Optional fallback title" />
+        </div>
+        <div>
+          <label>Optional Message (shown ONLY if Poster Image URL is blank)</label>
+          <input id="message" placeholder="Optional fallback text" />
+        </div>
+      </div>
+      <div style="margin-top:12px;" class="preview-box" id="previewBox">
+        <span style="color:var(--muted);font-size:13px;">Paste HTTPS Poster Image URL above to see live preview</span>
+      </div>
+      <div class="row" style="margin-top:12px;">
+        <button id="saveBtn">+ Add Live Announcement</button>
+        <button class="secondary" id="clearBtn">Clear Form</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 style="margin:0 0 12px 0;font-size:15px;">Active & Hidden Announcements Queue (<span id="countSpan">0</span>)</h3>
+      <div class="ann-grid" id="annList"></div>
+    </div>
+  </div>
+  <div id="toast"></div>
+
+  <script>
+    const $ = id => document.getElementById(id);
+    let editingId = null;
+    let masterEnabled = true;
+
+    $("authToken").value = localStorage.getItem("venom_admin_auth") || "";
+    $("authToken").addEventListener("input", () => localStorage.setItem("venom_admin_auth", $("authToken").value.trim()));
+
+    function toast(msg) {
+      const t = $("toast");
+      t.textContent = msg;
+      t.style.display = "block";
+      setTimeout(() => { t.style.display = "none"; }, 3000);
+    }
+
+    function rtdbEndpoint(path) {
+      const base = $("rtdbUrl").value.trim().replace(/\/+$/, "");
+      const auth = $("authToken").value.trim();
+      return `${base}/${path}.json${auth ? "?auth=" + encodeURIComponent(auth) : ""}`;
+    }
+
+    $("imageUrl").addEventListener("input", () => {
+      const url = $("imageUrl").value.trim();
+      $("previewBox").innerHTML = url.startsWith("https://")
+        ? `<img src="${url}" alt="Poster Preview" onerror="this.parentElement.innerHTML='<span style=color:#ef4444>Failed to load image URL</span>'"/>`
+        : `<span style="color:var(--muted);font-size:13px;">Paste HTTPS Poster Image URL above to see live preview</span>`;
+    });
+
+    async function loadAll() {
+      try {
+        const [annRes, flagRes] = await Promise.all([
+          fetch(rtdbEndpoint("public/announcements")),
+          fetch(rtdbEndpoint("public/featureFlags/announcementsEnabled"))
+        ]);
+        const data = await annRes.json() || {};
+        const flagVal = await flagRes.json();
+        masterEnabled = flagVal !== false;
+        $("masterToggleBtn").textContent = `Master Announcements: ${masterEnabled ? "ON" : "OFF"}`;
+
+        const items = Object.entries(data)
+          .filter(([, v]) => v && typeof v === "object")
+          .map(([k, v]) => ({ id: v.id || k, ...v }))
+          .sort((a, b) => (b.priority || 0) - (a.priority || 0) || (b.updatedAtMs || 0) - (a.updatedAtMs || 0));
+
+        $("countSpan").textContent = items.length;
+        $("annList").innerHTML = items.length === 0
+          ? `<div style="color:var(--muted);font-size:13px;">No announcements yet. Add your first poster above!</div>`
+          : items.map(item => `
+            <div class="ann-card">
+              <div class="ann-thumb">
+                ${item.imageUrl ? `<img src="${item.imageUrl}" alt="Poster" />` : `<div style="padding:16px;color:var(--muted);text-align:center;">${item.title || "Text Card"}</div>`}
+              </div>
+              <div class="ann-body">
+                <div class="row" style="justify-content:space-between;">
+                  <span class="pill ${item.active ? "" : "off"}">${item.active ? "VISIBLE" : "HIDDEN"}</span>
+                  <span style="font-size:12px;color:var(--muted);">Priority ${item.priority || 0} • ${item.dismissPolicy || "once"}</span>
+                </div>
+                <div style="font-size:12px;color:var(--muted);word-break:break-all;">${item.actionUrl ? "Link: " + item.actionUrl : "Pure Poster (No Link)"}</div>
+                <div class="row">
+                  <button class="secondary" onclick="toggleItem('${item.id}', ${!item.active})">${item.active ? "Hide" : "Show"}</button>
+                  <button class="secondary" onclick='editItem(${JSON.stringify(item).replace(/'/g, "&#39;")})'>Edit</button>
+                  <button class="danger" onclick="deleteItem('${item.id}')">Delete</button>
+                </div>
+              </div>
+            </div>
+          `).join("");
+      } catch (e) {
+        toast("Load error: " + e.message);
+      }
+    }
+
+    window.toggleItem = async (id, nextActive) => {
+      await fetch(rtdbEndpoint(`public/announcements/${id}`), {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ active: nextActive, updatedAtMs: Date.now() })
+      });
+      toast(nextActive ? "Announcement SHOWN live!" : "Announcement HIDDEN!");
+      loadAll();
+    };
+
+    window.deleteItem = async (id) => {
+      if (!confirm("Delete this announcement?")) return;
+      await fetch(rtdbEndpoint(`public/announcements/${id}`), { method: "DELETE" });
+      toast("Deleted!");
+      loadAll();
+    };
+
+    window.editItem = (item) => {
+      editingId = item.id;
+      $("imageUrl").value = item.imageUrl || "";
+      $("dismissPolicy").value = item.reshowOnEveryOpen ? "every_open" : (item.dismissPolicy || "once");
+      $("priority").value = item.priority || 10;
+      $("audience").value = item.audience || "all";
+      $("actionUrl").value = item.actionUrl || "";
+      $("actionLabel").value = item.actionLabel || "";
+      $("title").value = item.title || "";
+      $("message").value = item.message || "";
+      $("saveBtn").textContent = "Update Announcement";
+      $("imageUrl").dispatchEvent(new Event("input"));
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    };
+
+    $("clearBtn").addEventListener("click", () => {
+      editingId = null;
+      ["imageUrl", "actionUrl", "actionLabel", "title", "message"].forEach(id => $(id).value = "");
+      $("priority").value = "10";
+      $("dismissPolicy").value = "every_open";
+      $("audience").value = "all";
+      $("saveBtn").textContent = "+ Add Live Announcement";
+      $("imageUrl").dispatchEvent(new Event("input"));
+    });
+
+    $("masterToggleBtn").addEventListener("click", async () => {
+      const next = !masterEnabled;
+      await fetch(rtdbEndpoint("public/featureFlags/announcementsEnabled"), {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(next)
+      });
+      toast(`Master Announcements turned ${next ? "ON" : "OFF"}`);
+      loadAll();
+    });
+
+    $("saveBtn").addEventListener("click", async () => {
+      const imageUrl = $("imageUrl").value.trim();
+      const title = $("title").value.trim();
+      const message = $("message").value.trim();
+      if (!imageUrl && !title && !message) {
+        toast("Paste Poster Image URL or enter Title/Message");
+        return;
+      }
+      const id = editingId || ("ann_" + Date.now());
+      const policy = $("dismissPolicy").value;
+      const payload = {
+        id,
+        imageUrl,
+        title,
+        message,
+        active: true,
+        type: "general",
+        priority: parseInt($("priority").value || "10", 10),
+        audience: $("audience").value,
+        actionUrl: $("actionUrl").value.trim(),
+        actionLabel: $("actionLabel").value.trim(),
+        dismissPolicy: policy,
+        reshowOnEveryOpen: policy === "every_open",
+        reshowVersion: 1,
+        updatedAtMs: Date.now()
+      };
+      await fetch(rtdbEndpoint(`public/announcements/${id}`), {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      toast(editingId ? "Updated live!" : "Added live to Venom AI!");
+      $("clearBtn").click();
+      loadAll();
+    });
+
+    $("reloadBtn").addEventListener("click", loadAll);
+    loadAll();
+  </script>
+</body>
+</html>
