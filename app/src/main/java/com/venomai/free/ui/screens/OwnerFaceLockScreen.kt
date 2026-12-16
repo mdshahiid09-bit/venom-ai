@@ -1,5 +1,6 @@
 package com.venomai.free.ui.screens
 
+import com.venomai.free.ui.components.VenomSectionHeroBanner
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -136,6 +137,13 @@ fun OwnerFaceLockScreen(
             onBack()
         }
     ) {
+        VenomSectionHeroBanner(
+            imageRes = R.drawable.bg_security_hero_banner,
+            badgeText = "🛡️ BIOMETRIC SHIELD",
+            title = "Owner Face Lock",
+            subtitle = "Eye-aligned AI face verification & silent intruder protection.",
+            accentColor = Color(0xFF38BDF8)
+        )
         // 1. Master Status & Controls Card
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Row(

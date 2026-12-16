@@ -1,5 +1,6 @@
 package com.venomai.free.ui.screens
 
+import com.venomai.free.ui.components.VenomSectionHeroBanner
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -151,6 +152,13 @@ fun OwnerVoiceIdScreen(
             onBack()
         }
     ) {
+        VenomSectionHeroBanner(
+            imageRes = R.drawable.bg_security_hero_banner,
+            badgeText = "🎙️ VOICE BIOMETRICS",
+            title = "Owner Voice ID",
+            subtitle = "Speaker-verified wake gate & anti-interruption voice shield.",
+            accentColor = Color(0xFF10B981)
+        )
         com.venomai.free.voiceguardian.VoiceGuardianCard(
             state = voiceGuardianState,
             recorder = recorder,

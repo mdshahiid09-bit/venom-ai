@@ -1,5 +1,6 @@
 package com.venomai.free.ui.screens
 
+import com.venomai.free.ui.components.VenomSectionHeroBanner
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -84,6 +85,13 @@ fun VoiceStudioScreen(
         subtitle = "Verified Gemini Live prebuilt HD voices",
         onBack = onBack
     ) {
+        VenomSectionHeroBanner(
+            imageRes = R.drawable.bg_voice_studio_hero_banner,
+            badgeText = "🎧 GEMINI LIVE HD",
+            title = "Voice Studio",
+            subtitle = "Preview & switch verified studio-grade Gemini Live voices.",
+            accentColor = Color(0xFF38BDF8)
+        )
         // 1. Active Selection & Real Live Voice Preview Card
         GlassCard(
             modifier = Modifier.fillMaxWidth(),
