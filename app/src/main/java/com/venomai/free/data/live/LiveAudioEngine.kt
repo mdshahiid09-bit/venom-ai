@@ -425,8 +425,8 @@ class LiveAudioEngine(
                                 }
                                 bargePreBuffer.addLast(data)
 
-                                val requiredConsecutive = maxOf(sensitivity.minConsecutiveFrames, if (strictEchoGuard) 4 else vadConfig.bargeInMinConsecutiveFrames)
-                                val requiredVoiced = maxOf(sensitivity.minVoicedFrames, if (strictEchoGuard) 3 else vadConfig.bargeInMinVoicedFrames)
+                                val requiredConsecutive = maxOf(sensitivity.minConsecutiveFrames, if (strictEchoGuard) 3 else vadConfig.bargeInMinConsecutiveFrames)
+                                val requiredVoiced = maxOf(sensitivity.minVoicedFrames, if (strictEchoGuard) 2 else vadConfig.bargeInMinVoicedFrames)
                                 if (bargeInConfirmFrames >= requiredConsecutive &&
                                     bargeInVoicedFrames >= requiredVoiced
                                 ) {
@@ -1050,13 +1050,13 @@ class LiveAudioEngine(
         // Active playback window & post-speech echo tail
         private const val ACTIVE_PLAYBACK_WINDOW_MS = 180L
         private const val ECHO_GATE_TAIL_MS = 420L
-        // 40ms of 24kHz 16-bit mono PCM = 1920 bytes for sub-40ms interrupt latency
-        private const val PLAYBACK_SUBCHUNK_BYTES = 1920
-        // Drop residual server audio packets briefly (650ms) after local barge-in; auto-cleared immediately on new responseId
-        private const val BARGE_IN_DROP_HOLD_MS = 650L
-        // Keep up to 3 frames (120ms) pre-speech buffer so initial syllables are never clipped
+        // 20ms of 24kHz 16-bit mono PCM = 960 bytes for ultra-snappy <20ms interrupt latency
+        private const val PLAYBACK_SUBCHUNK_BYTES = 960
+        // Drop residual server audio packets briefly (420ms) after local barge-in; auto-cleared immediately on new responseId
+        private const val BARGE_IN_DROP_HOLD_MS = 420L
+        // Keep up to 5 frames (200ms) pre-speech buffer so interrupting opening syllables are never clipped
         private const val MAX_PRE_BUFFER_FRAMES = 5
-        private const val BARGE_IN_COOLDOWN_MS = 650L
+        private const val BARGE_IN_COOLDOWN_MS = 480L
         // 10 * 40ms = 400ms rolling pre-buffer so opening syllables are never clipped
         private const val IDLE_PRE_BUFFER_FRAMES = 10
         // 5 * 40ms = 200ms voiced onset window for instant <15ms speaker verification

@@ -251,7 +251,7 @@ class GeminiLiveClient(
                     put("responseModalities", buildJsonArray { add(JsonPrimitive("AUDIO")) })
                     // Gemini 3.8 Live & 4 Live use calibrated native-audio defaults; only set temperature on legacy/non-compat models
                     if (!compatSetupMode && !isNextGenNativeVad) {
-                        put("temperature", if (girlfriendMode.enabled) 0.92 else 0.45)
+                        put("temperature", if (girlfriendMode.enabled) 0.72 else 0.45)
                     }
                     put("speechConfig", buildJsonObject {
                         put("voiceConfig", buildJsonObject {
@@ -259,7 +259,9 @@ class GeminiLiveClient(
                                 put("voiceName", safeVoiceName)
                             })
                         })
-                        if (!compatSetupMode && !isTightTpm && modelMeta.supportsLanguageCode && settings.languageCode.isNotBlank()) {
+                        val isHinglishMode = settings.preferredLanguageId.equals("hinglish", ignoreCase = true) ||
+                            (girlfriendMode.enabled && girlfriendMode.conversationLanguage.equals("Hinglish", ignoreCase = true))
+                        if (!compatSetupMode && !isTightTpm && !isHinglishMode && modelMeta.supportsLanguageCode && settings.languageCode.isNotBlank()) {
                             put("languageCode", settings.languageCode)
                         }
                     })
@@ -304,8 +306,8 @@ class GeminiLiveClient(
                             put("disabled", false)
                             put("startOfSpeechSensitivity", startSensitivity)
                             put("endOfSpeechSensitivity", "END_SENSITIVITY_LOW")
-                            put("prefixPaddingMs", 300)
-                            put("silenceDurationMs", settings.vadSilenceMs.coerceIn(700, 1500))
+                            put("prefixPaddingMs", 240)
+                            put("silenceDurationMs", settings.vadSilenceMs.coerceIn(450, 900))
                         })
                     }
                     put(
@@ -1837,7 +1839,7 @@ class GeminiLiveClient(
             "1) MANDATORY LANGUAGE MIRRORING: Always reply in the EXACT language the user speaks. If the user speaks Hindi or Hinglish (such as 'kya haal hai', 'time batao', 'bhai', 'battery kitni hai'), you MUST speak back in natural everyday Hinglish/Hindi — NEVER reply in pure English when spoken to in Hinglish or Hindi. If the user speaks pure English, reply in English. " +
             "2) Context awareness: understand follow-up questions using recent conversation and tool results; never auto-save old chat turns to long-term memory. " +
             "3) Tool honesty: after a tool finishes, respond in clear natural language matching the user's language; if a tool fails, state the failure honestly and NEVER give a fake success response. " +
-            "4) Natural delivery: use natural pauses and clean spoken sentences, adapt politely to the user's mood, do NOT repeat your own name in every sentence, do NOT repeatedly greet the user, and avoid overacting or dramatic dialogues."
+            "4) REAL HUMAN VOICE DELIVERY (ChatGPT/Gemini Live Grade): Speak like a warm, expressive real friend on a live phone call — natural breathing rhythm, gentle micro-reactions ('Haan', 'Achha!', 'Hmm, suno...'), warm inflection, and crisp conversational back-and-forth (1–3 short spoken sentences by default; only give long explanations when asked). ZERO robotic assistant openers ('Certainly!', 'Here are 5 points...'), ZERO markdown/bullet reading, and NEVER overact or repeat your name/greeting."
 
         private const val TOOL_DIRECTIVES =
             "Mandatory Device & Memory Tool Rules: " +

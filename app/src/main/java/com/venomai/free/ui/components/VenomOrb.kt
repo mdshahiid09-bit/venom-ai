@@ -75,15 +75,15 @@ fun VenomOrb(
     }
 
     val voiceAmp = when (connectionState) {
-        LiveConnectionState.SPEAKING -> outputAmplitude.coerceAtLeast(0.22f)
-        LiveConnectionState.LISTENING, LiveConnectionState.INTERRUPTED -> inputAmplitude.coerceAtLeast(0.10f)
-        LiveConnectionState.THINKING, LiveConnectionState.CONNECTING, LiveConnectionState.RECONNECTING -> 0.24f
+        LiveConnectionState.SPEAKING -> (outputAmplitude * 1.18f).coerceIn(0.20f, 1.0f)
+        LiveConnectionState.LISTENING, LiveConnectionState.INTERRUPTED -> (inputAmplitude * 1.12f).coerceIn(0.08f, 0.92f)
+        LiveConnectionState.THINKING, LiveConnectionState.CONNECTING, LiveConnectionState.RECONNECTING -> 0.26f
         else -> 0f
     }
 
     val smoothAmp by animateFloatAsState(
         targetValue = voiceAmp,
-        animationSpec = spring(dampingRatio = 0.52f, stiffness = 210f),
+        animationSpec = spring(dampingRatio = 0.64f, stiffness = 185f),
         label = "orbAmp"
     )
 

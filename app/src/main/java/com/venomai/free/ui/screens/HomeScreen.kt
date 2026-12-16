@@ -2,6 +2,7 @@ package com.venomai.free.ui.screens
 import com.venomai.free.config.DeveloperIdentity
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -482,22 +483,60 @@ fun HomeScreen(
 
         Text(
             text = when (uiState.connectionState) {
-                LiveConnectionState.IDLE -> "Tap the clay orb or mic to begin"
-                LiveConnectionState.CONNECTING -> if (isReconnecting) "Reconnecting live voice..." else "Connecting to Gemini Live..."
-                LiveConnectionState.LISTENING -> if (uiState.isMuted) "Microphone Muted" else "Listening..."
-                LiveConnectionState.THINKING -> "Thinking & running tools..."
-                LiveConnectionState.SPEAKING -> "$assistantTitle is speaking"
-                LiveConnectionState.INTERRUPTED -> "Listening..."
-                LiveConnectionState.RECONNECTING -> "Reconnecting live voice..."
-                LiveConnectionState.ERROR -> "Connection interrupted"
+                LiveConnectionState.IDLE -> "Tap the orb to start talking"
+                LiveConnectionState.CONNECTING -> if (isReconnecting) "Reconnecting..." else "Connecting..."
+                LiveConnectionState.LISTENING -> if (uiState.isMuted) "Mic muted" else "Listening"
+                LiveConnectionState.THINKING -> "Thinking..."
+                LiveConnectionState.SPEAKING -> "Speaking"
+                LiveConnectionState.INTERRUPTED -> "Listening"
+                LiveConnectionState.RECONNECTING -> "Reconnecting..."
+                LiveConnectionState.ERROR -> "Connection paused"
             },
-            style = MaterialTheme.typography.bodyLarge,
+            style = MaterialTheme.typography.labelLarge,
             color = ClayColors.TextMuted,
-            fontWeight = FontWeight.Medium,
+            fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center
         )
 
-        Spacer(modifier = Modifier.height(16.dp))
+        // Ultra-clean ChatGPT / Gemini Live style Venom-only live streaming captions (max 3 lines, auto-fade)
+        val venomCaption = uiState.liveOutputPreview.trim()
+        val showVenomCaption = isLive && venomCaption.isNotEmpty() && (
+            uiState.connectionState == LiveConnectionState.SPEAKING ||
+                uiState.connectionState == LiveConnectionState.THINKING ||
+                uiState.connectionState == LiveConnectionState.LISTENING
+            )
+        AnimatedVisibility(
+            visible = showVenomCaption,
+            enter = fadeIn(animationSpec = tween(220)),
+            exit = fadeOut(animationSpec = tween(320))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp, start = 8.dp, end = 8.dp)
+                    .claySurface(
+                        color = ClayColors.SurfaceWhite.copy(alpha = 0.88f),
+                        cornerRadius = 20.dp,
+                        depth = 5.dp
+                    )
+                    .animateContentSize(animationSpec = tween(180))
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = venomCaption,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = ClayColors.TextDark,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                    lineHeight = 20.sp
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
 
         // Call-Style Controls Row: Mute/Unmute + Minimize (preserves mic & foreground service)
         AnimatedVisibility(visible = isLive, enter = fadeIn(), exit = fadeOut()) {
