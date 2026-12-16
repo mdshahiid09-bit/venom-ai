@@ -61,17 +61,21 @@ object ThermalCoolingEngine {
 
         val thermalLabel = when {
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> when (thermalCode) {
-                PowerManager.THERMAL_STATUS_NONE -> if (tempC >= 40f) "Warm" else "Normal"
-                PowerManager.THERMAL_STATUS_LIGHT -> "Light Warmth"
+                PowerManager.THERMAL_STATUS_NONE -> when {
+                    tempC >= 41f -> "High Heat"
+                    tempC >= 38f -> "Thoda Garam (Light Warmth)"
+                    else -> "Normal"
+                }
+                PowerManager.THERMAL_STATUS_LIGHT -> "Thoda Garam (Light Warmth)"
                 PowerManager.THERMAL_STATUS_MODERATE -> "Moderate Heat"
                 PowerManager.THERMAL_STATUS_SEVERE -> "High Heat (Severe)"
                 PowerManager.THERMAL_STATUS_CRITICAL -> "Critical Heat"
                 PowerManager.THERMAL_STATUS_EMERGENCY,
                 PowerManager.THERMAL_STATUS_SHUTDOWN -> "Emergency Heat"
-                else -> if (tempC >= 40f) "Warm" else "Normal"
+                else -> if (tempC >= 38f) "Thoda Garam (Light Warmth)" else "Normal"
             }
-            tempC >= 43f -> "High Heat"
-            tempC >= 40f -> "Warm"
+            tempC >= 41f -> "High Heat"
+            tempC >= 38f -> "Thoda Garam (Light Warmth)"
             else -> "Normal"
         }
 
@@ -93,9 +97,11 @@ object ThermalCoolingEngine {
         if (snap.isCharging) {
             tips += "Charger 10 minute ke liye nikal do (fast charging sabse zyada heat banati hai)"
         }
-        if (snap.tempCelsius >= 40f) {
+        if (snap.tempCelsius >= 41f) {
             tips += "Back cover hata kar phone ko thandi surface par rakho aur brightness thodi kam karo"
-            tips += "Heavy 5G hotspot, camera ya gaming kuch minute ke liye pause karo"
+            tips += "Heavy 5G hotspot, camera ya background gaming kuch minute ke liye band karo"
+        } else if (snap.tempCelsius >= 38f) {
+            tips += "Screen brightness thodi kam karo aur heavy background apps band rakhne se phone jaldi thanda ho jayega"
         } else {
             tips += "Phone ka temperature bilkul normal hai (${String.format("%.1f", snap.tempCelsius)}°C)"
         }

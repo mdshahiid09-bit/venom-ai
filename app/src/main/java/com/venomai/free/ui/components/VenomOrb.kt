@@ -97,14 +97,17 @@ fun VenomOrb(
 
     // Unconditional monotonic frame-driven animation clock (never stalls across recompositions or wraps at 360°)
     var elapsedSeconds by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(isResumed, lowPowerMode, isPreview) {
+    LaunchedEffect(isResumed, lowPowerMode, isPreview, connectionState) {
         if (!isResumed) return@LaunchedEffect
         var lastNanos = 0L
         var accSec = 0f
+        val isActiveGlow = connectionState == LiveConnectionState.SPEAKING ||
+            connectionState == LiveConnectionState.THINKING
         val minStepSec = when {
-            lowPowerMode -> 0.050f // ~20fps smooth throttled in Ultra Battery Saver (never frozen)
-            isPreview -> 0.032f    // ~30fps smooth in 30-orb gallery grid
-            else -> 0f             // full 60–120fps on HomeScreen & main preview
+            lowPowerMode -> 0.050f // ~20fps smooth throttled in Ultra Battery Saver
+            isPreview -> 0.033f    // ~30fps smooth in gallery grid
+            isActiveGlow -> 0.022f // ~45fps fluid motion while speaking/thinking
+            else -> 0.033f         // ~30fps thermal-friendly smooth idle/listening (avoids 120fps GPU heat)
         }
         while (true) {
             withFrameNanos { frameNanos ->
