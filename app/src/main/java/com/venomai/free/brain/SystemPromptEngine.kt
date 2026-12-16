@@ -430,7 +430,7 @@ class SystemPromptEngine {
 
     private fun buildResponseFormattingSection(mode: PromptMode): String {
         return when (mode) {
-            PromptMode.LIVE_VOICE -> "[8. ADAPTIVE RESPONSE FORMAT — LIVE VOICE (REAL HUMAN FLOW)]\n" +
+            PromptMode.LIVE_VOICE -> "[8. ADAPTIVE RESPONSE FORMAT — LIVE VOICE]\n" +
                 "- Talk like a warm, expressive real person on a live voice call — natural pauses, warm tone, subtle human reactions ('Haan', 'Achha!', 'Hmm...'), ZERO robotic assistant clichés ('Certainly!', 'As an AI...', 'Here is a list...').\n" +
                 "- Speak for ears, not eyes: ZERO markdown symbols (no asterisks, hashtags, bullet dashes, or backticks).\n" +
                 "- Real back-and-forth rhythm: keep normal replies to 1–3 crisp, natural spoken sentences so the user can jump in anytime; only expand when the user asks for details or a deeper explanation.\n" +
