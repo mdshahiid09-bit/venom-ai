@@ -150,6 +150,22 @@ fun SettingsScreen(
             onClick = { onNavigateSection(AppScreen.VoiceOverlaySection) }
         )
 
+        // Dedicated Screen Vision Privacy & Control Section
+        val visionBadge = when {
+            uiState.isScreenVisionActive && !uiState.screenVisionPausedSensitiveApp.isNullOrBlank() -> "PAUSED"
+            uiState.isScreenVisionActive -> "ACTIVE"
+            uiState.settings.screenVisionAutoStartOnLaunch -> "AUTO ON"
+            else -> "OFF"
+        }
+        SectionNavCard(
+            iconRes = R.drawable.ic_shield,
+            accent = VenomColors.CyanAccent,
+            title = "Screen Vision Control",
+            subtitle = "Quick Screen ON/OFF, Banking/UPI auto-pause & 4-side neon glow strict sync.",
+            badge = visionBadge,
+            onClick = { onNavigateSection(AppScreen.ScreenVisionControlSection) }
+        )
+
         // Dedicated Screen Vision Glow Studio (20 FREE Animations — All Plans)
         SectionNavCard(
             iconRes = R.drawable.ic_eye,

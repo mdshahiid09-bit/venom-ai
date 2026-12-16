@@ -93,6 +93,7 @@ import com.venomai.free.ui.screens.UpdatesSectionScreen
 import com.venomai.free.ui.screens.AppInstallMonitorSectionScreen
 import com.venomai.free.ui.screens.ThermalCoolingSectionScreen
 import com.venomai.free.ui.screens.ProductivitySectionScreen
+import com.venomai.free.ui.screens.ScreenVisionControlSectionScreen
 import com.venomai.free.ui.screens.VoiceAudioSectionScreen
 import com.venomai.free.ui.screens.WakeWordDebugScreen
 import com.venomai.free.ui.screens.BackupRestoreScreen
@@ -664,6 +665,14 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onShowMessage = { viewModel.showSnackbar(it) }
                 )
 
+                AppScreen.ScreenVisionControlSection -> ScreenVisionControlSectionScreen(
+                    uiState = uiState,
+                    onBack = { viewModel.navigateBack() },
+                    onUpdateSettings = { msg, fn -> viewModel.updateSettings(msg, fn) },
+                    onToggleLiveScreenVision = { viewModel.toggleLiveScreenVision() },
+                    onOpenGlowStudio = { viewModel.navigateTo(AppScreen.ScreenVisionGlowStudioSection) }
+                )
+
                 AppScreen.ModeVoicesSection -> {
                     val modeCfg by viewModel.venomModeConfig.collectAsStateWithLifecycle()
                     com.venomai.free.modes.ModeVoicesScreen(
@@ -1051,6 +1060,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                                     onOpenOwnerVoiceId = { viewModel.navigateTo(AppScreen.OwnerVoiceIdSection) },
                                     onOrbTap = { requestMicAndToggle() },
                                     onToggleMute = { viewModel.toggleMute() },
+                                    onToggleScreenVision = { viewModel.toggleLiveScreenVision() },
                                     onMinimizeApp = { (context as? Activity)?.moveTaskToBack(true) },
                                     onDismissError = { viewModel.dismissErrorBanner() },
                                     onDismissAnnouncement = { viewModel.dismissAnnouncement(it) },

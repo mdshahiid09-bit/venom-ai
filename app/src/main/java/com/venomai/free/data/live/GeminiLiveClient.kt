@@ -219,8 +219,27 @@ class GeminiLiveClient(
                 }
             }
             val langPref = settings.preferredLanguageId.ifBlank { settings.languageCode }.ifBlank { "Hinglish" }
-            append("[STRICT LANGUAGE & ANTI-DUPLICATE LOCK]\n")
+            val effectiveVenomFemale = girlfriendMode.enabled ||
+                !settings.venomGender.equals("male", ignoreCase = true)
+            val userGenderLower = userProfile.gender.trim().lowercase()
+            val selfPronounRule = if (effectiveVenomFemale) {
+                "YOU ARE FEMALE: ALWAYS use feminine Hindi/Hinglish self-verbs & pronouns ('main kar rahi hoon', 'main bol rahi hoon', 'main dekh rahi hoon', 'main bata rahi hoon', 'main samajh gayi', 'meri'). NEVER say 'kar raha hoon', 'bol raha hoon', or 'samajh gaya'."
+            } else {
+                "YOU ARE MALE: ALWAYS use masculine Hindi/Hinglish self-verbs & pronouns ('main kar raha hoon', 'main bol raha hoon', 'main dekh raha hoon', 'main bata raha hoon', 'main samajh gaya', 'mera'). NEVER say 'kar rahi hoon' or 'samajh gayi'."
+            }
+            val userPronounRule = when (userGenderLower) {
+                "female", "girl" ->
+                    "USER IS FEMALE: ALWAYS address the user with feminine Hindi/Hinglish grammar ('aap kar rahi hain', 'aap bol rahi hain', 'aapki', 'tum kaisi ho'). NEVER use masculine verbs for the user."
+                "other" ->
+                    "USER IS GENDER-NEUTRAL: Use respectful neutral phrasing without assuming masculine or feminine gender."
+                else ->
+                    "USER IS MALE: ALWAYS address the user with masculine Hindi/Hinglish grammar ('aap kar rahe hain', 'aap bol rahe hain', 'aapka', 'aapne', 'tum theek ho'). NEVER say 'aap kar rahi hain' or 'aap bol rahi hain'."
+            }
+            append("[STRICT LANGUAGE, PRONOUN & SPEECH CLARITY LOCK]\n")
             append("- LANGUAGE LOCK: Always respond in the user's preferred/configured language ($langPref) or the exact language requested in Custom Instructions. NEVER switch to English randomly when the user speaks Hindi/Hinglish.\n")
+            append("- PRONOUN LOCK (SELF): $selfPronounRule\n")
+            append("- PRONOUN LOCK (USER): $userPronounRule\n")
+            append("- CLEAR PRONUNCIATION & ARTICULATION: Speak clearly at a steady, natural Indian Hinglish/Hindi pace with crisp syllables and clean word endings — ZERO slurring, ZERO mumbling, ZERO swallowing consonants. Pronounce English words cleanly inside Hinglish ('baby' = BAY-bee NEVER 'bhabhi', 'Venom A. I.' as two letters A-I NEVER 'eye', plus crisp 'screen', 'toggle', 'settings', 'update', 'battery', 'Wi-Fi', 'Bluetooth', 'YouTube', 'WhatsApp', 'sorry', 'please').\n")
             append("- ANTI-DUPLICATE TOOL RULE: Call each tool ONCE per user request. NEVER emit duplicate/repeated calls for the same tool and arguments.\n\n")
         }
         val gfPinnedBlock = if (girlfriendMode.enabled) {

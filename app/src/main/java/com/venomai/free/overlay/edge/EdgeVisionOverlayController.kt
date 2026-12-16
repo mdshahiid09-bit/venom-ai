@@ -71,15 +71,26 @@ object EdgeVisionOverlayController {
     private val cornerRadiusPxFlow = MutableStateFlow(56f)
     private val previewOverrideStyleIdFlow = MutableStateFlow<String?>(null)
 
+    fun isShowing(): Boolean = edgeView != null
+
+    /**
+     * Persistent 4-side neon edge glow synced strictly with active Screen Vision.
+     * Stays smoothly animated around all 4 physical edges until [hide] is called.
+     */
+    fun showPersistentForScreenVision(context: Context): Boolean {
+        return show(context = context, durationMs = 0L, overrideStyleId = null, forceShow = true)
+    }
+
     fun show(
         context: Context,
         durationMs: Long = 4500L,
-        overrideStyleId: String? = null
+        overrideStyleId: String? = null,
+        forceShow: Boolean = false
     ): Boolean {
         val appCtx = context.applicationContext
         EdgeVisionRepository.init(appCtx)
         val settings = EdgeVisionRepository.settingsFlow.value
-        if (!settings.enabled && overrideStyleId == null) return false
+        if (!forceShow && !settings.enabled && overrideStyleId == null) return false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(appCtx)) {
             return false
         }

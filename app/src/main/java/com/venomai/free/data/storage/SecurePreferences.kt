@@ -142,7 +142,7 @@ class SecurePreferences(context: Context) {
             wakePopupAnimationEnabled = wakePopupAnimationEnabled,
             wakePopupSilenceTimeoutSec = wakePopupSilenceTimeoutSec,
             venomGender = VenomGenderOption.fromId(
-                configPrefs.getString(KEY_VENOM_GENDER, VenomGenderOption.MALE.id)
+                configPrefs.getString(KEY_VENOM_GENDER, VenomGenderOption.FEMALE.id)
             ).id,
             autoMatchVoiceToVenomGender = configPrefs.getBoolean(KEY_AUTO_MATCH_VOICE_GENDER, true),
             preferredLanguageId = VenomLanguageCatalog.getOrDefault(
@@ -168,7 +168,10 @@ class SecurePreferences(context: Context) {
             productivityAlwaysGeminiVoice = configPrefs.getBoolean(KEY_PRODUCTIVITY_ALWAYS_VOICE, true),
             briefingIncludeCalendar = configPrefs.getBoolean(KEY_BRIEFING_INC_CALENDAR, true),
             briefingIncludeBatteryThermal = configPrefs.getBoolean(KEY_BRIEFING_INC_BATTERY, true),
-            briefingIncludeNetwork = configPrefs.getBoolean(KEY_BRIEFING_INC_NETWORK, true)
+            briefingIncludeNetwork = configPrefs.getBoolean(KEY_BRIEFING_INC_NETWORK, true),
+            screenVisionAutoStartOnLaunch = configPrefs.getBoolean(KEY_SCREEN_VISION_AUTO_START, true),
+            screenVisionSensitiveAppAutoPause = configPrefs.getBoolean(KEY_SCREEN_VISION_SENSITIVE_PAUSE, true),
+            screenVisionNeonGlowSync = configPrefs.getBoolean(KEY_SCREEN_VISION_GLOW_SYNC, true)
         )
     }
 
@@ -297,6 +300,9 @@ class SecurePreferences(context: Context) {
             .putBoolean(KEY_BRIEFING_INC_CALENDAR, settings.briefingIncludeCalendar)
             .putBoolean(KEY_BRIEFING_INC_BATTERY, settings.briefingIncludeBatteryThermal)
             .putBoolean(KEY_BRIEFING_INC_NETWORK, settings.briefingIncludeNetwork)
+            .putBoolean(KEY_SCREEN_VISION_AUTO_START, settings.screenVisionAutoStartOnLaunch)
+            .putBoolean(KEY_SCREEN_VISION_SENSITIVE_PAUSE, settings.screenVisionSensitiveAppAutoPause)
+            .putBoolean(KEY_SCREEN_VISION_GLOW_SYNC, settings.screenVisionNeonGlowSync)
             .apply()
     }
 
@@ -904,6 +910,9 @@ class SecurePreferences(context: Context) {
         private const val KEY_BRIEFING_INC_CALENDAR = "venom_briefing_inc_calendar"
         private const val KEY_BRIEFING_INC_BATTERY = "venom_briefing_inc_battery"
         private const val KEY_BRIEFING_INC_NETWORK = "venom_briefing_inc_network"
+        private const val KEY_SCREEN_VISION_AUTO_START = "venom_screen_vision_auto_start"
+        private const val KEY_SCREEN_VISION_SENSITIVE_PAUSE = "venom_screen_vision_sensitive_pause"
+        private const val KEY_SCREEN_VISION_GLOW_SYNC = "venom_screen_vision_glow_sync"
         private const val MAX_STORED_MESSAGES = 250
     }
 }

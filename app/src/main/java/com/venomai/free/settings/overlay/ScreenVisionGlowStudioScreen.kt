@@ -152,7 +152,16 @@ fun ScreenVisionGlowStudioScreen(
                     checked = settings.enabled,
                     onCheckedChange = { enabled ->
                         EdgeVisionRepository.update(context) { it.copy(enabled = enabled) }
-                        onShowMessage(if (enabled) "Screen Vision Glow enabled." else "Screen Vision Glow paused.")
+                        if (enabled) {
+                            val ok = EdgeVisionOverlayController.show(context, durationMs = 4500L, forceShow = true)
+                            onShowMessage(
+                                if (ok) "Screen Vision 4-side neon glow enabled!"
+                                else "Screen Vision Glow enabled — grant 'Display over other apps' permission to see it."
+                            )
+                        } else {
+                            EdgeVisionOverlayController.hide()
+                            onShowMessage("Screen Vision Glow turned OFF.")
+                        }
                     },
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = Color.White,
@@ -191,7 +200,7 @@ fun ScreenVisionGlowStudioScreen(
             Spacer(modifier = Modifier.height(12.dp))
             Button(
                 onClick = {
-                    val ok = EdgeVisionOverlayController.show(context, durationMs = 4500L)
+                    val ok = EdgeVisionOverlayController.show(context, durationMs = 4500L, forceShow = true)
                     onShowMessage(
                         if (ok) "Live previewing ${activeStyle.name} around your screen!"
                         else "Enable 'Display over other apps' permission first."

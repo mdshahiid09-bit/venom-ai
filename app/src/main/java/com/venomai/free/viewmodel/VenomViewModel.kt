@@ -7316,6 +7316,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 companionSleeping = true
                 companionSleepAudioMuted = false
                 companionAutoSpeechEnabled = false
+                _uiState.update { it.copy(isScreenVisionActive = false, screenVisionPausedSensitiveApp = null) }
+                com.venomai.free.overlay.edge.EdgeVisionOverlayController.hide()
                 val canHandoffToVosk = _uiState.value.settings.wakeWordEnabled && cachedVoskModelDir != null
                 if (isLiveSession) {
                     viewModelScope.launch {
@@ -7346,7 +7348,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 lastProactiveSpeechAtMs = System.currentTimeMillis()
                 if (liveClient.isConnected()) {
                     _uiState.update { it.copy(statusMessage = "Listening") }
-                    startContinuousLiveScreenVision()
+                    startContinuousLiveScreenVision(respectAutoStartSetting = false)
                 }
                 ToolExecutionResult(
                     "Proactive Screen Companion active: 3-second live screen watch and 15-second autonomous guidance enabled with zero mic conflict.",
@@ -7355,6 +7357,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             }
             "stop_watching", "privacy_stop" -> {
                 companionPrivacyStopped = true
+                _uiState.update { it.copy(isScreenVisionActive = false, screenVisionPausedSensitiveApp = null) }
+                com.venomai.free.overlay.edge.EdgeVisionOverlayController.hide()
                 ToolExecutionResult(
                     "Strict privacy stop enabled: screen reading and visual capture are 100% OFF until you ask me to watch again.",
                     "Screen Watch OFF"
@@ -7371,11 +7375,53 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun syncScreenVisionGlowOverlay(shouldShow: Boolean) {
+        val glowSyncEnabled = _uiState.value.settings.screenVisionNeonGlowSync
+        if (shouldShow && glowSyncEnabled) {
+            com.venomai.free.overlay.edge.EdgeVisionOverlayController.showPersistentForScreenVision(appContext)
+        } else {
+            com.venomai.free.overlay.edge.EdgeVisionOverlayController.hide()
+        }
+    }
+
+    fun toggleLiveScreenVision() {
+        val turningOn = companionPrivacyStopped || !_uiState.value.isScreenVisionActive
+        if (turningOn) {
+            companionPrivacyStopped = false
+            companionSleeping = false
+            _uiState.update { it.copy(isScreenVisionActive = true, screenVisionPausedSensitiveApp = null) }
+            val glowSync = _uiState.value.settings.screenVisionNeonGlowSync
+            val hasOverlay = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+                android.provider.Settings.canDrawOverlays(appContext)
+            } else true
+            if (glowSync) {
+                if (hasOverlay) {
+                    com.venomai.free.overlay.edge.EdgeVisionOverlayController.showPersistentForScreenVision(appContext)
+                    showSnackbar("Screen Vision & 4-side neon glow ON")
+                } else {
+                    showSnackbar("Screen Vision ON — grant 'Display over other apps' permission for 4-side neon glow.")
+                }
+            } else {
+                showSnackbar("Screen Vision ON")
+            }
+            if (liveClient.isConnected() && (liveScreenVisionJob == null || liveScreenVisionJob?.isActive != true)) {
+                startContinuousLiveScreenVision(respectAutoStartSetting = false)
+            }
+        } else {
+            companionPrivacyStopped = true
+            _uiState.update { it.copy(isScreenVisionActive = false, screenVisionPausedSensitiveApp = null) }
+            com.venomai.free.overlay.edge.EdgeVisionOverlayController.hide()
+            showSnackbar("Screen Vision & 4-side neon glow OFF")
+        }
+    }
+
     private fun stopContinuousLiveScreenVisionAndHomeMonitor() {
         liveScreenVisionJob?.cancel()
         liveScreenVisionJob = null
         proactiveHomeMonitorJob?.cancel()
         proactiveHomeMonitorJob = null
+        _uiState.update { it.copy(isScreenVisionActive = false, screenVisionPausedSensitiveApp = null) }
+        com.venomai.free.overlay.edge.EdgeVisionOverlayController.hide()
     }
 
     private fun syncMonitorConfigsFromSettings(settings: VenomSettings) {
@@ -7387,6 +7433,18 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             ignoreSystemApps = settings.ignoreSystemAppUpdates,
             alwaysGeminiVoice = settings.appMonitorAlwaysGeminiVoice
         )
+        if (liveClient.isConnected()) {
+            val activeNow = !companionPrivacyStopped &&
+                !companionSleeping &&
+                _uiState.value.isScreenVisionActive &&
+                _uiState.value.screenVisionPausedSensitiveApp.isNullOrBlank() &&
+                !com.venomai.free.automation.ThermalCoolingEngine.screenVisionThermalPaused
+            if (activeNow && settings.screenVisionNeonGlowSync) {
+                com.venomai.free.overlay.edge.EdgeVisionOverlayController.showPersistentForScreenVision(appContext)
+            } else {
+                com.venomai.free.overlay.edge.EdgeVisionOverlayController.hide()
+            }
+        }
         com.venomai.free.automation.ProductivityToolsEngine.updateConfig(
             focusMinutes = settings.pomodoroFocusMinutes,
             breakMinutes = settings.pomodoroBreakMinutes,
@@ -7517,7 +7575,14 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun startContinuousLiveScreenVision() {
+    private fun startContinuousLiveScreenVision(respectAutoStartSetting: Boolean = true) {
+        if (respectAutoStartSetting) {
+            val autoStart = _uiState.value.settings.screenVisionAutoStartOnLaunch
+            companionPrivacyStopped = !autoStart
+        }
+        val initiallyActive = !companionPrivacyStopped && !companionSleeping
+        _uiState.update { it.copy(isScreenVisionActive = initiallyActive, screenVisionPausedSensitiveApp = null) }
+        syncScreenVisionGlowOverlay(initiallyActive && !com.venomai.free.automation.ThermalCoolingEngine.screenVisionThermalPaused)
         com.venomai.free.brain.DeviceHomeAwarenessEngine.ensureTorchTrackerRegistered(appContext)
         com.venomai.free.automation.AppInstallMonitorEngine.register(appContext) { directive, allowIdleVoice ->
             handleAppInstallMonitorDirective(directive, allowIdleVoice)
@@ -7545,12 +7610,14 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             while (true) {
                 if (!liveClient.isConnected()) break
                 if (companionSleeping) {
+                    com.venomai.free.overlay.edge.EdgeVisionOverlayController.hide()
                     kotlinx.coroutines.delay(5_000L)
                     continue
                 }
                 val pm = appContext.getSystemService(android.content.Context.POWER_SERVICE) as? android.os.PowerManager
                 val isScreenOn = runCatching { pm?.isInteractive == true }.getOrDefault(true)
                 if (!isScreenOn) {
+                    com.venomai.free.overlay.edge.EdgeVisionOverlayController.hide()
                     kotlinx.coroutines.delay(6_000L)
                     continue
                 }
@@ -7558,6 +7625,24 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 val currentApp = if (accRunning && !companionPrivacyStopped) {
                     com.venomai.free.data.tools.VenomAccessibilityService.captureActiveAppBrief(appContext)
                 } else ""
+                val curSettings = _uiState.value.settings
+                val sensitiveAppLabel = if (!companionPrivacyStopped && curSettings.screenVisionSensitiveAppAutoPause) {
+                    com.venomai.free.automation.ScreenVisionPrivacyGuard.detectSensitiveApp(currentApp)
+                } else null
+                val prevSensitive = _uiState.value.screenVisionPausedSensitiveApp
+                if (sensitiveAppLabel != prevSensitive || _uiState.value.isScreenVisionActive != !companionPrivacyStopped) {
+                    _uiState.update {
+                        it.copy(
+                            isScreenVisionActive = !companionPrivacyStopped,
+                            screenVisionPausedSensitiveApp = sensitiveAppLabel
+                        )
+                    }
+                }
+                val shouldShowGlowNow = !companionPrivacyStopped &&
+                    sensitiveAppLabel == null &&
+                    !com.venomai.free.automation.ThermalCoolingEngine.screenVisionThermalPaused
+                syncScreenVisionGlowOverlay(shouldShowGlowNow)
+
                 val currentTorch = com.venomai.free.brain.DeviceHomeAwarenessEngine.isTorchCurrentlyOn()
                 val appChanged = currentApp.isNotBlank() && currentApp != lastActiveApp
                 val torchChanged = currentTorch != null && currentTorch != lastTorchState
@@ -7565,12 +7650,16 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     lastActiveApp = currentApp
                     lastTorchState = currentTorch
                     val torchTxt = when (currentTorch) { true -> "ON"; false -> "OFF"; null -> "Unknown" }
-                    val appTxt = if (companionPrivacyStopped) "Privacy-Locked" else currentApp.ifBlank { "Unknown" }
+                    val appTxt = when {
+                        companionPrivacyStopped -> "Privacy-Locked"
+                        sensitiveAppLabel != null -> "Privacy-Paused ($sensitiveAppLabel)"
+                        else -> currentApp.ifBlank { "Unknown" }
+                    }
                     liveClient.injectSilentContext(
                         "[LIVE DEVICE STATE SYNC]: Active foreground app is now '$appTxt' | Phone Flashlight/Torch is currently $torchTxt. Always use this exact live truth."
                     )
                 }
-                if (isScreenOn && accRunning && !companionPrivacyStopped && !com.venomai.free.automation.ThermalCoolingEngine.screenVisionThermalPaused) {
+                if (isScreenOn && accRunning && !companionPrivacyStopped && sensitiveAppLabel == null && !com.venomai.free.automation.ThermalCoolingEngine.screenVisionThermalPaused) {
                     val jpeg = runCatching {
                         com.venomai.free.data.tools.VenomAccessibilityService.captureScreenJpegFast(
                             maxDim = 512,

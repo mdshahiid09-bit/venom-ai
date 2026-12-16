@@ -76,6 +76,7 @@ fun HomeScreen(
     onOpenOwnerVoiceId: () -> Unit = {},
     onOrbTap: () -> Unit,
     onToggleMute: () -> Unit,
+    onToggleScreenVision: () -> Unit = {},
     onMinimizeApp: () -> Unit,
     onDismissError: () -> Unit,
     onDismissAnnouncement: (com.venomai.free.data.remote.RemoteAnnouncement) -> Unit = {},
@@ -547,10 +548,10 @@ fun HomeScreen(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Call-Style Controls Row: Mute/Unmute + Minimize (preserves mic & foreground service)
+        // Call-Style Controls Row: Mic + Screen Vision Toggle + Minimize (preserves mic & foreground service)
         AnimatedVisibility(visible = isLive, enter = fadeIn(), exit = fadeOut()) {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val muteInteraction = remember { MutableInteractionSource() }
@@ -568,9 +569,9 @@ fun HomeScreen(
                             indication = null,
                             onClick = onToggleMute
                         )
-                        .padding(horizontal = 18.dp, vertical = 11.dp),
+                        .padding(horizontal = 13.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Icon(
                         painter = painterResource(
@@ -578,10 +579,54 @@ fun HomeScreen(
                         ),
                         contentDescription = if (uiState.isMuted) "Unmute microphone" else "Mute microphone",
                         tint = ClayColors.TextDark,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(15.dp)
                     )
                     Text(
                         text = if (uiState.isMuted) "MUTED" else "MIC LIVE",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ClayColors.TextDark,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                val visionInteraction = remember { MutableInteractionSource() }
+                val visionPressed by visionInteraction.collectIsPressedAsState()
+                val visionPaused = uiState.isScreenVisionActive && !uiState.screenVisionPausedSensitiveApp.isNullOrBlank()
+                val visionColor = when {
+                    visionPaused -> ClayColors.ChipRunningYellow
+                    uiState.isScreenVisionActive -> ClayColors.ChipSuccessGreen
+                    else -> ClayColors.SurfaceWhite
+                }
+                val visionLabel = when {
+                    visionPaused -> "PAUSED"
+                    uiState.isScreenVisionActive -> "SCREEN ON"
+                    else -> "SCREEN OFF"
+                }
+                Row(
+                    modifier = Modifier
+                        .claySurface(
+                            color = visionColor,
+                            cornerRadius = 28.dp,
+                            depth = 7.dp,
+                            isPressed = visionPressed
+                        )
+                        .clickable(
+                            interactionSource = visionInteraction,
+                            indication = null,
+                            onClick = onToggleScreenVision
+                        )
+                        .padding(horizontal = 13.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_eye),
+                        contentDescription = "Toggle Screen Vision",
+                        tint = ClayColors.TextDark,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = visionLabel,
                         style = MaterialTheme.typography.labelSmall,
                         color = ClayColors.TextDark,
                         fontWeight = FontWeight.Bold
@@ -603,9 +648,9 @@ fun HomeScreen(
                             indication = null,
                             onClick = onMinimizeApp
                         )
-                        .padding(horizontal = 18.dp, vertical = 11.dp),
+                        .padding(horizontal = 13.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Icon(
                         painter = painterResource(id = R.drawable.ic_layers),

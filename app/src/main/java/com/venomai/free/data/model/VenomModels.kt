@@ -163,7 +163,7 @@ data class VenomSettings(
     val wakeSensitivityLevel: Float = 0.5f,
     val wakePopupAnimationEnabled: Boolean = true,
     val wakePopupSilenceTimeoutSec: Int = 8,
-    val venomGender: String = VenomGenderOption.MALE.id,
+    val venomGender: String = VenomGenderOption.FEMALE.id,
     val autoMatchVoiceToVenomGender: Boolean = true,
     val preferredLanguageId: String = VenomLanguageCatalog.DEFAULT_LANGUAGE_ID,
     val understandAllLanguages: Boolean = true,
@@ -186,7 +186,10 @@ data class VenomSettings(
     val productivityAlwaysGeminiVoice: Boolean = true,
     val briefingIncludeCalendar: Boolean = true,
     val briefingIncludeBatteryThermal: Boolean = true,
-    val briefingIncludeNetwork: Boolean = true
+    val briefingIncludeNetwork: Boolean = true,
+    val screenVisionAutoStartOnLaunch: Boolean = true,
+    val screenVisionSensitiveAppAutoPause: Boolean = true,
+    val screenVisionNeonGlowSync: Boolean = true
 ) {
     val hasApiKey: Boolean
         get() = apiKey.isNotBlank()
@@ -490,6 +493,7 @@ sealed interface AppScreen {
     data object VoiceOverlaySection : AppScreen
     data object ScreenEdgeSection : AppScreen
     data object ScreenVisionGlowStudioSection : AppScreen
+    data object ScreenVisionControlSection : AppScreen
     data object IdentityLanguageStudioSection : AppScreen
     data object BackupRestoreSection : AppScreen
     data object ModeVoicesSection : AppScreen
@@ -558,6 +562,8 @@ data class VenomUiState(
     val appDarkMode: Boolean = false,
     val isLiveCameraEnabled: Boolean = false,
     val useFrontCamera: Boolean = false,
+    val isScreenVisionActive: Boolean = false,
+    val screenVisionPausedSensitiveApp: String? = null,
     val dailyVisionSessionsUsed: Int = 0,
     val readingModeEnabled: Boolean = false,
     val ultraBatterySaver: UltraBatterySaverConfig = UltraBatterySaverConfig(),

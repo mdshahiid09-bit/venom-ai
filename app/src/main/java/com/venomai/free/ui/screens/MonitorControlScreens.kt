@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import com.venomai.free.automation.AppInstallMonitorEngine
 import com.venomai.free.automation.ProductivityToolsEngine
 import com.venomai.free.automation.ThermalCoolingEngine
+import com.venomai.free.data.model.LiveConnectionState
 import com.venomai.free.data.model.VenomSettings
 import com.venomai.free.data.model.VenomUiState
 import com.venomai.free.ui.components.GlassCard
@@ -822,6 +823,175 @@ fun ProductivitySectionScreen(
                         modifier = Modifier.padding(vertical = 3.dp)
                     )
                 }
+            }
+        }
+    }
+}
+
+
+@Composable
+fun ScreenVisionControlSectionScreen(
+    uiState: VenomUiState,
+    onBack: () -> Unit,
+    onUpdateSettings: (String, (VenomSettings) -> VenomSettings) -> Unit,
+    onToggleLiveScreenVision: () -> Unit,
+    onOpenGlowStudio: () -> Unit
+) {
+    val context = LocalContext.current
+    val settings = uiState.settings
+    val isLive = uiState.connectionState != LiveConnectionState.IDLE &&
+        uiState.connectionState != LiveConnectionState.ERROR
+    val hasOverlayPerm = remember(uiState.isScreenVisionActive, uiState.connectionState) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+            android.provider.Settings.canDrawOverlays(context)
+        } else true
+    }
+    val hasAcc = remember(uiState.isScreenVisionActive, uiState.connectionState) {
+        com.venomai.free.data.tools.VenomAccessibilityService.isRunning()
+    }
+    val statusText = when {
+        !isLive -> if (settings.screenVisionAutoStartOnLaunch) "Standby (Auto-ON when Venom starts)" else "Standby (Starts OFF until toggled)"
+        uiState.isScreenVisionActive && !uiState.screenVisionPausedSensitiveApp.isNullOrBlank() ->
+            "Paused for Privacy (${uiState.screenVisionPausedSensitiveApp})"
+        uiState.isScreenVisionActive ->
+            if (settings.screenVisionNeonGlowSync && hasOverlayPerm) "ACTIVE — Screen Vision + 4-Side Neon Glow ON"
+            else "ACTIVE — Screen Vision ON"
+        else -> "OFF — Capture & 4-Side Neon Glow 100% Stopped"
+    }
+    val statusAccent = when {
+        uiState.isScreenVisionActive && !uiState.screenVisionPausedSensitiveApp.isNullOrBlank() -> VenomColors.AmberAccent
+        uiState.isScreenVisionActive -> VenomColors.EmeraldAccent
+        else -> VenomColors.CyanAccent
+    }
+
+    SectionContainer(
+        title = "Screen Vision Control",
+        subtitle = "Privacy toggle, Banking/UPI auto-pause & 4-side neon glow sync",
+        onBack = onBack
+    ) {
+        GlassCard(modifier = Modifier.fillMaxWidth(), borderAccent = statusAccent.copy(alpha = 0.55f)) {
+            Text(
+                text = "LIVE STATUS",
+                style = MaterialTheme.typography.labelLarge,
+                color = statusAccent
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = statusText,
+                style = MaterialTheme.typography.bodyMedium,
+                color = VenomColors.TextPrimary,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "Overlay Permission: ${if (hasOverlayPerm) "Granted" else "Missing (needed for 4-side neon glow)"}  |  Accessibility: ${if (hasAcc) "Active" else "Off"}",
+                style = MaterialTheme.typography.labelSmall,
+                color = VenomColors.TextSecondary
+            )
+
+            if (!hasOverlayPerm) {
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = {
+                        runCatching {
+                            val intent = android.content.Intent(
+                                android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                android.net.Uri.parse("package:${context.packageName}")
+                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                            context.startActivity(intent)
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    border = BorderStroke(1.dp, VenomColors.AmberAccent),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("Grant 'Display Over Other Apps' for 4-Side Glow", color = VenomColors.AmberAccent, fontWeight = FontWeight.SemiBold)
+                }
+            }
+
+            if (isLive) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Button(
+                    onClick = onToggleLiveScreenVision,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (uiState.isScreenVisionActive) VenomColors.CrimsonAccent else VenomColors.EmeraldAccent
+                    ),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text(
+                        text = if (uiState.isScreenVisionActive) "Turn Screen Vision & Glow OFF" else "Turn Screen Vision & Glow ON",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = "PRIVACY & SYNC CONTROLS",
+                style = MaterialTheme.typography.labelLarge,
+                color = VenomColors.CyanAccent
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+
+            MonitorToggleRow(
+                title = "Auto-Start on Venom Launch",
+                subtitle = "Automatically enable Screen Vision & 4-side glow when live voice starts.",
+                checked = settings.screenVisionAutoStartOnLaunch,
+                onCheckedChange = { enabled ->
+                    onUpdateSettings(
+                        if (enabled) "Screen Vision Auto-Start ON" else "Screen Vision Auto-Start OFF"
+                    ) { it.copy(screenVisionAutoStartOnLaunch = enabled) }
+                }
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+
+            MonitorToggleRow(
+                title = "Banking / UPI / Password Auto-Pause",
+                subtitle = "Instantly pauses capture & hides glow on GPay, PhonePe, Paytm, Bank & Vault apps.",
+                checked = settings.screenVisionSensitiveAppAutoPause,
+                onCheckedChange = { enabled ->
+                    onUpdateSettings(
+                        if (enabled) "Sensitive App Auto-Pause ON" else "Sensitive App Auto-Pause OFF"
+                    ) { it.copy(screenVisionSensitiveAppAutoPause = enabled) }
+                }
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+
+            MonitorToggleRow(
+                title = "4-Side Neon Glow Strict Sync",
+                subtitle = "Shows 4-side neon border whenever Screen Vision is ON; hides 100% when OFF or paused.",
+                checked = settings.screenVisionNeonGlowSync,
+                onCheckedChange = { enabled ->
+                    onUpdateSettings(
+                        if (enabled) "4-Side Neon Glow Sync ON" else "4-Side Neon Glow Sync OFF"
+                    ) { it.copy(screenVisionNeonGlowSync = enabled) }
+                }
+            )
+        }
+
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = "GLOW STYLE & COLORS",
+                style = MaterialTheme.typography.labelLarge,
+                color = VenomColors.EmeraldAccent
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "Customize 20 FREE 4-side neon animations, thickness, speed, direction, and custom multi-color gradients.",
+                style = MaterialTheme.typography.bodySmall,
+                color = VenomColors.TextSecondary
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            OutlinedButton(
+                onClick = onOpenGlowStudio,
+                modifier = Modifier.fillMaxWidth(),
+                border = BorderStroke(1.dp, VenomColors.EmeraldAccent),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text("Open Screen Vision Glow Studio", color = VenomColors.EmeraldAccent, fontWeight = FontWeight.Bold)
             }
         }
     }
