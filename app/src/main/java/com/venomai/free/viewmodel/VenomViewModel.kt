@@ -755,10 +755,12 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 "get_bluetooth_status", "get_brightness", "get_dnd_status"
             )
             val allReadOnlyInstant = calls.isNotEmpty() && calls.all { it.name in readOnlyInstantTools }
-            val safeForTools = allReadOnlyInstant || SpeechConfidenceFilter.isSafeForToolExecution(
+            val micIsMutedNow = _uiState.value.isMuted || audioEngine.isMuted()
+            val liveUnmutedActiveTurn = liveClient.isConnected() && !micIsMutedNow && !companionSleeping
+            val safeForTools = allReadOnlyInstant || liveUnmutedActiveTurn || SpeechConfidenceFilter.isSafeForToolExecution(
                 hasRecentConfirmedTranscript = (nowMs - lastConfirmedInputTranscriptAtMs) <= 10_000L,
                 hasRecentLocalSpeech = (nowMs - lastLocalSpeechConfirmedAtMs) <= 10_000L,
-                isMicMuted = _uiState.value.isMuted || audioEngine.isMuted(),
+                isMicMuted = micIsMutedNow,
                 isRecentTextTurn = (nowMs - lastLiveTextExchangeAtMs) <= 12_000L
             )
             if (!safeForTools) {

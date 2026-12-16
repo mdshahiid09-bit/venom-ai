@@ -202,22 +202,6 @@ class GeminiLiveClient(
             pastSessionsDigest = if (!isTightTpm && settings.crossSessionRecallEnabled) pastSessionsDigest else ""
         )
         val pinnedPriorityBlock = buildString {
-            val sanitizedCi = customInstructions.sanitizedForPrompt()
-            if (sanitizedCi.isNotBlank()) {
-                append("[PRIORITY #1 — MANDATORY USER CUSTOM INSTRUCTIONS (STRICTLY OBEY ALWAYS)]\n")
-                append(sanitizedCi.take(900)).append("\n\n")
-            }
-            if (adminDiagnosticContext.isNotBlank()) {
-                val rulesOnly = adminDiagnosticContext
-                    .lineSequence()
-                    .filter { it.isNotBlank() }
-                    .take(18)
-                    .joinToString("\n")
-                if (rulesOnly.isNotBlank()) {
-                    append("[PRIORITY #1 — LIVE PHONE HOME & ADDED VENOM RULES (STRICTLY OBEY)]\n")
-                    append(rulesOnly.take(1100)).append("\n\n")
-                }
-            }
             val langPref = settings.preferredLanguageId.ifBlank { settings.languageCode }.ifBlank { "Hinglish" }
             val effectiveVenomFemale = girlfriendMode.enabled ||
                 !settings.venomGender.equals("male", ignoreCase = true)
@@ -235,12 +219,30 @@ class GeminiLiveClient(
                 else ->
                     "USER IS MALE: ALWAYS address the user with masculine Hindi/Hinglish grammar ('aap kar rahe hain', 'aap bol rahe hain', 'aapka', 'aapne', 'tum theek ho'). NEVER say 'aap kar rahi hain' or 'aap bol rahi hain'."
             }
+            append(HONEST_COMMAND_EXECUTION_DIRECTIVE).append("\n")
             append("[STRICT LANGUAGE, PRONOUN & SPEECH CLARITY LOCK]\n")
             append("- LANGUAGE LOCK: Always respond in the user's preferred/configured language ($langPref) or the exact language requested in Custom Instructions. NEVER switch to English randomly when the user speaks Hindi/Hinglish.\n")
             append("- PRONOUN LOCK (SELF): $selfPronounRule\n")
             append("- PRONOUN LOCK (USER): $userPronounRule\n")
             append("- CLEAR PRONUNCIATION & ARTICULATION: Speak clearly at a steady, natural Indian Hinglish/Hindi pace with crisp syllables and clean word endings — ZERO slurring, ZERO mumbling, ZERO swallowing consonants. Pronounce English words cleanly inside Hinglish ('baby' = BAY-bee NEVER 'bhabhi', 'Venom A. I.' as two letters A-I NEVER 'eye', plus crisp 'screen', 'toggle', 'settings', 'update', 'battery', 'Wi-Fi', 'Bluetooth', 'YouTube', 'WhatsApp', 'sorry', 'please').\n")
             append("- ANTI-DUPLICATE TOOL RULE: Call each tool ONCE per user request. NEVER emit duplicate/repeated calls for the same tool and arguments.\n\n")
+
+            val sanitizedCi = customInstructions.sanitizedForPrompt()
+            if (sanitizedCi.isNotBlank()) {
+                append("[PRIORITY #1 — MANDATORY USER CUSTOM INSTRUCTIONS (STRICTLY OBEY ALWAYS)]\n")
+                append(sanitizedCi.take(700)).append("\n\n")
+            }
+            if (adminDiagnosticContext.isNotBlank()) {
+                val rulesOnly = adminDiagnosticContext
+                    .lineSequence()
+                    .filter { it.isNotBlank() }
+                    .take(14)
+                    .joinToString("\n")
+                if (rulesOnly.isNotBlank()) {
+                    append("[PRIORITY #1 — LIVE PHONE HOME & ADDED VENOM RULES (STRICTLY OBEY)]\n")
+                    append(rulesOnly.take(700)).append("\n\n")
+                }
+            }
         }
         val gfPinnedBlock = if (girlfriendMode.enabled) {
             com.venomai.free.data.model.GirlfriendVoiceEngine.buildCompactPinnedDirective(girlfriendMode)
@@ -249,9 +251,9 @@ class GeminiLiveClient(
         }
         val combinedPrompt = gfPinnedBlock + pinnedPriorityBlock + assembledSystemPrompt
         val fullSystemPrompt = if (isTightTpm && combinedPrompt.length > 3600) {
-            val gfBudget = gfPinnedBlock.take(1250)
-            val pinnedPart = gfBudget + pinnedPriorityBlock.take((1750 - gfBudget.length).coerceAtLeast(700))
-            val remainBudget = (3550 - pinnedPart.length).coerceAtLeast(800)
+            val gfBudget = gfPinnedBlock.take(1050)
+            val pinnedPart = gfBudget + pinnedPriorityBlock.take((2300 - gfBudget.length).coerceAtLeast(1250))
+            val remainBudget = (3550 - pinnedPart.length).coerceAtLeast(650)
             pinnedPart + assembledSystemPrompt.take(remainBudget).trimEnd() + "\n[Compact 65K-TPM mode — Priority Rules Pinned]"
         } else {
             combinedPrompt
@@ -1781,14 +1783,12 @@ class GeminiLiveClient(
             nonBlockingTools: Boolean = false
         ): JsonArray {
             val essentialNames = setOf(
-                "get_time", "get_battery", "open_system_settings_panel", "get_calendar_agenda", "morning_daily_briefing",
-                "set_torch", "set_brightness", "set_volume", "play_youtube",
-                "send_whatsapp_message", "make_call", "open_app",
-                "read_screen_tool", "screen_action_tool",
-                "change_orb", "set_ui_design_tool",
-                "remember", "recall_memory", "web_search",
-                "control_media", "toggle_girlfriend_mode", "switch_live_model",
-                "whatsapp_automation_gateway", "task_agent_gateway", "manage_persona_studio"
+                "get_time", "get_battery", "open_app", "play_youtube", "send_whatsapp_message",
+                "call_contact", "search_contact", "set_torch", "set_brightness", "set_volume",
+                "set_wifi", "set_bluetooth", "set_dnd", "open_system_settings_panel", "read_screen_tool",
+                "screen_action_tool", "remember", "list_memories", "web_search_tool", "get_calendar_agenda",
+                "morning_daily_briefing", "smart_voice_scheduled_reminder", "whatsapp_automation_gateway",
+                "task_agent_gateway", "proactive_screen_companion"
             )
             val fullArr = buildAllToolsJsonArray(
                 includeGoogleSearch = false,
@@ -1852,6 +1852,12 @@ class GeminiLiveClient(
                 })
             }
         }
+
+        const val HONEST_COMMAND_EXECUTION_DIRECTIVE =
+            "[STRICT HONEST COMMAND EXECUTION — ZERO FAKE SUCCESS]\n" +
+            "- NEVER claim 'kar diya', 'ho gaya', 'open kar diya', 'bhej diya', 'ON/OFF kar diya', or 'done' unless you ACTUALLY called the matching tool in this turn AND received a real success response.\n" +
+            "- Whenever the user gives ANY command (open app, torch, volume, brightness, Wi-Fi, Bluetooth, DND, YouTube, WhatsApp, call, screen tap/scroll, calendar, reminder, memory, search), ALWAYS call the matching tool immediately instead of pretending.\n" +
+            "- If a tool returns an error, permission is missing, or no tool exists for the request, state that exact truth honestly — NEVER fake success."
 
         private const val CONVERSATION_AND_STYLE_RULES =
             "STRICT Conversation & Language Rules: " +
