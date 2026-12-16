@@ -83,7 +83,7 @@ fun BuyPlanScreen(
     val support = rtdb.supportLinks
     val plans = rtdb.plans
     val isLiveSynced = uiState.rtdbState.connectionState == RtdbConnectionState.ONLINE_SYNCED
-    val activeTier = uiState.licenseState.activePlan
+    val activeTier = uiState.licenseState.planTier
 
     var billingTab by remember { mutableStateOf("PRO") } // "PRO" (Monthly) or "MAX" (Yearly)
 
