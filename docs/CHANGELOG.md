@@ -1,3 +1,11 @@
+## [1.0.265] - 2026-12-16 (`feature/live-rtdb-benefit-minicards`)
+### Changed
+- **100% Live RTDB Plan Benefits Mini-Cards (`BuyPlanScreen.kt`, `PlansLicenseScreen.kt`)**:
+  - Upgraded each FREE / PRO / MAX plan card with a dedicated glowing **Price Mini-Card** and full-width **Obsidian Benefit Mini-Cards** synced live from Firebase RTDB (`/public/plans/{tier}/benefits`).
+  - Added smart **Expand / Show Fewer** toggle so detailed 1,500–2,000+ character plan benefits render cleanly with zero squishing or truncation.
+  - Replaced hardcoded PRO/MAX mini-card bullets in `PlansLicenseScreen.kt` with live RTDB benefits (full wrap, zero `...` truncation).
+  - Removed decorative emojis from Plans, BuyPlan, and all section Hero Banners (keeping emojis strictly in Venom Mood).
+
 ## [1.0.264] - 2026-12-16 (`feature/flagship-neon-hero-banners`)
 ### Added & Fixed
 - **Reusable Obsidian-Neon Hero Banner System (`VenomSectionHeroBanner.kt` + 7 custom WebP banners, ~0.85 MB total)**:

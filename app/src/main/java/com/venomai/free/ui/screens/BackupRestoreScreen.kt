@@ -234,7 +234,7 @@ fun BackupRestoreScreen(
             // What is backed up + Privacy Shield Card
             VenomSectionHeroBanner(
                 imageRes = R.drawable.bg_backup_hero_banner,
-                badgeText = "🔒 SAFE .JSON VAULT",
+                badgeText = "SAFE .JSON VAULT",
                 title = "Backup & Restore",
                 subtitle = "Zero-key safe .json export & duplicate-free merge restore.",
                 accentColor = Color(0xFF10B981)
@@ -349,7 +349,7 @@ fun BackupRestoreScreen(
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            softWrap = false
                         )
                     }
                     OutlinedButton(
@@ -410,7 +410,7 @@ fun BackupRestoreScreen(
                             color = VenomColors.TextPrimary,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            softWrap = false
                         )
                     }
                 }
@@ -601,7 +601,7 @@ private fun BackupCountChip(
             style = MaterialTheme.typography.labelSmall,
             color = VenomColors.TextSecondary,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            softWrap = false
         )
     }
 }
@@ -649,7 +649,7 @@ private fun BackupPreviewCard(
                     color = VenomColors.TextPrimary,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    softWrap = false
                 )
                 Text(
                     text = "$formattedDate • $sizeKb • SHA-256: ${preview.sha256Short}",
@@ -832,7 +832,7 @@ private fun FullScreenRestoreProgressOverlay(
                 style = MaterialTheme.typography.bodySmall,
                 color = VenomColors.TextSecondary,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                softWrap = false
             )
             Spacer(modifier = Modifier.height(28.dp))
 

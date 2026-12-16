@@ -32,7 +32,7 @@ fun MenuHubScreen(
     ) {
         VenomSectionHeroBanner(
             imageRes = R.drawable.bg_menu_hub_hero_banner,
-            badgeText = "⚡ NEURAL CORE",
+            badgeText = "NEURAL CORE",
             title = "Venom Command Hub",
             subtitle = "85+ real tools, live automation, voice & security modules.",
             accentColor = Color(0xFF38BDF8)

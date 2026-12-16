@@ -87,7 +87,7 @@ fun VoiceStudioScreen(
     ) {
         VenomSectionHeroBanner(
             imageRes = R.drawable.bg_voice_studio_hero_banner,
-            badgeText = "🎧 GEMINI LIVE HD",
+            badgeText = "GEMINI LIVE HD",
             title = "Voice Studio",
             subtitle = "Preview & switch verified studio-grade Gemini Live voices.",
             accentColor = Color(0xFF38BDF8)

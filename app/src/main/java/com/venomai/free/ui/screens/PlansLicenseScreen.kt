@@ -233,7 +233,7 @@ fun PlansLicenseScreen(
                 glowTint = Color(0xFFF59E0B)
             ) {
                 Text(
-                    text = "👑 CREATOR ADMIN • LIFETIME UNLIMITED",
+                    text = "CREATOR ADMIN • LIFETIME UNLIMITED",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.ExtraBold,
                     color = Color(0xFFFBBF24)
@@ -355,8 +355,7 @@ fun PlansLicenseScreen(
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = statusColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                softWrap = true
                             )
                         }
                         if (license.licenseKeyId.isNotBlank()) {
@@ -600,12 +599,11 @@ fun PlansLicenseScreen(
                     LicenseKeyCryptoVault.hashLicenseKeySha256(license.licenseKeyId).take(12).uppercase()
                 }
                 Text(
-                    text = "🔒 Vault Sealed: ${LicenseKeyCryptoVault.maskLicenseKey(license.licenseKeyId)} • SHA-256: $keyHashShort…",
+                    text = "Vault Sealed: ${LicenseKeyCryptoVault.maskLicenseKey(license.licenseKeyId)} • SHA-256: $keyHashShort…",
                     fontSize = 11.sp,
                     color = VenomColors.EmeraldAccent,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    softWrap = true
                 )
             }
 
@@ -727,8 +725,7 @@ fun PlansLicenseScreen(
                         text = "Remove Key & Switch to Free Tier",
                         color = VenomColors.CrimsonAccent,
                         fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        softWrap = true
                     )
                 }
             }
@@ -746,7 +743,7 @@ fun PlansLicenseScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "⚡ Upgrade to Venom PRO / MAX",
+                        text = "Upgrade to Venom PRO / MAX",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.ExtraBold,
                         color = Color.White
@@ -774,7 +771,7 @@ fun PlansLicenseScreen(
                         .padding(11.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Text("💎 Venom PRO", fontSize = 12.sp, color = Color(0xFFD8B4FE), fontWeight = FontWeight.ExtraBold)
+                    Text("Venom PRO", fontSize = 12.sp, color = Color(0xFFD8B4FE), fontWeight = FontWeight.ExtraBold)
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
@@ -783,8 +780,17 @@ fun PlansLicenseScreen(
                     ) {
                         Text("₹$proInr / Month", fontSize = 14.sp, color = Color.White, fontWeight = FontWeight.ExtraBold)
                     }
-                    Text("✓ Unlimited Voice", fontSize = 10.sp, color = Color(0xFFCBD5E1))
-                    Text("✓ All 85+ Tools & Moods", fontSize = 10.sp, color = Color(0xFFCBD5E1))
+                    val proMiniList = proPlan?.benefits?.takeIf { it.isNotEmpty() }?.take(3)
+                        ?: listOf("Unlimited Live Voice", "All 85+ Tools & Moods")
+                    proMiniList.forEach { item ->
+                        Text(
+                            text = "✓ $item",
+                            fontSize = 10.sp,
+                            lineHeight = 13.sp,
+                            color = Color(0xFFCBD5E1),
+                            softWrap = true
+                        )
+                    }
                 }
                 Column(
                     modifier = Modifier
@@ -796,7 +802,7 @@ fun PlansLicenseScreen(
                         .padding(11.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Text("👑 Venom MAX", fontSize = 12.sp, color = Color(0xFFFDE68A), fontWeight = FontWeight.ExtraBold)
+                    Text("Venom MAX", fontSize = 12.sp, color = Color(0xFFFDE68A), fontWeight = FontWeight.ExtraBold)
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
@@ -805,8 +811,17 @@ fun PlansLicenseScreen(
                     ) {
                         Text("₹$maxInr / Year", fontSize = 14.sp, color = Color.White, fontWeight = FontWeight.ExtraBold)
                     }
-                    Text("✓ 365 Days Full Access", fontSize = 10.sp, color = Color(0xFFCBD5E1))
-                    Text("✓ All Future Upgrades", fontSize = 10.sp, color = Color(0xFFCBD5E1))
+                    val maxMiniList = maxPlan?.benefits?.takeIf { it.isNotEmpty() }?.take(3)
+                        ?: listOf("365 Days Full Access", "All Future Upgrades")
+                    maxMiniList.forEach { item ->
+                        Text(
+                            text = "✓ $item",
+                            fontSize = 10.sp,
+                            lineHeight = 13.sp,
+                            color = Color(0xFFCBD5E1),
+                            softWrap = true
+                        )
+                    }
                 }
             }
 
@@ -820,7 +835,7 @@ fun PlansLicenseScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "🚀 Explore Plans & Upgrade",
+                    text = "Explore Plans & Upgrade",
                     fontSize = 14.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = Color.White
@@ -834,19 +849,18 @@ fun PlansLicenseScreen(
                 shape = RoundedCornerShape(14.dp)
             ) {
                 Text(
-                    text = "✈️ Buy Direct on Telegram Bot ($salesBotHandle)",
+                    text = "Buy Direct on Telegram Bot ($salesBotHandle)",
                     color = Color(0xFF38BDF8),
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    softWrap = true
                 )
             }
         }
 
         // 7A. Collapsible: 4-Step Telegram Licensing Guide (Horizontal Swipeable Cards)
         CollapsibleNeonAccordion(
-            title = "📖 How to Buy & Activate (4 Steps)",
+            title = "How to Buy & Activate (4 Steps)",
             subtitle = "Swipeable Telegram Bot & UPI QR guide",
             expanded = expandGuide,
             onToggle = { expandGuide = !expandGuide }
@@ -865,7 +879,7 @@ fun PlansLicenseScreen(
 
         // 7B. Collapsible: Owner Support Channels
         CollapsibleNeonAccordion(
-            title = "🎧 Owner Support & Contact Links",
+            title = "Owner Support & Contact Links",
             subtitle = "Telegram, WhatsApp & Email",
             expanded = expandSupport,
             onToggle = { expandSupport = !expandSupport }
@@ -920,7 +934,7 @@ fun PlansLicenseScreen(
 
         // 7C. Collapsible: License Verification History
         CollapsibleNeonAccordion(
-            title = "🕒 License Verification History",
+            title = "License Verification History",
             subtitle = "${license.history.size} recorded check(s)",
             expanded = expandHistory,
             onToggle = { expandHistory = !expandHistory }
@@ -948,8 +962,7 @@ fun PlansLicenseScreen(
                                 text = "${fmt.format(Date(h.timestampMs))} • ${h.keyPreview}",
                                 fontSize = 11.sp,
                                 color = Color(0xFFCBD5E1),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                                softWrap = true,
                                 modifier = Modifier.weight(1f)
                             )
                             Spacer(modifier = Modifier.width(6.dp))

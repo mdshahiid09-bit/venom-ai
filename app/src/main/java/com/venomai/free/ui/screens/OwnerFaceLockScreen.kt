@@ -139,7 +139,7 @@ fun OwnerFaceLockScreen(
     ) {
         VenomSectionHeroBanner(
             imageRes = R.drawable.bg_security_hero_banner,
-            badgeText = "🛡️ BIOMETRIC SHIELD",
+            badgeText = "BIOMETRIC SHIELD",
             title = "Owner Face Lock",
             subtitle = "Eye-aligned AI face verification & silent intruder protection.",
             accentColor = Color(0xFF38BDF8)

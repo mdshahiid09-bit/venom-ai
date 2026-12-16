@@ -225,7 +225,6 @@ fun BuyPlanScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text("👑", fontSize = 13.sp)
                         Text(
                             text = "Premium Upgrade",
                             style = MaterialTheme.typography.labelMedium,
@@ -260,7 +259,7 @@ fun BuyPlanScreen(
                         lineHeight = 31.sp
                     )
                     Text(
-                        text = "Unlock the full power of Venom AI — Your Personal AI Companion 💜",
+                        text = "Unlock the full power of Venom AI — Your Personal AI Companion",
                         style = MaterialTheme.typography.bodySmall,
                         color = Color(0xFFCBD5E1),
                         lineHeight = 18.sp
@@ -274,7 +273,6 @@ fun BuyPlanScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text("💎", fontSize = 12.sp)
                         Text(
                             text = "Premium Experience. No Limits.",
                             style = MaterialTheme.typography.labelSmall,
@@ -355,7 +353,7 @@ fun BuyPlanScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "📅 Monthly (PRO)",
+                        text = "Monthly (PRO)",
                         style = MaterialTheme.typography.labelLarge,
                         color = if (monthlySelected) Color.White else Color(0xFF94A3B8),
                         fontWeight = FontWeight.Bold
@@ -383,7 +381,7 @@ fun BuyPlanScreen(
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Text(
-                            text = "👑 Yearly",
+                            text = "Yearly (MAX)",
                             style = MaterialTheme.typography.labelLarge,
                             color = if (yearlySelected) Color(0xFF0F172A) else Color(0xFFE2E8F0),
                             fontWeight = FontWeight.Bold
@@ -428,7 +426,7 @@ fun BuyPlanScreen(
                 cycleText = "Forever",
                 savingsPillText = null,
                 isCurrentPlan = activeTier == PlanTier.FREE,
-                ctaLabel = if (activeTier == PlanTier.FREE) "✓ Current Plan" else "Included Free",
+                ctaLabel = if (activeTier == PlanTier.FREE) "Current Plan" else "Included Free",
                 ctaGradient = listOf(Color(0xFF1E293B), Color(0xFF0F172A)),
                 ctaTextColor = Color.White,
                 onCtaClick = {
@@ -466,7 +464,7 @@ fun BuyPlanScreen(
                 NeonPlanTierCard(
                     title = proPlan?.name?.ifBlank { "Venom PRO" } ?: "Venom PRO",
                     subtitle = "Unlock Premium Power",
-                    badgeText = "★ Most Popular",
+                    badgeText = "MOST POPULAR",
                     badgeColor = Color(0xFFC084FC),
                     borderGradient = listOf(Color(0xFF38BDF8), Color(0xFFA855F7), Color(0xFFEC4899)),
                     orbColor = Color(0xFFA855F7),
@@ -477,7 +475,7 @@ fun BuyPlanScreen(
                     cycleText = proCycle,
                     savingsPillText = if (proDisc > 0) "Save $proDisc% Today" else "Instant Bot Activation",
                     isCurrentPlan = activeTier == PlanTier.PRO,
-                    ctaLabel = if (activeTier == PlanTier.PRO) "✓ Current Plan" else "🚀 Upgrade Now",
+                    ctaLabel = if (activeTier == PlanTier.PRO) "Current Plan" else "Upgrade Now",
                     ctaGradient = listOf(Color(0xFF38BDF8), Color(0xFF8B5CF6)),
                     ctaTextColor = Color.White,
                     onCtaClick = { openTelegramSalesBot("PRO") }
@@ -488,7 +486,7 @@ fun BuyPlanScreen(
                 NeonPlanTierCard(
                     title = maxPlan?.name?.ifBlank { "Venom MAX" } ?: "Venom MAX",
                     subtitle = "The Ultimate Experience",
-                    badgeText = "★ Best Value",
+                    badgeText = "BEST VALUE",
                     badgeColor = Color(0xFFFBBF24),
                     borderGradient = listOf(Color(0xFFF59E0B), Color(0xFFFBBF24), Color(0xFFD97706)),
                     orbColor = Color(0xFFF59E0B),
@@ -507,7 +505,7 @@ fun BuyPlanScreen(
                         else -> "1 Year Priority Access"
                     },
                     isCurrentPlan = activeTier == PlanTier.MAX,
-                    ctaLabel = if (activeTier == PlanTier.MAX) "✓ Current Plan" else "👑 Buy Yearly Plan",
+                    ctaLabel = if (activeTier == PlanTier.MAX) "Current Plan" else "Buy Yearly Plan",
                     ctaGradient = listOf(Color(0xFFFDE047), Color(0xFFF59E0B)),
                     ctaTextColor = Color(0xFF0F172A),
                     onCtaClick = { openTelegramSalesBot("MAX") }
@@ -585,7 +583,7 @@ fun BuyPlanScreen(
                         shape = RoundedCornerShape(14.dp),
                         contentPadding = PaddingValues(vertical = 12.dp)
                     ) {
-                        Text("✈️ Open $botHandleDisplay", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text("Open $botHandleDisplay", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     }
                     OutlinedButton(
                         onClick = { copyText(botHandleDisplay, "Bot username") },
@@ -652,10 +650,10 @@ fun BuyPlanScreen(
                     .padding(vertical = 12.dp, horizontal = 8.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly
             ) {
-                TrustFeatureItem("⚡", "Instant\nActivation", Color(0xFF38BDF8), Modifier.weight(1f))
-                TrustFeatureItem("🛡️", "Secure &\nPrivate", Color(0xFF60A5FA), Modifier.weight(1f))
-                TrustFeatureItem("🎧", "Priority\nSupport", Color(0xFFA78BFA), Modifier.weight(1f))
-                TrustFeatureItem("∞", "No\nLimits", Color(0xFF22D3EE), Modifier.weight(1f))
+                TrustFeatureItem("01", "Instant\nActivation", Color(0xFF38BDF8), Modifier.weight(1f))
+                TrustFeatureItem("02", "Secure &\nPrivate", Color(0xFF60A5FA), Modifier.weight(1f))
+                TrustFeatureItem("03", "Priority\nSupport", Color(0xFFA78BFA), Modifier.weight(1f))
+                TrustFeatureItem("04", "No\nLimits", Color(0xFF22D3EE), Modifier.weight(1f))
             }
 
             Column(
@@ -703,6 +701,11 @@ private fun NeonPlanTierCard(
     onCtaClick: () -> Unit
 ) {
     Box(modifier = Modifier.fillMaxWidth()) {
+        var showAllBenefits by remember(title, benefits) { mutableStateOf(false) }
+        val totalBenefitChars = remember(benefits) { benefits.sumOf { it.length } }
+        val needsExpandToggle = benefits.size > 4 || totalBenefitChars > 360
+        val visibleBenefits = if (!needsExpandToggle || showAllBenefits) benefits else benefits.take(3)
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -722,24 +725,23 @@ private fun NeonPlanTierCard(
                     brush = Brush.horizontalGradient(borderGradient),
                     shape = RoundedCornerShape(22.dp)
                 )
-                .padding(14.dp)
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // Top Header Row: Glowing V-Orb + Title/Subtitle + Price Mini-Card
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Left: Glowing V-Orb Emblem
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    if (showCrown) {
-                        Text("👑", fontSize = 16.sp)
-                    }
+                    
                     Box(
                         modifier = Modifier
-                            .size(58.dp)
+                            .size(54.dp)
                             .clip(CircleShape)
                             .background(
                                 Brush.radialGradient(
@@ -755,17 +757,16 @@ private fun NeonPlanTierCard(
                     ) {
                         Text(
                             text = "V",
-                            fontSize = 24.sp,
+                            fontSize = 22.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = Color.White
                         )
                     }
                 }
 
-                // Middle: Plan Name, Subtitle & Benefits
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
                         text = title,
@@ -778,37 +779,29 @@ private fun NeonPlanTierCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = Color(0xFF94A3B8)
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    benefits.take(5).forEach { b ->
-                        Row(
-                            verticalAlignment = Alignment.Top,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = "✓",
-                                fontSize = 11.sp,
-                                color = orbColor,
-                                fontWeight = FontWeight.ExtraBold
-                            )
-                            Text(
-                                text = b,
-                                fontSize = 11.sp,
-                                lineHeight = 14.sp,
-                                color = Color(0xFFE2E8F0)
-                            )
-                        }
+                    if (!savingsPillText.isNullOrBlank()) {
+                        Text(
+                            text = savingsPillText,
+                            fontSize = 10.sp,
+                            color = orbColor,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
 
-                // Right: Live Price + CTA Button
+                // Dedicated Glowing Price Mini-Card
                 Column(
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF070C1B))
+                        .border(1.dp, orbColor.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    horizontalAlignment = Alignment.End
                 ) {
                     Row(verticalAlignment = Alignment.Bottom) {
                         Text(
                             text = priceText,
-                            fontSize = 22.sp,
+                            fontSize = 20.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = if (isCurrentPlan) VenomColors.EmeraldAccent else orbColor
                         )
@@ -816,49 +809,104 @@ private fun NeonPlanTierCard(
                             text = " / $cycleText",
                             fontSize = 10.sp,
                             color = Color(0xFF94A3B8),
-                            modifier = Modifier.padding(bottom = 3.dp)
+                            modifier = Modifier.padding(bottom = 2.dp)
                         )
                     }
                     if (!strikePriceText.isNullOrBlank()) {
                         Text(
                             text = strikePriceText,
-                            fontSize = 11.sp,
+                            fontSize = 10.sp,
                             textDecoration = TextDecoration.LineThrough,
                             color = Color(0xFF64748B)
                         )
                     }
+                }
+            }
 
-                    Box(
+            // Full-Width Live RTDB Benefit Mini-Cards (handles 1500-2000+ chars cleanly!)
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                visibleBenefits.forEach { b ->
+                    Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(Brush.horizontalGradient(ctaGradient))
-                            .border(
-                                width = if (isCurrentPlan) 1.dp else 0.dp,
-                                color = if (isCurrentPlan) Color.White.copy(alpha = 0.25f) else Color.Transparent,
-                                shape = RoundedCornerShape(999.dp)
-                            )
-                            .clickable(onClick = onCtaClick)
-                            .padding(horizontal = 13.dp, vertical = 9.dp),
-                        contentAlignment = Alignment.Center
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF070C1B))
+                            .border(1.dp, orbColor.copy(alpha = 0.28f), RoundedCornerShape(12.dp))
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        Box(
+                            modifier = Modifier
+                                .padding(top = 1.dp)
+                                .size(18.dp)
+                                .clip(CircleShape)
+                                .background(orbColor.copy(alpha = 0.2f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "✓",
+                                fontSize = 10.sp,
+                                color = orbColor,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
                         Text(
-                            text = ctaLabel,
+                            text = b,
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = ctaTextColor
-                        )
-                    }
-
-                    if (!savingsPillText.isNullOrBlank()) {
-                        Text(
-                            text = savingsPillText,
-                            fontSize = 10.sp,
-                            color = orbColor,
-                            fontWeight = FontWeight.SemiBold,
-                            textAlign = TextAlign.End
+                            lineHeight = 17.sp,
+                            color = Color(0xFFE2E8F0),
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
+
+                if (needsExpandToggle) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(orbColor.copy(alpha = 0.12f))
+                            .border(1.dp, orbColor.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                            .clickable { showAllBenefits = !showAllBenefits }
+                            .padding(vertical = 7.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (showAllBenefits) {
+                                "▴ Show Fewer Benefits"
+                            } else {
+                                "▾ View All ${benefits.size} Live Benefits"
+                            },
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = orbColor
+                        )
+                    }
+                }
+            }
+
+            // Full-Width Neon CTA Button
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Brush.horizontalGradient(ctaGradient))
+                    .border(
+                        width = if (isCurrentPlan) 1.dp else 0.dp,
+                        color = if (isCurrentPlan) Color.White.copy(alpha = 0.25f) else Color.Transparent,
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                    .clickable(onClick = onCtaClick)
+                    .padding(vertical = 11.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = ctaLabel,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = ctaTextColor
+                )
             }
         }
 
@@ -901,7 +949,7 @@ internal fun TelegramPurchaseStepsCarousel(
         listOf(
             PurchaseStepCardData(
                 stepTag = "STEP 01",
-                emoji = "✈️",
+                emoji = "01",
                 title = "Open $botHandleDisplay",
                 detail = "Tap Upgrade Now or Open Bot and press Start in Telegram.",
                 accent = Color(0xFF38BDF8),
@@ -909,21 +957,21 @@ internal fun TelegramPurchaseStepsCarousel(
             ),
             PurchaseStepCardData(
                 stepTag = "STEP 02",
-                emoji = "💳",
+                emoji = "02",
                 title = "Pay via UPI QR",
                 detail = "Pick PRO or MAX (apply coupon if any) and scan the 10-min locked UPI QR.",
                 accent = Color(0xFFA855F7)
             ),
             PurchaseStepCardData(
                 stepTag = "STEP 03",
-                emoji = "🔢",
+                emoji = "03",
                 title = "Send 12-Digit UTR",
                 detail = "Reply with your exact 12-digit UPI UTR / Ref No. inside the bot chat.",
                 accent = Color(0xFFF59E0B)
             ),
             PurchaseStepCardData(
                 stepTag = "STEP 04",
-                emoji = "🔑",
+                emoji = "04",
                 title = "Paste & Unlock",
                 detail = "Copy your real VENOM key from the bot, tap Paste & Activate!",
                 accent = Color(0xFF10B981),
@@ -940,7 +988,7 @@ internal fun TelegramPurchaseStepsCarousel(
             Column(
                 modifier = Modifier
                     .width(210.dp)
-                    .height(142.dp)
+                    
                     .clip(RoundedCornerShape(16.dp))
                     .background(
                         Brush.verticalGradient(
@@ -977,7 +1025,7 @@ internal fun TelegramPurchaseStepsCarousel(
                             color = step.accent
                         )
                     }
-                    Text(text = step.emoji, fontSize = 18.sp)
+                    Text(text = step.emoji, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = step.accent.copy(alpha = 0.7f))
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -986,14 +1034,14 @@ internal fun TelegramPurchaseStepsCarousel(
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.ExtraBold,
                         color = Color.White,
-                        maxLines = 1
+                        softWrap = true
                     )
                     Text(
                         text = step.detail,
                         fontSize = 11.sp,
                         lineHeight = 15.sp,
                         color = Color(0xFFCBD5E1),
-                        maxLines = 3
+                        softWrap = true
                     )
                 }
 

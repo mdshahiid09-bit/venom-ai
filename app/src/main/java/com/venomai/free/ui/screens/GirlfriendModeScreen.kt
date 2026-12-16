@@ -92,7 +92,7 @@ fun GirlfriendModeScreen(
     ) {
         VenomSectionHeroBanner(
             imageRes = R.drawable.bg_girlfriend_hero_banner,
-            badgeText = "💜 AI COMPANION",
+            badgeText = "AI COMPANION",
             title = "Girlfriend Mode",
             subtitle = "Warm emotional voice acting & custom relationship personality.",
             accentColor = Color(0xFFEC4899)

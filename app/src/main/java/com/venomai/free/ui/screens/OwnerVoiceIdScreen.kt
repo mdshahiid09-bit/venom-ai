@@ -154,7 +154,7 @@ fun OwnerVoiceIdScreen(
     ) {
         VenomSectionHeroBanner(
             imageRes = R.drawable.bg_security_hero_banner,
-            badgeText = "🎙️ VOICE BIOMETRICS",
+            badgeText = "VOICE BIOMETRICS",
             title = "Owner Voice ID",
             subtitle = "Speaker-verified wake gate & anti-interruption voice shield.",
             accentColor = Color(0xFF10B981)

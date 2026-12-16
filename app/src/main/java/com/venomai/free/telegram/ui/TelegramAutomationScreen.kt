@@ -75,7 +75,7 @@ fun TelegramAutomationScreen(
     ) {
         VenomSectionHeroBanner(
             imageRes = R.drawable.bg_telegram_automation_hero_banner,
-            badgeText = "✈️ HYBRID ENGINE",
+            badgeText = "HYBRID ENGINE",
             title = "Telegram Automation",
             subtitle = "Official Bot API + instant notification quick-reply bridge.",
             accentColor = Color(0xFF0EA5E9)
