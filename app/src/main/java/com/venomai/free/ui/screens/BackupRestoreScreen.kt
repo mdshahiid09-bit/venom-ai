@@ -1,5 +1,7 @@
 package com.venomai.free.ui.screens
 
+import androidx.compose.foundation.layout.PaddingValues
+import com.venomai.free.ui.components.VenomSectionHeroBanner
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -230,6 +232,14 @@ fun BackupRestoreScreen(
             }
 
             // What is backed up + Privacy Shield Card
+            VenomSectionHeroBanner(
+                imageRes = R.drawable.bg_backup_hero_banner,
+                badgeText = "🔒 SAFE .JSON VAULT",
+                title = "Backup & Restore",
+                subtitle = "Zero-key safe .json export & duplicate-free merge restore.",
+                accentColor = Color(0xFF10B981)
+            )
+
             GlassCard(
                 modifier = Modifier.fillMaxWidth(),
                 borderAccent = VenomColors.CyanAccent.copy(alpha = 0.55f)
@@ -325,16 +335,18 @@ fun BackupRestoreScreen(
                             containerColor = VenomColors.CyanAccent,
                             contentColor = Color.Black
                         ),
-                        shape = RoundedCornerShape(14.dp)
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp)
                     ) {
                         Icon(
                             painter = painterResource(id = R.drawable.ic_download),
                             contentDescription = null,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = if (isExportBusy) "Saving..." else "Save backup file",
+                            text = if (isExportBusy) "Saving..." else "Save Backup",
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -382,17 +394,19 @@ fun BackupRestoreScreen(
                         enabled = !isExportBusy,
                         modifier = Modifier.weight(1f),
                         border = BorderStroke(1.dp, VenomColors.CyanAccent.copy(alpha = 0.55f)),
-                        shape = RoundedCornerShape(14.dp)
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp)
                     ) {
                         Icon(
                             painter = painterResource(id = R.drawable.ic_share),
                             contentDescription = null,
                             tint = VenomColors.CyanAccent,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Share backup file",
+                            text = "Share Backup",
+                            fontSize = 13.sp,
                             color = VenomColors.TextPrimary,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,

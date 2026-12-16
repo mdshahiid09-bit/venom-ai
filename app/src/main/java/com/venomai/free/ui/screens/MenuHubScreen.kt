@@ -1,5 +1,7 @@
 package com.venomai.free.ui.screens
 
+import androidx.compose.ui.graphics.Color
+import com.venomai.free.ui.components.VenomSectionHeroBanner
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
 import com.venomai.free.BuildConfig
@@ -28,6 +30,13 @@ fun MenuHubScreen(
         onBack = onBack,
         extraBottomPadding = extraBottomPadding
     ) {
+        VenomSectionHeroBanner(
+            imageRes = R.drawable.bg_menu_hub_hero_banner,
+            badgeText = "⚡ NEURAL CORE",
+            title = "Venom Command Hub",
+            subtitle = "85+ real tools, live automation, voice & security modules.",
+            accentColor = Color(0xFF38BDF8)
+        )
         SectionNavCard(
             iconRes = R.drawable.ic_spark,
             accent = VenomColors.CyanAccent,

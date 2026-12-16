@@ -1,5 +1,6 @@
 package com.venomai.free.ui.screens
 
+import com.venomai.free.ui.components.VenomSectionHeroBanner
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -89,6 +90,13 @@ fun GirlfriendModeScreen(
         subtitle = "Instant-apply warm AI companion (verified female voices only)",
         onBack = onBack
     ) {
+        VenomSectionHeroBanner(
+            imageRes = R.drawable.bg_girlfriend_hero_banner,
+            badgeText = "💜 AI COMPANION",
+            title = "Girlfriend Mode",
+            subtitle = "Warm emotional voice acting & custom relationship personality.",
+            accentColor = Color(0xFFEC4899)
+        )
         // 0. Plan Access / Free Limited-Time Quota Banner
         if (gfLocked || ent.dailyGirlfriendSecondsLimit > 0) {
             val bannerAccent = if (gfLocked || gfQuotaExceeded) VenomColors.CrimsonAccent else accentPink

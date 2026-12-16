@@ -1,5 +1,7 @@
 package com.venomai.free.mood.ui
 
+import com.venomai.free.R
+import com.venomai.free.ui.components.VenomSectionHeroBanner
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -100,6 +102,13 @@ fun VenomMoodScreen(
         subtitle = "25 built-in moods, Custom Studio & zero-drop live tone sync",
         onBack = onBack
     ) {
+        VenomSectionHeroBanner(
+            imageRes = R.drawable.bg_mood_hero_banner,
+            badgeText = "✨ 25+ MOODS",
+            title = "Venom Mood Studio",
+            subtitle = "Instant mid-call tone switching & Custom Mood Studio.",
+            accentColor = Color(0xFFA855F7)
+        )
         // 1. Active Mood + Glowing Orb Preview Card
         Surface(
             shape = RoundedCornerShape(20.dp),

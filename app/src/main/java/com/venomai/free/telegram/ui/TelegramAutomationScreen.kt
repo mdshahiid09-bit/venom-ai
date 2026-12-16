@@ -1,5 +1,7 @@
 package com.venomai.free.telegram.ui
 
+import com.venomai.free.R
+import com.venomai.free.ui.components.VenomSectionHeroBanner
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -71,6 +73,13 @@ fun TelegramAutomationScreen(
         subtitle = "Hybrid: Official Bot API + Telegram Notification Quick-Reply",
         onBack = onBack
     ) {
+        VenomSectionHeroBanner(
+            imageRes = R.drawable.bg_telegram_automation_hero_banner,
+            badgeText = "✈️ HYBRID ENGINE",
+            title = "Telegram Automation",
+            subtitle = "Official Bot API + instant notification quick-reply bridge.",
+            accentColor = Color(0xFF0EA5E9)
+        )
         if (!isPaidUnlocked) {
             Surface(
                 shape = RoundedCornerShape(20.dp),
