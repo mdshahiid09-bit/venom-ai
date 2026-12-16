@@ -1,3 +1,8 @@
+## [1.0.258] - 2026-12-16 (`fix/remove-splash-progress-animation`)
+### Changed
+- **Clean Splash Screen (`SplashScreen.kt`)**:
+  - Permanently removed the bottom progress bar, shimmer animation, stage label, and percentage/version text from both Girlfriend Mode and Normal Mode splash screens.
+
 ## [1.0.257] - 2026-12-16 (`fix/sleep-hey-venom-wakeup`)
 ### Fixed
 - **Sleep Mode → "Hey Venom" Wake-Up (`SleepWakeWordMatcher.kt`, `VenomViewModel.kt`)**:
