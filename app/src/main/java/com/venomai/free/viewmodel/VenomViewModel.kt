@@ -1722,6 +1722,19 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(snackbarMessage = "Plans & License screen is currently disabled by owner config.") }
             return
         }
+        val secDecision = com.venomai.free.data.remote.AdminRealtimePolicyEvaluator.evaluateSectionAccess(
+            sectionName = screen.name,
+            effectiveTier = _uiState.value.currentEntitlements().effectivePlan,
+            snapshot = _uiState.value.rtdbState.snapshot,
+            isOwnerBypass = _uiState.value.licenseState.isOwnerMasterBypass()
+        )
+        if (!secDecision.allowed) {
+            _uiState.update { it.copy(snackbarMessage = secDecision.reason) }
+            if (secDecision.requiresUpgrade && screen != AppScreen.PlansLicenseSection && flags.plansScreenEnabled) {
+                _uiState.update { it.copy(currentScreen = AppScreen.PlansLicenseSection) }
+            }
+            return
+        }
         val sectionId = mapScreenToAppLockSection(screen)
         val lockCfg = _appLockConfig.value
         if (lockCfg.enabled && lockCfg.hasRealPin && sectionId != null &&
@@ -2331,6 +2344,16 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                         )
                         else -> executeApprovedAppTool(call, isLiveSession)
                     }
+                },
+                toolPolicyGate = { toolName ->
+                    val st = _uiState.value
+                    val decision = com.venomai.free.data.remote.AdminRealtimePolicyEvaluator.evaluateToolAccess(
+                        toolName = toolName,
+                        effectiveTier = st.currentEntitlements().effectivePlan,
+                        snapshot = st.rtdbState.snapshot,
+                        isOwnerBypass = st.licenseState.isOwnerMasterBypass()
+                    )
+                    if (decision.allowed) null else decision.reason
                 }
             )
             runs.forEach { run ->
@@ -5566,6 +5589,19 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             lastActiveAtMs = System.currentTimeMillis()
         )
         rtdbRepository.syncUserAccountRecord(record)
+        rtdbRepository.attachUserGovernanceListener(user.uid) { gov ->
+            _uiState.update { it.copy(userGovernance = gov) }
+            if (gov.banned && !_uiState.value.licenseState.isOwnerMasterBypass() && isLiveSessionActive(_uiState.value.connectionState)) {
+                stopLiveSession()
+            }
+        }
+    }
+
+    fun dismissUserGovernanceNotice() {
+        val sig = _uiState.value.userGovernance.activeNoticeSignature()
+        if (sig.isNotBlank()) {
+            _uiState.update { it.copy(dismissedUserNoticeSignature = sig) }
+        }
     }
 
     fun isVerifiedMasterAdmin(): Boolean =

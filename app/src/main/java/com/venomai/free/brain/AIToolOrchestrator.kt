@@ -51,7 +51,8 @@ class AIToolOrchestrator(
         blockedTools: Set<String> = emptySet(),
         planLabel: String = "FREE",
         lockMessageOverride: String = "",
-        customAppToolExecutor: (suspend (LiveFunctionCall) -> ToolExecutionResult?)? = null
+        customAppToolExecutor: (suspend (LiveFunctionCall) -> ToolExecutionResult?)? = null,
+        toolPolicyGate: ((String) -> String?)? = null
     ): List<OrchestratedToolRun> {
         // Preserve exact user-requested sequential order for multi-command chains
         val ordered = calls
@@ -61,6 +62,19 @@ class AIToolOrchestrator(
         ordered.forEachIndexed { index, call ->
             val chipId = onToolStarted(call)
             val signature = "${call.name}:${call.args}"
+
+            // 0a. Live Admin RTDB Tool Matrix & Safe Core Mode guard
+            val remoteBlockReason = toolPolicyGate?.invoke(call.name)
+            if (!remoteBlockReason.isNullOrBlank()) {
+                val res = ToolExecutionResult(
+                    responseText = remoteBlockReason,
+                    chatNotice = "disabled by admin policy",
+                    isError = true
+                )
+                onToolFinished(chipId, call, res)
+                outputs.add(OrchestratedToolRun(call, res, responseProcessor.formatToolOutcomeForModel(call.name, res)))
+                return@forEachIndexed
+            }
 
             // 0. Plan entitlement guard (blocks tools cleanly on Free until License Key activated)
             if (call.name in blockedTools) {

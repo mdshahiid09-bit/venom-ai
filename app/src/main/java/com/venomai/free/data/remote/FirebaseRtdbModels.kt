@@ -245,6 +245,62 @@ data class RemoteWhatsAppAutomationConfig(
 }
 
 @Serializable
+data class RemoteToolControl(
+    val enabled: Boolean = true,
+    val minTier: String = "FREE",
+    val notice: String = ""
+)
+
+@Serializable
+data class RemoteSectionControl(
+    val enabled: Boolean = true,
+    val minTier: String = "FREE",
+    val notice: String = ""
+)
+
+@Serializable
+data class RemoteSafeCoreMode(
+    val enabled: Boolean = false,
+    val reason: String = "",
+    val allowedCoreTools: List<String> = emptyList(),
+    val updatedAtMs: Long = 0L
+)
+
+@Serializable
+data class RemoteUrgentTicker(
+    val enabled: Boolean = false,
+    val text: String = "",
+    val severity: String = "info",
+    val actionUrl: String = "",
+    val updatedAtMs: Long = 0L
+)
+
+@Serializable
+data class RemoteUserGovernanceState(
+    val uid: String = "",
+    val banned: Boolean = false,
+    val banReason: String = "",
+    val supportUrl: String = "",
+    val warningMessage: String = "",
+    val warningId: String = "",
+    val directPushTitle: String = "",
+    val directPushMessage: String = "",
+    val directPushId: String = "",
+    val updatedAtMs: Long = 0L
+) {
+    fun activeNoticeSignature(): String {
+        val hasPush = directPushMessage.isNotBlank()
+        val hasWarn = warningMessage.isNotBlank()
+        if (!hasPush && !hasWarn) return ""
+        return if (hasPush) {
+            "PUSH:${directPushId.ifBlank { directPushTitle }}:${directPushMessage.hashCode()}"
+        } else {
+            "WARN:${warningId.ifBlank { updatedAtMs.toString() }}:${warningMessage.hashCode()}"
+        }
+    }
+}
+
+@Serializable
 data class RtdbPublicSnapshot(
     val schemaVersion: Int = FirebaseRtdbPaths.SCHEMA_VERSION,
     val appConfig: RemoteAppConfig = RemoteAppConfig(),
@@ -256,6 +312,10 @@ data class RtdbPublicSnapshot(
     val supportLinks: RemoteSupportLinks = RemoteSupportLinks(),
     val freePlanPolicy: RemoteFreePlanPolicy = RemoteFreePlanPolicy(),
     val whatsappAutomation: RemoteWhatsAppAutomationConfig = RemoteWhatsAppAutomationConfig(),
+    val toolControls: Map<String, RemoteToolControl> = emptyMap(),
+    val sectionControls: Map<String, RemoteSectionControl> = emptyMap(),
+    val safeCoreMode: RemoteSafeCoreMode = RemoteSafeCoreMode(),
+    val urgentTicker: RemoteUrgentTicker = RemoteUrgentTicker(),
     val syncedAtMs: Long = 0L
 )
 
@@ -416,6 +476,59 @@ object RtdbPayloadMapper {
             updatedAtMs = asLong(waMap?.get("updatedAtMs"))
         )
 
+        val toolControlsMap = (root["tool_controls"] as? Map<*, *>)
+            ?.entries
+            ?.mapNotNull { (k, v) ->
+                val key = k?.toString()?.trim().orEmpty()
+                if (key.isBlank()) return@mapNotNull null
+                when (v) {
+                    is Boolean -> key to RemoteToolControl(enabled = v)
+                    is Map<*, *> -> key to RemoteToolControl(
+                        enabled = asBoolean(v["enabled"], true),
+                        minTier = asString(v["minTier"]).ifBlank { "FREE" }.uppercase(),
+                        notice = asString(v["notice"])
+                    )
+                    else -> null
+                }
+            }
+            ?.toMap()
+            .orEmpty()
+
+        val sectionControlsMap = (root["section_controls"] as? Map<*, *>)
+            ?.entries
+            ?.mapNotNull { (k, v) ->
+                val key = k?.toString()?.trim().orEmpty()
+                if (key.isBlank()) return@mapNotNull null
+                when (v) {
+                    is Boolean -> key to RemoteSectionControl(enabled = v)
+                    is Map<*, *> -> key to RemoteSectionControl(
+                        enabled = asBoolean(v["enabled"], true),
+                        minTier = asString(v["minTier"]).ifBlank { "FREE" }.uppercase(),
+                        notice = asString(v["notice"])
+                    )
+                    else -> null
+                }
+            }
+            ?.toMap()
+            .orEmpty()
+
+        val safeCoreMap = root["safe_core_mode"] as? Map<*, *>
+        val safeCoreMode = RemoteSafeCoreMode(
+            enabled = asBoolean(safeCoreMap?.get("enabled"), false),
+            reason = asString(safeCoreMap?.get("reason")),
+            allowedCoreTools = asStringList(safeCoreMap?.get("allowedCoreTools")),
+            updatedAtMs = asLong(safeCoreMap?.get("updatedAtMs"))
+        )
+
+        val tickerMap = root["urgent_ticker"] as? Map<*, *>
+        val urgentTicker = RemoteUrgentTicker(
+            enabled = asBoolean(tickerMap?.get("enabled"), false),
+            text = asString(tickerMap?.get("text")).ifBlank { asString(tickerMap?.get("message")) },
+            severity = asString(tickerMap?.get("severity")).ifBlank { "info" }.lowercase(),
+            actionUrl = asString(tickerMap?.get("actionUrl")),
+            updatedAtMs = asLong(tickerMap?.get("updatedAtMs"))
+        )
+
         return RtdbPublicSnapshot(
             schemaVersion = appConfig.schemaVersion,
             appConfig = appConfig,
@@ -427,7 +540,27 @@ object RtdbPayloadMapper {
             supportLinks = supportLinks,
             freePlanPolicy = freePlanPolicy,
             whatsappAutomation = whatsappAutomation,
+            toolControls = toolControlsMap,
+            sectionControls = sectionControlsMap,
+            safeCoreMode = safeCoreMode,
+            urgentTicker = urgentTicker,
             syncedAtMs = syncedAtMs
+        )
+    }
+
+    fun parseUserGovernanceMap(uid: String, raw: Any?): RemoteUserGovernanceState {
+        val m = raw as? Map<*, *> ?: return RemoteUserGovernanceState(uid = uid)
+        return RemoteUserGovernanceState(
+            uid = asString(m["uid"]).ifBlank { uid },
+            banned = asBoolean(m["banned"], false),
+            banReason = asString(m["banReason"]),
+            supportUrl = asString(m["supportUrl"]),
+            warningMessage = asString(m["warningMessage"]),
+            warningId = asString(m["warningId"]),
+            directPushTitle = asString(m["directPushTitle"]),
+            directPushMessage = asString(m["directPushMessage"]),
+            directPushId = asString(m["directPushId"]),
+            updatedAtMs = asLong(m["updatedAtMs"])
         )
     }
 

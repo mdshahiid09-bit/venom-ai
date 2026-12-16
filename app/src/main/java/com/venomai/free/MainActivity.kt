@@ -434,6 +434,25 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
         return
     }
 
+    val userGov = uiState.userGovernance
+    if (userGov.banned && !uiState.licenseState.isOwnerMasterBypass() && uiState.currentScreen != AppScreen.Splash) {
+        BackHandler(enabled = true) { }
+        com.venomai.free.ui.components.UserBanLockScreen(
+            governance = userGov,
+            supportLinks = uiState.rtdbState.snapshot.supportLinks,
+            onRefreshStatus = { viewModel.refreshRemoteConfig(force = true) }
+        )
+        return
+    }
+
+    val activeGovSig = userGov.activeNoticeSignature()
+    if (activeGovSig.isNotBlank() && activeGovSig != uiState.dismissedUserNoticeSignature && uiState.currentScreen != AppScreen.Splash) {
+        com.venomai.free.ui.components.UserGovernanceNoticeDialog(
+            governance = userGov,
+            onDismiss = { viewModel.dismissUserGovernanceNotice() }
+        )
+    }
+
     val maintenance = uiState.rtdbState.snapshot.maintenance
     if (maintenance.enabled && !uiState.isMaintenanceBypassed() && uiState.currentScreen != AppScreen.Splash) {
         BackHandler(enabled = true) { }
