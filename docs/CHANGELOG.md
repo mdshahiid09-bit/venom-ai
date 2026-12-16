@@ -1,3 +1,12 @@
+## [1.0.257] - 2026-12-16 (`fix/sleep-hey-venom-wakeup`)
+### Fixed
+- **Sleep Mode → "Hey Venom" Wake-Up (`SleepWakeWordMatcher.kt`, `VenomViewModel.kt`)**:
+  - Added 4-second rolling wake-phrase buffer so split streaming chunks (`"Hey"` + `"Venom"`) and Hindi Devanagari/phonetic ASR (`"हे वेनम"`, `"वेनम"`, `"जाग जाओ"`, `"उठ जाओ"`, `"hey venam"`) reliably wake Venom from sleep.
+  - Exempted `proactive_screen_companion(action='wake_up'/'wake')` from `NOISE_GUARD` while sleeping.
+  - Fixed Vosk Wake Word handoff on sleep by resetting `companionSleeping` before `stopLiveSession()` and retrying `resumeWakeWordIfEligible()` after 350ms mic-release cooldown.
+### Added
+- `app/src/test/java/com/venomai/free/SleepWakeWordMatcherTest.kt`.
+
 ## [1.0.256] - 2026-12-16 (`feature/instant-tool-voice-reply`)
 ### Fixed
 - **Zero-Wait Post-Tool Voice Replies (`VenomViewModel.kt`, `GeminiLiveClient.kt`)**:

@@ -443,6 +443,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private var brainAnalysisJob: kotlinx.coroutines.Job? = null
     private var liveScreenVisionJob: kotlinx.coroutines.Job? = null
     @Volatile private var companionSleeping: Boolean = false
+    private val sleepWakeMatcher = com.venomai.free.brain.SleepWakeWordMatcher()
     @Volatile private var companionSleepAudioMuted: Boolean = false
     @Volatile private var companionPrivacyStopped: Boolean = false
     @Volatile private var companionAutoSpeechEnabled: Boolean = true
@@ -548,11 +549,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         override fun onInputTranscription(text: String) {
             val nowMs = System.currentTimeMillis()
             if (companionSleeping) {
-                val lower = text.trim().lowercase()
-                val wakeTriggered = listOf(
-                    "wake up", "venom wake", "hey venom", "jaag", "jag jao", "uth jao", "uth jaao", "utho", "sun rahe"
-                ).any { lower.contains(it) }
-                if (wakeTriggered) {
+                if (sleepWakeMatcher.appendChunkAndCheckWake(text, nowMs)) {
                     companionSleeping = false
                     companionSleepAudioMuted = false
                     companionAutoSpeechEnabled = true
@@ -755,8 +752,12 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 "get_bluetooth_status", "get_brightness", "get_dnd_status"
             )
             val allReadOnlyInstant = calls.isNotEmpty() && calls.all { it.name in readOnlyInstantTools }
+            val isWakeUpCall = calls.any {
+                it.name == "proactive_screen_companion" &&
+                    (it.args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase() in setOf("wake_up", "wake"))
+            }
             val micIsMutedNow = _uiState.value.isMuted || audioEngine.isMuted()
-            val liveUnmutedActiveTurn = liveClient.isConnected() && !micIsMutedNow && !companionSleeping
+            val liveUnmutedActiveTurn = liveClient.isConnected() && !micIsMutedNow && (!companionSleeping || isWakeUpCall)
             val safeForTools = allReadOnlyInstant || liveUnmutedActiveTurn || SpeechConfidenceFilter.isSafeForToolExecution(
                 hasRecentConfirmedTranscript = (nowMs - lastConfirmedInputTranscriptAtMs) <= 10_000L,
                 hasRecentLocalSpeech = (nowMs - lastLocalSpeechConfirmedAtMs) <= 10_000L,
@@ -7330,6 +7331,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 companionSleeping = true
                 companionSleepAudioMuted = false
                 companionAutoSpeechEnabled = false
+                sleepWakeMatcher.reset()
                 com.venomai.free.automation.ScreenVisionPrivacyGuard.userScreenVisionEnabled = false
                 com.venomai.free.automation.ScreenVisionPrivacyGuard.pausedSensitiveApp = null
                 _uiState.update { it.copy(isScreenVisionActive = false, screenVisionPausedSensitiveApp = null) }
@@ -7340,7 +7342,12 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                         kotlinx.coroutines.delay(2_800L)
                         if (companionSleeping && liveClient.isConnected()) {
                             if (canHandoffToVosk) {
+                                companionSleeping = false
+                                companionSleepAudioMuted = false
+                                sleepWakeMatcher.reset()
                                 stopLiveSession()
+                                kotlinx.coroutines.delay(350L)
+                                resumeWakeWordIfEligible()
                             } else {
                                 companionSleepAudioMuted = true
                                 liveClient.injectSilentContext(
