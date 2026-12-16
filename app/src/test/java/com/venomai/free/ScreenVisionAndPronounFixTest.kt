@@ -58,4 +58,26 @@ class ScreenVisionAndPronounFixTest {
         assertEquals(true, settings.screenVisionSensitiveAppAutoPause)
         assertEquals(true, settings.screenVisionNeonGlowSync)
     }
+
+    @Test
+    fun blocksScreenVisionStrictlyWhenTurnedOffOrSensitiveAppPaused() {
+        try {
+            ScreenVisionPrivacyGuard.userScreenVisionEnabled = false
+            ScreenVisionPrivacyGuard.pausedSensitiveApp = null
+            assertTrue(ScreenVisionPrivacyGuard.isScreenVisionBlocked())
+            assertTrue(ScreenVisionPrivacyGuard.blockReasonMessage().contains("OFF"))
+
+            ScreenVisionPrivacyGuard.userScreenVisionEnabled = true
+            ScreenVisionPrivacyGuard.pausedSensitiveApp = "Google Pay (UPI)"
+            assertTrue(ScreenVisionPrivacyGuard.isScreenVisionBlocked())
+            assertTrue(ScreenVisionPrivacyGuard.blockReasonMessage().contains("Google Pay"))
+
+            ScreenVisionPrivacyGuard.userScreenVisionEnabled = true
+            ScreenVisionPrivacyGuard.pausedSensitiveApp = null
+            assertEquals(false, ScreenVisionPrivacyGuard.isScreenVisionBlocked())
+        } finally {
+            ScreenVisionPrivacyGuard.userScreenVisionEnabled = true
+            ScreenVisionPrivacyGuard.pausedSensitiveApp = null
+        }
+    }
 }

@@ -70,6 +70,14 @@ class VenomToolRegistry(context: Context) {
         args: JsonObject,
         liveFrameSender: ((ByteArray) -> Boolean)? = null
     ): ToolExecutionResult {
+        if (com.venomai.free.automation.ScreenVisionPrivacyGuard.isScreenVisionBlocked()) {
+            com.venomai.free.overlay.edge.EdgeVisionOverlayController.hide()
+            return ToolExecutionResult(
+                responseText = com.venomai.free.automation.ScreenVisionPrivacyGuard.blockReasonMessage(),
+                chatNotice = "Screen Vision OFF",
+                isError = true
+            )
+        }
         val maxElements = args["max_elements"]?.jsonPrimitive?.intOrNull?.coerceIn(15, 90) ?: 65
         if (!VenomAccessibilityService.isRunning()) {
             return ToolExecutionResult(
@@ -78,9 +86,11 @@ class VenomToolRegistry(context: Context) {
                 isError = true
             )
         }
-        // Capture crisp screenshot BEFORE showing edge glow overlay so overlay never steals active window or obscures screen
+        // Capture crisp screenshot; preserve persistent 4-side neon glow if already active
         val jpeg = VenomAccessibilityService.captureScreenJpegFast(maxDim = 1080, quality = 82)
-        com.venomai.free.overlay.edge.EdgeVisionOverlayController.show(appContext, durationMs = 4200L)
+        if (!com.venomai.free.overlay.edge.EdgeVisionOverlayController.isShowing()) {
+            com.venomai.free.overlay.edge.EdgeVisionOverlayController.show(appContext, durationMs = 4200L)
+        }
         val pushedVisual = if (jpeg != null && liveFrameSender != null) {
             liveFrameSender.invoke(jpeg)
         } else {

@@ -7,6 +7,30 @@ package com.venomai.free.automation
  */
 object ScreenVisionPrivacyGuard {
 
+    /**
+     * Global single-source-of-truth lock for whether Screen Vision is currently allowed.
+     * Enforced across BOTH continuous frame capture AND on-demand read_screen_tool.
+     */
+    @Volatile
+    var userScreenVisionEnabled: Boolean = true
+
+    @Volatile
+    var pausedSensitiveApp: String? = null
+
+    fun isScreenVisionBlocked(): Boolean =
+        !userScreenVisionEnabled || !pausedSensitiveApp.isNullOrBlank()
+
+    fun blockReasonMessage(): String {
+        val sensitive = pausedSensitiveApp
+        return if (!userScreenVisionEnabled) {
+            "BLOCKED: Screen Vision is currently OFF. Do NOT read, describe, or guess anything on the user's screen. Tell the user honestly: 'Screen Vision abhi OFF hai, main aapki screen nahi dekh rahi hoon — dekhne ke liye Screen ON kar dijiye.'"
+        } else if (!sensitive.isNullOrBlank()) {
+            "BLOCKED: Screen Vision is automatically paused for privacy on sensitive app ($sensitive). Do NOT read or describe this screen."
+        } else {
+            ""
+        }
+    }
+
     private data class SensitivePattern(val token: String, val displayName: String)
 
     private val packagePatterns = listOf(

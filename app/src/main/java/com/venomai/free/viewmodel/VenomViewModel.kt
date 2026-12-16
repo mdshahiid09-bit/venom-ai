@@ -7318,6 +7318,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 companionSleeping = true
                 companionSleepAudioMuted = false
                 companionAutoSpeechEnabled = false
+                com.venomai.free.automation.ScreenVisionPrivacyGuard.userScreenVisionEnabled = false
+                com.venomai.free.automation.ScreenVisionPrivacyGuard.pausedSensitiveApp = null
                 _uiState.update { it.copy(isScreenVisionActive = false, screenVisionPausedSensitiveApp = null) }
                 com.venomai.free.overlay.edge.EdgeVisionOverlayController.hide()
                 val canHandoffToVosk = _uiState.value.settings.wakeWordEnabled && cachedVoskModelDir != null
@@ -7359,6 +7361,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             }
             "stop_watching", "privacy_stop" -> {
                 companionPrivacyStopped = true
+                com.venomai.free.automation.ScreenVisionPrivacyGuard.userScreenVisionEnabled = false
+                com.venomai.free.automation.ScreenVisionPrivacyGuard.pausedSensitiveApp = null
                 _uiState.update { it.copy(isScreenVisionActive = false, screenVisionPausedSensitiveApp = null) }
                 com.venomai.free.overlay.edge.EdgeVisionOverlayController.hide()
                 ToolExecutionResult(
@@ -7391,6 +7395,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         if (turningOn) {
             companionPrivacyStopped = false
             companionSleeping = false
+            com.venomai.free.automation.ScreenVisionPrivacyGuard.userScreenVisionEnabled = true
+            com.venomai.free.automation.ScreenVisionPrivacyGuard.pausedSensitiveApp = null
             _uiState.update { it.copy(isScreenVisionActive = true, screenVisionPausedSensitiveApp = null) }
             val glowSync = _uiState.value.settings.screenVisionNeonGlowSync
             val hasOverlay = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
@@ -7406,13 +7412,28 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 showSnackbar("Screen Vision ON")
             }
-            if (liveClient.isConnected() && (liveScreenVisionJob == null || liveScreenVisionJob?.isActive != true)) {
+            if (liveClient.isConnected()) {
+                liveClient.injectSilentContext(
+                    "[SCREEN VISION IS NOW 100% ON — FULL HIGH-CLARITY MODE]: Screen Vision is active. " +
+                        "You are receiving crisp high-resolution screenshots AND full UI text/element summaries of everything on the user's screen. " +
+                        "Read and understand 100% of visible text, buttons, and context carefully without skipping anything."
+                )
+                // Force immediate fresh HD capture + full UI summary with zero delay
                 startContinuousLiveScreenVision(respectAutoStartSetting = false)
             }
         } else {
             companionPrivacyStopped = true
+            com.venomai.free.automation.ScreenVisionPrivacyGuard.userScreenVisionEnabled = false
+            com.venomai.free.automation.ScreenVisionPrivacyGuard.pausedSensitiveApp = null
             _uiState.update { it.copy(isScreenVisionActive = false, screenVisionPausedSensitiveApp = null) }
             com.venomai.free.overlay.edge.EdgeVisionOverlayController.hide()
+            if (liveClient.isConnected()) {
+                liveClient.injectSilentContext(
+                    "[STRICT SCREEN VISION PRIVACY LOCK — SCREEN VISION IS NOW 100% OFF]: The user turned Screen Vision OFF. " +
+                        "You CANNOT see the screen anymore. NEVER describe, read, guess, or reference any screen content (not even from earlier screenshots). " +
+                        "If asked what is on the screen, honestly say: 'Screen Vision abhi OFF hai, main aapki screen nahi dekh rahi hoon — dekhne ke liye Screen ON kar dijiye.'"
+                )
+            }
             showSnackbar("Screen Vision & 4-side neon glow OFF")
         }
     }
@@ -7583,7 +7604,15 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             companionPrivacyStopped = !autoStart
         }
         val initiallyActive = !companionPrivacyStopped && !companionSleeping
+        com.venomai.free.automation.ScreenVisionPrivacyGuard.userScreenVisionEnabled = initiallyActive
+        com.venomai.free.automation.ScreenVisionPrivacyGuard.pausedSensitiveApp = null
         _uiState.update { it.copy(isScreenVisionActive = initiallyActive, screenVisionPausedSensitiveApp = null) }
+        if (!initiallyActive && liveClient.isConnected()) {
+            liveClient.injectSilentContext(
+                "[STRICT SCREEN VISION PRIVACY LOCK — SCREEN VISION IS 100% OFF]: Screen Vision is OFF at launch. " +
+                    "You CANNOT see the screen. If asked what is on screen, honestly say Screen Vision is OFF."
+            )
+        }
         syncScreenVisionGlowOverlay(initiallyActive && !com.venomai.free.automation.ThermalCoolingEngine.screenVisionThermalPaused)
         com.venomai.free.brain.DeviceHomeAwarenessEngine.ensureTorchTrackerRegistered(appContext)
         com.venomai.free.automation.AppInstallMonitorEngine.register(appContext) { directive, allowIdleVoice ->
@@ -7631,12 +7660,19 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 val sensitiveAppLabel = if (!companionPrivacyStopped && curSettings.screenVisionSensitiveAppAutoPause) {
                     com.venomai.free.automation.ScreenVisionPrivacyGuard.detectSensitiveApp(currentApp)
                 } else null
+                com.venomai.free.automation.ScreenVisionPrivacyGuard.userScreenVisionEnabled = !companionPrivacyStopped
+                com.venomai.free.automation.ScreenVisionPrivacyGuard.pausedSensitiveApp = sensitiveAppLabel
                 val prevSensitive = _uiState.value.screenVisionPausedSensitiveApp
                 if (sensitiveAppLabel != prevSensitive || _uiState.value.isScreenVisionActive != !companionPrivacyStopped) {
                     _uiState.update {
                         it.copy(
                             isScreenVisionActive = !companionPrivacyStopped,
                             screenVisionPausedSensitiveApp = sensitiveAppLabel
+                        )
+                    }
+                    if (sensitiveAppLabel != null && prevSensitive == null) {
+                        liveClient.injectSilentContext(
+                            "[STRICT PRIVACY AUTO-PAUSE]: User opened sensitive app ($sensitiveAppLabel). Screen Vision is PAUSED — do NOT describe or read this screen."
                         )
                     }
                 }
@@ -7664,8 +7700,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 if (isScreenOn && accRunning && !companionPrivacyStopped && sensitiveAppLabel == null && !com.venomai.free.automation.ThermalCoolingEngine.screenVisionThermalPaused) {
                     val jpeg = runCatching {
                         com.venomai.free.data.tools.VenomAccessibilityService.captureScreenJpegFast(
-                            maxDim = 512,
-                            quality = 48
+                            maxDim = 896,
+                            quality = 72
                         )
                     }.getOrNull()
                     if (jpeg != null && jpeg.isNotEmpty()) {
@@ -7680,6 +7716,15 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                             lastSignature = sig
                             unchangedFrameStreak = 0
                             liveClient.sendLiveScreenFrame(jpeg)
+                            // Pair crisp HD visual frame with full UI text/element map so zero screen details are skipped
+                            val fullUiMap = runCatching {
+                                com.venomai.free.data.tools.VenomAccessibilityService.captureScreenSummary(maxElements = 55)
+                            }.getOrDefault("")
+                            if (fullUiMap.isNotBlank() && !companionPrivacyStopped && sensitiveAppLabel == null) {
+                                liveClient.injectSilentContext(
+                                    "[LIVE SCREEN FULL TEXT & UI MAP — SCREEN VISION ON]:\n${fullUiMap.take(2400)}"
+                                )
+                            }
                         } else {
                             unchangedFrameStreak = (unchangedFrameStreak + 1).coerceAtMost(4)
                         }
