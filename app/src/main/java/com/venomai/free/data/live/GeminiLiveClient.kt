@@ -446,6 +446,7 @@ class GeminiLiveClient(
     fun isConnected(): Boolean = webSocket != null && isSetupCompleted.get()
 
     fun sendLiveScreenFrame(jpegBytes: ByteArray): Boolean {
+        if (com.venomai.free.automation.ScreenVisionPrivacyGuard.isScreenVisionBlocked()) return false
         val ws = webSocket ?: return false
         if (!isSetupCompleted.get() || jpegBytes.isEmpty()) return false
         val b64 = Base64.encodeToString(jpegBytes, Base64.NO_WRAP)
@@ -1857,7 +1858,8 @@ class GeminiLiveClient(
             "[STRICT HONEST COMMAND EXECUTION — ZERO FAKE SUCCESS]\n" +
             "- NEVER claim 'kar diya', 'ho gaya', 'open kar diya', 'bhej diya', 'ON/OFF kar diya', or 'done' unless you ACTUALLY called the matching tool in this turn AND received a real success response.\n" +
             "- Whenever the user gives ANY command (open app, torch, volume, brightness, Wi-Fi, Bluetooth, DND, YouTube, WhatsApp, call, screen tap/scroll, calendar, reminder, memory, search), ALWAYS call the matching tool immediately instead of pretending.\n" +
-            "- If a tool returns an error, permission is missing, or no tool exists for the request, state that exact truth honestly — NEVER fake success."
+            "- If a tool returns an error, permission is missing, or no tool exists for the request, state that exact truth honestly — NEVER fake success.\n" +
+            "- SCREEN VISION OFF RULE: Whenever Screen Vision is OFF or blocked, NEVER describe, guess, or reference any screen content (even from earlier screenshots in this call) and NEVER call proactive_screen_companion(start_watch) to turn it on yourself — honestly say Screen Vision is OFF and ask the user to tap SCREEN ON."
 
         private const val CONVERSATION_AND_STYLE_RULES =
             "STRICT Conversation & Language Rules: " +

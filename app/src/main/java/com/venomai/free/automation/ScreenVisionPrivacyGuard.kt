@@ -15,14 +15,17 @@ object ScreenVisionPrivacyGuard {
     var userScreenVisionEnabled: Boolean = true
 
     @Volatile
+    var userManualOffLock: Boolean = false
+
+    @Volatile
     var pausedSensitiveApp: String? = null
 
     fun isScreenVisionBlocked(): Boolean =
-        !userScreenVisionEnabled || !pausedSensitiveApp.isNullOrBlank()
+        userManualOffLock || !userScreenVisionEnabled || !pausedSensitiveApp.isNullOrBlank()
 
     fun blockReasonMessage(): String {
         val sensitive = pausedSensitiveApp
-        return if (!userScreenVisionEnabled) {
+        return if (userManualOffLock || !userScreenVisionEnabled) {
             "BLOCKED: Screen Vision is currently OFF. Do NOT read, describe, or guess anything on the user's screen. Tell the user honestly: 'Screen Vision abhi OFF hai, main aapki screen nahi dekh rahi hoon — dekhne ke liye Screen ON kar dijiye.'"
         } else if (!sensitive.isNullOrBlank()) {
             "BLOCKED: Screen Vision is automatically paused for privacy on sensitive app ($sensitive). Do NOT read or describe this screen."

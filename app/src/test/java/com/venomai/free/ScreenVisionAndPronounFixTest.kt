@@ -75,7 +75,12 @@ class ScreenVisionAndPronounFixTest {
             ScreenVisionPrivacyGuard.userScreenVisionEnabled = true
             ScreenVisionPrivacyGuard.pausedSensitiveApp = null
             assertEquals(false, ScreenVisionPrivacyGuard.isScreenVisionBlocked())
+            ScreenVisionPrivacyGuard.userScreenVisionEnabled = true
+            ScreenVisionPrivacyGuard.userManualOffLock = true
+            assertTrue(ScreenVisionPrivacyGuard.isScreenVisionBlocked())
+            assertTrue(ScreenVisionPrivacyGuard.blockReasonMessage().contains("OFF"))
         } finally {
+            ScreenVisionPrivacyGuard.userManualOffLock = false
             ScreenVisionPrivacyGuard.userScreenVisionEnabled = true
             ScreenVisionPrivacyGuard.pausedSensitiveApp = null
         }

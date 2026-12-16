@@ -1,3 +1,14 @@
+## [1.0.255] - 2026-12-16
+### Fixed
+- **Permanent 4-Layer Screen Vision OFF Kill-Switch (`ScreenVisionPrivacyGuard.kt`, `VenomAccessibilityService.kt`, `GeminiLiveClient.kt`, `VenomViewModel.kt`)**:
+  - Added hard `userManualOffLock`: when the user taps `SCREEN OFF`, `proactive_screen_companion(start_watch)` and WebSocket reconnects can NO LONGER re-enable Screen Vision behind the user's back, and `liveScreenVisionJob` is immediately cancelled.
+  - Added lowest-layer hardware/transport kill-switches inside `VenomAccessibilityService.captureScreenJpegFast()`, `captureScreenSummary()`, and `GeminiLiveClient.sendLiveScreenFrame()` so zero pixels or UI text can ever be captured or sent while OFF.
+  - Pinned `SCREEN VISION OFF RULE` in Priority #1 `HONEST_COMMAND_EXECUTION_DIRECTIVE`.
+
+## [1.0.254] - 2026-12-16
+### Changed
+- **Clean Girlfriend Mode Splash (`SplashScreen.kt`)**: Permanently removed the bottom neon progress bar animation, percentage text, stage label, and bottom fade overlay from the Girlfriend Mode splash screen so it displays the clean full-screen companion splash image. Normal Mode splash and all callers remain untouched.
+
 ## [1.0.253] - 2026-12-16 (`fix/strict-screen-vision-on-off`)
 ### Fixed
 - **100% Strict Screen Vision OFF Lock (`ScreenVisionPrivacyGuard.kt`, `VenomToolRegistry.kt`, `VenomViewModel.kt`)**: Blocked `read_screen_tool` (screenshot + OCR + UI tree) completely whenever Screen Vision is OFF or paused on a sensitive app, and immediately notifies Gemini Live so it never describes or guesses screen content when OFF.

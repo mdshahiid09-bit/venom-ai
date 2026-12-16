@@ -1209,11 +1209,13 @@ class VenomAccessibilityService : AccessibilityService() {
         }
 
         fun captureScreenSummary(maxElements: Int = 65): String {
+            if (com.venomai.free.automation.ScreenVisionPrivacyGuard.isScreenVisionBlocked()) return ""
             val svc = instance ?: return "Venom Accessibility Service is not running."
             return ScreenVisionManager.captureScreenSummary(svc, maxElements)
         }
 
         suspend fun captureScreenJpegFast(maxDim: Int = 1080, quality: Int = 82): ByteArray? {
+            if (com.venomai.free.automation.ScreenVisionPrivacyGuard.isScreenVisionBlocked()) return null
             val svc = instance ?: return null
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
             val now = System.currentTimeMillis()

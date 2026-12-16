@@ -7347,6 +7347,15 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             "wake_up", "wake", "start_watch" -> {
                 companionSleeping = false
                 companionSleepAudioMuted = false
+                if (com.venomai.free.automation.ScreenVisionPrivacyGuard.userManualOffLock) {
+                    companionPrivacyStopped = true
+                    _uiState.update { it.copy(statusMessage = "Listening", isScreenVisionActive = false) }
+                    return ToolExecutionResult(
+                        "BLOCKED: User manually turned Screen Vision OFF on the Home Screen button. You CANNOT turn Screen Vision back ON by voice. Honestly tell the user: 'Aapne Screen Vision OFF kiya hua hai, dekhne ke liye Home screen par SCREEN ON button tap kar dijiye.'",
+                        "Screen Vision OFF (Manual Lock)",
+                        isError = true
+                    )
+                }
                 companionPrivacyStopped = false
                 companionAutoSpeechEnabled = true
                 lastProactiveSpeechAtMs = System.currentTimeMillis()
@@ -7355,7 +7364,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     startContinuousLiveScreenVision(respectAutoStartSetting = false)
                 }
                 ToolExecutionResult(
-                    "Proactive Screen Companion active: 3-second live screen watch and 15-second autonomous guidance enabled with zero mic conflict.",
+                    "Proactive Screen Companion active: live screen watch enabled.",
                     "Screen Companion ON"
                 )
             }
@@ -7395,6 +7404,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         if (turningOn) {
             companionPrivacyStopped = false
             companionSleeping = false
+            com.venomai.free.automation.ScreenVisionPrivacyGuard.userManualOffLock = false
             com.venomai.free.automation.ScreenVisionPrivacyGuard.userScreenVisionEnabled = true
             com.venomai.free.automation.ScreenVisionPrivacyGuard.pausedSensitiveApp = null
             _uiState.update { it.copy(isScreenVisionActive = true, screenVisionPausedSensitiveApp = null) }
@@ -7423,8 +7433,11 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             }
         } else {
             companionPrivacyStopped = true
+            com.venomai.free.automation.ScreenVisionPrivacyGuard.userManualOffLock = true
             com.venomai.free.automation.ScreenVisionPrivacyGuard.userScreenVisionEnabled = false
             com.venomai.free.automation.ScreenVisionPrivacyGuard.pausedSensitiveApp = null
+            liveScreenVisionJob?.cancel()
+            liveScreenVisionJob = null
             _uiState.update { it.copy(isScreenVisionActive = false, screenVisionPausedSensitiveApp = null) }
             com.venomai.free.overlay.edge.EdgeVisionOverlayController.hide()
             if (liveClient.isConnected()) {
@@ -7443,6 +7456,9 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         liveScreenVisionJob = null
         proactiveHomeMonitorJob?.cancel()
         proactiveHomeMonitorJob = null
+        com.venomai.free.automation.ScreenVisionPrivacyGuard.userManualOffLock = false
+        com.venomai.free.automation.ScreenVisionPrivacyGuard.userScreenVisionEnabled = false
+        com.venomai.free.automation.ScreenVisionPrivacyGuard.pausedSensitiveApp = null
         _uiState.update { it.copy(isScreenVisionActive = false, screenVisionPausedSensitiveApp = null) }
         com.venomai.free.overlay.edge.EdgeVisionOverlayController.hide()
     }
@@ -7599,6 +7615,21 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun startContinuousLiveScreenVision(respectAutoStartSetting: Boolean = true) {
+        if (com.venomai.free.automation.ScreenVisionPrivacyGuard.userManualOffLock) {
+            companionPrivacyStopped = true
+            com.venomai.free.automation.ScreenVisionPrivacyGuard.userScreenVisionEnabled = false
+            liveScreenVisionJob?.cancel()
+            liveScreenVisionJob = null
+            _uiState.update { it.copy(isScreenVisionActive = false, screenVisionPausedSensitiveApp = null) }
+            com.venomai.free.overlay.edge.EdgeVisionOverlayController.hide()
+            if (liveClient.isConnected()) {
+                liveClient.injectSilentContext(
+                    "[STRICT SCREEN VISION PRIVACY LOCK — SCREEN VISION IS 100% OFF]: User manually turned Screen Vision OFF. " +
+                        "You CANNOT see the screen. If asked about the screen, honestly say Screen Vision is OFF."
+                )
+            }
+            return
+        }
         if (respectAutoStartSetting) {
             val autoStart = _uiState.value.settings.screenVisionAutoStartOnLaunch
             companionPrivacyStopped = !autoStart
