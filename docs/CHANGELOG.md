@@ -1,7 +1,15 @@
+## [1.0.259] - 2026-12-16 (`feature/venom-mood-phase-a`)
+### Added
+- **Venom Mood — Phase A Core Engine & Voice Tools (`mood/` package)**:
+  - `VenomMoodModels.kt`, `VenomMoodCatalog.kt` (25 built-in moods across Default/Positive/Low/Tense/Activity with Hindi/Hinglish/English aliases), `VenomMoodEngine.kt`, `VenomMoodStore.kt`.
+  - Free (6: Normal, Happy, Sad, Angry, Tired, Focus) vs Paid (19 + up to 20 Custom Moods) enforcement via `PlanEntitlementEngine`, plan-expiry reset to Normal preserving custom moods, Midnight 12:00 AM reset, and hardcoded non-overridable self-harm safety override.
+  - Registered `set_mood` and `get_mood` voice/chat tools (total tools: `82 -> 84`) with zero-drop mid-call tone switching and next-session voice switching.
+  - Added `VenomMoodEngineTest.kt` and updated tool-count baseline assertions (`82 -> 84`).
+
 ## [1.0.258] - 2026-12-16 (`fix/remove-splash-progress-animation`)
 ### Changed
 - **Clean Splash Screen (`SplashScreen.kt`)**:
-  - Permanently removed the bottom progress bar, shimmer animation, stage label, and percentage/version text from both Girlfriend Mode and Normal Mode splash screens.
+  - Permanently removed the bottom progress bar, shimmer animation, stage label (`Syncing cloud & updates...`), and `% • version` text from both Girlfriend Mode and Normal Mode splash screens while preserving the exact `SplashScreen(...)` signature for caller compatibility.
 
 ## [1.0.257] - 2026-12-16 (`fix/sleep-hey-venom-wakeup`)
 ### Fixed
