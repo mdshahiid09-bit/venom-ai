@@ -864,7 +864,7 @@ fun ScreenVisionControlSectionScreen(
         else -> VenomColors.CyanAccent
     }
 
-    SectionContainer(
+    SectionScaffold(
         title = "Screen Vision Control",
         subtitle = "Privacy toggle, Banking/UPI auto-pause & 4-side neon glow sync",
         onBack = onBack
