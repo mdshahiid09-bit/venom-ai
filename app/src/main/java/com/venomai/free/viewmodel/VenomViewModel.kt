@@ -447,6 +447,10 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private val venomMoodStore = com.venomai.free.mood.VenomMoodStore(appContext)
     private val _venomMoodState = MutableStateFlow(venomMoodStore.load())
     val venomMoodState: StateFlow<com.venomai.free.mood.VenomMoodState> = _venomMoodState.asStateFlow()
+    private val telegramAutomationStore = com.venomai.free.telegram.TelegramAutomationStore(appContext)
+    private val telegramApiClient = com.venomai.free.telegram.TelegramApiClient()
+    private val _telegramState = MutableStateFlow(buildInitialTelegramUiState())
+    val telegramState: StateFlow<com.venomai.free.telegram.TelegramRuntimeUiState> = _telegramState.asStateFlow()
     @Volatile private var companionSleepAudioMuted: Boolean = false
     @Volatile private var companionPrivacyStopped: Boolean = false
     @Volatile private var companionAutoSpeechEnabled: Boolean = true
@@ -2382,6 +2386,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             "proactive_screen_companion" -> executeProactiveScreenCompanionTool(call, isLiveSession)
             "set_mood" -> executeSetMoodTool(call, isLiveSession)
             "get_mood" -> executeGetMoodTool()
+            "telegram_automation_gateway" -> executeTelegramAutomationTool(call)
             else -> ToolExecutionResult(
                 responseText = "Unknown app tool: ${call.name}",
                 chatNotice = "unknown tool",
@@ -8097,6 +8102,347 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             chatNotice = "Current mood: ${active.emoji} ${active.name}",
             isError = false
         )
+    }
+
+    private fun buildInitialTelegramUiState(): com.venomai.free.telegram.TelegramRuntimeUiState {
+        val cfg = telegramAutomationStore.loadConfig()
+        val token = telegramAutomationStore.loadBotToken()
+        return com.venomai.free.telegram.TelegramRuntimeUiState(
+            config = cfg,
+            hasBotToken = token.isNotBlank(),
+            maskedTokenPreview = com.venomai.free.telegram.TelegramAutomationEngine.maskBotToken(token)
+        )
+    }
+
+    fun updateTelegramConfig(
+        transform: (com.venomai.free.telegram.TelegramAutomationConfig) -> com.venomai.free.telegram.TelegramAutomationConfig
+    ) {
+        val updated = transform(_telegramState.value.config)
+        telegramAutomationStore.saveConfig(updated)
+        _telegramState.update { it.copy(config = updated) }
+    }
+
+    fun saveAndVerifyTelegramBotToken(rawToken: String) {
+        val clean = rawToken.trim()
+        if (!com.venomai.free.telegram.TelegramAutomationEngine.isPlausibleBotToken(clean)) {
+            _telegramState.update { it.copy(statusMessage = "Invalid BotFather token format (expected 123456:AAH...).") }
+            return
+        }
+        viewModelScope.launch {
+            _telegramState.update { it.copy(isBusy = true, statusMessage = "Verifying Telegram bot...") }
+            val meRes = telegramApiClient.getMe(clean)
+            if (!meRes.success || meRes.data == null) {
+                _telegramState.update {
+                    it.copy(isBusy = false, statusMessage = "Verification failed: ${meRes.errorMessage}")
+                }
+                return@launch
+            }
+            telegramAutomationStore.saveBotToken(clean)
+            val updatesRes = telegramApiClient.getUpdates(clean, offset = 0L, limit = 25)
+            val currentCfg = _telegramState.value.config
+            val mergedChats = if (updatesRes.success && updatesRes.data != null) {
+                com.venomai.free.telegram.TelegramAutomationEngine.mergeDiscoveredChats(
+                    currentCfg.savedChats,
+                    updatesRes.data.discoveredChats
+                )
+            } else currentCfg.savedChats
+            val nextCfg = currentCfg.copy(
+                enabled = true,
+                botUsername = meRes.data.username,
+                botDisplayName = meRes.data.firstName,
+                savedChats = mergedChats,
+                lastVerifiedAtMs = System.currentTimeMillis()
+            )
+            telegramAutomationStore.saveConfig(nextCfg)
+            _telegramState.update {
+                it.copy(
+                    config = nextCfg,
+                    hasBotToken = true,
+                    maskedTokenPreview = com.venomai.free.telegram.TelegramAutomationEngine.maskBotToken(clean),
+                    recentUpdates = updatesRes.data?.updates.orEmpty(),
+                    isBusy = false,
+                    statusMessage = "Verified @${meRes.data.username}! Discovered ${mergedChats.size} chat(s)."
+                )
+            }
+            showSnackbar("Telegram bot @${meRes.data.username} connected!")
+        }
+    }
+
+    fun clearTelegramBotToken() {
+        telegramAutomationStore.clearBotToken()
+        val nextCfg = _telegramState.value.config.copy(botUsername = "", botDisplayName = "", lastVerifiedAtMs = 0L)
+        telegramAutomationStore.saveConfig(nextCfg)
+        _telegramState.update {
+            it.copy(
+                config = nextCfg,
+                hasBotToken = false,
+                maskedTokenPreview = "",
+                statusMessage = "Bot token removed from encrypted vault."
+            )
+        }
+        showSnackbar("Telegram bot token removed.")
+    }
+
+    fun discoverTelegramChatsAndUpdates() {
+        val token = telegramAutomationStore.loadBotToken()
+        if (token.isBlank()) {
+            _telegramState.update { it.copy(statusMessage = "Please save a BotFather token first.") }
+            return
+        }
+        viewModelScope.launch {
+            _telegramState.update { it.copy(isBusy = true, statusMessage = "Fetching Telegram chats & updates...") }
+            val res = telegramApiClient.getUpdates(token, offset = 0L, limit = 25)
+            if (!res.success || res.data == null) {
+                _telegramState.update { it.copy(isBusy = false, statusMessage = "Error: ${res.errorMessage}") }
+                return@launch
+            }
+            val merged = com.venomai.free.telegram.TelegramAutomationEngine.mergeDiscoveredChats(
+                _telegramState.value.config.savedChats,
+                res.data.discoveredChats
+            )
+            val nextCfg = _telegramState.value.config.copy(savedChats = merged)
+            telegramAutomationStore.saveConfig(nextCfg)
+            _telegramState.update {
+                it.copy(
+                    config = nextCfg,
+                    recentUpdates = res.data.updates,
+                    isBusy = false,
+                    statusMessage = "Synced ${merged.size} chat(s) & ${res.data.updates.size} recent update(s)."
+                )
+            }
+        }
+    }
+
+    fun addManualTelegramChat(chatId: String, alias: String) {
+        val cleanId = chatId.trim()
+        val cleanAlias = alias.trim()
+        if (cleanId.isBlank() || cleanAlias.isBlank()) return
+        val newItem = com.venomai.free.telegram.TelegramSavedChat(
+            chatId = cleanId,
+            alias = cleanAlias,
+            title = cleanAlias,
+            chatType = if (cleanId.startsWith("@") || cleanId.startsWith("-100")) "channel" else "private"
+        )
+        val merged = com.venomai.free.telegram.TelegramAutomationEngine.mergeDiscoveredChats(
+            _telegramState.value.config.savedChats,
+            listOf(newItem)
+        )
+        updateTelegramConfig { it.copy(savedChats = merged) }
+        showSnackbar("Saved Telegram chat: $cleanAlias")
+    }
+
+    fun deleteSavedTelegramChat(chatId: String) {
+        updateTelegramConfig { cfg -> cfg.copy(savedChats = cfg.savedChats.filterNot { it.chatId == chatId }) }
+        showSnackbar("Removed saved Telegram chat.")
+    }
+
+    fun sendTelegramTestMessage(chatId: String, message: String) {
+        val token = telegramAutomationStore.loadBotToken()
+        if (token.isBlank()) {
+            showSnackbar("Save a BotFather token first.")
+            return
+        }
+        viewModelScope.launch {
+            _telegramState.update { it.copy(isBusy = true, statusMessage = "Sending test message...") }
+            val res = telegramApiClient.sendMessage(token, chatId, message)
+            _telegramState.update {
+                it.copy(
+                    isBusy = false,
+                    statusMessage = if (res.success) "Test message sent successfully!" else "Failed: ${res.errorMessage}"
+                )
+            }
+            showSnackbar(if (res.success) "Telegram test message sent!" else "Telegram send failed: ${res.errorMessage}")
+        }
+    }
+
+    private suspend fun executeTelegramAutomationTool(call: LiveFunctionCall): ToolExecutionResult {
+        val currentUi = _uiState.value
+        val ent = PlanEntitlementEngine.resolve(currentUi.licenseState, currentUi.rtdbState.snapshot.freePlanPolicy)
+        if (!com.venomai.free.telegram.TelegramAutomationEngine.isPaidUnlocked(ent)) {
+            return ToolExecutionResult(
+                responseText = "Telegram Automation is a PRO/MAX feature. Upgrade to PRO or MAX plan to unlock Telegram Bot API & Hybrid Notification Quick-Reply.",
+                chatNotice = "PRO feature locked: Telegram Automation",
+                isError = true
+            )
+        }
+
+        val action = call.args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+        val to = call.args["to"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val message = call.args["message"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val filePath = call.args["file_path"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val confirmed = call.args["confirmed"]?.jsonPrimitive?.booleanOrNull ?: false
+        val limit = call.args["limit"]?.jsonPrimitive?.intOrNull ?: 10
+
+        val cfg = _telegramState.value.config
+        if (action == "toggle_automation") {
+            val enabled = call.args["enabled"]?.jsonPrimitive?.booleanOrNull ?: !cfg.enabled
+            updateTelegramConfig { it.copy(enabled = enabled) }
+            return ToolExecutionResult(
+                responseText = "Telegram Automation is now ${if (enabled) "ENABLED" else "PAUSED"}.",
+                chatNotice = "Telegram ${if (enabled) "ON" else "PAUSED"}",
+                isError = false
+            )
+        }
+
+        if (!cfg.enabled) {
+            return ToolExecutionResult(
+                responseText = "Telegram Automation is currently OFF. Enable it in Menu Hub -> Telegram Automation or ask me to turn Telegram Automation ON.",
+                chatNotice = "Telegram Automation OFF",
+                isError = true
+            )
+        }
+
+        return when (action) {
+            "list_chats" -> {
+                if (cfg.savedChats.isEmpty()) {
+                    ToolExecutionResult(
+                        responseText = "No saved Telegram chats yet. Ask me to discover_chats or add one in Menu Hub -> Telegram Automation.",
+                        chatNotice = "0 saved Telegram chats",
+                        isError = false
+                    )
+                } else {
+                    val summary = cfg.savedChats.joinToString("; ") { "${it.alias} (${it.chatType}, ID ${it.chatId})" }
+                    ToolExecutionResult(
+                        responseText = "Saved Telegram chats (${cfg.savedChats.size}): $summary",
+                        chatNotice = "${cfg.savedChats.size} Telegram chats",
+                        isError = false
+                    )
+                }
+            }
+            "discover_chats", "read_updates" -> {
+                if (!cfg.botApiEnabled) {
+                    return ToolExecutionResult("Official Bot API mode is OFF in Telegram Automation settings.", "Bot API OFF", true)
+                }
+                val token = telegramAutomationStore.loadBotToken()
+                if (token.isBlank()) {
+                    return ToolExecutionResult("No Telegram Bot Token saved. Open Menu Hub -> Telegram Automation and follow the BotFather guide.", "Bot Token missing", true)
+                }
+                val res = telegramApiClient.getUpdates(token, offset = 0L, limit = limit)
+                if (!res.success || res.data == null) {
+                    return ToolExecutionResult("Telegram error: ${res.errorMessage}", "Telegram error", true)
+                }
+                val merged = com.venomai.free.telegram.TelegramAutomationEngine.mergeDiscoveredChats(cfg.savedChats, res.data.discoveredChats)
+                updateTelegramConfig { it.copy(savedChats = merged) }
+                _telegramState.update { it.copy(recentUpdates = res.data.updates) }
+                val updatesText = if (res.data.updates.isEmpty()) {
+                    "No recent bot updates."
+                } else {
+                    res.data.updates.take(limit.coerceIn(1, 10)).joinToString(" | ") { "${it.senderName} (${it.chatTitle}): ${it.text}" }
+                }
+                ToolExecutionResult(
+                    responseText = "Discovered ${merged.size} chat(s). Recent Telegram updates: $updatesText",
+                    chatNotice = "${res.data.updates.size} Telegram updates",
+                    isError = false
+                )
+            }
+            "read_notifications" -> {
+                if (!cfg.hybridNotificationEnabled) {
+                    return ToolExecutionResult("Hybrid Notification mode is OFF in Telegram Automation settings.", "Hybrid OFF", true)
+                }
+                val list = com.venomai.free.telegram.TelegramHybridNotificationBridge.getRecentNotifications(limit)
+                if (list.isEmpty()) {
+                    ToolExecutionResult("No recent Telegram app notifications found.", "0 Telegram notifications", false)
+                } else {
+                    val txt = list.joinToString(" | ") { "${it.sender}: ${it.text}" }
+                    ToolExecutionResult("Recent Telegram notifications (${list.size}): $txt", "${list.size} Telegram notifications", false)
+                }
+            }
+            "reply_notification" -> {
+                if (!cfg.hybridNotificationEnabled) {
+                    return ToolExecutionResult("Hybrid Notification Quick-Reply is OFF in Telegram Automation settings.", "Hybrid OFF", true)
+                }
+                if (message.isBlank()) {
+                    return ToolExecutionResult("Please provide the reply message text.", "Reply text required", true)
+                }
+                if (cfg.confirmBeforeSend && !confirmed) {
+                    return ToolExecutionResult(
+                        responseText = "Confirmation required: Reply '$message' to Telegram sender '${to.ifBlank { "latest" }}'? Ask the user to confirm, then call again with confirmed=true.",
+                        chatNotice = "Confirm Telegram reply",
+                        isError = false
+                    )
+                }
+                val (ok, detail) = com.venomai.free.telegram.TelegramHybridNotificationBridge.sendQuickReply(appContext, to, message)
+                ToolExecutionResult(detail, if (ok) "Telegram reply sent" else "Telegram reply failed", !ok)
+            }
+            "send_message" -> {
+                if (!cfg.botApiEnabled) {
+                    return ToolExecutionResult("Official Bot API mode is OFF in Telegram Automation settings.", "Bot API OFF", true)
+                }
+                val token = telegramAutomationStore.loadBotToken()
+                if (token.isBlank()) {
+                    return ToolExecutionResult("No Telegram Bot Token configured. Open Menu Hub -> Telegram Automation to paste your BotFather token.", "Bot Token missing", true)
+                }
+                if (message.isBlank()) {
+                    return ToolExecutionResult("Please specify the message to send.", "Message required", true)
+                }
+                val resolvedChat = com.venomai.free.telegram.TelegramAutomationEngine.resolveSavedChat(to, cfg.savedChats)
+                val targetChatId = resolvedChat?.chatId ?: to.takeIf { it.startsWith("@") || it.all { ch -> ch.isDigit() || ch == '-' } }.orEmpty()
+                if (targetChatId.isBlank()) {
+                    return ToolExecutionResult(
+                        responseText = "Telegram chat '$to' not found in saved chats. Saved chats: ${cfg.savedChats.joinToString { it.alias }.ifBlank { "none" }}.",
+                        chatNotice = "Chat not found",
+                        isError = true
+                    )
+                }
+                if (cfg.confirmBeforeSend && !confirmed) {
+                    return ToolExecutionResult(
+                        responseText = "Confirmation required: Send '$message' to Telegram chat '${resolvedChat?.alias ?: targetChatId}'? Ask user to confirm, then call again with confirmed=true.",
+                        chatNotice = "Confirm Telegram send",
+                        isError = false
+                    )
+                }
+                val res = telegramApiClient.sendMessage(token, targetChatId, message)
+                if (res.success) {
+                    ToolExecutionResult(
+                        responseText = "Sent Telegram message to ${resolvedChat?.alias ?: targetChatId}.",
+                        chatNotice = "Sent to ${resolvedChat?.alias ?: targetChatId}",
+                        isError = false
+                    )
+                } else {
+                    ToolExecutionResult("Telegram send failed: ${res.errorMessage}", "Telegram send failed", true)
+                }
+            }
+            "send_file" -> {
+                if (!cfg.botApiEnabled) {
+                    return ToolExecutionResult("Official Bot API mode is OFF in Telegram Automation settings.", "Bot API OFF", true)
+                }
+                val token = telegramAutomationStore.loadBotToken()
+                if (token.isBlank()) {
+                    return ToolExecutionResult("No Telegram Bot Token configured.", "Bot Token missing", true)
+                }
+                if (filePath.isBlank()) {
+                    return ToolExecutionResult("Please specify file_path to send.", "File path required", true)
+                }
+                val resolvedChat = com.venomai.free.telegram.TelegramAutomationEngine.resolveSavedChat(to, cfg.savedChats)
+                val targetChatId = resolvedChat?.chatId ?: to.takeIf { it.startsWith("@") || it.all { ch -> ch.isDigit() || ch == '-' } }.orEmpty()
+                if (targetChatId.isBlank()) {
+                    return ToolExecutionResult("Telegram chat '$to' not found in saved chats.", "Chat not found", true)
+                }
+                val file = java.io.File(filePath)
+                if (cfg.confirmBeforeSend && !confirmed) {
+                    return ToolExecutionResult(
+                        responseText = "Confirmation required: Upload file '${file.name}' to Telegram chat '${resolvedChat?.alias ?: targetChatId}'? Call again with confirmed=true after user confirms.",
+                        chatNotice = "Confirm Telegram file",
+                        isError = false
+                    )
+                }
+                val res = telegramApiClient.sendFile(token, targetChatId, file, caption = message)
+                if (res.success) {
+                    ToolExecutionResult(
+                        responseText = "Uploaded '${file.name}' to Telegram chat ${resolvedChat?.alias ?: targetChatId}.",
+                        chatNotice = "Sent ${file.name}",
+                        isError = false
+                    )
+                } else {
+                    ToolExecutionResult("Telegram file upload failed: ${res.errorMessage}", "Upload failed", true)
+                }
+            }
+            else -> ToolExecutionResult(
+                responseText = "Unsupported telegram_automation_gateway action '$action'. Use send_message, send_file, read_updates, read_notifications, reply_notification, list_chats, discover_chats, or toggle_automation.",
+                chatNotice = "Invalid Telegram action",
+                isError = true
+            )
+        }
     }
 
     fun reloadFavoriteContacts() {

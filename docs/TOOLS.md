@@ -1,6 +1,6 @@
 # Venom AI — Master Tools Catalog (`docs/TOOLS.md`)
 
-> **Single Source of Truth** for all **84 declared tools** in Venom AI (`com.venomai.free`).
+> **Single Source of Truth** for all **85 declared tools** in Venom AI (`com.venomai.free`).
 > Read this file before adding any new tool (`AGENTS.md` Section 1) to prevent name/trigger collisions and maintain Free/Paid entitlement parity.
 
 - **Total Declared Tools:** `82` (`74` in `GeminiLiveClient.kt` + `8` in `AppToolRegistry.kt`)
@@ -96,3 +96,4 @@
 | 82 | `manage_gf_name` | App Control (`AppToolRegistry`) | `AppToolRegistry.kt, VenomViewModel.kt` | None (in-app) | Free (All Plans) | Unit: AppToolRegistryTest + AllToolsBaselineRegistryTest |
 | 83 | `set_mood` | `GeminiLiveClient.kt`, `VenomViewModel.kt`, `mood/VenomMoodEngine.kt` | None | Free (6 moods) / Paid (19 + Custom) | Say 'Venom mood Happy kar do' or 'reset mood' |
 | 84 | `get_mood` | `GeminiLiveClient.kt`, `VenomViewModel.kt`, `mood/VenomMoodEngine.kt` | None | Free | Say 'Venom abhi kaunsa mood hai?' |
+| 85 | `telegram_automation_gateway` | `GeminiLiveClient.kt`, `VenomViewModel.kt`, `telegram/*` | Internet, Notification Access (for Hybrid DM Quick-Reply) | Paid (PRO/MAX/Admin) | Say 'Venom, Telegram par Dev Group mein bhej do build pass ho gaya' |

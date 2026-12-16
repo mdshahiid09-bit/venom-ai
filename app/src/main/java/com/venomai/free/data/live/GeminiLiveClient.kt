@@ -1789,6 +1789,44 @@ class GeminiLiveClient(
                     put("type", "OBJECT")
                     put("properties", buildJsonObject {})
                 })
+            },
+            buildJsonObject {
+                put("name", "telegram_automation_gateway")
+                put("description", "Hybrid Telegram Automation (PRO/MAX/Admin): send messages or local PDF/photo/files silently via Official Telegram Bot API to saved chats/groups/channels, read recent Bot updates, discover chats, read recent Telegram App notifications, or send instant RemoteInput quick-replies to personal Telegram DMs without opening Telegram.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("action", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "One of: send_message, send_file, read_updates, read_notifications, reply_notification, list_chats, discover_chats, toggle_automation")
+                        })
+                        put("to", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Saved chat alias, Chat ID, @username, or Telegram notification sender name")
+                        })
+                        put("message", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Message or caption text to send")
+                        })
+                        put("file_path", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Local file path in /storage/emulated/0/... for send_file")
+                        })
+                        put("confirmed", buildJsonObject {
+                            put("type", "BOOLEAN")
+                            put("description", "Set true after user confirms when confirmBeforeSend is enabled")
+                        })
+                        put("enabled", buildJsonObject {
+                            put("type", "BOOLEAN")
+                            put("description", "true to enable or false to pause for toggle_automation")
+                        })
+                        put("limit", buildJsonObject {
+                            put("type", "INTEGER")
+                            put("description", "Max recent updates/notifications to return (1-20)")
+                        })
+                    })
+                    put("required", buildJsonArray { add("action") })
+                })
             }
         )
 

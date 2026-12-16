@@ -22,7 +22,7 @@ class AllToolsBaselineRegistryTest {
     fun all82ToolsAreRegisteredWithZeroDuplicatesAndValidDescriptions() {
         val fullArr = GeminiLiveClient.buildAllToolsJsonArray(includeGoogleSearch = false)
         val decls = fullArr.first().jsonObject["functionDeclarations"]!!.jsonArray
-        assertEquals("Total registered tool count must remain 84", 84, decls.size)
+        assertEquals("Total registered tool count must remain 85", 85, decls.size)
 
         val seen = HashSet<String>()
         decls.forEach { el ->
