@@ -1,3 +1,11 @@
+## [1.0.262] - 2026-12-16 (`feature/plans-telegram-sales-upgrade`)
+### Changed & Added
+- **Plans & License Neon Redesign + Telegram Sales Bot Integration (`BuyPlanScreen.kt`, `PlansLicenseScreen.kt`, `FirebaseRtdbModels.kt`)**:
+  - Added custom compressed neon hero banner (`res/drawable-nodpi/bg_upgrade_hero_banner.webp`) with seamless obsidian vignette, `Premium Upgrade` badge, and dynamic Monthly (PRO) / Yearly (MAX) switcher with real RTDB-calculated savings.
+  - Upgraded FREE / PRO / MAX cards with glowing `V`-Orb emblems, live Firebase RTDB INR pricing, and direct `@venom_zbot` deep-link CTAs (`?start=buy_pro` / `?start=buy_max`).
+  - Added `salesBotUrl` RTDB sync (`public/support/salesBotUrl`) with `https://t.me/venom_zbot` fallback, on-screen 4-step Telegram purchase & UTR guide, and 1-Tap Paste in License Key activation.
+  - Added `SalesBotLinksTest.kt` unit tests covering RTDB sync, `@handle` normalization, and deep-link generation.
+
 ## [1.0.261] - 2026-12-16 (`feature/telegram-automation`)
 ### Added
 - **Telegram Automation — Hybrid (PRO/MAX/Admin) (`telegram/` package)**:

@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,14 +15,21 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -36,19 +44,30 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.venomai.free.R
 import com.venomai.free.config.DeveloperIdentity
+import com.venomai.free.data.model.PlanEntitlementEngine
+import com.venomai.free.data.model.PlanTier
 import com.venomai.free.data.model.VenomUiState
 import com.venomai.free.data.remote.RtdbConnectionState
-import com.venomai.free.ui.components.GlassCard
 import com.venomai.free.ui.theme.VenomColors
 import kotlin.math.roundToInt
+
+private val DeepSpaceBg = Color(0xFF050814)
+private val CardSurfaceBg = Color(0xFF0B1124)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -64,27 +83,38 @@ fun BuyPlanScreen(
     val support = rtdb.supportLinks
     val plans = rtdb.plans
     val isLiveSynced = uiState.rtdbState.connectionState == RtdbConnectionState.ONLINE_SYNCED
+    val activeTier = uiState.licenseState.activePlan
 
-    var selectedTier by remember { mutableStateOf("PRO") }
+    var billingTab by remember { mutableStateOf("PRO") } // "PRO" (Monthly) or "MAX" (Yearly)
 
-    fun openExternalUrl(rawUrl: String, label: String, prefilledMsg: String? = null) {
+    val botHandleDisplay = remember(support) {
+        val url = support.effectiveSalesBotUrl()
+        val slug = url.substringAfter("t.me/", "").substringBefore("?").trim('/')
+        if (slug.isNotBlank()) "@$slug" else "@venom_zbot"
+    }
+
+    fun openExternalUrl(rawUrl: String, label: String) {
         val clean = rawUrl.trim()
         if (clean.isEmpty()) {
-            onFeedback("$label link is not configured by owner yet.")
+            onFeedback("$label link is not configured yet.")
             return
         }
-        val finalUrl = if (prefilledMsg != null && clean.contains("wa.me", ignoreCase = true) && !clean.contains("text=")) {
-            val sep = if (clean.contains("?")) "&" else "?"
-            "$clean${sep}text=${Uri.encode(prefilledMsg)}"
-        } else clean
-        val normalized = if (finalUrl.startsWith("http://") || finalUrl.startsWith("https://") || finalUrl.startsWith("mailto:")) {
-            finalUrl
-        } else "https://$finalUrl"
-        try {
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(normalized)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } catch (_: Exception) {
-            onFeedback("Unable to open $label.")
+        val normalized = if (clean.startsWith("http://") || clean.startsWith("https://") || clean.startsWith("mailto:")) {
+            clean
+        } else {
+            "https://$clean"
         }
+        try {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse(normalized)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        } catch (_: Exception) {
+            onFeedback("Unable to open $label. Install Telegram or a browser.")
+        }
+    }
+
+    fun openTelegramSalesBot(tier: String) {
+        openExternalUrl(support.buildSalesBotDeepLink(tier), "Telegram Bot ($botHandleDisplay)")
     }
 
     fun copyText(text: String, label: String) {
@@ -95,219 +125,476 @@ fun BuyPlanScreen(
         }
     }
 
-    val selectedPlan = plans.firstOrNull { it.id.equals(selectedTier, ignoreCase = true) }
-    val selectedSummary = selectedPlan?.formatInrSummary()
-        ?: if (selectedTier == "MAX") "₹499 / 365 Days" else "₹99 / 30 Days"
-    val buyMessage = "Hi ${DeveloperIdentity.DEVELOPER_NAME}, I want to buy Venom AI $selectedTier Plan ($selectedSummary)."
+    val freePlan = plans.firstOrNull { it.id.equals("FREE", ignoreCase = true) }
+    val proPlan = plans.firstOrNull { it.id.equals("PRO", ignoreCase = true) }
+    val maxPlan = plans.firstOrNull { it.id.equals("MAX", ignoreCase = true) }
 
-    SectionScaffold(
-        title = "Buy Venom AI Plan",
-        subtitle = "100% Pure INR (₹) pricing • Live Firebase RTDB sync",
-        onBack = onBack
+    val proEffInr = (proPlan?.effectivePriceInr() ?: 199.0).roundToInt().coerceAtLeast(1)
+    val maxEffInr = (maxPlan?.effectivePriceInr() ?: 999.0).roundToInt().coerceAtLeast(1)
+    val yearlyCompareInr = proEffInr * 12
+    val yearlySavingsPct = if (yearlyCompareInr > maxEffInr && yearlyCompareInr > 0) {
+        (((yearlyCompareInr - maxEffInr) * 100.0) / yearlyCompareInr).roundToInt().coerceIn(1, 95)
+    } else 0
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(DeepSpaceBg)
+            .verticalScroll(rememberScrollState())
+            .navigationBarsPadding()
+            .padding(bottom = 28.dp)
     ) {
-        // Live Sync Status Row
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+        // 1. Custom Neon Hero Banner (Reference 157384.png style)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(275.dp)
         ) {
+            Image(
+                painter = painterResource(id = R.drawable.bg_upgrade_hero_banner),
+                contentDescription = "Venom AI Upgrade Hero",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            // Left + Bottom seamless vignette into #050814
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
+                    .fillMaxSize()
                     .background(
-                        if (isLiveSynced) VenomColors.EmeraldAccent.copy(alpha = 0.16f)
-                        else VenomColors.AmberAccent.copy(alpha = 0.16f)
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                DeepSpaceBg.copy(alpha = 0.92f),
+                                DeepSpaceBg.copy(alpha = 0.55f),
+                                Color.Transparent
+                            )
+                        )
                     )
-                    .padding(horizontal = 12.dp, vertical = 5.dp)
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                DeepSpaceBg.copy(alpha = 0.45f),
+                                Color.Transparent,
+                                DeepSpaceBg
+                            )
+                        )
+                    )
+            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = if (isLiveSynced) "● Live Synced (INR ₹)" else "● Offline Cache (INR ₹)",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (isLiveSynced) VenomColors.EmeraldAccent else VenomColors.AmberAccent,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-            OutlinedButton(
-                onClick = onRefreshSupport,
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Text("Refresh Prices", style = MaterialTheme.typography.labelMedium)
+                // Top Bar: Back + Premium Upgrade Pill
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF0F172A).copy(alpha = 0.78f))
+                            .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                            .clickable(onClick = onBack),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_arrow_back),
+                            contentDescription = "Back",
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color(0xFF1E1B4B).copy(alpha = 0.85f))
+                            .border(1.dp, Color(0xFF8B5CF6).copy(alpha = 0.55f), RoundedCornerShape(999.dp))
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text("👑", fontSize = 13.sp)
+                        Text(
+                            text = "Premium Upgrade",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+
+                // Left Hero Headline + Subtitle + Pill
+                Column(
+                    modifier = Modifier.fillMaxWidth(0.68f),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = buildAnnotatedString {
+                            withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.ExtraBold)) {
+                                append("Upgrade to\nVenom ")
+                            }
+                            withStyle(
+                                SpanStyle(
+                                    brush = Brush.horizontalGradient(
+                                        listOf(Color(0xFF38BDF8), Color(0xFFC084FC))
+                                    ),
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            ) {
+                                append(if (billingTab == "MAX") "MAX" else "PRO")
+                            }
+                        },
+                        fontSize = 27.sp,
+                        lineHeight = 31.sp
+                    )
+                    Text(
+                        text = "Unlock the full power of Venom AI — Your Personal AI Companion 💜",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFFCBD5E1),
+                        lineHeight = 18.sp
+                    )
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color(0xFF0F172A).copy(alpha = 0.85f))
+                            .border(1.dp, Color(0xFF38BDF8).copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text("💎", fontSize = 12.sp)
+                        Text(
+                            text = "Premium Experience. No Limits.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFE2E8F0),
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
             }
         }
 
-        // Stacked Sleek INR Plan Cards
-        listOf("PRO", "MAX").forEach { tierId ->
-            val rtdbPlan = plans.firstOrNull { it.id.equals(tierId, ignoreCase = true) }
-            val isSelected = selectedTier == tierId
-            val accent = if (tierId == "MAX") VenomColors.AmberAccent else VenomColors.CyanAccent
-            val badge = if (tierId == "MAX") "BEST VALUE" else "MOST POPULAR"
-            val baseInr = (rtdbPlan?.basePriceInr() ?: if (tierId == "MAX") 499.0 else 99.0).roundToInt()
-            val effInr = (rtdbPlan?.effectivePriceInr() ?: baseInr.toDouble()).roundToInt()
-            val disc = rtdbPlan?.safeDiscountPercent() ?: 0
-            val cycle = rtdbPlan?.billingCycle?.ifBlank { if (tierId == "MAX") "365 Days" else "30 Days" }
-                ?: if (tierId == "MAX") "365 Days" else "30 Days"
-            val benefits = rtdbPlan?.benefits?.takeIf { it.isNotEmpty() } ?: if (tierId == "MAX") {
-                listOf(
-                    "Unlimited Live Voice + Priority Models",
-                    "All HD Voices, 3D Clay ORBs & Girlfriend Mode",
-                    "Full Multi-Action Engine & Antigravity CLI Studio"
-                )
-            } else {
-                listOf(
-                    "Unlimited Daily Voice Minutes",
-                    "All HD Voices & Girlfriend Mode",
-                    "Cross-App Automation & Priority Support"
+        // Main Content Body
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // Live Sync Row + Refresh
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(
+                            if (isLiveSynced) VenomColors.EmeraldAccent.copy(alpha = 0.16f)
+                            else VenomColors.AmberAccent.copy(alpha = 0.16f)
+                        )
+                        .padding(horizontal = 11.dp, vertical = 5.dp)
+                ) {
+                    Text(
+                        text = if (isLiveSynced) "● Live RTDB Prices (INR ₹)" else "● Cached Prices (INR ₹)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isLiveSynced) VenomColors.EmeraldAccent else VenomColors.AmberAccent,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+
+                Text(
+                    text = "↻ Sync Prices",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = VenomColors.CyanAccent,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable(onClick = onRefreshSupport)
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
                 )
             }
 
-            GlassCard(
+            // 2. Monthly (PRO) vs Yearly (MAX) Switcher Pill
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { selectedTier = tierId }
-                    .border(
-                        width = if (isSelected) 2.dp else 1.dp,
-                        color = if (isSelected) accent else VenomColors.GlassBorderSubtle,
-                        shape = RoundedCornerShape(20.dp)
-                    ),
-                shape = RoundedCornerShape(20.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color(0xFF0E152B))
+                    .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(999.dp))
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val monthlySelected = billingTab == "PRO"
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(
+                            if (monthlySelected) {
+                                Brush.horizontalGradient(listOf(Color(0xFF2563EB), Color(0xFF7C3AED)))
+                            } else {
+                                Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+                            }
+                        )
+                        .clickable { billingTab = "PRO" }
+                        .padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "📅 Monthly (PRO)",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (monthlySelected) Color.White else Color(0xFF94A3B8),
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                val yearlySelected = billingTab == "MAX"
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(
+                            if (yearlySelected) {
+                                Brush.horizontalGradient(listOf(Color(0xFFD97706), Color(0xFFF59E0B)))
+                            } else {
+                                Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+                            }
+                        )
+                        .clickable { billingTab = "MAX" }
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Text(
-                            text = rtdbPlan?.name?.ifBlank { "Venom $tierId" } ?: "Venom $tierId",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = VenomColors.TextPrimary
+                            text = "👑 Yearly",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (yearlySelected) Color(0xFF0F172A) else Color(0xFFE2E8F0),
+                            fontWeight = FontWeight.Bold
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            if (disc > 0) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .background(VenomColors.EmeraldAccent.copy(alpha = 0.2f))
-                                        .padding(horizontal = 8.dp, vertical = 3.dp)
-                                ) {
-                                    Text(
-                                        text = "SAVE $disc%",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = VenomColors.EmeraldAccent,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
+                        if (yearlySavingsPct > 0) {
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(999.dp))
-                                    .background(accent.copy(alpha = 0.18f))
-                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                                    .background(Color(0xFFEC4899))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
                             ) {
                                 Text(
-                                    text = badge,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = accent,
-                                    fontWeight = FontWeight.Bold
+                                    text = "Save $yearlySavingsPct%",
+                                    fontSize = 10.sp,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.ExtraBold
                                 )
                             }
                         }
                     }
-
-                    Row(
-                        verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = "₹$effInr",
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = accent
-                        )
-                        if (disc > 0 && baseInr > effInr) {
-                            Text(
-                                text = "₹$baseInr",
-                                style = MaterialTheme.typography.bodyMedium,
-                                textDecoration = TextDecoration.LineThrough,
-                                color = VenomColors.TextMuted
-                            )
-                        }
-                        Text(
-                            text = "/ $cycle",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = VenomColors.TextSecondary
-                        )
-                    }
-
-                    benefits.forEach { b ->
-                        Text(
-                            text = "✓  $b",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = VenomColors.TextSecondary
-                        )
-                    }
                 }
             }
-        }
 
-        // Dynamic Owner Contact / Purchase Card
-        GlassCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = "Complete Purchase — $selectedTier ($selectedSummary)",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = VenomColors.TextPrimary
+            // 3A. Venom FREE Card
+            val freeLimitMinutes = rtdb.freePlanPolicy.dailyVoiceMinutes.coerceIn(1, 1440)
+            val freeBenefits = freePlan?.benefits?.takeIf { it.isNotEmpty() } ?: listOf(
+                "Chat with Venom AI",
+                "${PlanEntitlementEngine.formatMinutesShort(freeLimitMinutes)}/day live talk time",
+                "Basic Features & Free Moods"
+            )
+            NeonPlanTierCard(
+                title = freePlan?.name?.ifBlank { "Venom FREE" } ?: "Venom FREE",
+                subtitle = "Try before you upgrade",
+                badgeText = null,
+                badgeColor = Color(0xFF38BDF8),
+                borderGradient = listOf(Color(0xFF38BDF8).copy(alpha = 0.55f), Color(0xFF1D4ED8).copy(alpha = 0.35f)),
+                orbColor = Color(0xFF38BDF8),
+                showCrown = false,
+                benefits = freeBenefits,
+                priceText = if (activeTier == PlanTier.FREE) "Free" else "₹0",
+                strikePriceText = null,
+                cycleText = "Forever",
+                savingsPillText = null,
+                isCurrentPlan = activeTier == PlanTier.FREE,
+                ctaLabel = if (activeTier == PlanTier.FREE) "✓ Current Plan" else "Included Free",
+                ctaGradient = listOf(Color(0xFF1E293B), Color(0xFF0F172A)),
+                ctaTextColor = Color.White,
+                onCtaClick = {
+                    if (activeTier == PlanTier.FREE) {
+                        onFeedback("You are currently on the Free plan.")
+                    } else {
+                        onGoToActivateKey()
+                    }
+                }
+            )
+
+            // 3B. Venom PRO Card (Most Popular)
+            val proBaseInr = (proPlan?.basePriceInr() ?: 199.0).roundToInt().coerceAtLeast(1)
+            val proDisc = proPlan?.safeDiscountPercent() ?: 0
+            val proCycle = proPlan?.billingCycle?.ifBlank { "Month" } ?: "Month"
+            val proBenefits = proPlan?.benefits?.takeIf { it.isNotEmpty() } ?: listOf(
+                "Unlimited Daily Voice Chat",
+                "All 85+ Device & Memory Tools",
+                "Gemini Live Voice & 25+ Moods",
+                "Custom Instructions & Telegram Automation",
+                "30 ORBs & 12 Premium UI Themes"
+            )
+            val proOrderedFirst = billingTab == "PRO"
+            val maxBaseInr = (maxPlan?.basePriceInr() ?: 999.0).roundToInt().coerceAtLeast(1)
+            val maxDisc = maxPlan?.safeDiscountPercent() ?: 0
+            val maxCycle = maxPlan?.billingCycle?.ifBlank { "Year" } ?: "Year"
+            val maxBenefits = maxPlan?.benefits?.takeIf { it.isNotEmpty() } ?: listOf(
+                "Unlimited Voice + Priority Future Features",
+                "All PRO Benefits Included (365 Days)",
+                "Priority Support & Early Access",
+                "All Upcoming VENOM-25 Upgrades"
+            )
+
+            val renderProCard: @Composable () -> Unit = {
+                NeonPlanTierCard(
+                    title = proPlan?.name?.ifBlank { "Venom PRO" } ?: "Venom PRO",
+                    subtitle = "Unlock Premium Power",
+                    badgeText = "★ Most Popular",
+                    badgeColor = Color(0xFFC084FC),
+                    borderGradient = listOf(Color(0xFF38BDF8), Color(0xFFA855F7), Color(0xFFEC4899)),
+                    orbColor = Color(0xFFA855F7),
+                    showCrown = true,
+                    benefits = proBenefits,
+                    priceText = "₹$proEffInr",
+                    strikePriceText = if (proDisc > 0 && proBaseInr > proEffInr) "₹$proBaseInr / $proCycle" else null,
+                    cycleText = proCycle,
+                    savingsPillText = if (proDisc > 0) "Save $proDisc% Today" else "Instant Bot Activation",
+                    isCurrentPlan = activeTier == PlanTier.PRO,
+                    ctaLabel = if (activeTier == PlanTier.PRO) "✓ Current Plan" else "🚀 Upgrade Now",
+                    ctaGradient = listOf(Color(0xFF38BDF8), Color(0xFF8B5CF6)),
+                    ctaTextColor = Color.White,
+                    onCtaClick = { openTelegramSalesBot("PRO") }
                 )
-                Text(
-                    text = "Contact ${DeveloperIdentity.DEVELOPER_NAME} via WhatsApp, Telegram, or Instagram to receive your AES-256 encrypted license key.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = VenomColors.TextSecondary
+            }
+
+            val renderMaxCard: @Composable () -> Unit = {
+                NeonPlanTierCard(
+                    title = maxPlan?.name?.ifBlank { "Venom MAX" } ?: "Venom MAX",
+                    subtitle = "The Ultimate Experience",
+                    badgeText = "★ Best Value",
+                    badgeColor = Color(0xFFFBBF24),
+                    borderGradient = listOf(Color(0xFFF59E0B), Color(0xFFFBBF24), Color(0xFFD97706)),
+                    orbColor = Color(0xFFF59E0B),
+                    showCrown = true,
+                    benefits = maxBenefits,
+                    priceText = "₹$maxEffInr",
+                    strikePriceText = if (maxDisc > 0 && maxBaseInr > maxEffInr) {
+                        "₹$maxBaseInr / $maxCycle"
+                    } else if (yearlySavingsPct > 0) {
+                        "₹$yearlyCompareInr / Year"
+                    } else null,
+                    cycleText = maxCycle,
+                    savingsPillText = when {
+                        maxDisc > 0 -> "Save $maxDisc%"
+                        yearlySavingsPct > 0 -> "Save $yearlySavingsPct% vs Monthly"
+                        else -> "1 Year Priority Access"
+                    },
+                    isCurrentPlan = activeTier == PlanTier.MAX,
+                    ctaLabel = if (activeTier == PlanTier.MAX) "✓ Current Plan" else "👑 Buy Yearly Plan",
+                    ctaGradient = listOf(Color(0xFFFDE047), Color(0xFFF59E0B)),
+                    ctaTextColor = Color(0xFF0F172A),
+                    onCtaClick = { openTelegramSalesBot("MAX") }
                 )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+            }
+
+            if (proOrderedFirst) {
+                renderProCard()
+                renderMaxCard()
+            } else {
+                renderMaxCard()
+                renderProCard()
+            }
+
+            // 4. On-Screen Step-by-Step Telegram Sales Bot Guide
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(CardSurfaceBg)
+                    .border(
+                        1.dp,
+                        Brush.horizontalGradient(listOf(Color(0xFF38BDF8).copy(alpha = 0.5f), Color(0xFF8B5CF6).copy(alpha = 0.5f))),
+                        RoundedCornerShape(20.dp)
+                    )
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (support.whatsappUrl.isNotBlank()) {
-                        Button(
-                            onClick = { openExternalUrl(support.whatsappUrl, "WhatsApp", buyMessage) },
-                            colors = ButtonDefaults.buttonColors(containerColor = VenomColors.EmeraldAccent),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text("Buy on WhatsApp", color = Color.White, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                    if (support.telegramUrl.isNotBlank()) {
-                        OutlinedButton(
-                            onClick = { openExternalUrl(support.telegramUrl, "Telegram") },
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text("Telegram")
-                        }
-                    }
-                    if (support.instagramUrl.isNotBlank()) {
-                        OutlinedButton(
-                            onClick = { openExternalUrl(support.instagramUrl, "Instagram") },
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text("Instagram")
-                        }
-                    }
-                    OutlinedButton(
-                        onClick = { copyText(buyMessage, "Order message") },
-                        shape = RoundedCornerShape(12.dp)
+                    Text(
+                        text = "How to Buy via Telegram Bot ($botHandleDisplay)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color(0xFF0EA5E9).copy(alpha = 0.18f))
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
                     ) {
-                        Text("Copy Message")
+                        Text(
+                            text = "24×7 Official",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF38BDF8),
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(4.dp))
+                GuideStepRow("1", "Open $botHandleDisplay", "Tap 'Upgrade Now' or 'Open Telegram Bot' below and press Start in Telegram.")
+                GuideStepRow("2", "Pick Plan & Pay via UPI QR", "Choose PRO or MAX (apply coupon if any) and pay via PhonePe / GPay / Paytm before the 10-min timer ends.")
+                GuideStepRow("3", "Submit 12-Digit UTR", "Send your exact 12-digit UPI UTR / Reference number (or payment screenshot + UTR) inside the bot chat.")
+                GuideStepRow("4", "Activate Real License Key", "Once verified, copy your VENOM-PRO / VENOM-MAX key from the bot, tap 'Activate License Key' below & paste!")
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = { openTelegramSalesBot(billingTab) },
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(vertical = 12.dp)
+                    ) {
+                        Text("✈️ Open $botHandleDisplay", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
+                    OutlinedButton(
+                        onClick = { copyText(botHandleDisplay, "Bot username") },
+                        border = BorderStroke(1.dp, Color(0xFF38BDF8).copy(alpha = 0.45f)),
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)
+                    ) {
+                        Text("Copy ID", color = Color(0xFF38BDF8), fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                    }
+                }
+
                 Button(
                     onClick = onGoToActivateKey,
                     modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = VenomColors.VioletAccent),
-                    shape = RoundedCornerShape(14.dp)
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7C3AED)),
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(vertical = 12.dp)
                 ) {
                     Icon(
                         painter = painterResource(id = R.drawable.ic_key),
@@ -318,7 +605,329 @@ fun BuyPlanScreen(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("Already have a key? Activate Now", color = Color.White, fontWeight = FontWeight.Bold)
                 }
+
+                // Optional owner extra channels if published
+                if (support.whatsappUrl.isNotBlank() || support.instagramUrl.isNotBlank()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (support.whatsappUrl.isNotBlank()) {
+                            OutlinedButton(
+                                onClick = { openExternalUrl(support.whatsappUrl, "WhatsApp") },
+                                border = BorderStroke(1.dp, VenomColors.EmeraldAccent.copy(alpha = 0.45f)),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text("WhatsApp Support", color = VenomColors.EmeraldAccent, fontSize = 12.sp)
+                            }
+                        }
+                        if (support.instagramUrl.isNotBlank()) {
+                            OutlinedButton(
+                                onClick = { openExternalUrl(support.instagramUrl, "Instagram") },
+                                border = BorderStroke(1.dp, VenomColors.VioletAccent.copy(alpha = 0.45f)),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text("Instagram", color = VenomColors.VioletAccent, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 5. 4-Column Trust Bar + Creator Footer (matching reference 157384.png)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color(0xFF0A1022))
+                    .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(18.dp))
+                    .padding(vertical = 12.dp, horizontal = 8.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                TrustFeatureItem("⚡", "Instant\nActivation", Color(0xFF38BDF8), Modifier.weight(1f))
+                TrustFeatureItem("🛡️", "Secure &\nPrivate", Color(0xFF60A5FA), Modifier.weight(1f))
+                TrustFeatureItem("🎧", "Priority\nSupport", Color(0xFFA78BFA), Modifier.weight(1f))
+                TrustFeatureItem("∞", "No\nLimits", Color(0xFF22D3EE), Modifier.weight(1f))
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = "Upgrade Today & Experience the Next Level of AI",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFFCBD5E1),
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = "Created by ${DeveloperIdentity.DEVELOPER_NAME}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color(0xFF94A3B8),
+                    fontWeight = FontWeight.SemiBold
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun NeonPlanTierCard(
+    title: String,
+    subtitle: String,
+    badgeText: String?,
+    badgeColor: Color,
+    borderGradient: List<Color>,
+    orbColor: Color,
+    showCrown: Boolean,
+    benefits: List<String>,
+    priceText: String,
+    strikePriceText: String?,
+    cycleText: String,
+    savingsPillText: String?,
+    isCurrentPlan: Boolean,
+    ctaLabel: String,
+    ctaGradient: List<Color>,
+    ctaTextColor: Color,
+    onCtaClick: () -> Unit
+) {
+    Box(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = if (badgeText != null) 10.dp else 0.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            orbColor.copy(alpha = 0.14f),
+                            CardSurfaceBg,
+                            Color(0xFF070B19)
+                        )
+                    )
+                )
+                .border(
+                    width = 1.6.dp,
+                    brush = Brush.horizontalGradient(borderGradient),
+                    shape = RoundedCornerShape(22.dp)
+                )
+                .padding(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Left: Glowing V-Orb Emblem
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    if (showCrown) {
+                        Text("👑", fontSize = 16.sp)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(58.dp)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.radialGradient(
+                                    listOf(
+                                        orbColor.copy(alpha = 0.55f),
+                                        Color(0xFF0F172A),
+                                        Color(0xFF050814)
+                                    )
+                                )
+                            )
+                            .border(2.dp, orbColor.copy(alpha = 0.85f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "V",
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color.White
+                        )
+                    }
+                }
+
+                // Middle: Plan Name, Subtitle & Benefits
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color.White
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFF94A3B8)
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    benefits.take(5).forEach { b ->
+                        Row(
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "✓",
+                                fontSize = 11.sp,
+                                color = orbColor,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Text(
+                                text = b,
+                                fontSize = 11.sp,
+                                lineHeight = 14.sp,
+                                color = Color(0xFFE2E8F0)
+                            )
+                        }
+                    }
+                }
+
+                // Right: Live Price + CTA Button
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(
+                            text = priceText,
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (isCurrentPlan) VenomColors.EmeraldAccent else orbColor
+                        )
+                        Text(
+                            text = " / $cycleText",
+                            fontSize = 10.sp,
+                            color = Color(0xFF94A3B8),
+                            modifier = Modifier.padding(bottom = 3.dp)
+                        )
+                    }
+                    if (!strikePriceText.isNullOrBlank()) {
+                        Text(
+                            text = strikePriceText,
+                            fontSize = 11.sp,
+                            textDecoration = TextDecoration.LineThrough,
+                            color = Color(0xFF64748B)
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Brush.horizontalGradient(ctaGradient))
+                            .border(
+                                width = if (isCurrentPlan) 1.dp else 0.dp,
+                                color = if (isCurrentPlan) Color.White.copy(alpha = 0.25f) else Color.Transparent,
+                                shape = RoundedCornerShape(999.dp)
+                            )
+                            .clickable(onClick = onCtaClick)
+                            .padding(horizontal = 13.dp, vertical = 9.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = ctaLabel,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = ctaTextColor
+                        )
+                    }
+
+                    if (!savingsPillText.isNullOrBlank()) {
+                        Text(
+                            text = savingsPillText,
+                            fontSize = 10.sp,
+                            color = orbColor,
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.End
+                        )
+                    }
+                }
+            }
+        }
+
+        // Top-Left Pill Badge (Most Popular / Best Value)
+        if (badgeText != null) {
+            Box(
+                modifier = Modifier
+                    .padding(start = 16.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(badgeColor)
+                    .padding(horizontal = 10.dp, vertical = 3.dp)
+            ) {
+                Text(
+                    text = badgeText,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color(0xFF0F172A)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GuideStepRow(stepNumber: String, title: String, detail: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(22.dp)
+                .clip(CircleShape)
+                .background(Color(0xFF38BDF8).copy(alpha = 0.22f))
+                .border(1.dp, Color(0xFF38BDF8).copy(alpha = 0.65f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = stepNumber,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFF38BDF8)
+            )
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = Color.White
+            )
+            Text(
+                text = detail,
+                style = MaterialTheme.typography.bodySmall,
+                color = Color(0xFF94A3B8),
+                lineHeight = 16.sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun TrustFeatureItem(icon: String, label: String, accent: Color, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(text = icon, fontSize = 16.sp, color = accent)
+        Text(
+            text = label,
+            fontSize = 10.sp,
+            lineHeight = 12.sp,
+            color = Color(0xFFCBD5E1),
+            textAlign = TextAlign.Center,
+            fontWeight = FontWeight.Medium
+        )
     }
 }

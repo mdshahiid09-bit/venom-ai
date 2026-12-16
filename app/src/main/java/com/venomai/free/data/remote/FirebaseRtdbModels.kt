@@ -148,10 +148,46 @@ data class RemoteFreePlanPolicy(
 data class RemoteSupportLinks(
     val whatsappUrl: String = "",
     val telegramUrl: String = "",
+    val salesBotUrl: String = "",
     val instagramUrl: String = "",
     val supportEmail: String = "",
     val supportNote: String = ""
-)
+) {
+    fun effectiveSalesBotUrl(): String {
+        val primary = salesBotUrl.trim()
+        if (primary.isNotBlank()) return normalizeTelegramUrl(primary)
+        val tg = telegramUrl.trim()
+        if (tg.contains("bot", ignoreCase = true)) return normalizeTelegramUrl(tg)
+        return DEFAULT_SALES_BOT_URL
+    }
+
+    fun buildSalesBotDeepLink(tier: String): String {
+        val base = effectiveSalesBotUrl().trimEnd('/')
+        val cleanTier = tier.trim().lowercase()
+        val payload = when (cleanTier) {
+            "pro", "max" -> "buy_$cleanTier"
+            else -> ""
+        }
+        return if (payload.isBlank() || base.contains("?start=", ignoreCase = true)) {
+            base
+        } else {
+            val sep = if (base.contains("?")) "&" else "?"
+            "$base${sep}start=$payload"
+        }
+    }
+
+    companion object {
+        const val DEFAULT_SALES_BOT_URL = "https://t.me/venom_zbot"
+
+        fun normalizeTelegramUrl(raw: String): String {
+            val clean = raw.trim()
+            if (clean.isBlank()) return DEFAULT_SALES_BOT_URL
+            if (clean.startsWith("@")) return "https://t.me/${clean.removePrefix("@")}"
+            if (clean.startsWith("http://") || clean.startsWith("https://")) return clean
+            return "https://$clean"
+        }
+    }
+}
 
 @Serializable
 data class RemoteLicenseStatusSnapshot(
@@ -354,6 +390,9 @@ object RtdbPayloadMapper {
         val supportLinks = RemoteSupportLinks(
             whatsappUrl = asString(supMap?.get("whatsappUrl")),
             telegramUrl = asString(supMap?.get("telegramUrl")),
+            salesBotUrl = asString(supMap?.get("salesBotUrl")).ifBlank {
+                asString(supMap?.get("telegramBotUrl"))
+            },
             instagramUrl = asString(supMap?.get("instagramUrl")),
             supportEmail = asString(supMap?.get("supportEmail")),
             supportNote = asString(supMap?.get("supportNote"))

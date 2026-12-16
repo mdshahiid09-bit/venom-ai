@@ -1,5 +1,7 @@
 package com.venomai.free.ui.screens
 
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
@@ -407,7 +409,22 @@ fun PlansLicenseScreen(
                 onValueChange = { keyDraft = it.trim() },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
-                placeholder = { Text("e.g. VNM-PRO-XXXX-XXXX") },
+                placeholder = { Text("e.g. VENOM-PRO-XXXX-XXXX-XXXX") },
+                trailingIcon = {
+                    OutlinedButton(
+                        onClick = {
+                            runCatching {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                val clip = cm.primaryClip?.getItemAt(0)?.text?.toString()?.trim().orEmpty()
+                                if (clip.isNotBlank()) keyDraft = clip
+                            }
+                        },
+                        modifier = Modifier.padding(end = 6.dp),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text("Paste", style = MaterialTheme.typography.labelSmall)
+                    }
+                },
                 shape = RoundedCornerShape(14.dp),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = VenomColors.VioletAccent,
@@ -647,19 +664,38 @@ fun PlansLicenseScreen(
                 color = VenomColors.TextSecondary
             )
 
+            val salesBotUrl = support.effectiveSalesBotUrl()
+            val salesBotHandle = salesBotUrl.substringAfter("t.me/", "").substringBefore("?").trim('/').let {
+                if (it.isNotBlank()) "@$it" else "@venom_zbot"
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+            Button(
+                onClick = { openExternalUrl(salesBotUrl) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF0284C7),
+                    contentColor = Color.White
+                ),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_external_link),
+                    contentDescription = null,
+                    modifier = Modifier.size(15.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Buy via Official Telegram Bot ($salesBotHandle)", fontWeight = FontWeight.Bold)
+            }
+
             val hasSupportLinks = support.whatsappUrl.isNotBlank() ||
                 support.telegramUrl.isNotBlank() ||
                 support.supportEmail.isNotBlank()
 
-            if (!hasSupportLinks) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "Support links have not been published by admin yet.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = VenomColors.TextMuted
-                )
-            } else {
-                Spacer(modifier = Modifier.height(10.dp))
+            if (hasSupportLinks) {
+                Spacer(modifier = Modifier.height(8.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -749,9 +785,9 @@ fun PlansLicenseScreen(
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = "1. Free Plan: Always usable with zero login or key.\n" +
-                    "2. Getting a Key: Contact ${DeveloperIdentity.DEVELOPER_NAME} via published WhatsApp/Telegram links for manual payment verification or a temporary evaluation key.\n" +
-                    "3. Device Policy: Default 1 authorized device per paid license. Same-device re-verification is allowed; device transfer requires owner approval.\n" +
-                    "4. Spark Architecture Notice: Because Venom AI runs on Firebase Spark Free with no end-user login or Cloud Functions, client-side license checks are best-effort rather than 100% tamper-proof.",
+                    "2. How to Buy (Telegram Bot @venom_zbot): Tap 'Buy / Upgrade Plan' or open @venom_zbot -> tap Start -> pick PRO or MAX -> pay via the locked UPI QR -> send your 12-digit UTR number in the bot chat.\n" +
+                    "3. Instant Key Delivery: Once verified, the bot sends your real VENOM-PRO / VENOM-MAX key. Tap 'Paste' above and 'Activate License Key' to unlock immediately.\n" +
+                    "4. Device Policy: Default 1 authorized device per paid license. Same-device re-verification is allowed; device transfer requires owner approval.",
                 style = MaterialTheme.typography.bodySmall,
                 color = VenomColors.TextMuted
             )
