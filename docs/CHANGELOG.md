@@ -1,3 +1,9 @@
+## [1.0.260] - 2026-12-16 (`feature/venom-mood-phase-b`)
+### Added
+- **Venom Mood — Phase B UI (`mood/ui/`, `HomeScreen.kt`, `MenuHubScreen.kt`, `MainActivity.kt`)**:
+  - Added Home Screen glowing `HomeMoodShortcutChip` below `VenomOrb` + subtle Orb mood halo sync + 1-tap `VenomMoodPickerBottomSheet` (Recent last 3, Search, Category grid, Paid lock badges, Reset to Normal).
+  - Added dedicated Menu Hub **Venom Mood** section (`AppScreen.VenomMoodSection` -> `VenomMoodScreen`) with glowing Orb preview, 5 persisted toggles, 25 built-in mood browser, and Full Custom Mood Studio (create/edit/delete up to 20 custom moods for PRO/MAX/Admin).
+
 ## [1.0.259] - 2026-12-16 (`feature/venom-mood-phase-a`)
 ### Added
 - **Venom Mood — Phase A Core Engine & Voice Tools (`mood/` package)**:

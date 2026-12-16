@@ -267,6 +267,7 @@ class MainActivity : ComponentActivity() {
 private fun VenomRootApp(viewModel: VenomViewModel) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val authState by viewModel.authState.collectAsStateWithLifecycle()
+    val venomMoodState by viewModel.venomMoodState.collectAsStateWithLifecycle()
     val backupRestorePhase by viewModel.backupRestorePhase.collectAsStateWithLifecycle()
     val taskAgentState by viewModel.taskAgentState.collectAsStateWithLifecycle()
     val imageGenerateConfig by viewModel.imageGenerateConfig.collectAsStateWithLifecycle()
@@ -502,7 +503,8 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onBack = { viewModel.navigateBack() },
                     onNavigateSection = { viewModel.navigateTo(it) },
                     onOpenChat = { viewModel.selectTab(MainTab.CHAT) },
-                    isVerifiedMasterAdmin = com.venomai.free.auth.MasterAdminConfig.isVerifiedMasterAdmin(authState.user)
+                    isVerifiedMasterAdmin = com.venomai.free.auth.MasterAdminConfig.isVerifiedMasterAdmin(authState.user),
+                    activeMoodBadge = com.venomai.free.mood.VenomMoodEngine.resolveActiveMood(venomMoodState, com.venomai.free.mood.VenomMoodEngine.isPaidUnlocked(uiState.currentEntitlements())).let { "${it.emoji} ${it.name}" }
                 )
 
                 AppScreen.ApiKeySection -> ApiKeySectionScreen(
@@ -663,6 +665,20 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                 AppScreen.ScreenVisionGlowStudioSection -> ScreenVisionGlowStudioScreen(
                     onBack = { viewModel.navigateBack() },
                     onShowMessage = { viewModel.showSnackbar(it) }
+                )
+
+                AppScreen.VenomMoodSection -> com.venomai.free.mood.ui.VenomMoodScreen(
+                    moodState = venomMoodState,
+                    isPaidUnlocked = com.venomai.free.mood.VenomMoodEngine.isPaidUnlocked(uiState.currentEntitlements()),
+                    onBack = { viewModel.navigateBack() },
+                    onSelectMood = { viewModel.selectMoodFromUi(it) },
+                    onResetToNormal = { viewModel.resetMoodToNormal() },
+                    onUpdateToggles = { fn -> viewModel.updateMoodSettings(fn) },
+                    onSaveCustomMood = { existingId, name, emoji, stylePrompt, colorHex, voiceId ->
+                        viewModel.saveCustomMoodFromUi(existingId, name, emoji, stylePrompt, colorHex, voiceId)
+                    },
+                    onDeleteCustomMood = { viewModel.deleteCustomMoodFromUi(it) },
+                    onOpenUpgradePlan = { viewModel.navigateTo(AppScreen.BuyPlanSection) }
                 )
 
                 AppScreen.ScreenVisionControlSection -> ScreenVisionControlSectionScreen(
@@ -1069,7 +1085,13 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                                     onFlipCameraLens = { viewModel.flipLiveCameraLens() },
                                     onCameraFrameCaptured = { viewModel.onCameraFrameCaptured(it) },
                                     isVerifiedMasterAdmin = com.venomai.free.auth.MasterAdminConfig.isVerifiedMasterAdmin(authState.user),
-                                    onOpenAdminCenter = { viewModel.navigateTo(AppScreen.AdminCommandCenterSection) }
+                                    onOpenAdminCenter = { viewModel.navigateTo(AppScreen.AdminCommandCenterSection) },
+                                    moodState = venomMoodState,
+                                    isMoodPaidUnlocked = com.venomai.free.mood.VenomMoodEngine.isPaidUnlocked(uiState.currentEntitlements()),
+                                    onSelectMood = { viewModel.selectMoodFromUi(it) },
+                                    onResetMood = { viewModel.resetMoodToNormal() },
+                                    onOpenMoodStudio = { viewModel.navigateTo(AppScreen.VenomMoodSection) },
+                                    onOpenUpgradePlan = { viewModel.navigateTo(AppScreen.BuyPlanSection) }
                                 )
 
                                 MainTab.CHAT -> ChatScreen(
@@ -1118,6 +1140,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                                     onNavigateSection = { viewModel.navigateTo(it) },
                                     onOpenChat = { viewModel.selectTab(MainTab.CHAT) },
                                     isVerifiedMasterAdmin = com.venomai.free.auth.MasterAdminConfig.isVerifiedMasterAdmin(authState.user),
+                                    activeMoodBadge = com.venomai.free.mood.VenomMoodEngine.resolveActiveMood(venomMoodState, com.venomai.free.mood.VenomMoodEngine.isPaidUnlocked(uiState.currentEntitlements())).let { "${it.emoji} ${it.name}" },
                                     extraBottomPadding = 112.dp
                                 )
                             }
