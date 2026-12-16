@@ -444,6 +444,9 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private var liveScreenVisionJob: kotlinx.coroutines.Job? = null
     @Volatile private var companionSleeping: Boolean = false
     private val sleepWakeMatcher = com.venomai.free.brain.SleepWakeWordMatcher()
+    private val venomMoodStore = com.venomai.free.mood.VenomMoodStore(appContext)
+    private val _venomMoodState = MutableStateFlow(venomMoodStore.load())
+    val venomMoodState: StateFlow<com.venomai.free.mood.VenomMoodState> = _venomMoodState.asStateFlow()
     @Volatile private var companionSleepAudioMuted: Boolean = false
     @Volatile private var companionPrivacyStopped: Boolean = false
     @Volatile private var companionAutoSpeechEnabled: Boolean = true
@@ -1810,7 +1813,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         startFreeVoiceUsageTickerIfNeeded()
         val settings = rawSettings.copy(
             modelId = PlanEntitlementEngine.sanitizeModelForPlan(rawSettings.modelId, ent),
-            voiceName = PlanEntitlementEngine.sanitizeVoiceForPlan(rawSettings.voiceName, ent),
+            voiceName = PlanEntitlementEngine.sanitizeVoiceForPlan(resolveMoodVoiceForNextSession(rawSettings.voiceName, ent), ent),
             orbStyleId = PlanEntitlementEngine.sanitizeOrbForPlan(rawSettings.orbStyleId, ent)
         )
         val currentMemories = memoryStore.all()
@@ -2377,6 +2380,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             AppToolRegistry.TOOL_MANAGE_GF_NAME -> executeManageGfNameTool(call, isLiveSession)
             "auto_update_app" -> executeAutoUpdateAppTool(call)
             "proactive_screen_companion" -> executeProactiveScreenCompanionTool(call, isLiveSession)
+            "set_mood" -> executeSetMoodTool(call, isLiveSession)
+            "get_mood" -> executeGetMoodTool()
             else -> ToolExecutionResult(
                 responseText = "Unknown app tool: ${call.name}",
                 chatNotice = "unknown tool",
@@ -7855,6 +7860,14 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         val rulesBlock = venomRulesStore.buildPromptBlock()
         val musicBlock = musicYouTubeStore.buildAiContextBlock(appContext)
         val modeBlock = venomModeStore.buildPromptBlock(_venomModeConfig.value)
+        val moodEnt = PlanEntitlementEngine.resolve(state.licenseState, state.rtdbState.snapshot.freePlanPolicy)
+        val moodPaid = com.venomai.free.mood.VenomMoodEngine.isPaidUnlocked(moodEnt)
+        val guardedMood = refreshMoodLifecycleGuards(moodPaid)
+        val moodBlock = com.venomai.free.mood.VenomMoodEngine.buildMoodPromptBlock(
+            state = guardedMood,
+            isPaidUnlocked = moodPaid,
+            latestUserText = latestUserMoodText
+        )
         val favSummary = favoriteContactsRepo.buildAiContextSummary()
         val base = if (state.licenseState.isAdminLicense()) AdminSystemAdvisor.buildDiagnostics(state) else ""
         val isProOrMax = state.licenseState.isAdminLicense() ||
@@ -7881,9 +7894,117 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         )
         val nudgeBlock = nudge.spokenPromptDirective
         // Top priority order: Mandatory Venom Rules -> Quota/Renewal Emotional Nudge -> Music/YouTube Prefs -> Mode -> Favourites -> Secret GF -> Admin Diagnostics
-        return listOf(homeBlock, rulesBlock, nudgeBlock, musicBlock, modeBlock, favSummary, secretBlock, extra, base)
+        return listOf(homeBlock, rulesBlock, moodBlock, nudgeBlock, musicBlock, modeBlock, favSummary, secretBlock, extra, base)
             .filter { it.isNotBlank() }
             .joinToString("\n\n")
+    }
+
+    private fun refreshMoodLifecycleGuards(isPaidUnlocked: Boolean): com.venomai.free.mood.VenomMoodState {
+        val current = _venomMoodState.value
+        val today = venomMoodStore.todayIsoDate()
+        val guarded = com.venomai.free.mood.VenomMoodEngine.applyLifecycleGuards(
+            state = current,
+            isPaidUnlocked = isPaidUnlocked,
+            todayLocalDate = today
+        )
+        if (guarded != current) {
+            _venomMoodState.value = guarded
+            venomMoodStore.save(guarded)
+        }
+        return guarded
+    }
+
+    private fun resolveMoodVoiceForNextSession(
+        fallbackVoice: String,
+        ent: com.venomai.free.data.model.PlanEntitlements
+    ): String {
+        val isPaid = com.venomai.free.mood.VenomMoodEngine.isPaidUnlocked(ent)
+        val guarded = refreshMoodLifecycleGuards(isPaid)
+        if (!guarded.featureEnabled || !guarded.voiceSwitchingEnabled) return fallbackVoice
+        val active = com.venomai.free.mood.VenomMoodEngine.resolveActiveMood(guarded, isPaid)
+        return active.preferredVoiceId?.takeIf { it.isNotBlank() } ?: fallbackVoice
+    }
+
+    private fun executeSetMoodTool(
+        call: LiveFunctionCall,
+        isLiveSession: Boolean
+    ): ToolExecutionResult {
+        val currentUi = _uiState.value
+        val ent = PlanEntitlementEngine.resolve(currentUi.licenseState, currentUi.rtdbState.snapshot.freePlanPolicy)
+        val isPaid = com.venomai.free.mood.VenomMoodEngine.isPaidUnlocked(ent)
+        val guarded = refreshMoodLifecycleGuards(isPaid)
+        val action = call.args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+        val rawMood = if (action == "reset") {
+            com.venomai.free.mood.VenomMoodCatalog.DEFAULT_MOOD_ID
+        } else {
+            call.args["mood"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        }
+        if (rawMood.isBlank()) {
+            return ToolExecutionResult(
+                responseText = "Please specify a mood name such as Normal, Happy, Sad, Angry, Tired, or Focus.",
+                chatNotice = "mood required",
+                isError = true
+            )
+        }
+        return when (
+            val res = com.venomai.free.mood.VenomMoodEngine.selectMood(
+                state = guarded,
+                moodIdOrQuery = rawMood,
+                isPaidUnlocked = isPaid,
+                todayLocalDate = venomMoodStore.todayIsoDate()
+            )
+        ) {
+            is com.venomai.free.mood.MoodSelectionResult.Success -> {
+                _venomMoodState.value = res.updatedState
+                venomMoodStore.save(res.updatedState)
+                if (isLiveSession && liveClient.isConnected()) {
+                    liveClient.injectSilentContext(
+                        com.venomai.free.mood.VenomMoodEngine.buildLiveMoodSwitchInjection(res.mood)
+                    )
+                }
+                ToolExecutionResult(
+                    responseText = "Mood switched to ${res.mood.emoji} ${res.mood.name}. Tone adapted immediately without dropping the session.",
+                    chatNotice = "Mood: ${res.mood.emoji} ${res.mood.name}",
+                    isError = false
+                )
+            }
+            is com.venomai.free.mood.MoodSelectionResult.LockedPaid -> {
+                ToolExecutionResult(
+                    responseText = "${res.mood.emoji} ${res.mood.name} is a PRO/MAX mood. Free plan includes Normal, Happy, Sad, Angry, Tired, and Focus. Upgrade to PRO or MAX to unlock all 25 moods and Custom Mood Studio.",
+                    chatNotice = "PRO mood locked: ${res.mood.name}",
+                    isError = true
+                )
+            }
+            com.venomai.free.mood.MoodSelectionResult.FeatureDisabled -> {
+                ToolExecutionResult(
+                    responseText = "Venom Mood is currently turned OFF in settings.",
+                    chatNotice = "Venom Mood OFF",
+                    isError = true
+                )
+            }
+            is com.venomai.free.mood.MoodSelectionResult.NotFound -> {
+                ToolExecutionResult(
+                    responseText = "Mood '${res.query}' was not found. Available free moods: Normal, Happy, Sad, Angry, Tired, Focus.",
+                    chatNotice = "mood not found",
+                    isError = true
+                )
+            }
+        }
+    }
+
+    private fun executeGetMoodTool(): ToolExecutionResult {
+        val currentUi = _uiState.value
+        val ent = PlanEntitlementEngine.resolve(currentUi.licenseState, currentUi.rtdbState.snapshot.freePlanPolicy)
+        val isPaid = com.venomai.free.mood.VenomMoodEngine.isPaidUnlocked(ent)
+        val guarded = refreshMoodLifecycleGuards(isPaid)
+        val active = com.venomai.free.mood.VenomMoodEngine.resolveActiveMood(guarded, isPaid)
+        val statusText = if (guarded.featureEnabled) "ON" else "OFF"
+        val customCount = guarded.customMoods.size
+        return ToolExecutionResult(
+            responseText = "Active mood: ${active.emoji} ${active.name} (${active.category.label}). Venom Mood is $statusText. Plan access: ${if (isPaid) "All 25 built-in + $customCount custom moods unlocked" else "6 Free moods (Normal, Happy, Sad, Angry, Tired, Focus)"}.",
+            chatNotice = "Current mood: ${active.emoji} ${active.name}",
+            isError = false
+        )
     }
 
     fun reloadFavoriteContacts() {

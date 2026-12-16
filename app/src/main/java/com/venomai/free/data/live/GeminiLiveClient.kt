@@ -1763,6 +1763,32 @@ class GeminiLiveClient(
                     })
                     put("required", buildJsonArray { add("action") })
                 })
+            },
+            buildJsonObject {
+                put("name", "set_mood")
+                put("description", "Change Venom AI's active mood (25 built-in moods like Normal, Happy, Sad, Angry, Tired, Focus, Romantic, Study, Masti, etc., or user's Custom Moods) or reset to Normal. Applies immediately in live voice and chat without losing context.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("mood", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Target mood name, id, or Hindi/Hinglish alias (e.g. 'happy', 'sad', 'focus', 'romantic', 'masti', 'khush', 'normal', or a custom mood name)")
+                        })
+                        put("action", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Optional: 'set' (default) or 'reset' to return to Normal mood")
+                        })
+                    })
+                    put("required", buildJsonArray { add("mood") })
+                })
+            },
+            buildJsonObject {
+                put("name", "get_mood")
+                put("description", "Check Venom AI's currently active mood, whether Venom Mood is enabled, and list available free or unlocked moods.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {})
+                })
             }
         )
 
