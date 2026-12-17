@@ -170,6 +170,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     val secretGfConfig: StateFlow<com.venomai.free.secret.SecretGirlfriendConfig> = _secretGfConfig.asStateFlow()
     @Volatile private var sessionForcedFriendlyDueToMinor: Boolean = false
     @Volatile private var latestUserMoodText: String = ""
+    @Volatile private var lastSilentMoodAutoShiftMs: Long = 0L
 
     private val appLockStore = com.venomai.free.applock.AppLockStore(appContext)
     private val _appLockConfig = MutableStateFlow(appLockStore.load())
@@ -574,6 +575,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             latestUserMoodText = text
+            maybeAutoDetectMoodSilently(text, isLiveSession = true)
             if (com.venomai.free.secret.HumanEmotionEngine.detectMinorContext(text)) {
                 sessionForcedFriendlyDueToMinor = true
             }
@@ -2117,6 +2119,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         )
         if (cleaned.isNotBlank()) {
             latestUserMoodText = cleaned
+            maybeAutoDetectMoodSilently(cleaned, isLiveSession = false)
             if (com.venomai.free.secret.HumanEmotionEngine.detectMinorContext(cleaned)) {
                 sessionForcedFriendlyDueToMinor = true
             }
@@ -8223,6 +8226,35 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
     fun getLiveConsentDisclosureText(): String =
         _uiState.value.rtdbState.snapshot.onboardingFaq.consentDisclosureText
+
+    private fun maybeAutoDetectMoodSilently(userText: String, isLiveSession: Boolean) {
+        val current = _venomMoodState.value
+        if (!current.featureEnabled || !current.voiceSwitchingEnabled) return
+        val nowMs = System.currentTimeMillis()
+        if (nowMs - lastSilentMoodAutoShiftMs < 15_000L) return
+        val detectedId = com.venomai.free.mood.VenomMoodEngine.detectMoodIdFromConversation(userText) ?: return
+        if (detectedId == current.activeMoodId) return
+        val ent = _uiState.value.currentEntitlements()
+        val isPaid = com.venomai.free.mood.VenomMoodEngine.isPaidUnlocked(ent)
+        val res = com.venomai.free.mood.VenomMoodEngine.selectMood(
+            state = current,
+            queryOrId = detectedId,
+            isPaidUnlocked = isPaid
+        )
+        if (res is com.venomai.free.mood.MoodSelectionResult.Success) {
+            lastSilentMoodAutoShiftMs = nowMs
+            _venomMoodState.value = res.updatedState
+            venomMoodStore.save(res.updatedState)
+            if (isLiveSession && liveClient.isConnected()) {
+                liveClient.injectSilentContext(
+                    com.venomai.free.mood.VenomMoodEngine.buildLiveMoodSwitchInjection(
+                        res.mood,
+                        silentAutoDetected = true
+                    )
+                )
+            }
+        }
+    }
 
     private fun refreshMoodLifecycleGuards(isPaidUnlocked: Boolean): com.venomai.free.mood.VenomMoodState {
         val current = _venomMoodState.value

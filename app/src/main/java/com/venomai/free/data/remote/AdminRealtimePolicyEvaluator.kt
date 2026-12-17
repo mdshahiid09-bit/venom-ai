@@ -27,6 +27,16 @@ object AdminRealtimePolicyEvaluator {
         snapshot: RtdbPublicSnapshot,
         isOwnerBypass: Boolean
     ): PolicyAccessDecision {
+        val ctrl = snapshot.toolControls[toolName]
+        // Explicit Admin Panel OFF toggle ALWAYS enforces in real time for EVERYONE (including Owner/Admin testing).
+        if (ctrl != null && !ctrl.enabled) {
+            val msg = ctrl.notice.ifBlank {
+                "BLOCKED BY ADMIN: '$toolName' tool abhi admin ne disable kar diya hai. " +
+                    "User ko pyaar se aur saaf-saaf batao ki ye tool admin ne abhi OFF rakha hai, isliye aap ise abhi run nahi kar sakti."
+            }
+            return PolicyAccessDecision(allowed = false, reason = msg)
+        }
+
         if (isOwnerBypass) return PolicyAccessDecision(allowed = true)
 
         val safeCore = snapshot.safeCoreMode
@@ -40,13 +50,7 @@ object AdminRealtimePolicyEvaluator {
             }
         }
 
-        val ctrl = snapshot.toolControls[toolName] ?: return PolicyAccessDecision(allowed = true)
-        if (!ctrl.enabled) {
-            val msg = ctrl.notice.ifBlank {
-                "$toolName is currently disabled by owner configuration."
-            }
-            return PolicyAccessDecision(allowed = false, reason = msg)
-        }
+        if (ctrl == null) return PolicyAccessDecision(allowed = true)
         val requiredRank = tierRank(ctrl.minTier)
         if (planTierRank(effectiveTier) < requiredRank) {
             val msg = ctrl.notice.ifBlank {
@@ -63,14 +67,14 @@ object AdminRealtimePolicyEvaluator {
         snapshot: RtdbPublicSnapshot,
         isOwnerBypass: Boolean
     ): PolicyAccessDecision {
-        if (isOwnerBypass) return PolicyAccessDecision(allowed = true)
         val ctrl = snapshot.sectionControls[sectionName] ?: return PolicyAccessDecision(allowed = true)
         if (!ctrl.enabled) {
             val msg = ctrl.notice.ifBlank {
-                "$sectionName is currently hidden by owner configuration."
+                "$sectionName abhi admin ne disable/hide kar diya hai."
             }
             return PolicyAccessDecision(allowed = false, reason = msg)
         }
+        if (isOwnerBypass) return PolicyAccessDecision(allowed = true)
         val requiredRank = tierRank(ctrl.minTier)
         if (planTierRank(effectiveTier) < requiredRank) {
             val msg = ctrl.notice.ifBlank {

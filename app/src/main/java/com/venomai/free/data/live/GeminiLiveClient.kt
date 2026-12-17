@@ -1911,7 +1911,7 @@ class GeminiLiveClient(
                 "set_wifi", "set_bluetooth", "set_dnd", "open_system_settings_panel", "read_screen_tool",
                 "screen_action_tool", "remember", "list_memories", "web_search_tool", "get_calendar_agenda",
                 "morning_daily_briefing", "smart_voice_scheduled_reminder", "whatsapp_automation_gateway",
-                "task_agent_gateway", "proactive_screen_companion", "youtube_automation_gateway"
+                "task_agent_gateway", "proactive_screen_companion", "youtube_automation_gateway", "set_mood", "get_mood"
             )
             val fullArr = buildAllToolsJsonArray(
                 includeGoogleSearch = false,

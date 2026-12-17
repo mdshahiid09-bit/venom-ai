@@ -134,4 +134,13 @@ class VenomMoodEngineTest {
         assertTrue(crisisPrompt.contains("Drop all mood/persona acting"))
         assertNotNull(VenomMoodEngine.resolveMoodByQuery("padhai", state))
     }
+
+    @Test
+    fun detectMoodIdFromConversation_detectsClearHinglishAndSkipsNeutralCommands() {
+        assertEquals("sad", com.venomai.free.mood.VenomMoodEngine.detectMoodIdFromConversation("yaar aaj bahut dukhi hoon"))
+        assertEquals("angry", com.venomai.free.mood.VenomMoodEngine.detectMoodIdFromConversation("dimag kharab ho gaya mera"))
+        assertEquals("study", com.venomai.free.mood.VenomMoodEngine.detectMoodIdFromConversation("exam ki taiyari karni hai"))
+        assertEquals(null, com.venomai.free.mood.VenomMoodEngine.detectMoodIdFromConversation("torch on karo"))
+        assertEquals(null, com.venomai.free.mood.VenomMoodEngine.detectMoodIdFromConversation("time kya hua"))
+    }
 }

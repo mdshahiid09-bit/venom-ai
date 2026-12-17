@@ -68,6 +68,8 @@ class RealtimeAdminGovernanceTest {
         // Without safe core mode, per-tool & per-section locks enforce cleanly
         val normalSnap = snap.copy(safeCoreMode = RemoteSafeCoreMode(enabled = false))
         assertFalse(AdminRealtimePolicyEvaluator.evaluateToolAccess("play_youtube", PlanTier.MAX, normalSnap, false).allowed)
+        // Explicit Admin OFF toggle MUST also block when Owner/Admin tests on own device
+        assertFalse(AdminRealtimePolicyEvaluator.evaluateToolAccess("play_youtube", PlanTier.MAX, normalSnap, true).allowed)
         val tierLock = AdminRealtimePolicyEvaluator.evaluateToolAccess("generate_image", PlanTier.PRO, normalSnap, false)
         assertFalse(tierLock.allowed)
         assertTrue(tierLock.requiresUpgrade)
