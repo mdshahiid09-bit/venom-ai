@@ -8238,8 +8238,9 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         val isPaid = com.venomai.free.mood.VenomMoodEngine.isPaidUnlocked(ent)
         val res = com.venomai.free.mood.VenomMoodEngine.selectMood(
             state = current,
-            queryOrId = detectedId,
-            isPaidUnlocked = isPaid
+            moodIdOrQuery = detectedId,
+            isPaidUnlocked = isPaid,
+            todayLocalDate = venomMoodStore.todayIsoDate()
         )
         if (res is com.venomai.free.mood.MoodSelectionResult.Success) {
             lastSilentMoodAutoShiftMs = nowMs
