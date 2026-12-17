@@ -31,6 +31,14 @@ class AIToolOrchestrator(
     private val launchTools = setOf("open_app", "play_youtube", "send_whatsapp_message", "call_contact")
     private val liveStatusTools = setOf("get_time", "get_battery", "get_device_info", "get_storage_info", "get_network_info", "audio_routing_and_bt_info", "smart_thermal_cooling_guard", "get_calendar_agenda", "morning_daily_briefing", "get_brightness", "get_wifi_status", "get_bluetooth_status", "get_dnd_status", "get_recent_notifications")
     private val chainRepeatableTools = setOf("set_torch", "screen_action_tool", "read_screen_tool", "set_volume", "set_brightness", "whatsapp_automation_gateway", "send_whatsapp_message")
+    private val viewModelRoutedTools = setOf(
+        "auto_update_app",
+        "proactive_screen_companion",
+        "set_mood",
+        "get_mood",
+        "telegram_automation_gateway",
+        "youtube_automation_gateway"
+    )
     private var lastToolSignature: String = ""
     private var consecutiveSameSignatureCount: Int = 0
 
@@ -151,7 +159,7 @@ class AIToolOrchestrator(
             suspend fun runOnce(): ToolExecutionResult = withContext(Dispatchers.IO) {
                 try {
                     withTimeout(timeoutMs) {
-                        if ((AppToolRegistry.isApprovedAppTool(call.name) || call.name == "run_website" || call.name == "set_ui_design_tool" || call.name in com.venomai.free.data.tools.VenomToolRegistry.GATEWAY_TOOL_NAMES || com.venomai.free.overlay.data.OverlayAiToolHandler.handles(call.name)) && customAppToolExecutor != null) {
+                        if ((AppToolRegistry.isApprovedAppTool(call.name) || call.name in viewModelRoutedTools || call.name == "run_website" || call.name == "set_ui_design_tool" || call.name in com.venomai.free.data.tools.VenomToolRegistry.GATEWAY_TOOL_NAMES || com.venomai.free.overlay.data.OverlayAiToolHandler.handles(call.name)) && customAppToolExecutor != null) {
                             customAppToolExecutor(call) ?: ToolExecutionResult(
                                 responseText = "${call.name} failed: no handler registered",
                                 chatNotice = "handler missing",
