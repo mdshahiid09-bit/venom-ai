@@ -397,7 +397,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
     }
 
     fun openGoogleAiStudio() {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey")).apply {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(viewModel.getEffectiveGoogleAiStudioUrl())).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         try {

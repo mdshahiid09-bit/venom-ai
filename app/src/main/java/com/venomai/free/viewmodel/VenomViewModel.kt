@@ -1435,6 +1435,12 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 syncAudioEngineOwnerGate()
+                val rp = snapshot.runtimePolicy
+                com.venomai.free.automation.ScreenVisionPrivacyGuard.updateRemotePolicy(
+                    screenVisionEnabledGlobally = rp.screenVisionEnabledGlobally,
+                    extraPackages = rp.extraVisionBlockedPackages,
+                    extraKeywords = rp.extraVisionBlockedKeywords
+                )
                 val current = _uiState.value
                 val currentEnt = current.currentEntitlements()
                 if (snapshot.featureFlags.announcementsEnabled && snapshot.announcements.isNotEmpty()) {
@@ -1843,8 +1849,17 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         startFreeVoiceUsageTickerIfNeeded()
+        val planSanitizedModel = PlanEntitlementEngine.sanitizeModelForPlan(rawSettings.modelId, ent)
+        val governedStartModel = com.venomai.free.data.remote.AdminPhaseBPolicyEvaluator.resolveGovernedLiveModel(
+            requestedModelId = planSanitizedModel,
+            fallbackDefaultModelId = COMPAT_LIVE_FALLBACK_MODEL,
+            governance = _uiState.value.rtdbState.snapshot.apiGovernance
+        )
+        if (governedStartModel.wasOverridden) {
+            addLog("API_GOV", governedStartModel.reason)
+        }
         val settings = rawSettings.copy(
-            modelId = PlanEntitlementEngine.sanitizeModelForPlan(rawSettings.modelId, ent),
+            modelId = governedStartModel.effectiveModelId,
             voiceName = PlanEntitlementEngine.sanitizeVoiceForPlan(resolveMoodVoiceForNextSession(rawSettings.voiceName, ent), ent),
             orbStyleId = PlanEntitlementEngine.sanitizeOrbForPlan(rawSettings.orbStyleId, ent)
         )
@@ -1866,7 +1881,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         triedLiveFallbackModels.clear()
         _uiState.update {
             it.copy(
-                activeLiveModelId = it.settings.modelId,
+                activeLiveModelId = settings.modelId,
                 isUsingFallbackLiveModel = false
             )
         }
@@ -4542,7 +4557,12 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             ""
         }
         val baseSettings = if (adminLiveOverride.isNotEmpty()) settings.copy(modelId = adminLiveOverride) else settings
-        val rawEffectiveSettings = liveFallbackModelOverride?.let { baseSettings.copy(modelId = it) } ?: baseSettings
+        val governedReconnectModel = com.venomai.free.data.remote.AdminPhaseBPolicyEvaluator.resolveGovernedLiveModel(
+            requestedModelId = liveFallbackModelOverride ?: baseSettings.modelId,
+            fallbackDefaultModelId = COMPAT_LIVE_FALLBACK_MODEL,
+            governance = current.rtdbState.snapshot.apiGovernance
+        )
+        val rawEffectiveSettings = baseSettings.copy(modelId = governedReconnectModel.effectiveModelId)
         val effectiveSettings = if (girlfriendMode.enabled) {
             val lockedFemaleVoice = com.venomai.free.data.model.GirlfriendVoiceEngine.resolveLockedFemaleVoiceId(girlfriendMode.femaleVoiceId)
             rawEffectiveSettings.copy(voiceName = lockedFemaleVoice, venomGender = "female")
@@ -7981,11 +8001,50 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             secondsUsedToday = state.dailyVoiceSecondsUsed
         )
         val nudgeBlock = nudge.spokenPromptDirective
-        // Top priority order: Mandatory Venom Rules -> Quota/Renewal Emotional Nudge -> Music/YouTube Prefs -> Mode -> Favourites -> Secret GF -> Admin Diagnostics
-        return listOf(homeBlock, rulesBlock, moodBlock, nudgeBlock, musicBlock, modeBlock, favSummary, secretBlock, extra, base)
+        val nowMs = System.currentTimeMillis()
+        val daysLeft = if (state.licenseState.expiresAtMs > nowMs) {
+            ((state.licenseState.expiresAtMs - nowMs) / 86_400_000L).toInt().coerceAtLeast(1)
+        } else {
+            0
+        }
+        val proPrice = state.rtdbState.snapshot.plans
+            .firstOrNull { it.id.equals("PRO", ignoreCase = true) }
+            ?.let { kotlin.math.round(it.effectivePriceInr()).toInt().toString() }
+            .orEmpty()
+        val adminVoiceBlock = com.venomai.free.data.remote.AdminPhaseBPolicyEvaluator.buildLiveVoiceDirectivesBlock(
+            greetings = state.rtdbState.snapshot.voiceGreetings,
+            vars = com.venomai.free.data.remote.GreetingTemplateVariables(
+                userName = state.userProfile.nickname.ifBlank { state.userProfile.name },
+                planName = state.licenseState.planTier.name,
+                daysLeft = daysLeft,
+                newVersion = state.rtdbState.snapshot.versionPolicy.latestVersionName,
+                priceInr = proPrice
+            ),
+            hasUpdateAvailable = state.updateState is UpdateUiState.UpdateRequired,
+            isFreeUnlicensed = !state.licenseState.hasActivePaidOrEvalAccess(),
+            isPlanExpired = state.licenseState.status == com.venomai.free.data.model.LicenseStatus.EXPIRED
+        )
+        // Top priority order: Mandatory Venom Rules -> Admin Realtime Prompt/Greetings -> Quota/Renewal Emotional Nudge -> Music/YouTube Prefs -> Mode -> Favourites -> Secret GF -> Admin Diagnostics
+        return listOf(homeBlock, rulesBlock, adminVoiceBlock, moodBlock, nudgeBlock, musicBlock, modeBlock, favSummary, secretBlock, extra, base)
             .filter { it.isNotBlank() }
             .joinToString("\n\n")
     }
+
+    fun getEffectiveGoogleAiStudioUrl(): String =
+        com.venomai.free.data.remote.AdminPhaseBPolicyEvaluator.resolveGoogleAiStudioUrl(
+            _uiState.value.rtdbState.snapshot.apiGovernance
+        )
+
+    fun getEffectiveYoutubeTutorialUrl(): String =
+        com.venomai.free.data.remote.AdminPhaseBPolicyEvaluator.resolveYoutubeTutorialUrl(
+            _uiState.value.rtdbState.snapshot.apiGovernance
+        )
+
+    fun getEffectiveDailyImageQuota(): Int =
+        com.venomai.free.data.remote.AdminPhaseBPolicyEvaluator.resolveDailyImageQuota(
+            tier = _uiState.value.currentEntitlements().effectivePlan,
+            governance = _uiState.value.rtdbState.snapshot.apiGovernance
+        )
 
     private fun refreshMoodLifecycleGuards(isPaidUnlocked: Boolean): com.venomai.free.mood.VenomMoodState {
         val current = _venomMoodState.value

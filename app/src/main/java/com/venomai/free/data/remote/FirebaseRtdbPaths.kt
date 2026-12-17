@@ -26,6 +26,9 @@ object FirebaseRtdbPaths {
     const val PUBLIC_SECTION_CONTROLS: String = "public/section_controls"
     const val PUBLIC_SAFE_CORE_MODE: String = "public/safe_core_mode"
     const val PUBLIC_URGENT_TICKER: String = "public/urgent_ticker"
+    const val PUBLIC_VOICE_GREETINGS: String = "public/voice_greetings"
+    const val PUBLIC_API_GOVERNANCE: String = "public/api_governance"
+    const val PUBLIC_RUNTIME_POLICY: String = "public/runtime_policy"
 
     /**
      * Per-key read-only status node for Part 4 customer license verification.

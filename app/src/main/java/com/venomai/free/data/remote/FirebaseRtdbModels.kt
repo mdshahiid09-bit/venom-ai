@@ -301,6 +301,42 @@ data class RemoteUserGovernanceState(
 }
 
 @Serializable
+data class RemoteVoiceGreetingsConfig(
+    val enabled: Boolean = true,
+    val updateAvailablePrompt: String = "",
+    val noLicensePrompt: String = "",
+    val planExpiredPrompt: String = "",
+    val festivalPrompt: String = "",
+    val globalSystemPromptAppend: String = "",
+    val updatedAtMs: Long = 0L
+)
+
+@Serializable
+data class RemoteApiGovernanceConfig(
+    val googleAiStudioUrl: String = "https://aistudio.google.com/apikey",
+    val youtubeTutorialUrl: String = "",
+    val allowedLiveModels: List<String> = emptyList(),
+    val blockedModels: List<String> = emptyList(),
+    val freeDailyImageQuota: Int = 3,
+    val proDailyImageQuota: Int = 25,
+    val maxDailyImageQuota: Int = 100,
+    val updatedAtMs: Long = 0L
+)
+
+@Serializable
+data class RemoteRuntimePolicyConfig(
+    val extraVisionBlockedPackages: List<String> = emptyList(),
+    val extraVisionBlockedKeywords: List<String> = emptyList(),
+    val wakeWordEnabledGlobally: Boolean = true,
+    val screenVisionEnabledGlobally: Boolean = true,
+    val thermalMildCelsius: Int = 40,
+    val thermalAutoCoolCelsius: Int = 44,
+    val orbIdleFpsCap: Int = 30,
+    val orbActiveFpsCap: Int = 60,
+    val updatedAtMs: Long = 0L
+)
+
+@Serializable
 data class RtdbPublicSnapshot(
     val schemaVersion: Int = FirebaseRtdbPaths.SCHEMA_VERSION,
     val appConfig: RemoteAppConfig = RemoteAppConfig(),
@@ -316,6 +352,9 @@ data class RtdbPublicSnapshot(
     val sectionControls: Map<String, RemoteSectionControl> = emptyMap(),
     val safeCoreMode: RemoteSafeCoreMode = RemoteSafeCoreMode(),
     val urgentTicker: RemoteUrgentTicker = RemoteUrgentTicker(),
+    val voiceGreetings: RemoteVoiceGreetingsConfig = RemoteVoiceGreetingsConfig(),
+    val apiGovernance: RemoteApiGovernanceConfig = RemoteApiGovernanceConfig(),
+    val runtimePolicy: RemoteRuntimePolicyConfig = RemoteRuntimePolicyConfig(),
     val syncedAtMs: Long = 0L
 )
 
@@ -529,6 +568,42 @@ object RtdbPayloadMapper {
             updatedAtMs = asLong(tickerMap?.get("updatedAtMs"))
         )
 
+        val vgMap = root["voice_greetings"] as? Map<*, *>
+        val voiceGreetings = RemoteVoiceGreetingsConfig(
+            enabled = asBoolean(vgMap?.get("enabled"), true),
+            updateAvailablePrompt = asString(vgMap?.get("updateAvailablePrompt")),
+            noLicensePrompt = asString(vgMap?.get("noLicensePrompt")),
+            planExpiredPrompt = asString(vgMap?.get("planExpiredPrompt")),
+            festivalPrompt = asString(vgMap?.get("festivalPrompt")),
+            globalSystemPromptAppend = asString(vgMap?.get("globalSystemPromptAppend")),
+            updatedAtMs = asLong(vgMap?.get("updatedAtMs"))
+        )
+
+        val apiGovMap = root["api_governance"] as? Map<*, *>
+        val apiGovernance = RemoteApiGovernanceConfig(
+            googleAiStudioUrl = asString(apiGovMap?.get("googleAiStudioUrl")).ifBlank { "https://aistudio.google.com/apikey" },
+            youtubeTutorialUrl = asString(apiGovMap?.get("youtubeTutorialUrl")),
+            allowedLiveModels = asStringList(apiGovMap?.get("allowedLiveModels")),
+            blockedModels = asStringList(apiGovMap?.get("blockedModels")),
+            freeDailyImageQuota = asInt(apiGovMap?.get("freeDailyImageQuota"), 3).coerceIn(0, 500),
+            proDailyImageQuota = asInt(apiGovMap?.get("proDailyImageQuota"), 25).coerceIn(0, 1000),
+            maxDailyImageQuota = asInt(apiGovMap?.get("maxDailyImageQuota"), 100).coerceIn(0, 5000),
+            updatedAtMs = asLong(apiGovMap?.get("updatedAtMs"))
+        )
+
+        val rpMap = root["runtime_policy"] as? Map<*, *>
+        val runtimePolicy = RemoteRuntimePolicyConfig(
+            extraVisionBlockedPackages = asStringList(rpMap?.get("extraVisionBlockedPackages")),
+            extraVisionBlockedKeywords = asStringList(rpMap?.get("extraVisionBlockedKeywords")),
+            wakeWordEnabledGlobally = asBoolean(rpMap?.get("wakeWordEnabledGlobally"), true),
+            screenVisionEnabledGlobally = asBoolean(rpMap?.get("screenVisionEnabledGlobally"), true),
+            thermalMildCelsius = asInt(rpMap?.get("thermalMildCelsius"), 40).coerceIn(34, 50),
+            thermalAutoCoolCelsius = asInt(rpMap?.get("thermalAutoCoolCelsius"), 44).coerceIn(36, 55),
+            orbIdleFpsCap = asInt(rpMap?.get("orbIdleFpsCap"), 30).coerceIn(10, 60),
+            orbActiveFpsCap = asInt(rpMap?.get("orbActiveFpsCap"), 60).coerceIn(20, 120),
+            updatedAtMs = asLong(rpMap?.get("updatedAtMs"))
+        )
+
         return RtdbPublicSnapshot(
             schemaVersion = appConfig.schemaVersion,
             appConfig = appConfig,
@@ -544,6 +619,9 @@ object RtdbPayloadMapper {
             sectionControls = sectionControlsMap,
             safeCoreMode = safeCoreMode,
             urgentTicker = urgentTicker,
+            voiceGreetings = voiceGreetings,
+            apiGovernance = apiGovernance,
+            runtimePolicy = runtimePolicy,
             syncedAtMs = syncedAtMs
         )
     }
