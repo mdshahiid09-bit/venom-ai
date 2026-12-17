@@ -1827,6 +1827,64 @@ class GeminiLiveClient(
                     })
                     put("required", buildJsonArray { add("action") })
                 })
+            },
+            buildJsonObject {
+                put("name", "youtube_automation_gateway")
+                put("description", "Real YouTube Data API v3 Automation (PRO/MAX/Admin): check live channel stats & recent videos for own channel or any @handle, manage multi-channel watchlist (up to 6 channels), detect new uploads & viral spikes, read video comments, post comment replies via OAuth (confirm first), edit video title/description/tags SEO via OAuth (confirm first), or toggle background WorkManager monitoring.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("action", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "One of: channel_status, add_watchlist, remove_watchlist, check_watchlist, read_comments, reply_comment, update_video_metadata, toggle_monitor")
+                        })
+                        put("handle", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "YouTube @handle, channel URL, or UC... channel ID")
+                        })
+                        put("video_id", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "YouTube video ID for read_comments or update_video_metadata")
+                        })
+                        put("comment_id", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Parent comment ID for reply_comment")
+                        })
+                        put("reply_text", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Reply text to post on YouTube comment")
+                        })
+                        put("title", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "New video title for update_video_metadata")
+                        })
+                        put("description", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "New video description for update_video_metadata")
+                        })
+                        put("tags", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Comma-separated tags for update_video_metadata")
+                        })
+                        put("is_own_channel", buildJsonObject {
+                            put("type", "BOOLEAN")
+                            put("description", "Set true if adding the user's own channel to watchlist")
+                        })
+                        put("confirmed", buildJsonObject {
+                            put("type", "BOOLEAN")
+                            put("description", "Must be true ONLY after explicit user confirmation for reply_comment or update_video_metadata")
+                        })
+                        put("enabled", buildJsonObject {
+                            put("type", "BOOLEAN")
+                            put("description", "true to enable or false to pause background monitor for toggle_monitor")
+                        })
+                        put("interval_minutes", buildJsonObject {
+                            put("type", "INTEGER")
+                            put("description", "Monitor interval in minutes (15, 30, or 60)")
+                        })
+                    })
+                    put("required", buildJsonArray { add("action") })
+                })
             }
         )
 

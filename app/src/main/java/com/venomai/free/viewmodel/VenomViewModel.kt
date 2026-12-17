@@ -451,6 +451,10 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private val telegramApiClient = com.venomai.free.telegram.TelegramApiClient()
     private val _telegramState = MutableStateFlow(buildInitialTelegramUiState())
     val telegramState: StateFlow<com.venomai.free.telegram.TelegramRuntimeUiState> = _telegramState.asStateFlow()
+    private val youtubeStore = com.venomai.free.youtube.YouTubeAutomationStore(appContext)
+    private val youtubeApiClient = com.venomai.free.youtube.YouTubeDataApiClient()
+    private val _youtubeState = MutableStateFlow(youtubeStore.buildState())
+    val youtubeState: StateFlow<com.venomai.free.youtube.YouTubeAutomationState> = _youtubeState.asStateFlow()
     @Volatile private var companionSleepAudioMuted: Boolean = false
     @Volatile private var companionPrivacyStopped: Boolean = false
     @Volatile private var companionAutoSpeechEnabled: Boolean = false
@@ -2442,6 +2446,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             "set_mood" -> executeSetMoodTool(call, isLiveSession)
             "get_mood" -> executeGetMoodTool()
             "telegram_automation_gateway" -> executeTelegramAutomationTool(call)
+            "youtube_automation_gateway" -> executeYouTubeAutomationTool(call)
             else -> ToolExecutionResult(
                 responseText = "Unknown app tool: ${call.name}",
                 chatNotice = "unknown tool",
@@ -8027,7 +8032,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             isPlanExpired = state.licenseState.status == com.venomai.free.data.model.LicenseStatus.EXPIRED
         )
         // Top priority order: Mandatory Venom Rules -> Admin Realtime Prompt/Greetings -> Quota/Renewal Emotional Nudge -> Music/YouTube Prefs -> Mode -> Favourites -> Secret GF -> Admin Diagnostics
-        return listOf(homeBlock, rulesBlock, adminVoiceBlock, moodBlock, nudgeBlock, musicBlock, modeBlock, favSummary, secretBlock, extra, base)
+        val ytBlock = com.venomai.free.youtube.YouTubeAutomationEngine.buildAiContextSummary(_youtubeState.value)
+        return listOf(homeBlock, rulesBlock, adminVoiceBlock, moodBlock, nudgeBlock, ytBlock, musicBlock, modeBlock, favSummary, secretBlock, extra, base)
             .filter { it.isNotBlank() }
             .joinToString("\n\n")
     }
@@ -8775,5 +8781,395 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(snackbarMessage = msg) }
         }
         addLog("FAVORITE_CONTACTS", "WhatsApp ${contact.name}: $msg", isError = res.isFailure)
+    }
+
+    // === YOUTUBE DATA API v3 AUTOMATION (PRO / MAX) ===
+    private fun refreshYouTubeUiState(isBusy: Boolean = false, statusMessage: String = _youtubeState.value.statusMessage) {
+        _youtubeState.value = youtubeStore.buildState(isBusy = isBusy, statusMessage = statusMessage)
+    }
+
+    fun saveYouTubeApiKey(rawKey: String) {
+        val clean = rawKey.trim()
+        if (clean.length < 20) {
+            refreshYouTubeUiState(statusMessage = "Please enter a valid YouTube Data API v3 key.")
+            return
+        }
+        youtubeStore.saveApiKey(clean)
+        refreshYouTubeUiState(statusMessage = "YouTube Data API v3 key saved securely.")
+    }
+
+    fun clearYouTubeApiKey() {
+        youtubeStore.clearApiKey()
+        toggleYouTubeAutoMonitor(false, _youtubeState.value.config.monitorIntervalMinutes)
+        refreshYouTubeUiState(statusMessage = "YouTube Data API key removed.")
+    }
+
+    fun saveYouTubeOAuthToken(rawToken: String) {
+        val clean = rawToken.trim().removePrefix("Bearer ").trim()
+        if (clean.length < 16) {
+            refreshYouTubeUiState(statusMessage = "Please enter a valid OAuth Bearer access token.")
+            return
+        }
+        youtubeStore.saveOAuthToken(clean)
+        refreshYouTubeUiState(statusMessage = "YouTube OAuth token saved securely for replies & SEO edits.")
+    }
+
+    fun clearYouTubeOAuthToken() {
+        youtubeStore.clearOAuthToken()
+        refreshYouTubeUiState(statusMessage = "YouTube OAuth token disconnected.")
+    }
+
+    fun toggleYouTubeAutoMonitor(enabled: Boolean, intervalMinutes: Int) {
+        val safeMins = intervalMinutes.coerceIn(15, 360)
+        val updated = youtubeStore.loadConfig().copy(
+            autoMonitorEnabled = enabled,
+            monitorIntervalMinutes = safeMins
+        )
+        youtubeStore.saveConfig(updated)
+        com.venomai.free.youtube.YouTubeMonitorWorker.syncSchedule(appContext, enabled, safeMins)
+        refreshYouTubeUiState(
+            statusMessage = if (enabled) "Background YouTube monitor active (every ${safeMins}m)." else "Background YouTube monitor paused."
+        )
+    }
+
+    fun addTrackedYouTubeChannel(rawHandleOrId: String, isOwnChannel: Boolean) {
+        val apiKey = youtubeStore.loadApiKey()
+        if (apiKey.isBlank()) {
+            refreshYouTubeUiState(statusMessage = "Save your YouTube Data API v3 key first.")
+            return
+        }
+        val existing = youtubeStore.loadTrackedChannels()
+        if (existing.size >= com.venomai.free.youtube.YouTubeAutomationEngine.MAX_WATCHLIST_CHANNELS) {
+            refreshYouTubeUiState(statusMessage = "Watchlist full (max ${com.venomai.free.youtube.YouTubeAutomationEngine.MAX_WATCHLIST_CHANNELS} channels).")
+            return
+        }
+        refreshYouTubeUiState(isBusy = true, statusMessage = "Fetching channel from YouTube...")
+        viewModelScope.launch {
+            val res = youtubeApiClient.fetchChannelWithRecentVideos(
+                apiKey = apiKey,
+                handleOrId = rawHandleOrId,
+                isOwnChannel = isOwnChannel
+            )
+            youtubeStore.recordQuotaUnits(3)
+            val ch = res.getOrNull()
+            if (ch != null) {
+                val merged = (existing.filterNot { it.channelId == ch.channelId } + ch)
+                    .sortedByDescending { it.isOwnChannel }
+                youtubeStore.saveTrackedChannels(merged)
+                if (isOwnChannel) {
+                    youtubeStore.saveConfig(youtubeStore.loadConfig().copy(ownChannelHandle = ch.handle))
+                }
+                refreshYouTubeUiState(isBusy = false, statusMessage = "Tracking ${ch.title} (${ch.handle}).")
+            } else {
+                refreshYouTubeUiState(isBusy = false, statusMessage = res.exceptionOrNull()?.message ?: "Failed to fetch channel.")
+            }
+        }
+    }
+
+    fun removeTrackedYouTubeChannel(channelId: String) {
+        val remaining = youtubeStore.loadTrackedChannels().filterNot { it.channelId == channelId }
+        youtubeStore.saveTrackedChannels(remaining)
+        refreshYouTubeUiState(statusMessage = "Channel removed from watchlist.")
+    }
+
+    fun syncAllYouTubeChannels() {
+        val apiKey = youtubeStore.loadApiKey()
+        val channels = youtubeStore.loadTrackedChannels()
+        if (apiKey.isBlank() || channels.isEmpty()) {
+            refreshYouTubeUiState(statusMessage = "Add API key and at least one channel first.")
+            return
+        }
+        refreshYouTubeUiState(isBusy = true, statusMessage = "Syncing ${channels.size} channel(s)...")
+        viewModelScope.launch {
+            val updated = mutableListOf<com.venomai.free.youtube.TrackedYouTubeChannel>()
+            val newEvents = mutableListOf<com.venomai.free.youtube.YouTubeMonitorEvent>()
+            var quota = 0
+            for (ch in channels) {
+                val res = youtubeApiClient.fetchChannelWithRecentVideos(
+                    apiKey = apiKey,
+                    handleOrId = ch.channelId.ifBlank { ch.handle },
+                    isOwnChannel = ch.isOwnChannel,
+                    previous = ch
+                )
+                quota += 3
+                val fresh = res.getOrNull()
+                if (fresh != null) {
+                    updated.add(fresh)
+                    newEvents.addAll(com.venomai.free.youtube.YouTubeAutomationEngine.detectMonitorEvents(ch, fresh))
+                } else {
+                    updated.add(ch)
+                }
+            }
+            youtubeStore.saveTrackedChannels(updated)
+            youtubeStore.recordQuotaUnits(quota)
+            youtubeStore.saveConfig(youtubeStore.loadConfig().copy(lastMonitorCheckMs = System.currentTimeMillis()))
+            if (newEvents.isNotEmpty()) youtubeStore.appendMonitorEvents(newEvents)
+            val msg = if (newEvents.isNotEmpty()) {
+                "Synced ${updated.size} channels — ${newEvents.size} new alert(s) detected."
+            } else {
+                "Synced ${updated.size} channels. No new alerts."
+            }
+            refreshYouTubeUiState(isBusy = false, statusMessage = msg)
+        }
+    }
+
+    fun loadYouTubeVideoComments(videoId: String, videoTitle: String) {
+        val apiKey = youtubeStore.loadApiKey()
+        if (apiKey.isBlank()) {
+            refreshYouTubeUiState(statusMessage = "YouTube Data API key is required.")
+            return
+        }
+        refreshYouTubeUiState(isBusy = true, statusMessage = "Loading comments...")
+        viewModelScope.launch {
+            val res = youtubeApiClient.fetchVideoComments(apiKey, videoId, videoTitle)
+            youtubeStore.recordQuotaUnits(1)
+            val list = res.getOrNull()
+            if (list != null) {
+                youtubeStore.saveRecentComments(list)
+                refreshYouTubeUiState(isBusy = false, statusMessage = "Loaded ${list.size} comment(s) from '$videoTitle'.")
+            } else {
+                refreshYouTubeUiState(isBusy = false, statusMessage = res.exceptionOrNull()?.message ?: "Could not load comments.")
+            }
+        }
+    }
+
+    fun updateYouTubeCommentDraft(commentId: String, draft: String, selected: Boolean) {
+        val updated = youtubeStore.loadRecentComments().map { c ->
+            if (c.commentId == commentId) c.copy(draftReply = draft, selectedForBatch = selected) else c
+        }
+        youtubeStore.saveRecentComments(updated)
+        refreshYouTubeUiState()
+    }
+
+    fun postSingleYouTubeCommentReply(commentId: String, replyText: String) {
+        val token = youtubeStore.loadOAuthToken()
+        if (token.isBlank()) {
+            refreshYouTubeUiState(statusMessage = "Connect YouTube OAuth token to post replies.")
+            return
+        }
+        refreshYouTubeUiState(isBusy = true, statusMessage = "Posting reply to YouTube...")
+        viewModelScope.launch {
+            val res = youtubeApiClient.postCommentReply(token, commentId, replyText)
+            youtubeStore.recordQuotaUnits(50)
+            if (res.isSuccess) {
+                val updated = youtubeStore.loadRecentComments().map { c ->
+                    if (c.commentId == commentId) c.copy(replied = true, selectedForBatch = false) else c
+                }
+                youtubeStore.saveRecentComments(updated)
+                refreshYouTubeUiState(isBusy = false, statusMessage = "Reply posted live on YouTube.")
+            } else {
+                refreshYouTubeUiState(isBusy = false, statusMessage = res.exceptionOrNull()?.message ?: "Reply failed.")
+            }
+        }
+    }
+
+    fun postBatchYouTubeCommentReplies() {
+        val token = youtubeStore.loadOAuthToken()
+        if (token.isBlank()) {
+            refreshYouTubeUiState(statusMessage = "Connect YouTube OAuth token to post batch replies.")
+            return
+        }
+        val targets = youtubeStore.loadRecentComments().filter { it.selectedForBatch && it.draftReply.isNotBlank() && !it.replied }
+        if (targets.isEmpty()) return
+        refreshYouTubeUiState(isBusy = true, statusMessage = "Posting ${targets.size} approved replies...")
+        viewModelScope.launch {
+            var successCount = 0
+            val repliedIds = mutableSetOf<String>()
+            for (item in targets) {
+                val res = youtubeApiClient.postCommentReply(token, item.commentId, item.draftReply)
+                youtubeStore.recordQuotaUnits(50)
+                if (res.isSuccess) {
+                    successCount++
+                    repliedIds.add(item.commentId)
+                }
+            }
+            val updated = youtubeStore.loadRecentComments().map { c ->
+                if (c.commentId in repliedIds) c.copy(replied = true, selectedForBatch = false) else c
+            }
+            youtubeStore.saveRecentComments(updated)
+            refreshYouTubeUiState(isBusy = false, statusMessage = "Posted $successCount of ${targets.size} comment replies.")
+        }
+    }
+
+    fun updateYouTubeVideoMetadata(videoId: String, title: String, description: String, tagsCsv: String) {
+        val token = youtubeStore.loadOAuthToken()
+        if (token.isBlank()) {
+            refreshYouTubeUiState(statusMessage = "Connect YouTube OAuth token to edit video SEO.")
+            return
+        }
+        val tags = tagsCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        refreshYouTubeUiState(isBusy = true, statusMessage = "Updating video SEO on YouTube...")
+        viewModelScope.launch {
+            val res = youtubeApiClient.updateVideoMetadata(token, videoId, title, description, tags)
+            youtubeStore.recordQuotaUnits(50)
+            if (res.isSuccess) {
+                refreshYouTubeUiState(isBusy = false, statusMessage = "Video metadata updated live on YouTube.")
+            } else {
+                refreshYouTubeUiState(isBusy = false, statusMessage = res.exceptionOrNull()?.message ?: "Metadata update failed.")
+            }
+        }
+    }
+
+    private suspend fun executeYouTubeAutomationTool(call: LiveFunctionCall): ToolExecutionResult {
+        val ent = _uiState.value.currentEntitlements()
+        if (!com.venomai.free.youtube.YouTubeAutomationEngine.isPaidUnlocked(ent)) {
+            return ToolExecutionResult(
+                responseText = "YouTube Automation requires PRO or MAX plan. Ask the user to upgrade in Plans & License.",
+                chatNotice = "PRO/MAX required",
+                isError = true
+            )
+        }
+        val action = call.args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+        val apiKey = youtubeStore.loadApiKey()
+        val oauthToken = youtubeStore.loadOAuthToken()
+
+        return when (action) {
+            "channel_status" -> {
+                if (apiKey.isBlank()) {
+                    return ToolExecutionResult("YouTube Data API key is not configured yet. Ask the user to add it in Menu -> YouTube Automation.", "API key missing", isError = true)
+                }
+                val rawHandle = call.args["handle"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                    .ifBlank { youtubeStore.loadConfig().ownChannelHandle }
+                    .ifBlank { youtubeStore.loadTrackedChannels().firstOrNull()?.handle.orEmpty() }
+                if (rawHandle.isBlank()) {
+                    return ToolExecutionResult("No YouTube @handle specified or tracked yet. Ask the user for a channel @handle.", "Missing handle", isError = true)
+                }
+                val res = youtubeApiClient.fetchChannelWithRecentVideos(apiKey, rawHandle)
+                youtubeStore.recordQuotaUnits(3)
+                val ch = res.getOrNull() ?: return ToolExecutionResult(res.exceptionOrNull()?.message ?: "Channel lookup failed.", "Lookup failed", isError = true)
+                val latest = ch.recentVideos.take(3).joinToString("; ") { v ->
+                    "'${v.title}' (${com.venomai.free.youtube.YouTubeAutomationEngine.formatCompactNumber(v.viewCount)} views, ${v.likeCount} likes, id=${v.videoId})"
+                }
+                ToolExecutionResult(
+                    responseText = "Channel ${ch.title} (${ch.handle}): ${com.venomai.free.youtube.YouTubeAutomationEngine.formatCompactNumber(ch.subscriberCount)} subscribers, ${com.venomai.free.youtube.YouTubeAutomationEngine.formatCompactNumber(ch.viewCount)} total views, ${ch.videoCount} videos. Recent: $latest",
+                    chatNotice = "${ch.handle} synced"
+                )
+            }
+            "add_watchlist" -> {
+                if (apiKey.isBlank()) return ToolExecutionResult("YouTube Data API key not configured.", "API key missing", isError = true)
+                val handle = call.args["handle"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                val isOwn = call.args["is_own_channel"]?.jsonPrimitive?.contentOrNull?.equals("true", ignoreCase = true) == true
+                val existing = youtubeStore.loadTrackedChannels()
+                if (existing.size >= com.venomai.free.youtube.YouTubeAutomationEngine.MAX_WATCHLIST_CHANNELS) {
+                    return ToolExecutionResult("Watchlist is full (max ${com.venomai.free.youtube.YouTubeAutomationEngine.MAX_WATCHLIST_CHANNELS} channels).", "Watchlist full", isError = true)
+                }
+                val res = youtubeApiClient.fetchChannelWithRecentVideos(apiKey, handle, isOwnChannel = isOwn)
+                youtubeStore.recordQuotaUnits(3)
+                val ch = res.getOrNull() ?: return ToolExecutionResult(res.exceptionOrNull()?.message ?: "Could not add channel.", "Add failed", isError = true)
+                val merged = (existing.filterNot { it.channelId == ch.channelId } + ch).sortedByDescending { it.isOwnChannel }
+                youtubeStore.saveTrackedChannels(merged)
+                refreshYouTubeUiState(statusMessage = "Now tracking ${ch.title}.")
+                ToolExecutionResult("Added ${ch.title} (${ch.handle}) to YouTube watchlist (${merged.size}/${com.venomai.free.youtube.YouTubeAutomationEngine.MAX_WATCHLIST_CHANNELS}).", "Tracking ${ch.handle}")
+            }
+            "remove_watchlist" -> {
+                val handle = call.args["handle"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                val norm = com.venomai.free.youtube.YouTubeAutomationEngine.normalizeHandleOrId(handle)
+                val before = youtubeStore.loadTrackedChannels()
+                val after = before.filterNot {
+                    it.handle.equals(norm, ignoreCase = true) ||
+                        it.channelId.equals(handle, ignoreCase = true) ||
+                        it.title.equals(handle, ignoreCase = true)
+                }
+                youtubeStore.saveTrackedChannels(after)
+                refreshYouTubeUiState()
+                ToolExecutionResult("Removed '$handle' from YouTube watchlist (${after.size} remaining).", "Removed from watchlist")
+            }
+            "check_watchlist" -> {
+                if (apiKey.isBlank()) return ToolExecutionResult("YouTube Data API key not configured.", "API key missing", isError = true)
+                val channels = youtubeStore.loadTrackedChannels()
+                if (channels.isEmpty()) return ToolExecutionResult("Watchlist is empty. Ask user which @handle to track.", "Empty watchlist")
+                val updated = mutableListOf<com.venomai.free.youtube.TrackedYouTubeChannel>()
+                val alerts = mutableListOf<com.venomai.free.youtube.YouTubeMonitorEvent>()
+                for (ch in channels) {
+                    val res = youtubeApiClient.fetchChannelWithRecentVideos(apiKey, ch.channelId.ifBlank { ch.handle }, ch.isOwnChannel, ch)
+                    youtubeStore.recordQuotaUnits(3)
+                    val fresh = res.getOrNull()
+                    if (fresh != null) {
+                        updated.add(fresh)
+                        alerts.addAll(com.venomai.free.youtube.YouTubeAutomationEngine.detectMonitorEvents(ch, fresh))
+                    } else {
+                        updated.add(ch)
+                    }
+                }
+                youtubeStore.saveTrackedChannels(updated)
+                if (alerts.isNotEmpty()) youtubeStore.appendMonitorEvents(alerts)
+                refreshYouTubeUiState()
+                val summary = if (alerts.isNotEmpty()) {
+                    "New alerts: " + alerts.joinToString(" | ") { "${it.channelTitle}: ${it.message}" }
+                } else {
+                    "Checked ${updated.size} channels. No new uploads or viral spikes since last check. Latest: " +
+                        updated.joinToString("; ") { "${it.title}: '${it.lastKnownVideoTitle}'" }
+                }
+                ToolExecutionResult(summary, "Watchlist checked")
+            }
+            "read_comments" -> {
+                if (apiKey.isBlank()) return ToolExecutionResult("YouTube Data API key not configured.", "API key missing", isError = true)
+                val videoId = call.args["video_id"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                    .ifBlank { youtubeStore.loadTrackedChannels().firstOrNull()?.lastKnownVideoId.orEmpty() }
+                if (videoId.isBlank()) return ToolExecutionResult("No video_id provided or tracked yet.", "Missing video_id", isError = true)
+                val res = youtubeApiClient.fetchVideoComments(apiKey, videoId, maxResults = 10)
+                youtubeStore.recordQuotaUnits(1)
+                val list = res.getOrNull() ?: return ToolExecutionResult(res.exceptionOrNull()?.message ?: "Failed to read comments.", "Comments failed", isError = true)
+                youtubeStore.saveRecentComments(list)
+                refreshYouTubeUiState()
+                val formatted = list.take(8).joinToString(" | ") { "${it.authorName} (id=${it.commentId}): ${it.text.take(140)}" }
+                ToolExecutionResult("Latest ${list.size} comments on $videoId: $formatted", "Loaded ${list.size} comments")
+            }
+            "reply_comment" -> {
+                val confirmed = call.args["confirmed"]?.jsonPrimitive?.contentOrNull?.equals("true", ignoreCase = true) == true
+                val commentId = call.args["comment_id"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                val replyText = call.args["reply_text"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                if (!confirmed) {
+                    return ToolExecutionResult(
+                        "CONFIRMATION REQUIRED: Read this draft reply to the user and ask for explicit approval before calling reply_comment with confirmed=true. Draft for $commentId: "$replyText"",
+                        "Awaiting user confirm"
+                    )
+                }
+                if (oauthToken.isBlank()) return ToolExecutionResult("YouTube OAuth token is not configured in Menu -> YouTube Automation.", "OAuth missing", isError = true)
+                val res = youtubeApiClient.postCommentReply(oauthToken, commentId, replyText)
+                youtubeStore.recordQuotaUnits(50)
+                if (res.isSuccess) {
+                    ToolExecutionResult("Reply posted successfully to YouTube comment $commentId.", "Reply posted")
+                } else {
+                    ToolExecutionResult(res.exceptionOrNull()?.message ?: "Reply failed.", "Reply failed", isError = true)
+                }
+            }
+            "update_video_metadata" -> {
+                val confirmed = call.args["confirmed"]?.jsonPrimitive?.contentOrNull?.equals("true", ignoreCase = true) == true
+                val videoId = call.args["video_id"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                val title = call.args["title"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                val desc = call.args["description"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                val tagsCsv = call.args["tags"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                if (!confirmed) {
+                    return ToolExecutionResult(
+                        "CONFIRMATION REQUIRED: Show the proposed title/tags to the user and ask for explicit approval before calling update_video_metadata with confirmed=true. Video=$videoId, Title="$title"",
+                        "Awaiting user confirm"
+                    )
+                }
+                if (oauthToken.isBlank()) return ToolExecutionResult("YouTube OAuth token is not configured in Menu -> YouTube Automation.", "OAuth missing", isError = true)
+                val tags = tagsCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+                val res = youtubeApiClient.updateVideoMetadata(oauthToken, videoId, title, desc, tags)
+                youtubeStore.recordQuotaUnits(50)
+                if (res.isSuccess) {
+                    ToolExecutionResult("Video $videoId SEO metadata updated live on YouTube.", "SEO updated")
+                } else {
+                    ToolExecutionResult(res.exceptionOrNull()?.message ?: "Metadata update failed.", "SEO update failed", isError = true)
+                }
+            }
+            "toggle_monitor" -> {
+                val en = call.args["enabled"]?.jsonPrimitive?.contentOrNull?.equals("true", ignoreCase = true) == true
+                val mins = call.args["interval_minutes"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: youtubeStore.loadConfig().monitorIntervalMinutes
+                toggleYouTubeAutoMonitor(en, mins)
+                ToolExecutionResult(
+                    if (en) "Background YouTube channel monitor enabled (every ${mins}m)." else "Background YouTube channel monitor paused.",
+                    if (en) "Monitor ON" else "Monitor OFF"
+                )
+            }
+            else -> ToolExecutionResult(
+                "Unsupported youtube_automation_gateway action '$action'. Use channel_status, add_watchlist, remove_watchlist, check_watchlist, read_comments, reply_comment, update_video_metadata, or toggle_monitor.",
+                "Invalid action",
+                isError = true
+            )
+        }
     }
 }

@@ -32,7 +32,7 @@ fun MenuHubScreen(
     ) {
         VenomSectionHeroBanner(
             imageRes = R.drawable.bg_menu_hub_hero_banner,
-            badgeText = "⚡ NEURAL CORE",
+            badgeText = "NEURAL CORE",
             title = "Venom Command Hub",
             subtitle = "85+ real tools, live automation, voice & security modules.",
             accentColor = Color(0xFF38BDF8)
@@ -53,6 +53,15 @@ fun MenuHubScreen(
             subtitle = "Hybrid Bot API + Personal Notification Quick-Reply & BotFather Setup Guide.",
             badge = telegramBadge,
             onClick = { onNavigateSection(AppScreen.TelegramAutomationSection) }
+        )
+
+        SectionNavCard(
+            iconRes = R.drawable.ic_spark,
+            accent = VenomColors.CrimsonAccent,
+            title = "YouTube Automation",
+            subtitle = "Real Data API v3 @handle Watchlist, Live Stats, Viral Spike Alerts, Comment Replies & Video SEO.",
+            badge = "PRO",
+            onClick = { onNavigateSection(AppScreen.YouTubeAutomationSection) }
         )
 
         SectionNavCard(

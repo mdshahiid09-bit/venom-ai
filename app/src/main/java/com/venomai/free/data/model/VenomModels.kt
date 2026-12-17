@@ -496,6 +496,7 @@ sealed interface AppScreen {
     data object ScreenVisionControlSection : AppScreen
     data object VenomMoodSection : AppScreen
     data object TelegramAutomationSection : AppScreen
+    data object YouTubeAutomationSection : AppScreen
     data object IdentityLanguageStudioSection : AppScreen
     data object BackupRestoreSection : AppScreen
     data object ModeVoicesSection : AppScreen
