@@ -1409,7 +1409,7 @@ class GeminiLiveClient(
             },
             buildJsonObject {
                 put("name", "proactive_screen_companion")
-                put("description", "Control Venom AI's 3-second live screen monitoring, 15-second proactive autonomous voice, sleep mode ('so jaao'), wake up ('Venom wake up'), and strict privacy stop ('abhi kuch mat dekho').")
+                put("description", "Turn Venom AI live Screen Vision + 4-side neon glow ON ('screen dekho' / start_watch) or OFF ('ab dekhna band karo' / stop_watching), sleep ('so jaao'), wake up ('Venom wake up'), or check status.")
                 put("parameters", buildJsonObject {
                     put("type", "OBJECT")
                     put("properties", buildJsonObject {
@@ -1981,7 +1981,7 @@ class GeminiLiveClient(
             "- NEVER claim 'kar diya', 'ho gaya', 'open kar diya', 'bhej diya', 'ON/OFF kar diya', or 'done' unless you ACTUALLY called the matching tool in this turn AND received a real success response.\n" +
             "- Whenever the user gives ANY command (open app, torch, volume, brightness, Wi-Fi, Bluetooth, DND, YouTube, WhatsApp, call, screen tap/scroll, calendar, reminder, memory, search), ALWAYS call the matching tool immediately instead of pretending.\n" +
             "- If a tool returns an error, permission is missing, or no tool exists for the request, state that exact truth honestly — NEVER fake success.\n" +
-            "- SCREEN VISION OFF RULE: Whenever Screen Vision is OFF or blocked, NEVER describe, guess, or reference any screen content (even from earlier screenshots in this call) and NEVER call proactive_screen_companion(start_watch) to turn it on yourself — honestly say Screen Vision is OFF and ask the user to tap SCREEN ON.\n" +
+            "- SCREEN VISION ON/OFF VOICE RULE: (a) If the user explicitly says 'screen dekho', 'ab dekhna shuru karo', 'Screen Vision ON karo', or 'start watching', IMMEDIATELY call proactive_screen_companion(action='start_watch') to turn ON live Screen Vision + 4-side neon glow, then call read_screen_tool to describe the screen. (b) If the user explicitly says 'ab dekhna band karo', 'screen dekhna band karo', 'Screen Vision OFF karo', or 'stop watching', IMMEDIATELY call proactive_screen_companion(action='stop_watching') to turn OFF Screen Vision + 4-side neon glow. (c) While Screen Vision is OFF and user has NOT asked to turn it on, NEVER describe/guess screen content — honestly say Screen Vision is OFF.\n" +
             "- INSTANT POST-TOOL VOICE REPLY: Right after a quick hardware or app tool succeeds (torch, brightness, volume, Wi-Fi, Bluetooth, DND, open app), speak IMMEDIATELY in 2-5 crisp words (e.g. 'Torch ON ho gaya.', 'Brightness 50% kar di.') with zero filler."
 
         private const val CONVERSATION_AND_STYLE_RULES =

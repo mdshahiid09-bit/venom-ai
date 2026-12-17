@@ -7494,38 +7494,71 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             "wake_up", "wake", "start_watch" -> {
-                companionSleeping = false
-                companionSleepAudioMuted = false
-                if (com.venomai.free.automation.ScreenVisionPrivacyGuard.userManualOffLock) {
-                    companionPrivacyStopped = true
-                    _uiState.update { it.copy(statusMessage = "Listening", isScreenVisionActive = false) }
+                if (com.venomai.free.automation.ScreenVisionPrivacyGuard.remoteScreenVisionDisabled) {
                     return ToolExecutionResult(
-                        "BLOCKED: User manually turned Screen Vision OFF on the Home Screen button. You CANNOT turn Screen Vision back ON by voice. Honestly tell the user: 'Aapne Screen Vision OFF kiya hua hai, dekhne ke liye Home screen par SCREEN ON button tap kar dijiye.'",
-                        "Screen Vision OFF (Manual Lock)",
+                        "BLOCKED: Screen Vision is paused globally by owner runtime policy.",
+                        "Screen Vision Paused (Policy)",
                         isError = true
                     )
                 }
+                companionSleeping = false
+                companionSleepAudioMuted = false
                 companionPrivacyStopped = false
-                companionAutoSpeechEnabled = true
+                companionAutoSpeechEnabled = action == "wake_up" || action == "wake" || action == "start_watch"
                 lastProactiveSpeechAtMs = System.currentTimeMillis()
+                // Clear any previous manual OFF lock immediately because user explicitly commanded to watch screen
+                com.venomai.free.automation.ScreenVisionPrivacyGuard.userManualOffLock = false
+                com.venomai.free.automation.ScreenVisionPrivacyGuard.userScreenVisionEnabled = true
+                com.venomai.free.automation.ScreenVisionPrivacyGuard.pausedSensitiveApp = null
+                _uiState.update {
+                    it.copy(
+                        statusMessage = "Listening",
+                        isScreenVisionActive = true,
+                        screenVisionPausedSensitiveApp = null
+                    )
+                }
+                syncScreenVisionGlowOverlay(!com.venomai.free.automation.ThermalCoolingEngine.screenVisionThermalPaused)
+                val accRunning = com.venomai.free.data.tools.VenomAccessibilityService.isRunning()
                 if (liveClient.isConnected()) {
-                    _uiState.update { it.copy(statusMessage = "Listening") }
+                    liveClient.injectSilentContext(
+                        "[SCREEN VISION IS NOW 100% ON — FULL HIGH-CLARITY MODE]: User explicitly turned Screen Vision ON by voice. " +
+                            "Screen Vision & 4-side neon glow are active RIGHT NOW. NEVER say Screen Vision is OFF. " +
+                            "Call read_screen_tool if you need an immediate screenshot."
+                    )
                     startContinuousLiveScreenVision(respectAutoStartSetting = false)
                 }
-                ToolExecutionResult(
-                    "Proactive Screen Companion active: live screen watch enabled.",
-                    "Screen Companion ON"
-                )
+                if (!accRunning) {
+                    ToolExecutionResult(
+                        "Screen Vision & glow turned ON, but Venom Accessibility Service is not running yet. Honestly ask user to enable Accessibility Service in Permission Manager so screenshots can be captured.",
+                        "Enable Accessibility",
+                        isError = true
+                    )
+                } else {
+                    ToolExecutionResult(
+                        "Screen Vision & 4-side neon glow are NOW ON. You can see the screen — call read_screen_tool right now if the user asked what is on screen.",
+                        "Screen Vision ON"
+                    )
+                }
             }
             "stop_watching", "privacy_stop" -> {
                 companionPrivacyStopped = true
+                companionAutoSpeechEnabled = false
+                com.venomai.free.automation.ScreenVisionPrivacyGuard.userManualOffLock = true
                 com.venomai.free.automation.ScreenVisionPrivacyGuard.userScreenVisionEnabled = false
                 com.venomai.free.automation.ScreenVisionPrivacyGuard.pausedSensitiveApp = null
+                liveScreenVisionJob?.cancel()
+                liveScreenVisionJob = null
                 _uiState.update { it.copy(isScreenVisionActive = false, screenVisionPausedSensitiveApp = null) }
                 com.venomai.free.overlay.edge.EdgeVisionOverlayController.hide()
+                if (liveClient.isConnected()) {
+                    liveClient.injectSilentContext(
+                        "[STRICT SCREEN VISION PRIVACY LOCK — SCREEN VISION IS NOW 100% OFF]: User told you to stop watching the screen. " +
+                            "Screen Vision & 4-side neon glow are OFF. NEVER describe or guess screen content until user asks 'screen dekho' or taps SCREEN ON."
+                    )
+                }
                 ToolExecutionResult(
-                    "Strict privacy stop enabled: screen reading and visual capture are 100% OFF until you ask me to watch again.",
-                    "Screen Watch OFF"
+                    "Screen Vision and 4-side neon glow turned OFF. I have stopped watching your screen until you ask me to watch again.",
+                    "Screen Vision OFF"
                 )
             }
             "status" -> {
@@ -7766,7 +7799,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun startContinuousLiveScreenVision(respectAutoStartSetting: Boolean = true) {
-        if (com.venomai.free.automation.ScreenVisionPrivacyGuard.userManualOffLock) {
+        if (respectAutoStartSetting && com.venomai.free.automation.ScreenVisionPrivacyGuard.userManualOffLock) {
             companionPrivacyStopped = true
             com.venomai.free.automation.ScreenVisionPrivacyGuard.userScreenVisionEnabled = false
             liveScreenVisionJob?.cancel()
@@ -7789,11 +7822,18 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         com.venomai.free.automation.ScreenVisionPrivacyGuard.userScreenVisionEnabled = initiallyActive
         com.venomai.free.automation.ScreenVisionPrivacyGuard.pausedSensitiveApp = null
         _uiState.update { it.copy(isScreenVisionActive = initiallyActive, screenVisionPausedSensitiveApp = null) }
-        if (!initiallyActive && liveClient.isConnected()) {
-            liveClient.injectSilentContext(
-                "[STRICT SCREEN VISION PRIVACY LOCK — SCREEN VISION IS 100% OFF]: Screen Vision is OFF at launch. " +
-                    "You CANNOT see the screen. If asked what is on screen, honestly say Screen Vision is OFF."
-            )
+        if (liveClient.isConnected()) {
+            if (initiallyActive) {
+                liveClient.injectSilentContext(
+                    "[SCREEN VISION IS 100% ON]: Screen Vision & 4-side neon glow are ACTIVE right now. " +
+                        "NEVER say Screen Vision is OFF while active. Use live screenshots/UI map or call read_screen_tool."
+                )
+            } else {
+                liveClient.injectSilentContext(
+                    "[STRICT SCREEN VISION PRIVACY LOCK — SCREEN VISION IS 100% OFF]: Screen Vision is OFF at launch. " +
+                        "You CANNOT see the screen until user says 'screen dekho' or taps SCREEN ON."
+                )
+            }
         }
         syncScreenVisionGlowOverlay(initiallyActive && !com.venomai.free.automation.ThermalCoolingEngine.screenVisionThermalPaused)
         com.venomai.free.brain.DeviceHomeAwarenessEngine.ensureTorchTrackerRegistered(appContext)
@@ -7819,7 +7859,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             var lastActiveApp = ""
             var lastTorchState: Boolean? = null
             var unchangedFrameStreak = 0
-            kotlinx.coroutines.delay(900L)
+            kotlinx.coroutines.delay(200L)
             while (true) {
                 if (!liveClient.isConnected()) break
                 if (companionSleeping) {
