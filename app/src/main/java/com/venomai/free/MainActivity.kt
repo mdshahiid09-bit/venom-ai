@@ -269,6 +269,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
     val authState by viewModel.authState.collectAsStateWithLifecycle()
     val venomMoodState by viewModel.venomMoodState.collectAsStateWithLifecycle()
     val telegramState by viewModel.telegramState.collectAsStateWithLifecycle()
+    val youtubeState by viewModel.youtubeState.collectAsStateWithLifecycle()
     val backupRestorePhase by viewModel.backupRestorePhase.collectAsStateWithLifecycle()
     val taskAgentState by viewModel.taskAgentState.collectAsStateWithLifecycle()
     val imageGenerateConfig by viewModel.imageGenerateConfig.collectAsStateWithLifecycle()
@@ -734,6 +735,26 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onAddManualChat = { id, alias -> viewModel.addManualTelegramChat(id, alias) },
                     onDeleteSavedChat = { viewModel.deleteSavedTelegramChat(it) },
                     onSendTestMessage = { id, msg -> viewModel.sendTelegramTestMessage(id, msg) }
+                )
+
+                AppScreen.YouTubeAutomationSection -> com.venomai.free.youtube.ui.YouTubeAutomationScreen(
+                    state = youtubeState,
+                    isPaidUnlocked = com.venomai.free.youtube.YouTubeAutomationEngine.isPaidUnlocked(uiState.currentEntitlements()),
+                    onBack = { viewModel.navigateBack() },
+                    onOpenUpgradePlan = { viewModel.navigateTo(AppScreen.BuyPlanSection) },
+                    onSaveApiKey = { viewModel.saveYouTubeApiKey(it) },
+                    onClearApiKey = { viewModel.clearYouTubeApiKey() },
+                    onSaveOAuthToken = { viewModel.saveYouTubeOAuthToken(it) },
+                    onClearOAuthToken = { viewModel.clearYouTubeOAuthToken() },
+                    onToggleAutoMonitor = { en, mins -> viewModel.toggleYouTubeAutoMonitor(en, mins) },
+                    onAddChannel = { handle, isOwn -> viewModel.addTrackedYouTubeChannel(handle, isOwn) },
+                    onRemoveChannel = { viewModel.removeTrackedYouTubeChannel(it) },
+                    onSyncAllChannels = { viewModel.syncAllYouTubeChannels() },
+                    onLoadVideoComments = { vid, title -> viewModel.loadYouTubeVideoComments(vid, title) },
+                    onUpdateCommentDraft = { cid, draft, sel -> viewModel.updateYouTubeCommentDraft(cid, draft, sel) },
+                    onPostSingleCommentReply = { cid, reply -> viewModel.postSingleYouTubeCommentReply(cid, reply) },
+                    onPostBatchCommentReplies = { viewModel.postBatchYouTubeCommentReplies() },
+                    onUpdateVideoMetadata = { vid, t, d, tags -> viewModel.updateYouTubeVideoMetadata(vid, t, d, tags) }
                 )
 
                 AppScreen.VenomMoodSection -> com.venomai.free.mood.ui.VenomMoodScreen(

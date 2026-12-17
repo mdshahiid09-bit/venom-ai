@@ -114,6 +114,7 @@ data class PlanEntitlements(
             "get_recent_notifications",
             "manage_favorite_contacts",
             "run_website",
+            "youtube_automation_gateway",
             // Phase 1 utility & system tools (11)
             "screenshot_capture_tool",
             "battery_saver_mode_tool",
