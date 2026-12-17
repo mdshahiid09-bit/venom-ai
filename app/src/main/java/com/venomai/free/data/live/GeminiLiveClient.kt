@@ -1830,13 +1830,13 @@ class GeminiLiveClient(
             },
             buildJsonObject {
                 put("name", "youtube_automation_gateway")
-                put("description", "Real YouTube Data API v3 Automation (PRO/MAX/Admin): check live channel stats & recent videos for own channel or any @handle, manage multi-channel watchlist (up to 6 channels), detect new uploads & viral spikes, read video comments, post comment replies via OAuth (confirm first), edit video title/description/tags SEO via OAuth (confirm first), or toggle background WorkManager monitoring.")
+                put("description", "ALWAYS use this (NEVER read_screen_tool) for YouTube channel status, watchlist, comments, reply drafts/posts, SEO edits, or monitor commands. Actions: channel_status, add_watchlist, remove_watchlist, check_watchlist, set_own_channel, read_comments, reply_comment (drafts+queues first, confirm before live post), update_video_metadata (confirm first), toggle_monitor, open_screen (only if user says open screen).")
                 put("parameters", buildJsonObject {
                     put("type", "OBJECT")
                     put("properties", buildJsonObject {
                         put("action", buildJsonObject {
                             put("type", "STRING")
-                            put("description", "One of: channel_status, add_watchlist, remove_watchlist, check_watchlist, read_comments, reply_comment, update_video_metadata, toggle_monitor")
+                            put("description", "One of: channel_status, add_watchlist, remove_watchlist, check_watchlist, set_own_channel, read_comments, reply_comment, update_video_metadata, toggle_monitor, open_screen")
                         })
                         put("handle", buildJsonObject {
                             put("type", "STRING")
@@ -1911,7 +1911,7 @@ class GeminiLiveClient(
                 "set_wifi", "set_bluetooth", "set_dnd", "open_system_settings_panel", "read_screen_tool",
                 "screen_action_tool", "remember", "list_memories", "web_search_tool", "get_calendar_agenda",
                 "morning_daily_briefing", "smart_voice_scheduled_reminder", "whatsapp_automation_gateway",
-                "task_agent_gateway", "proactive_screen_companion"
+                "task_agent_gateway", "proactive_screen_companion", "youtube_automation_gateway"
             )
             val fullArr = buildAllToolsJsonArray(
                 includeGoogleSearch = false,

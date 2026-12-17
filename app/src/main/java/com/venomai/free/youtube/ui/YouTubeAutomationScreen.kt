@@ -75,6 +75,7 @@ fun YouTubeAutomationScreen(
     onClearOAuthToken: () -> Unit,
     onToggleAutoMonitor: (Boolean, Int) -> Unit,
     onAddChannel: (handleOrId: String, isOwn: Boolean) -> Unit,
+    onSetOwnChannel: (channelId: String) -> Unit = {},
     onRemoveChannel: (channelId: String) -> Unit,
     onSyncAllChannels: () -> Unit,
     onLoadVideoComments: (videoId: String, videoTitle: String) -> Unit,
@@ -436,6 +437,7 @@ fun YouTubeAutomationScreen(
                     state.trackedChannels.forEach { ch ->
                         TrackedChannelRow(
                             channel = ch,
+                            onSetOwn = { onSetOwnChannel(ch.channelId) },
                             onLoadComments = { vid -> onLoadVideoComments(vid.videoId, vid.title) },
                             onEditSeo = { vid -> editingVideo = vid },
                             onRemove = { onRemoveChannel(ch.channelId) }
@@ -669,6 +671,7 @@ fun YouTubeAutomationScreen(
 @Composable
 private fun TrackedChannelRow(
     channel: TrackedYouTubeChannel,
+    onSetOwn: () -> Unit,
     onLoadComments: (YouTubeVideoSummary) -> Unit,
     onEditSeo: (YouTubeVideoSummary) -> Unit,
     onRemove: () -> Unit
@@ -701,8 +704,23 @@ private fun TrackedChannelRow(
                         fontSize = 11.5.sp
                     )
                 }
-                TextButton(onClick = onRemove) {
-                    Text("Remove", color = VenomColors.CrimsonAccent, fontSize = 11.5.sp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (channel.isOwnChannel) {
+                        Text(
+                            text = "OWN",
+                            color = VenomColors.CyanAccent,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(end = 6.dp)
+                        )
+                    } else {
+                        TextButton(onClick = onSetOwn) {
+                            Text("Set Own", color = VenomColors.CyanAccent, fontSize = 11.5.sp)
+                        }
+                    }
+                    TextButton(onClick = onRemove) {
+                        Text("Remove", color = VenomColors.CrimsonAccent, fontSize = 11.5.sp)
+                    }
                 }
             }
 

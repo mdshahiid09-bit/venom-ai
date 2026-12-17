@@ -17,7 +17,7 @@ class GeminiLiveCompactTpmTest {
 
         val compact = GeminiLiveClient.buildCompactLiveToolsJsonArray(includeGoogleSearch = false)
         val compactDecls = compact.first().jsonObject["functionDeclarations"]!!.jsonArray
-        assertTrue("Compact tools should be between 10 and 25", compactDecls.size in 10..25)
+        assertTrue("Compact tools should be between 10 and 26", compactDecls.size in 10..26)
         assertTrue("Compact tools JSON should stay well under 16,000 chars", compact.toString().length < 16_000)
     }
 

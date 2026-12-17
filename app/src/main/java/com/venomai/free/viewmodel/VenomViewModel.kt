@@ -8991,6 +8991,13 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setOwnYouTubeChannel(channelId: String) {
+        val chosen = youtubeStore.setOwnChannel(channelId)
+        if (chosen != null) {
+            refreshYouTubeUiState(statusMessage = "${chosen.title.ifBlank { chosen.handle }} set as My Own Channel.")
+        }
+    }
+
     fun updateYouTubeVideoMetadata(videoId: String, title: String, description: String, tagsCsv: String) {
         val token = youtubeStore.loadOAuthToken()
         if (token.isBlank()) {
@@ -9028,9 +9035,11 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 if (apiKey.isBlank()) {
                     return ToolExecutionResult("YouTube Data API key is not configured yet. Ask the user to add it in Menu -> YouTube Automation.", "API key missing", isError = true)
                 }
-                val rawHandle = call.args["handle"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-                    .ifBlank { youtubeStore.loadConfig().ownChannelHandle }
-                    .ifBlank { youtubeStore.loadTrackedChannels().firstOrNull()?.handle.orEmpty() }
+                val rawHandle = com.venomai.free.youtube.YouTubeAutomationEngine.resolveDefaultTargetChannel(
+                    channels = youtubeStore.loadTrackedChannels(),
+                    configOwnHandle = youtubeStore.loadConfig().ownChannelHandle,
+                    requestedHandle = call.args["handle"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                )
                 if (rawHandle.isBlank()) {
                     return ToolExecutionResult("No YouTube @handle specified or tracked yet. Ask the user for a channel @handle.", "Missing handle", isError = true)
                 }
@@ -9104,8 +9113,10 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             }
             "read_comments" -> {
                 if (apiKey.isBlank()) return ToolExecutionResult("YouTube Data API key not configured.", "API key missing", isError = true)
+                val channels = youtubeStore.loadTrackedChannels()
+                val defaultCh = channels.firstOrNull { it.isOwnChannel } ?: channels.firstOrNull()
                 val videoId = call.args["video_id"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-                    .ifBlank { youtubeStore.loadTrackedChannels().firstOrNull()?.lastKnownVideoId.orEmpty() }
+                    .ifBlank { defaultCh?.lastKnownVideoId.orEmpty() }
                 if (videoId.isBlank()) return ToolExecutionResult("No video_id provided or tracked yet.", "Missing video_id", isError = true)
                 val res = youtubeApiClient.fetchVideoComments(apiKey, videoId, maxResults = 10)
                 youtubeStore.recordQuotaUnits(1)
@@ -9119,13 +9130,37 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 val confirmed = call.args["confirmed"]?.jsonPrimitive?.contentOrNull?.equals("true", ignoreCase = true) == true
                 val commentId = call.args["comment_id"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
                 val replyText = call.args["reply_text"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                val draftVideoId = call.args["video_id"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
                 if (!confirmed) {
+                    if (replyText.isNotBlank()) {
+                        youtubeStore.upsertDraftCommentReply(
+                            commentId = commentId,
+                            videoId = draftVideoId,
+                            replyText = replyText,
+                            selectedForBatch = true
+                        )
+                        refreshYouTubeUiState(statusMessage = "Draft reply saved to Comments Queue.")
+                    }
+                    val oauthNote = if (oauthToken.isBlank()) {
+                        " Note: Live posting needs a YouTube OAuth token in Menu -> YouTube Automation."
+                    } else ""
                     return ToolExecutionResult(
-                        "CONFIRMATION REQUIRED: Read this draft reply to the user and ask for explicit approval before calling reply_comment with confirmed=true. Draft for $commentId: \"$replyText\"",
-                        "Awaiting user confirm"
+                        "DRAFT SAVED TO QUEUE (NOT POSTED): Read this draft reply to the user and ask for explicit approval ('haan post karo') before calling reply_comment with confirmed=true. Draft for $commentId: \"$replyText\".$oauthNote",
+                        "Draft queued"
                     )
                 }
-                if (oauthToken.isBlank()) return ToolExecutionResult("YouTube OAuth token is not configured in Menu -> YouTube Automation.", "OAuth missing", isError = true)
+                if (oauthToken.isBlank()) {
+                    if (replyText.isNotBlank()) {
+                        youtubeStore.upsertDraftCommentReply(
+                            commentId = commentId,
+                            videoId = draftVideoId,
+                            replyText = replyText,
+                            selectedForBatch = true
+                        )
+                        refreshYouTubeUiState(statusMessage = "Draft saved. Add OAuth token to post live.")
+                    }
+                    return ToolExecutionResult("Draft saved to Comments Queue, but live posting requires a YouTube OAuth token in Menu -> YouTube Automation.", "OAuth missing", isError = true)
+                }
                 val res = youtubeApiClient.postCommentReply(oauthToken, commentId, replyText)
                 youtubeStore.recordQuotaUnits(50)
                 if (res.isSuccess) {
@@ -9156,6 +9191,20 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     ToolExecutionResult(res.exceptionOrNull()?.message ?: "Metadata update failed.", "SEO update failed", isError = true)
                 }
             }
+            "set_own_channel" -> {
+                val handle = call.args["handle"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                val norm = com.venomai.free.youtube.YouTubeAutomationEngine.normalizeHandleOrId(handle)
+                val target = youtubeStore.loadTrackedChannels().firstOrNull {
+                    it.handle.equals(norm, ignoreCase = true) ||
+                        it.channelId.equals(handle, ignoreCase = true) ||
+                        it.title.contains(handle, ignoreCase = true)
+                }
+                if (target == null) {
+                    return ToolExecutionResult("Channel '$handle' not found in watchlist. Add it first with add_watchlist.", "Not found", isError = true)
+                }
+                setOwnYouTubeChannel(target.channelId)
+                ToolExecutionResult("Marked ${target.title.ifBlank { target.handle }} as default Own Channel.", "Own channel set")
+            }
             "toggle_monitor" -> {
                 val en = call.args["enabled"]?.jsonPrimitive?.contentOrNull?.equals("true", ignoreCase = true) == true
                 val mins = call.args["interval_minutes"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: youtubeStore.loadConfig().monitorIntervalMinutes
@@ -9165,8 +9214,12 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     if (en) "Monitor ON" else "Monitor OFF"
                 )
             }
+            "open_screen" -> {
+                navigateTo(AppScreen.YouTubeAutomationSection)
+                ToolExecutionResult("Opened the YouTube Automation screen.", "Opened YouTube Automation")
+            }
             else -> ToolExecutionResult(
-                "Unsupported youtube_automation_gateway action '$action'. Use channel_status, add_watchlist, remove_watchlist, check_watchlist, read_comments, reply_comment, update_video_metadata, or toggle_monitor.",
+                "Unsupported youtube_automation_gateway action '$action'. Use channel_status, add_watchlist, remove_watchlist, check_watchlist, set_own_channel, read_comments, reply_comment, update_video_metadata, toggle_monitor, or open_screen.",
                 "Invalid action",
                 isError = true
             )

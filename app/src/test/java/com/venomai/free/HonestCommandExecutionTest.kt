@@ -17,7 +17,7 @@ class HonestCommandExecutionTest {
         val decls = compact.first().jsonObject["functionDeclarations"]!!.jsonArray
         val names = decls.mapNotNull { it.jsonObject["name"]?.jsonPrimitive?.contentOrNull }.toSet()
 
-        assertEquals("All 25 compact essential tools must match real declared tools", 25, names.size)
+        assertEquals("All 26 compact essential tools must match real declared tools", 26, names.size)
         assertTrue("Compact payload must stay under 16,000 chars", compact.toString().length < 16_000)
 
         val requiredCore = listOf(
