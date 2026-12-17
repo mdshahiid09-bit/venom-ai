@@ -142,7 +142,7 @@ fun AnnouncementPopupModal(
                 }
 
                 val validImageUrl = remember(ann.imageUrl) {
-                    ann.imageUrl.trim().takeIf { AnnouncementEvaluator.isValidHttpsUrl(it) }
+                    ann.imageUrl.trim().takeIf { AnnouncementEvaluator.isValidAnnouncementImageSource(it) }
                 }
                 val posterState by produceState<PosterLoadState>(
                     initialValue = if (validImageUrl != null) PosterLoadState.Loading else PosterLoadState.Idle,
@@ -498,7 +498,28 @@ fun AnnouncementPopupModal(
 }
 
 private suspend fun loadRemoteImageBitmap(urlString: String): ImageBitmap? = withContext(Dispatchers.IO) {
-    var currentUrl = urlString
+    val trimmed = urlString.trim()
+    if (trimmed.startsWith("data:image/", ignoreCase = true)) {
+        return@withContext try {
+            val commaIdx = trimmed.indexOf(',')
+            if (commaIdx <= 0 || commaIdx >= trimmed.length - 1) return@withContext null
+            val base64Part = trimmed.substring(commaIdx + 1)
+            val bytes = android.util.Base64.decode(base64Part, android.util.Base64.DEFAULT)
+            if (bytes.isEmpty()) return@withContext null
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
+            var sampleSize = 1
+            while (bounds.outWidth / sampleSize > 1600 || bounds.outHeight / sampleSize > 1600) {
+                sampleSize *= 2
+            }
+            val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.asImageBitmap()
+        } catch (_: Exception) {
+            null
+        }
+    }
+    var currentUrl = trimmed
     var redirects = 0
     while (redirects <= 3) {
         var conn: HttpURLConnection? = null

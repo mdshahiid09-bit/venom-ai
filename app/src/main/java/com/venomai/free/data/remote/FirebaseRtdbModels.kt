@@ -521,7 +521,7 @@ object RtdbPayloadMapper {
                 parseAnnouncement("ann_$idx", v as? Map<*, *>)
             }
             else -> emptyList()
-        }.filter { it.active && (it.title.isNotBlank() || it.message.isNotBlank()) }
+        }.filter { it.active && (it.title.isNotBlank() || it.message.isNotBlank() || it.imageUrl.isNotBlank()) }
 
         val maintMap = root["maintenance"] as? Map<*, *>
         val maintenance = RemoteMaintenanceState(
@@ -840,7 +840,12 @@ object RtdbPayloadMapper {
             active = asBoolean(map["active"], false),
             actionUrl = asString(map["actionUrl"]),
             updatedAtMs = asLong(map["updatedAtMs"]),
-            imageUrl = asString(map["imageUrl"]),
+            imageUrl = asString(map["imageUrl"])
+                .ifBlank { asString(map["image"]) }
+                .ifBlank { asString(map["posterUrl"]) }
+                .ifBlank { asString(map["bannerUrl"]) }
+                .ifBlank { asString(map["imageBase64"]) }
+                .ifBlank { asString(map["mediaUrl"]) },
             type = asString(map["type"]).ifBlank { "general" },
             priority = asInt(map["priority"], 0),
             actionLabel = asString(map["actionLabel"]),
