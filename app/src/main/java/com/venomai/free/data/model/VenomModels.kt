@@ -581,7 +581,13 @@ data class VenomUiState(
     val isTestingApiKey: Boolean = false,
     val apiKeyVerificationMessage: String? = null,
     val userGovernance: com.venomai.free.data.remote.RemoteUserGovernanceState = com.venomai.free.data.remote.RemoteUserGovernanceState(),
-    val dismissedUserNoticeSignature: String = ""
+    val dismissedUserNoticeSignature: String = "",
+    val dailyStreakDays: Int = 1,
+    val dailyStreakBonusMinutes: Int = 0,
+    val showSupportTicketDialog: Boolean = false,
+    val isSubmittingSupportTicket: Boolean = false,
+    val showSmartReviewDialog: Boolean = false,
+    val dismissedSponsorSignature: String = ""
 ) {
     fun effectiveAppName(): String =
         rtdbState.snapshot.appConfig.displayAppName.trim().ifBlank {

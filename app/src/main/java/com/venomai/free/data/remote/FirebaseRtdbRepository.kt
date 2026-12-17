@@ -445,6 +445,37 @@ class FirebaseRtdbRepository(
         runCatching { ref.updateChildren(payload) }
     }
 
+    suspend fun submitSupportTicket(ticket: RemoteSupportTicketSubmission): Result<String> {
+        val cleanId = ticket.ticketId.trim().replace(Regex("[^A-Za-z0-9_-]"), "")
+        if (cleanId.isEmpty()) return Result.failure(IllegalArgumentException("Invalid ticket ID"))
+        val db = getDatabaseOrNull() ?: return Result.failure(IllegalStateException("Firebase RTDB unavailable"))
+        val ref = db.getReference(FirebaseRtdbPaths.supportTicketPath(cleanId))
+        val payload = mapOf<String, Any>(
+            "ticketId" to cleanId,
+            "uid" to ticket.uid,
+            "email" to ticket.email,
+            "displayName" to ticket.displayName,
+            "planTier" to ticket.planTier,
+            "appVersion" to ticket.appVersion,
+            "category" to ticket.category,
+            "subject" to ticket.subject,
+            "message" to ticket.message,
+            "status" to ticket.status.ifBlank { "OPEN" },
+            "createdAtMs" to (if (ticket.createdAtMs > 0L) ticket.createdAtMs else System.currentTimeMillis())
+        )
+        return withTimeoutOrNull(FETCH_TIMEOUT_MS) {
+            suspendCancellableCoroutine<Result<String>> { cont ->
+                ref.setValue(payload)
+                    .addOnSuccessListener {
+                        if (cont.isActive) cont.resume(Result.success(cleanId))
+                    }
+                    .addOnFailureListener { err ->
+                        if (cont.isActive) cont.resume(Result.failure(err))
+                    }
+            }
+        } ?: Result.failure(IllegalStateException("Support ticket submission timed out"))
+    }
+
     suspend fun syncFreeVoiceUsage(
         deviceHash: String,
         todayDate: String,

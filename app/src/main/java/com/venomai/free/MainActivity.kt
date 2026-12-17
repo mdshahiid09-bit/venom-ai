@@ -453,6 +453,23 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
         )
     }
 
+    if (uiState.showSmartReviewDialog && uiState.currentScreen != AppScreen.Splash) {
+        com.venomai.free.ui.components.SmartReviewPromptDialog(
+            config = uiState.rtdbState.snapshot.reviewPrompt,
+            onRateNow = { viewModel.dismissSmartReviewPrompt(rated = true) },
+            onLater = { viewModel.dismissSmartReviewPrompt(rated = false) }
+        )
+    }
+
+    if (uiState.showSupportTicketDialog && uiState.currentScreen != AppScreen.Splash) {
+        com.venomai.free.ui.components.InAppSupportTicketDialog(
+            isSubmitting = uiState.isSubmittingSupportTicket,
+            supportNote = uiState.rtdbState.snapshot.supportLinks.supportNote,
+            onSubmit = { cat, sub, msg -> viewModel.submitSupportTicket(cat, sub, msg) },
+            onDismiss = { viewModel.dismissSupportTicketDialog() }
+        )
+    }
+
     val maintenance = uiState.rtdbState.snapshot.maintenance
     if (maintenance.enabled && !uiState.isMaintenanceBypassed() && uiState.currentScreen != AppScreen.Splash) {
         BackHandler(enabled = true) { }
@@ -505,11 +522,28 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
     val rootContent: @Composable () -> Unit = {
         Crossfade(targetState = uiState.currentScreen, label = "screenTransition") { screen ->
             when (screen) {
-                AppScreen.Splash -> SplashScreen(
-                    isGirlfriendMode = uiState.girlfriendMode.enabled,
-                    progress = uiState.splashProgress,
-                    stageLabel = uiState.splashStageLabel
-                )
+                AppScreen.Splash -> androidx.compose.foundation.layout.Box(
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    SplashScreen(
+                        isGirlfriendMode = uiState.girlfriendMode.enabled,
+                        progress = uiState.splashProgress,
+                        stageLabel = uiState.splashStageLabel
+                    )
+                    val fest = uiState.rtdbState.snapshot.festivalTheme
+                    if (com.venomai.free.data.remote.AdminPhaseCPolicyEvaluator.isFestivalThemeActive(
+                            config = fest,
+                            nowMs = System.currentTimeMillis()
+                        )
+                    ) {
+                        com.venomai.free.ui.components.FestivalBadgePill(
+                            theme = fest,
+                            modifier = Modifier
+                                .align(androidx.compose.ui.Alignment.TopCenter)
+                                .padding(top = 42.dp)
+                        )
+                    }
+                }
 
                 AppScreen.SettingsHub -> SettingsScreen(
                     uiState = uiState,

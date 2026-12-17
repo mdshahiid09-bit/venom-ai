@@ -1441,6 +1441,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     extraPackages = rp.extraVisionBlockedPackages,
                     extraKeywords = rp.extraVisionBlockedKeywords
                 )
+                refreshDailyStreakState(snapshot.dailyStreak)
                 val current = _uiState.value
                 val currentEnt = current.currentEntitlements()
                 if (snapshot.featureFlags.announcementsEnabled && snapshot.announcements.isNotEmpty()) {
@@ -1915,6 +1916,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         val finishedMessages = _uiState.value.transcripts
         if (finishedMessages.size >= 2) {
             triggerSessionInsightExtraction(_activeChatSessionId.value, finishedMessages, immediate = true)
+            recordCompletedSessionAndCheckReviewPrompt()
         }
         freeVoiceTimerJob?.cancel()
         freeVoiceTimerJob = null
@@ -8045,6 +8047,136 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             tier = _uiState.value.currentEntitlements().effectivePlan,
             governance = _uiState.value.rtdbState.snapshot.apiGovernance
         )
+
+    private fun phaseCPrefs() =
+        appContext.getSharedPreferences("venom_phase_c_prefs", android.content.Context.MODE_PRIVATE)
+
+    private fun refreshDailyStreakState(config: com.venomai.free.data.remote.RemoteDailyStreakConfig) {
+        val prefs = phaseCPrefs()
+        val today = LocalDate.now().toString()
+        val lastDate = prefs.getString("streak_last_date", "").orEmpty()
+        var streakDays = prefs.getInt("streak_days", 0)
+        if (lastDate != today) {
+            val yesterday = LocalDate.now().minusDays(1).toString()
+            streakDays = if (lastDate == yesterday && streakDays >= 1) streakDays + 1 else 1
+            prefs.edit()
+                .putString("streak_last_date", today)
+                .putInt("streak_days", streakDays)
+                .apply()
+        }
+        val effectiveTier = _uiState.value.currentEntitlements().effectivePlan
+        val decision = com.venomai.free.data.remote.AdminPhaseCPolicyEvaluator.evaluateDailyStreakReward(
+            config = config,
+            currentStreakDays = streakDays.coerceAtLeast(1),
+            effectiveTier = effectiveTier
+        )
+        _uiState.update {
+            it.copy(
+                dailyStreakDays = decision.streakDays,
+                dailyStreakBonusMinutes = decision.bonusMinutesToday
+            )
+        }
+    }
+
+    fun getEffectiveFreeDailyVoiceLimitSeconds(): Int {
+        val baseSec = _uiState.value.rtdbState.snapshot.freePlanPolicy.dailyVoiceMinutes.coerceIn(1, 1440) * 60
+        val bonusSec = _uiState.value.dailyStreakBonusMinutes.coerceAtLeast(0) * 60
+        return baseSec + bonusSec
+    }
+
+    fun openSupportTicketDialog() {
+        _uiState.update { it.copy(showSupportTicketDialog = true) }
+    }
+
+    fun dismissSupportTicketDialog() {
+        _uiState.update { it.copy(showSupportTicketDialog = false, isSubmittingSupportTicket = false) }
+    }
+
+    fun submitSupportTicket(category: String, subject: String, message: String) {
+        val validation = com.venomai.free.data.remote.AdminPhaseCPolicyEvaluator.validateSupportTicket(
+            category = category,
+            subject = subject,
+            message = message
+        )
+        if (!validation.isValid) {
+            _uiState.update { it.copy(snackbarMessage = validation.errorMessage) }
+            return
+        }
+        val state = _uiState.value
+        val user = _authState.value.user
+        val nowMs = System.currentTimeMillis()
+        val ticketId = com.venomai.free.data.remote.AdminPhaseCPolicyEvaluator.generateTicketId(nowMs)
+        val submission = com.venomai.free.data.remote.RemoteSupportTicketSubmission(
+            ticketId = ticketId,
+            uid = user?.uid.orEmpty(),
+            email = user?.email.orEmpty(),
+            displayName = user?.displayName.orEmpty().ifBlank { state.userProfile.name },
+            planTier = state.currentEntitlements().effectivePlan.name,
+            appVersion = com.venomai.free.BuildConfig.VERSION_NAME,
+            category = validation.sanitizedCategory,
+            subject = validation.sanitizedSubject,
+            message = validation.sanitizedMessage,
+            status = "OPEN",
+            createdAtMs = nowMs
+        )
+        _uiState.update { it.copy(isSubmittingSupportTicket = true) }
+        viewModelScope.launch {
+            val res = rtdbRepository.submitSupportTicket(submission)
+            if (res.isSuccess) {
+                _uiState.update {
+                    it.copy(
+                        isSubmittingSupportTicket = false,
+                        showSupportTicketDialog = false,
+                        snackbarMessage = "Support ticket $ticketId submitted."
+                    )
+                }
+            } else {
+                _uiState.update {
+                    it.copy(
+                        isSubmittingSupportTicket = false,
+                        snackbarMessage = "Could not submit ticket right now. Please try again."
+                    )
+                }
+            }
+        }
+    }
+
+    fun recordCompletedSessionAndCheckReviewPrompt() {
+        val prefs = phaseCPrefs()
+        val sessions = prefs.getInt("completed_sessions", 0) + 1
+        prefs.edit().putInt("completed_sessions", sessions).apply()
+        val lastPrompted = prefs.getLong("last_review_prompt_ms", 0L)
+        val cfg = _uiState.value.rtdbState.snapshot.reviewPrompt
+        val nowMs = System.currentTimeMillis()
+        if (com.venomai.free.data.remote.AdminPhaseCPolicyEvaluator.shouldShowSmartReviewPrompt(
+                config = cfg,
+                completedSessions = sessions,
+                lastPromptedAtMs = lastPrompted,
+                nowMs = nowMs
+            )
+        ) {
+            prefs.edit().putLong("last_review_prompt_ms", nowMs).apply()
+            _uiState.update { it.copy(showSmartReviewDialog = true) }
+        }
+    }
+
+    fun dismissSmartReviewPrompt(rated: Boolean) {
+        if (rated) {
+            phaseCPrefs().edit().putLong("last_review_prompt_ms", System.currentTimeMillis() + 365L * 86_400_000L).apply()
+        }
+        _uiState.update { it.copy(showSmartReviewDialog = false) }
+    }
+
+    fun dismissSponsorCard() {
+        val sig = _uiState.value.rtdbState.snapshot.sponsorCard.signature()
+        _uiState.update { it.copy(dismissedSponsorSignature = sig) }
+    }
+
+    fun getLiveFaqItems(): List<com.venomai.free.data.remote.RemoteFaqItem> =
+        _uiState.value.rtdbState.snapshot.onboardingFaq.faqItems
+
+    fun getLiveConsentDisclosureText(): String =
+        _uiState.value.rtdbState.snapshot.onboardingFaq.consentDisclosureText
 
     private fun refreshMoodLifecycleGuards(isPaidUnlocked: Boolean): com.venomai.free.mood.VenomMoodState {
         val current = _venomMoodState.value

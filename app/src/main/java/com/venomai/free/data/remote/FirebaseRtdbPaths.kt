@@ -29,6 +29,11 @@ object FirebaseRtdbPaths {
     const val PUBLIC_VOICE_GREETINGS: String = "public/voice_greetings"
     const val PUBLIC_API_GOVERNANCE: String = "public/api_governance"
     const val PUBLIC_RUNTIME_POLICY: String = "public/runtime_policy"
+    const val PUBLIC_ONBOARDING_FAQ: String = "public/onboarding_faq"
+    const val PUBLIC_DAILY_STREAK: String = "public/daily_streak"
+    const val PUBLIC_REVIEW_PROMPT: String = "public/review_prompt"
+    const val PUBLIC_SPONSOR_CARD: String = "public/sponsor_card"
+    const val PUBLIC_FESTIVAL_THEME: String = "public/festival_theme"
 
     /**
      * Per-key read-only status node for Part 4 customer license verification.
@@ -39,6 +44,7 @@ object FirebaseRtdbPaths {
     const val LICENSE_DEVICE_BINDINGS_ROOT: String = "license_device_bindings"
     const val FREE_VOICE_USAGE_ROOT: String = "free_voice_usage"
     const val USERS_ROOT: String = "users"
+    const val SUPPORT_TICKETS_ROOT: String = "support_tickets"
 
     /** Admin-only paths — NEVER readable or writable by Venom AI end-user app. */
     const val ADMIN_RECORDS_ROOT: String = "admin_records"
@@ -63,5 +69,10 @@ object FirebaseRtdbPaths {
     fun freeVoiceUsagePath(deviceHash: String): String {
         val clean = deviceHash.trim().replace(Regex("[^A-Za-z0-9_-]"), "")
         return "$FREE_VOICE_USAGE_ROOT/$clean"
+    }
+
+    fun supportTicketPath(ticketId: String): String {
+        val clean = ticketId.trim().replace(Regex("[^A-Za-z0-9_-]"), "")
+        return "$SUPPORT_TICKETS_ROOT/$clean"
     }
 }

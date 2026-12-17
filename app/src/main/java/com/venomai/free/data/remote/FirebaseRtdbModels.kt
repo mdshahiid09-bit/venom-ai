@@ -337,6 +337,85 @@ data class RemoteRuntimePolicyConfig(
 )
 
 @Serializable
+data class RemoteFaqItem(
+    val id: String = "",
+    val question: String = "",
+    val answer: String = "",
+    val category: String = "General"
+)
+
+@Serializable
+data class RemoteOnboardingFaqConfig(
+    val welcomeHeadline: String = "",
+    val welcomeSubheadline: String = "",
+    val consentDisclosureText: String = "",
+    val privacyPolicyUrl: String = "",
+    val faqItems: List<RemoteFaqItem> = emptyList(),
+    val updatedAtMs: Long = 0L
+)
+
+@Serializable
+data class RemoteDailyStreakConfig(
+    val enabled: Boolean = false,
+    val bonusMinutesPerDay: Int = 5,
+    val maxStreakDays: Int = 7,
+    val maxDailyBonusMinutes: Int = 30,
+    val milestoneMessage: String = "",
+    val updatedAtMs: Long = 0L
+)
+
+@Serializable
+data class RemoteReviewPromptConfig(
+    val enabled: Boolean = false,
+    val minSessionsBeforePrompt: Int = 3,
+    val cooldownDays: Int = 14,
+    val title: String = "",
+    val message: String = "",
+    val reviewUrl: String = "",
+    val updatedAtMs: Long = 0L
+)
+
+@Serializable
+data class RemoteSponsorCardConfig(
+    val enabled: Boolean = false,
+    val badgeLabel: String = "Partner Spotlight",
+    val title: String = "",
+    val subtitle: String = "",
+    val ctaLabel: String = "Learn More",
+    val targetUrl: String = "",
+    val audience: String = "all",
+    val updatedAtMs: Long = 0L
+) {
+    fun signature(): String = "${title.hashCode()}:${targetUrl.hashCode()}:$updatedAtMs"
+}
+
+@Serializable
+data class RemoteFestivalThemeConfig(
+    val enabled: Boolean = false,
+    val badgeText: String = "",
+    val headline: String = "",
+    val accentColorHex: String = "#F59E0B",
+    val startAtMs: Long = 0L,
+    val endAtMs: Long = 0L,
+    val updatedAtMs: Long = 0L
+)
+
+@Serializable
+data class RemoteSupportTicketSubmission(
+    val ticketId: String = "",
+    val uid: String = "",
+    val email: String = "",
+    val displayName: String = "",
+    val planTier: String = "FREE",
+    val appVersion: String = "",
+    val category: String = "General",
+    val subject: String = "",
+    val message: String = "",
+    val status: String = "OPEN",
+    val createdAtMs: Long = 0L
+)
+
+@Serializable
 data class RtdbPublicSnapshot(
     val schemaVersion: Int = FirebaseRtdbPaths.SCHEMA_VERSION,
     val appConfig: RemoteAppConfig = RemoteAppConfig(),
@@ -355,6 +434,11 @@ data class RtdbPublicSnapshot(
     val voiceGreetings: RemoteVoiceGreetingsConfig = RemoteVoiceGreetingsConfig(),
     val apiGovernance: RemoteApiGovernanceConfig = RemoteApiGovernanceConfig(),
     val runtimePolicy: RemoteRuntimePolicyConfig = RemoteRuntimePolicyConfig(),
+    val onboardingFaq: RemoteOnboardingFaqConfig = RemoteOnboardingFaqConfig(),
+    val dailyStreak: RemoteDailyStreakConfig = RemoteDailyStreakConfig(),
+    val reviewPrompt: RemoteReviewPromptConfig = RemoteReviewPromptConfig(),
+    val sponsorCard: RemoteSponsorCardConfig = RemoteSponsorCardConfig(),
+    val festivalTheme: RemoteFestivalThemeConfig = RemoteFestivalThemeConfig(),
     val syncedAtMs: Long = 0L
 )
 
@@ -604,6 +688,88 @@ object RtdbPayloadMapper {
             updatedAtMs = asLong(rpMap?.get("updatedAtMs"))
         )
 
+        val onbMap = root["onboarding_faq"] as? Map<*, *>
+        val rawFaq = onbMap?.get("faqItems")
+        val faqItems = when (rawFaq) {
+            is List<*> -> rawFaq.mapIndexedNotNull { idx, item ->
+                val fm = item as? Map<*, *> ?: return@mapIndexedNotNull null
+                val q = asString(fm["question"])
+                val a = asString(fm["answer"])
+                if (q.isBlank() || a.isBlank()) return@mapIndexedNotNull null
+                RemoteFaqItem(
+                    id = asString(fm["id"]).ifBlank { "faq_$idx" },
+                    question = q,
+                    answer = a,
+                    category = asString(fm["category"]).ifBlank { "General" }
+                )
+            }
+            is Map<*, *> -> rawFaq.entries.mapNotNull { (k, item) ->
+                val fm = item as? Map<*, *> ?: return@mapNotNull null
+                val q = asString(fm["question"])
+                val a = asString(fm["answer"])
+                if (q.isBlank() || a.isBlank()) return@mapNotNull null
+                RemoteFaqItem(
+                    id = asString(fm["id"]).ifBlank { k?.toString().orEmpty() },
+                    question = q,
+                    answer = a,
+                    category = asString(fm["category"]).ifBlank { "General" }
+                )
+            }
+            else -> emptyList()
+        }
+        val onboardingFaq = RemoteOnboardingFaqConfig(
+            welcomeHeadline = asString(onbMap?.get("welcomeHeadline")),
+            welcomeSubheadline = asString(onbMap?.get("welcomeSubheadline")),
+            consentDisclosureText = asString(onbMap?.get("consentDisclosureText")),
+            privacyPolicyUrl = asString(onbMap?.get("privacyPolicyUrl")),
+            faqItems = faqItems,
+            updatedAtMs = asLong(onbMap?.get("updatedAtMs"))
+        )
+
+        val streakMap = root["daily_streak"] as? Map<*, *>
+        val dailyStreak = RemoteDailyStreakConfig(
+            enabled = asBoolean(streakMap?.get("enabled"), false),
+            bonusMinutesPerDay = asInt(streakMap?.get("bonusMinutesPerDay"), 5).coerceIn(0, 120),
+            maxStreakDays = asInt(streakMap?.get("maxStreakDays"), 7).coerceIn(1, 365),
+            maxDailyBonusMinutes = asInt(streakMap?.get("maxDailyBonusMinutes"), 30).coerceIn(0, 300),
+            milestoneMessage = asString(streakMap?.get("milestoneMessage")),
+            updatedAtMs = asLong(streakMap?.get("updatedAtMs"))
+        )
+
+        val revMap = root["review_prompt"] as? Map<*, *>
+        val reviewPrompt = RemoteReviewPromptConfig(
+            enabled = asBoolean(revMap?.get("enabled"), false),
+            minSessionsBeforePrompt = asInt(revMap?.get("minSessionsBeforePrompt"), 3).coerceIn(1, 100),
+            cooldownDays = asInt(revMap?.get("cooldownDays"), 14).coerceIn(1, 365),
+            title = asString(revMap?.get("title")),
+            message = asString(revMap?.get("message")),
+            reviewUrl = asString(revMap?.get("reviewUrl")),
+            updatedAtMs = asLong(revMap?.get("updatedAtMs"))
+        )
+
+        val sponMap = root["sponsor_card"] as? Map<*, *>
+        val sponsorCard = RemoteSponsorCardConfig(
+            enabled = asBoolean(sponMap?.get("enabled"), false),
+            badgeLabel = asString(sponMap?.get("badgeLabel")).ifBlank { "Partner Spotlight" },
+            title = asString(sponMap?.get("title")),
+            subtitle = asString(sponMap?.get("subtitle")),
+            ctaLabel = asString(sponMap?.get("ctaLabel")).ifBlank { "Learn More" },
+            targetUrl = asString(sponMap?.get("targetUrl")),
+            audience = asString(sponMap?.get("audience")).ifBlank { "all" }.lowercase(),
+            updatedAtMs = asLong(sponMap?.get("updatedAtMs"))
+        )
+
+        val festMap = root["festival_theme"] as? Map<*, *>
+        val festivalTheme = RemoteFestivalThemeConfig(
+            enabled = asBoolean(festMap?.get("enabled"), false),
+            badgeText = asString(festMap?.get("badgeText")),
+            headline = asString(festMap?.get("headline")),
+            accentColorHex = asString(festMap?.get("accentColorHex")).ifBlank { "#F59E0B" },
+            startAtMs = asLong(festMap?.get("startAtMs")),
+            endAtMs = asLong(festMap?.get("endAtMs")),
+            updatedAtMs = asLong(festMap?.get("updatedAtMs"))
+        )
+
         return RtdbPublicSnapshot(
             schemaVersion = appConfig.schemaVersion,
             appConfig = appConfig,
@@ -622,6 +788,11 @@ object RtdbPayloadMapper {
             voiceGreetings = voiceGreetings,
             apiGovernance = apiGovernance,
             runtimePolicy = runtimePolicy,
+            onboardingFaq = onboardingFaq,
+            dailyStreak = dailyStreak,
+            reviewPrompt = reviewPrompt,
+            sponsorCard = sponsorCard,
+            festivalTheme = festivalTheme,
             syncedAtMs = syncedAtMs
         )
     }
