@@ -7458,7 +7458,31 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun executeProactiveScreenCompanionTool(call: LiveFunctionCall, isLiveSession: Boolean): ToolExecutionResult {
-        val action = call.args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+        val rawAction = call.args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+        val lastUtterance = latestUserMoodText.trim().lowercase()
+        val isScreenStopUtterance = lastUtterance.contains("screen") ||
+            lastUtterance.contains("dekhna") ||
+            lastUtterance.contains("dekho") ||
+            lastUtterance.contains("watching") ||
+            lastUtterance.contains("vision") ||
+            lastUtterance.contains("neon") ||
+            lastUtterance.contains("glow") ||
+            lastUtterance.contains("स्क्रीन") ||
+            lastUtterance.contains("देखना") ||
+            lastUtterance.contains("देखो")
+        val isExplicitSleepUtterance = lastUtterance.contains("so ja") ||
+            lastUtterance.contains("soja") ||
+            lastUtterance.contains("go to sleep") ||
+            lastUtterance.contains("सो जा") ||
+            lastUtterance.contains("mic band") ||
+            lastUtterance.contains("माइक बंद")
+        // Safety guard: if Gemini mistakenly called 'sleep' for a "screen dekhna band karo" command,
+        // NEVER shut down the mic — reroute cleanly to 'stop_watching' so voice stays 100% live.
+        val action = if (rawAction == "sleep" && isScreenStopUtterance && !isExplicitSleepUtterance) {
+            "stop_watching"
+        } else {
+            rawAction
+        }
         return when (action) {
             "sleep" -> {
                 companionSleeping = true
@@ -7544,6 +7568,9 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             "stop_watching", "privacy_stop" -> {
+                // Keep mic & live voice conversation 100% ACTIVE — ONLY stop Screen Vision & 4-side neon glow!
+                companionSleeping = false
+                companionSleepAudioMuted = false
                 companionPrivacyStopped = true
                 companionAutoSpeechEnabled = false
                 com.venomai.free.automation.ScreenVisionPrivacyGuard.userManualOffLock = true
@@ -7551,17 +7578,25 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 com.venomai.free.automation.ScreenVisionPrivacyGuard.pausedSensitiveApp = null
                 liveScreenVisionJob?.cancel()
                 liveScreenVisionJob = null
-                _uiState.update { it.copy(isScreenVisionActive = false, screenVisionPausedSensitiveApp = null) }
+                _uiState.update {
+                    it.copy(
+                        isScreenVisionActive = false,
+                        screenVisionPausedSensitiveApp = null,
+                        statusMessage = "Listening"
+                    )
+                }
                 com.venomai.free.overlay.edge.EdgeVisionOverlayController.hide()
                 if (liveClient.isConnected()) {
                     liveClient.injectSilentContext(
-                        "[STRICT SCREEN VISION PRIVACY LOCK — SCREEN VISION IS NOW 100% OFF]: User told you to stop watching the screen. " +
-                            "Screen Vision & 4-side neon glow are OFF. NEVER describe or guess screen content until user asks 'screen dekho' or taps SCREEN ON."
+                        "[STRICT SCREEN VISION PRIVACY LOCK — SCREEN VISION IS NOW 100% OFF, MIC & VOICE STAY 100% ON]: " +
+                            "User told you to stop watching the screen. ONLY Screen Vision & 4-side neon glow are OFF. " +
+                            "Your mic and voice conversation are still FULLY ACTIVE — keep talking naturally with the user. " +
+                            "NEVER describe or guess screen content until user says 'screen dekho' or taps SCREEN ON."
                     )
                 }
                 ToolExecutionResult(
-                    "Screen Vision and 4-side neon glow turned OFF. I have stopped watching your screen until you ask me to watch again.",
-                    "Screen Vision OFF"
+                    "Screen Vision and 4-side neon glow are now OFF, and my mic is still ON so we can keep talking normally.",
+                    "Screen Vision OFF (Mic ON)"
                 )
             }
             "status" -> {
