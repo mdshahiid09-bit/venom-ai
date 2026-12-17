@@ -1449,7 +1449,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     val hasPaid = currentEnt.effectivePlan != com.venomai.free.data.model.PlanTier.FREE
                     snapshot.announcements.forEach { ann ->
                         if (ann.active &&
-                            (ann.title.isNotBlank() || ann.message.isNotBlank()) &&
+                            (ann.title.isNotBlank() || ann.message.isNotBlank() || ann.imageUrl.isNotBlank()) &&
                             com.venomai.free.data.remote.AnnouncementEvaluator.isAudienceEligible(ann.audience, hasPaid) &&
                             com.venomai.free.data.remote.AnnouncementEvaluator.isWithinSchedule(ann, nowServerMs)
                         ) {

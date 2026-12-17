@@ -45,6 +45,20 @@ object AnnouncementEvaluator {
         }
     }
 
+    fun isValidDataImageUri(raw: String): Boolean {
+        val trimmed = raw.trim()
+        if (!trimmed.startsWith("data:image/", ignoreCase = true)) return false
+        val marker = ";base64,"
+        val idx = trimmed.indexOf(marker, ignoreCase = true)
+        return idx > 11 && trimmed.length > idx + marker.length + 16
+    }
+
+    fun isValidAnnouncementImageSource(raw: String): Boolean {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return false
+        return isValidHttpsUrl(trimmed) || isValidDataImageUri(trimmed)
+    }
+
     fun serverNowMs(serverTimeOffsetMs: Long, localNowMs: Long = System.currentTimeMillis()): Long =
         localNowMs + serverTimeOffsetMs
 
@@ -75,9 +89,19 @@ object AnnouncementEvaluator {
 
     fun sessionKey(ann: RemoteAnnouncement): String = "${ann.id}:${ann.reshowVersion}"
 
+    /**
+     * Image popup announcements ALWAYS reshow on every app open (session-only dismiss),
+     * in addition to any announcement explicitly marked `reshowOnEveryOpen = true` or
+     * `dismissPolicy` in (`every_open`, `always`, `every_session`).
+     */
     fun effectiveDismissPolicy(ann: RemoteAnnouncement): String {
         if (ann.reshowOnEveryOpen) return "every_open"
-        return ann.dismissPolicy.trim().lowercase().ifBlank { "once" }
+        if (isValidAnnouncementImageSource(ann.imageUrl)) return "every_open"
+        return when (ann.dismissPolicy.trim().lowercase()) {
+            "every_open", "always", "every_session" -> "every_open"
+            "daily" -> "daily"
+            else -> "once"
+        }
     }
 
     fun isDismissed(
@@ -115,7 +139,7 @@ object AnnouncementEvaluator {
             .asSequence()
             .filter { ann ->
                 ann.active &&
-                    (ann.title.isNotBlank() || ann.message.isNotBlank() || isValidHttpsUrl(ann.imageUrl)) &&
+                    (ann.title.isNotBlank() || ann.message.isNotBlank() || isValidAnnouncementImageSource(ann.imageUrl)) &&
                     isAudienceEligible(ann.audience, hasPaidAccess) &&
                     isWithinSchedule(ann, nowMs) &&
                     !isDismissed(ann, persistedRecords, sessionDismissedKeys, todayDate)
