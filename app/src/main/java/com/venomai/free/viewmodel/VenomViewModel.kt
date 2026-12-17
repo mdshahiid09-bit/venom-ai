@@ -9121,7 +9121,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 val replyText = call.args["reply_text"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
                 if (!confirmed) {
                     return ToolExecutionResult(
-                        "CONFIRMATION REQUIRED: Read this draft reply to the user and ask for explicit approval before calling reply_comment with confirmed=true. Draft for $commentId: "$replyText"",
+                        "CONFIRMATION REQUIRED: Read this draft reply to the user and ask for explicit approval before calling reply_comment with confirmed=true. Draft for $commentId: \"$replyText\"",
                         "Awaiting user confirm"
                     )
                 }
@@ -9142,7 +9142,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 val tagsCsv = call.args["tags"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
                 if (!confirmed) {
                     return ToolExecutionResult(
-                        "CONFIRMATION REQUIRED: Show the proposed title/tags to the user and ask for explicit approval before calling update_video_metadata with confirmed=true. Video=$videoId, Title="$title"",
+                        "CONFIRMATION REQUIRED: Show the proposed title/tags to the user and ask for explicit approval before calling update_video_metadata with confirmed=true. Video=$videoId, Title=\"$title\"",
                         "Awaiting user confirm"
                     )
                 }
