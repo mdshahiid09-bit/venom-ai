@@ -27,7 +27,7 @@ class PlanEntitlementEngineTest {
         assertEquals(3600, free.dailyVoiceSecondsLimit)
         assertEquals(0, free.defaultValidityDays)
         assertFalse(free.allToolsAllowed)
-        assertEquals(47, free.blockedTools.size)
+        assertEquals(48, free.blockedTools.size)
         assertFalse("set_edge_style" in free.blockedTools)
         assertFalse("update_edge_setting" in free.blockedTools)
         assertTrue("task_agent_gateway" in free.blockedTools)
