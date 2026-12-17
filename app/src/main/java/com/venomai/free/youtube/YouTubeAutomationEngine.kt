@@ -127,20 +127,41 @@ object YouTubeAutomationEngine {
         return events
     }
 
+    fun resolveDefaultTargetChannel(
+        channels: List<TrackedYouTubeChannel>,
+        configOwnHandle: String,
+        requestedHandle: String
+    ): String {
+        val req = requestedHandle.trim()
+        if (req.isNotEmpty()) return req
+        channels.firstOrNull { it.isOwnChannel }?.let { own ->
+            return own.handle.ifBlank { own.channelId }
+        }
+        if (configOwnHandle.isNotBlank()) return configOwnHandle.trim()
+        return channels.firstOrNull()?.let { it.handle.ifBlank { it.channelId } }.orEmpty()
+    }
+
     fun buildAiContextSummary(state: YouTubeAutomationState): String {
         if (!state.hasApiKey && state.trackedChannels.isEmpty()) return ""
+        val ownChannel = state.trackedChannels.firstOrNull { it.isOwnChannel }
+        val ownLine = ownChannel?.let {
+            "${it.title.ifBlank { it.handle }} (${it.handle})"
+        } ?: state.config.ownChannelHandle.ifBlank { "Not marked yet" }
         val channelsLine = if (state.trackedChannels.isEmpty()) {
             "No channels tracked yet."
         } else {
             state.trackedChannels.joinToString("; ") { ch ->
-                "${ch.handle.ifBlank { ch.title }} (${formatCompactNumber(ch.subscriberCount)} subs, ${formatCompactNumber(ch.viewCount)} views)"
+                val tag = if (ch.isOwnChannel) "[OWN] " else ""
+                "$tag${ch.handle.ifBlank { ch.title }} (${formatCompactNumber(ch.subscriberCount)} subs, ${formatCompactNumber(ch.viewCount)} views)"
             }
         }
         return buildString {
             appendLine("[YOUTUBE_DATA_API_AUTOMATION]")
             appendLine("- API Key Configured: ${state.hasApiKey} | OAuth Write Connected: ${state.hasOAuthToken}")
+            appendLine("- Default Own Channel: $ownLine")
             appendLine("- Tracked Channels (${state.trackedChannels.size}/$MAX_WATCHLIST_CHANNELS): $channelsLine")
-            appendLine("- Voice Tool: Use youtube_automation_gateway (actions: channel_status, add_watchlist, remove_watchlist, check_watchlist, read_comments, reply_comment, update_video_metadata, toggle_monitor). Always confirm with user before reply_comment or update_video_metadata.")
+            appendLine("- STRICT ROUTING: For ANY YouTube channel status, latest videos, comments, reply drafts/posts, SEO edits, watchlist, or monitor request, ALWAYS call youtube_automation_gateway directly and NEVER call read_screen_tool or blame Screen Vision being off.")
+            appendLine("- WORKFLOW: Default commands target the Own Channel unless user names another handle. For reply_comment, call first with confirmed=false to save the draft to the review queue and read it aloud; ONLY call confirmed=true after user explicitly approves posting. Stay in voice/chat mode; call action=open_screen ONLY if user explicitly asks to open the YouTube Automation screen.")
         }.trim()
     }
 }

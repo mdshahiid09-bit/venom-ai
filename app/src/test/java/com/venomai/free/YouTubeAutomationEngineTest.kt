@@ -82,4 +82,13 @@ class YouTubeAutomationEngineTest {
         assertFalse(YouTubeAutomationEngine.isPaidUnlocked(freeEnt))
         assertTrue(YouTubeAutomationEngine.isPaidUnlocked(proEnt))
     }
+
+    @Test
+    fun resolveDefaultTargetChannel_prefersExplicitThenOwnThenFallback() {
+        val competitor = TrackedYouTubeChannel(channelId = "UC_COMP", handle = "@Competitor", isOwnChannel = false)
+        val own = TrackedYouTubeChannel(channelId = "UC_OWN", handle = "@MyOwnChannel", isOwnChannel = true)
+        assertEquals("@Other", YouTubeAutomationEngine.resolveDefaultTargetChannel(listOf(competitor, own), "@MyOwnChannel", "@Other"))
+        assertEquals("@MyOwnChannel", YouTubeAutomationEngine.resolveDefaultTargetChannel(listOf(competitor, own), "", ""))
+        assertEquals("@Competitor", YouTubeAutomationEngine.resolveDefaultTargetChannel(listOf(competitor), "", ""))
+    }
 }

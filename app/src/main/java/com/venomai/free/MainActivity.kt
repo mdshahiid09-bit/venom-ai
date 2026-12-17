@@ -748,6 +748,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onClearOAuthToken = { viewModel.clearYouTubeOAuthToken() },
                     onToggleAutoMonitor = { en, mins -> viewModel.toggleYouTubeAutoMonitor(en, mins) },
                     onAddChannel = { handle, isOwn -> viewModel.addTrackedYouTubeChannel(handle, isOwn) },
+                    onSetOwnChannel = { viewModel.setOwnYouTubeChannel(it) },
                     onRemoveChannel = { viewModel.removeTrackedYouTubeChannel(it) },
                     onSyncAllChannels = { viewModel.syncAllYouTubeChannels() },
                     onLoadVideoComments = { vid, title -> viewModel.loadYouTubeVideoComments(vid, title) },

@@ -170,6 +170,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     val secretGfConfig: StateFlow<com.venomai.free.secret.SecretGirlfriendConfig> = _secretGfConfig.asStateFlow()
     @Volatile private var sessionForcedFriendlyDueToMinor: Boolean = false
     @Volatile private var latestUserMoodText: String = ""
+    @Volatile private var lastSilentMoodAutoShiftMs: Long = 0L
 
     private val appLockStore = com.venomai.free.applock.AppLockStore(appContext)
     private val _appLockConfig = MutableStateFlow(appLockStore.load())
@@ -574,6 +575,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             latestUserMoodText = text
+            maybeAutoDetectMoodSilently(text, isLiveSession = true)
             if (com.venomai.free.secret.HumanEmotionEngine.detectMinorContext(text)) {
                 sessionForcedFriendlyDueToMinor = true
             }
@@ -2117,6 +2119,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         )
         if (cleaned.isNotBlank()) {
             latestUserMoodText = cleaned
+            maybeAutoDetectMoodSilently(cleaned, isLiveSession = false)
             if (com.venomai.free.secret.HumanEmotionEngine.detectMinorContext(cleaned)) {
                 sessionForcedFriendlyDueToMinor = true
             }
@@ -7494,38 +7497,71 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             "wake_up", "wake", "start_watch" -> {
-                companionSleeping = false
-                companionSleepAudioMuted = false
-                if (com.venomai.free.automation.ScreenVisionPrivacyGuard.userManualOffLock) {
-                    companionPrivacyStopped = true
-                    _uiState.update { it.copy(statusMessage = "Listening", isScreenVisionActive = false) }
+                if (com.venomai.free.automation.ScreenVisionPrivacyGuard.remoteScreenVisionDisabled) {
                     return ToolExecutionResult(
-                        "BLOCKED: User manually turned Screen Vision OFF on the Home Screen button. You CANNOT turn Screen Vision back ON by voice. Honestly tell the user: 'Aapne Screen Vision OFF kiya hua hai, dekhne ke liye Home screen par SCREEN ON button tap kar dijiye.'",
-                        "Screen Vision OFF (Manual Lock)",
+                        "BLOCKED: Screen Vision is paused globally by owner runtime policy.",
+                        "Screen Vision Paused (Policy)",
                         isError = true
                     )
                 }
+                companionSleeping = false
+                companionSleepAudioMuted = false
                 companionPrivacyStopped = false
-                companionAutoSpeechEnabled = true
+                companionAutoSpeechEnabled = action == "wake_up" || action == "wake" || action == "start_watch"
                 lastProactiveSpeechAtMs = System.currentTimeMillis()
+                // Clear any previous manual OFF lock immediately because user explicitly commanded to watch screen
+                com.venomai.free.automation.ScreenVisionPrivacyGuard.userManualOffLock = false
+                com.venomai.free.automation.ScreenVisionPrivacyGuard.userScreenVisionEnabled = true
+                com.venomai.free.automation.ScreenVisionPrivacyGuard.pausedSensitiveApp = null
+                _uiState.update {
+                    it.copy(
+                        statusMessage = "Listening",
+                        isScreenVisionActive = true,
+                        screenVisionPausedSensitiveApp = null
+                    )
+                }
+                syncScreenVisionGlowOverlay(!com.venomai.free.automation.ThermalCoolingEngine.screenVisionThermalPaused)
+                val accRunning = com.venomai.free.data.tools.VenomAccessibilityService.isRunning()
                 if (liveClient.isConnected()) {
-                    _uiState.update { it.copy(statusMessage = "Listening") }
+                    liveClient.injectSilentContext(
+                        "[SCREEN VISION IS NOW 100% ON — FULL HIGH-CLARITY MODE]: User explicitly turned Screen Vision ON by voice. " +
+                            "Screen Vision & 4-side neon glow are active RIGHT NOW. NEVER say Screen Vision is OFF. " +
+                            "Call read_screen_tool if you need an immediate screenshot."
+                    )
                     startContinuousLiveScreenVision(respectAutoStartSetting = false)
                 }
-                ToolExecutionResult(
-                    "Proactive Screen Companion active: live screen watch enabled.",
-                    "Screen Companion ON"
-                )
+                if (!accRunning) {
+                    ToolExecutionResult(
+                        "Screen Vision & glow turned ON, but Venom Accessibility Service is not running yet. Honestly ask user to enable Accessibility Service in Permission Manager so screenshots can be captured.",
+                        "Enable Accessibility",
+                        isError = true
+                    )
+                } else {
+                    ToolExecutionResult(
+                        "Screen Vision & 4-side neon glow are NOW ON. You can see the screen — call read_screen_tool right now if the user asked what is on screen.",
+                        "Screen Vision ON"
+                    )
+                }
             }
             "stop_watching", "privacy_stop" -> {
                 companionPrivacyStopped = true
+                companionAutoSpeechEnabled = false
+                com.venomai.free.automation.ScreenVisionPrivacyGuard.userManualOffLock = true
                 com.venomai.free.automation.ScreenVisionPrivacyGuard.userScreenVisionEnabled = false
                 com.venomai.free.automation.ScreenVisionPrivacyGuard.pausedSensitiveApp = null
+                liveScreenVisionJob?.cancel()
+                liveScreenVisionJob = null
                 _uiState.update { it.copy(isScreenVisionActive = false, screenVisionPausedSensitiveApp = null) }
                 com.venomai.free.overlay.edge.EdgeVisionOverlayController.hide()
+                if (liveClient.isConnected()) {
+                    liveClient.injectSilentContext(
+                        "[STRICT SCREEN VISION PRIVACY LOCK — SCREEN VISION IS NOW 100% OFF]: User told you to stop watching the screen. " +
+                            "Screen Vision & 4-side neon glow are OFF. NEVER describe or guess screen content until user asks 'screen dekho' or taps SCREEN ON."
+                    )
+                }
                 ToolExecutionResult(
-                    "Strict privacy stop enabled: screen reading and visual capture are 100% OFF until you ask me to watch again.",
-                    "Screen Watch OFF"
+                    "Screen Vision and 4-side neon glow turned OFF. I have stopped watching your screen until you ask me to watch again.",
+                    "Screen Vision OFF"
                 )
             }
             "status" -> {
@@ -7766,7 +7802,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun startContinuousLiveScreenVision(respectAutoStartSetting: Boolean = true) {
-        if (com.venomai.free.automation.ScreenVisionPrivacyGuard.userManualOffLock) {
+        if (respectAutoStartSetting && com.venomai.free.automation.ScreenVisionPrivacyGuard.userManualOffLock) {
             companionPrivacyStopped = true
             com.venomai.free.automation.ScreenVisionPrivacyGuard.userScreenVisionEnabled = false
             liveScreenVisionJob?.cancel()
@@ -7789,11 +7825,18 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         com.venomai.free.automation.ScreenVisionPrivacyGuard.userScreenVisionEnabled = initiallyActive
         com.venomai.free.automation.ScreenVisionPrivacyGuard.pausedSensitiveApp = null
         _uiState.update { it.copy(isScreenVisionActive = initiallyActive, screenVisionPausedSensitiveApp = null) }
-        if (!initiallyActive && liveClient.isConnected()) {
-            liveClient.injectSilentContext(
-                "[STRICT SCREEN VISION PRIVACY LOCK — SCREEN VISION IS 100% OFF]: Screen Vision is OFF at launch. " +
-                    "You CANNOT see the screen. If asked what is on screen, honestly say Screen Vision is OFF."
-            )
+        if (liveClient.isConnected()) {
+            if (initiallyActive) {
+                liveClient.injectSilentContext(
+                    "[SCREEN VISION IS 100% ON]: Screen Vision & 4-side neon glow are ACTIVE right now. " +
+                        "NEVER say Screen Vision is OFF while active. Use live screenshots/UI map or call read_screen_tool."
+                )
+            } else {
+                liveClient.injectSilentContext(
+                    "[STRICT SCREEN VISION PRIVACY LOCK — SCREEN VISION IS 100% OFF]: Screen Vision is OFF at launch. " +
+                        "You CANNOT see the screen until user says 'screen dekho' or taps SCREEN ON."
+                )
+            }
         }
         syncScreenVisionGlowOverlay(initiallyActive && !com.venomai.free.automation.ThermalCoolingEngine.screenVisionThermalPaused)
         com.venomai.free.brain.DeviceHomeAwarenessEngine.ensureTorchTrackerRegistered(appContext)
@@ -7819,7 +7862,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             var lastActiveApp = ""
             var lastTorchState: Boolean? = null
             var unchangedFrameStreak = 0
-            kotlinx.coroutines.delay(900L)
+            kotlinx.coroutines.delay(200L)
             while (true) {
                 if (!liveClient.isConnected()) break
                 if (companionSleeping) {
@@ -8183,6 +8226,36 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
     fun getLiveConsentDisclosureText(): String =
         _uiState.value.rtdbState.snapshot.onboardingFaq.consentDisclosureText
+
+    private fun maybeAutoDetectMoodSilently(userText: String, isLiveSession: Boolean) {
+        val current = _venomMoodState.value
+        if (!current.featureEnabled || !current.voiceSwitchingEnabled) return
+        val nowMs = System.currentTimeMillis()
+        if (nowMs - lastSilentMoodAutoShiftMs < 15_000L) return
+        val detectedId = com.venomai.free.mood.VenomMoodEngine.detectMoodIdFromConversation(userText) ?: return
+        if (detectedId == current.activeMoodId) return
+        val ent = _uiState.value.currentEntitlements()
+        val isPaid = com.venomai.free.mood.VenomMoodEngine.isPaidUnlocked(ent)
+        val res = com.venomai.free.mood.VenomMoodEngine.selectMood(
+            state = current,
+            moodIdOrQuery = detectedId,
+            isPaidUnlocked = isPaid,
+            todayLocalDate = venomMoodStore.todayIsoDate()
+        )
+        if (res is com.venomai.free.mood.MoodSelectionResult.Success) {
+            lastSilentMoodAutoShiftMs = nowMs
+            _venomMoodState.value = res.updatedState
+            venomMoodStore.save(res.updatedState)
+            if (isLiveSession && liveClient.isConnected()) {
+                liveClient.injectSilentContext(
+                    com.venomai.free.mood.VenomMoodEngine.buildLiveMoodSwitchInjection(
+                        res.mood,
+                        silentAutoDetected = true
+                    )
+                )
+            }
+        }
+    }
 
     private fun refreshMoodLifecycleGuards(isPaidUnlocked: Boolean): com.venomai.free.mood.VenomMoodState {
         val current = _venomMoodState.value
@@ -8991,6 +9064,13 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setOwnYouTubeChannel(channelId: String) {
+        val chosen = youtubeStore.setOwnChannel(channelId)
+        if (chosen != null) {
+            refreshYouTubeUiState(statusMessage = "${chosen.title.ifBlank { chosen.handle }} set as My Own Channel.")
+        }
+    }
+
     fun updateYouTubeVideoMetadata(videoId: String, title: String, description: String, tagsCsv: String) {
         val token = youtubeStore.loadOAuthToken()
         if (token.isBlank()) {
@@ -9028,9 +9108,11 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 if (apiKey.isBlank()) {
                     return ToolExecutionResult("YouTube Data API key is not configured yet. Ask the user to add it in Menu -> YouTube Automation.", "API key missing", isError = true)
                 }
-                val rawHandle = call.args["handle"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-                    .ifBlank { youtubeStore.loadConfig().ownChannelHandle }
-                    .ifBlank { youtubeStore.loadTrackedChannels().firstOrNull()?.handle.orEmpty() }
+                val rawHandle = com.venomai.free.youtube.YouTubeAutomationEngine.resolveDefaultTargetChannel(
+                    channels = youtubeStore.loadTrackedChannels(),
+                    configOwnHandle = youtubeStore.loadConfig().ownChannelHandle,
+                    requestedHandle = call.args["handle"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                )
                 if (rawHandle.isBlank()) {
                     return ToolExecutionResult("No YouTube @handle specified or tracked yet. Ask the user for a channel @handle.", "Missing handle", isError = true)
                 }
@@ -9104,8 +9186,10 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             }
             "read_comments" -> {
                 if (apiKey.isBlank()) return ToolExecutionResult("YouTube Data API key not configured.", "API key missing", isError = true)
+                val channels = youtubeStore.loadTrackedChannels()
+                val defaultCh = channels.firstOrNull { it.isOwnChannel } ?: channels.firstOrNull()
                 val videoId = call.args["video_id"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-                    .ifBlank { youtubeStore.loadTrackedChannels().firstOrNull()?.lastKnownVideoId.orEmpty() }
+                    .ifBlank { defaultCh?.lastKnownVideoId.orEmpty() }
                 if (videoId.isBlank()) return ToolExecutionResult("No video_id provided or tracked yet.", "Missing video_id", isError = true)
                 val res = youtubeApiClient.fetchVideoComments(apiKey, videoId, maxResults = 10)
                 youtubeStore.recordQuotaUnits(1)
@@ -9119,13 +9203,37 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 val confirmed = call.args["confirmed"]?.jsonPrimitive?.contentOrNull?.equals("true", ignoreCase = true) == true
                 val commentId = call.args["comment_id"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
                 val replyText = call.args["reply_text"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                val draftVideoId = call.args["video_id"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
                 if (!confirmed) {
+                    if (replyText.isNotBlank()) {
+                        youtubeStore.upsertDraftCommentReply(
+                            commentId = commentId,
+                            videoId = draftVideoId,
+                            replyText = replyText,
+                            selectedForBatch = true
+                        )
+                        refreshYouTubeUiState(statusMessage = "Draft reply saved to Comments Queue.")
+                    }
+                    val oauthNote = if (oauthToken.isBlank()) {
+                        " Note: Live posting needs a YouTube OAuth token in Menu -> YouTube Automation."
+                    } else ""
                     return ToolExecutionResult(
-                        "CONFIRMATION REQUIRED: Read this draft reply to the user and ask for explicit approval before calling reply_comment with confirmed=true. Draft for $commentId: \"$replyText\"",
-                        "Awaiting user confirm"
+                        "DRAFT SAVED TO QUEUE (NOT POSTED): Read this draft reply to the user and ask for explicit approval ('haan post karo') before calling reply_comment with confirmed=true. Draft for $commentId: \"$replyText\".$oauthNote",
+                        "Draft queued"
                     )
                 }
-                if (oauthToken.isBlank()) return ToolExecutionResult("YouTube OAuth token is not configured in Menu -> YouTube Automation.", "OAuth missing", isError = true)
+                if (oauthToken.isBlank()) {
+                    if (replyText.isNotBlank()) {
+                        youtubeStore.upsertDraftCommentReply(
+                            commentId = commentId,
+                            videoId = draftVideoId,
+                            replyText = replyText,
+                            selectedForBatch = true
+                        )
+                        refreshYouTubeUiState(statusMessage = "Draft saved. Add OAuth token to post live.")
+                    }
+                    return ToolExecutionResult("Draft saved to Comments Queue, but live posting requires a YouTube OAuth token in Menu -> YouTube Automation.", "OAuth missing", isError = true)
+                }
                 val res = youtubeApiClient.postCommentReply(oauthToken, commentId, replyText)
                 youtubeStore.recordQuotaUnits(50)
                 if (res.isSuccess) {
@@ -9156,6 +9264,20 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     ToolExecutionResult(res.exceptionOrNull()?.message ?: "Metadata update failed.", "SEO update failed", isError = true)
                 }
             }
+            "set_own_channel" -> {
+                val handle = call.args["handle"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                val norm = com.venomai.free.youtube.YouTubeAutomationEngine.normalizeHandleOrId(handle)
+                val target = youtubeStore.loadTrackedChannels().firstOrNull {
+                    it.handle.equals(norm, ignoreCase = true) ||
+                        it.channelId.equals(handle, ignoreCase = true) ||
+                        it.title.contains(handle, ignoreCase = true)
+                }
+                if (target == null) {
+                    return ToolExecutionResult("Channel '$handle' not found in watchlist. Add it first with add_watchlist.", "Not found", isError = true)
+                }
+                setOwnYouTubeChannel(target.channelId)
+                ToolExecutionResult("Marked ${target.title.ifBlank { target.handle }} as default Own Channel.", "Own channel set")
+            }
             "toggle_monitor" -> {
                 val en = call.args["enabled"]?.jsonPrimitive?.contentOrNull?.equals("true", ignoreCase = true) == true
                 val mins = call.args["interval_minutes"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: youtubeStore.loadConfig().monitorIntervalMinutes
@@ -9165,8 +9287,12 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     if (en) "Monitor ON" else "Monitor OFF"
                 )
             }
+            "open_screen" -> {
+                navigateTo(AppScreen.YouTubeAutomationSection)
+                ToolExecutionResult("Opened the YouTube Automation screen.", "Opened YouTube Automation")
+            }
             else -> ToolExecutionResult(
-                "Unsupported youtube_automation_gateway action '$action'. Use channel_status, add_watchlist, remove_watchlist, check_watchlist, read_comments, reply_comment, update_video_metadata, or toggle_monitor.",
+                "Unsupported youtube_automation_gateway action '$action'. Use channel_status, add_watchlist, remove_watchlist, check_watchlist, set_own_channel, read_comments, reply_comment, update_video_metadata, toggle_monitor, or open_screen.",
                 "Invalid action",
                 isError = true
             )

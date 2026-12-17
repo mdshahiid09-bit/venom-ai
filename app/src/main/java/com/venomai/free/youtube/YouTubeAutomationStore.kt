@@ -96,8 +96,47 @@ class YouTubeAutomationStore(context: Context) {
             .getOrDefault(emptyList())
     }
 
+    fun setOwnChannel(channelId: String): TrackedYouTubeChannel? {
+        val current = loadTrackedChannels()
+        var chosen: TrackedYouTubeChannel? = null
+        val updated = current.map { ch ->
+            val isOwn = ch.channelId == channelId
+            if (isOwn) chosen = ch.copy(isOwnChannel = true)
+            ch.copy(isOwnChannel = isOwn)
+        }.sortedByDescending { it.isOwnChannel }
+        saveTrackedChannels(updated)
+        chosen?.let {
+            saveConfig(loadConfig().copy(ownChannelHandle = it.handle.ifBlank { it.channelId }))
+        }
+        return chosen
+    }
+
     fun saveRecentComments(comments: List<YouTubeCommentItem>) {
         prefs.edit().putString(KEY_COMMENTS, json.encodeToString(comments.take(30))).apply()
+    }
+
+    fun upsertDraftCommentReply(
+        commentId: String,
+        videoId: String,
+        replyText: String,
+        selectedForBatch: Boolean = true
+    ): YouTubeCommentItem {
+        val current = loadRecentComments()
+        val existing = current.firstOrNull { it.commentId == commentId }
+        val updatedItem = existing?.copy(
+            draftReply = replyText.trim(),
+            selectedForBatch = selectedForBatch
+        ) ?: YouTubeCommentItem(
+            commentId = commentId.ifBlank { "draft_${System.currentTimeMillis()}" },
+            videoId = videoId,
+            authorName = "Queued Draft",
+            text = "",
+            draftReply = replyText.trim(),
+            selectedForBatch = selectedForBatch
+        )
+        val merged = (listOf(updatedItem) + current.filterNot { it.commentId == updatedItem.commentId }).take(30)
+        saveRecentComments(merged)
+        return updatedItem
     }
 
     fun loadMonitorEvents(): List<YouTubeMonitorEvent> {

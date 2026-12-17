@@ -234,22 +234,61 @@ object VenomMoodEngine {
         }
         val active = resolveActiveMood(state, isPaidUnlocked)
         return buildString {
-            appendLine("[VENOM MOOD ACTIVE]: ${active.emoji} ${active.name} (${active.category.label})")
-            appendLine("- Tone & Style: ${active.toneInstruction}")
+            appendLine("[MANDATORY ACTIVE MOOD — SPEAK STRICTLY IN THIS MOOD]: ${active.emoji} ${active.name} (${active.category.label})")
+            appendLine("- DELIVERY RULE (HIGHEST TONE PRIORITY): Every single reply MUST genuinely embody this mood's energy, pacing, word choice, and emotional vibe: ${active.toneInstruction}")
+            appendLine("- Do NOT sound flat or generic neutral when a specific mood is active. Do NOT announce or read out the mood label unless the user asks.")
             if (active.category == MoodCategory.LOW || active.category == MoodCategory.TENSE) {
                 appendLine("- Emotional Care Rule: Always lead with genuine empathy first, then gentle encouragement. Never lecture or dismiss feelings.")
             }
-            appendLine("- Voice Tools: If the user asks to change mood (e.g. 'be happy', 'mood sad kar do', 'reset mood'), call set_mood. If they ask current mood, call get_mood.")
+            appendLine("- Voice Tools: When the user asks to change mood (e.g. 'happy ho jao', 'mood sad kar do', 'masti mood', 'focus mode', 'reset mood'), IMMEDIATELY call set_mood. When they ask current mood, call get_mood.")
             append(NON_OVERRIDABLE_SAFETY_DIRECTIVE)
         }
     }
 
-    fun buildLiveMoodSwitchInjection(mood: ResolvedMood): String {
+    fun buildLiveMoodSwitchInjection(mood: ResolvedMood, silentAutoDetected: Boolean = false): String {
         val careNote = if (mood.category == MoodCategory.LOW || mood.category == MoodCategory.TENSE) {
             " Lead with genuine empathy first, then gentle encouragement."
         } else ""
-        return "[MOOD SWITCHED LIVE]: Active mood is now ${mood.emoji} ${mood.name}. " +
-            "Immediately adapt your tone and style without losing conversation context: ${mood.toneInstruction}$careNote " +
+        val prefix = if (silentAutoDetected) {
+            "[SILENT AUTO-MOOD SHIFT]: Detected user emotion naturally — silently shift into ${mood.emoji} ${mood.name} without mentioning that you changed mood."
+        } else {
+            "[MOOD SWITCHED LIVE]: Active mood is now ${mood.emoji} ${mood.name}."
+        }
+        return "$prefix Immediately embody this mood's energy, pacing, and tone in your very next sentence without losing conversation context: ${mood.toneInstruction}$careNote " +
             "Note: Safety override for self-harm remains strictly active."
+    }
+
+    /**
+     * Lightweight, deterministic emotion cue detector for Hindi, Hinglish, and English.
+     * Returns a built-in mood ID ONLY on clear emotional cues; returns null for neutral/tool commands.
+     */
+    fun detectMoodIdFromConversation(userText: String): String? {
+        val lower = userText.trim().lowercase()
+        if (lower.length < 4 || containsSelfHarmSignal(lower)) return null
+
+        val rules: List<Pair<String, List<String>>> = listOf(
+            "heartbroken" to listOf("heartbroken", "dil toot", "breakup", "cheat kiya", "dhokha mila"),
+            "sad" to listOf("i am sad", "feeling sad", "bahut dukhi", "udas hoon", "udaas hu", "rona aa raha", "man nahi lag raha", "mann nahi lag", "low feel"),
+            "lonely" to listOf("akela lag raha", "akeli lag rahi", "feeling lonely", "koi nahi hai mere", "so lonely"),
+            "angry" to listOf("bahut gussa", "gussa aa raha", "i am angry", "so angry", "furious", "dimag kharab ho gaya"),
+            "frustrated" to listOf("frustrated", "tang aa gaya", "pareshan ho gaya", "kaam nahi ban raha", "fed up"),
+            "stressed" to listOf("bahut stress", "stressed out", "tension ho rahi", "bahut tension", "anxiety", "anxious"),
+            "worried" to listOf("chinta ho rahi", "darr lag raha", "i am worried", "nervous hoon"),
+            "tired" to listOf("bahut thak gaya", "thak gayi", "so tired", "exhausted", "neend aa rahi", "thakan"),
+            "sleepy" to listOf("so raha hoon", "sone ja raha", "good night", "very sleepy", "bahut neend"),
+            "excited" to listOf("so excited", "bahut excited", "maza aa gaya", "yaay", "awesome news", "kya baat hai"),
+            "happy" to listOf("bahut khush", "khush hoon", "feeling happy", "i am happy", "badhiya din", "mast lag raha"),
+            "grateful" to listOf("thank you so much", "shukriya dil se", "feeling grateful", "blessed"),
+            "romantic" to listOf("miss you", "love you", "pyaar aa raha", "romantic mood", "dil ki baat"),
+            "masti" to listOf("masti kare", "joke sunao", "funny mood", "bore ho raha", "mazak karo"),
+            "bored" to listOf("bahut bore", "i am bored", "boriyat", "timepass"),
+            "study" to listOf("padhai karni hai", "exam ki taiyari", "study mode", "let's study", "revision kar"),
+            "focus" to listOf("focus karna hai", "kaam par focus", "deep work", "concentrate"),
+            "motivated" to listOf("motivate karo", "honsla do", "haar man raha", "need motivation")
+        )
+        for ((moodId, cues) in rules) {
+            if (cues.any { lower.contains(it) }) return moodId
+        }
+        return null
     }
 }
