@@ -245,6 +245,177 @@ data class RemoteWhatsAppAutomationConfig(
 }
 
 @Serializable
+data class RemoteToolControl(
+    val enabled: Boolean = true,
+    val minTier: String = "FREE",
+    val notice: String = ""
+)
+
+@Serializable
+data class RemoteSectionControl(
+    val enabled: Boolean = true,
+    val minTier: String = "FREE",
+    val notice: String = ""
+)
+
+@Serializable
+data class RemoteSafeCoreMode(
+    val enabled: Boolean = false,
+    val reason: String = "",
+    val allowedCoreTools: List<String> = emptyList(),
+    val updatedAtMs: Long = 0L
+)
+
+@Serializable
+data class RemoteUrgentTicker(
+    val enabled: Boolean = false,
+    val text: String = "",
+    val severity: String = "info",
+    val actionUrl: String = "",
+    val updatedAtMs: Long = 0L
+)
+
+@Serializable
+data class RemoteUserGovernanceState(
+    val uid: String = "",
+    val banned: Boolean = false,
+    val banReason: String = "",
+    val supportUrl: String = "",
+    val warningMessage: String = "",
+    val warningId: String = "",
+    val directPushTitle: String = "",
+    val directPushMessage: String = "",
+    val directPushId: String = "",
+    val updatedAtMs: Long = 0L
+) {
+    fun activeNoticeSignature(): String {
+        val hasPush = directPushMessage.isNotBlank()
+        val hasWarn = warningMessage.isNotBlank()
+        if (!hasPush && !hasWarn) return ""
+        return if (hasPush) {
+            "PUSH:${directPushId.ifBlank { directPushTitle }}:${directPushMessage.hashCode()}"
+        } else {
+            "WARN:${warningId.ifBlank { updatedAtMs.toString() }}:${warningMessage.hashCode()}"
+        }
+    }
+}
+
+@Serializable
+data class RemoteVoiceGreetingsConfig(
+    val enabled: Boolean = true,
+    val updateAvailablePrompt: String = "",
+    val noLicensePrompt: String = "",
+    val planExpiredPrompt: String = "",
+    val festivalPrompt: String = "",
+    val globalSystemPromptAppend: String = "",
+    val updatedAtMs: Long = 0L
+)
+
+@Serializable
+data class RemoteApiGovernanceConfig(
+    val googleAiStudioUrl: String = "https://aistudio.google.com/apikey",
+    val youtubeTutorialUrl: String = "",
+    val allowedLiveModels: List<String> = emptyList(),
+    val blockedModels: List<String> = emptyList(),
+    val freeDailyImageQuota: Int = 3,
+    val proDailyImageQuota: Int = 25,
+    val maxDailyImageQuota: Int = 100,
+    val updatedAtMs: Long = 0L
+)
+
+@Serializable
+data class RemoteRuntimePolicyConfig(
+    val extraVisionBlockedPackages: List<String> = emptyList(),
+    val extraVisionBlockedKeywords: List<String> = emptyList(),
+    val wakeWordEnabledGlobally: Boolean = true,
+    val screenVisionEnabledGlobally: Boolean = true,
+    val thermalMildCelsius: Int = 40,
+    val thermalAutoCoolCelsius: Int = 44,
+    val orbIdleFpsCap: Int = 30,
+    val orbActiveFpsCap: Int = 60,
+    val updatedAtMs: Long = 0L
+)
+
+@Serializable
+data class RemoteFaqItem(
+    val id: String = "",
+    val question: String = "",
+    val answer: String = "",
+    val category: String = "General"
+)
+
+@Serializable
+data class RemoteOnboardingFaqConfig(
+    val welcomeHeadline: String = "",
+    val welcomeSubheadline: String = "",
+    val consentDisclosureText: String = "",
+    val privacyPolicyUrl: String = "",
+    val faqItems: List<RemoteFaqItem> = emptyList(),
+    val updatedAtMs: Long = 0L
+)
+
+@Serializable
+data class RemoteDailyStreakConfig(
+    val enabled: Boolean = false,
+    val bonusMinutesPerDay: Int = 5,
+    val maxStreakDays: Int = 7,
+    val maxDailyBonusMinutes: Int = 30,
+    val milestoneMessage: String = "",
+    val updatedAtMs: Long = 0L
+)
+
+@Serializable
+data class RemoteReviewPromptConfig(
+    val enabled: Boolean = false,
+    val minSessionsBeforePrompt: Int = 3,
+    val cooldownDays: Int = 14,
+    val title: String = "",
+    val message: String = "",
+    val reviewUrl: String = "",
+    val updatedAtMs: Long = 0L
+)
+
+@Serializable
+data class RemoteSponsorCardConfig(
+    val enabled: Boolean = false,
+    val badgeLabel: String = "Partner Spotlight",
+    val title: String = "",
+    val subtitle: String = "",
+    val ctaLabel: String = "Learn More",
+    val targetUrl: String = "",
+    val audience: String = "all",
+    val updatedAtMs: Long = 0L
+) {
+    fun signature(): String = "${title.hashCode()}:${targetUrl.hashCode()}:$updatedAtMs"
+}
+
+@Serializable
+data class RemoteFestivalThemeConfig(
+    val enabled: Boolean = false,
+    val badgeText: String = "",
+    val headline: String = "",
+    val accentColorHex: String = "#F59E0B",
+    val startAtMs: Long = 0L,
+    val endAtMs: Long = 0L,
+    val updatedAtMs: Long = 0L
+)
+
+@Serializable
+data class RemoteSupportTicketSubmission(
+    val ticketId: String = "",
+    val uid: String = "",
+    val email: String = "",
+    val displayName: String = "",
+    val planTier: String = "FREE",
+    val appVersion: String = "",
+    val category: String = "General",
+    val subject: String = "",
+    val message: String = "",
+    val status: String = "OPEN",
+    val createdAtMs: Long = 0L
+)
+
+@Serializable
 data class RtdbPublicSnapshot(
     val schemaVersion: Int = FirebaseRtdbPaths.SCHEMA_VERSION,
     val appConfig: RemoteAppConfig = RemoteAppConfig(),
@@ -256,6 +427,18 @@ data class RtdbPublicSnapshot(
     val supportLinks: RemoteSupportLinks = RemoteSupportLinks(),
     val freePlanPolicy: RemoteFreePlanPolicy = RemoteFreePlanPolicy(),
     val whatsappAutomation: RemoteWhatsAppAutomationConfig = RemoteWhatsAppAutomationConfig(),
+    val toolControls: Map<String, RemoteToolControl> = emptyMap(),
+    val sectionControls: Map<String, RemoteSectionControl> = emptyMap(),
+    val safeCoreMode: RemoteSafeCoreMode = RemoteSafeCoreMode(),
+    val urgentTicker: RemoteUrgentTicker = RemoteUrgentTicker(),
+    val voiceGreetings: RemoteVoiceGreetingsConfig = RemoteVoiceGreetingsConfig(),
+    val apiGovernance: RemoteApiGovernanceConfig = RemoteApiGovernanceConfig(),
+    val runtimePolicy: RemoteRuntimePolicyConfig = RemoteRuntimePolicyConfig(),
+    val onboardingFaq: RemoteOnboardingFaqConfig = RemoteOnboardingFaqConfig(),
+    val dailyStreak: RemoteDailyStreakConfig = RemoteDailyStreakConfig(),
+    val reviewPrompt: RemoteReviewPromptConfig = RemoteReviewPromptConfig(),
+    val sponsorCard: RemoteSponsorCardConfig = RemoteSponsorCardConfig(),
+    val festivalTheme: RemoteFestivalThemeConfig = RemoteFestivalThemeConfig(),
     val syncedAtMs: Long = 0L
 )
 
@@ -416,6 +599,177 @@ object RtdbPayloadMapper {
             updatedAtMs = asLong(waMap?.get("updatedAtMs"))
         )
 
+        val toolControlsMap = (root["tool_controls"] as? Map<*, *>)
+            ?.entries
+            ?.mapNotNull { (k, v) ->
+                val key = k?.toString()?.trim().orEmpty()
+                if (key.isBlank()) return@mapNotNull null
+                when (v) {
+                    is Boolean -> key to RemoteToolControl(enabled = v)
+                    is Map<*, *> -> key to RemoteToolControl(
+                        enabled = asBoolean(v["enabled"], true),
+                        minTier = asString(v["minTier"]).ifBlank { "FREE" }.uppercase(),
+                        notice = asString(v["notice"])
+                    )
+                    else -> null
+                }
+            }
+            ?.toMap()
+            .orEmpty()
+
+        val sectionControlsMap = (root["section_controls"] as? Map<*, *>)
+            ?.entries
+            ?.mapNotNull { (k, v) ->
+                val key = k?.toString()?.trim().orEmpty()
+                if (key.isBlank()) return@mapNotNull null
+                when (v) {
+                    is Boolean -> key to RemoteSectionControl(enabled = v)
+                    is Map<*, *> -> key to RemoteSectionControl(
+                        enabled = asBoolean(v["enabled"], true),
+                        minTier = asString(v["minTier"]).ifBlank { "FREE" }.uppercase(),
+                        notice = asString(v["notice"])
+                    )
+                    else -> null
+                }
+            }
+            ?.toMap()
+            .orEmpty()
+
+        val safeCoreMap = root["safe_core_mode"] as? Map<*, *>
+        val safeCoreMode = RemoteSafeCoreMode(
+            enabled = asBoolean(safeCoreMap?.get("enabled"), false),
+            reason = asString(safeCoreMap?.get("reason")),
+            allowedCoreTools = asStringList(safeCoreMap?.get("allowedCoreTools")),
+            updatedAtMs = asLong(safeCoreMap?.get("updatedAtMs"))
+        )
+
+        val tickerMap = root["urgent_ticker"] as? Map<*, *>
+        val urgentTicker = RemoteUrgentTicker(
+            enabled = asBoolean(tickerMap?.get("enabled"), false),
+            text = asString(tickerMap?.get("text")).ifBlank { asString(tickerMap?.get("message")) },
+            severity = asString(tickerMap?.get("severity")).ifBlank { "info" }.lowercase(),
+            actionUrl = asString(tickerMap?.get("actionUrl")),
+            updatedAtMs = asLong(tickerMap?.get("updatedAtMs"))
+        )
+
+        val vgMap = root["voice_greetings"] as? Map<*, *>
+        val voiceGreetings = RemoteVoiceGreetingsConfig(
+            enabled = asBoolean(vgMap?.get("enabled"), true),
+            updateAvailablePrompt = asString(vgMap?.get("updateAvailablePrompt")),
+            noLicensePrompt = asString(vgMap?.get("noLicensePrompt")),
+            planExpiredPrompt = asString(vgMap?.get("planExpiredPrompt")),
+            festivalPrompt = asString(vgMap?.get("festivalPrompt")),
+            globalSystemPromptAppend = asString(vgMap?.get("globalSystemPromptAppend")),
+            updatedAtMs = asLong(vgMap?.get("updatedAtMs"))
+        )
+
+        val apiGovMap = root["api_governance"] as? Map<*, *>
+        val apiGovernance = RemoteApiGovernanceConfig(
+            googleAiStudioUrl = asString(apiGovMap?.get("googleAiStudioUrl")).ifBlank { "https://aistudio.google.com/apikey" },
+            youtubeTutorialUrl = asString(apiGovMap?.get("youtubeTutorialUrl")),
+            allowedLiveModels = asStringList(apiGovMap?.get("allowedLiveModels")),
+            blockedModels = asStringList(apiGovMap?.get("blockedModels")),
+            freeDailyImageQuota = asInt(apiGovMap?.get("freeDailyImageQuota"), 3).coerceIn(0, 500),
+            proDailyImageQuota = asInt(apiGovMap?.get("proDailyImageQuota"), 25).coerceIn(0, 1000),
+            maxDailyImageQuota = asInt(apiGovMap?.get("maxDailyImageQuota"), 100).coerceIn(0, 5000),
+            updatedAtMs = asLong(apiGovMap?.get("updatedAtMs"))
+        )
+
+        val rpMap = root["runtime_policy"] as? Map<*, *>
+        val runtimePolicy = RemoteRuntimePolicyConfig(
+            extraVisionBlockedPackages = asStringList(rpMap?.get("extraVisionBlockedPackages")),
+            extraVisionBlockedKeywords = asStringList(rpMap?.get("extraVisionBlockedKeywords")),
+            wakeWordEnabledGlobally = asBoolean(rpMap?.get("wakeWordEnabledGlobally"), true),
+            screenVisionEnabledGlobally = asBoolean(rpMap?.get("screenVisionEnabledGlobally"), true),
+            thermalMildCelsius = asInt(rpMap?.get("thermalMildCelsius"), 40).coerceIn(34, 50),
+            thermalAutoCoolCelsius = asInt(rpMap?.get("thermalAutoCoolCelsius"), 44).coerceIn(36, 55),
+            orbIdleFpsCap = asInt(rpMap?.get("orbIdleFpsCap"), 30).coerceIn(10, 60),
+            orbActiveFpsCap = asInt(rpMap?.get("orbActiveFpsCap"), 60).coerceIn(20, 120),
+            updatedAtMs = asLong(rpMap?.get("updatedAtMs"))
+        )
+
+        val onbMap = root["onboarding_faq"] as? Map<*, *>
+        val rawFaq = onbMap?.get("faqItems")
+        val faqItems = when (rawFaq) {
+            is List<*> -> rawFaq.mapIndexedNotNull { idx, item ->
+                val fm = item as? Map<*, *> ?: return@mapIndexedNotNull null
+                val q = asString(fm["question"])
+                val a = asString(fm["answer"])
+                if (q.isBlank() || a.isBlank()) return@mapIndexedNotNull null
+                RemoteFaqItem(
+                    id = asString(fm["id"]).ifBlank { "faq_$idx" },
+                    question = q,
+                    answer = a,
+                    category = asString(fm["category"]).ifBlank { "General" }
+                )
+            }
+            is Map<*, *> -> rawFaq.entries.mapNotNull { (k, item) ->
+                val fm = item as? Map<*, *> ?: return@mapNotNull null
+                val q = asString(fm["question"])
+                val a = asString(fm["answer"])
+                if (q.isBlank() || a.isBlank()) return@mapNotNull null
+                RemoteFaqItem(
+                    id = asString(fm["id"]).ifBlank { k?.toString().orEmpty() },
+                    question = q,
+                    answer = a,
+                    category = asString(fm["category"]).ifBlank { "General" }
+                )
+            }
+            else -> emptyList()
+        }
+        val onboardingFaq = RemoteOnboardingFaqConfig(
+            welcomeHeadline = asString(onbMap?.get("welcomeHeadline")),
+            welcomeSubheadline = asString(onbMap?.get("welcomeSubheadline")),
+            consentDisclosureText = asString(onbMap?.get("consentDisclosureText")),
+            privacyPolicyUrl = asString(onbMap?.get("privacyPolicyUrl")),
+            faqItems = faqItems,
+            updatedAtMs = asLong(onbMap?.get("updatedAtMs"))
+        )
+
+        val streakMap = root["daily_streak"] as? Map<*, *>
+        val dailyStreak = RemoteDailyStreakConfig(
+            enabled = asBoolean(streakMap?.get("enabled"), false),
+            bonusMinutesPerDay = asInt(streakMap?.get("bonusMinutesPerDay"), 5).coerceIn(0, 120),
+            maxStreakDays = asInt(streakMap?.get("maxStreakDays"), 7).coerceIn(1, 365),
+            maxDailyBonusMinutes = asInt(streakMap?.get("maxDailyBonusMinutes"), 30).coerceIn(0, 300),
+            milestoneMessage = asString(streakMap?.get("milestoneMessage")),
+            updatedAtMs = asLong(streakMap?.get("updatedAtMs"))
+        )
+
+        val revMap = root["review_prompt"] as? Map<*, *>
+        val reviewPrompt = RemoteReviewPromptConfig(
+            enabled = asBoolean(revMap?.get("enabled"), false),
+            minSessionsBeforePrompt = asInt(revMap?.get("minSessionsBeforePrompt"), 3).coerceIn(1, 100),
+            cooldownDays = asInt(revMap?.get("cooldownDays"), 14).coerceIn(1, 365),
+            title = asString(revMap?.get("title")),
+            message = asString(revMap?.get("message")),
+            reviewUrl = asString(revMap?.get("reviewUrl")),
+            updatedAtMs = asLong(revMap?.get("updatedAtMs"))
+        )
+
+        val sponMap = root["sponsor_card"] as? Map<*, *>
+        val sponsorCard = RemoteSponsorCardConfig(
+            enabled = asBoolean(sponMap?.get("enabled"), false),
+            badgeLabel = asString(sponMap?.get("badgeLabel")).ifBlank { "Partner Spotlight" },
+            title = asString(sponMap?.get("title")),
+            subtitle = asString(sponMap?.get("subtitle")),
+            ctaLabel = asString(sponMap?.get("ctaLabel")).ifBlank { "Learn More" },
+            targetUrl = asString(sponMap?.get("targetUrl")),
+            audience = asString(sponMap?.get("audience")).ifBlank { "all" }.lowercase(),
+            updatedAtMs = asLong(sponMap?.get("updatedAtMs"))
+        )
+
+        val festMap = root["festival_theme"] as? Map<*, *>
+        val festivalTheme = RemoteFestivalThemeConfig(
+            enabled = asBoolean(festMap?.get("enabled"), false),
+            badgeText = asString(festMap?.get("badgeText")),
+            headline = asString(festMap?.get("headline")),
+            accentColorHex = asString(festMap?.get("accentColorHex")).ifBlank { "#F59E0B" },
+            startAtMs = asLong(festMap?.get("startAtMs")),
+            endAtMs = asLong(festMap?.get("endAtMs")),
+            updatedAtMs = asLong(festMap?.get("updatedAtMs"))
+        )
+
         return RtdbPublicSnapshot(
             schemaVersion = appConfig.schemaVersion,
             appConfig = appConfig,
@@ -427,7 +781,35 @@ object RtdbPayloadMapper {
             supportLinks = supportLinks,
             freePlanPolicy = freePlanPolicy,
             whatsappAutomation = whatsappAutomation,
+            toolControls = toolControlsMap,
+            sectionControls = sectionControlsMap,
+            safeCoreMode = safeCoreMode,
+            urgentTicker = urgentTicker,
+            voiceGreetings = voiceGreetings,
+            apiGovernance = apiGovernance,
+            runtimePolicy = runtimePolicy,
+            onboardingFaq = onboardingFaq,
+            dailyStreak = dailyStreak,
+            reviewPrompt = reviewPrompt,
+            sponsorCard = sponsorCard,
+            festivalTheme = festivalTheme,
             syncedAtMs = syncedAtMs
+        )
+    }
+
+    fun parseUserGovernanceMap(uid: String, raw: Any?): RemoteUserGovernanceState {
+        val m = raw as? Map<*, *> ?: return RemoteUserGovernanceState(uid = uid)
+        return RemoteUserGovernanceState(
+            uid = asString(m["uid"]).ifBlank { uid },
+            banned = asBoolean(m["banned"], false),
+            banReason = asString(m["banReason"]),
+            supportUrl = asString(m["supportUrl"]),
+            warningMessage = asString(m["warningMessage"]),
+            warningId = asString(m["warningId"]),
+            directPushTitle = asString(m["directPushTitle"]),
+            directPushMessage = asString(m["directPushMessage"]),
+            directPushId = asString(m["directPushId"]),
+            updatedAtMs = asLong(m["updatedAtMs"])
         )
     }
 

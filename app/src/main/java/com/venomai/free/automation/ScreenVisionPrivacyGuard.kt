@@ -4,6 +4,9 @@ package com.venomai.free.automation
  * Privacy guard that detects Banking, UPI, Password Manager, and 2FA Authenticator
  * foreground apps so Screen Vision frame capture AND 4-side neon glow auto-pause
  * immediately whenever sensitive financial or credential screens are open.
+ *
+ * Phase B: Also merges live Admin RTDB `public/runtime_policy` extra blocked packages,
+ * extra blocked keywords, and the global Screen Vision kill-switch.
  */
 object ScreenVisionPrivacyGuard {
 
@@ -18,12 +21,43 @@ object ScreenVisionPrivacyGuard {
     var userManualOffLock: Boolean = false
 
     @Volatile
+    var remoteScreenVisionDisabled: Boolean = false
+
+    @Volatile
     var pausedSensitiveApp: String? = null
 
+    @Volatile
+    private var remoteBlockedPackages: List<String> = emptyList()
+
+    @Volatile
+    private var remoteBlockedKeywords: List<String> = emptyList()
+
+    fun updateRemotePolicy(
+        screenVisionEnabledGlobally: Boolean,
+        extraPackages: List<String>,
+        extraKeywords: List<String>
+    ) {
+        remoteScreenVisionDisabled = !screenVisionEnabledGlobally
+        remoteBlockedPackages = extraPackages
+            .map { it.trim().lowercase() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+        remoteBlockedKeywords = extraKeywords
+            .map { it.trim().lowercase() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+    }
+
     fun isScreenVisionBlocked(): Boolean =
-        userManualOffLock || !userScreenVisionEnabled || !pausedSensitiveApp.isNullOrBlank()
+        remoteScreenVisionDisabled ||
+            userManualOffLock ||
+            !userScreenVisionEnabled ||
+            !pausedSensitiveApp.isNullOrBlank()
 
     fun blockReasonMessage(): String {
+        if (remoteScreenVisionDisabled) {
+            return "BLOCKED: Screen Vision is temporarily paused globally by owner runtime policy. Do NOT read or describe the screen."
+        }
         val sensitive = pausedSensitiveApp
         return if (userManualOffLock || !userScreenVisionEnabled) {
             "BLOCKED: Screen Vision is currently OFF. Do NOT read, describe, or guess anything on the user's screen. Tell the user honestly: 'Screen Vision abhi OFF hai, main aapki screen nahi dekh rahi hoon — dekhne ke liye Screen ON kar dijiye.'"
@@ -107,7 +141,7 @@ object ScreenVisionPrivacyGuard {
 
     /**
      * Returns a friendly sensitive-app label if [activeAppInfo] (package name or label)
-     * belongs to a Banking, UPI, Password, or 2FA app; returns null otherwise.
+     * belongs to a Banking, UPI, Password, 2FA, or Admin-blocked app; returns null otherwise.
      */
     fun detectSensitiveApp(activeAppInfo: String?): String? {
         val raw = activeAppInfo?.trim().orEmpty()
@@ -121,6 +155,12 @@ object ScreenVisionPrivacyGuard {
         }
         for (k in labelKeywords) {
             if (lower.contains(k.token)) return k.displayName
+        }
+        for (pkg in remoteBlockedPackages) {
+            if (lower.contains(pkg)) return "Protected App ($pkg)"
+        }
+        for (kw in remoteBlockedKeywords) {
+            if (lower.contains(kw)) return "Protected Screen ($kw)"
         }
         return null
     }

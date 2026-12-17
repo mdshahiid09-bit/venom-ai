@@ -65,6 +65,9 @@ class FirebaseRtdbRepository(
     private var licenseRef: DatabaseReference? = null
     private var licenseListener: ValueEventListener? = null
     private var trackedLicenseKeyId: String? = null
+    private var userGovRef: DatabaseReference? = null
+    private var userGovListener: ValueEventListener? = null
+    private var trackedUserGovUid: String? = null
 
     private fun loadInitialState(): RtdbUiState {
         val cached = RtdbPayloadMapper.decodeSnapshot(cachePrefs.getString(KEY_PUBLIC_CACHE, null))
@@ -442,6 +445,37 @@ class FirebaseRtdbRepository(
         runCatching { ref.updateChildren(payload) }
     }
 
+    suspend fun submitSupportTicket(ticket: RemoteSupportTicketSubmission): Result<String> {
+        val cleanId = ticket.ticketId.trim().replace(Regex("[^A-Za-z0-9_-]"), "")
+        if (cleanId.isEmpty()) return Result.failure(IllegalArgumentException("Invalid ticket ID"))
+        val db = getDatabaseOrNull() ?: return Result.failure(IllegalStateException("Firebase RTDB unavailable"))
+        val ref = db.getReference(FirebaseRtdbPaths.supportTicketPath(cleanId))
+        val payload = mapOf<String, Any>(
+            "ticketId" to cleanId,
+            "uid" to ticket.uid,
+            "email" to ticket.email,
+            "displayName" to ticket.displayName,
+            "planTier" to ticket.planTier,
+            "appVersion" to ticket.appVersion,
+            "category" to ticket.category,
+            "subject" to ticket.subject,
+            "message" to ticket.message,
+            "status" to ticket.status.ifBlank { "OPEN" },
+            "createdAtMs" to (if (ticket.createdAtMs > 0L) ticket.createdAtMs else System.currentTimeMillis())
+        )
+        return withTimeoutOrNull(FETCH_TIMEOUT_MS) {
+            suspendCancellableCoroutine<Result<String>> { cont ->
+                ref.setValue(payload)
+                    .addOnSuccessListener {
+                        if (cont.isActive) cont.resume(Result.success(cleanId))
+                    }
+                    .addOnFailureListener { err ->
+                        if (cont.isActive) cont.resume(Result.failure(err))
+                    }
+            }
+        } ?: Result.failure(IllegalStateException("Support ticket submission timed out"))
+    }
+
     suspend fun syncFreeVoiceUsage(
         deviceHash: String,
         todayDate: String,
@@ -603,6 +637,7 @@ class FirebaseRtdbRepository(
         if (clean.isEmpty()) return
         if (trackedLicenseKeyId == clean && licenseListener != null) return
         detachLicenseListener()
+        detachUserGovernanceListener()
         val db = getDatabaseOrNull() ?: return
         val ref = db.getReference(FirebaseRtdbPaths.licenseStatusPath(clean))
         val listener = object : ValueEventListener {
@@ -633,6 +668,46 @@ class FirebaseRtdbRepository(
         licenseRef = null
         licenseListener = null
         trackedLicenseKeyId = null
+    }
+
+    fun attachUserGovernanceListener(
+        uid: String,
+        onUpdate: (RemoteUserGovernanceState) -> Unit
+    ) {
+        val cleanUid = uid.trim().replace(Regex("[^A-Za-z0-9_-]"), "")
+        if (cleanUid.isEmpty()) return
+        if (trackedUserGovUid == cleanUid && userGovListener != null) return
+        detachUserGovernanceListener()
+        val db = getDatabaseOrNull() ?: return
+        val ref = db.getReference(FirebaseRtdbPaths.userProfilePath(cleanUid))
+        val listener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                onUpdate(RtdbPayloadMapper.parseUserGovernanceMap(cleanUid, snapshot.value))
+            }
+
+            override fun onCancelled(error: DatabaseError) {
+                // Non-fatal: keep last known governance state
+            }
+        }
+        userGovRef = ref
+        userGovListener = listener
+        trackedUserGovUid = cleanUid
+        ref.addValueEventListener(listener)
+    }
+
+    fun detachUserGovernanceListener() {
+        val uRef = userGovRef
+        val uListener = userGovListener
+        if (uRef != null && uListener != null) {
+            try {
+                uRef.removeEventListener(uListener)
+            } catch (_: Exception) {
+                // Ignore cleanup error
+            }
+        }
+        userGovRef = null
+        userGovListener = null
+        trackedUserGovUid = null
     }
 
     fun detachListeners() {

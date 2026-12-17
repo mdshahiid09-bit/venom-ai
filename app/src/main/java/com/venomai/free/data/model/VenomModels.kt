@@ -176,8 +176,8 @@ data class VenomSettings(
     val ignoreSystemAppUpdates: Boolean = true,
     val appMonitorAlwaysGeminiVoice: Boolean = true,
     val thermalGuardEnabled: Boolean = true,
-    val thermalWarningCelsius: Int = 40,
-    val thermalAutoCoolCelsius: Int = 43,
+    val thermalWarningCelsius: Int = 38,
+    val thermalAutoCoolCelsius: Int = 41,
     val thermalPauseScreenVision: Boolean = true,
     val thermalStopIdleLinuxEngine: Boolean = true,
     val thermalVoiceAlertsEnabled: Boolean = true,
@@ -579,7 +579,15 @@ data class VenomUiState(
     val bypassedMaintenanceUpdatedAtMs: Long? = null,
     val isApiKeyLiveVerified: Boolean = false,
     val isTestingApiKey: Boolean = false,
-    val apiKeyVerificationMessage: String? = null
+    val apiKeyVerificationMessage: String? = null,
+    val userGovernance: com.venomai.free.data.remote.RemoteUserGovernanceState = com.venomai.free.data.remote.RemoteUserGovernanceState(),
+    val dismissedUserNoticeSignature: String = "",
+    val dailyStreakDays: Int = 1,
+    val dailyStreakBonusMinutes: Int = 0,
+    val showSupportTicketDialog: Boolean = false,
+    val isSubmittingSupportTicket: Boolean = false,
+    val showSmartReviewDialog: Boolean = false,
+    val dismissedSponsorSignature: String = ""
 ) {
     fun effectiveAppName(): String =
         rtdbState.snapshot.appConfig.displayAppName.trim().ifBlank {

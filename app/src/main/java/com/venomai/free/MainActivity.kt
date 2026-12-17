@@ -397,7 +397,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
     }
 
     fun openGoogleAiStudio() {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey")).apply {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(viewModel.getEffectiveGoogleAiStudioUrl())).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         try {
@@ -432,6 +432,42 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
             )
         }
         return
+    }
+
+    val userGov = uiState.userGovernance
+    if (userGov.banned && !uiState.licenseState.isOwnerMasterBypass() && uiState.currentScreen != AppScreen.Splash) {
+        BackHandler(enabled = true) { }
+        com.venomai.free.ui.components.UserBanLockScreen(
+            governance = userGov,
+            supportLinks = uiState.rtdbState.snapshot.supportLinks,
+            onRefreshStatus = { viewModel.refreshRemoteConfig(force = true) }
+        )
+        return
+    }
+
+    val activeGovSig = userGov.activeNoticeSignature()
+    if (activeGovSig.isNotBlank() && activeGovSig != uiState.dismissedUserNoticeSignature && uiState.currentScreen != AppScreen.Splash) {
+        com.venomai.free.ui.components.UserGovernanceNoticeDialog(
+            governance = userGov,
+            onDismiss = { viewModel.dismissUserGovernanceNotice() }
+        )
+    }
+
+    if (uiState.showSmartReviewDialog && uiState.currentScreen != AppScreen.Splash) {
+        com.venomai.free.ui.components.SmartReviewPromptDialog(
+            config = uiState.rtdbState.snapshot.reviewPrompt,
+            onRateNow = { viewModel.dismissSmartReviewPrompt(rated = true) },
+            onLater = { viewModel.dismissSmartReviewPrompt(rated = false) }
+        )
+    }
+
+    if (uiState.showSupportTicketDialog && uiState.currentScreen != AppScreen.Splash) {
+        com.venomai.free.ui.components.InAppSupportTicketDialog(
+            isSubmitting = uiState.isSubmittingSupportTicket,
+            supportNote = uiState.rtdbState.snapshot.supportLinks.supportNote,
+            onSubmit = { cat, sub, msg -> viewModel.submitSupportTicket(cat, sub, msg) },
+            onDismiss = { viewModel.dismissSupportTicketDialog() }
+        )
     }
 
     val maintenance = uiState.rtdbState.snapshot.maintenance
@@ -486,11 +522,28 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
     val rootContent: @Composable () -> Unit = {
         Crossfade(targetState = uiState.currentScreen, label = "screenTransition") { screen ->
             when (screen) {
-                AppScreen.Splash -> SplashScreen(
-                    isGirlfriendMode = uiState.girlfriendMode.enabled,
-                    progress = uiState.splashProgress,
-                    stageLabel = uiState.splashStageLabel
-                )
+                AppScreen.Splash -> androidx.compose.foundation.layout.Box(
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    SplashScreen(
+                        isGirlfriendMode = uiState.girlfriendMode.enabled,
+                        progress = uiState.splashProgress,
+                        stageLabel = uiState.splashStageLabel
+                    )
+                    val fest = uiState.rtdbState.snapshot.festivalTheme
+                    if (com.venomai.free.data.remote.AdminPhaseCPolicyEvaluator.isFestivalThemeActive(
+                            config = fest,
+                            nowMs = System.currentTimeMillis()
+                        )
+                    ) {
+                        com.venomai.free.ui.components.FestivalBadgePill(
+                            theme = fest,
+                            modifier = Modifier
+                                .align(androidx.compose.ui.Alignment.TopCenter)
+                                .padding(top = 42.dp)
+                        )
+                    }
+                }
 
                 AppScreen.SettingsHub -> SettingsScreen(
                     uiState = uiState,
