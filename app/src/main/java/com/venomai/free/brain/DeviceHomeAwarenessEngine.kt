@@ -55,6 +55,8 @@ data class DeviceHomeSnapshot(
 
 data class ProactiveHomeState(
     var lowBatteryAlerted: Boolean = false,
+    var fullBatteryReminderCount: Int = 0,
+    var lastFullBatteryAlertAtMs: Long = 0L,
     var lastHeatAlertAtMs: Long = 0L,
     var lastAlertedNotifKey: String? = null
 )
@@ -294,7 +296,8 @@ object DeviceHomeAwarenessEngine {
     fun evaluateProactiveAlert(
         snapshot: DeviceHomeSnapshot,
         state: ProactiveHomeState,
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        girlfriendModeActive: Boolean = false
     ): ProactiveHomeAlert? {
         // 1. Low battery proactive alert (<= 15% and not charging)
         if (snapshot.batteryPercent in 1..15 && !snapshot.isCharging) {
@@ -307,6 +310,38 @@ object DeviceHomeAwarenessEngine {
             }
         } else if (snapshot.batteryPercent >= 20 || snapshot.isCharging) {
             state.lowBatteryAlerted = false
+        }
+
+        // 1B. Full battery 100% unplug guard (up to 3 escalating reminders while still plugged in)
+        if (snapshot.batteryPercent >= 100 && snapshot.isCharging) {
+            val cooldownMs = 2 * 60_000L
+            val canTrigger = state.fullBatteryReminderCount == 0 ||
+                (state.fullBatteryReminderCount < 3 && (nowMs - state.lastFullBatteryAlertAtMs) >= cooldownMs)
+            if (canTrigger) {
+                state.fullBatteryReminderCount += 1
+                state.lastFullBatteryAlertAtMs = nowMs
+                val attempt = state.fullBatteryReminderCount
+                val toneDirective = if (girlfriendModeActive) {
+                    when (attempt) {
+                        1 -> "Speak right now in your warm, natural, slightly bossy Hinglish Girlfriend voice. Tell him clearly that his phone battery is 100% full charged and firmly tell him to unplug the charger right now (1-2 short spoken lines)."
+                        2 -> "Speak right now in an insistent, caring-scolding Hinglish Girlfriend voice (nakhre + care). Remind him again that the battery is STILL 100% full and plugged in — tell him to unplug the charger immediately so the battery doesn't get damaged (1-2 short spoken lines)."
+                        else -> "Speak right now in a strict, firm, loving-angry Hinglish Girlfriend voice (final warning). Say you already told him twice, the battery is still 100% on charge — force him to unplug the charger RIGHT NOW (1-2 short spoken lines)."
+                    }
+                } else {
+                    when (attempt) {
+                        1 -> "Speak right now in a firm, caring Hinglish voice. Announce that battery is 100% full charged and tell the user to unplug the charger now (1-2 short spoken lines)."
+                        2 -> "Speak right now in a firmer Hinglish voice. Remind the user the battery is still 100% and plugged in — ask them to unplug the charger immediately (1-2 short spoken lines)."
+                        else -> "Speak right now in a strict urgent Hinglish voice (final reminder). Tell the user to unplug the charger right now to protect battery health (1-2 short spoken lines)."
+                    }
+                }
+                return ProactiveHomeAlert(
+                    type = "FULL_BATTERY",
+                    promptDirective = "[PROACTIVE HOME ALERT — FULL BATTERY 100% (Reminder $attempt/3)]: Phone battery is ${snapshot.batteryPercent}% and still plugged into ${snapshot.chargeSource}. $toneDirective"
+                )
+            }
+        } else if (!snapshot.isCharging || snapshot.batteryPercent < 98) {
+            state.fullBatteryReminderCount = 0
+            state.lastFullBatteryAlertAtMs = 0L
         }
 
         // 2. High temperature proactive alert (>= 42.0°C, 15-min cooldown)
