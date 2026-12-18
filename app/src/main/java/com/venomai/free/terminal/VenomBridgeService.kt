@@ -39,6 +39,7 @@ data class BridgeServiceState(
     val hasProot: Boolean = false,
     val hasNode: Boolean = false,
     val hasAgy: Boolean = false,
+    val activePort: Int = 8787,
     val lastStatusText: String = "Built-In Linux Engine idle",
     val engineLogs: List<String> = emptyList()
 )
@@ -127,6 +128,7 @@ class VenomBridgeService : Service() {
     private suspend fun runWatchdogLoop() {
         val bridgeScript = extractBundledBridgeScript(applicationContext)
         var restarts = 0
+        var currentPort = 8787
 
         while (serviceScope.isActive) {
             val rootfsDir = VenomLinuxEnvManager.getRootfsDir(applicationContext)
@@ -147,16 +149,24 @@ class VenomBridgeService : Service() {
                 )
             }
 
-            if (isLocalBridgeAlive()) {
+            val alivePort = when {
+                isLocalBridgeAlive(currentPort) -> currentPort
+                currentPort != 8787 && isLocalBridgeAlive(8787) -> 8787
+                currentPort != 8797 && isLocalBridgeAlive(8797) -> 8797
+                else -> -1
+            }
+            if (alivePort > 0) {
+                currentPort = alivePort
                 val text = if (agyBinExists) {
-                    "Built-In Linux Engine active (Node 22 + agy ready)"
+                    "Built-In Linux Engine active (Node 22 + agy ready • :$currentPort)"
                 } else {
-                    "Built-In Engine active (127.0.0.1:8787)"
+                    "Built-In Engine active (127.0.0.1:$currentPort)"
                 }
                 _state.update {
                     it.copy(
                         serviceRunning = true,
                         bridgeReachable = true,
+                        activePort = currentPort,
                         mode = "BUILTIN_LINUX",
                         restartCount = restarts,
                         lastStatusText = text
@@ -221,6 +231,10 @@ class VenomBridgeService : Service() {
             }
 
             if (bridgeScript != null && childProcess?.isAlive != true) {
+                if (currentPort == 8787 && isPortOccupiedByForeignServer(8787)) {
+                    appendLog("Port 8787 is occupied by another service — switching Built-In Engine to dedicated port 8797")
+                    currentPort = 8797
+                }
                 restarts++
                 VenomLinuxEnvManager.migrateLegacyAuthToVault(applicationContext)
                 val authVaultDir = VenomLinuxEnvManager.ensureAuthVaultDirs(applicationContext)
@@ -277,7 +291,7 @@ class VenomBridgeService : Service() {
                             "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt",
                             "NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt",
                             "PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-                            "VENOM_AGY_PORT=8787",
+                            "VENOM_AGY_PORT=$currentPort",
                             "/usr/bin/node",
                             "/venom_bridge/venom_agy_bridge.mjs"
                         )
@@ -323,18 +337,29 @@ class VenomBridgeService : Service() {
         }
     }
 
-    private fun isLocalBridgeAlive(): Boolean {
+    private fun isLocalBridgeAlive(port: Int = 8787): Boolean {
         return runCatching {
-            val conn = (URL("http://127.0.0.1:8787/v1/ping").openConnection() as HttpURLConnection).apply {
+            val conn = (URL("http://127.0.0.1:$port/v1/ping").openConnection() as HttpURLConnection).apply {
                 connectTimeout = 1500
                 readTimeout = 2000
                 requestMethod = "GET"
             }
             try {
-                conn.responseCode in 200..299
+                if (conn.responseCode !in 200..299) return@runCatching false
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                body.contains("venom-agy-bridge") && body.contains("authLoginSupported")
             } finally {
                 conn.disconnect()
             }
+        }.getOrDefault(false)
+    }
+
+    private fun isPortOccupiedByForeignServer(port: Int): Boolean {
+        return runCatching {
+            java.net.Socket().use { sock ->
+                sock.connect(java.net.InetSocketAddress("127.0.0.1", port), 400)
+            }
+            !isLocalBridgeAlive(port)
         }.getOrDefault(false)
     }
 
@@ -403,6 +428,8 @@ class VenomBridgeService : Service() {
 
         private val _state = MutableStateFlow(BridgeServiceState())
         val state: StateFlow<BridgeServiceState> = _state.asStateFlow()
+
+        fun activeBaseUrl(): String = "http://127.0.0.1:${_state.value.activePort}" 
 
         fun start(context: Context, keepAlive24x7: Boolean) {
             saveKeepAlive(context, keepAlive24x7)

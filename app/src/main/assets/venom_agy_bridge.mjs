@@ -22,6 +22,8 @@ import { execFile, spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
+process.on("uncaughtException", (err) => console.error("[Venom-AGY] uncaughtException:", err?.message || err));
+process.on("unhandledRejection", (err) => console.error("[Venom-AGY] unhandledRejection:", err?.message || err));
 const PORT = Number(process.env.VENOM_AGY_PORT || 8787);
 const HOST = "127.0.0.1";
 const AGY_BIN = process.env.AGY_BIN || (
@@ -814,12 +816,15 @@ function buildAgyArgs(body, prompt, outputFormat) {
 const server = http.createServer(async (req, res) => {
   if (req.method === "OPTIONS") return sendJson(res, 200, { ok: true });
 
-  const url = (req.url || "/").split("?")[0];
+  const url = (req.url || "/").split("?")[0].replace(/^\/v1\/v1\//, "/v1/").replace(/\/+$/, "") || "/";
 
   if (req.method === "GET" && url === "/v1/ping") {
     return sendJson(res, 200, {
       ok: true,
+      service: "venom-agy-bridge",
+      authLoginSupported: true,
       bridgeOnline: true,
+      port: PORT,
       pid: process.pid,
       uptimeSec: Math.floor((Date.now() - STARTED_AT) / 1000),
     });
@@ -1327,12 +1332,12 @@ server.listen(PORT, HOST, () => {
   // Auto sign-in warm-up & 30-min silent OAuth token keep-alive
   setTimeout(() => {
     if (hasPersistedAuthFiles()) {
-      getCachedStatus(true).catch(() => {});
+      getCachedOrFreshStatus(true).catch(() => {});
     }
   }, 4000);
   setInterval(() => {
     if (hasPersistedAuthFiles() && !activeLoginChild) {
-      getCachedStatus(true).catch(() => {});
+      getCachedOrFreshStatus(true).catch(() => {});
     }
   }, 30 * 60 * 1000);
 });

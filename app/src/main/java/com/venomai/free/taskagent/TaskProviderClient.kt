@@ -1136,8 +1136,17 @@ class TaskProviderClient(context: Context) {
         )
     }
 
+    private fun normalizeBridgeBaseUrl(rawUrl: String): String {
+        val svcState = com.venomai.free.terminal.VenomBridgeService.state.value
+        val cleaned = rawUrl.trim().trimEnd('/').removeSuffix("/v1")
+        if (svcState.bridgeReachable && (cleaned.isBlank() || cleaned.startsWith("http://127.0.0.1:") || cleaned.startsWith("http://localhost:"))) {
+            return com.venomai.free.terminal.VenomBridgeService.activeBaseUrl()
+        }
+        return cleaned.ifBlank { com.venomai.free.terminal.VenomBridgeService.activeBaseUrl() }
+    }
+
     suspend fun fetchAgyBridgeStatus(bridgeBaseUrl: String): AgyBridgeStatus = withContext(Dispatchers.IO) {
-        val base = bridgeBaseUrl.trim().trimEnd('/').ifBlank { TaskAiProvider.ANTIGRAVITY_CLI.defaultBaseUrl }
+        val base = normalizeBridgeBaseUrl(bridgeBaseUrl)
         runCatching {
             val req = Request.Builder()
                 .url("$base/v1/status")
@@ -1178,7 +1187,7 @@ class TaskProviderClient(context: Context) {
     }
 
     suspend fun pingAgyBridge(bridgeBaseUrl: String): Boolean = withContext(Dispatchers.IO) {
-        val base = bridgeBaseUrl.trim().trimEnd('/').ifBlank { TaskAiProvider.ANTIGRAVITY_CLI.defaultBaseUrl }
+        val base = normalizeBridgeBaseUrl(bridgeBaseUrl)
         runCatching {
             val pingClient = httpClient.newBuilder()
                 .connectTimeout(2, TimeUnit.SECONDS)
@@ -1193,7 +1202,7 @@ class TaskProviderClient(context: Context) {
     }
 
     suspend fun triggerAgyBridgeLogin(bridgeBaseUrl: String): Result<Pair<String, String>> = withContext(Dispatchers.IO) {
-        val base = bridgeBaseUrl.trim().trimEnd('/').ifBlank { TaskAiProvider.ANTIGRAVITY_CLI.defaultBaseUrl }
+        val base = normalizeBridgeBaseUrl(bridgeBaseUrl)
         runCatching {
             val req = Request.Builder()
                 .url("$base/v1/auth/login")
@@ -1202,7 +1211,7 @@ class TaskProviderClient(context: Context) {
                 .build()
             httpClient.newCall(req).execute().use { resp ->
                 val raw = resp.body?.string().orEmpty()
-                if (!resp.isSuccessful) error("Bridge HTTP ${resp.code}: $raw")
+                if (!resp.isSuccessful) error("Bridge HTTP ${resp.code} ($base/v1/auth/login): $raw")
                 val root = json.parseToJsonElement(raw).jsonObject
                 val authUrl = root["authUrl"]?.jsonPrimitive?.contentOrNull.orEmpty()
                 val msg = root["message"]?.jsonPrimitive?.contentOrNull.orEmpty()
@@ -1212,7 +1221,7 @@ class TaskProviderClient(context: Context) {
     }
 
     suspend fun submitAgyAuthCode(bridgeBaseUrl: String, code: String): Result<Pair<AgyBridgeStatus, String>> = withContext(Dispatchers.IO) {
-        val base = bridgeBaseUrl.trim().trimEnd('/').ifBlank { TaskAiProvider.ANTIGRAVITY_CLI.defaultBaseUrl }
+        val base = normalizeBridgeBaseUrl(bridgeBaseUrl)
         val cleanCode = code.trim()
         if (cleanCode.isBlank()) return@withContext Result.failure(IllegalArgumentException("Auth code / token empty hai."))
         runCatching {
@@ -1224,7 +1233,7 @@ class TaskProviderClient(context: Context) {
                 .build()
             httpClient.newCall(req).execute().use { resp ->
                 val raw = resp.body?.string().orEmpty()
-                if (!resp.isSuccessful) error("Bridge HTTP ${resp.code}: $raw")
+                if (!resp.isSuccessful) error("Bridge HTTP ${resp.code} ($base/v1/auth/login): $raw")
                 val root = json.parseToJsonElement(raw).jsonObject
                 val st = parseAgyBridgeStatusJson(root)
                 val msg = root["message"]?.jsonPrimitive?.contentOrNull.orEmpty()
@@ -1234,7 +1243,7 @@ class TaskProviderClient(context: Context) {
     }
 
     suspend fun logoutAgyBridge(bridgeBaseUrl: String): Result<String> = withContext(Dispatchers.IO) {
-        val base = bridgeBaseUrl.trim().trimEnd('/').ifBlank { TaskAiProvider.ANTIGRAVITY_CLI.defaultBaseUrl }
+        val base = normalizeBridgeBaseUrl(bridgeBaseUrl)
         runCatching {
             val req = Request.Builder()
                 .url("$base/v1/auth/logout")
@@ -1250,7 +1259,7 @@ class TaskProviderClient(context: Context) {
     }
 
     suspend fun updateAgyCli(bridgeBaseUrl: String): Result<String> = withContext(Dispatchers.IO) {
-        val base = bridgeBaseUrl.trim().trimEnd('/').ifBlank { TaskAiProvider.ANTIGRAVITY_CLI.defaultBaseUrl }
+        val base = normalizeBridgeBaseUrl(bridgeBaseUrl)
         runCatching {
             val req = Request.Builder().url("$base/v1/cli/update").post("{}".toRequestBody(jsonMedia)).build()
             httpClient.newCall(req).execute().use { resp ->
@@ -1262,7 +1271,7 @@ class TaskProviderClient(context: Context) {
     }
 
     suspend fun cleanAgyConversations(bridgeBaseUrl: String): Result<String> = withContext(Dispatchers.IO) {
-        val base = bridgeBaseUrl.trim().trimEnd('/').ifBlank { TaskAiProvider.ANTIGRAVITY_CLI.defaultBaseUrl }
+        val base = normalizeBridgeBaseUrl(bridgeBaseUrl)
         runCatching {
             val req = Request.Builder().url("$base/v1/conversations/clean").post("{}".toRequestBody(jsonMedia)).build()
             httpClient.newCall(req).execute().use { resp ->
@@ -1274,7 +1283,7 @@ class TaskProviderClient(context: Context) {
     }
 
     suspend fun addAgyMcpServer(bridgeBaseUrl: String, name: String, target: String): Result<String> = withContext(Dispatchers.IO) {
-        val base = bridgeBaseUrl.trim().trimEnd('/').ifBlank { TaskAiProvider.ANTIGRAVITY_CLI.defaultBaseUrl }
+        val base = normalizeBridgeBaseUrl(bridgeBaseUrl)
         runCatching {
             val payload = buildJsonObject {
                 put("name", name.trim())
@@ -1290,7 +1299,7 @@ class TaskProviderClient(context: Context) {
     }
 
     suspend fun removeAgyMcpServer(bridgeBaseUrl: String, name: String): Result<String> = withContext(Dispatchers.IO) {
-        val base = bridgeBaseUrl.trim().trimEnd('/').ifBlank { TaskAiProvider.ANTIGRAVITY_CLI.defaultBaseUrl }
+        val base = normalizeBridgeBaseUrl(bridgeBaseUrl)
         runCatching {
             val payload = buildJsonObject { put("name", name.trim()) }.toString()
             val req = Request.Builder().url("$base/v1/mcp/remove").post(payload.toRequestBody(jsonMedia)).build()
@@ -1303,7 +1312,7 @@ class TaskProviderClient(context: Context) {
     }
 
     suspend fun installAgyPlugin(bridgeBaseUrl: String, name: String): Result<String> = withContext(Dispatchers.IO) {
-        val base = bridgeBaseUrl.trim().trimEnd('/').ifBlank { TaskAiProvider.ANTIGRAVITY_CLI.defaultBaseUrl }
+        val base = normalizeBridgeBaseUrl(bridgeBaseUrl)
         runCatching {
             val payload = buildJsonObject { put("name", name.trim()) }.toString()
             val req = Request.Builder().url("$base/v1/plugin/install").post(payload.toRequestBody(jsonMedia)).build()
@@ -1316,7 +1325,7 @@ class TaskProviderClient(context: Context) {
     }
 
     suspend fun removeAgyPlugin(bridgeBaseUrl: String, name: String): Result<String> = withContext(Dispatchers.IO) {
-        val base = bridgeBaseUrl.trim().trimEnd('/').ifBlank { TaskAiProvider.ANTIGRAVITY_CLI.defaultBaseUrl }
+        val base = normalizeBridgeBaseUrl(bridgeBaseUrl)
         runCatching {
             val payload = buildJsonObject { put("name", name.trim()) }.toString()
             val req = Request.Builder().url("$base/v1/plugin/remove").post(payload.toRequestBody(jsonMedia)).build()
@@ -1329,7 +1338,7 @@ class TaskProviderClient(context: Context) {
     }
 
     suspend fun stopAgyPreviewServer(bridgeBaseUrl: String): Result<String> = withContext(Dispatchers.IO) {
-        val base = bridgeBaseUrl.trim().trimEnd('/').ifBlank { TaskAiProvider.ANTIGRAVITY_CLI.defaultBaseUrl }
+        val base = normalizeBridgeBaseUrl(bridgeBaseUrl)
         runCatching {
             val req = Request.Builder().url("$base/v1/preview/stop").post("{}".toRequestBody(jsonMedia)).build()
             httpClient.newCall(req).execute().use { resp ->
@@ -1341,7 +1350,7 @@ class TaskProviderClient(context: Context) {
     }
 
     suspend fun runAgyCliCommand(bridgeBaseUrl: String, command: String): Result<String> = withContext(Dispatchers.IO) {
-        val base = bridgeBaseUrl.trim().trimEnd('/').ifBlank { TaskAiProvider.ANTIGRAVITY_CLI.defaultBaseUrl }
+        val base = normalizeBridgeBaseUrl(bridgeBaseUrl)
         runCatching {
             val payload = buildJsonObject { put("command", command.trim()) }.toString()
             val req = Request.Builder().url("$base/v1/cli/exec").post(payload.toRequestBody(jsonMedia)).build()
@@ -1372,7 +1381,7 @@ class TaskProviderClient(context: Context) {
         onLiveStep: (LiveWorkStep) -> Unit,
         onTextDelta: (String) -> Unit
     ): AgyStreamResult = withContext(Dispatchers.IO) {
-        val base = bridgeBaseUrl.trim().trimEnd('/').ifBlank { TaskAiProvider.ANTIGRAVITY_CLI.defaultBaseUrl }
+        val base = normalizeBridgeBaseUrl(bridgeBaseUrl)
         val label = "Antigravity CLI • ${modelId.ifBlank { "default" }}"
         val messagesArray = buildJsonArray {
             if (systemPrompt.isNotBlank()) {
@@ -1555,7 +1564,7 @@ class TaskProviderClient(context: Context) {
         systemPrompt: String,
         turns: List<AgentConversationTurn>
     ): TaskCompletionResult {
-        val base = bridgeBaseUrl.trim().trimEnd('/').ifBlank { TaskAiProvider.ANTIGRAVITY_CLI.defaultBaseUrl }
+        val base = normalizeBridgeBaseUrl(bridgeBaseUrl)
         val messagesArray = buildJsonArray {
             if (systemPrompt.isNotBlank()) {
                 add(buildJsonObject {
