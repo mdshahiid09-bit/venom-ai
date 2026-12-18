@@ -170,11 +170,7 @@ object VenomLinuxEnvManager {
         val agyExists = File(rootfs, "usr/local/bin/agy").exists() || File(rootfs, "root/.local/bin/agy").exists()
         runCatching {
             File(rootfs, MARKER_FILE).writeText(
-                "schema=$ROOTFS_SCHEMA_VERSION
-softRepaired=true
-agy=$agyExists
-repaired=${System.currentTimeMillis()}
-"
+                "schema=$ROOTFS_SCHEMA_VERSION\nsoftRepaired=true\nagy=$agyExists\nrepaired=${System.currentTimeMillis()}\n"
             )
         }
         val size = computeDirSize(rootfs)
