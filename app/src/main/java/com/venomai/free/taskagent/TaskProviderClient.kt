@@ -1102,7 +1102,7 @@ class TaskProviderClient(context: Context) {
         }.orEmpty().ifEmpty {
             models.map { AgyModelInfo(id = it, displayName = it, tier = "Standard") }
         }
-        val quotaMetrics = root["quotaMetrics"]?.jsonArray?.mapNotNull { el ->
+        val quotaMetrics = (root["quotaMetrics"] as? JsonArray)?.mapNotNull { el ->
             runCatching {
                 val obj = el.jsonObject
                 val label = obj["label"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
@@ -1114,7 +1114,7 @@ class TaskProviderClient(context: Context) {
         }.orEmpty()
 
         fun strList(key: String): List<String> =
-            root[key]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }?.filter { it.isNotBlank() }.orEmpty()
+            (root[key] as? JsonArray)?.mapNotNull { runCatching { it.jsonPrimitive.contentOrNull }.getOrNull() }?.filter { it.isNotBlank() }.orEmpty()
 
         return AgyBridgeStatus(
             bridgeOnline = root["bridgeOnline"]?.jsonPrimitive?.booleanOrNull ?: true,
@@ -1157,13 +1157,39 @@ class TaskProviderClient(context: Context) {
                 parseAgyBridgeStatusJson(root)
             }
         }.getOrElse {
-            AgyBridgeStatus(
-                bridgeOnline = false,
-                authenticated = false,
-                lastCheckedMs = System.currentTimeMillis(),
-                errorMessage = "Built-In Linux Engine offline. Tasks Settings -> Built-In Linux Engine se start ya reinstall karein."
-            )
+            val pingOk = pingAgyBridge(base)
+            if (pingOk) {
+                AgyBridgeStatus(
+                    bridgeOnline = true,
+                    agyInstalled = true,
+                    authenticated = false,
+                    lastCheckedMs = System.currentTimeMillis(),
+                    errorMessage = "Built-In Linux Engine online — Sign-In ready."
+                )
+            } else {
+                AgyBridgeStatus(
+                    bridgeOnline = false,
+                    authenticated = false,
+                    lastCheckedMs = System.currentTimeMillis(),
+                    errorMessage = "Built-In Linux Engine offline. Tasks Settings -> Built-In Linux Engine se start karein."
+                )
+            }
         }
+    }
+
+    suspend fun pingAgyBridge(bridgeBaseUrl: String): Boolean = withContext(Dispatchers.IO) {
+        val base = bridgeBaseUrl.trim().trimEnd('/').ifBlank { TaskAiProvider.ANTIGRAVITY_CLI.defaultBaseUrl }
+        runCatching {
+            val pingClient = httpClient.newBuilder()
+                .connectTimeout(2, TimeUnit.SECONDS)
+                .readTimeout(2, TimeUnit.SECONDS)
+                .build()
+            val req = Request.Builder()
+                .url("$base/v1/ping")
+                .get()
+                .build()
+            pingClient.newCall(req).execute().use { it.isSuccessful }
+        }.getOrDefault(false)
     }
 
     suspend fun triggerAgyBridgeLogin(bridgeBaseUrl: String): Result<Pair<String, String>> = withContext(Dispatchers.IO) {
