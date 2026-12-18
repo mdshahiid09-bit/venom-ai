@@ -55,9 +55,12 @@ data class LinuxEnvState(
 object VenomLinuxEnvManager {
 
     const val DEFAULT_ROOTFS_URL =
+        "https://github.com/mdshahiid09-bit/venom-ai-releases/releases/download/linux-rootfs-v1/venom-linux-arm64.tar.gz"
+    const val LEGACY_ROOTFS_URL =
         "https://github.com/mdshahiid09-bit/venom-ai/releases/download/linux-rootfs-v1/venom-linux-arm64.tar.gz"
 
     private const val ROOTFS_DIR_NAME = "venom_linux_rootfs"
+    private const val AUTH_VAULT_DIR_NAME = "venom_agy_auth_vault"
     private const val MARKER_FILE = ".venom_rootfs_ready"
     private const val ROOTFS_SCHEMA_VERSION = "v3_pax_symlinks"
 
@@ -77,6 +80,115 @@ object VenomLinuxEnvManager {
 
     fun getRootfsDir(context: Context): File =
         File(context.applicationContext.filesDir.canonicalFile, ROOTFS_DIR_NAME)
+
+    /**
+     * External persistent Auth Vault stored OUTSIDE venom_linux_rootfs so Agy CLI OAuth tokens,
+     * config, and sessions survive app updates, bridge restarts, and rootfs soft/full repairs.
+     */
+    fun getAuthVaultDir(context: Context): File =
+        File(context.applicationContext.filesDir.canonicalFile, AUTH_VAULT_DIR_NAME)
+
+    fun ensureAuthVaultDirs(context: Context): File {
+        val vault = getAuthVaultDir(context).apply { mkdirs() }
+        listOf("config", "local_share", "local_state", "antigravity", "agy").forEach { sub ->
+            File(vault, sub).mkdirs()
+        }
+        val rootfs = getRootfsDir(context)
+        if (rootfs.exists()) {
+            listOf(
+                "root/.config",
+                "root/.local/share",
+                "root/.local/state",
+                "root/.antigravity",
+                "root/.agy"
+            ).forEach { rel ->
+                File(rootfs, rel).mkdirs()
+            }
+        }
+        return vault
+    }
+
+    /**
+     * One-time safe migration of any existing Agy credentials stored inside rootfs/root
+     * into the external persistent vault (never overwrites newer vault files).
+     */
+    fun migrateLegacyAuthToVault(context: Context) {
+        runCatching {
+            val rootfs = getRootfsDir(context)
+            if (!rootfs.exists()) return
+            val vault = ensureAuthVaultDirs(context)
+            val mappings = listOf(
+                "root/.config" to "config",
+                "root/.local/share" to "local_share",
+                "root/.local/state" to "local_state",
+                "root/.antigravity" to "antigravity",
+                "root/.agy" to "agy"
+            )
+            for ((srcRel, dstRel) in mappings) {
+                val srcDir = File(rootfs, srcRel)
+                val dstDir = File(vault, dstRel)
+                if (srcDir.exists() && srcDir.isDirectory) {
+                    copyDirPreserveNewer(srcDir, dstDir)
+                }
+            }
+        }
+    }
+
+    private fun copyDirPreserveNewer(src: File, dst: File) {
+        if (!dst.exists()) dst.mkdirs()
+        val children = src.listFiles() ?: return
+        for (child in children) {
+            runCatching {
+                if (Files.isSymbolicLink(child.toPath())) return@runCatching
+                val target = File(dst, child.name)
+                if (child.isDirectory) {
+                    copyDirPreserveNewer(child, target)
+                } else if (child.isFile && child.length() > 0L) {
+                    if (!target.exists() || child.lastModified() > target.lastModified()) {
+                        child.copyTo(target, overwrite = true)
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Soft-repairs an existing 400 MB Linux RootFS (restores marker, DNS, permissions, and auth vault)
+     * WITHOUT wiping or redownloading the archive.
+     */
+    fun softRepairIfPresent(context: Context): Boolean {
+        val appCtx = context.applicationContext
+        val rootfs = getRootfsDir(appCtx)
+        val nodeBin = File(rootfs, "usr/bin/node")
+        val libExists = File(rootfs, "lib").exists() || File(rootfs, "usr/lib").exists()
+        if (!nodeBin.exists() || !libExists) return false
+
+        migrateLegacyAuthToVault(appCtx)
+        ensureAuthVaultDirs(appCtx)
+        ensureNetworkConfig(rootfs)
+
+        val agyExists = File(rootfs, "usr/local/bin/agy").exists() || File(rootfs, "root/.local/bin/agy").exists()
+        runCatching {
+            File(rootfs, MARKER_FILE).writeText(
+                "schema=$ROOTFS_SCHEMA_VERSION
+softRepaired=true
+agy=$agyExists
+repaired=${System.currentTimeMillis()}
+"
+            )
+        }
+        val size = computeDirSize(rootfs)
+        val proot = findProotBinary(appCtx) != null
+        _state.value = LinuxEnvState(
+            status = LinuxEnvStatus.INSTALLED,
+            progressPercent = 100,
+            installedSizeBytes = size,
+            prootAvailable = proot,
+            rootfsPath = rootfs.absolutePath,
+            statusMessage = "Ready (${TerminalFormatters.formatBytes(size)}) • Soft-repaired (Auth Vault preserved)"
+        )
+        return true
+    }
 
     fun isInstalled(context: Context): Boolean {
         val rootfs = getRootfsDir(context)
@@ -111,6 +223,8 @@ object VenomLinuxEnvManager {
             File(rootfs, "root/.local/share").mkdirs()
             File(rootfs, "root/.local/state").mkdirs()
             File(rootfs, "root/.local/bin").mkdirs()
+            File(rootfs, "root/.antigravity").mkdirs()
+            File(rootfs, "root/.agy").mkdirs()
             File(rootfs, "venom_bridge").mkdirs()
             File(rootfs, "venom_files").mkdirs()
 
@@ -171,8 +285,13 @@ object VenomLinuxEnvManager {
         }
     }
 
-    fun startInstall(context: Context, downloadUrl: String = DEFAULT_ROOTFS_URL, expectedSha256: String = "") {
-        val url = downloadUrl.trim().ifBlank { DEFAULT_ROOTFS_URL }
+    fun startInstall(
+        context: Context,
+        downloadUrl: String = DEFAULT_ROOTFS_URL,
+        expectedSha256: String = "",
+        forceReinstall: Boolean = false
+    ) {
+        val primaryUrl = downloadUrl.trim().ifBlank { DEFAULT_ROOTFS_URL }
         activeJob?.cancel()
         val appCtx = context.applicationContext
         val proot = findProotBinary(appCtx) != null
@@ -181,6 +300,15 @@ object VenomLinuxEnvManager {
 
         activeJob = scope.launch {
             try {
+                // Always back up any existing Agy credentials into persistent external vault first
+                migrateLegacyAuthToVault(appCtx)
+                ensureAuthVaultDirs(appCtx)
+
+                // Soft-repair first so we never waste 400 MB redownloading an intact Linux RootFS
+                if (!forceReinstall && softRepairIfPresent(appCtx)) {
+                    return@launch
+                }
+
                 _state.value = LinuxEnvState(
                     status = LinuxEnvStatus.DOWNLOADING,
                     progressPercent = 0,
@@ -189,8 +317,14 @@ object VenomLinuxEnvManager {
                     statusMessage = "Connecting to Venom Linux RootFS release..."
                 )
 
-                val req = Request.Builder().url(url).get().build()
-                downloadClient.newCall(req).execute().use { resp ->
+                var url = primaryUrl
+                var resp = downloadClient.newCall(Request.Builder().url(url).get().build()).execute()
+                if (resp.code == 404 && url == DEFAULT_ROOTFS_URL) {
+                    resp.close()
+                    url = LEGACY_ROOTFS_URL
+                    resp = downloadClient.newCall(Request.Builder().url(url).get().build()).execute()
+                }
+                resp.use { resp ->
                     if (!resp.isSuccessful) {
                         val msg = if (resp.code == 404) {
                             "RootFS archive not yet published (HTTP 404). Run GitHub Action 'Build Venom ARM64 Linux RootFS' first."
