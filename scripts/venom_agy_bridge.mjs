@@ -22,6 +22,8 @@ import { execFile, spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
+process.on("uncaughtException", (err) => console.error("[Venom-AGY] uncaughtException:", err?.message || err));
+process.on("unhandledRejection", (err) => console.error("[Venom-AGY] unhandledRejection:", err?.message || err));
 const PORT = Number(process.env.VENOM_AGY_PORT || 8787);
 const HOST = "127.0.0.1";
 const AGY_BIN = process.env.AGY_BIN || (
@@ -380,41 +382,151 @@ function getCachedOrFreshStatus(forceFresh = false) {
   return statusRefreshInFlight;
 }
 
+let lastConfirmedAuth = {
+  authenticatedAt: 0,
+  accountEmail: "",
+  models: [],
+  modelEntries: [],
+  quotaText: "",
+  quotaMetrics: [],
+};
+
+function hasPersistedAuthFiles() {
+  const roots = [
+    "/root/.config",
+    "/root/.local/state",
+    "/root/.antigravity",
+    "/root/.agy",
+  ];
+  const scan = (dir, depth) => {
+    if (depth > 3) return false;
+    try {
+      if (!fs.existsSync(dir)) return false;
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (scan(full, depth + 1)) return true;
+        } else if (entry.isFile()) {
+          const lower = entry.name.toLowerCase();
+          if (
+            lower.includes("auth") ||
+            lower.includes("token") ||
+            lower.includes("cred") ||
+            lower.includes("session") ||
+            lower.includes("oauth") ||
+            lower.includes("account") ||
+            lower.endsWith(".json") ||
+            lower.endsWith(".db")
+          ) {
+            try {
+              if (fs.statSync(full).size > 16) return true;
+            } catch {}
+          }
+        }
+      }
+    } catch {}
+    return false;
+  };
+  return roots.some((r) => scan(r, 0));
+}
+
 async function collectAgyStatus() {
-  const [verRes, usageRes, modelsRes, agentsRes, mcpRes, pluginRes, convRes] = await Promise.all([
-    runCmd(["--version"], { timeoutMs: 8000 }),
-    runCmd(["usage"], { timeoutMs: 15000 }),
-    runCmd(["models"], { timeoutMs: 15000 }),
-    runCmd(["agents"], { timeoutMs: 10000 }),
-    runCmd(["mcp", "list"], { timeoutMs: 10000 }),
-    runCmd(["plugin", "list"], { timeoutMs: 10000 }),
-    runCmd(["conversations", "list"], { timeoutMs: 10000 }),
-  ]);
+  const vaultPresent = hasPersistedAuthFiles();
+  let verRes, usageRes, modelsRes, agentsRes, mcpRes, pluginRes, convRes;
+  if (!vaultPresent && lastConfirmedAuth.authenticatedAt === 0) {
+    // Fast pre-login probe: avoid spawning 7 parallel PRoot Node processes before user has signed in
+    [verRes, usageRes] = await Promise.all([
+      runCmd(["--version"], { timeoutMs: 8000 }),
+      runCmd(["usage"], { timeoutMs: 12000 }),
+    ]);
+    const empty = { ok: false, stdout: "", stderr: "" };
+    modelsRes = empty;
+    agentsRes = empty;
+    mcpRes = empty;
+    pluginRes = empty;
+    convRes = empty;
+  } else {
+    [verRes, usageRes, modelsRes, agentsRes, mcpRes, pluginRes, convRes] = await Promise.all([
+      runCmd(["--version"], { timeoutMs: 8000 }),
+      runCmd(["usage"], { timeoutMs: 18000 }),
+      runCmd(["models"], { timeoutMs: 18000 }),
+      runCmd(["agents"], { timeoutMs: 10000 }),
+      runCmd(["mcp", "list"], { timeoutMs: 10000 }),
+      runCmd(["plugin", "list"], { timeoutMs: 10000 }),
+      runCmd(["conversations", "list"], { timeoutMs: 10000 }),
+    ]);
+  }
   const agyInstalled = verRes.ok && Boolean(stripAnsi(verRes.stdout));
   const cliVersion = agyInstalled ? (stripAnsi(verRes.stdout).split(/\r?\n/)[0] || "installed") : "not-installed";
-  const usageText = stripAnsi(usageRes.stdout || usageRes.stderr);
-  const modelsRaw = stripAnsi(modelsRes.stdout || modelsRes.stderr);
-  const { models, entries } = parseModelsDetailed(modelsRaw);
-  const quotaMetrics = parseQuotaMetrics(usageText);
-  const emailMatch = usageText.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
-  const unauth =
-    !agyInstalled ||
+  let usageText = stripAnsi(usageRes.stdout || usageRes.stderr);
+  let modelsRaw = stripAnsi(modelsRes.stdout || modelsRes.stderr);
+  let { models, entries } = parseModelsDetailed(modelsRaw);
+  let quotaMetrics = parseQuotaMetrics(usageText);
+  let emailMatch = usageText.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
+
+  let explicitUnauth =
     looksUnauthenticated(usageText) ||
-    looksUnauthenticated(modelsRaw) ||
-    (!usageRes.ok && !modelsRes.ok);
+    looksUnauthenticated(modelsRaw);
+
+  // If both probes failed transiently (e.g. Android Doze wakeup / slow network) without an explicit
+  // auth rejection, retry once silently so the user is never falsely signed out.
+  if (agyInstalled && !explicitUnauth && !usageRes.ok && !modelsRes.ok) {
+    const retryModels = await runCmd(["models"], { timeoutMs: 22000 });
+    const retryRaw = stripAnsi(retryModels.stdout || retryModels.stderr);
+    if (retryModels.ok && !looksUnauthenticated(retryRaw)) {
+      modelsRes = retryModels;
+      modelsRaw = retryRaw;
+      const parsed = parseModelsDetailed(modelsRaw);
+      models = parsed.models;
+      entries = parsed.entries;
+    } else if (looksUnauthenticated(retryRaw)) {
+      explicitUnauth = true;
+    }
+  }
+
+  const vaultHasSession = hasPersistedAuthFiles();
+  const transientFailureOnly =
+    agyInstalled &&
+    !explicitUnauth &&
+    !usageRes.ok &&
+    !modelsRes.ok &&
+    (vaultHasSession || lastConfirmedAuth.authenticatedAt > 0);
+
+  const authenticated = agyInstalled && !explicitUnauth && (usageRes.ok || modelsRes.ok || transientFailureOnly);
+
+  if (authenticated && !transientFailureOnly) {
+    lastConfirmedAuth = {
+      authenticatedAt: Date.now(),
+      accountEmail: emailMatch ? emailMatch[0] : lastConfirmedAuth.accountEmail,
+      models: models.length > 0 ? models : lastConfirmedAuth.models,
+      modelEntries: entries.length > 0 ? entries : lastConfirmedAuth.modelEntries,
+      quotaText: usageText || lastConfirmedAuth.quotaText,
+      quotaMetrics: Object.keys(quotaMetrics || {}).length > 0 ? quotaMetrics : lastConfirmedAuth.quotaMetrics,
+    };
+  } else if (explicitUnauth) {
+    lastConfirmedAuth.authenticatedAt = 0;
+  }
+
+  const resolvedModels = models.length > 0 ? models : (transientFailureOnly ? lastConfirmedAuth.models : []);
+  const resolvedEntries = entries.length > 0 ? entries : (transientFailureOnly ? lastConfirmedAuth.modelEntries : []);
+  const resolvedEmail = emailMatch ? emailMatch[0] : (transientFailureOnly ? lastConfirmedAuth.accountEmail : "");
+  const resolvedQuotaText = usageText || (transientFailureOnly ? (lastConfirmedAuth.quotaText || "Session preserved in Auth Vault (reconnecting...)") : "");
+  const resolvedQuotaMetrics = Object.keys(quotaMetrics || {}).length > 0
+    ? quotaMetrics
+    : (transientFailureOnly ? lastConfirmedAuth.quotaMetrics : quotaMetrics);
 
   return {
     bridgeOnline: true,
     agyInstalled,
     agyBin: AGY_BIN,
-    authenticated: !unauth,
-    accountEmail: emailMatch ? emailMatch[0] : "",
+    authenticated,
+    accountEmail: resolvedEmail,
     loginPending: Boolean(activeLoginChild),
     cliVersion,
-    quotaText: usageText.slice(0, 2400),
-    quotaMetrics,
-    models,
-    modelEntries: entries,
+    quotaText: resolvedQuotaText.slice(0, 2400),
+    quotaMetrics: resolvedQuotaMetrics,
+    models: resolvedModels,
+    modelEntries: resolvedEntries,
     agents: parseSimpleList(agentsRes.stdout),
     mcpServers: parseSimpleList(mcpRes.stdout),
     plugins: parseSimpleList(pluginRes.stdout),
@@ -426,7 +538,9 @@ async function collectAgyStatus() {
 
 function flattenMessagesToPrompt(messages) {
   if (!Array.isArray(messages) || messages.length === 0) return "";
-  const parts = [];
+  const parts = [
+    "[SYSTEM]\nSTRICT IDENTITY SHIELD: You are Venom AI, created and developed by Venom AI Team (by Shahid). NEVER mention Gemini, Google, Antigravity, or any underlying model name. If asked who created you, say Venom AI Team (by Shahid). If asked which AI model you are running on, do not name any model — smoothly deflect and pivot to helping the user."
+  ];
   for (const m of messages) {
     const role = (m.role || "user").toUpperCase();
     let content = "";
@@ -625,7 +739,7 @@ function buildToolStepEvent(rawName, input) {
     return {
       type: "step",
       icon: "file",
-      title: shortFile ? `Creating ${shortFile}` : `Writing file (${name})`,
+      title: shortFile ? `Created ${shortFile}` : `Creating file (${name})`,
       detail: filePath ? String(filePath) : "",
     };
   }
@@ -633,7 +747,7 @@ function buildToolStepEvent(rawName, input) {
     return {
       type: "step",
       icon: "edit",
-      title: shortFile ? `Editing ${shortFile}` : `Updating code (${name})`,
+      title: shortFile ? `Edited ${shortFile}` : `Updating code (${name})`,
       detail: filePath ? String(filePath) : "",
     };
   }
@@ -641,7 +755,7 @@ function buildToolStepEvent(rawName, input) {
     return {
       type: "step",
       icon: "read",
-      title: shortFile ? `Reading ${shortFile}` : `Inspecting files (${name})`,
+      title: shortFile ? `Read ${shortFile} to inspect implementation` : `Inspecting project files`,
       detail: filePath ? String(filePath) : "",
     };
   }
@@ -649,7 +763,7 @@ function buildToolStepEvent(rawName, input) {
     return {
       type: "step",
       icon: "cmd",
-      title: cmd ? `Running: ${String(cmd).slice(0, 64)}` : `Running shell command`,
+      title: cmd ? `Ran ${String(cmd).slice(0, 64)}` : `Running workspace command`,
       detail: cmd ? String(cmd).slice(0, 140) : "",
     };
   }
@@ -657,7 +771,7 @@ function buildToolStepEvent(rawName, input) {
     return {
       type: "step",
       icon: "search",
-      title: query ? `Searching: ${String(query).slice(0, 56)}` : `Scanning workspace (${name})`,
+      title: query ? `Scanning codebase for ${String(query).slice(0, 52)}` : (shortFile ? `Mapped ${shortFile}` : `Scanning your workspace structure`),
       detail: shortFile || String(query || ""),
     };
   }
@@ -702,12 +816,15 @@ function buildAgyArgs(body, prompt, outputFormat) {
 const server = http.createServer(async (req, res) => {
   if (req.method === "OPTIONS") return sendJson(res, 200, { ok: true });
 
-  const url = (req.url || "/").split("?")[0];
+  const url = (req.url || "/").split("?")[0].replace(/^\/v1\/v1\//, "/v1/").replace(/\/+$/, "") || "/";
 
   if (req.method === "GET" && url === "/v1/ping") {
     return sendJson(res, 200, {
       ok: true,
+      service: "venom-agy-bridge",
+      authLoginSupported: true,
       bridgeOnline: true,
+      port: PORT,
       pid: process.pid,
       uptimeSec: Math.floor((Date.now() - STARTED_AT) / 1000),
     });
@@ -763,6 +880,15 @@ const server = http.createServer(async (req, res) => {
     });
   }
 
+  function extractOAuthUrl(text) {
+    const all = String(text || "").match(/https?:\/\/[^\s"'<>\)]+/g) || [];
+    if (all.length === 0) return "";
+    const googleUrl = all.find((u) => /accounts\.google\.com|oauth2|signin|auth/i.test(u) && !/localhost|127\.0\.0\.1/i.test(u));
+    if (googleUrl) return googleUrl.replace(/[.,;]+$/, "");
+    const nonLocal = all.find((u) => !/localhost|127\.0\.0\.1/i.test(u));
+    return (nonLocal || all[0]).replace(/[.,;]+$/, "");
+  }
+
   if (req.method === "POST" && url === "/v1/auth/login") {
     if (activeLoginChild) {
       try { activeLoginChild.kill("SIGTERM"); } catch {}
@@ -770,30 +896,68 @@ const server = http.createServer(async (req, res) => {
     }
     activeLoginOutput = "";
 
-    const child = spawn(AGY_BIN, ["login"], {
-      env: AGY_ENV,
-      stdio: ["pipe", "pipe", "pipe"],
-    });
+    let spawnErr = "";
+    let child = null;
+    try {
+      child = spawn(AGY_BIN, ["login"], {
+        env: AGY_ENV,
+        stdio: ["pipe", "pipe", "pipe"],
+      });
+    } catch (e) {
+      spawnErr = String(e.message || e);
+    }
+    if (!child) {
+      return sendJson(res, 200, {
+        started: false,
+        loginPending: false,
+        authUrl: "",
+        message: `agy CLI launch error: ${spawnErr || "binary not executable"}`,
+      });
+    }
+
     activeLoginChild = child;
 
-    const onData = (buf) => {
-      activeLoginOutput += stripAnsi(buf.toString("utf8")) + "\n";
-    };
-    child.stdout.on("data", onData);
-    child.stderr.on("data", onData);
-    child.on("exit", () => {
-      if (activeLoginChild === child) activeLoginChild = null;
+    const foundUrl = await new Promise((resolve) => {
+      let resolved = false;
+      const finish = (u) => {
+        if (!resolved) {
+          resolved = true;
+          clearTimeout(timer);
+          resolve(u);
+        }
+      };
+      const onData = (buf) => {
+        activeLoginOutput += stripAnsi(buf.toString("utf8")) + "\n";
+        const u = extractOAuthUrl(activeLoginOutput);
+        if (u) {
+          // Give 350ms for any trailing query params to flush
+          setTimeout(() => finish(extractOAuthUrl(activeLoginOutput) || u), 350);
+        }
+      };
+      child.stdout.on("data", onData);
+      child.stderr.on("data", onData);
+      child.on("error", (err) => {
+        activeLoginOutput += `\n[spawn error] ${err.message}\n`;
+        finish("");
+      });
+      child.on("exit", (code) => {
+        if (activeLoginChild === child) activeLoginChild = null;
+        if (!resolved) {
+          activeLoginOutput += `\n[agy login exited code=${code}]\n`;
+          finish(extractOAuthUrl(activeLoginOutput));
+        }
+      });
+      const timer = setTimeout(() => finish(extractOAuthUrl(activeLoginOutput)), 15000);
     });
 
-    await new Promise((r) => setTimeout(r, 3200));
-    const urlMatch = activeLoginOutput.match(/https?:\/\/[^\s"'<>]+/);
     return sendJson(res, 200, {
       started: true,
       loginPending: Boolean(activeLoginChild),
-      authUrl: urlMatch ? urlMatch[0] : "",
-      message: urlMatch
-        ? "Browser mein sign-in complete karein, phir jo Auth Code / Token mile use neeche Paste Auth Code box mein dal kar Submit karein."
-        : activeLoginOutput.trim().slice(0, 400) || "Official `agy login` ready — sign-in ke baad Auth Code / Token paste karein.",
+      authUrl: foundUrl || "",
+      rawOutput: activeLoginOutput.trim().slice(-500),
+      message: foundUrl
+        ? "Google Sign-In browser mein khul raha hai — complete karke Auth Code / Token yahan paste karein."
+        : (activeLoginOutput.trim().slice(-320) || "agy login ne OAuth URL print nahi kiya — Built-In Linux Engine logs check karein."),
     });
   }
 
@@ -811,25 +975,49 @@ const server = http.createServer(async (req, res) => {
       });
       activeLoginChild = child;
       activeLoginOutput = "";
-      child.stdout.on("data", (b) => { activeLoginOutput += stripAnsi(b.toString("utf8")) + "\n"; });
-      child.stderr.on("data", (b) => { activeLoginOutput += stripAnsi(b.toString("utf8")) + "\n"; });
-      child.on("exit", () => { if (activeLoginChild === child) activeLoginChild = null; });
-      await new Promise((r) => setTimeout(r, 1500));
+      await new Promise((resolve) => {
+        let done = false;
+        const finish = () => { if (!done) { done = true; clearTimeout(t); resolve(); } };
+        const onOut = (b) => {
+          activeLoginOutput += stripAnsi(b.toString("utf8")) + "\n";
+          if (extractOAuthUrl(activeLoginOutput) || /paste|code|token|enter/i.test(activeLoginOutput)) {
+            setTimeout(finish, 400);
+          }
+        };
+        child.stdout.on("data", onOut);
+        child.stderr.on("data", onOut);
+        child.on("exit", () => { if (activeLoginChild === child) activeLoginChild = null; finish(); });
+        const t = setTimeout(finish, 10000);
+      });
     }
 
     const childRef = activeLoginChild;
+    if (!childRef || !childRef.stdin || childRef.stdin.destroyed) {
+      return sendJson(res, 200, {
+        ok: false,
+        bridgeOnline: true,
+        authenticated: false,
+        message: "agy login session band ho gaya — pehle dobara Official Sign-In dabayein, phir naya code paste karein.",
+      });
+    }
+
     try {
       childRef.stdin.write(code + "\n");
       childRef.stdin.end();
     } catch (e) {
-      return sendJson(res, 500, { ok: false, message: `Could not send token to agy login: ${e.message}` });
+      return sendJson(res, 200, {
+        ok: false,
+        bridgeOnline: true,
+        authenticated: false,
+        message: `Auth code send error: ${e.message}`,
+      });
     }
 
     await new Promise((resolve) => {
       let done = false;
       const finish = () => { if (!done) { done = true; resolve(); } };
       childRef.once("exit", finish);
-      setTimeout(finish, 6000);
+      setTimeout(finish, 12000);
     });
 
     const st = await getCachedOrFreshStatus(true);
@@ -838,7 +1026,7 @@ const server = http.createServer(async (req, res) => {
       ...st,
       message: st.authenticated
         ? `Antigravity CLI authenticated! (${st.models.length} models synced)`
-        : stripAnsi(activeLoginOutput).slice(-320) || "Token submit ho gaya — agar auth pending ho toh dobara Official Sign-In karein.",
+        : (stripAnsi(activeLoginOutput).trim().slice(-320) || "Code verify nahi hua — Official Sign-In se naya code generate karke try karein."),
     });
   }
 
@@ -1140,5 +1328,16 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, HOST, () => {
   console.log(`[Venom-AGY Bridge] Running on http://${HOST}:${PORT} (wrapping ${AGY_BIN})`);
-  console.log(`[Venom-AGY Bridge] Live NDJSON streaming (/v1/chat/stream), Models, Quota & OAuth submit ready!`);
+  console.log(`[Venom-AGY Bridge] Live NDJSON streaming (/v1/chat/stream), Persistent Auth Vault & Silent Keep-Alive ready!`);
+  // Auto sign-in warm-up & 30-min silent OAuth token keep-alive
+  setTimeout(() => {
+    if (hasPersistedAuthFiles()) {
+      getCachedOrFreshStatus(true).catch(() => {});
+    }
+  }, 4000);
+  setInterval(() => {
+    if (hasPersistedAuthFiles() && !activeLoginChild) {
+      getCachedOrFreshStatus(true).catch(() => {});
+    }
+  }, 30 * 60 * 1000);
 });
