@@ -167,6 +167,11 @@ class VenomBridgeService : Service() {
                 continue
             }
 
+            if (!markerFile.exists() && nodeBin.exists() && libExists) {
+                appendLog("Existing 400 MB RootFS detected without marker — running zero-redownload soft-repair...")
+                VenomLinuxEnvManager.softRepairIfPresent(applicationContext)
+            }
+
             if (!markerFile.exists()) {
                 val msg = "Linux RootFS not installed — tap Download & Install in Built-In Linux Engine."
                 appendLog(msg)
@@ -217,6 +222,8 @@ class VenomBridgeService : Service() {
 
             if (bridgeScript != null && childProcess?.isAlive != true) {
                 restarts++
+                VenomLinuxEnvManager.migrateLegacyAuthToVault(applicationContext)
+                val authVaultDir = VenomLinuxEnvManager.ensureAuthVaultDirs(applicationContext)
                 VenomLinuxEnvManager.ensureNetworkConfig(rootfsDir)
                 val launchMsg = "Launching Built-In Linux Engine (attempt #$restarts)..."
                 appendLog(launchMsg)
@@ -243,7 +250,12 @@ class VenomBridgeService : Service() {
                         "-b", "/dev",
                         "-b", "/proc",
                         "-b", "${bridgeScript.parentFile?.canonicalFile?.absolutePath}:/venom_bridge",
-                        "-b", "${applicationContext.filesDir.canonicalFile.absolutePath}:/venom_files"
+                        "-b", "${applicationContext.filesDir.canonicalFile.absolutePath}:/venom_files",
+                        "-b", "${File(authVaultDir, "config").absolutePath}:/root/.config",
+                        "-b", "${File(authVaultDir, "local_share").absolutePath}:/root/.local/share",
+                        "-b", "${File(authVaultDir, "local_state").absolutePath}:/root/.local/state",
+                        "-b", "${File(authVaultDir, "antigravity").absolutePath}:/root/.antigravity",
+                        "-b", "${File(authVaultDir, "agy").absolutePath}:/root/.agy"
                     )
                     val extStorage = File("/storage/emulated/0")
                     if (extStorage.exists() && extStorage.canRead()) {

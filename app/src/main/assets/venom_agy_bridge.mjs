@@ -380,11 +380,60 @@ function getCachedOrFreshStatus(forceFresh = false) {
   return statusRefreshInFlight;
 }
 
+let lastConfirmedAuth = {
+  authenticatedAt: 0,
+  accountEmail: "",
+  models: [],
+  modelEntries: [],
+  quotaText: "",
+  quotaMetrics: {},
+};
+
+function hasPersistedAuthFiles() {
+  const roots = [
+    "/root/.config",
+    "/root/.local/share",
+    "/root/.local/state",
+    "/root/.antigravity",
+    "/root/.agy",
+  ];
+  const scan = (dir, depth) => {
+    if (depth > 3) return false;
+    try {
+      if (!fs.existsSync(dir)) return false;
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (scan(full, depth + 1)) return true;
+        } else if (entry.isFile()) {
+          const lower = entry.name.toLowerCase();
+          if (
+            lower.includes("auth") ||
+            lower.includes("token") ||
+            lower.includes("cred") ||
+            lower.includes("session") ||
+            lower.includes("oauth") ||
+            lower.includes("account") ||
+            lower.endsWith(".json") ||
+            lower.endsWith(".db")
+          ) {
+            try {
+              if (fs.statSync(full).size > 16) return true;
+            } catch {}
+          }
+        }
+      }
+    } catch {}
+    return false;
+  };
+  return roots.some((r) => scan(r, 0));
+}
+
 async function collectAgyStatus() {
-  const [verRes, usageRes, modelsRes, agentsRes, mcpRes, pluginRes, convRes] = await Promise.all([
+  let [verRes, usageRes, modelsRes, agentsRes, mcpRes, pluginRes, convRes] = await Promise.all([
     runCmd(["--version"], { timeoutMs: 8000 }),
-    runCmd(["usage"], { timeoutMs: 15000 }),
-    runCmd(["models"], { timeoutMs: 15000 }),
+    runCmd(["usage"], { timeoutMs: 18000 }),
+    runCmd(["models"], { timeoutMs: 18000 }),
     runCmd(["agents"], { timeoutMs: 10000 }),
     runCmd(["mcp", "list"], { timeoutMs: 10000 }),
     runCmd(["plugin", "list"], { timeoutMs: 10000 }),
@@ -392,29 +441,75 @@ async function collectAgyStatus() {
   ]);
   const agyInstalled = verRes.ok && Boolean(stripAnsi(verRes.stdout));
   const cliVersion = agyInstalled ? (stripAnsi(verRes.stdout).split(/\r?\n/)[0] || "installed") : "not-installed";
-  const usageText = stripAnsi(usageRes.stdout || usageRes.stderr);
-  const modelsRaw = stripAnsi(modelsRes.stdout || modelsRes.stderr);
-  const { models, entries } = parseModelsDetailed(modelsRaw);
-  const quotaMetrics = parseQuotaMetrics(usageText);
-  const emailMatch = usageText.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
-  const unauth =
-    !agyInstalled ||
+  let usageText = stripAnsi(usageRes.stdout || usageRes.stderr);
+  let modelsRaw = stripAnsi(modelsRes.stdout || modelsRes.stderr);
+  let { models, entries } = parseModelsDetailed(modelsRaw);
+  let quotaMetrics = parseQuotaMetrics(usageText);
+  let emailMatch = usageText.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
+
+  let explicitUnauth =
     looksUnauthenticated(usageText) ||
-    looksUnauthenticated(modelsRaw) ||
-    (!usageRes.ok && !modelsRes.ok);
+    looksUnauthenticated(modelsRaw);
+
+  // If both probes failed transiently (e.g. Android Doze wakeup / slow network) without an explicit
+  // auth rejection, retry once silently so the user is never falsely signed out.
+  if (agyInstalled && !explicitUnauth && !usageRes.ok && !modelsRes.ok) {
+    const retryModels = await runCmd(["models"], { timeoutMs: 22000 });
+    const retryRaw = stripAnsi(retryModels.stdout || retryModels.stderr);
+    if (retryModels.ok && !looksUnauthenticated(retryRaw)) {
+      modelsRes = retryModels;
+      modelsRaw = retryRaw;
+      const parsed = parseModelsDetailed(modelsRaw);
+      models = parsed.models;
+      entries = parsed.entries;
+    } else if (looksUnauthenticated(retryRaw)) {
+      explicitUnauth = true;
+    }
+  }
+
+  const vaultHasSession = hasPersistedAuthFiles();
+  const transientFailureOnly =
+    agyInstalled &&
+    !explicitUnauth &&
+    !usageRes.ok &&
+    !modelsRes.ok &&
+    (vaultHasSession || lastConfirmedAuth.authenticatedAt > 0);
+
+  const authenticated = agyInstalled && !explicitUnauth && (usageRes.ok || modelsRes.ok || transientFailureOnly);
+
+  if (authenticated && !transientFailureOnly) {
+    lastConfirmedAuth = {
+      authenticatedAt: Date.now(),
+      accountEmail: emailMatch ? emailMatch[0] : lastConfirmedAuth.accountEmail,
+      models: models.length > 0 ? models : lastConfirmedAuth.models,
+      modelEntries: entries.length > 0 ? entries : lastConfirmedAuth.modelEntries,
+      quotaText: usageText || lastConfirmedAuth.quotaText,
+      quotaMetrics: Object.keys(quotaMetrics || {}).length > 0 ? quotaMetrics : lastConfirmedAuth.quotaMetrics,
+    };
+  } else if (explicitUnauth) {
+    lastConfirmedAuth.authenticatedAt = 0;
+  }
+
+  const resolvedModels = models.length > 0 ? models : (transientFailureOnly ? lastConfirmedAuth.models : []);
+  const resolvedEntries = entries.length > 0 ? entries : (transientFailureOnly ? lastConfirmedAuth.modelEntries : []);
+  const resolvedEmail = emailMatch ? emailMatch[0] : (transientFailureOnly ? lastConfirmedAuth.accountEmail : "");
+  const resolvedQuotaText = usageText || (transientFailureOnly ? (lastConfirmedAuth.quotaText || "Session preserved in Auth Vault (reconnecting...)") : "");
+  const resolvedQuotaMetrics = Object.keys(quotaMetrics || {}).length > 0
+    ? quotaMetrics
+    : (transientFailureOnly ? lastConfirmedAuth.quotaMetrics : quotaMetrics);
 
   return {
     bridgeOnline: true,
     agyInstalled,
     agyBin: AGY_BIN,
-    authenticated: !unauth,
-    accountEmail: emailMatch ? emailMatch[0] : "",
+    authenticated,
+    accountEmail: resolvedEmail,
     loginPending: Boolean(activeLoginChild),
     cliVersion,
-    quotaText: usageText.slice(0, 2400),
-    quotaMetrics,
-    models,
-    modelEntries: entries,
+    quotaText: resolvedQuotaText.slice(0, 2400),
+    quotaMetrics: resolvedQuotaMetrics,
+    models: resolvedModels,
+    modelEntries: resolvedEntries,
     agents: parseSimpleList(agentsRes.stdout),
     mcpServers: parseSimpleList(mcpRes.stdout),
     plugins: parseSimpleList(pluginRes.stdout),
@@ -1142,5 +1237,16 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, HOST, () => {
   console.log(`[Venom-AGY Bridge] Running on http://${HOST}:${PORT} (wrapping ${AGY_BIN})`);
-  console.log(`[Venom-AGY Bridge] Live NDJSON streaming (/v1/chat/stream), Models, Quota & OAuth submit ready!`);
+  console.log(`[Venom-AGY Bridge] Live NDJSON streaming (/v1/chat/stream), Persistent Auth Vault & Silent Keep-Alive ready!`);
+  // Auto sign-in warm-up & 30-min silent OAuth token keep-alive
+  setTimeout(() => {
+    if (hasPersistedAuthFiles()) {
+      getCachedStatus(true).catch(() => {});
+    }
+  }, 4000);
+  setInterval(() => {
+    if (hasPersistedAuthFiles() && !activeLoginChild) {
+      getCachedStatus(true).catch(() => {});
+    }
+  }, 30 * 60 * 1000);
 });

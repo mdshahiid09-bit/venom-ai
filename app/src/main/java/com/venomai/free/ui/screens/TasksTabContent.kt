@@ -136,7 +136,6 @@ fun TasksTabBody(
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
     var previewArtifact by remember { mutableStateOf<TaskMediaArtifact?>(null) }
     var showBigWorkspaceModal by remember { mutableStateOf(false) }
-    var showRunningBackDialog by remember { mutableStateOf(false) }
     var workspaceRefreshTick by remember { mutableStateOf(0) }
     val workspaceSummary = remember(workspaceRefreshTick, taskState.messages.size, taskState.isRunning) {
         VenomLinuxSandbox.inspectBigWorkspace(context)
@@ -148,32 +147,12 @@ fun TasksTabBody(
             showBigWorkspaceModal -> showBigWorkspaceModal = false
             showModeMenu -> showModeMenu = false
             showMacrosRow -> showMacrosRow = false
-            taskState.isRunning -> showRunningBackDialog = true
+            taskState.isRunning -> {
+                onFeedback("Agy background mein chal raha hai — Home par switch ho rahe hain.")
+                onNavigateBackToTranscript()
+            }
             else -> onNavigateBackToTranscript()
         }
-    }
-
-    if (showRunningBackDialog) {
-        AlertDialog(
-            onDismissRequest = { showRunningBackDialog = false },
-            title = { Text("Task Chal Raha Hai", fontWeight = FontWeight.Bold) },
-            text = {
-                Text("Antigravity CLI abhi task run kar raha hai. Aap background me chalne de sakte ho ya Transcript tab par wapas ja sakte ho.")
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    showRunningBackDialog = false
-                    onNavigateBackToTranscript()
-                }) {
-                    Text("Background Me Rakho")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showRunningBackDialog = false }) {
-                    Text("Yahin Ruko")
-                }
-            }
-        )
     }
 
     if (showBigWorkspaceModal) {
@@ -274,48 +253,86 @@ fun TasksTabBody(
     }
 
     Column(modifier = modifier.fillMaxSize()) {
-        // Big Workspace Quick Bar (2.0 GB Workspace + File Explorer)
+        // Ultra-Clean 1-Row Minimal AI Studio Top Bar (Live AGY status + Model pill + Files + Settings)
+        val agyTop = taskState.agyBridgeStatus
+        val agyStatusColor = when {
+            taskState.config.primaryProvider != com.venomai.free.taskagent.TaskAiProvider.ANTIGRAVITY_CLI -> Color(0xFF38BDF8)
+            agyTop.bridgeOnline && agyTop.authenticated -> Color(0xFF10B981)
+            agyTop.bridgeOnline -> Color(0xFFF59E0B)
+            else -> Color(0xFFEF4444)
+        }
+        val activeModelLabel = taskState.config.primaryModel
+            .ifBlank { taskState.config.primaryProvider.displayName }
+            .removePrefix("models/")
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 6.dp)
-                .claySurface(color = ClayColors.SurfaceSoft, cornerRadius = 16.dp, depth = 4.dp)
-                .clickable { showBigWorkspaceModal = true }
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(bottom = 8.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xFF0F172A))
+                .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(16.dp))
+                .padding(horizontal = 12.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = if (workspaceSummary.isExternalStorage) "Big Workspace • VenomProjects" else "Big Workspace • Local Sandbox",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = ClayColors.TextDark,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                val usedMb = workspaceSummary.usedBytes / (1024f * 1024f)
-                val capGb = workspaceSummary.capBytes / (1024f * 1024f * 1024f)
-                Text(
-                    text = "${workspaceSummary.totalFolders} folders • ${workspaceSummary.totalFiles} files • ${"%.1f".format(usedMb)} MB / ${"%.1f".format(capGb)} GB",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = ClayColors.TextMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Box(
+            Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(ClayColors.AccentBlue.copy(alpha = 0.14f))
-                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                    .weight(1f)
+                    .clickable(onClick = onOpenTaskSettings),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(agyStatusColor)
+                )
                 Text(
-                    text = "Open Workspace",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = ClayColors.AccentBlue,
+                    text = if (taskState.config.primaryProvider == com.venomai.free.taskagent.TaskAiProvider.ANTIGRAVITY_CLI) "AGY" else "AI",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color(0xFFF8FAFC),
                     fontWeight = FontWeight.Bold
                 )
+                Text(
+                    text = activeModelLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFF94A3B8),
+                    fontWeight = FontWeight.Medium
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF1E293B))
+                        .clickable { showBigWorkspaceModal = true }
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                ) {
+                    Text(
+                        text = "Files (${workspaceSummary.totalFiles})",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFFE2E8F0),
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF1E293B))
+                        .clickable(onClick = onOpenTaskSettings)
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                ) {
+                    Text(
+                        text = "Settings",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF38BDF8),
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
         }
         // 2-Second Subtle Hidden Terminal Status Chip
@@ -512,42 +529,64 @@ fun TasksTabBody(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .claySurface(color = ClayColors.SurfaceWhite, cornerRadius = 30.dp, depth = 10.dp)
-                        .padding(22.dp),
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(Color(0xFF0F172A))
+                        .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(24.dp))
+                        .padding(horizontal = 20.dp, vertical = 24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_spark),
-                        contentDescription = null,
-                        tint = ClayColors.AccentBlue,
-                        modifier = Modifier.size(32.dp)
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = "Venom Task Agent",
+                        text = "Venom AI Studio",
                         style = MaterialTheme.typography.titleLarge,
-                        color = ClayColors.TextDark,
-                        fontWeight = FontWeight.Bold
+                        color = Color(0xFFF8FAFC),
+                        fontWeight = FontWeight.SemiBold
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Ask anything, analyze photos/PDFs, run file & folder tasks via Hidden Terminal, or tap '+' to generate Images & Google Flow Videos.",
+                        text = "Clean workspace for building apps, fixing code, running scripts, and inspecting files.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = ClayColors.TextMuted,
+                        color = Color(0xFF94A3B8),
                         textAlign = TextAlign.Center
                     )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = "${taskState.config.primaryProvider.displayName} • ${taskState.config.primaryModel}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ClayColors.AccentBlue,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(ClayColors.AccentBlue.copy(alpha = 0.12f))
-                            .clickable(onClick = onOpenTaskSettings)
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    Spacer(modifier = Modifier.height(18.dp))
+
+                    val starters = listOf(
+                        "Build Website" to "Build a modern responsive website in my workspace and launch live preview.",
+                        "Fix Code" to "Inspect my workspace project files, identify any errors, and fix them cleanly.",
+                        "Run Script" to "Write and execute a clean Python script in my workspace.",
+                        "Inspect Files" to "List all folders and files in my workspace with a clear summary."
                     )
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        starters.chunked(2).forEach { pair ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                pair.forEach { (chipTitle, chipPrompt) ->
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(Color(0xFF1E293B))
+                                            .border(1.dp, Color(0xFF334155), RoundedCornerShape(14.dp))
+                                            .clickable { inputText = chipPrompt }
+                                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = chipTitle,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = Color(0xFFE2E8F0),
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         } else {
@@ -866,28 +905,30 @@ fun TasksTabBody(
             }
         }
 
-        // Bottom Input Bar (Same Clay Style as Live Transcript)
+        // Minimal AI Studio Floating Pill Composer
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(28.dp))
+                .background(Color(0xFF0F172A))
+                .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(28.dp))
+                .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(46.dp)
-                    .claySurface(
-                        color = if (showModeMenu) ClayColors.AccentBlue else ClayColors.SurfaceWhite,
-                        cornerRadius = 23.dp,
-                        depth = 7.dp
-                    )
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(if (showModeMenu) Color(0xFF38BDF8) else Color(0xFF1E293B))
                     .clickable { showModeMenu = !showModeMenu },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     painter = painterResource(id = if (showModeMenu) R.drawable.ic_close else R.drawable.ic_add),
-                    contentDescription = if (showModeMenu) "Close Menu" else "Open Modes",
-                    tint = if (showModeMenu) Color.White else ClayColors.TextDark,
-                    modifier = Modifier.size(20.dp)
+                    contentDescription = if (showModeMenu) "Close Menu" else "Attach or Mode",
+                    tint = Color(0xFFF8FAFC),
+                    modifier = Modifier.size(19.dp)
                 )
             }
 
@@ -898,28 +939,30 @@ fun TasksTabBody(
                     Text(
                         text = taskState.inputMode.placeholder,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = ClayColors.TextMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        color = Color(0xFF64748B)
                     )
                 },
-                singleLine = true,
-                shape = RoundedCornerShape(26.dp),
+                maxLines = 3,
+                shape = RoundedCornerShape(20.dp),
                 modifier = Modifier.weight(1f),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = ClayColors.SurfaceWhite,
-                    unfocusedContainerColor = ClayColors.SurfaceWhite,
-                    focusedTextColor = ClayColors.TextDark,
-                    unfocusedTextColor = ClayColors.TextDark,
-                    focusedBorderColor = ClayColors.AccentBlue,
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
+                    focusedTextColor = Color(0xFFF8FAFC),
+                    unfocusedTextColor = Color(0xFFF8FAFC),
+                    focusedBorderColor = Color.Transparent,
                     unfocusedBorderColor = Color.Transparent
                 )
             )
 
             Box(
                 modifier = Modifier
-                    .size(46.dp)
-                    .claySurface(color = ClayColors.AccentBlue, cornerRadius = 23.dp, depth = 7.dp)
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (inputText.isNotBlank() || pendingAttachments.isNotEmpty()) Color(0xFF38BDF8)
+                        else Color(0xFF1E293B)
+                    )
                     .clickable {
                         val txt = inputText.trim()
                         if (txt.isNotBlank() || pendingAttachments.isNotEmpty()) {
@@ -935,8 +978,8 @@ fun TasksTabBody(
                 Icon(
                     painter = painterResource(id = R.drawable.ic_send),
                     contentDescription = "Send Task",
-                    tint = Color.White,
-                    modifier = Modifier.size(20.dp)
+                    tint = Color(0xFFF8FAFC),
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }
@@ -1299,12 +1342,12 @@ private fun GeminiThinkingTimelineCard(
     liveWorkSteps: List<com.venomai.free.taskagent.LiveWorkStep> = emptyList()
 ) {
     var userToggled by remember { mutableStateOf<Boolean?>(null) }
-    val expanded = userToggled ?: isRunning
+    val expanded = userToggled ?: false
     val totalSteps = (steps.size + liveWorkSteps.size).coerceAtLeast(1)
     val headerTitle = when {
-        isRunning -> "Thinking it through"
-        totalSteps == 1 -> "Worked through 1 step"
-        else -> "Worked through $totalSteps steps"
+        isRunning -> activeStepLabel?.takeIf { it.isNotBlank() } ?: "Working with Agy..."
+        totalSteps == 1 -> "Completed 1 step"
+        else -> "Completed $totalSteps steps"
     }
 
     Column(
@@ -1312,40 +1355,50 @@ private fun GeminiThinkingTimelineCard(
             .fillMaxWidth()
             .padding(vertical = 2.dp)
     ) {
-        // Collapsible Gemini-style header row ("Thinking it through ^")
+        // Minimal 1-line live progress pill (tap to expand/collapse full live step logs)
         Row(
             modifier = Modifier
+                .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
+                .background(Color(0xFF0F172A))
+                .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(14.dp))
                 .clickable { userToggled = !expanded }
-                .padding(horizontal = 6.dp, vertical = 6.dp),
+                .padding(horizontal = 12.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            if (isRunning) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(14.dp),
-                    strokeWidth = 2.dp,
-                    color = ClayColors.AccentBlue
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(ClayColors.AccentBlue)
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (isRunning) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(14.dp),
+                        strokeWidth = 2.dp,
+                        color = Color(0xFF38BDF8)
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF10B981))
+                    )
+                }
+                Text(
+                    text = headerTitle,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color(0xFFE2E8F0),
+                    fontWeight = FontWeight.Medium
                 )
             }
             Text(
-                text = headerTitle,
-                style = MaterialTheme.typography.titleSmall,
-                color = ClayColors.TextDark,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                text = if (expanded) "⌃" else "›",
-                style = MaterialTheme.typography.titleSmall,
-                color = ClayColors.TextMuted,
-                fontWeight = FontWeight.Bold
+                text = if (expanded) "Hide" else "Details",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color(0xFF38BDF8),
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(start = 8.dp)
             )
         }
 
