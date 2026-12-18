@@ -119,8 +119,9 @@ fun TaskAgentSettingsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(Color(0xFF090D16))
             .statusBarsPadding()
-            .padding(horizontal = 18.dp, vertical = 12.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
         // Header
         Row(
@@ -130,8 +131,10 @@ fun TaskAgentSettingsScreen(
         ) {
             Box(
                 modifier = Modifier
-                    .size(44.dp)
-                    .claySurface(color = ClayColors.SurfaceWhite, cornerRadius = 22.dp, depth = 7.dp)
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF141B2D))
+                    .border(1.dp, Color(0xFF23304A), CircleShape)
                     .clickable {
                         if (activePage == TaskSettingsPage.HUB) onBack() else activePage = TaskSettingsPage.HUB
                     },
@@ -140,8 +143,8 @@ fun TaskAgentSettingsScreen(
                 Icon(
                     painter = painterResource(id = R.drawable.ic_arrow_back),
                     contentDescription = "Back",
-                    tint = ClayColors.TextDark,
-                    modifier = Modifier.size(20.dp)
+                    tint = Color(0xFFF1F5F9),
+                    modifier = Modifier.size(18.dp)
                 )
             }
             Column(modifier = Modifier.weight(1f)) {
@@ -700,7 +703,7 @@ private fun AntigravityEngineAuthPage(
 
     // 3. 24/7 Built-In Linux Engine Service & Live Diagnostics
     SettingsCard(
-        title = "Built-In Linux Engine Service (${bridgeSvc.mode})",
+        title = when (bridgeSvc.mode) { "BUILTIN_LINUX" -> "Built-In Linux Engine • Active"; "STARTING" -> "Built-In Linux Engine • Starting"; "NOT_INSTALLED" -> "Built-In Linux Engine • Not Installed"; "NEEDS_REINSTALL" -> "Built-In Linux Engine • Needs Repair"; else -> "Built-In Linux Engine • Idle" },
         subtitle = bridgeSvc.lastStatusText
     ) {
         ToggleRow(
@@ -1354,83 +1357,159 @@ private fun BuiltInLinuxEnginePage(
         com.venomai.free.terminal.VenomLinuxEnvManager.refreshState(context)
     }
 
+    var showAdvancedMirror by remember { mutableStateOf(false) }
+
     SettingsCard(
-        title = "Venom Built-In Linux Engine (~350-400 MB)",
-        subtitle = "Zero-Termux standalone ARM64 RootFS (Node 22 + Python 3 + Git + PRoot)"
+        title = "Built-In ARM64 Linux Runtime",
+        subtitle = "Debian Bookworm + Node 22 + Python 3 + Git + Agy CLI (~400 MB)"
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+        // Live Status + Download Telemetry Box
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0xFF0A0F1D))
+                .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(14.dp))
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = linuxState.currentStage.ifBlank {
+                        when (linuxState.status) {
+                            com.venomai.free.terminal.LinuxEnvStatus.INSTALLED -> "Installed & Ready"
+                            com.venomai.free.terminal.LinuxEnvStatus.ERROR -> "Attention Required"
+                            else -> "Not Installed"
+                        }
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                    color = when (linuxState.status) {
+                        com.venomai.free.terminal.LinuxEnvStatus.INSTALLED -> Color(0xFF34D399)
+                        com.venomai.free.terminal.LinuxEnvStatus.ERROR -> Color(0xFFF87171)
+                        com.venomai.free.terminal.LinuxEnvStatus.DOWNLOADING,
+                        com.venomai.free.terminal.LinuxEnvStatus.EXTRACTING -> Color(0xFF38BDF8)
+                        else -> Color(0xFFF1F5F9)
+                    },
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (linuxState.prootAvailable) Color(0x2210B981) else Color(0x2294A3B8))
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = if (linuxState.prootAvailable) "PRoot Ready" else "PRoot Check",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (linuxState.prootAvailable) Color(0xFF34D399) else Color(0xFF94A3B8),
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            if (linuxState.status == com.venomai.free.terminal.LinuxEnvStatus.DOWNLOADING ||
+                linuxState.status == com.venomai.free.terminal.LinuxEnvStatus.EXTRACTING
+            ) {
+                Text(
+                    text = "Package: ${linuxState.currentFileName}" +
+                        if (linuxState.sourceLabel.isNotBlank()) " • Source: ${linuxState.sourceLabel}" else "",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFF94A3B8),
+                    fontFamily = FontFamily.Monospace
+                )
+                LinearProgressIndicator(
+                    progress = { (linuxState.progressPercent / 100f).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(6.dp)),
+                    color = Color(0xFF38BDF8),
+                    trackColor = Color(0xFF1E293B)
+                )
+            }
+
             Text(
                 text = linuxState.statusMessage,
                 style = MaterialTheme.typography.bodySmall,
-                color = when (linuxState.status) {
-                    com.venomai.free.terminal.LinuxEnvStatus.INSTALLED -> Color(0xFF059669)
-                    com.venomai.free.terminal.LinuxEnvStatus.ERROR -> Color(0xFFBE123C)
-                    else -> ClayColors.TextDark
-                },
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                text = if (linuxState.prootAvailable) "PRoot OK" else "RootFS",
-                style = MaterialTheme.typography.labelSmall,
-                color = if (linuxState.prootAvailable) Color(0xFF059669) else ClayColors.TextMuted,
-                fontWeight = FontWeight.Bold
-            )
-        }
-
-        if (linuxState.status == com.venomai.free.terminal.LinuxEnvStatus.DOWNLOADING ||
-            linuxState.status == com.venomai.free.terminal.LinuxEnvStatus.EXTRACTING
-        ) {
-            Spacer(modifier = Modifier.height(8.dp))
-            LinearProgressIndicator(
-                progress = { (linuxState.progressPercent / 100f).coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
-                color = ClayColors.AccentBlue
+                color = Color(0xFFCBD5E1)
             )
         }
 
         Spacer(modifier = Modifier.height(8.dp))
-        ClayTextField(
-            value = rootfsUrl,
-            onValueChange = { rootfsUrl = it },
-            label = "ARM64 RootFS Archive URL (.tar.gz)",
-            placeholder = com.venomai.free.terminal.VenomLinuxEnvManager.DEFAULT_ROOTFS_URL
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        ClayTextField(
-            value = expectedSha256,
-            onValueChange = { expectedSha256 = it },
-            label = "Optional SHA-256 Checksum",
-            placeholder = "Leave empty or paste 64-char SHA-256"
-        )
-        Spacer(modifier = Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             when (linuxState.status) {
                 com.venomai.free.terminal.LinuxEnvStatus.DOWNLOADING,
                 com.venomai.free.terminal.LinuxEnvStatus.EXTRACTING -> {
-                    ActionPill("Cancel") {
+                    ActionPill("Cancel Download", tint = Color(0xFFDC2626), modifier = Modifier.weight(1f)) {
                         com.venomai.free.terminal.VenomLinuxEnvManager.cancelInstall(context)
                         onFeedback("Linux Engine install cancelled.")
                     }
                 }
                 com.venomai.free.terminal.LinuxEnvStatus.INSTALLED -> {
-                    ActionPill("Reinstall") {
-                        com.venomai.free.terminal.VenomLinuxEnvManager.startInstall(context, rootfsUrl, expectedSha256)
+                    ActionPill("Soft-Repair (0 MB)", tint = Color(0xFF0D9488), modifier = Modifier.weight(1f)) {
+                        val ok = com.venomai.free.terminal.VenomLinuxEnvManager.softRepairIfPresent(context)
+                        if (ok) com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.startOrRestartBridgeService()
+                        onFeedback(if (ok) "Linux Engine soft-repaired cleanly." else "RootFS missing — tap Reinstall.")
                     }
-                    ActionPill("Uninstall (Free Space)") {
+                    ActionPill("Uninstall", tint = Color(0xFF334155), modifier = Modifier.weight(1f)) {
                         com.venomai.free.terminal.VenomLinuxEnvManager.uninstall(context)
                         onFeedback("Built-In Linux Engine uninstalled.")
                     }
                 }
                 else -> {
-                    ActionPill("Download & Install (~350 MB)") {
+                    ActionPill("Download & Install (~400 MB)", tint = Color(0xFF2563EB), modifier = Modifier.weight(1f)) {
                         com.venomai.free.terminal.VenomLinuxEnvManager.startInstall(context, rootfsUrl, expectedSha256)
-                        onFeedback("Downloading Venom Built-In Linux Engine...")
+                        onFeedback("Downloading venom-linux-arm64.tar.gz...")
                     }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .clickable { showAdvancedMirror = !showAdvancedMirror }
+                .padding(vertical = 6.dp, horizontal = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "Advanced Mirror URL & SHA-256",
+                style = MaterialTheme.typography.labelMedium,
+                color = Color(0xFF94A3B8),
+                fontWeight = FontWeight.Medium
+            )
+            Text(
+                text = if (showAdvancedMirror) "Hide" else "Show",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color(0xFF38BDF8),
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        if (showAdvancedMirror) {
+            ClayTextField(
+                value = rootfsUrl,
+                onValueChange = { rootfsUrl = it },
+                label = "ARM64 RootFS Archive URL (.tar.gz)",
+                placeholder = com.venomai.free.terminal.VenomLinuxEnvManager.DEFAULT_ROOTFS_URL
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            ClayTextField(
+                value = expectedSha256,
+                onValueChange = { expectedSha256 = it },
+                label = "Optional SHA-256 Checksum",
+                placeholder = "Leave empty or paste 64-char SHA-256"
+            )
+            if (linuxState.status == com.venomai.free.terminal.LinuxEnvStatus.INSTALLED) {
+                Spacer(modifier = Modifier.height(8.dp))
+                ActionPill("Force Full Reinstall (~400 MB)", tint = Color(0xFF475569), modifier = Modifier.fillMaxWidth()) {
+                    com.venomai.free.terminal.VenomLinuxEnvManager.startInstall(context, rootfsUrl, expectedSha256, forceReinstall = true)
+                    onFeedback("Force reinstalling venom-linux-arm64.tar.gz...")
                 }
             }
         }
@@ -1443,7 +1522,7 @@ private fun BuiltInLinuxEnginePage(
         Text(
             text = bridgeSvc.lastStatusText,
             style = MaterialTheme.typography.bodySmall,
-            color = ClayColors.TextDark
+            color = Color(0xFFCBD5E1)
         )
         Spacer(modifier = Modifier.height(8.dp))
         ToggleRow(
@@ -2349,7 +2428,7 @@ private fun QuickMacrosSection(
     }
 }
 
-// ─── REUSABLE CLEAN CLAY COMPONENTS ──────────────────────────────────────────────
+// ─── FLAGSHIP DARK OBSIDIAN STUDIO COMPONENTS ────────────────────────────────────
 
 @Composable
 private fun SettingsCard(
@@ -2361,19 +2440,22 @@ private fun SettingsCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .claySurface(color = ClayColors.SurfaceWhite, cornerRadius = 22.dp, depth = 7.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color(0xFF111827))
+            .border(1.dp, Color(0xFF1F2937), RoundedCornerShape(18.dp))
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .then(if (onHeaderClick != null) Modifier.clickable(onClick = onHeaderClick) else Modifier)
+                .then(if (onHeaderClick != null) Modifier.clickable(onClick = onHeaderClick) else Modifier),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = ClayColors.TextDark, fontWeight = FontWeight.Bold)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = ClayColors.TextMuted)
+            Text(title, style = MaterialTheme.typography.titleMedium, color = Color(0xFFF8FAFC), fontWeight = FontWeight.SemiBold)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Color(0xFF94A3B8))
         }
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(2.dp))
         content()
     }
 }
@@ -2390,16 +2472,22 @@ private fun ToggleRow(
             .fillMaxWidth()
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.labelLarge, color = ClayColors.TextDark, fontWeight = FontWeight.SemiBold)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = ClayColors.TextMuted)
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.labelLarge, color = Color(0xFFF1F5F9), fontWeight = FontWeight.Medium)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Color(0xFF94A3B8))
         }
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = ClayColors.AccentBlue)
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = Color(0xFF2563EB),
+                uncheckedThumbColor = Color(0xFFCBD5E1),
+                uncheckedTrackColor = Color(0xFF1E293B),
+                uncheckedBorderColor = Color(0xFF334155)
+            )
         )
     }
 }
@@ -2408,17 +2496,17 @@ private fun ToggleRow(
 private fun SelectableChip(label: String, selected: Boolean, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (selected) ClayColors.AccentBlue else ClayColors.UserBubbleSky.copy(alpha = 0.65f))
-            .border(1.dp, if (selected) ClayColors.AccentBlue else ClayColors.AccentBlue.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) Color(0xFF2563EB) else Color(0xFF172033))
+            .border(1.dp, if (selected) Color(0xFF3B82F6) else Color(0xFF293548), RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 7.dp)
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = if (selected) Color.White else ClayColors.TextDark,
-            fontWeight = FontWeight.Bold,
+            color = if (selected) Color.White else Color(0xFFCBD5E1),
+            fontWeight = FontWeight.SemiBold,
             maxLines = 1
         )
     }
@@ -2436,14 +2524,14 @@ private fun ActionPill(
             .clip(RoundedCornerShape(12.dp))
             .background(tint)
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 11.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
             color = Color.White,
-            fontWeight = FontWeight.Bold
+            fontWeight = FontWeight.SemiBold
         )
     }
 }
@@ -2458,9 +2546,10 @@ private fun ClayTextField(
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
-        label = { Text(label) },
-        placeholder = { Text(placeholder) },
+        label = { Text(label, color = Color(0xFF94A3B8)) },
+        placeholder = { Text(placeholder, color = Color(0xFF64748B)) },
         singleLine = true,
+        shape = RoundedCornerShape(12.dp),
         modifier = Modifier.fillMaxWidth(),
         colors = clayTextFieldColors()
     )
@@ -2468,8 +2557,11 @@ private fun ClayTextField(
 
 @Composable
 private fun clayTextFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedTextColor = ClayColors.TextDark,
-    unfocusedTextColor = ClayColors.TextDark,
-    focusedBorderColor = ClayColors.AccentBlue,
-    unfocusedBorderColor = ClayColors.TextMuted.copy(alpha = 0.35f)
+    focusedTextColor = Color(0xFFF8FAFC),
+    unfocusedTextColor = Color(0xFFE2E8F0),
+    cursorColor = Color(0xFF38BDF8),
+    focusedContainerColor = Color(0xFF0A0F1D),
+    unfocusedContainerColor = Color(0xFF0A0F1D),
+    focusedBorderColor = Color(0xFF38BDF8),
+    unfocusedBorderColor = Color(0xFF243044)
 )

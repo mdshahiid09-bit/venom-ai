@@ -392,7 +392,6 @@ let lastConfirmedAuth = {
 function hasPersistedAuthFiles() {
   const roots = [
     "/root/.config",
-    "/root/.local/share",
     "/root/.local/state",
     "/root/.antigravity",
     "/root/.agy",
@@ -876,6 +875,15 @@ const server = http.createServer(async (req, res) => {
     });
   }
 
+  function extractOAuthUrl(text) {
+    const all = String(text || "").match(/https?:\/\/[^\s"'<>\)]+/g) || [];
+    if (all.length === 0) return "";
+    const googleUrl = all.find((u) => /accounts\.google\.com|oauth2|signin|auth/i.test(u) && !/localhost|127\.0\.0\.1/i.test(u));
+    if (googleUrl) return googleUrl.replace(/[.,;]+$/, "");
+    const nonLocal = all.find((u) => !/localhost|127\.0\.0\.1/i.test(u));
+    return (nonLocal || all[0]).replace(/[.,;]+$/, "");
+  }
+
   if (req.method === "POST" && url === "/v1/auth/login") {
     if (activeLoginChild) {
       try { activeLoginChild.kill("SIGTERM"); } catch {}
@@ -883,30 +891,68 @@ const server = http.createServer(async (req, res) => {
     }
     activeLoginOutput = "";
 
-    const child = spawn(AGY_BIN, ["login"], {
-      env: AGY_ENV,
-      stdio: ["pipe", "pipe", "pipe"],
-    });
+    let spawnErr = "";
+    let child = null;
+    try {
+      child = spawn(AGY_BIN, ["login"], {
+        env: AGY_ENV,
+        stdio: ["pipe", "pipe", "pipe"],
+      });
+    } catch (e) {
+      spawnErr = String(e.message || e);
+    }
+    if (!child) {
+      return sendJson(res, 200, {
+        started: false,
+        loginPending: false,
+        authUrl: "",
+        message: `agy CLI launch error: ${spawnErr || "binary not executable"}`,
+      });
+    }
+
     activeLoginChild = child;
 
-    const onData = (buf) => {
-      activeLoginOutput += stripAnsi(buf.toString("utf8")) + "\n";
-    };
-    child.stdout.on("data", onData);
-    child.stderr.on("data", onData);
-    child.on("exit", () => {
-      if (activeLoginChild === child) activeLoginChild = null;
+    const foundUrl = await new Promise((resolve) => {
+      let resolved = false;
+      const finish = (u) => {
+        if (!resolved) {
+          resolved = true;
+          clearTimeout(timer);
+          resolve(u);
+        }
+      };
+      const onData = (buf) => {
+        activeLoginOutput += stripAnsi(buf.toString("utf8")) + "\n";
+        const u = extractOAuthUrl(activeLoginOutput);
+        if (u) {
+          // Give 350ms for any trailing query params to flush
+          setTimeout(() => finish(extractOAuthUrl(activeLoginOutput) || u), 350);
+        }
+      };
+      child.stdout.on("data", onData);
+      child.stderr.on("data", onData);
+      child.on("error", (err) => {
+        activeLoginOutput += `\n[spawn error] ${err.message}\n`;
+        finish("");
+      });
+      child.on("exit", (code) => {
+        if (activeLoginChild === child) activeLoginChild = null;
+        if (!resolved) {
+          activeLoginOutput += `\n[agy login exited code=${code}]\n`;
+          finish(extractOAuthUrl(activeLoginOutput));
+        }
+      });
+      const timer = setTimeout(() => finish(extractOAuthUrl(activeLoginOutput)), 15000);
     });
 
-    await new Promise((r) => setTimeout(r, 3200));
-    const urlMatch = activeLoginOutput.match(/https?:\/\/[^\s"'<>]+/);
     return sendJson(res, 200, {
       started: true,
       loginPending: Boolean(activeLoginChild),
-      authUrl: urlMatch ? urlMatch[0] : "",
-      message: urlMatch
-        ? "Browser mein sign-in complete karein, phir jo Auth Code / Token mile use neeche Paste Auth Code box mein dal kar Submit karein."
-        : activeLoginOutput.trim().slice(0, 400) || "Official `agy login` ready — sign-in ke baad Auth Code / Token paste karein.",
+      authUrl: foundUrl || "",
+      rawOutput: activeLoginOutput.trim().slice(-500),
+      message: foundUrl
+        ? "Google Sign-In browser mein khul raha hai — complete karke Auth Code / Token yahan paste karein."
+        : (activeLoginOutput.trim().slice(-320) || "agy login ne OAuth URL print nahi kiya — Built-In Linux Engine logs check karein."),
     });
   }
 
@@ -924,25 +970,49 @@ const server = http.createServer(async (req, res) => {
       });
       activeLoginChild = child;
       activeLoginOutput = "";
-      child.stdout.on("data", (b) => { activeLoginOutput += stripAnsi(b.toString("utf8")) + "\n"; });
-      child.stderr.on("data", (b) => { activeLoginOutput += stripAnsi(b.toString("utf8")) + "\n"; });
-      child.on("exit", () => { if (activeLoginChild === child) activeLoginChild = null; });
-      await new Promise((r) => setTimeout(r, 1500));
+      await new Promise((resolve) => {
+        let done = false;
+        const finish = () => { if (!done) { done = true; clearTimeout(t); resolve(); } };
+        const onOut = (b) => {
+          activeLoginOutput += stripAnsi(b.toString("utf8")) + "\n";
+          if (extractOAuthUrl(activeLoginOutput) || /paste|code|token|enter/i.test(activeLoginOutput)) {
+            setTimeout(finish, 400);
+          }
+        };
+        child.stdout.on("data", onOut);
+        child.stderr.on("data", onOut);
+        child.on("exit", () => { if (activeLoginChild === child) activeLoginChild = null; finish(); });
+        const t = setTimeout(finish, 10000);
+      });
     }
 
     const childRef = activeLoginChild;
+    if (!childRef || !childRef.stdin || childRef.stdin.destroyed) {
+      return sendJson(res, 200, {
+        ok: false,
+        bridgeOnline: true,
+        authenticated: false,
+        message: "agy login session band ho gaya — pehle dobara Official Sign-In dabayein, phir naya code paste karein.",
+      });
+    }
+
     try {
       childRef.stdin.write(code + "\n");
       childRef.stdin.end();
     } catch (e) {
-      return sendJson(res, 500, { ok: false, message: `Could not send token to agy login: ${e.message}` });
+      return sendJson(res, 200, {
+        ok: false,
+        bridgeOnline: true,
+        authenticated: false,
+        message: `Auth code send error: ${e.message}`,
+      });
     }
 
     await new Promise((resolve) => {
       let done = false;
       const finish = () => { if (!done) { done = true; resolve(); } };
       childRef.once("exit", finish);
-      setTimeout(finish, 6000);
+      setTimeout(finish, 12000);
     });
 
     const st = await getCachedOrFreshStatus(true);
@@ -951,7 +1021,7 @@ const server = http.createServer(async (req, res) => {
       ...st,
       message: st.authenticated
         ? `Antigravity CLI authenticated! (${st.models.length} models synced)`
-        : stripAnsi(activeLoginOutput).slice(-320) || "Token submit ho gaya — agar auth pending ho toh dobara Official Sign-In karein.",
+        : (stripAnsi(activeLoginOutput).trim().slice(-320) || "Code verify nahi hua — Official Sign-In se naya code generate karke try karein."),
     });
   }
 
