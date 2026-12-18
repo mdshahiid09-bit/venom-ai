@@ -274,27 +274,20 @@ fun TasksTabBody(
         val combinedConsole = buildString {
             if (terminalOutputLog.isNotBlank()) {
                 append(terminalOutputLog.trim())
-                append("
-
-")
+                append("\n\n")
             }
             if (taskState.liveWorkSteps.isNotEmpty()) {
-                append("── Live Agy Steps ──
-")
+                append("── Live Agy Steps ──\n")
                 taskState.liveWorkSteps.takeLast(12).forEach { s ->
                     append("• ${s.title}")
                     if (s.detail.isNotBlank()) append(": ${s.detail}")
-                    append("
-")
+                    append("\n")
                 }
-                append("
-")
+                append("\n")
             }
             if (bridgeLogsState.engineLogs.isNotEmpty()) {
-                append("── Engine Logs ──
-")
-                bridgeLogsState.engineLogs.takeLast(12).forEach { append("$it
-") }
+                append("── Engine Logs ──\n")
+                bridgeLogsState.engineLogs.takeLast(12).forEach { append("$it\n") }
             }
         }.ifBlank { "Terminal ready. Enter any shell or agy command below." }
 
@@ -367,10 +360,7 @@ fun TasksTabBody(
                                     terminalCmdInput = ""
                                     isRunningTerminalCmd = true
                                     com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.runAgyCliCommand(cmd) { out ->
-                                        terminalOutputLog = "$ $cmd
-$out
-
-" + terminalOutputLog.take(2500)
+                                        terminalOutputLog = "$ $cmd\n$out\n\n" + terminalOutputLog.take(2500)
                                         isRunningTerminalCmd = false
                                     }
                                 }
@@ -389,9 +379,7 @@ $out
                                 .clickable {
                                     val errSnippet = terminalOutputLog.take(1200)
                                     showTerminalDrawer = false
-                                    onSubmitTask("Fix this exact terminal/build error in the workspace and verify:
-
-$errSnippet", emptyList())
+                                    onSubmitTask("Fix this exact terminal/build error in the workspace and verify:\n\n$errSnippet", emptyList())
                                 }
                                 .padding(vertical = 9.dp),
                             contentAlignment = Alignment.Center
@@ -1047,7 +1035,13 @@ $errSnippet", emptyList())
                                     clipboard.setText(AnnotatedString(msg.text))
                                     onFeedback("Copied to clipboard.")
                                 },
-                                onPreviewArtifact = { previewArtifact = it },
+                                onPreviewArtifact = { art ->
+                                    if (art.mediaType == TaskMediaType.FILE && art.localPath.isNotBlank() && !art.localPath.endsWith(".pdf", ignoreCase = true) && !art.localPath.endsWith(".zip", ignoreCase = true)) {
+                                        codePreviewPath = art.localPath
+                                    } else {
+                                        previewArtifact = art
+                                    }
+                                },
                                 onSaveArtifact = { art ->
                                     scope.launch {
                                         val res = TaskMediaExporter.saveToPublicStorage(context, art)
