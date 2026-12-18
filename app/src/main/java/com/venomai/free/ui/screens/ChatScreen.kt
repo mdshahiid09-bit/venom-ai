@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
@@ -68,6 +69,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -299,20 +305,23 @@ fun ChatScreen(
                     overflow = TextOverflow.Ellipsis
                 )
                 if (isVerifiedMasterAdmin) {
-                    Spacer(modifier = Modifier.height(3.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                     Box(
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(Color(0x28F59E0B))
-                            .border(1.dp, Color(0x88F59E0B), CircleShape)
+                            .background(Color(0x1FF59E0B))
+                            .border(1.dp, Color(0x66FBBF24), CircleShape)
                             .clickable(onClick = onOpenAdminCenter)
-                            .padding(horizontal = 9.dp, vertical = 2.dp)
+                            .padding(horizontal = 10.dp, vertical = 2.dp)
                     ) {
                         Text(
-                            text = "★ ADMIN • CREATOR",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFFFBBF24),
-                            fontWeight = FontWeight.ExtraBold
+                            text = "ADMIN • CREATOR",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                letterSpacing = 0.8.sp
+                            ),
+                            color = Color(0xFFFCD34D),
+                            fontWeight = FontWeight.Bold
                         )
                     }
                 }
@@ -340,16 +349,16 @@ fun ChatScreen(
                     ClayCircleIconButton(
                         iconRes = R.drawable.ic_trash,
                         contentDescription = "Clear Transcript",
-                        tint = Color(0xFFBE123C),
-                        color = ClayColors.ChipErrorPink,
+                        tint = Color(0xFFFB7185),
+                        color = Color(0x1FEF4444),
                         onClick = onRequestClearChat
                     )
                 } else if (selectedChatTab == 1 && taskState.messages.isNotEmpty()) {
                     ClayCircleIconButton(
                         iconRes = R.drawable.ic_trash,
                         contentDescription = "Clear Tasks",
-                        tint = Color(0xFFBE123C),
-                        color = ClayColors.ChipErrorPink,
+                        tint = Color(0xFFFB7185),
+                        color = Color(0x1FEF4444),
                         onClick = onClearTaskChat
                     )
                 }
@@ -364,30 +373,52 @@ fun ChatScreen(
 
         // Compact Transcript | Tasks Tab Switcher (leaves Live Transcript UI 100% untouched)
         Spacer(modifier = Modifier.height(10.dp))
-        Row(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .claySurface(color = ClayColors.SurfaceWhite, cornerRadius = 22.dp, depth = 5.dp)
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                .height(44.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(Color(0xFF0C1220))
+                .border(1.dp, Color(0x1FFFFFFF), RoundedCornerShape(22.dp))
+                .padding(4.dp)
         ) {
-            listOf("Transcript" to 0, "Tasks" to 1).forEach { (tabTitle, idx) ->
-                val active = selectedChatTab == idx
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(if (active) ClayColors.AccentBlue else Color.Transparent)
-                        .clickable { selectedChatTab = idx }
-                        .padding(vertical = 7.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = tabTitle,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (active) Color.White else ClayColors.TextMuted,
-                        fontWeight = FontWeight.Bold
+            val pillWidth = maxWidth / 2
+            val indicatorOffset by animateDpAsState(
+                targetValue = if (selectedChatTab == 0) 0.dp else pillWidth,
+                animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+                label = "chatTabIndicator"
+            )
+            Box(
+                modifier = Modifier
+                    .offset(x = indicatorOffset)
+                    .width(pillWidth)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(Color(0xFF2563EB), Color(0xFF38BDF8))
+                        )
                     )
+            )
+            Row(modifier = Modifier.fillMaxSize()) {
+                listOf("Transcript" to 0, "Tasks" to 1).forEach { (tabTitle, idx) ->
+                    val active = selectedChatTab == idx
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable { selectedChatTab = idx },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = tabTitle,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (active) Color(0xFFFFFFFF) else Color(0xFF94A3B8),
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }

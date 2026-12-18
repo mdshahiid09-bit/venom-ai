@@ -54,6 +54,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
@@ -111,6 +120,26 @@ import java.util.Locale
  * and destructive action confirmation card.
  */
 @Composable
+private object TasksUiTokens {
+    val SurfaceDark = Color(0xFF0C1322)
+    val SurfaceElevated = Color(0xFF111A2E)
+    val BorderSubtle = Color(0x1EFFFFFF)
+    val BorderFocus = Color(0xFF38BDF8)
+    val AccentStart = Color(0xFF2563EB)
+    val AccentEnd = Color(0xFF38BDF8)
+    val UserBubbleStart = Color(0xFF1E3A5F)
+    val UserBubbleEnd = Color(0xFF152945)
+    val TextPrimary = Color(0xFFF8FAFC)
+    val TextSecondary = Color(0xFFCBD5E1)
+    val TextMuted = Color(0xFF94A3B8)
+    val SuccessGreen = Color(0xFF10B981)
+    val ErrorRed = Color(0xFFFB7185)
+    val RadiusChip = 12.dp
+    val RadiusCard = 18.dp
+    val RadiusBubble = 20.dp
+    val RadiusComposer = 28.dp
+}
+
 fun TasksTabBody(
     taskState: TaskAgentUiState,
     onSubmitTask: (String, List<ChatAttachment>) -> Unit,
@@ -140,6 +169,20 @@ fun TasksTabBody(
     var previewArtifact by remember { mutableStateOf<TaskMediaArtifact?>(null) }
     var showBigWorkspaceModal by remember { mutableStateOf(false) }
     var showSessionsModal by remember { mutableStateOf(false) }
+    var showHistoryDrawer by remember { mutableStateOf(false) }
+    var historySearchQuery by remember { mutableStateOf("") }
+    var renameTargetSession by remember { mutableStateOf<com.venomai.free.taskagent.AgySessionRecord?>(null) }
+    var renameDraftText by remember { mutableStateOf("") }
+    var folderTargetSession by remember { mutableStateOf<com.venomai.free.taskagent.AgySessionRecord?>(null) }
+    var folderDraftText by remember { mutableStateOf("") }
+    var modelTargetSession by remember { mutableStateOf<com.venomai.free.taskagent.AgySessionRecord?>(null) }
+    var sessionClockNowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(taskState.runningSessionIds.isNotEmpty()) {
+        while (taskState.runningSessionIds.isNotEmpty()) {
+            sessionClockNowMs = System.currentTimeMillis()
+            kotlinx.coroutines.delay(1000L)
+        }
+    }
     var showTerminalDrawer by remember { mutableStateOf(false) }
     var terminalCmdInput by remember { mutableStateOf("") }
     var terminalOutputLog by remember { mutableStateOf("") }
@@ -158,6 +201,10 @@ fun TasksTabBody(
             previewArtifact != null -> previewArtifact = null
             codePreviewPath != null -> { codePreviewPath = null; codePreviewResult = null }
             showTerminalDrawer -> showTerminalDrawer = false
+            modelTargetSession != null -> modelTargetSession = null
+            folderTargetSession != null -> folderTargetSession = null
+            renameTargetSession != null -> renameTargetSession = null
+            showHistoryDrawer -> showHistoryDrawer = false
             showSessionsModal -> showSessionsModal = false
             showBigWorkspaceModal -> showBigWorkspaceModal = false
             showModeMenu -> showModeMenu = false
@@ -397,6 +444,395 @@ fun TasksTabBody(
         )
     }
 
+    if (renameTargetSession != null) {
+        val target = renameTargetSession!!
+        AlertDialog(
+            onDismissRequest = { renameTargetSession = null },
+            containerColor = Color(0xFF090D16),
+            titleContentColor = Color(0xFFF8FAFC),
+            textContentColor = Color(0xFFCBD5E1),
+            title = { Text("Rename Session", fontWeight = FontWeight.Bold) },
+            text = {
+                OutlinedTextField(
+                    value = renameDraftText,
+                    onValueChange = { renameDraftText = it },
+                    singleLine = true,
+                    placeholder = { Text("Session title", color = Color(0xFF64748B)) },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Color(0xFFF8FAFC),
+                        unfocusedTextColor = Color(0xFFE2E8F0),
+                        focusedContainerColor = Color(0xFF0F172A),
+                        unfocusedContainerColor = Color(0xFF0F172A),
+                        focusedBorderColor = Color(0xFF38BDF8),
+                        unfocusedBorderColor = Color(0xFF1E293B)
+                    )
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val clean = renameDraftText.trim()
+                    if (clean.isNotBlank()) {
+                        com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.renameSession(target.id, clean)
+                        onFeedback("Renamed session to $clean")
+                    }
+                    renameTargetSession = null
+                }) { Text("Save", color = Color(0xFF38BDF8)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameTargetSession = null }) { Text("Cancel", color = Color(0xFF94A3B8)) }
+            }
+        )
+    }
+
+    if (folderTargetSession != null) {
+        val target = folderTargetSession!!
+        AlertDialog(
+            onDismissRequest = { folderTargetSession = null },
+            containerColor = Color(0xFF090D16),
+            titleContentColor = Color(0xFFF8FAFC),
+            textContentColor = Color(0xFFCBD5E1),
+            title = { Text("Session Working Folder", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Leave blank to use global default workspace.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF94A3B8)
+                    )
+                    OutlinedTextField(
+                        value = folderDraftText,
+                        onValueChange = { folderDraftText = it },
+                        singleLine = true,
+                        placeholder = { Text("/storage/emulated/0/Venom Ai/venom-ai", color = Color(0xFF64748B)) },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color(0xFFF8FAFC),
+                            unfocusedTextColor = Color(0xFFE2E8F0),
+                            focusedContainerColor = Color(0xFF0F172A),
+                            unfocusedContainerColor = Color(0xFF0F172A),
+                            focusedBorderColor = Color(0xFF38BDF8),
+                            unfocusedBorderColor = Color(0xFF1E293B)
+                        )
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(
+                            "Default" to "",
+                            "Venom Ai" to "/storage/emulated/0/Venom Ai/venom-ai",
+                            "Downloads" to "/storage/emulated/0/Download"
+                        ).forEach { (label, pathVal) ->
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color(0xFF1E293B))
+                                    .clickable { folderDraftText = pathVal }
+                                    .padding(horizontal = 9.dp, vertical = 5.dp)
+                            ) {
+                                Text(label, style = MaterialTheme.typography.labelSmall, color = Color(0xFF38BDF8), softWrap = false)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.updateSessionWorkspace(target.id, folderDraftText)
+                    onFeedback(if (folderDraftText.isBlank()) "Session reset to global workspace." else "Session folder updated.")
+                    folderTargetSession = null
+                }) { Text("Apply", color = Color(0xFF38BDF8)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { folderTargetSession = null }) { Text("Cancel", color = Color(0xFF94A3B8)) }
+            }
+        )
+    }
+
+    if (modelTargetSession != null) {
+        val target = modelTargetSession!!
+        val liveModels = taskState.agyBridgeStatus.models.ifEmpty {
+            listOf("gemini-helium-high", "gemini-helium-xhigh", "gemini-4-neon-high", "gemini-4-carbon-high")
+        }
+        var pickedModel by remember(target.id) { mutableStateOf(target.modelId) }
+        var pickedEffort by remember(target.id) { mutableStateOf(target.effort) }
+        AlertDialog(
+            onDismissRequest = { modelTargetSession = null },
+            containerColor = Color(0xFF090D16),
+            titleContentColor = Color(0xFFF8FAFC),
+            textContentColor = Color(0xFFCBD5E1),
+            title = { Text("Session Model & Thinking", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("Model Override", style = MaterialTheme.typography.labelSmall, color = Color(0xFF94A3B8))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (pickedModel.isBlank()) Color(0xFF1D4ED8) else Color(0xFF0F172A))
+                            .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(10.dp))
+                            .clickable { pickedModel = "" }
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                    ) {
+                        Text("Use Global Default Model", style = MaterialTheme.typography.labelMedium, color = Color(0xFFF8FAFC))
+                    }
+                    liveModels.forEach { m ->
+                        val selected = pickedModel.equals(m, ignoreCase = true)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (selected) Color(0xFF1D4ED8) else Color(0xFF0F172A))
+                                .border(1.dp, if (selected) Color(0xFF38BDF8) else Color(0xFF1E293B), RoundedCornerShape(10.dp))
+                                .clickable { pickedModel = m }
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                        ) {
+                            Text(m, style = MaterialTheme.typography.labelMedium, color = Color(0xFFF8FAFC))
+                        }
+                    }
+                    Text("Thinking Level", style = MaterialTheme.typography.labelSmall, color = Color(0xFF94A3B8))
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf("" to "Default", "low" to "Low", "medium" to "Medium", "high" to "High", "xhigh" to "Extra").forEach { (valStr, lbl) ->
+                            val selected = pickedEffort.equals(valStr, ignoreCase = true)
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (selected) Color(0xFF2563EB) else Color(0xFF1E293B))
+                                    .clickable { pickedEffort = valStr }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Text(lbl, style = MaterialTheme.typography.labelSmall, color = Color.White, softWrap = false)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.updateSessionModel(target.id, pickedModel, pickedEffort)
+                    onFeedback("Session model updated.")
+                    modelTargetSession = null
+                }) { Text("Save", color = Color(0xFF38BDF8)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { modelTargetSession = null }) { Text("Cancel", color = Color(0xFF94A3B8)) }
+            }
+        )
+    }
+
+    if (showHistoryDrawer) {
+        val sortedSessions = remember(taskState.sessions, historySearchQuery) {
+            val q = historySearchQuery.trim()
+            taskState.sessions
+                .filter { s ->
+                    q.isBlank() ||
+                        s.title.contains(q, ignoreCase = true) ||
+                        s.workspaceDir.contains(q, ignoreCase = true) ||
+                        s.messages.any { it.text.contains(q, ignoreCase = true) }
+                }
+                .sortedWith(compareByDescending<com.venomai.free.taskagent.AgySessionRecord> { it.pinned }.thenByDescending { it.updatedAtMs })
+        }
+        val runningSessionsList = sortedSessions.filter { it.id in taskState.runningSessionIds }
+        AlertDialog(
+            onDismissRequest = { showHistoryDrawer = false },
+            containerColor = Color(0xFF090D16),
+            titleContentColor = Color(0xFFF8FAFC),
+            textContentColor = Color(0xFFCBD5E1),
+            title = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Sessions & Chat History", style = MaterialTheme.typography.titleMedium, color = Color(0xFFF8FAFC), fontWeight = FontWeight.Bold)
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFF2563EB))
+                            .clickable {
+                                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.createNewSession()
+                                showHistoryDrawer = false
+                                onFeedback("New Agy session created.")
+                            }
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        Text("+ New Chat", style = MaterialTheme.typography.labelSmall, color = Color.White, fontWeight = FontWeight.Bold, softWrap = false)
+                    }
+                }
+            },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 200.dp, max = 420.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = historySearchQuery,
+                        onValueChange = { historySearchQuery = it },
+                        singleLine = true,
+                        placeholder = { Text("Search sessions or messages", color = Color(0xFF64748B)) },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color(0xFFF8FAFC),
+                            unfocusedTextColor = Color(0xFFE2E8F0),
+                            focusedContainerColor = Color(0xFF0F172A),
+                            unfocusedContainerColor = Color(0xFF0F172A),
+                            focusedBorderColor = Color(0xFF38BDF8),
+                            unfocusedBorderColor = Color(0xFF1E293B)
+                        )
+                    )
+                    Column(
+                        modifier = Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (runningSessionsList.isNotEmpty()) {
+                            Text(
+                                text = "ACTIVE RUNNING (${runningSessionsList.size}/3)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFF34D399),
+                                fontWeight = FontWeight.Bold
+                            )
+                            runningSessionsList.forEach { rs ->
+                                val elapsedSec = (((sessionClockNowMs - (taskState.runningSessionStartMs[rs.id] ?: sessionClockNowMs)).coerceAtLeast(0L)) / 1000L).toInt()
+                                val timerStr = "%02d:%02d".format(elapsedSec / 60, elapsedSec % 60)
+                                val stepLbl = taskState.runningSessionStepLabels[rs.id] ?: "Working"
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color(0xFF0F1F1C))
+                                        .border(1.dp, Color(0xFF10B981), RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.switchSession(rs.id)
+                                            showHistoryDrawer = false
+                                        }
+                                        .padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(Color(0xFF10B981)))
+                                            Text(rs.title, style = MaterialTheme.typography.labelMedium, color = Color(0xFFF8FAFC), fontWeight = FontWeight.Bold)
+                                        }
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text(timerStr, style = MaterialTheme.typography.labelSmall, color = Color(0xFF34D399), fontFamily = FontFamily.Monospace)
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(Color(0xFF7F1D1D))
+                                                    .clickable {
+                                                        com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.stopSession(rs.id) { msg -> onFeedback(msg) }
+                                                    }
+                                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                                            ) {
+                                                Text("Stop", style = MaterialTheme.typography.labelSmall, color = Color(0xFFFCA5A5), fontWeight = FontWeight.Bold, softWrap = false)
+                                            }
+                                        }
+                                    }
+                                    Text(stepLbl, style = MaterialTheme.typography.labelSmall, color = Color(0xFF94A3B8))
+                                }
+                            }
+                        }
+
+                        Text(
+                            text = "ALL SESSIONS (${sortedSessions.size})",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF94A3B8),
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (sortedSessions.isEmpty()) {
+                            Text("No matching sessions.", style = MaterialTheme.typography.bodySmall, color = Color(0xFF64748B))
+                        }
+                        sortedSessions.forEach { s ->
+                            val isActive = s.id == taskState.activeSessionId
+                            val isRunningHere = s.id in taskState.runningSessionIds
+                            val folderShort = s.workspaceDir.takeIf { it.isNotBlank() }?.let { File(it).name.ifBlank { it } } ?: "Default Folder"
+                            val modelShort = s.modelId.ifBlank { "Global Model" }
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (isActive) Color(0xFF172033) else Color(0xFF0F172A))
+                                    .border(1.dp, if (isActive) Color(0xFF38BDF8) else Color(0xFF1E293B), RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.switchSession(s.id)
+                                        showHistoryDrawer = false
+                                    }
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        if (isRunningHere) {
+                                            Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(Color(0xFF10B981)))
+                                        }
+                                        if (s.pinned) {
+                                            Text("PIN", style = MaterialTheme.typography.labelSmall, color = Color(0xFFFBBF24), fontWeight = FontWeight.Bold)
+                                        }
+                                        Text(s.title, style = MaterialTheme.typography.labelMedium, color = Color(0xFFF8FAFC), fontWeight = FontWeight.SemiBold)
+                                    }
+                                    Text("${s.messages.size} msgs", style = MaterialTheme.typography.labelSmall, color = Color(0xFF64748B), softWrap = false)
+                                }
+                                Text(
+                                    text = "$modelShort • $folderShort",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFF94A3B8)
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFF1E293B))
+                                            .clickable { com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.togglePinSession(s.id) }
+                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    ) { Text(if (s.pinned) "Unpin" else "Pin", style = MaterialTheme.typography.labelSmall, color = Color(0xFFFBBF24), softWrap = false) }
+                                    Box(
+                                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFF1E293B))
+                                            .clickable { renameTargetSession = s; renameDraftText = s.title }
+                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    ) { Text("Rename", style = MaterialTheme.typography.labelSmall, color = Color(0xFFE2E8F0), softWrap = false) }
+                                    Box(
+                                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFF1E293B))
+                                            .clickable { modelTargetSession = s }
+                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    ) { Text("Model", style = MaterialTheme.typography.labelSmall, color = Color(0xFF38BDF8), softWrap = false) }
+                                    Box(
+                                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFF1E293B))
+                                            .clickable { folderTargetSession = s; folderDraftText = s.workspaceDir }
+                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    ) { Text("Folder", style = MaterialTheme.typography.labelSmall, color = Color(0xFF34D399), softWrap = false) }
+                                    Box(
+                                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFF3F1D2B))
+                                            .clickable { com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.deleteSession(s.id) }
+                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    ) { Text("Delete", style = MaterialTheme.typography.labelSmall, color = Color(0xFFFCA5A5), softWrap = false) }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showHistoryDrawer = false }) { Text("Close", color = Color(0xFF38BDF8)) }
+            }
+        )
+    }
+
     if (showSessionsModal) {
         LaunchedEffect(Unit) {
             com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyExtensions()
@@ -615,6 +1051,14 @@ fun TasksTabBody(
         val activeModelLabel = taskState.config.primaryModel
             .ifBlank { taskState.config.primaryProvider.displayName }
             .removePrefix("models/")
+        val activeSessionRec = taskState.sessions.firstOrNull { it.id == taskState.activeSessionId }
+        val displayedModelLabel = activeSessionRec?.modelId?.takeIf { it.isNotBlank() } ?: activeModelLabel
+        val orderedTabs = remember(taskState.sessions) {
+            taskState.sessions.sortedWith(
+                compareByDescending<com.venomai.free.taskagent.AgySessionRecord> { it.pinned }
+                    .thenByDescending { it.updatedAtMs }
+            )
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -626,33 +1070,169 @@ fun TasksTabBody(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onOpenTaskSettings)
-                    .horizontalScroll(rememberScrollState()),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Box(
+                Row(
                     modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(agyStatusColor)
-                )
-                Text(
-                    text = if (taskState.config.primaryProvider == com.venomai.free.taskagent.TaskAiProvider.ANTIGRAVITY_CLI) "AGY" else "AI",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Color(0xFFF8FAFC),
-                    fontWeight = FontWeight.Bold,
-                    softWrap = false
-                )
-                Text(
-                    text = activeModelLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFF94A3B8),
-                    fontWeight = FontWeight.Medium,
-                    softWrap = false
-                )
+                        .weight(1f)
+                        .clickable(onClick = onOpenTaskSettings)
+                        .horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val dotPulse = rememberInfiniteTransition(label = "agyDotPulse").animateFloat(
+                        initialValue = 0.55f,
+                        targetValue = 1.0f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(durationMillis = if (taskState.isRunning) 650 else 1600, easing = LinearEasing),
+                            repeatMode = RepeatMode.Reverse
+                        ),
+                        label = "dotAlpha"
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(agyStatusColor.copy(alpha = dotPulse.value))
+                    )
+                    Text(
+                        text = if (taskState.config.primaryProvider == com.venomai.free.taskagent.TaskAiProvider.ANTIGRAVITY_CLI) "AGY" else "AI",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color(0xFFF8FAFC),
+                        fontWeight = FontWeight.Bold,
+                        softWrap = false
+                    )
+                    Text(
+                        text = displayedModelLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF94A3B8),
+                        fontWeight = FontWeight.Medium,
+                        softWrap = false
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFF2563EB))
+                            .clickable {
+                                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.createNewSession()
+                                onFeedback("New chat session opened.")
+                            }
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = "+ New",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            softWrap = false
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFF1E293B))
+                            .clickable { showHistoryDrawer = true }
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        val runCnt = taskState.runningSessionIds.size
+                        Text(
+                            text = if (runCnt > 0) "History ($runCnt live)" else "History",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (runCnt > 0) Color(0xFF34D399) else Color(0xFFE2E8F0),
+                            fontWeight = FontWeight.SemiBold,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+            // Termux-style horizontal Multi-Session Tabs Strip
+            if (orderedTabs.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    orderedTabs.forEach { tab ->
+                        val selected = tab.id == taskState.activeSessionId
+                        val running = tab.id in taskState.runningSessionIds
+                        val elapsedSec = if (running) {
+                            (((sessionClockNowMs - (taskState.runningSessionStartMs[tab.id] ?: sessionClockNowMs)).coerceAtLeast(0L)) / 1000L).toInt()
+                        } else 0
+                        val timerBadge = if (running) " %02d:%02d".format(elapsedSec / 60, elapsedSec % 60) else ""
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (selected) Color(0xFF172554) else Color(0xFF111827))
+                                .border(
+                                    1.dp,
+                                    when {
+                                        running -> Color(0xFF10B981)
+                                        selected -> Color(0xFF38BDF8)
+                                        else -> Color(0xFF1E293B)
+                                    },
+                                    RoundedCornerShape(10.dp)
+                                )
+                                .clickable {
+                                    com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.switchSession(tab.id)
+                                }
+                                .padding(horizontal = 9.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        when {
+                                            running -> Color(0xFF10B981)
+                                            tab.pinned -> Color(0xFFFBBF24)
+                                            selected -> Color(0xFF38BDF8)
+                                            else -> Color(0xFF475569)
+                                        }
+                                    )
+                            )
+                            Text(
+                                text = "${tab.title}$timerBadge",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (selected) Color(0xFFF8FAFC) else Color(0xFFCBD5E1),
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                softWrap = false
+                            )
+                            if (orderedTabs.size > 1) {
+                                Text(
+                                    text = "×",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFF94A3B8),
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.clickable {
+                                        com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.deleteSession(tab.id)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFF1E293B))
+                            .clickable {
+                                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.createNewSession()
+                            }
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        Text("+", style = MaterialTheme.typography.labelSmall, color = Color(0xFF38BDF8), fontWeight = FontWeight.Bold, softWrap = false)
+                    }
+                }
             }
             Row(
                 modifier = Modifier
@@ -680,13 +1260,19 @@ fun TasksTabBody(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
                         .background(Color(0xFF1E293B))
-                        .clickable { showSessionsModal = true }
+                        .clickable {
+                            activeSessionRec?.let {
+                                folderTargetSession = it
+                                folderDraftText = it.workspaceDir
+                            }
+                        }
                         .padding(horizontal = 10.dp, vertical = 6.dp)
                 ) {
+                    val fName = activeSessionRec?.workspaceDir?.takeIf { it.isNotBlank() }?.let { File(it).name.ifBlank { "Folder" } } ?: "Folder"
                     Text(
-                        text = "Sessions",
+                        text = fName,
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFFCBD5E1),
+                        color = Color(0xFFFBBF24),
                         fontWeight = FontWeight.SemiBold,
                         softWrap = false
                     )
@@ -968,26 +1554,57 @@ fun TasksTabBody(
                         .padding(horizontal = 20.dp, vertical = 24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .size(52.dp)
+                            .clip(CircleShape)
+                            .background(Brush.linearGradient(listOf(Color(0x282563EB), Color(0x2838BDF8))))
+                            .border(1.dp, Color(0x5538BDF8), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Canvas(modifier = Modifier.size(24.dp)) {
+                            val w = size.width
+                            val h = size.height
+                            val p = Path().apply {
+                                moveTo(w * 0.25f, h * 0.30f)
+                                lineTo(w * 0.50f, h * 0.50f)
+                                lineTo(w * 0.25f, h * 0.70f)
+                            }
+                            drawPath(
+                                path = p,
+                                color = Color(0xFF38BDF8),
+                                style = Stroke(width = 2.6f * density, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                            )
+                            drawLine(
+                                color = Color(0xFFE2E8F0),
+                                start = Offset(w * 0.54f, h * 0.70f),
+                                end = Offset(w * 0.80f, h * 0.70f),
+                                strokeWidth = 2.4f * density,
+                                cap = StrokeCap.Round
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
                     Text(
-                        text = "Venom AI Studio",
+                        text = "Kya banana hai?",
                         style = MaterialTheme.typography.titleLarge,
-                        color = Color(0xFFF8FAFC),
-                        fontWeight = FontWeight.SemiBold
+                        color = TasksUiTokens.TextPrimary,
+                        fontWeight = FontWeight.Bold
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Clean workspace for building apps, fixing code, running scripts, and inspecting files.",
+                        text = "Website, bug fix, script ya repo inspection — chip tap karke sirf prompt prefill hoga.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = Color(0xFF94A3B8),
+                        color = TasksUiTokens.TextMuted,
                         textAlign = TextAlign.Center
                     )
                     Spacer(modifier = Modifier.height(18.dp))
 
                     val starters = listOf(
-                        "Build Website" to "Build a modern responsive website in my workspace and launch live preview.",
-                        "Fix Code" to "Inspect my workspace project files, identify any errors, and fix them cleanly.",
-                        "Run Script" to "Write and execute a clean Python script in my workspace.",
-                        "Inspect Files" to "List all folders and files in my workspace with a clear summary."
+                        "Website banao" to "Build a modern responsive portfolio website in my workspace and launch live preview.",
+                        "Bug fix karo" to "Inspect my workspace project files, identify any errors, and fix them cleanly.",
+                        "APK build karo" to "Check my Android project build configuration and help verify a clean APK build.",
+                        "Code explain karo" to "Inspect the main files in my workspace and explain the architecture clearly."
                     )
                     Column(
                         modifier = Modifier.fillMaxWidth(),
@@ -1452,31 +2069,39 @@ fun TasksTabBody(
                 onValueChange = { inputText = it },
                 placeholder = {
                     Text(
-                        text = taskState.inputMode.placeholder,
+                        text = if (taskState.inputMode == TaskInputMode.ASK_OR_TASK) "Ask anything or run a task..." else taskState.inputMode.placeholder,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = Color(0xFF64748B)
+                        color = Color(0xFF64748B),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 },
-                maxLines = 3,
+                minLines = 1,
+                maxLines = 5,
                 shape = RoundedCornerShape(20.dp),
                 modifier = Modifier.weight(1f),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = Color.Transparent,
                     unfocusedContainerColor = Color.Transparent,
-                    focusedTextColor = Color(0xFFF8FAFC),
-                    unfocusedTextColor = Color(0xFFF8FAFC),
+                    focusedTextColor = TasksUiTokens.TextPrimary,
+                    unfocusedTextColor = TasksUiTokens.TextPrimary,
+                    cursorColor = TasksUiTokens.BorderFocus,
                     focusedBorderColor = Color.Transparent,
                     unfocusedBorderColor = Color.Transparent
                 )
             )
 
+            val canSendNow = inputText.isNotBlank() || pendingAttachments.isNotEmpty()
             Box(
                 modifier = Modifier
                     .size(40.dp)
                     .clip(CircleShape)
                     .background(
-                        if (inputText.isNotBlank() || pendingAttachments.isNotEmpty()) Color(0xFF38BDF8)
-                        else Color(0xFF1E293B)
+                        if (canSendNow) {
+                            Brush.linearGradient(listOf(TasksUiTokens.AccentStart, TasksUiTokens.AccentEnd))
+                        } else {
+                            Brush.linearGradient(listOf(Color(0xFF1E293B), Color(0xFF1E293B)))
+                        }
                     )
                     .clickable {
                         val txt = inputText.trim()
@@ -1566,53 +2191,91 @@ private fun TaskMessageItem(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = if (isUser) Alignment.End else Alignment.Start
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-        ) {
-            Text(
-                text = "$headerLabel  $timeStr",
-                style = MaterialTheme.typography.labelSmall,
-                color = ClayColors.TextMuted,
-                fontWeight = FontWeight.SemiBold
-            )
-            Icon(
-                painter = painterResource(id = R.drawable.ic_copy),
-                contentDescription = "Copy",
-                tint = ClayColors.TextMuted,
-                modifier = Modifier
-                    .size(14.dp)
-                    .clickable(onClick = onCopy)
-            )
+        if (!isUser) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(start = 2.dp, bottom = 5.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(Brush.linearGradient(listOf(Color(0x332563EB), Color(0x3338BDF8))))
+                        .border(1.dp, Color(0x6638BDF8), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Canvas(modifier = Modifier.size(11.dp)) {
+                        val p = Path().apply {
+                            moveTo(size.width * 0.5f, 0f)
+                            lineTo(size.width, size.height)
+                            lineTo(0f, size.height)
+                            close()
+                        }
+                        drawPath(p, color = Color(0xFF38BDF8))
+                    }
+                }
+                Text(
+                    text = headerLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                    color = TasksUiTokens.TextSecondary,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                Text(
+                    text = timeStr,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                    color = TasksUiTokens.TextMuted
+                )
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_copy),
+                    contentDescription = "Copy reply",
+                    tint = TasksUiTokens.TextMuted,
+                    modifier = Modifier
+                        .size(14.dp)
+                        .clickable(onClick = onCopy)
+                )
+            }
+        }
+
+        val bubbleShape = if (isUser) {
+            RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp)
+        } else {
+            RoundedCornerShape(topStart = 6.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 20.dp)
+        }
+        val bubbleBrush = when {
+            msg.isError -> Brush.linearGradient(listOf(Color(0x2EEF4444), Color(0x227F1D1D)))
+            isUser -> Brush.linearGradient(listOf(TasksUiTokens.UserBubbleStart, TasksUiTokens.UserBubbleEnd))
+            else -> Brush.linearGradient(listOf(TasksUiTokens.SurfaceElevated, TasksUiTokens.SurfaceDark))
+        }
+        val bubbleBorder = when {
+            msg.isError -> Color(0x66EF4444)
+            isUser -> Color(0x4D38BDF8)
+            else -> TasksUiTokens.BorderSubtle
         }
 
         Column(
             modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .claySurface(
-                    color = when {
-                        msg.isError -> ClayColors.ChipErrorPink
-                        isUser -> ClayColors.UserBubbleSky
-                        else -> ClayColors.SurfaceWhite
-                    },
-                    cornerRadius = 22.dp,
-                    depth = 7.dp
-                )
-                .padding(horizontal = 14.dp, vertical = 11.dp),
+                .then(if (isUser) Modifier.widthIn(max = 310.dp) else Modifier.fillMaxWidth(0.94f))
+                .clip(bubbleShape)
+                .background(bubbleBrush)
+                .border(1.dp, bubbleBorder, bubbleShape)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (msg.text.isNotBlank()) {
                 if (!isUser && !msg.isError) {
                     PremiumMarkdownText(
                         markdown = msg.text,
-                        textColor = ClayColors.TextDark
+                        textColor = TasksUiTokens.TextPrimary
                     )
                 } else {
                     Text(
                         text = msg.text,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = ClayColors.TextDark
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, lineHeight = 22.sp),
+                        color = if (msg.isError) Color(0xFFFECACA) else TasksUiTokens.TextPrimary
                     )
                 }
             }
@@ -1633,6 +2296,27 @@ private fun TaskMessageItem(
                     onPreview = { onPreviewArtifact(art) },
                     onSave = { onSaveArtifact(art) },
                     onShare = { onShareArtifact(art) }
+                )
+            }
+        }
+        if (isUser) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(top = 4.dp, end = 4.dp)
+            ) {
+                Text(
+                    text = timeStr,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                    color = TasksUiTokens.TextMuted
+                )
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_copy),
+                    contentDescription = "Copy message",
+                    tint = TasksUiTokens.TextMuted,
+                    modifier = Modifier
+                        .size(13.dp)
+                        .clickable(onClick = onCopy)
                 )
             }
         }
@@ -1904,17 +2588,26 @@ private fun GeminiThinkingTimelineCard(
             ) {
                 if (isRunning) {
                     CircularProgressIndicator(
-                        modifier = Modifier.size(14.dp),
+                        modifier = Modifier.size(15.dp),
                         strokeWidth = 2.dp,
                         color = Color(0xFF38BDF8)
                     )
                 } else {
                     Box(
                         modifier = Modifier
-                            .size(8.dp)
+                            .size(18.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFF10B981))
-                    )
+                            .background(Color(0x2210B981))
+                            .border(1.dp, Color(0x6610B981), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_check),
+                            contentDescription = "Completed",
+                            tint = Color(0xFF34D399),
+                            modifier = Modifier.size(11.dp)
+                        )
+                    }
                 }
                 Text(
                     text = headerTitle,
@@ -1961,6 +2654,17 @@ private fun GeminiThinkingTimelineCard(
             }
         }
 
+        if (isRunning) {
+            LinearProgressIndicator(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp)
+                    .height(2.dp)
+                    .clip(CircleShape),
+                color = Color(0xFF38BDF8),
+                trackColor = Color(0xFF1E293B)
+            )
+        }
         AnimatedVisibility(visible = expanded) {
             Column(
                 modifier = Modifier
@@ -2155,19 +2859,50 @@ private fun PremiumMarkdownText(
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         blocks.forEach { block ->
             if (block.isCode) {
-                Box(
+                val cbClip = LocalClipboardManager.current
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFF0F172A))
-                        .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(12.dp))
-                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF060A12))
+                        .border(1.dp, Color(0x26FFFFFF), RoundedCornerShape(14.dp))
                 ) {
-                    Text(
-                        text = block.content,
-                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                        color = Color(0xFFE2E8F0)
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFF0F172A))
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "CODE",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, letterSpacing = 0.8.sp),
+                            color = Color(0xFF94A3B8),
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Copy",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF38BDF8),
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.clickable {
+                                cbClip.setText(AnnotatedString(block.content))
+                            }
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        Text(
+                            text = block.content,
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, lineHeight = 19.sp),
+                            color = Color(0xFFE2E8F0)
+                        )
+                    }
                 }
             } else {
                 val annotated = remember(block.content, textColor) {
