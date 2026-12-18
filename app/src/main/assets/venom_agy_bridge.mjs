@@ -386,7 +386,7 @@ let lastConfirmedAuth = {
   models: [],
   modelEntries: [],
   quotaText: "",
-  quotaMetrics: {},
+  quotaMetrics: [],
 };
 
 function hasPersistedAuthFiles() {
@@ -430,15 +430,31 @@ function hasPersistedAuthFiles() {
 }
 
 async function collectAgyStatus() {
-  let [verRes, usageRes, modelsRes, agentsRes, mcpRes, pluginRes, convRes] = await Promise.all([
-    runCmd(["--version"], { timeoutMs: 8000 }),
-    runCmd(["usage"], { timeoutMs: 18000 }),
-    runCmd(["models"], { timeoutMs: 18000 }),
-    runCmd(["agents"], { timeoutMs: 10000 }),
-    runCmd(["mcp", "list"], { timeoutMs: 10000 }),
-    runCmd(["plugin", "list"], { timeoutMs: 10000 }),
-    runCmd(["conversations", "list"], { timeoutMs: 10000 }),
-  ]);
+  const vaultPresent = hasPersistedAuthFiles();
+  let verRes, usageRes, modelsRes, agentsRes, mcpRes, pluginRes, convRes;
+  if (!vaultPresent && lastConfirmedAuth.authenticatedAt === 0) {
+    // Fast pre-login probe: avoid spawning 7 parallel PRoot Node processes before user has signed in
+    [verRes, usageRes] = await Promise.all([
+      runCmd(["--version"], { timeoutMs: 8000 }),
+      runCmd(["usage"], { timeoutMs: 12000 }),
+    ]);
+    const empty = { ok: false, stdout: "", stderr: "" };
+    modelsRes = empty;
+    agentsRes = empty;
+    mcpRes = empty;
+    pluginRes = empty;
+    convRes = empty;
+  } else {
+    [verRes, usageRes, modelsRes, agentsRes, mcpRes, pluginRes, convRes] = await Promise.all([
+      runCmd(["--version"], { timeoutMs: 8000 }),
+      runCmd(["usage"], { timeoutMs: 18000 }),
+      runCmd(["models"], { timeoutMs: 18000 }),
+      runCmd(["agents"], { timeoutMs: 10000 }),
+      runCmd(["mcp", "list"], { timeoutMs: 10000 }),
+      runCmd(["plugin", "list"], { timeoutMs: 10000 }),
+      runCmd(["conversations", "list"], { timeoutMs: 10000 }),
+    ]);
+  }
   const agyInstalled = verRes.ok && Boolean(stripAnsi(verRes.stdout));
   const cliVersion = agyInstalled ? (stripAnsi(verRes.stdout).split(/\r?\n/)[0] || "installed") : "not-installed";
   let usageText = stripAnsi(usageRes.stdout || usageRes.stderr);

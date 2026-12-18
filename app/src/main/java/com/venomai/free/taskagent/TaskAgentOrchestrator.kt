@@ -123,6 +123,28 @@ class TaskAgentOrchestrator(
                 refreshAgyBridgeStatus()
             }
         }
+        // Auto-sync Agy status the instant Built-In Linux Engine becomes reachable on 127.0.0.1:8787
+        scope.launch {
+            var wasReachable = false
+            com.venomai.free.terminal.VenomBridgeService.state.collect { svc ->
+                val nowReachable = svc.bridgeReachable
+                if (nowReachable && !wasReachable) {
+                    _uiState.update { st ->
+                        if (!st.agyBridgeStatus.bridgeOnline) {
+                            st.copy(
+                                agyBridgeStatus = st.agyBridgeStatus.copy(
+                                    bridgeOnline = true,
+                                    agyInstalled = st.agyBridgeStatus.agyInstalled || svc.hasAgy,
+                                    errorMessage = null
+                                )
+                            )
+                        } else st
+                    }
+                    refreshAgyBridgeStatus()
+                }
+                wasReachable = nowReachable
+            }
+        }
     }
 
     private fun syncKeyStatus(cfg: TaskAgentConfig) {
@@ -300,7 +322,29 @@ class TaskAgentOrchestrator(
 
     fun triggerAgyLogin(onOutcome: (authUrl: String, message: String) -> Unit) {
         val url = _uiState.value.config.effectiveBaseUrl(TaskAiProvider.ANTIGRAVITY_CLI)
+        val keepAlive = _uiState.value.config.agyKeepAlive24x7
         scope.launch {
+            // If Built-In Linux Engine is installed but not yet reachable, start it automatically and wait briefly.
+            if (!com.venomai.free.terminal.VenomBridgeService.state.value.bridgeReachable &&
+                !providerClient.pingAgyBridge(url)
+            ) {
+                com.venomai.free.terminal.VenomBridgeService.start(appContext, keepAlive24x7 = keepAlive)
+                var ready = false
+                repeat(20) {
+                    kotlinx.coroutines.delay(500L)
+                    if (com.venomai.free.terminal.VenomBridgeService.state.value.bridgeReachable ||
+                        providerClient.pingAgyBridge(url)
+                    ) {
+                        ready = true
+                        return@repeat
+                    }
+                }
+                if (ready) {
+                    _uiState.update { st ->
+                        st.copy(agyBridgeStatus = st.agyBridgeStatus.copy(bridgeOnline = true, errorMessage = null))
+                    }
+                }
+            }
             val res = providerClient.triggerAgyBridgeLogin(url)
             res.fold(
                 onSuccess = { (authUrl, msg) ->

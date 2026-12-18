@@ -67,22 +67,22 @@ import com.venomai.free.ui.components.claySurface
 import java.util.UUID
 
 private enum class TaskSettingsPage(val title: String, val subtitle: String, val badge: String) {
-    HUB("Antigravity Control Center", "Models, Quota, Auth, Linux Engine & Coding Workspace", ""),
-    AGY_ENGINE("1. Antigravity Engine & Auth", "Official Google Sign-In, OAuth Token & 24/7 Service", "Auth"),
-    AGY_MODELS("2. Models Studio", "Live Google-plan models, Reasoning Effort & Mode", "Models"),
-    AGY_QUOTA("3. Quota & Account Usage", "Live agy usage meters, plan limits & telemetry", "Quota"),
-    AGY_EXTENSIONS("4. Agents, MCP, Plugins & Console", "Manage agy agents, MCP servers, plugins & Linux CLI", "CLI"),
-    LINUX_ENGINE("5. Built-In Linux Engine", "Standalone ~400 MB ARM64 RootFS & PRoot", "Linux"),
-    CODING_MEMORY("6. Workspace & Coding Memory", "Sandbox vs Custom Project + Long-Term Memory", "Memory"),
-    MEDIA_GEN("7. Image & Video Generation", "Google Flow / Veo, Imagen, Flux & Custom APIs", "Studio"),
-    WORKSPACE("8. Storage Paths & Folders", "Default root (/storage/emulated/0) & protected dirs", "Storage"),
-    SAFETY("9. Safety & Confirmation Rules", "Delete/overwrite guard & blocked shell commands", "Guard"),
-    TERMINAL("10. Hidden Terminal Controls", "File ops, shell, APK/ZIP/PDF/OCR & timeout", "Engine"),
-    INSPECTOR("11. Gemini Live Inspector", "Real-time inspection & automatic voice summary", "Live"),
-    LIMITS("12. Execution Limits & Logs", "Max steps, auto-retry & task chat history", "Limits"),
-    SAFE_TRASH("13. Safe Trash & Undo", "Restore accidentally deleted files (.venom_trash)", "Undo"),
-    PROMPT_STYLE("14. Prompt & Output Style", "Writing style, language, extension & custom rules", "Prompt"),
-    MACROS("15. Quick Task Macros", "1-tap saved automations for Tasks tab", "Macros")
+    HUB("Antigravity Studio", "Engine, models, quota, Linux runtime and workspace controls", ""),
+    AGY_ENGINE("Engine & Auth", "Google Sign-In, Auth Vault and 24/7 service controls", "Auth"),
+    AGY_MODELS("Models Studio", "Live plan models, reasoning effort and execution mode", "Models"),
+    AGY_QUOTA("Quota & Usage", "Live usage meters, plan limits and session telemetry", "Quota"),
+    AGY_EXTENSIONS("Agents, MCP & Plugins", "Manage agents, MCP servers, plugins and CLI console", "CLI"),
+    LINUX_ENGINE("Built-In Linux Engine", "ARM64 RootFS, PRoot runtime and zero-redownload repair", "Linux"),
+    CODING_MEMORY("Workspace & Memory", "Sandbox or custom project folder and coding memory", "Memory"),
+    MEDIA_GEN("Image & Video Studio", "Google Flow, Veo, Imagen, Flux and custom media APIs", "Studio"),
+    WORKSPACE("Storage Paths", "Default storage root and protected directory rules", "Storage"),
+    SAFETY("Safety & Guards", "Delete or overwrite confirmation and blocked commands", "Guard"),
+    TERMINAL("Hidden Terminal", "File operations, shell runner, APK, ZIP, PDF and OCR", "Engine"),
+    INSPECTOR("Live Voice Inspector", "Real-time task inspection and voice summary alerts", "Live"),
+    LIMITS("Execution Limits", "Max steps, automatic retries and task chat history", "Limits"),
+    SAFE_TRASH("Safe Trash & Undo", "Restore deleted files from protected trash folder", "Undo"),
+    PROMPT_STYLE("Prompt & Style", "Output format, tone, language and custom instructions", "Prompt"),
+    MACROS("Quick Macros", "Saved one-tap task automations for Tasks tab", "Macros")
 }
 
 @Composable
@@ -104,7 +104,16 @@ fun TaskAgentSettingsScreen(
 ) {
     var activePage by remember { mutableStateOf(TaskSettingsPage.HUB) }
     val cfg = taskState.config
-    val agy = taskState.agyBridgeStatus
+    val bridgeSvcGlobal by com.venomai.free.terminal.VenomBridgeService.state.collectAsState()
+    val rawAgy = taskState.agyBridgeStatus
+    val agy = if (!rawAgy.bridgeOnline && bridgeSvcGlobal.bridgeReachable) {
+        rawAgy.copy(
+            bridgeOnline = true,
+            agyInstalled = rawAgy.agyInstalled || bridgeSvcGlobal.hasAgy
+        )
+    } else {
+        rawAgy
+    }
     val context = LocalContext.current
 
     Column(
@@ -139,17 +148,13 @@ fun TaskAgentSettingsScreen(
                 Text(
                     text = activePage.title,
                     style = MaterialTheme.typography.titleLarge,
-                    color = ClayColors.TextDark,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    color = Color(0xFFF8FAFC),
+                    fontWeight = FontWeight.SemiBold
                 )
                 Text(
                     text = activePage.subtitle,
                     style = MaterialTheme.typography.labelSmall,
-                    color = ClayColors.TextMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    color = Color(0xFF94A3B8)
                 )
             }
             Box(
@@ -281,55 +286,107 @@ fun TaskAgentSettingsScreen(
                         }
                     }
 
-                    TaskSettingsPage.entries.filter { it != TaskSettingsPage.HUB }.forEach { page ->
-                        Row(
+                    val sectionGroups = listOf(
+                        "CORE ENGINE & AUTH" to listOf(
+                            TaskSettingsPage.AGY_ENGINE,
+                            TaskSettingsPage.AGY_MODELS,
+                            TaskSettingsPage.AGY_QUOTA,
+                            TaskSettingsPage.LINUX_ENGINE
+                        ),
+                        "DEVELOPER & CLI" to listOf(
+                            TaskSettingsPage.AGY_EXTENSIONS,
+                            TaskSettingsPage.CODING_MEMORY,
+                            TaskSettingsPage.TERMINAL,
+                            TaskSettingsPage.WORKSPACE
+                        ),
+                        "CREATIVE & AUTOMATION" to listOf(
+                            TaskSettingsPage.MEDIA_GEN,
+                            TaskSettingsPage.INSPECTOR,
+                            TaskSettingsPage.MACROS,
+                            TaskSettingsPage.PROMPT_STYLE
+                        ),
+                        "SAFETY & RELIABILITY" to listOf(
+                            TaskSettingsPage.SAFETY,
+                            TaskSettingsPage.LIMITS,
+                            TaskSettingsPage.SAFE_TRASH
+                        )
+                    )
+
+                    sectionGroups.forEach { (groupTitle, pages) ->
+                        Text(
+                            text = groupTitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF64748B),
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(start = 6.dp, top = 6.dp, bottom = 2.dp)
+                        )
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .claySurface(color = ClayColors.SurfaceWhite, cornerRadius = 20.dp, depth = 7.dp)
-                                .clickable {
-                                    if (page == TaskSettingsPage.SAFE_TRASH) onRefreshTrash()
-                                    if (page == TaskSettingsPage.AGY_MODELS || page == TaskSettingsPage.AGY_QUOTA) {
-                                        com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyBridgeStatus()
-                                    }
-                                    activePage = page
-                                }
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(Color(0xFF0F172A))
+                                .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(20.dp))
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = page.title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = ClayColors.TextDark,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = page.subtitle,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = ClayColors.TextMuted,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            if (page.badge.isNotBlank()) {
-                                Text(
-                                    text = page.badge,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = ClayColors.AccentBlue,
-                                    fontWeight = FontWeight.Bold,
+                            pages.forEachIndexed { idx, page ->
+                                Row(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(ClayColors.AccentBlue.copy(alpha = 0.12f))
-                                        .padding(horizontal = 8.dp, vertical = 3.dp)
-                                )
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            if (page == TaskSettingsPage.SAFE_TRASH) onRefreshTrash()
+                                            if (page == TaskSettingsPage.AGY_MODELS || page == TaskSettingsPage.AGY_QUOTA) {
+                                                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyBridgeStatus()
+                                            }
+                                            activePage = page
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = page.title,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = Color(0xFFF8FAFC),
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            text = page.subtitle,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = Color(0xFF94A3B8)
+                                        )
+                                    }
+                                    if (page.badge.isNotBlank()) {
+                                        Text(
+                                            text = page.badge,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color(0xFF38BDF8),
+                                            fontWeight = FontWeight.Medium,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(Color(0xFF1E293B))
+                                                .padding(horizontal = 9.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                    Icon(
+                                        painter = painterResource(id = R.drawable.ic_chevron_right),
+                                        contentDescription = null,
+                                        tint = Color(0xFF64748B),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                                if (idx < pages.lastIndex) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp)
+                                            .height(1.dp)
+                                            .background(Color(0xFF1E293B))
+                                    )
+                                }
                             }
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_chevron_right),
-                                contentDescription = null,
-                                tint = ClayColors.TextMuted,
-                                modifier = Modifier.size(18.dp)
-                            )
                         }
                     }
                 }
@@ -456,8 +513,7 @@ private fun HubQuickTile(
             style = MaterialTheme.typography.labelLarge,
             color = accent,
             fontWeight = FontWeight.ExtraBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            maxLines = 1
         )
         Text(
             text = label,
@@ -526,57 +582,91 @@ private fun AntigravityEngineAuthPage(
             )
         }
 
-        // Pre-Flight Health Badges
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        // Pre-Flight Health Badges (2 clean full-width rows — zero right-edge clipping)
+        val vaultReady = com.venomai.free.terminal.VenomLinuxEnvManager.getAuthVaultDir(context).exists()
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            StatusChip("RootFS", bridgeSvc.hasRootfs)
-            StatusChip("PRoot", bridgeSvc.hasProot)
-            StatusChip("Node 22", bridgeSvc.hasNode)
-            StatusChip("agy CLI", bridgeSvc.hasAgy || agy.agyInstalled)
-            StatusChip("Auth", agy.authenticated)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                StatusChip("RootFS", bridgeSvc.hasRootfs, modifier = Modifier.weight(1f))
+                StatusChip("PRoot", bridgeSvc.hasProot, modifier = Modifier.weight(1f))
+                StatusChip("Node 22", bridgeSvc.hasNode, modifier = Modifier.weight(1f))
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                StatusChip("agy CLI", bridgeSvc.hasAgy || agy.agyInstalled, modifier = Modifier.weight(1f))
+                StatusChip("Auth", agy.authenticated, modifier = Modifier.weight(1f))
+                StatusChip("Vault", vaultReady, modifier = Modifier.weight(1f))
+            }
         }
 
-        // Primary Account Actions — ALWAYS VISIBLE (Sign-In, Sync, Logout, Update CLI)
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        // Primary Account Actions (2x2 balanced grid — zero chopped buttons)
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            ActionPill("Official Sign-In", Color(0xFF2563EB)) {
-                if (!agy.bridgeOnline) {
-                    onFeedback("Pehle Built-In Linux Engine start/reinstall karein taaki Sign-In URL generate ho sake.")
-                } else {
-                    com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.triggerAgyLogin { authUrl, msg ->
-                        onFeedback(msg)
-                        if (authUrl.isNotBlank()) {
-                            runCatching {
-                                val i = Intent(Intent.ACTION_VIEW, Uri.parse(authUrl))
-                                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                context.startActivity(i)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(modifier = Modifier.weight(1f)) {
+                    ActionPill("Official Sign-In", Color(0xFF2563EB), modifier = Modifier.fillMaxWidth()) {
+                        val engineReady = agy.bridgeOnline || bridgeSvc.bridgeReachable || (bridgeSvc.hasRootfs && bridgeSvc.hasNode)
+                        if (!engineReady) {
+                            onFeedback("Pehle Built-In Linux Engine install karein (400 MB RootFS) taaki Sign-In URL generate ho sake.")
+                        } else {
+                            if (!agy.bridgeOnline && !bridgeSvc.bridgeReachable) {
+                                onFeedback("Linux Engine start karke Sign-In URL generate ho raha hai...")
+                            }
+                            com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.triggerAgyLogin { authUrl, msg ->
+                                onFeedback(msg)
+                                if (authUrl.isNotBlank()) {
+                                    runCatching {
+                                        val i = Intent(Intent.ACTION_VIEW, Uri.parse(authUrl))
+                                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        context.startActivity(i)
+                                    }
+                                }
                             }
                         }
                     }
                 }
-            }
-            ActionPill(if (taskState.isCheckingAgyBridge) "Syncing..." else "Sync Status", Color(0xFF0EA5E9)) {
-                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyBridgeStatus()
-            }
-            ActionPill("Sign Out", Color(0xFFDC2626)) {
-                if (!agy.bridgeOnline) {
-                    onFeedback("Engine offline hai — Sign Out ke liye engine running hona chahiye.")
-                } else {
-                    com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.logoutAgyBridge { msg ->
-                        onFeedback(msg)
+                Box(modifier = Modifier.weight(1f)) {
+                    ActionPill(if (taskState.isCheckingAgyBridge) "Syncing" else "Sync Status", Color(0xFF0284C7), modifier = Modifier.fillMaxWidth()) {
+                        com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyBridgeStatus()
                     }
                 }
             }
-            ActionPill("Update CLI", Color(0xFF7C3AED)) {
-                if (!agy.bridgeOnline) {
-                    onFeedback("Engine offline hai.")
-                } else {
-                    com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.updateAgyCli { msg ->
-                        onFeedback(msg)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(modifier = Modifier.weight(1f)) {
+                    ActionPill("Update CLI", Color(0xFF7C3AED), modifier = Modifier.fillMaxWidth()) {
+                        if (!agy.bridgeOnline) {
+                            onFeedback("Engine offline hai.")
+                        } else {
+                            com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.updateAgyCli { msg ->
+                                onFeedback(msg)
+                            }
+                        }
+                    }
+                }
+                Box(modifier = Modifier.weight(1f)) {
+                    ActionPill("Sign Out", Color(0xFFDC2626), modifier = Modifier.fillMaxWidth()) {
+                        if (!agy.bridgeOnline) {
+                            onFeedback("Engine offline hai — Sign Out ke liye engine running hona chahiye.")
+                        } else {
+                            com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.logoutAgyBridge { msg ->
+                                onFeedback(msg)
+                            }
+                        }
                     }
                 }
             }
@@ -623,13 +713,26 @@ private fun AntigravityEngineAuthPage(
             }
         )
         Spacer(modifier = Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ActionPill("Start / Restart Engine") {
-                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.startOrRestartBridgeService()
-                onFeedback("Restarting Built-In Linux Engine...")
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(modifier = Modifier.weight(1f)) {
+                ActionPill("Start / Restart", modifier = Modifier.fillMaxWidth()) {
+                    com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.startOrRestartBridgeService()
+                    onFeedback("Restarting Built-In Linux Engine...")
+                }
             }
-            ActionPill("Sync Status", Color(0xFF0EA5E9)) {
-                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyBridgeStatus()
+            Box(modifier = Modifier.weight(1f)) {
+                ActionPill("Soft-Repair (0 MB)", Color(0xFF059669), modifier = Modifier.fillMaxWidth()) {
+                    val repaired = com.venomai.free.terminal.VenomLinuxEnvManager.softRepairIfPresent(context)
+                    if (repaired) {
+                        com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.startOrRestartBridgeService()
+                        onFeedback("RootFS soft-repaired (Auth Vault safe, 0 MB download)!")
+                    } else {
+                        onFeedback("400 MB RootFS installed nahi hai — Built-In Linux Engine section se install karein.")
+                    }
+                }
             }
         }
         if (bridgeSvc.engineLogs.isNotEmpty()) {
@@ -655,17 +758,21 @@ private fun AntigravityEngineAuthPage(
 }
 
 @Composable
-private fun StatusChip(label: String, ok: Boolean) {
-    Text(
-        text = "${if (ok) "✓" else "✕"} $label",
-        style = MaterialTheme.typography.labelSmall,
-        color = if (ok) Color(0xFF34D399) else Color(0xFFF87171),
-        fontWeight = FontWeight.Bold,
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
+private fun StatusChip(label: String, ok: Boolean, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
             .background(if (ok) Color(0x2210B981) else Color(0x22EF4444))
-            .padding(horizontal = 8.dp, vertical = 4.dp)
-    )
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = "${if (ok) "✓" else "✕"} $label",
+            style = MaterialTheme.typography.labelSmall,
+            color = if (ok) Color(0xFF34D399) else Color(0xFFF87171),
+            fontWeight = FontWeight.SemiBold
+        )
+    }
 }
 
 @Composable
@@ -2032,8 +2139,7 @@ private fun SafeTrashSection(
                             text = mem.content,
                             style = MaterialTheme.typography.bodySmall,
                             color = ClayColors.TextDark,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                            maxLines = 2
                         )
                     }
                     Text(
@@ -2219,7 +2325,7 @@ private fun QuickMacrosSection(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(macro.title, style = MaterialTheme.typography.labelLarge, color = ClayColors.TextDark, fontWeight = FontWeight.Bold)
-                    Text(macro.prompt, style = MaterialTheme.typography.bodySmall, color = ClayColors.TextMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(macro.prompt, style = MaterialTheme.typography.bodySmall, color = ClayColors.TextMuted)
                 }
                 ActionPill("Run") { onRunMacro(macro) }
                 ActionPill("Del", tint = Color(0xFFBE123C)) {
@@ -2319,13 +2425,18 @@ private fun SelectableChip(label: String, selected: Boolean, onClick: () -> Unit
 }
 
 @Composable
-private fun ActionPill(label: String, tint: Color = Color(0xFF2563EB), onClick: () -> Unit) {
+private fun ActionPill(
+    label: String,
+    tint: Color = Color(0xFF2563EB),
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
     Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(14.dp))
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
             .background(tint)
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 9.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
