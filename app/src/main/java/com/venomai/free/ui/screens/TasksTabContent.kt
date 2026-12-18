@@ -53,6 +53,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -255,10 +256,13 @@ fun TasksTabBody(
     Column(modifier = modifier.fillMaxSize()) {
         // Ultra-Clean 1-Row Minimal AI Studio Top Bar (Live AGY status + Model pill + Files + Settings)
         val agyTop = taskState.agyBridgeStatus
+        val bridgeSvcTop by com.venomai.free.terminal.VenomBridgeService.state.collectAsState()
+        val linuxEnvTop by com.venomai.free.terminal.VenomLinuxEnvManager.state.collectAsState()
+        val agyOnlineNow = agyTop.bridgeOnline || bridgeSvcTop.bridgeReachable
         val agyStatusColor = when {
             taskState.config.primaryProvider != com.venomai.free.taskagent.TaskAiProvider.ANTIGRAVITY_CLI -> Color(0xFF38BDF8)
-            agyTop.bridgeOnline && agyTop.authenticated -> Color(0xFF10B981)
-            agyTop.bridgeOnline -> Color(0xFFF59E0B)
+            agyOnlineNow && agyTop.authenticated -> Color(0xFF10B981)
+            agyOnlineNow -> Color(0xFFF59E0B)
             else -> Color(0xFFEF4444)
         }
         val activeModelLabel = taskState.config.primaryModel
@@ -333,6 +337,51 @@ fun TasksTabBody(
                         fontWeight = FontWeight.SemiBold
                     )
                 }
+            }
+        }
+        // Live Linux Engine Download Telemetry Banner (visible whenever downloading/extracting)
+        if (linuxEnvTop.status == com.venomai.free.terminal.LinuxEnvStatus.DOWNLOADING ||
+            linuxEnvTop.status == com.venomai.free.terminal.LinuxEnvStatus.EXTRACTING
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xFF111827))
+                    .border(1.dp, Color(0xFF1E3A5F), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = linuxEnvTop.currentStage.ifBlank { "Downloading Linux Engine" },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color(0xFF38BDF8),
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "${linuxEnvTop.progressPercent}%",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFFF8FAFC),
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                androidx.compose.material3.LinearProgressIndicator(
+                    progress = { (linuxEnvTop.progressPercent / 100f).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(4.dp)),
+                    color = Color(0xFF38BDF8),
+                    trackColor = Color(0xFF1E293B)
+                )
+                Text(
+                    text = "${linuxEnvTop.currentFileName} • ${linuxEnvTop.statusMessage}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFF94A3B8)
+                )
             }
         }
         // 2-Second Subtle Hidden Terminal Status Chip
@@ -888,7 +937,7 @@ fun TasksTabBody(
                             style = MaterialTheme.typography.labelSmall,
                             color = ClayColors.TextDark,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Clip
                         )
                         Icon(
                             painter = painterResource(id = R.drawable.ic_close),
@@ -1034,7 +1083,7 @@ private fun TaskMessageItem(
                 style = MaterialTheme.typography.labelMedium,
                 color = ClayColors.TextDark,
                 maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Clip
             )
         }
         return
@@ -1190,7 +1239,7 @@ private fun ArtifactInlineCard(
                     color = ClayColors.TextDark,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Clip
                 )
                 Text(
                     text = "$ext • ${TerminalFormatters.formatBytes(artifact.sizeBytes)} • Sandbox",
@@ -1262,7 +1311,7 @@ private fun ModeTile(
             color = ClayColors.TextDark,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Clip
         )
     }
 }
@@ -1563,7 +1612,7 @@ private fun GeminiTimelineRow(
             },
             fontWeight = if (isActive || isHighlight) FontWeight.Medium else FontWeight.Normal,
             maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
+            overflow = TextOverflow.Clip,
             modifier = Modifier
                 .weight(1f)
                 .padding(bottom = if (showConnectorBelow) 8.dp else 2.dp)
@@ -1773,7 +1822,7 @@ private fun LocalhostPreviewInlineCard(url: String) {
                 color = Color(0xFF38BDF8),
                 fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                 maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Clip
             )
         }
 
@@ -1909,7 +1958,7 @@ private fun BigWorkspaceExplorerDialog(
                         style = MaterialTheme.typography.labelSmall,
                         color = ClayColors.TextMuted,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Clip
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1998,7 +2047,7 @@ private fun BigWorkspaceExplorerDialog(
                                     color = ClayColors.TextDark,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    overflow = TextOverflow.Clip
                                 )
                                 Text(
                                     text = if (item.isDirectory) "${item.listFiles()?.size ?: 0} items" else "${item.length() / 1024} KB",

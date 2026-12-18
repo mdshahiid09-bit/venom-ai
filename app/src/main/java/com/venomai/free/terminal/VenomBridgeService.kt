@@ -252,7 +252,6 @@ class VenomBridgeService : Service() {
                         "-b", "${bridgeScript.parentFile?.canonicalFile?.absolutePath}:/venom_bridge",
                         "-b", "${applicationContext.filesDir.canonicalFile.absolutePath}:/venom_files",
                         "-b", "${File(authVaultDir, "config").absolutePath}:/root/.config",
-                        "-b", "${File(authVaultDir, "local_share").absolutePath}:/root/.local/share",
                         "-b", "${File(authVaultDir, "local_state").absolutePath}:/root/.local/state",
                         "-b", "${File(authVaultDir, "antigravity").absolutePath}:/root/.antigravity",
                         "-b", "${File(authVaultDir, "agy").absolutePath}:/root/.agy"

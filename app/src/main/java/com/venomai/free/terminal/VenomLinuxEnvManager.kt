@@ -37,10 +37,14 @@ data class LinuxEnvState(
     val progressPercent: Int = 0,
     val downloadedBytes: Long = 0L,
     val totalBytes: Long = 0L,
+    val speedBytesPerSec: Long = 0L,
     val installedSizeBytes: Long = 0L,
     val prootAvailable: Boolean = false,
     val rootfsPath: String = "",
-    val statusMessage: String = "Not installed (~400 MB ARM64 Linux + Node 22 + Python 3 + GCC + agy)"
+    val currentStage: String = "",
+    val currentFileName: String = "venom-linux-arm64.tar.gz",
+    val sourceLabel: String = "",
+    val statusMessage: String = "Not installed (~400 MB ARM64 Linux + Node 22 + Python 3 + Git + Agy CLI)"
 )
 
 /**
@@ -90,7 +94,7 @@ object VenomLinuxEnvManager {
 
     fun ensureAuthVaultDirs(context: Context): File {
         val vault = getAuthVaultDir(context).apply { mkdirs() }
-        listOf("config", "local_share", "local_state", "antigravity", "agy").forEach { sub ->
+        listOf("config", "local_state", "antigravity", "agy").forEach { sub ->
             File(vault, sub).mkdirs()
         }
         val rootfs = getRootfsDir(context)
@@ -119,7 +123,6 @@ object VenomLinuxEnvManager {
             val vault = ensureAuthVaultDirs(context)
             val mappings = listOf(
                 "root/.config" to "config",
-                "root/.local/share" to "local_share",
                 "root/.local/state" to "local_state",
                 "root/.antigravity" to "antigravity",
                 "root/.agy" to "agy"
@@ -314,31 +317,52 @@ object VenomLinuxEnvManager {
                 )
 
                 var url = primaryUrl
-                var resp = downloadClient.newCall(Request.Builder().url(url).get().build()).execute()
-                if (resp.code == 404 && url == DEFAULT_ROOTFS_URL) {
-                    resp.close()
+                var sourceTag = if (url.contains("venom-ai-releases")) "venom-ai-releases" else "github.com"
+                _state.update {
+                    it.copy(
+                        currentStage = "Step 1/3 • Connecting",
+                        currentFileName = "venom-linux-arm64.tar.gz",
+                        sourceLabel = sourceTag
+                    )
+                }
+                var resp = runCatching {
+                    downloadClient.newCall(Request.Builder().url(url).get().build()).execute()
+                }.getOrNull()
+                if ((resp == null || !resp.isSuccessful) && url == DEFAULT_ROOTFS_URL) {
+                    runCatching { resp?.close() }
                     url = LEGACY_ROOTFS_URL
+                    sourceTag = "venom-ai (mirror)"
+                    _state.update {
+                        it.copy(
+                            currentStage = "Step 1/3 • Switching to mirror",
+                            sourceLabel = sourceTag,
+                            statusMessage = "Connecting to fallback Linux RootFS mirror..."
+                        )
+                    }
                     resp = downloadClient.newCall(Request.Builder().url(url).get().build()).execute()
                 }
+                if (resp == null) error("Network unreachable while downloading Linux RootFS.")
                 resp.use { resp ->
                     if (!resp.isSuccessful) {
                         val msg = if (resp.code == 404) {
-                            "RootFS archive not yet published (HTTP 404). Run GitHub Action 'Build Venom ARM64 Linux RootFS' first."
+                            "Linux RootFS archive not found (HTTP 404) on both release repos."
                         } else {
-                            "Download failed (HTTP ${resp.code})."
+                            "Download failed (HTTP ${resp.code}). Please check internet and retry."
                         }
-                        _state.update { it.copy(status = LinuxEnvStatus.ERROR, statusMessage = msg) }
+                        _state.update { it.copy(status = LinuxEnvStatus.ERROR, currentStage = "Download Failed", statusMessage = msg) }
                         return@launch
                     }
                     val body = resp.body ?: error("Empty download response")
                     val total = body.contentLength().coerceAtLeast(0L)
                     val digest = MessageDigest.getInstance("SHA-256")
                     var downloaded = 0L
+                    val startedMs = System.currentTimeMillis()
 
                     body.byteStream().use { input ->
                         FileOutputStream(archiveFile).use { out ->
                             val buf = ByteArray(64 * 1024)
                             var lastUiMs = 0L
+                            var lastBytes = 0L
                             while (true) {
                                 val read = input.read(buf)
                                 if (read <= 0) break
@@ -346,22 +370,44 @@ object VenomLinuxEnvManager {
                                 digest.update(buf, 0, read)
                                 downloaded += read
                                 val now = System.currentTimeMillis()
-                                if (now - lastUiMs > 250L) {
+                                val dt = now - lastUiMs
+                                if (dt > 350L) {
+                                    val deltaBytes = (downloaded - lastBytes).coerceAtLeast(0L)
+                                    val speedBps = if (lastUiMs > 0L && dt > 0L) (deltaBytes * 1000L) / dt
+                                    else {
+                                        val elapsed = (now - startedMs).coerceAtLeast(1L)
+                                        (downloaded * 1000L) / elapsed
+                                    }
                                     lastUiMs = now
+                                    lastBytes = downloaded
                                     val pct = if (total > 0L) ((downloaded * 100L) / total).toInt().coerceIn(0, 99) else 0
+                                    val speedText = "${TerminalFormatters.formatBytes(speedBps)}/s"
                                     _state.update {
                                         it.copy(
                                             status = LinuxEnvStatus.DOWNLOADING,
                                             progressPercent = pct,
                                             downloadedBytes = downloaded,
                                             totalBytes = total,
-                                            statusMessage = "Downloading Linux RootFS: ${TerminalFormatters.formatBytes(downloaded)}" +
-                                                if (total > 0L) " / ${TerminalFormatters.formatBytes(total)} ($pct%)" else ""
+                                            speedBytesPerSec = speedBps,
+                                            currentStage = "Step 1/3 • Downloading ARM64 Linux ($pct%)",
+                                            currentFileName = "venom-linux-arm64.tar.gz",
+                                            sourceLabel = sourceTag,
+                                            statusMessage = "${TerminalFormatters.formatBytes(downloaded)}" +
+                                                (if (total > 0L) " / ${TerminalFormatters.formatBytes(total)}" else "") +
+                                                " • $speedText"
                                         )
                                     }
                                 }
                             }
                         }
+                    }
+                    _state.update {
+                        it.copy(
+                            status = LinuxEnvStatus.EXTRACTING,
+                            currentStage = "Step 2/3 • Extracting Linux RootFS",
+                            speedBytesPerSec = 0L,
+                            statusMessage = "Extracting Debian ARM64 + Node 22 + Python 3 + Agy CLI..."
+                        )
                     }
 
                     if (expectedSha256.isNotBlank()) {
