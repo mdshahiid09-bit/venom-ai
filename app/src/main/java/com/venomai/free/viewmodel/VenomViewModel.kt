@@ -4426,23 +4426,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             }
             return
         }
-        val prevGf = _uiState.value.girlfriendMode
-        val personaOrToneChanged =
-            config.activeToneFamily != prevGf.activeToneFamily ||
-                config.activeTonePreset != prevGf.activeTonePreset ||
-                config.emotionalStyle != prevGf.emotionalStyle
-        val userKeptSameVoice = config.femaleVoiceId == prevGf.femaleVoiceId
-        val configWithDistinctVoice = if (config.enabled && personaOrToneChanged && userKeptSameVoice) {
-            val mappedVoice = com.venomai.free.data.model.GirlfriendVoiceEngine.recommendedVoiceForPersona(
-                familyId = config.activeToneFamily,
-                tonePreset = config.activeTonePreset,
-                emotionalStyle = config.emotionalStyle
-            )
-            config.copy(femaleVoiceId = mappedVoice)
-        } else {
-            config
-        }
-        val savedResult = storage.saveGirlfriendMode(configWithDistinctVoice)
+        val savedResult = storage.saveGirlfriendMode(config)
         val clean = savedResult.getOrElse { err ->
             val msg = err.message ?: "Invalid Girlfriend Mode settings."
             addLog("GIRLFRIEND_MODE", "Save rejected: $msg", isError = true)
@@ -4473,9 +4457,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (isLive && current.settings.hasApiKey) {
             val toneOrVoiceChanged = clean.enabled && (
-                !current.girlfriendMode.enabled ||
-                    clean.emotionalStyle != current.girlfriendMode.emotionalStyle ||
-                    clean.activeToneFamily != current.girlfriendMode.activeToneFamily ||
+                clean.activeToneFamily != current.girlfriendMode.activeToneFamily ||
                     clean.activeTonePreset != current.girlfriendMode.activeTonePreset ||
                     clean.conversationBehaviour != current.girlfriendMode.conversationBehaviour ||
                     clean.femaleVoiceId != current.girlfriendMode.femaleVoiceId
