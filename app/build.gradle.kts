@@ -9,7 +9,7 @@ plugins {
 }
 
 val githubOwner = (project.findProperty("VENOM_GITHUB_OWNER") as String?) ?: "mdshahiid09-bit"
-val githubRepo = (project.findProperty("VENOM_GITHUB_REPO") as String?) ?: "venom-ai"
+val githubRepo = (project.findProperty("VENOM_GITHUB_REPO") as String?) ?: "venom-ai-releases"
 
 android {
     namespace = "com.venomai.free"

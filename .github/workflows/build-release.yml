@@ -125,7 +125,7 @@ jobs:
         run: |
           gradle testDebugUnitTest assembleDebug assembleRelease \
             -PVENOM_GITHUB_OWNER="${{ github.repository_owner }}" \
-            -PVENOM_GITHUB_REPO="${{ github.event.repository.name }}" \
+            -PVENOM_GITHUB_REPO="venom-ai-releases" \
             --stacktrace --no-daemon
 
       - name: Run Lint Report Check (Inspect Any Errors)
@@ -160,10 +160,12 @@ jobs:
           name: VenomAi-release-apk
           path: release-apks/VenomAi-release.apk
 
-      - name: Publish GitHub Release (Triggers In-App Forced Update)
+      - name: Publish GitHub Release (Split-Repo Public Releases + Internal Archive)
         if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main' || github.event.inputs.release_tag != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASES_REPO_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
+          RELEASES_REPO: ${{ github.repository_owner }}/venom-ai-releases
         run: |
           GRADLE_VERSION=$(grep -E 'versionName\s*=\s*"[^"]+"' app/build.gradle.kts | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
           IS_MAIN_AUTO=false
@@ -176,13 +178,9 @@ jobs:
             IS_MAIN_AUTO=true
           fi
 
-          if [ "$IS_MAIN_AUTO" = "true" ] && gh release view "$TAG_NAME" >/dev/null 2>&1; then
-            echo "Release $TAG_NAME already exists on GitHub; skipping duplicate publish on main push."
-            exit 0
-          fi
-
           PREV_TAG=$(git tag --sort=-v:refname | grep -vx "$TAG_NAME" | head -n 1 || true)
           NOTES_FILE="release_notes_body.md"
+          NOTES_FILE_PUBLIC="release_notes_public.md"
           if [ -s "RELEASE_NOTES.md" ] && grep -q "$TAG_NAME" RELEASE_NOTES.md; then
             cp RELEASE_NOTES.md "$NOTES_FILE"
           else
@@ -195,11 +193,16 @@ jobs:
             fi
             echo "" >> "$NOTES_FILE"
           fi
+          cp "$NOTES_FILE" "$NOTES_FILE_PUBLIC"
           if [ -n "$PREV_TAG" ] && ! grep -q "/compare/" "$NOTES_FILE"; then
             echo "" >> "$NOTES_FILE"
             echo "**Full Changelog**: https://github.com/${GITHUB_REPOSITORY}/compare/${PREV_TAG}...${TAG_NAME}" >> "$NOTES_FILE"
           fi
-          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+
+          # 1. Publish to internal repo (bridge for existing users + private archive)
+          if [ "$IS_MAIN_AUTO" = "true" ] && gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            echo "Internal release $TAG_NAME already exists on ${GITHUB_REPOSITORY}; skipping duplicate."
+          elif gh release view "$TAG_NAME" >/dev/null 2>&1; then
             gh release edit "$TAG_NAME" --title "Venom Ai $TAG_NAME" --notes-file "$NOTES_FILE" --latest
             gh release upload "$TAG_NAME" \
               release-apks/VenomAi-release.apk \
@@ -213,4 +216,18 @@ jobs:
               --title "Venom Ai $TAG_NAME" \
               --notes-file "$NOTES_FILE" \
               --latest
+          fi
+
+          # 2. Publish APK to public release-only repo (venom-ai-releases) for In-App Updates
+          if [ -z "$RELEASES_REPO_TOKEN" ]; then
+            echo "::warning::RELEASES_REPO_TOKEN secret is not set; skipping public APK publish to ${RELEASES_REPO}."
+          else
+            if [ "$IS_MAIN_AUTO" = "true" ] && GH_TOKEN="$RELEASES_REPO_TOKEN" gh release view "$TAG_NAME" -R "$RELEASES_REPO" >/dev/null 2>&1; then
+              echo "Public release $TAG_NAME already exists on ${RELEASES_REPO}; skipping duplicate."
+            elif GH_TOKEN="$RELEASES_REPO_TOKEN" gh release view "$TAG_NAME" -R "$RELEASES_REPO" >/dev/null 2>&1; then
+              GH_TOKEN="$RELEASES_REPO_TOKEN" gh release edit "$TAG_NAME" -R "$RELEASES_REPO"                 --title "Venom Ai $TAG_NAME" --notes-file "$NOTES_FILE_PUBLIC" --latest
+              GH_TOKEN="$RELEASES_REPO_TOKEN" gh release upload "$TAG_NAME" -R "$RELEASES_REPO"                 release-apks/VenomAi-release.apk                 --clobber
+            else
+              GH_TOKEN="$RELEASES_REPO_TOKEN" gh release create "$TAG_NAME" -R "$RELEASES_REPO"                 release-apks/VenomAi-release.apk                 --title "Venom Ai $TAG_NAME"                 --notes-file "$NOTES_FILE_PUBLIC"                 --latest
+            fi
           fi
