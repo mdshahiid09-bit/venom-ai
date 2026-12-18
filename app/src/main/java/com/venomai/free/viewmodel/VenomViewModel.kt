@@ -8035,9 +8035,10 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 if (snap != null) {
                     val alert = com.venomai.free.brain.DeviceHomeAwarenessEngine.evaluateProactiveAlert(
                         snapshot = snap,
-                        state = proactiveHomeState
+                        state = proactiveHomeState,
+                        girlfriendModeActive = _uiState.value.girlfriendMode.enabled
                     )
-                    if (alert != null && companionAutoSpeechEnabled && liveClient.isConnected()) {
+                    if (alert != null && (companionAutoSpeechEnabled || alert.type == "FULL_BATTERY") && liveClient.isConnected()) {
                         addLog("HOME", "Proactive alert triggered: ${alert.type}")
                         liveClient.sendTextMessage(alert.promptDirective)
                     }
