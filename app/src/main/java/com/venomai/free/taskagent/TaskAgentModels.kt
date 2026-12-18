@@ -104,6 +104,8 @@ data class TaskAgentConfig(
     val agySandbox: Boolean = true,
     val agyContinueSession: Boolean = true,
     val agyKeepAlive24x7: Boolean = false,
+    val preferNativeTermuxBridge: Boolean = false,
+    val agyVoiceMilestonesEnabled: Boolean = true,
     val codingWorkspaceMode: String = "SANDBOX", // "SANDBOX" or "CUSTOM"
     val customCodingWorkspacePath: String = "/storage/emulated/0/Venom Ai",
     val fallbackEnabled: Boolean = false,

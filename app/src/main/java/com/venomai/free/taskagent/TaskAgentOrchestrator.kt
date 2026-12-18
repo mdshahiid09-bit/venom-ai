@@ -51,6 +51,7 @@ class TaskAgentOrchestrator(
     val codingMemoryStore = CodingMemoryStore(appContext)
     val dispatchGuard = TaskDispatchGuard()
     @Volatile var activeWebsiteProjectDir: String? = null
+    @Volatile private var lastVoiceMilestoneMs: Long = 0L
 
     private val _uiState = MutableStateFlow(TaskAgentUiState())
     val uiState: StateFlow<TaskAgentUiState> = _uiState.asStateFlow()
@@ -98,6 +99,7 @@ class TaskAgentOrchestrator(
             if (cfg.agyKeepAlive24x7) {
                 com.venomai.free.terminal.VenomBridgeService.start(appContext, keepAlive24x7 = true)
             }
+            providerClient.preferNativeTermuxBridge = cfg.preferNativeTermuxBridge
             val cached = configStore.loadCachedModels(cfg.primaryProvider)
             val hist = if (cfg.keepTaskHistory) configStore.loadHistory() else emptyList()
             val trash = fileEngine.listTrash()
@@ -190,6 +192,7 @@ class TaskAgentOrchestrator(
             syncKeyStatus(updated)
         }
         onVerificationChanged()
+        providerClient.preferNativeTermuxBridge = updated.preferNativeTermuxBridge
         scope.launch { configStore.saveConfig(updated) }
     }
 
@@ -454,6 +457,14 @@ class TaskAgentOrchestrator(
         scope.launch {
             val res = providerClient.stopAgyStream(url)
             onDone(res.getOrElse { "Stopped active task." })
+        }
+    }
+
+    fun readFileAndDiff(filePath: String, onResult: (Result<TaskProviderClient.FileCodeDiffResult>) -> Unit) {
+        val url = _uiState.value.config.effectiveBaseUrl(TaskAiProvider.ANTIGRAVITY_CLI)
+        scope.launch {
+            val res = providerClient.readWorkspaceFileWithDiff(url, filePath)
+            onResult(res)
         }
     }
 
@@ -1044,6 +1055,14 @@ class TaskAgentOrchestrator(
                             activeStepLabel = liveStep.title,
                             liveWorkSteps = (st.liveWorkSteps + liveStep).takeLast(60)
                         )
+                    }
+                    if (fromGeminiLive && cfg.agyVoiceMilestonesEnabled) {
+                        val nowMs = System.currentTimeMillis()
+                        if (nowMs - lastVoiceMilestoneMs >= 12000L && liveStep.title.isNotBlank()) {
+                            lastVoiceMilestoneMs = nowMs
+                            val brief = if (liveStep.detail.isNotBlank()) "${liveStep.title}: ${liveStep.detail.take(48)}" else liveStep.title
+                            onLiveInspectorMessage("Agy update: $brief")
+                        }
                     }
                 },
                 onTextDelta = { partial ->

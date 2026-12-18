@@ -1136,13 +1136,85 @@ class TaskProviderClient(context: Context) {
         )
     }
 
+    @Volatile var preferNativeTermuxBridge: Boolean = false
+    @Volatile private var cachedTermuxAlive: Boolean = false
+    @Volatile private var cachedTermuxCheckedAtMs: Long = 0L
+
+    private fun isNativeTermuxBridgeAliveCached(): Boolean {
+        val now = System.currentTimeMillis()
+        if (now - cachedTermuxCheckedAtMs < 8000L) return cachedTermuxAlive
+        cachedTermuxCheckedAtMs = now
+        cachedTermuxAlive = runCatching {
+            val fastClient = httpClient.newBuilder()
+                .connectTimeout(350, TimeUnit.MILLISECONDS)
+                .readTimeout(450, TimeUnit.MILLISECONDS)
+                .build()
+            val req = Request.Builder().url("http://127.0.0.1:8799/v1/ping").get().build()
+            fastClient.newCall(req).execute().use { resp ->
+                resp.isSuccessful && resp.body?.string().orEmpty().contains("venom-agy-bridge")
+            }
+        }.getOrDefault(false)
+        return cachedTermuxAlive
+    }
+
     private fun normalizeBridgeBaseUrl(rawUrl: String): String {
+        if (preferNativeTermuxBridge && isNativeTermuxBridgeAliveCached()) {
+            return "http://127.0.0.1:8799"
+        }
         val svcState = com.venomai.free.terminal.VenomBridgeService.state.value
         val cleaned = rawUrl.trim().trimEnd('/').removeSuffix("/v1")
         if (svcState.bridgeReachable && (cleaned.isBlank() || cleaned.startsWith("http://127.0.0.1:") || cleaned.startsWith("http://localhost:"))) {
             return com.venomai.free.terminal.VenomBridgeService.activeBaseUrl()
         }
         return cleaned.ifBlank { com.venomai.free.terminal.VenomBridgeService.activeBaseUrl() }
+    }
+
+    data class FileCodeDiffResult(
+        val path: String,
+        val content: String,
+        val diff: String = "",
+        val lineCount: Int = 0,
+        val sizeBytes: Long = 0L,
+        val truncated: Boolean = false
+    )
+
+    suspend fun readWorkspaceFileWithDiff(bridgeBaseUrl: String, filePath: String): Result<FileCodeDiffResult> = withContext(Dispatchers.IO) {
+        val base = normalizeBridgeBaseUrl(bridgeBaseUrl)
+        runCatching {
+            val payload = buildJsonObject { put("path", filePath) }
+            val req = Request.Builder()
+                .url("$base/v1/file/read")
+                .post(payload.toString().toRequestBody(jsonMedia))
+                .addHeader("Accept", "application/json")
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                val root = json.parseToJsonElement(raw).jsonObject
+                FileCodeDiffResult(
+                    path = root["path"]?.jsonPrimitive?.contentOrNull ?: filePath,
+                    content = root["content"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                    diff = root["diff"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                    lineCount = root["lineCount"]?.jsonPrimitive?.intOrNull ?: 0,
+                    sizeBytes = root["sizeBytes"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L,
+                    truncated = root["truncated"]?.jsonPrimitive?.booleanOrNull ?: false
+                )
+            }
+        }.recoverCatching {
+            val f = File(filePath)
+            if (!f.exists() || !f.isFile) error("File not found: $filePath")
+            val bytes = f.readBytes()
+            val max = 120 * 1024
+            val text = String(bytes, 0, bytes.size.coerceAtMost(max), Charsets.UTF_8)
+            FileCodeDiffResult(
+                path = f.absolutePath,
+                content = text,
+                diff = "",
+                lineCount = text.lines().size,
+                sizeBytes = f.length(),
+                truncated = bytes.size > max
+            )
+        }
     }
 
     suspend fun fetchAgyBridgeStatus(bridgeBaseUrl: String): AgyBridgeStatus = withContext(Dispatchers.IO) {

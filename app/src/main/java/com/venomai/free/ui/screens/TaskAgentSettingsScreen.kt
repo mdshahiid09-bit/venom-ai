@@ -713,6 +713,33 @@ private fun AntigravityEngineAuthPage(
                 onFeedback(if (enabled) "24/7 Coding Engine enabled!" else "24/7 Keep-Alive disabled.")
             }
         )
+        ToggleRow(
+            title = "Native Termux Bridge Mode (0ms PRoot)",
+            subtitle = "Routes to native Termux bridge on :8799 when active; auto-falls back to Built-In Engine",
+            checked = cfg.preferNativeTermuxBridge,
+            onCheckedChange = { enabled ->
+                onUpdateConfig { it.copy(preferNativeTermuxBridge = enabled) }
+                onFeedback(
+                    if (enabled) "Native Termux Bridge (:8799) enabled with Built-In auto-fallback."
+                    else "Switched back to Built-In Linux Engine."
+                )
+            }
+        )
+        if (cfg.preferNativeTermuxBridge) {
+            val clipMgr = androidx.compose.ui.platform.LocalClipboardManager.current
+            ActionPill("Copy Termux Bridge Command", tint = Color(0xFF0F766E), modifier = Modifier.fillMaxWidth()) {
+                clipMgr.setText(androidx.compose.ui.text.AnnotatedString("node \"/storage/emulated/0/Venom Ai/venom-ai/scripts/venom_agy_bridge.mjs\" --port 8799"))
+                onFeedback("Termux command copied! Paste in Termux to run at native 0ms speed.")
+            }
+        }
+        ToggleRow(
+            title = "Voice-to-Agy Milestone Updates",
+            subtitle = "Speaks short progress updates via Venom Live when tasks are started by voice",
+            checked = cfg.agyVoiceMilestonesEnabled,
+            onCheckedChange = { enabled ->
+                onUpdateConfig { it.copy(agyVoiceMilestonesEnabled = enabled) }
+            }
+        )
         Spacer(modifier = Modifier.height(8.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),

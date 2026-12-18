@@ -24,7 +24,9 @@ import path from "node:path";
 
 process.on("uncaughtException", (err) => console.error("[Venom-AGY] uncaughtException:", err?.message || err));
 process.on("unhandledRejection", (err) => console.error("[Venom-AGY] unhandledRejection:", err?.message || err));
-const PORT = Number(process.env.VENOM_AGY_PORT || 8787);
+const cliPortIdx = process.argv.indexOf("--port");
+const cliPort = cliPortIdx >= 0 && process.argv[cliPortIdx + 1] ? Number(process.argv[cliPortIdx + 1]) : 0;
+const PORT = Number(cliPort || process.env.VENOM_AGY_PORT || 8787);
 const HOST = "127.0.0.1";
 const AGY_BIN = process.env.AGY_BIN || (
   fs.existsSync("/root/.local/bin/agy") ? "/root/.local/bin/agy" :
@@ -877,6 +879,36 @@ const server = http.createServer(async (req, res) => {
       cachedStatus = { ...cachedStatus, ...cachedExtensions };
     }
     return sendJson(res, 200, { ok: true, ...cachedExtensions });
+  }
+
+  if (req.method === "POST" && url === "/v1/file/read") {
+    const body = await readJsonBody(req);
+    const reqPath = typeof body.path === "string" ? body.path.trim() : "";
+    if (!reqPath) return sendJson(res, 400, { ok: false, message: "File path required." });
+    const abs = path.resolve(reqPath);
+    if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) {
+      return sendJson(res, 404, { ok: false, message: "File not found." });
+    }
+    const stat = fs.statSync(abs);
+    const maxBytes = 120 * 1024;
+    const rawBuf = fs.readFileSync(abs);
+    const truncated = rawBuf.length > maxBytes;
+    const content = rawBuf.subarray(0, maxBytes).toString("utf8");
+    const lineCount = content.split(/\r?\n/).length;
+    const diffOut = await new Promise((resolve) => {
+      execFile("git", ["diff", "--", abs], { cwd: path.dirname(abs), timeout: 4000, maxBuffer: 512 * 1024 }, (err, stdout) => {
+        resolve(err ? "" : stripAnsi(stdout || "").slice(0, 60000));
+      });
+    });
+    return sendJson(res, 200, {
+      ok: true,
+      path: abs,
+      sizeBytes: stat.size,
+      lineCount,
+      truncated,
+      content,
+      diff: diffOut,
+    });
   }
 
   if (req.method === "POST" && url === "/v1/chat/stop") {

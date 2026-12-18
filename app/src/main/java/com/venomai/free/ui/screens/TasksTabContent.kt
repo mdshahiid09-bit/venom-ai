@@ -140,6 +140,14 @@ fun TasksTabBody(
     var previewArtifact by remember { mutableStateOf<TaskMediaArtifact?>(null) }
     var showBigWorkspaceModal by remember { mutableStateOf(false) }
     var showSessionsModal by remember { mutableStateOf(false) }
+    var showTerminalDrawer by remember { mutableStateOf(false) }
+    var terminalCmdInput by remember { mutableStateOf("") }
+    var terminalOutputLog by remember { mutableStateOf("") }
+    var isRunningTerminalCmd by remember { mutableStateOf(false) }
+    var codePreviewPath by remember { mutableStateOf<String?>(null) }
+    var codePreviewResult by remember { mutableStateOf<com.venomai.free.taskagent.TaskProviderClient.FileCodeDiffResult?>(null) }
+    var codePreviewLoading by remember { mutableStateOf(false) }
+    var codePreviewTab by remember { mutableStateOf("CODE") }
     var workspaceRefreshTick by remember { mutableStateOf(0) }
     val workspaceSummary = remember(workspaceRefreshTick, taskState.messages.size, taskState.isRunning) {
         VenomLinuxSandbox.inspectBigWorkspace(context)
@@ -148,6 +156,8 @@ fun TasksTabBody(
     BackHandler(enabled = true) {
         when {
             previewArtifact != null -> previewArtifact = null
+            codePreviewPath != null -> { codePreviewPath = null; codePreviewResult = null }
+            showTerminalDrawer -> showTerminalDrawer = false
             showSessionsModal -> showSessionsModal = false
             showBigWorkspaceModal -> showBigWorkspaceModal = false
             showModeMenu -> showModeMenu = false
@@ -158,6 +168,245 @@ fun TasksTabBody(
             }
             else -> onNavigateBackToTranscript()
         }
+    }
+
+    if (codePreviewPath != null) {
+        val targetPath = codePreviewPath!!
+        LaunchedEffect(targetPath) {
+            codePreviewLoading = true
+            codePreviewTab = "CODE"
+            com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.readFileAndDiff(targetPath) { res ->
+                codePreviewResult = res.getOrNull()
+                codePreviewLoading = false
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { codePreviewPath = null; codePreviewResult = null },
+            containerColor = Color(0xFF090D16),
+            titleContentColor = Color(0xFFF8FAFC),
+            textContentColor = Color(0xFFCBD5E1),
+            title = {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = File(targetPath).name,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color(0xFFF8FAFC),
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = codePreviewResult?.let { "${it.lineCount} lines • ${TerminalFormatters.formatBytes(it.sizeBytes)}" } ?: targetPath,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF94A3B8)
+                    )
+                }
+            },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (codePreviewTab == "CODE") Color(0xFF2563EB) else Color(0xFF172033))
+                                .clickable { codePreviewTab = "CODE" }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text("Code", style = MaterialTheme.typography.labelSmall, color = Color.White, fontWeight = FontWeight.Bold)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (codePreviewTab == "DIFF") Color(0xFF2563EB) else Color(0xFF172033))
+                                .clickable { codePreviewTab = "DIFF" }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text("Git Diff", style = MaterialTheme.typography.labelSmall, color = Color.White, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 160.dp, max = 360.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF0F172A))
+                            .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(12.dp))
+                            .padding(10.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        val bodyText = when {
+                            codePreviewLoading -> "Loading file..."
+                            codePreviewResult == null -> "Could not read file."
+                            codePreviewTab == "DIFF" -> codePreviewResult!!.diff.ifBlank { "No uncommitted git diff for this file." }
+                            else -> codePreviewResult!!.content.ifBlank { "(Empty file)" }
+                        }
+                        Text(
+                            text = bodyText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (codePreviewTab == "DIFF") Color(0xFF34D399) else Color(0xFFE2E8F0),
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = {
+                        val txt = if (codePreviewTab == "DIFF") codePreviewResult?.diff.orEmpty() else codePreviewResult?.content.orEmpty()
+                        if (txt.isNotBlank()) {
+                            clipboard.setText(androidx.compose.ui.text.AnnotatedString(txt))
+                            onFeedback("Copied to clipboard.")
+                        }
+                    }) {
+                        Text("Copy", color = Color(0xFF38BDF8))
+                    }
+                    TextButton(onClick = { codePreviewPath = null; codePreviewResult = null }) {
+                        Text("Close", color = Color(0xFF94A3B8))
+                    }
+                }
+            }
+        )
+    }
+
+    if (showTerminalDrawer) {
+        val bridgeLogsState by com.venomai.free.terminal.VenomBridgeService.state.collectAsState()
+        val combinedConsole = buildString {
+            if (terminalOutputLog.isNotBlank()) {
+                append(terminalOutputLog.trim())
+                append("
+
+")
+            }
+            if (taskState.liveWorkSteps.isNotEmpty()) {
+                append("── Live Agy Steps ──
+")
+                taskState.liveWorkSteps.takeLast(12).forEach { s ->
+                    append("• ${s.title}")
+                    if (s.detail.isNotBlank()) append(": ${s.detail}")
+                    append("
+")
+                }
+                append("
+")
+            }
+            if (bridgeLogsState.engineLogs.isNotEmpty()) {
+                append("── Engine Logs ──
+")
+                bridgeLogsState.engineLogs.takeLast(12).forEach { append("$it
+") }
+            }
+        }.ifBlank { "Terminal ready. Enter any shell or agy command below." }
+
+        val hasConsoleError = terminalOutputLog.contains("error", ignoreCase = true) ||
+            terminalOutputLog.contains("failed", ignoreCase = true) ||
+            terminalOutputLog.contains("exception", ignoreCase = true)
+
+        AlertDialog(
+            onDismissRequest = { showTerminalDrawer = false },
+            containerColor = Color(0xFF090D16),
+            titleContentColor = Color(0xFFF8FAFC),
+            textContentColor = Color(0xFFCBD5E1),
+            title = {
+                Text(
+                    text = "Live Terminal Console",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color(0xFFF8FAFC),
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 160.dp, max = 280.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF050810))
+                            .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(12.dp))
+                            .padding(10.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        Text(
+                            text = combinedConsole,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF34D399),
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = terminalCmdInput,
+                            onValueChange = { terminalCmdInput = it },
+                            placeholder = { Text("e.g. ls -la or git status", color = Color(0xFF64748B)) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = Color(0xFFF8FAFC),
+                                unfocusedTextColor = Color(0xFFE2E8F0),
+                                focusedContainerColor = Color(0xFF0F172A),
+                                unfocusedContainerColor = Color(0xFF0F172A),
+                                focusedBorderColor = Color(0xFF38BDF8),
+                                unfocusedBorderColor = Color(0xFF1E293B)
+                            )
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (isRunningTerminalCmd) Color(0xFF334155) else Color(0xFF2563EB))
+                                .clickable(enabled = !isRunningTerminalCmd && terminalCmdInput.isNotBlank()) {
+                                    val cmd = terminalCmdInput.trim()
+                                    terminalCmdInput = ""
+                                    isRunningTerminalCmd = true
+                                    com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.runAgyCliCommand(cmd) { out ->
+                                        terminalOutputLog = "$ $cmd
+$out
+
+" + terminalOutputLog.take(2500)
+                                        isRunningTerminalCmd = false
+                                    }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 14.dp)
+                        ) {
+                            Text(if (isRunningTerminalCmd) "..." else "Run", style = MaterialTheme.typography.labelMedium, color = Color.White, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    if (hasConsoleError) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0x33F59E0B))
+                                .border(1.dp, Color(0xFFF59E0B), RoundedCornerShape(10.dp))
+                                .clickable {
+                                    val errSnippet = terminalOutputLog.take(1200)
+                                    showTerminalDrawer = false
+                                    onSubmitTask("Fix this exact terminal/build error in the workspace and verify:
+
+$errSnippet", emptyList())
+                                }
+                                .padding(vertical = 9.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("Fix with Agy", style = MaterialTheme.typography.labelMedium, color = Color(0xFFFBBF24), fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showTerminalDrawer = false }) {
+                    Text("Close", color = Color(0xFF38BDF8))
+                }
+            }
+        )
     }
 
     if (showSessionsModal) {
@@ -419,6 +668,20 @@ fun TasksTabBody(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF1E293B))
+                        .clickable { showTerminalDrawer = true }
+                        .padding(horizontal = 8.dp, vertical = 5.dp)
+                ) {
+                    Text(
+                        text = "Console",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF34D399),
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
