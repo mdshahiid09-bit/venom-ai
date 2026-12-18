@@ -615,21 +615,21 @@ fun TasksTabBody(
         val activeModelLabel = taskState.config.primaryModel
             .ifBlank { taskState.config.primaryProvider.displayName }
             .removePrefix("models/")
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = 8.dp)
                 .clip(RoundedCornerShape(16.dp))
                 .background(Color(0xFF0F172A))
                 .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(16.dp))
-                .padding(horizontal = 12.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 modifier = Modifier
-                    .weight(1f)
-                    .clickable(onClick = onOpenTaskSettings),
+                    .fillMaxWidth()
+                    .clickable(onClick = onOpenTaskSettings)
+                    .horizontalScroll(rememberScrollState()),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -643,31 +643,37 @@ fun TasksTabBody(
                     text = if (taskState.config.primaryProvider == com.venomai.free.taskagent.TaskAiProvider.ANTIGRAVITY_CLI) "AGY" else "AI",
                     style = MaterialTheme.typography.labelMedium,
                     color = Color(0xFFF8FAFC),
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    softWrap = false
                 )
                 Text(
                     text = activeModelLabel,
                     style = MaterialTheme.typography.labelSmall,
                     color = Color(0xFF94A3B8),
-                    fontWeight = FontWeight.Medium
+                    fontWeight = FontWeight.Medium,
+                    softWrap = false
                 )
             }
             Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
                         .background(Color(0xFF1E293B))
                         .clickable { showTerminalDrawer = true }
-                        .padding(horizontal = 8.dp, vertical = 5.dp)
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
                 ) {
                     Text(
                         text = "Console",
                         style = MaterialTheme.typography.labelSmall,
                         color = Color(0xFF34D399),
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        softWrap = false
                     )
                 }
                 Box(
@@ -675,13 +681,14 @@ fun TasksTabBody(
                         .clip(RoundedCornerShape(10.dp))
                         .background(Color(0xFF1E293B))
                         .clickable { showSessionsModal = true }
-                        .padding(horizontal = 9.dp, vertical = 5.dp)
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
                 ) {
                     Text(
                         text = "Sessions",
                         style = MaterialTheme.typography.labelSmall,
                         color = Color(0xFFCBD5E1),
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        softWrap = false
                     )
                 }
                 Box(
@@ -689,13 +696,14 @@ fun TasksTabBody(
                         .clip(RoundedCornerShape(10.dp))
                         .background(Color(0xFF1E293B))
                         .clickable { showBigWorkspaceModal = true }
-                        .padding(horizontal = 9.dp, vertical = 5.dp)
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
                 ) {
                     Text(
                         text = "Files (${workspaceSummary.totalFiles})",
                         style = MaterialTheme.typography.labelSmall,
                         color = Color(0xFFE2E8F0),
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        softWrap = false
                     )
                 }
                 Box(
@@ -703,13 +711,14 @@ fun TasksTabBody(
                         .clip(RoundedCornerShape(10.dp))
                         .background(Color(0xFF1E293B))
                         .clickable(onClick = onOpenTaskSettings)
-                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
                 ) {
                     Text(
                         text = "Settings",
                         style = MaterialTheme.typography.labelSmall,
                         color = Color(0xFF38BDF8),
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        softWrap = false
                     )
                 }
             }
