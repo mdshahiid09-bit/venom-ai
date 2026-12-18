@@ -62,8 +62,6 @@ import com.venomai.free.taskagent.TaskMacro
 import com.venomai.free.taskagent.TaskOutputStyle
 import com.venomai.free.taskagent.VideoGenProvider
 import com.venomai.free.terminal.TerminalFormatters
-import com.venomai.free.ui.components.ClayColors
-import com.venomai.free.ui.components.claySurface
 import java.util.UUID
 
 private enum class TaskSettingsPage(val title: String, val subtitle: String, val badge: String) {
@@ -805,7 +803,7 @@ private fun AntigravityExtensionsPage(
         }
         Spacer(modifier = Modifier.height(8.dp))
         if (agy.agents.isEmpty()) {
-            Text("No custom agents listed yet (or engine offline).", style = MaterialTheme.typography.bodySmall, color = ClayColors.TextMuted)
+            Text("No custom agents listed yet (or engine offline).", style = MaterialTheme.typography.bodySmall, color = Color(0xFF94A3B8))
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 agy.agents.forEach { agentLine ->
@@ -815,7 +813,7 @@ private fun AntigravityExtensionsPage(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .background(if (selected) Color(0xFF0F172A) else ClayColors.UserBubbleSky.copy(alpha = 0.55f))
+                            .background(if (selected) Color(0xFF0F172A) else Color(0xFF172033))
                             .clickable {
                                 onUpdateConfig { it.copy(agyAgent = agentId) }
                                 onFeedback("Selected agent: $agentId")
@@ -824,7 +822,7 @@ private fun AntigravityExtensionsPage(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(agentLine, style = MaterialTheme.typography.bodySmall, color = if (selected) Color.White else ClayColors.TextDark)
+                        Text(agentLine, style = MaterialTheme.typography.bodySmall, color = if (selected) Color.White else Color(0xFFF1F5F9))
                         if (selected) Text("✓", color = Color(0xFF34D399), fontWeight = FontWeight.Bold)
                     }
                 }
@@ -884,10 +882,10 @@ private fun AntigravityExtensionsPage(
         }
         Spacer(modifier = Modifier.height(8.dp))
         if (agy.mcpServers.isEmpty()) {
-            Text("No MCP servers configured yet.", style = MaterialTheme.typography.bodySmall, color = ClayColors.TextMuted)
+            Text("No MCP servers configured yet.", style = MaterialTheme.typography.bodySmall, color = Color(0xFF94A3B8))
         } else {
             agy.mcpServers.forEach { line ->
-                Text("• $line", style = MaterialTheme.typography.bodySmall, color = ClayColors.TextDark, fontFamily = FontFamily.Monospace)
+                Text("• $line", style = MaterialTheme.typography.bodySmall, color = Color(0xFFF1F5F9), fontFamily = FontFamily.Monospace)
             }
         }
     }
@@ -928,10 +926,10 @@ private fun AntigravityExtensionsPage(
         }
         Spacer(modifier = Modifier.height(8.dp))
         if (agy.plugins.isEmpty()) {
-            Text("No plugins installed yet.", style = MaterialTheme.typography.bodySmall, color = ClayColors.TextMuted)
+            Text("No plugins installed yet.", style = MaterialTheme.typography.bodySmall, color = Color(0xFF94A3B8))
         } else {
             agy.plugins.forEach { line ->
-                Text("• $line", style = MaterialTheme.typography.bodySmall, color = ClayColors.TextDark, fontFamily = FontFamily.Monospace)
+                Text("• $line", style = MaterialTheme.typography.bodySmall, color = Color(0xFFF1F5F9), fontFamily = FontFamily.Monospace)
             }
         }
     }
@@ -1010,10 +1008,10 @@ private fun AntigravityExtensionsPage(
         }
         Spacer(modifier = Modifier.height(8.dp))
         if (agy.conversations.isEmpty()) {
-            Text("No saved CLI conversations yet.", style = MaterialTheme.typography.bodySmall, color = ClayColors.TextMuted)
+            Text("No saved CLI conversations yet.", style = MaterialTheme.typography.bodySmall, color = Color(0xFF94A3B8))
         } else {
             agy.conversations.take(12).forEach { line ->
-                Text("• $line", style = MaterialTheme.typography.bodySmall, color = ClayColors.TextDark, fontFamily = FontFamily.Monospace)
+                Text("• $line", style = MaterialTheme.typography.bodySmall, color = Color(0xFFF1F5F9), fontFamily = FontFamily.Monospace)
             }
         }
     }
@@ -1051,7 +1049,7 @@ private fun AntigravityModelsStudioPage(
         title = "Reasoning Effort & Execution Mode",
         subtitle = "Direct Antigravity CLI flags (--effort, --mode, --sandbox, --continue)"
     ) {
-        Text("Reasoning Effort", style = MaterialTheme.typography.labelMedium, color = ClayColors.TextDark, fontWeight = FontWeight.Bold)
+        Text("Reasoning Effort", style = MaterialTheme.typography.labelMedium, color = Color(0xFFF1F5F9), fontWeight = FontWeight.Bold)
         Spacer(modifier = Modifier.height(6.dp))
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -1066,7 +1064,7 @@ private fun AntigravityModelsStudioPage(
             }
         }
         Spacer(modifier = Modifier.height(10.dp))
-        Text("Agent Execution Mode", style = MaterialTheme.typography.labelMedium, color = ClayColors.TextDark, fontWeight = FontWeight.Bold)
+        Text("Agent Execution Mode", style = MaterialTheme.typography.labelMedium, color = Color(0xFFF1F5F9), fontWeight = FontWeight.Bold)
         Spacer(modifier = Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("accept-edits" to "Accept Edits", "auto" to "Full Auto", "plan" to "Plan Only").forEach { (id, label) ->
@@ -1107,7 +1105,7 @@ private fun AntigravityModelsStudioPage(
                 onFeedback("Refreshing live Antigravity models...")
             }
             if (taskState.isCheckingAgyBridge) {
-                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = ClayColors.AccentBlue)
+                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color(0xFF38BDF8))
             }
         }
         Spacer(modifier = Modifier.height(8.dp))
@@ -1129,7 +1127,7 @@ private fun AntigravityModelsStudioPage(
                     "Koi matching model nahi mila."
                 },
                 style = MaterialTheme.typography.bodySmall,
-                color = ClayColors.TextMuted
+                color = Color(0xFF94A3B8)
             )
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1139,10 +1137,10 @@ private fun AntigravityModelsStudioPage(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(16.dp))
-                            .background(if (selected) Color(0xFF0F172A) else ClayColors.UserBubbleSky.copy(alpha = 0.55f))
+                            .background(if (selected) Color(0xFF0F172A) else Color(0xFF172033))
                             .border(
                                 width = if (selected) 1.5.dp else 1.dp,
-                                color = if (selected) Color(0xFF38BDF8) else ClayColors.AccentBlue.copy(alpha = 0.2f),
+                                color = if (selected) Color(0xFF38BDF8) else Color(0xFF23304A),
                                 shape = RoundedCornerShape(16.dp)
                             )
                             .clickable {
@@ -1157,24 +1155,24 @@ private fun AntigravityModelsStudioPage(
                             Text(
                                 text = m.displayName,
                                 style = MaterialTheme.typography.titleSmall,
-                                color = if (selected) Color.White else ClayColors.TextDark,
+                                color = if (selected) Color.White else Color(0xFFF1F5F9),
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
                                 text = m.id,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (selected) Color(0xFF94A3B8) else ClayColors.TextMuted,
+                                color = if (selected) Color(0xFF94A3B8) else Color(0xFF94A3B8),
                                 fontFamily = FontFamily.Monospace
                             )
                         }
                         Text(
                             text = m.tier.uppercase(),
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (selected) Color(0xFF38BDF8) else ClayColors.AccentBlue,
+                            color = if (selected) Color(0xFF38BDF8) else Color(0xFF38BDF8),
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(if (selected) Color(0xFF1E293B) else ClayColors.AccentBlue.copy(alpha = 0.12f))
+                                .background(if (selected) Color(0xFF1E293B) else Color(0x2238BDF8))
                                 .padding(horizontal = 8.dp, vertical = 3.dp)
                         )
                         if (selected) {
@@ -1271,7 +1269,7 @@ private fun AntigravityQuotaUsagePage(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
-                            .background(ClayColors.UserBubbleSky.copy(alpha = 0.55f))
+                            .background(Color(0xFF172033))
                             .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
@@ -1283,14 +1281,14 @@ private fun AntigravityQuotaUsagePage(
                             Text(
                                 text = metric.label,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = ClayColors.TextDark,
+                                color = Color(0xFFF1F5F9),
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.weight(1f)
                             )
                             Text(
                                 text = metric.valueText,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = ClayColors.AccentBlue,
+                                color = Color(0xFF38BDF8),
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
@@ -1639,7 +1637,7 @@ private fun CodingWorkspaceMemoryPage(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .background(ClayColors.UserBubbleSky.copy(alpha = 0.55f))
+                            .background(Color(0xFF172033))
                             .padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1648,13 +1646,13 @@ private fun CodingWorkspaceMemoryPage(
                             Text(
                                 text = "[${entry.scope}] ${entry.category}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = ClayColors.AccentBlue,
+                                color = Color(0xFF38BDF8),
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
                                 text = entry.content,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = ClayColors.TextDark
+                                color = Color(0xFFF1F5F9)
                             )
                         }
                         Text(
@@ -1733,7 +1731,7 @@ private fun MediaGenerationSection(
                 onFetchImageModels()
             }
             if (taskState.isFetchingImageModels) {
-                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = ClayColors.AccentBlue)
+                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color(0xFF38BDF8))
             }
         }
         if (cfg.imageProvider == ImageGenProvider.CUSTOM_IMAGE) {
@@ -1819,7 +1817,7 @@ private fun MediaGenerationSection(
                 onFetchVideoModels()
             }
             if (taskState.isFetchingVideoModels) {
-                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = ClayColors.AccentBlue)
+                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color(0xFF38BDF8))
             }
         }
         if (!taskState.mediaStatusMessage.isNullOrBlank()) {
@@ -1993,7 +1991,7 @@ private fun HiddenTerminalControlsSection(
             onCheckedChange = { v -> onUpdateConfig { it.copy(enableApkZipPdfOcr = v) } }
         )
         Spacer(modifier = Modifier.height(8.dp))
-        Text("Command Timeout (seconds)", style = MaterialTheme.typography.labelMedium, color = ClayColors.TextDark, fontWeight = FontWeight.Bold)
+        Text("Command Timeout (seconds)", style = MaterialTheme.typography.labelMedium, color = Color(0xFFF1F5F9), fontWeight = FontWeight.Bold)
         Spacer(modifier = Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(10, 15, 30, 45).forEach { sec ->
@@ -2041,7 +2039,7 @@ private fun ExecutionLimitsSection(
     onFeedback: (String) -> Unit
 ) {
     SettingsCard(title = "Execution Limits & History", subtitle = "Control agent loop depth and saved Task chat logs") {
-        Text("Max Steps Per Task", style = MaterialTheme.typography.labelMedium, color = ClayColors.TextDark, fontWeight = FontWeight.Bold)
+        Text("Max Steps Per Task", style = MaterialTheme.typography.labelMedium, color = Color(0xFFF1F5F9), fontWeight = FontWeight.Bold)
         Spacer(modifier = Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(4, 8, 12, 15).forEach { steps ->
@@ -2069,7 +2067,7 @@ private fun ExecutionLimitsSection(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text("Saved Messages: $messageCount", style = MaterialTheme.typography.labelMedium, color = ClayColors.TextMuted)
+            Text("Saved Messages: $messageCount", style = MaterialTheme.typography.labelMedium, color = Color(0xFF94A3B8))
             ActionPill("Clear Task History", tint = Color(0xFFBE123C)) {
                 onClearHistory()
                 onFeedback("Task chat history cleared.")
@@ -2096,7 +2094,7 @@ private fun SafeTrashSection(
         Text(
             text = "Files: ${sandboxStats.fileCount} • Used: $usedStr / 200 MB",
             style = MaterialTheme.typography.labelLarge,
-            color = ClayColors.TextDark,
+            color = Color(0xFFF1F5F9),
             fontWeight = FontWeight.Bold
         )
         Spacer(modifier = Modifier.height(6.dp))
@@ -2104,7 +2102,7 @@ private fun SafeTrashSection(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            ActionPill("Refresh Stats", tint = ClayColors.AccentBlue) {
+            ActionPill("Refresh Stats", tint = Color(0xFF38BDF8)) {
                 sandboxStats = com.venomai.free.terminal.VenomLinuxSandbox.getStats(sandboxContext)
             }
             if (sandboxStats.fileCount > 0) {
@@ -2127,7 +2125,7 @@ private fun SafeTrashSection(
             val isSandbox = cfg.codingWorkspaceMode != "CUSTOM"
             ActionPill(
                 label = if (isSandbox) "✓ Venom Sandbox" else "Venom Sandbox",
-                tint = if (isSandbox) ClayColors.AccentBlue else Color(0xFF64748B)
+                tint = if (isSandbox) Color(0xFF38BDF8) else Color(0xFF64748B)
             ) {
                 onUpdateConfig { it.copy(codingWorkspaceMode = "SANDBOX") }
             }
@@ -2158,7 +2156,7 @@ private fun SafeTrashSection(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ActionPill(
                 label = if (newMemScope == "GLOBAL") "✓ Global" else "Global",
-                tint = if (newMemScope == "GLOBAL") ClayColors.AccentBlue else Color(0xFF64748B)
+                tint = if (newMemScope == "GLOBAL") Color(0xFF38BDF8) else Color(0xFF64748B)
             ) { newMemScope = "GLOBAL" }
             ActionPill(
                 label = if (newMemScope != "GLOBAL") "✓ Active Project" else "Active Project",
@@ -2211,13 +2209,13 @@ private fun SafeTrashSection(
                         Text(
                             text = "[${mem.scope} • ${mem.category}]",
                             style = MaterialTheme.typography.labelSmall,
-                            color = ClayColors.AccentBlue,
+                            color = Color(0xFF38BDF8),
                             fontWeight = FontWeight.Bold
                         )
                         Text(
                             text = mem.content,
                             style = MaterialTheme.typography.bodySmall,
-                            color = ClayColors.TextDark,
+                            color = Color(0xFFF1F5F9),
                             maxLines = 2
                         )
                     }
@@ -2248,7 +2246,7 @@ private fun SafeTrashSection(
         Text(
             text = linuxEnvState.statusMessage,
             style = MaterialTheme.typography.bodySmall,
-            color = if (linuxEnvState.status == com.venomai.free.terminal.LinuxEnvStatus.ERROR) Color(0xFFEF4444) else ClayColors.TextDark,
+            color = if (linuxEnvState.status == com.venomai.free.terminal.LinuxEnvStatus.ERROR) Color(0xFFEF4444) else Color(0xFFF1F5F9),
             fontWeight = FontWeight.SemiBold
         )
         if (linuxEnvState.status == com.venomai.free.terminal.LinuxEnvStatus.DOWNLOADING ||
@@ -2258,7 +2256,7 @@ private fun SafeTrashSection(
             LinearProgressIndicator(
                 progress = { (linuxEnvState.progressPercent / 100f).coerceIn(0f, 1f) },
                 modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(4.dp)),
-                color = ClayColors.AccentBlue
+                color = Color(0xFF38BDF8)
             )
         }
         Spacer(modifier = Modifier.height(6.dp))
@@ -2304,14 +2302,14 @@ private fun SafeTrashSection(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Deleted Items (${taskState.trashEntries.size})", style = MaterialTheme.typography.labelLarge, color = ClayColors.TextDark, fontWeight = FontWeight.Bold)
+            Text("Deleted Items (${taskState.trashEntries.size})", style = MaterialTheme.typography.labelLarge, color = Color(0xFFF1F5F9), fontWeight = FontWeight.Bold)
             if (taskState.trashEntries.isNotEmpty()) {
                 ActionPill("Empty Trash", tint = Color(0xFFBE123C)) { onEmptyTrash() }
             }
         }
         Spacer(modifier = Modifier.height(6.dp))
         if (taskState.trashEntries.isEmpty()) {
-            Text("Safe Trash is empty.", style = MaterialTheme.typography.bodySmall, color = ClayColors.TextMuted)
+            Text("Safe Trash is empty.", style = MaterialTheme.typography.bodySmall, color = Color(0xFF94A3B8))
         } else {
             taskState.trashEntries.forEach { entry ->
                 Row(
@@ -2319,14 +2317,14 @@ private fun SafeTrashSection(
                         .fillMaxWidth()
                         .padding(vertical = 4.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(ClayColors.UserBubbleSky.copy(alpha = 0.55f))
+                        .background(Color(0xFF172033))
                         .padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(entry.fileName, style = MaterialTheme.typography.labelLarge, color = ClayColors.TextDark, fontWeight = FontWeight.Bold)
-                        Text(TerminalFormatters.formatBytes(entry.sizeBytes), style = MaterialTheme.typography.labelSmall, color = ClayColors.TextMuted)
+                        Text(entry.fileName, style = MaterialTheme.typography.labelLarge, color = Color(0xFFF1F5F9), fontWeight = FontWeight.Bold)
+                        Text(TerminalFormatters.formatBytes(entry.sizeBytes), style = MaterialTheme.typography.labelSmall, color = Color(0xFF94A3B8))
                     }
                     ActionPill("Restore") { onRestoreTrash(entry.id) }
                 }
@@ -2352,7 +2350,7 @@ private fun PromptOutputStyleSection(
             }
         }
         Spacer(modifier = Modifier.height(10.dp))
-        Text("Preferred Language", style = MaterialTheme.typography.labelMedium, color = ClayColors.TextDark, fontWeight = FontWeight.Bold)
+        Text("Preferred Language", style = MaterialTheme.typography.labelMedium, color = Color(0xFFF1F5F9), fontWeight = FontWeight.Bold)
         Spacer(modifier = Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("Hinglish", "English", "Hindi").forEach { lang ->
@@ -2362,7 +2360,7 @@ private fun PromptOutputStyleSection(
             }
         }
         Spacer(modifier = Modifier.height(10.dp))
-        Text("Default File Extension", style = MaterialTheme.typography.labelMedium, color = ClayColors.TextDark, fontWeight = FontWeight.Bold)
+        Text("Default File Extension", style = MaterialTheme.typography.labelMedium, color = Color(0xFFF1F5F9), fontWeight = FontWeight.Bold)
         Spacer(modifier = Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(".md", ".txt", ".json", ".html").forEach { ext ->
@@ -2397,14 +2395,14 @@ private fun QuickMacrosSection(
                     .fillMaxWidth()
                     .padding(vertical = 4.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(ClayColors.UserBubbleSky.copy(alpha = 0.55f))
+                    .background(Color(0xFF172033))
                     .padding(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(macro.title, style = MaterialTheme.typography.labelLarge, color = ClayColors.TextDark, fontWeight = FontWeight.Bold)
-                    Text(macro.prompt, style = MaterialTheme.typography.bodySmall, color = ClayColors.TextMuted)
+                    Text(macro.title, style = MaterialTheme.typography.labelLarge, color = Color(0xFFF1F5F9), fontWeight = FontWeight.Bold)
+                    Text(macro.prompt, style = MaterialTheme.typography.bodySmall, color = Color(0xFF94A3B8))
                 }
                 ActionPill("Run") { onRunMacro(macro) }
                 ActionPill("Del", tint = Color(0xFFBE123C)) {

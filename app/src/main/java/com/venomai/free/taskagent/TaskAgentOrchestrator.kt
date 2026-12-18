@@ -417,6 +417,52 @@ class TaskAgentOrchestrator(
         }
     }
 
+    fun refreshAgyExtensions(onDone: (String) -> Unit = {}) {
+        val url = _uiState.value.config.effectiveBaseUrl(TaskAiProvider.ANTIGRAVITY_CLI)
+        scope.launch {
+            val res = providerClient.fetchAgyExtensions(url)
+            res.fold(
+                onSuccess = { ext ->
+                    _uiState.update { st ->
+                        st.copy(
+                            agyBridgeStatus = st.agyBridgeStatus.copy(
+                                agents = ext.agents,
+                                mcpServers = ext.mcpServers,
+                                plugins = ext.plugins,
+                                conversations = ext.conversations
+                            )
+                        )
+                    }
+                    onDone("Synced ${ext.agents.size} agents, ${ext.mcpServers.size} MCP, ${ext.plugins.size} plugins, ${ext.conversations.size} sessions.")
+                },
+                onFailure = { err ->
+                    onDone("Extensions sync failed: ${err.message}")
+                }
+            )
+        }
+    }
+
+    fun stopActiveTask(onDone: (String) -> Unit = {}) {
+        val url = _uiState.value.config.effectiveBaseUrl(TaskAiProvider.ANTIGRAVITY_CLI)
+        _uiState.update {
+            it.copy(
+                isRunning = false,
+                activeStepLabel = null,
+                streamingPreviewText = ""
+            )
+        }
+        scope.launch {
+            val res = providerClient.stopAgyStream(url)
+            onDone(res.getOrElse { "Stopped active task." })
+        }
+    }
+
+    fun startFreshAgySession(onDone: (String) -> Unit = {}) {
+        clearHistory()
+        updateConfig { it.copy(agyContinueSession = false) }
+        onDone("Started a fresh Agy coding session.")
+    }
+
     fun cleanAgyConversations(onDone: (String) -> Unit = {}) {
         val url = _uiState.value.config.effectiveBaseUrl(TaskAiProvider.ANTIGRAVITY_CLI)
         scope.launch {

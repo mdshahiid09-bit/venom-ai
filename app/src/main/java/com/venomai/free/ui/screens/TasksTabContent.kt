@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -44,6 +45,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -137,6 +139,7 @@ fun TasksTabBody(
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
     var previewArtifact by remember { mutableStateOf<TaskMediaArtifact?>(null) }
     var showBigWorkspaceModal by remember { mutableStateOf(false) }
+    var showSessionsModal by remember { mutableStateOf(false) }
     var workspaceRefreshTick by remember { mutableStateOf(0) }
     val workspaceSummary = remember(workspaceRefreshTick, taskState.messages.size, taskState.isRunning) {
         VenomLinuxSandbox.inspectBigWorkspace(context)
@@ -145,6 +148,7 @@ fun TasksTabBody(
     BackHandler(enabled = true) {
         when {
             previewArtifact != null -> previewArtifact = null
+            showSessionsModal -> showSessionsModal = false
             showBigWorkspaceModal -> showBigWorkspaceModal = false
             showModeMenu -> showModeMenu = false
             showMacrosRow -> showMacrosRow = false
@@ -154,6 +158,112 @@ fun TasksTabBody(
             }
             else -> onNavigateBackToTranscript()
         }
+    }
+
+    if (showSessionsModal) {
+        LaunchedEffect(Unit) {
+            com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyExtensions()
+        }
+        AlertDialog(
+            onDismissRequest = { showSessionsModal = false },
+            containerColor = Color(0xFF0F172A),
+            titleContentColor = Color(0xFFF8FAFC),
+            textContentColor = Color(0xFFCBD5E1),
+            title = {
+                Text(
+                    text = "Agy Coding Sessions",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color(0xFFF8FAFC),
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF2563EB))
+                                .clickable {
+                                    com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.startFreshAgySession { onFeedback(it) }
+                                    showSessionsModal = false
+                                }
+                                .padding(vertical = 9.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("New Session", style = MaterialTheme.typography.labelMedium, color = Color.White, fontWeight = FontWeight.SemiBold)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF1E293B))
+                                .clickable {
+                                    com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.cleanAgyConversations { onFeedback(it) }
+                                }
+                                .padding(vertical = 9.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("Clean All", style = MaterialTheme.typography.labelMedium, color = Color(0xFFF87171), fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    val convs = taskState.agyBridgeStatus.conversations
+                    if (convs.isEmpty()) {
+                        Text(
+                            text = "No saved Agy CLI sessions yet. Start coding in Tasks to create one.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF94A3B8)
+                        )
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 260.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            convs.forEach { sessionLine ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0xFF172033))
+                                        .border(1.dp, Color(0xFF23304A), RoundedCornerShape(10.dp))
+                                        .clickable {
+                                            com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.updateConfig {
+                                                it.copy(agyContinueSession = true)
+                                            }
+                                            onFeedback("Session context enabled: $sessionLine")
+                                            showSessionsModal = false
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = sessionLine,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color(0xFFE2E8F0),
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showSessionsModal = false }) {
+                    Text("Close", color = Color(0xFF38BDF8))
+                }
+            }
+        )
     }
 
     if (showBigWorkspaceModal) {
@@ -313,8 +423,22 @@ fun TasksTabBody(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
                         .background(Color(0xFF1E293B))
+                        .clickable { showSessionsModal = true }
+                        .padding(horizontal = 9.dp, vertical = 5.dp)
+                ) {
+                    Text(
+                        text = "Sessions",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFFCBD5E1),
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF1E293B))
                         .clickable { showBigWorkspaceModal = true }
-                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                        .padding(horizontal = 9.dp, vertical = 5.dp)
                 ) {
                     Text(
                         text = "Files (${workspaceSummary.totalFiles})",
@@ -954,6 +1078,82 @@ fun TasksTabBody(
             }
         }
 
+        // Phase 3: Direct `/` Slash Command Picker (Termux Agy CLI Parity)
+        val trimmedSlash = inputText.trimStart()
+        val showSlashMenu = trimmedSlash.startsWith("/") && !trimmedSlash.contains(" ")
+        if (showSlashMenu) {
+            val slashCommands = listOf(
+                Triple("/models", "Sync & switch live Agy models", "models"),
+                Triple("/usage", "Check live Agy quota & account usage", "usage"),
+                Triple("/sessions", "Switch or start a fresh Agy session", "sessions"),
+                Triple("/agents", "Manage custom Agy agents", "settings"),
+                Triple("/mcp", "Manage MCP servers", "settings"),
+                Triple("/plugins", "Manage Agy CLI plugins", "settings"),
+                Triple("/clean", "Clean old Agy CLI conversations", "clean")
+            ).filter { it.first.startsWith(trimmedSlash, ignoreCase = true) }
+
+            if (slashCommands.isNotEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 6.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color(0xFF0F172A))
+                        .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(16.dp))
+                        .padding(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    slashCommands.forEach { (cmd, desc, action) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF172033))
+                                .clickable {
+                                    inputText = ""
+                                    when (action) {
+                                        "models" -> {
+                                            com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyBridgeStatus { st ->
+                                                onFeedback("Synced ${st.models.size} live Agy models.")
+                                            }
+                                            onOpenTaskSettings()
+                                        }
+                                        "usage" -> {
+                                            com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyBridgeStatus { st ->
+                                                onFeedback(st.quotaText.ifBlank { "Quota synced (${st.models.size} models active)." })
+                                            }
+                                        }
+                                        "sessions" -> showSessionsModal = true
+                                        "settings" -> onOpenTaskSettings()
+                                        "clean" -> {
+                                            com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.cleanAgyConversations { msg ->
+                                                onFeedback(msg)
+                                            }
+                                        }
+                                    }
+                                }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = cmd,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color(0xFF38BDF8),
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = desc,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFF94A3B8)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // Minimal AI Studio Floating Pill Composer
         Row(
             modifier = Modifier
@@ -1392,9 +1592,24 @@ private fun GeminiThinkingTimelineCard(
 ) {
     var userToggled by remember { mutableStateOf<Boolean?>(null) }
     val expanded = userToggled ?: false
+    var elapsedSec by remember(isRunning) { mutableStateOf(0) }
+    LaunchedEffect(isRunning) {
+        if (isRunning) {
+            elapsedSec = 0
+            while (true) {
+                kotlinx.coroutines.delay(1000L)
+                elapsedSec++
+            }
+        }
+    }
+    val elapsedText = String.format(Locale.US, "%02d:%02d", elapsedSec / 60, elapsedSec % 60)
+    val latestLive = liveWorkSteps.lastOrNull()
+    val liveActionText = latestLive?.let { st ->
+        if (st.detail.isNotBlank()) "${st.title}: ${st.detail.take(42)}" else st.title
+    }
     val totalSteps = (steps.size + liveWorkSteps.size).coerceAtLeast(1)
     val headerTitle = when {
-        isRunning -> activeStepLabel?.takeIf { it.isNotBlank() } ?: "Working with Agy..."
+        isRunning -> liveActionText ?: activeStepLabel?.takeIf { it.isNotBlank() } ?: "Working with Agy..."
         totalSteps == 1 -> "Completed 1 step"
         else -> "Completed $totalSteps steps"
     }
@@ -1442,13 +1657,42 @@ private fun GeminiThinkingTimelineCard(
                     fontWeight = FontWeight.Medium
                 )
             }
-            Text(
-                text = if (expanded) "Hide" else "Details",
-                style = MaterialTheme.typography.labelSmall,
-                color = Color(0xFF38BDF8),
-                fontWeight = FontWeight.SemiBold,
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.padding(start = 8.dp)
-            )
+            ) {
+                if (isRunning) {
+                    Text(
+                        text = elapsedText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF94A3B8),
+                        fontFamily = FontFamily.Monospace
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0x33EF4444))
+                            .clickable {
+                                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.stopActiveTask()
+                            }
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = "Stop",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFF87171),
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                Text(
+                    text = if (expanded) "Hide" else "Details",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFF38BDF8),
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
         }
 
         AnimatedVisibility(visible = expanded) {

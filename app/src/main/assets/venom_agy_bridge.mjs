@@ -219,6 +219,8 @@ async function autoLaunchWebsitePreview(touchedFiles, workspaceDir, replyText) {
 
 
 let activeLoginChild = null;
+let activeStreamChild = null;
+let cachedExtensions = { agents: [], mcpServers: [], plugins: [], conversations: [], updatedAt: 0 };
 let activeLoginOutput = "";
 
 function runCmd(args, opts = {}) {
@@ -446,15 +448,18 @@ async function collectAgyStatus() {
     pluginRes = empty;
     convRes = empty;
   } else {
-    [verRes, usageRes, modelsRes, agentsRes, mcpRes, pluginRes, convRes] = await Promise.all([
+    // Phase 3 Turbo Sync: only run lightweight core probes (--version, usage, models);
+    // agents/mcp/plugins/conversations are lazy-loaded on demand via GET /v1/extensions.
+    [verRes, usageRes, modelsRes] = await Promise.all([
       runCmd(["--version"], { timeoutMs: 8000 }),
-      runCmd(["usage"], { timeoutMs: 18000 }),
-      runCmd(["models"], { timeoutMs: 18000 }),
-      runCmd(["agents"], { timeoutMs: 10000 }),
-      runCmd(["mcp", "list"], { timeoutMs: 10000 }),
-      runCmd(["plugin", "list"], { timeoutMs: 10000 }),
-      runCmd(["conversations", "list"], { timeoutMs: 10000 }),
+      runCmd(["usage"], { timeoutMs: 16000 }),
+      runCmd(["models"], { timeoutMs: 16000 }),
     ]);
+    const empty = { ok: false, stdout: "", stderr: "" };
+    agentsRes = empty;
+    mcpRes = empty;
+    pluginRes = empty;
+    convRes = empty;
   }
   const agyInstalled = verRes.ok && Boolean(stripAnsi(verRes.stdout));
   const cliVersion = agyInstalled ? (stripAnsi(verRes.stdout).split(/\r?\n/)[0] || "installed") : "not-installed";
@@ -527,10 +532,10 @@ async function collectAgyStatus() {
     quotaMetrics: resolvedQuotaMetrics,
     models: resolvedModels,
     modelEntries: resolvedEntries,
-    agents: parseSimpleList(agentsRes.stdout),
-    mcpServers: parseSimpleList(mcpRes.stdout),
-    plugins: parseSimpleList(pluginRes.stdout),
-    conversations: parseSimpleList(convRes.stdout),
+    agents: cachedExtensions.agents,
+    mcpServers: cachedExtensions.mcpServers,
+    plugins: cachedExtensions.plugins,
+    conversations: cachedExtensions.conversations,
     uptimeSec: Math.floor((Date.now() - STARTED_AT) / 1000),
     pid: process.pid,
   };
@@ -852,6 +857,38 @@ const server = http.createServer(async (req, res) => {
     const forceFresh = (req.url || "").includes("fresh=1");
     const st = await getCachedOrFreshStatus(forceFresh);
     return sendJson(res, 200, st);
+  }
+
+  if (req.method === "GET" && url === "/v1/extensions") {
+    const [agentsRes, mcpRes, pluginRes, convRes] = await Promise.all([
+      runCmd(["agents"], { timeoutMs: 10000 }),
+      runCmd(["mcp", "list"], { timeoutMs: 10000 }),
+      runCmd(["plugin", "list"], { timeoutMs: 10000 }),
+      runCmd(["conversations", "list"], { timeoutMs: 10000 }),
+    ]);
+    cachedExtensions = {
+      agents: parseSimpleList(agentsRes.stdout),
+      mcpServers: parseSimpleList(mcpRes.stdout),
+      plugins: parseSimpleList(pluginRes.stdout),
+      conversations: parseSimpleList(convRes.stdout),
+      updatedAt: Date.now(),
+    };
+    if (cachedStatus) {
+      cachedStatus = { ...cachedStatus, ...cachedExtensions };
+    }
+    return sendJson(res, 200, { ok: true, ...cachedExtensions });
+  }
+
+  if (req.method === "POST" && url === "/v1/chat/stop") {
+    let stopped = false;
+    if (activeStreamChild) {
+      try {
+        activeStreamChild.kill("SIGTERM");
+        stopped = true;
+      } catch {}
+      activeStreamChild = null;
+    }
+    return sendJson(res, 200, { ok: true, stopped, message: stopped ? "Active Agy task stopped." : "No running Agy task." });
   }
 
   if (req.method === "GET" && url === "/v1/quota") {
@@ -1233,10 +1270,18 @@ const server = http.createServer(async (req, res) => {
       detail: `mode=${validMode}${validEffort && !/(?:^|[-_])(none|low|medium|high|xhigh|max)$/i.test(model) ? ` • effort=${validEffort}` : ""}`,
     });
 
+    if (activeStreamChild) {
+      try { activeStreamChild.kill("SIGTERM"); } catch {}
+      activeStreamChild = null;
+    }
     const child = spawn(AGY_BIN, args, {
       cwd: effectiveCwd,
       env: AGY_ENV,
       stdio: ["ignore", "pipe", "pipe"],
+    });
+    activeStreamChild = child;
+    child.once("exit", () => {
+      if (activeStreamChild === child) activeStreamChild = null;
     });
 
     let stdoutBuf = "";

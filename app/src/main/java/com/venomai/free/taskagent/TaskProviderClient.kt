@@ -1242,6 +1242,53 @@ class TaskProviderClient(context: Context) {
         }
     }
 
+    data class AgyExtensionsResult(
+        val agents: List<String> = emptyList(),
+        val mcpServers: List<String> = emptyList(),
+        val plugins: List<String> = emptyList(),
+        val conversations: List<String> = emptyList()
+    )
+
+    suspend fun fetchAgyExtensions(bridgeBaseUrl: String): Result<AgyExtensionsResult> = withContext(Dispatchers.IO) {
+        val base = normalizeBridgeBaseUrl(bridgeBaseUrl)
+        runCatching {
+            val req = Request.Builder()
+                .url("$base/v1/extensions")
+                .get()
+                .addHeader("Accept", "application/json")
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) error("Bridge HTTP ${resp.code}: $raw")
+                val root = json.parseToJsonElement(raw).jsonObject
+                fun listOfKey(k: String) =
+                    (root[k] as? JsonArray)?.mapNotNull { runCatching { it.jsonPrimitive.contentOrNull }.getOrNull() }?.filter { it.isNotBlank() }.orEmpty()
+                AgyExtensionsResult(
+                    agents = listOfKey("agents"),
+                    mcpServers = listOfKey("mcpServers"),
+                    plugins = listOfKey("plugins"),
+                    conversations = listOfKey("conversations")
+                )
+            }
+        }
+    }
+
+    suspend fun stopAgyStream(bridgeBaseUrl: String): Result<String> = withContext(Dispatchers.IO) {
+        val base = normalizeBridgeBaseUrl(bridgeBaseUrl)
+        runCatching {
+            val req = Request.Builder()
+                .url("$base/v1/chat/stop")
+                .post("{}".toRequestBody(jsonMedia))
+                .addHeader("Accept", "application/json")
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                val root = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull()
+                root?.get("message")?.jsonPrimitive?.contentOrNull ?: "Stopped active Agy task."
+            }
+        }
+    }
+
     suspend fun logoutAgyBridge(bridgeBaseUrl: String): Result<String> = withContext(Dispatchers.IO) {
         val base = normalizeBridgeBaseUrl(bridgeBaseUrl)
         runCatching {
