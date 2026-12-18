@@ -1,12 +1,15 @@
 package com.venomai.free.data.live
 import com.venomai.free.config.DeveloperIdentity
 
+import android.Manifest
 import android.app.Notification
+import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
@@ -18,6 +21,7 @@ import com.venomai.free.VenomApplication
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import java.util.concurrent.atomic.AtomicBoolean
 
 enum class LiveNotificationAction {
     TOGGLE_MUTE,
@@ -40,29 +44,62 @@ class LiveSessionService : Service() {
     private var currentStatus = "Live voice session active"
     private var isWakeWordStandby = false
     private var isBackgroundGuardMode = false
+    private var foregroundStarted = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onCreate() {
+        super.onCreate()
+        isServiceRunning.set(true)
+        ensureNotificationChannel()
+        // Android 12-16 strict FGS contract: promote immediately in onCreate() so even if
+        // stopService() or an early-return action arrives right after startForegroundService(),
+        // AMS never throws ForegroundServiceDidNotStartInTimeException.
+        promoteToForegroundSafely(preferMicrophone = false)
+    }
+
+    override fun onDestroy() {
+        isServiceRunning.set(false)
+        foregroundStarted = false
+        super.onDestroy()
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        ensureNotificationChannel()
         when (intent?.action) {
             ACTION_STOP -> {
-                stopForeground(STOP_FOREGROUND_REMOVE)
+                if (!foregroundStarted) {
+                    promoteToForegroundSafely(preferMicrophone = false)
+                }
+                runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+                foregroundStarted = false
                 stopSelf()
                 return START_NOT_STICKY
             }
             ACTION_NOTIF_STOP -> {
+                if (!foregroundStarted) {
+                    promoteToForegroundSafely(preferMicrophone = false)
+                }
                 LiveSessionControlBus.emit(LiveNotificationAction.STOP_SESSION)
-                stopForeground(STOP_FOREGROUND_REMOVE)
+                runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+                foregroundStarted = false
                 stopSelf()
                 return START_NOT_STICKY
             }
             ACTION_NOTIF_STOP_WAKE_WORD -> {
+                if (!foregroundStarted) {
+                    promoteToForegroundSafely(preferMicrophone = false)
+                }
                 LiveSessionControlBus.emit(LiveNotificationAction.STOP_WAKE_WORD)
-                stopForeground(STOP_FOREGROUND_REMOVE)
+                runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+                foregroundStarted = false
                 stopSelf()
                 return START_NOT_STICKY
             }
             ACTION_NOTIF_TOGGLE_MUTE -> {
+                if (!foregroundStarted) {
+                    promoteToForegroundSafely(preferMicrophone = false)
+                }
                 LiveSessionControlBus.emit(LiveNotificationAction.TOGGLE_MUTE)
                 return START_STICKY
             }
@@ -84,8 +121,12 @@ class LiveSessionService : Service() {
                 isBackgroundGuardMode = false
                 currentMuted = intent.getBooleanExtra(EXTRA_MUTED, currentMuted)
                 currentStatus = intent.getStringExtra(EXTRA_STATUS) ?: currentStatus
-                val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-                nm?.notify(NOTIFICATION_ID, buildNotification(currentMuted, currentStatus))
+                if (!foregroundStarted) {
+                    promoteToForegroundSafely(preferMicrophone = !currentMuted)
+                } else {
+                    val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                    runCatching { nm?.notify(NOTIFICATION_ID, buildNotification(currentMuted, currentStatus)) }
+                }
                 return START_STICKY
             }
             else -> {
@@ -96,32 +137,88 @@ class LiveSessionService : Service() {
             }
         }
 
+        promoteToForegroundSafely(preferMicrophone = !isBackgroundGuardMode)
+        return START_STICKY
+    }
+
+    private fun ensureNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            if (nm.getNotificationChannel(VenomApplication.CHANNEL_LIVE_VOICE) == null) {
+                val channel = NotificationChannel(
+                    VenomApplication.CHANNEL_LIVE_VOICE,
+                    "${DeveloperIdentity.APP_NAME} Live Voice",
+                    NotificationManager.IMPORTANCE_LOW
+                ).apply {
+                    setShowBadge(false)
+                    setSound(null, null)
+                }
+                runCatching { nm.createNotificationChannel(channel) }
+            }
+        }
+    }
+
+    private fun hasRecordAudioPermission(): Boolean {
+        return ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun promoteToForegroundSafely(preferMicrophone: Boolean) {
         val notification = buildNotification(currentMuted, currentStatus)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val fgsType = if (isBackgroundGuardMode) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val wantsMic = preferMicrophone && !isBackgroundGuardMode && hasRecordAudioPermission()
+            val primaryType = when {
+                wantsMic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ->
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE ->
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-                } else {
-                    0
-                }
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-            } else {
-                0
+                else -> 0
             }
-            if (fgsType != 0) {
+
+            val promoted = tryStartForegroundWithType(notification, primaryType)
+            if (!promoted && primaryType != ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+            ) {
+                // Fallback if OS blocks microphone FGS type (e.g. background launch on Android 14/15/16)
+                if (tryStartForegroundWithType(notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)) {
+                    foregroundStarted = true
+                    return
+                }
+            }
+            if (promoted) {
+                foregroundStarted = true
+                return
+            }
+            runCatching {
+                startForeground(NOTIFICATION_ID, notification)
+                foregroundStarted = true
+            }
+        } else {
+            runCatching {
+                startForeground(NOTIFICATION_ID, notification)
+                foregroundStarted = true
+            }
+        }
+    }
+
+    private fun tryStartForegroundWithType(notification: Notification, fgsType: Int): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && fgsType != 0) {
                 startForeground(NOTIFICATION_ID, notification, fgsType)
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+            true
+        } catch (_: Throwable) {
+            false
         }
-        return START_STICKY
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        foregroundStarted = false
         stopSelf(startId)
     }
 
@@ -211,6 +308,7 @@ class LiveSessionService : Service() {
     }
 
     companion object {
+        private val isServiceRunning = AtomicBoolean(false)
         private const val NOTIFICATION_ID = VenomApplication.UNIFIED_FOREGROUND_NOTIFICATION_ID
         private const val ACTION_START = "com.venomai.free.ACTION_START_LIVE"
         private const val ACTION_UPDATE = "com.venomai.free.ACTION_UPDATE_LIVE"
@@ -227,12 +325,12 @@ class LiveSessionService : Service() {
             context: Context,
             status: String = "Event Triggers & Gemini Live Alerts active in background"
         ) {
-            val intent = Intent(context, LiveSessionService::class.java).apply {
+            val intent = Intent(context.applicationContext, LiveSessionService::class.java).apply {
                 action = ACTION_START_BACKGROUND_GUARD
                 putExtra(EXTRA_STATUS, status)
             }
             try {
-                ContextCompat.startForegroundService(context, intent)
+                ContextCompat.startForegroundService(context.applicationContext, intent)
             } catch (_: Exception) {
                 // Safe fallback if OS restricts background FGS start
             }
@@ -242,51 +340,55 @@ class LiveSessionService : Service() {
             context: Context,
             status: String = "Listening offline for 'Hey Venom'"
         ) {
-            val intent = Intent(context, LiveSessionService::class.java).apply {
+            val intent = Intent(context.applicationContext, LiveSessionService::class.java).apply {
                 action = ACTION_START_WAKE_WORD
                 putExtra(EXTRA_STATUS, status)
             }
             try {
-                ContextCompat.startForegroundService(context, intent)
+                ContextCompat.startForegroundService(context.applicationContext, intent)
             } catch (_: Exception) {
                 // Safe fallback if background start restricted
             }
         }
 
         fun start(context: Context, isMuted: Boolean = false, status: String = "Listening on Gemini Live") {
-            val intent = Intent(context, LiveSessionService::class.java).apply {
+            val intent = Intent(context.applicationContext, LiveSessionService::class.java).apply {
                 action = ACTION_START
                 putExtra(EXTRA_MUTED, isMuted)
                 putExtra(EXTRA_STATUS, status)
             }
             try {
-                ContextCompat.startForegroundService(context, intent)
+                ContextCompat.startForegroundService(context.applicationContext, intent)
             } catch (_: Exception) {
                 // Safe fallback if background start restricted
             }
         }
 
         fun updateState(context: Context, isMuted: Boolean, status: String) {
-            val intent = Intent(context, LiveSessionService::class.java).apply {
+            if (!isServiceRunning.get()) return
+            val intent = Intent(context.applicationContext, LiveSessionService::class.java).apply {
                 action = ACTION_UPDATE
                 putExtra(EXTRA_MUTED, isMuted)
                 putExtra(EXTRA_STATUS, status)
             }
             try {
-                context.startService(intent)
+                context.applicationContext.startService(intent)
             } catch (_: Exception) {
                 // Ignore if service not running
             }
         }
 
         fun stop(context: Context) {
-            val intent = Intent(context, LiveSessionService::class.java).apply {
-                action = ACTION_STOP
+            val appCtx = context.applicationContext
+            if (isServiceRunning.get()) {
+                val stopIntent = Intent(appCtx, LiveSessionService::class.java).apply {
+                    action = ACTION_STOP
+                }
+                val sent = runCatching { appCtx.startService(stopIntent); true }.getOrDefault(false)
+                if (sent) return
             }
-            try {
-                context.stopService(intent)
-            } catch (_: Exception) {
-                // Ignore
+            runCatching {
+                appCtx.stopService(Intent(appCtx, LiveSessionService::class.java))
             }
         }
     }
