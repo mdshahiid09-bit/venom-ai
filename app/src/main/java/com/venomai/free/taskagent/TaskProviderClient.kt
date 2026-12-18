@@ -1345,12 +1345,15 @@ class TaskProviderClient(context: Context) {
         }
     }
 
-    suspend fun stopAgyStream(bridgeBaseUrl: String): Result<String> = withContext(Dispatchers.IO) {
+    suspend fun stopAgyStream(bridgeBaseUrl: String, sessionId: String? = null): Result<String> = withContext(Dispatchers.IO) {
         val base = normalizeBridgeBaseUrl(bridgeBaseUrl)
         runCatching {
+            val stopPayload = buildJsonObject {
+                if (!sessionId.isNullOrBlank()) put("sessionId", sessionId)
+            }
             val req = Request.Builder()
                 .url("$base/v1/chat/stop")
-                .post("{}".toRequestBody(jsonMedia))
+                .post(stopPayload.toString().toRequestBody(jsonMedia))
                 .addHeader("Accept", "application/json")
                 .build()
             httpClient.newCall(req).execute().use { resp ->
@@ -1497,6 +1500,7 @@ class TaskProviderClient(context: Context) {
         workspaceDir: String,
         systemPrompt: String,
         turns: List<AgentConversationTurn>,
+        sessionId: String = "default",
         onLiveStep: (LiveWorkStep) -> Unit,
         onTextDelta: (String) -> Unit
     ): AgyStreamResult = withContext(Dispatchers.IO) {

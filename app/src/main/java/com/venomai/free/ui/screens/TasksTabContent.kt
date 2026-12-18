@@ -119,7 +119,6 @@ import java.util.Locale
  * inline media/file preview/download/modify cards, 2s subtle hidden terminal chip,
  * and destructive action confirmation card.
  */
-@Composable
 private object TasksUiTokens {
     val SurfaceDark = Color(0xFF0C1322)
     val SurfaceElevated = Color(0xFF111A2E)
@@ -140,6 +139,7 @@ private object TasksUiTokens {
     val RadiusComposer = 28.dp
 }
 
+@Composable
 fun TasksTabBody(
     taskState: TaskAgentUiState,
     onSubmitTask: (String, List<ChatAttachment>) -> Unit,

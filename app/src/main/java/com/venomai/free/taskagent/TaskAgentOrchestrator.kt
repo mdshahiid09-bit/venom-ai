@@ -52,6 +52,8 @@ class TaskAgentOrchestrator(
     val dispatchGuard = TaskDispatchGuard()
     @Volatile var activeWebsiteProjectDir: String? = null
     @Volatile private var lastVoiceMilestoneMs: Long = 0L
+    private val sessionLiveStepsMap = java.util.concurrent.ConcurrentHashMap<String, List<LiveWorkStep>>()
+    private val sessionJobsMap = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Job>()
 
     private val _uiState = MutableStateFlow(TaskAgentUiState())
     val uiState: StateFlow<TaskAgentUiState> = _uiState.asStateFlow()
@@ -102,11 +104,27 @@ class TaskAgentOrchestrator(
             providerClient.preferNativeTermuxBridge = cfg.preferNativeTermuxBridge
             val cached = configStore.loadCachedModels(cfg.primaryProvider)
             val hist = if (cfg.keepTaskHistory) configStore.loadHistory() else emptyList()
+            val loadedSessions = if (cfg.keepTaskHistory) configStore.loadSessions() else emptyList()
+            val initialSessions = if (loadedSessions.isNotEmpty()) {
+                loadedSessions
+            } else {
+                listOf(
+                    AgySessionRecord(
+                        id = "default",
+                        title = hist.firstOrNull { it.role == TaskMessageRole.USER }?.text?.trim()?.take(32)?.ifBlank { "Session 1" } ?: "Session 1",
+                        messages = hist
+                    )
+                )
+            }
+            val savedActiveId = configStore.loadActiveSessionId()
+            val activeSession = initialSessions.firstOrNull { it.id == savedActiveId } ?: initialSessions.first()
             val trash = fileEngine.listTrash()
             _uiState.update {
                 it.copy(
                     config = cfg,
-                    messages = hist,
+                    messages = activeSession.messages,
+                    sessions = initialSessions,
+                    activeSessionId = activeSession.id,
                     hasPrimaryKey = configStore.getProviderApiKey(cfg.primaryProvider).isNotBlank(),
                     hasFallbackKey = configStore.getProviderApiKey(cfg.fallbackProvider).isNotBlank() || configStore.getFallbackApiKey().isNotBlank(),
                     hasImageKey = configStore.getImageApiKey().isNotBlank(),
@@ -260,8 +278,17 @@ class TaskAgentOrchestrator(
     }
 
     fun clearHistory() {
-        _uiState.update { it.copy(messages = emptyList(), pendingConfirmation = null) }
-        scope.launch { configStore.clearHistory() }
+        val sid = _uiState.value.activeSessionId
+        _uiState.update { st ->
+            val updatedSessions = st.sessions.map { s ->
+                if (s.id == sid) s.copy(messages = emptyList(), updatedAtMs = System.currentTimeMillis()) else s
+            }
+            st.copy(messages = emptyList(), sessions = updatedSessions, pendingConfirmation = null)
+        }
+        scope.launch {
+            configStore.clearHistory()
+            configStore.saveSessions(_uiState.value.sessions)
+        }
     }
 
     fun refreshTrash() {
@@ -446,18 +473,155 @@ class TaskAgentOrchestrator(
     }
 
     fun stopActiveTask(onDone: (String) -> Unit = {}) {
+        stopSession(_uiState.value.activeSessionId, onDone)
+    }
+
+    fun stopSession(sessionId: String, onDone: (String) -> Unit = {}) {
         val url = _uiState.value.config.effectiveBaseUrl(TaskAiProvider.ANTIGRAVITY_CLI)
-        _uiState.update {
-            it.copy(
-                isRunning = false,
-                activeStepLabel = null,
-                streamingPreviewText = ""
+        sessionJobsMap.remove(sessionId)?.cancel()
+        sessionLiveStepsMap.remove(sessionId)
+        _uiState.update { st ->
+            val nextRunning = st.runningSessionIds - sessionId
+            val nextStarts = st.runningSessionStartMs - sessionId
+            val nextLabels = st.runningSessionStepLabels - sessionId
+            val isActive = st.activeSessionId == sessionId
+            st.copy(
+                runningSessionIds = nextRunning,
+                runningSessionStartMs = nextStarts,
+                runningSessionStepLabels = nextLabels,
+                isRunning = if (isActive) false else (st.activeSessionId in nextRunning),
+                activeStepLabel = if (isActive) null else st.activeStepLabel,
+                liveWorkSteps = if (isActive) emptyList() else st.liveWorkSteps,
+                streamingPreviewText = if (isActive) "" else st.streamingPreviewText
             )
         }
         scope.launch {
-            val res = providerClient.stopAgyStream(url)
-            onDone(res.getOrElse { "Stopped active task." })
+            val res = providerClient.stopAgyStream(url, sessionId)
+            onDone(res.getOrElse { "Stopped session." })
         }
+    }
+
+    fun createNewSession(
+        workspaceDir: String = "",
+        modelId: String = "",
+        effort: String = ""
+    ): String {
+        val newId = UUID.randomUUID().toString()
+        val count = _uiState.value.sessions.size + 1
+        val rec = AgySessionRecord(
+            id = newId,
+            title = "New Chat $count",
+            workspaceDir = workspaceDir.trim(),
+            modelId = modelId.trim(),
+            effort = effort.trim()
+        )
+        _uiState.update { st ->
+            st.copy(
+                sessions = listOf(rec) + st.sessions,
+                activeSessionId = newId,
+                messages = emptyList(),
+                isRunning = false,
+                activeStepLabel = null,
+                liveWorkSteps = emptyList(),
+                streamingPreviewText = ""
+            )
+        }
+        configStore.saveActiveSessionId(newId)
+        scope.launch { configStore.saveSessions(_uiState.value.sessions) }
+        return newId
+    }
+
+    fun switchSession(sessionId: String) {
+        val target = _uiState.value.sessions.firstOrNull { it.id == sessionId } ?: return
+        _uiState.update { st ->
+            val runningNow = sessionId in st.runningSessionIds
+            st.copy(
+                activeSessionId = sessionId,
+                messages = target.messages,
+                isRunning = runningNow,
+                activeStepLabel = if (runningNow) st.runningSessionStepLabels[sessionId] else null,
+                liveWorkSteps = if (runningNow) sessionLiveStepsMap[sessionId].orEmpty() else emptyList(),
+                streamingPreviewText = ""
+            )
+        }
+        configStore.saveActiveSessionId(sessionId)
+    }
+
+    fun renameSession(sessionId: String, newTitle: String) {
+        val clean = newTitle.trim().take(48)
+        if (clean.isBlank()) return
+        _uiState.update { st ->
+            st.copy(
+                sessions = st.sessions.map { s ->
+                    if (s.id == sessionId) s.copy(title = clean, updatedAtMs = System.currentTimeMillis()) else s
+                }
+            )
+        }
+        scope.launch { configStore.saveSessions(_uiState.value.sessions) }
+    }
+
+    fun togglePinSession(sessionId: String) {
+        _uiState.update { st ->
+            st.copy(
+                sessions = st.sessions.map { s ->
+                    if (s.id == sessionId) s.copy(pinned = !s.pinned) else s
+                }
+            )
+        }
+        scope.launch { configStore.saveSessions(_uiState.value.sessions) }
+    }
+
+    fun deleteSession(sessionId: String) {
+        if (sessionId in _uiState.value.runningSessionIds) {
+            stopSession(sessionId)
+        }
+        var nextActiveId = ""
+        _uiState.update { st ->
+            val remaining = st.sessions.filterNot { it.id == sessionId }
+            val finalSessions = remaining.ifEmpty {
+                listOf(AgySessionRecord(id = UUID.randomUUID().toString(), title = "New Chat 1"))
+            }
+            val nextActive = if (st.activeSessionId == sessionId) finalSessions.first() else (finalSessions.firstOrNull { it.id == st.activeSessionId } ?: finalSessions.first())
+            nextActiveId = nextActive.id
+            val runningNow = nextActive.id in st.runningSessionIds
+            st.copy(
+                sessions = finalSessions,
+                activeSessionId = nextActive.id,
+                messages = nextActive.messages,
+                isRunning = runningNow,
+                activeStepLabel = if (runningNow) st.runningSessionStepLabels[nextActive.id] else null,
+                liveWorkSteps = if (runningNow) sessionLiveStepsMap[nextActive.id].orEmpty() else emptyList(),
+                streamingPreviewText = ""
+            )
+        }
+        if (nextActiveId.isNotBlank()) configStore.saveActiveSessionId(nextActiveId)
+        scope.launch { configStore.saveSessions(_uiState.value.sessions) }
+    }
+
+    fun updateSessionWorkspace(sessionId: String, workspaceDir: String) {
+        _uiState.update { st ->
+            st.copy(
+                sessions = st.sessions.map { s ->
+                    if (s.id == sessionId) s.copy(workspaceDir = workspaceDir.trim(), updatedAtMs = System.currentTimeMillis()) else s
+                }
+            )
+        }
+        scope.launch { configStore.saveSessions(_uiState.value.sessions) }
+    }
+
+    fun updateSessionModel(sessionId: String, modelId: String, effort: String = "") {
+        _uiState.update { st ->
+            st.copy(
+                sessions = st.sessions.map { s ->
+                    if (s.id == sessionId) s.copy(
+                        modelId = modelId.trim(),
+                        effort = effort.trim(),
+                        updatedAtMs = System.currentTimeMillis()
+                    ) else s
+                }
+            )
+        }
+        scope.launch { configStore.saveSessions(_uiState.value.sessions) }
     }
 
     fun readFileAndDiff(filePath: String, onResult: (Result<TaskProviderClient.FileCodeDiffResult>) -> Unit) {
@@ -818,16 +982,19 @@ class TaskAgentOrchestrator(
         if (cleanPrompt.isBlank() && attachments.isEmpty()) return
 
         val mode = if (fromGeminiLive) TaskInputMode.ASK_OR_TASK else _uiState.value.inputMode
-        scope.launch {
-            executePromptSuspend(cleanPrompt, attachments, mode, fromGeminiLive)
+        val targetSid = _uiState.value.activeSessionId
+        val job = scope.launch {
+            executePromptSuspend(cleanPrompt, attachments, mode, fromGeminiLive, targetSid)
         }
+        sessionJobsMap[targetSid] = job
     }
 
     suspend fun executePromptSuspend(
         prompt: String,
         attachments: List<ChatAttachment> = emptyList(),
         mode: TaskInputMode = TaskInputMode.ASK_OR_TASK,
-        fromGeminiLive: Boolean = false
+        fromGeminiLive: Boolean = false,
+        targetSessionId: String = _uiState.value.activeSessionId
     ): String {
         val cfg = _uiState.value.config
         val userArtifacts = attachments.mapNotNull { att ->
@@ -848,7 +1015,8 @@ class TaskAgentOrchestrator(
             )
         }
 
-        appendMessage(
+        appendMessageToSession(
+            targetSessionId,
             TaskChatMessage(
                 id = UUID.randomUUID().toString(),
                 role = TaskMessageRole.USER,
@@ -866,7 +1034,7 @@ class TaskAgentOrchestrator(
         return when (mode) {
             TaskInputMode.GENERATE_IMAGE -> runImageGeneration(cfg, prompt, fromGeminiLive)
             TaskInputMode.GENERATE_VIDEO -> runVideoGeneration(cfg, prompt, fromGeminiLive)
-            TaskInputMode.ASK_OR_TASK -> runMultiStepTaskAgent(cfg, prompt, attachments, fromGeminiLive)
+            TaskInputMode.ASK_OR_TASK -> runMultiStepTaskAgent(cfg, prompt, attachments, fromGeminiLive, targetSessionId)
         }
     }
 
@@ -954,7 +1122,8 @@ class TaskAgentOrchestrator(
         cfg: TaskAgentConfig,
         prompt: String,
         attachments: List<ChatAttachment>,
-        fromGeminiLive: Boolean
+        fromGeminiLive: Boolean,
+        targetSessionId: String = _uiState.value.activeSessionId
     ): String {
         _uiState.update { it.copy(isRunning = true, activeStepLabel = "Thinking with ${cfg.primaryProvider.displayName}...") }
 
@@ -1020,28 +1189,51 @@ class TaskAgentOrchestrator(
             else -> candidateModel
         }
 
-        // Dedicated Antigravity CLI (agy) real-time streaming execution
+        // Dedicated Antigravity CLI (agy) real-time streaming execution (supports up to 3 true parallel sessions)
         if (cfg.primaryProvider == TaskAiProvider.ANTIGRAVITY_CLI) {
-            val workspaceDir = if (cfg.codingWorkspaceMode == "CUSTOM" && cfg.customCodingWorkspacePath.isNotBlank()) {
+            val currentRunning = _uiState.value.runningSessionIds
+            if (targetSessionId !in currentRunning && currentRunning.size >= 3) {
+                val limitErr = "Max 3 parallel Agy sessions are already running. Stop one session or wait for it to finish."
+                appendMessageToSession(
+                    targetSessionId,
+                    TaskChatMessage(
+                        id = UUID.randomUUID().toString(),
+                        role = TaskMessageRole.ASSISTANT,
+                        text = limitErr,
+                        isError = true
+                    )
+                )
+                return limitErr
+            }
+            val sessionRec = _uiState.value.sessions.firstOrNull { it.id == targetSessionId }
+            val workspaceDir = sessionRec?.workspaceDir?.takeIf { it.isNotBlank() } ?: if (cfg.codingWorkspaceMode == "CUSTOM" && cfg.customCodingWorkspacePath.isNotBlank()) {
                 cfg.customCodingWorkspacePath.trim()
             } else {
                 com.venomai.free.terminal.VenomLinuxSandbox.getBigWorkspaceRoot(appContext).absolutePath
             }
-            val effectiveModel = selectedModel.ifBlank {
+            val effectiveModel = sessionRec?.modelId?.takeIf { it.isNotBlank() } ?: selectedModel.ifBlank {
                 _uiState.value.agyBridgeStatus.models.firstOrNull().orEmpty()
             }
-            _uiState.update {
-                it.copy(
-                    liveWorkSteps = emptyList(),
-                    streamingPreviewText = "",
-                    activeStepLabel = "Connecting to Antigravity CLI (${effectiveModel.ifBlank { "default" }})..."
+            val effectiveEffort = sessionRec?.effort?.takeIf { it.isNotBlank() } ?: cfg.agyEffort
+            val startLabel = "Connecting to Antigravity CLI (${effectiveModel.ifBlank { "default" }})..."
+            sessionLiveStepsMap[targetSessionId] = emptyList()
+            _uiState.update { st ->
+                val isActive = st.activeSessionId == targetSessionId
+                st.copy(
+                    runningSessionIds = st.runningSessionIds + targetSessionId,
+                    runningSessionStartMs = st.runningSessionStartMs + (targetSessionId to System.currentTimeMillis()),
+                    runningSessionStepLabels = st.runningSessionStepLabels + (targetSessionId to startLabel),
+                    isRunning = if (isActive) true else st.isRunning,
+                    liveWorkSteps = if (isActive) emptyList() else st.liveWorkSteps,
+                    streamingPreviewText = if (isActive) "" else st.streamingPreviewText,
+                    activeStepLabel = if (isActive) startLabel else st.activeStepLabel
                 )
             }
 
             val streamRes = providerClient.streamAgyBridgeChat(
                 bridgeBaseUrl = cfg.effectiveBaseUrl(TaskAiProvider.ANTIGRAVITY_CLI),
                 modelId = effectiveModel,
-                effort = cfg.agyEffort,
+                effort = effectiveEffort,
                 mode = cfg.agyMode,
                 agentName = cfg.agyAgent,
                 sandboxMode = cfg.agySandbox,
@@ -1049,11 +1241,16 @@ class TaskAgentOrchestrator(
                 workspaceDir = workspaceDir,
                 systemPrompt = buildAntigravitySystemPrompt(cfg, workspaceDir),
                 turns = conversation,
+                sessionId = targetSessionId,
                 onLiveStep = { liveStep ->
+                    val updatedSteps = ((sessionLiveStepsMap[targetSessionId] ?: emptyList()) + liveStep).takeLast(60)
+                    sessionLiveStepsMap[targetSessionId] = updatedSteps
                     _uiState.update { st ->
+                        val isActive = st.activeSessionId == targetSessionId
                         st.copy(
-                            activeStepLabel = liveStep.title,
-                            liveWorkSteps = (st.liveWorkSteps + liveStep).takeLast(60)
+                            runningSessionStepLabels = st.runningSessionStepLabels + (targetSessionId to liveStep.title),
+                            activeStepLabel = if (isActive) liveStep.title else st.activeStepLabel,
+                            liveWorkSteps = if (isActive) updatedSteps else st.liveWorkSteps
                         )
                     }
                     if (fromGeminiLive && cfg.agyVoiceMilestonesEnabled) {
@@ -1067,41 +1264,42 @@ class TaskAgentOrchestrator(
                 },
                 onTextDelta = { partial ->
                     _uiState.update { st ->
-                        st.copy(streamingPreviewText = partial)
+                        if (st.activeSessionId == targetSessionId) st.copy(streamingPreviewText = partial) else st
                     }
                 }
             )
 
-            val capturedSteps = _uiState.value.liveWorkSteps
+            val capturedSteps = sessionLiveStepsMap.remove(targetSessionId).orEmpty()
+            sessionJobsMap.remove(targetSessionId)
             if (!streamRes.success) {
-                _uiState.update {
-                    it.copy(
-                        isRunning = false,
-                        activeStepLabel = null,
-                        liveWorkSteps = emptyList(),
-                        streamingPreviewText = ""
+                _uiState.update { st ->
+                    val nextRunning = st.runningSessionIds - targetSessionId
+                    val isActive = st.activeSessionId == targetSessionId
+                    st.copy(
+                        runningSessionIds = nextRunning,
+                        runningSessionStartMs = st.runningSessionStartMs - targetSessionId,
+                        runningSessionStepLabels = st.runningSessionStepLabels - targetSessionId,
+                        isRunning = if (isActive) false else (st.activeSessionId in nextRunning),
+                        activeStepLabel = if (isActive) null else st.activeStepLabel,
+                        liveWorkSteps = if (isActive) emptyList() else st.liveWorkSteps,
+                        streamingPreviewText = if (isActive) "" else st.streamingPreviewText
                     )
                 }
                 if (streamRes.httpCode == 401) {
                     refreshAgyBridgeStatus()
                 }
                 val err = streamRes.errorMessage ?: "Antigravity CLI execution error."
-                appendAssistant(err, providerLabel = streamRes.usedProviderLabel, isError = true)
-                return err
-            }
-
-            // Persist real live steps into the collapsible timeline history before the final answer
-            capturedSteps.takeLast(50).forEach { ls ->
-                val detailSuffix = if (ls.detail.isNotBlank()) " — ${ls.detail}" else ""
-                appendMessage(
+                appendMessageToSession(
+                    targetSessionId,
                     TaskChatMessage(
                         id = UUID.randomUUID().toString(),
-                        role = TaskMessageRole.TOOL,
-                        text = "${ls.title}$detailSuffix",
-                        toolName = ls.icon,
-                        isError = ls.icon == "error"
+                        role = TaskMessageRole.ASSISTANT,
+                        text = err,
+                        providerLabel = streamRes.usedProviderLabel,
+                        isError = true
                     )
                 )
+                return err
             }
 
             // Auto-attach all files created or modified by Antigravity CLI in the workspace!
@@ -1127,28 +1325,59 @@ class TaskAgentOrchestrator(
             }
 
             val cleanFinal = sanitizeAssistantReply(streamRes.text)
-            _uiState.update {
-                it.copy(
-                    isRunning = false,
-                    activeStepLabel = null,
-                    liveWorkSteps = emptyList(),
-                    streamingPreviewText = ""
-                )
-            }
             val detectedLocalUrl = streamRes.previewUrl.ifBlank {
                 Regex("https?://(?:localhost|127\\.0\\.0\\.1):\\d+(?:/[^\\s`\"'<>()\\]]*)?", RegexOption.IGNORE_CASE)
                     .find(cleanFinal)?.value.orEmpty()
             }
-            appendMessage(
-                TaskChatMessage(
-                    id = UUID.randomUUID().toString(),
-                    role = TaskMessageRole.ASSISTANT,
-                    text = cleanFinal,
-                    providerLabel = streamRes.usedProviderLabel,
-                    artifacts = createdArtifacts,
-                    previewUrl = detectedLocalUrl
+            val batchMessages = buildList {
+                capturedSteps.takeLast(50).forEach { ls ->
+                    val detailSuffix = if (ls.detail.isNotBlank()) " — ${ls.detail}" else ""
+                    add(
+                        TaskChatMessage(
+                            id = UUID.randomUUID().toString(),
+                            role = TaskMessageRole.TOOL,
+                            text = "${ls.title}$detailSuffix",
+                            toolName = ls.icon,
+                            isError = ls.icon == "error"
+                        )
+                    )
+                }
+                add(
+                    TaskChatMessage(
+                        id = UUID.randomUUID().toString(),
+                        role = TaskMessageRole.ASSISTANT,
+                        text = cleanFinal,
+                        providerLabel = streamRes.usedProviderLabel,
+                        artifacts = createdArtifacts,
+                        previewUrl = detectedLocalUrl
+                    )
                 )
-            )
+            }
+            _uiState.update { st ->
+                val nextRunning = st.runningSessionIds - targetSessionId
+                val isActive = st.activeSessionId == targetSessionId
+                st.copy(
+                    runningSessionIds = nextRunning,
+                    runningSessionStartMs = st.runningSessionStartMs - targetSessionId,
+                    runningSessionStepLabels = st.runningSessionStepLabels - targetSessionId,
+                    isRunning = if (isActive) false else (st.activeSessionId in nextRunning),
+                    activeStepLabel = if (isActive) null else st.activeStepLabel,
+                    liveWorkSteps = if (isActive) emptyList() else st.liveWorkSteps,
+                    streamingPreviewText = if (isActive) "" else st.streamingPreviewText
+                )
+            }
+            appendMessagesToSession(targetSessionId, batchMessages)
+            if (detectedLocalUrl.isNotBlank() && cfg.autoOpenLocalhostPreview) {
+                runCatching {
+                    val viewIntent = android.content.Intent(
+                        android.content.Intent.ACTION_VIEW,
+                        android.net.Uri.parse(detectedLocalUrl)
+                    ).apply {
+                        addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    appContext.startActivity(viewIntent)
+                }
+            }
             if (!_uiState.value.agyBridgeStatus.bridgeOnline || !_uiState.value.agyBridgeStatus.authenticated) {
                 refreshAgyBridgeStatus()
             }
@@ -1936,10 +2165,54 @@ When all steps are complete, respond directly in natural ${cfg.preferredLanguage
     }
 
     private fun appendMessage(msg: TaskChatMessage) {
-        val updated = (_uiState.value.messages + msg).takeLast(80)
-        _uiState.update { it.copy(messages = updated) }
+        appendMessageToSession(_uiState.value.activeSessionId, msg)
+    }
+
+    private fun appendMessageToSession(sessionId: String, msg: TaskChatMessage) {
+        appendMessagesToSession(sessionId, listOf(msg))
+    }
+
+    private fun appendMessagesToSession(sessionId: String, msgs: List<TaskChatMessage>) {
+        if (msgs.isEmpty()) return
+        _uiState.update { st ->
+            val exists = st.sessions.any { it.id == sessionId }
+            val baseSessions = if (exists) st.sessions else {
+                listOf(AgySessionRecord(id = sessionId, title = "New Chat")) + st.sessions
+            }
+            val nextSessions = baseSessions.map { s ->
+                if (s.id != sessionId) s
+                else {
+                    val nextMsgs = (s.messages + msgs).takeLast(120)
+                    val firstUserMsg = msgs.firstOrNull { it.role == TaskMessageRole.USER }
+                    val shouldAutoTitle = firstUserMsg != null &&
+                        (s.title.startsWith("New Chat") || s.title == "Session 1") &&
+                        s.messages.none { it.role == TaskMessageRole.USER }
+                    val autoTitle = if (shouldAutoTitle) {
+                        firstUserMsg!!.text.replace("\n", " ").trim().take(34).ifBlank { s.title }
+                    } else s.title
+                    s.copy(
+                        title = autoTitle,
+                        messages = nextMsgs,
+                        updatedAtMs = System.currentTimeMillis()
+                    )
+                }
+            }
+            val isActive = st.activeSessionId == sessionId
+            val activeMsgs = if (isActive) {
+                nextSessions.firstOrNull { it.id == sessionId }?.messages ?: st.messages
+            } else st.messages
+            st.copy(
+                sessions = nextSessions,
+                messages = activeMsgs
+            )
+        }
         if (_uiState.value.config.keepTaskHistory) {
-            scope.launch { configStore.saveHistory(updated) }
+            scope.launch {
+                // Always read the latest _uiState snapshot at write time so earlier coroutines can NEVER overwrite newer messages!
+                val latest = _uiState.value
+                configStore.saveSessions(latest.sessions)
+                configStore.saveHistory(latest.messages)
+            }
         }
     }
 

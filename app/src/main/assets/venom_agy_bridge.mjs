@@ -221,7 +221,8 @@ async function autoLaunchWebsitePreview(touchedFiles, workspaceDir, replyText) {
 
 
 let activeLoginChild = null;
-let activeStreamChild = null;
+const activeStreamChildren = new Map();
+const MAX_PARALLEL_SESSIONS = 3;
 let cachedExtensions = { agents: [], mcpServers: [], plugins: [], conversations: [], updatedAt: 0 };
 let activeLoginOutput = "";
 
@@ -912,15 +913,35 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (req.method === "POST" && url === "/v1/chat/stop") {
+    const stopBody = await readJsonBody(req).catch(() => ({}));
+    const targetSid = String(stopBody.sessionId || "").trim();
     let stopped = false;
-    if (activeStreamChild) {
-      try {
-        activeStreamChild.kill("SIGTERM");
-        stopped = true;
-      } catch {}
-      activeStreamChild = null;
+    if (targetSid) {
+      const targetChild = activeStreamChildren.get(targetSid);
+      if (targetChild) {
+        try {
+          targetChild.kill("SIGTERM");
+          stopped = true;
+        } catch {}
+        activeStreamChildren.delete(targetSid);
+      }
+    } else {
+      for (const [sid, ch] of activeStreamChildren.entries()) {
+        try {
+          ch.kill("SIGTERM");
+          stopped = true;
+        } catch {}
+        activeStreamChildren.delete(sid);
+      }
     }
-    return sendJson(res, 200, { ok: true, stopped, message: stopped ? "Active Agy task stopped." : "No running Agy task." });
+    return sendJson(res, 200, {
+      ok: true,
+      stopped,
+      activeCount: activeStreamChildren.size,
+      message: stopped
+        ? (targetSid ? `Stopped Agy session ${targetSid.slice(0, 8)}.` : "Active Agy tasks stopped.")
+        : "No running Agy task."
+    });
   }
 
   if (req.method === "GET" && url === "/v1/quota") {
@@ -1302,18 +1323,24 @@ const server = http.createServer(async (req, res) => {
       detail: `mode=${validMode}${validEffort && !/(?:^|[-_])(none|low|medium|high|xhigh|max)$/i.test(model) ? ` • effort=${validEffort}` : ""}`,
     });
 
-    if (activeStreamChild) {
-      try { activeStreamChild.kill("SIGTERM"); } catch {}
-      activeStreamChild = null;
+    const sessionId = String(body.sessionId || "default").trim() || "default";
+    if (!activeStreamChildren.has(sessionId) && activeStreamChildren.size >= MAX_PARALLEL_SESSIONS) {
+      emit({ type: "error", message: `Max ${MAX_PARALLEL_SESSIONS} parallel Agy sessions are already running. Stop one or wait.` });
+      res.end();
+      return;
+    }
+    if (activeStreamChildren.has(sessionId)) {
+      try { activeStreamChildren.get(sessionId).kill("SIGTERM"); } catch {}
+      activeStreamChildren.delete(sessionId);
     }
     const child = spawn(AGY_BIN, args, {
       cwd: effectiveCwd,
       env: AGY_ENV,
       stdio: ["ignore", "pipe", "pipe"],
     });
-    activeStreamChild = child;
+    activeStreamChildren.set(sessionId, child);
     child.once("exit", () => {
-      if (activeStreamChild === child) activeStreamChild = null;
+      if (activeStreamChildren.get(sessionId) === child) activeStreamChildren.delete(sessionId);
     });
 
     let stdoutBuf = "";

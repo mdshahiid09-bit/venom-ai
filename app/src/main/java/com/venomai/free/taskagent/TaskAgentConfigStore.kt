@@ -21,6 +21,7 @@ class TaskAgentConfigStore(context: Context) {
 
     private val appContext = context.applicationContext
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val persistenceLock = Any()
 
     private val plainPrefs: SharedPreferences by lazy {
         appContext.getSharedPreferences("venom_task_agent_prefs", Context.MODE_PRIVATE)
@@ -183,9 +184,11 @@ class TaskAgentConfigStore(context: Context) {
     }
 
     suspend fun saveHistory(messages: List<TaskChatMessage>) = withContext(Dispatchers.IO) {
-        runCatching {
-            val trimmed = messages.takeLast(80)
-            plainPrefs.edit().putString(KEY_HISTORY_JSON, json.encodeToString(trimmed)).commit()
+        synchronized(persistenceLock) {
+            runCatching {
+                val trimmed = messages.takeLast(120)
+                plainPrefs.edit().putString(KEY_HISTORY_JSON, json.encodeToString(trimmed)).commit()
+            }
         }
     }
 
@@ -365,5 +368,40 @@ class TaskAgentConfigStore(context: Context) {
             getFallbackApiKey().isNotBlank() ||
             getImageApiKey().isNotBlank() ||
             getVideoApiKey().isNotBlank()
+    }
+
+    private val sessionsFile: java.io.File
+        get() = java.io.File(appContext.filesDir, "venom_agy_sessions_v1.json")
+
+    suspend fun loadSessions(): List<AgySessionRecord> = withContext(Dispatchers.IO) {
+        runCatching {
+            val f = sessionsFile
+            if (!f.exists() || f.length() == 0L) return@runCatching emptyList<AgySessionRecord>()
+            json.decodeFromString<List<AgySessionRecord>>(f.readText(Charsets.UTF_8))
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun saveSessions(sessions: List<AgySessionRecord>) = withContext(Dispatchers.IO) {
+        synchronized(persistenceLock) {
+            runCatching {
+                val trimmed = sessions.take(60).map { s ->
+                    s.copy(messages = s.messages.takeLast(120))
+                }
+                val tmp = java.io.File(appContext.filesDir, "venom_agy_sessions_v1.tmp")
+                tmp.writeText(json.encodeToString(trimmed), Charsets.UTF_8)
+                if (!tmp.renameTo(sessionsFile)) {
+                    sessionsFile.writeText(json.encodeToString(trimmed), Charsets.UTF_8)
+                    tmp.delete()
+                }
+            }
+        }
+    }
+
+    fun loadActiveSessionId(): String {
+        return plainPrefs.getString("task_agent_active_session_v1", "").orEmpty()
+    }
+
+    fun saveActiveSessionId(sessionId: String) {
+        plainPrefs.edit().putString("task_agent_active_session_v1", sessionId).apply()
     }
 }

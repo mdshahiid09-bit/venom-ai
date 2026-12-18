@@ -740,6 +740,15 @@ private fun AntigravityEngineAuthPage(
                 onUpdateConfig { it.copy(agyVoiceMilestonesEnabled = enabled) }
             }
         )
+        ToggleRow(
+            title = "Auto-Open Localhost Preview in Chrome",
+            subtitle = "Automatically opens built websites on http://127.0.0.1:8788 when Venom AI is in foreground",
+            checked = cfg.autoOpenLocalhostPreview,
+            onCheckedChange = { enabled ->
+                onUpdateConfig { it.copy(autoOpenLocalhostPreview = enabled) }
+                onFeedback(if (enabled) "Auto-Open Website Preview enabled." else "Auto-Open Website Preview disabled.")
+            }
+        )
         Spacer(modifier = Modifier.height(8.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),

@@ -106,6 +106,7 @@ data class TaskAgentConfig(
     val agyKeepAlive24x7: Boolean = false,
     val preferNativeTermuxBridge: Boolean = false,
     val agyVoiceMilestonesEnabled: Boolean = true,
+    val autoOpenLocalhostPreview: Boolean = false,
     val codingWorkspaceMode: String = "SANDBOX", // "SANDBOX" or "CUSTOM"
     val customCodingWorkspacePath: String = "/storage/emulated/0/Venom Ai",
     val fallbackEnabled: Boolean = false,
@@ -276,6 +277,19 @@ data class TaskChatMessage(
     val previewUrl: String = ""
 )
 
+@Serializable
+data class AgySessionRecord(
+    val id: String = java.util.UUID.randomUUID().toString(),
+    val title: String = "New Chat",
+    val pinned: Boolean = false,
+    val workspaceDir: String = "",
+    val modelId: String = "",
+    val effort: String = "",
+    val createdAtMs: Long = System.currentTimeMillis(),
+    val updatedAtMs: Long = System.currentTimeMillis(),
+    val messages: List<TaskChatMessage> = emptyList()
+)
+
 data class TaskAgentUiState(
     val config: TaskAgentConfig = TaskAgentConfig(),
     val messages: List<TaskChatMessage> = emptyList(),
@@ -307,7 +321,12 @@ data class TaskAgentUiState(
     val isCheckingAgyBridge: Boolean = false,
     val codingMemories: List<CodingMemoryEntry> = emptyList(),
     val liveWorkSteps: List<LiveWorkStep> = emptyList(),
-    val streamingPreviewText: String = ""
+    val streamingPreviewText: String = "",
+    val sessions: List<AgySessionRecord> = emptyList(),
+    val activeSessionId: String = "default",
+    val runningSessionIds: Set<String> = emptySet(),
+    val runningSessionStartMs: Map<String, Long> = emptyMap(),
+    val runningSessionStepLabels: Map<String, String> = emptyMap()
 )
 
 data class AgyModelInfo(
