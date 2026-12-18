@@ -1233,7 +1233,7 @@ class TaskProviderClient(context: Context) {
                 .build()
             httpClient.newCall(req).execute().use { resp ->
                 val raw = resp.body?.string().orEmpty()
-                if (!resp.isSuccessful) error("Bridge HTTP ${resp.code} ($base/v1/auth/login): $raw")
+                if (!resp.isSuccessful) error("Bridge HTTP ${resp.code} ($base/v1/auth/submit-code): $raw")
                 val root = json.parseToJsonElement(raw).jsonObject
                 val st = parseAgyBridgeStatusJson(root)
                 val msg = root["message"]?.jsonPrimitive?.contentOrNull.orEmpty()

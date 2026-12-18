@@ -889,6 +889,75 @@ const server = http.createServer(async (req, res) => {
     return (nonLocal || all[0]).replace(/[.,;]+$/, "");
   }
 
+  function spawnAgyLoginInPty() {
+    // Use built-in python3 pty.openpty() so `agy login` gets a REAL interactive TTY (identical to Termux),
+    // ensuring readline / raw-mode auth code prompts accept pasted OAuth codes cleanly.
+    const pyBin = fs.existsSync("/usr/bin/python3") ? "/usr/bin/python3" : "python3";
+    const pyPtyScript = [
+      "import os, pty, select, sys, subprocess, termios, fcntl, struct",
+      "master, slave = pty.openpty()",
+      "try:",
+      "    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 40, 120, 0, 0))",
+      "except Exception:",
+      "    pass",
+      "proc = subprocess.Popen(sys.argv[1:], stdin=slave, stdout=slave, stderr=slave, close_fds=True)",
+      "os.close(slave)",
+      "stdin_fd = sys.stdin.fileno()",
+      "stdin_open = True",
+      "while True:",
+      "    rlist = [master] + ([stdin_fd] if stdin_open else [])",
+      "    try:",
+      "        r, _, _ = select.select(rlist, [], [], 0.25)",
+      "    except Exception:",
+      "        break",
+      "    if master in r:",
+      "        try:",
+      "            data = os.read(master, 4096)",
+      "            if not data:",
+      "                break",
+      "            os.write(1, data)",
+      "        except OSError:",
+      "            break",
+      "    if stdin_open and stdin_fd in r:",
+      "        try:",
+      "            inp = os.read(stdin_fd, 4096)",
+      "            if not inp:",
+      "                stdin_open = False",
+      "            else:",
+      "                os.write(master, inp)",
+      "        except OSError:",
+      "            stdin_open = False",
+      "    if proc.poll() is not None:",
+      "        # Drain remaining PTY output",
+      "        while True:",
+      "            try:",
+      "                r2, _, _ = select.select([master], [], [], 0.05)",
+      "                if not r2: break",
+      "                d2 = os.read(master, 4096)",
+      "                if not d2: break",
+      "                os.write(1, d2)",
+      "            except OSError:",
+      "                break",
+      "        break",
+      "try: os.close(master)",
+      "except Exception: pass",
+      "sys.exit(proc.wait() or 0)",
+    ].join("\n");
+
+    const ptyEnv = { ...AGY_ENV, TERM: "xterm-256color" };
+    try {
+      return spawn(pyBin, ["-u", "-c", pyPtyScript, AGY_BIN, "login"], {
+        env: ptyEnv,
+        stdio: ["pipe", "pipe", "pipe"],
+      });
+    } catch {
+      return spawn(AGY_BIN, ["login"], {
+        env: AGY_ENV,
+        stdio: ["pipe", "pipe", "pipe"],
+      });
+    }
+  }
+
   if (req.method === "POST" && url === "/v1/auth/login") {
     if (activeLoginChild) {
       try { activeLoginChild.kill("SIGTERM"); } catch {}
@@ -899,10 +968,7 @@ const server = http.createServer(async (req, res) => {
     let spawnErr = "";
     let child = null;
     try {
-      child = spawn(AGY_BIN, ["login"], {
-        env: AGY_ENV,
-        stdio: ["pipe", "pipe", "pipe"],
-      });
+      child = spawnAgyLoginInPty();
     } catch (e) {
       spawnErr = String(e.message || e);
     }
@@ -927,11 +993,10 @@ const server = http.createServer(async (req, res) => {
         }
       };
       const onData = (buf) => {
-        activeLoginOutput += stripAnsi(buf.toString("utf8")) + "\n";
+        activeLoginOutput += stripAnsi(buf.toString("utf8"));
         const u = extractOAuthUrl(activeLoginOutput);
         if (u) {
-          // Give 350ms for any trailing query params to flush
-          setTimeout(() => finish(extractOAuthUrl(activeLoginOutput) || u), 350);
+          setTimeout(() => finish(extractOAuthUrl(activeLoginOutput) || u), 450);
         }
       };
       child.stdout.on("data", onData);
@@ -956,54 +1021,53 @@ const server = http.createServer(async (req, res) => {
       authUrl: foundUrl || "",
       rawOutput: activeLoginOutput.trim().slice(-500),
       message: foundUrl
-        ? "Google Sign-In browser mein khul raha hai — complete karke Auth Code / Token yahan paste karein."
+        ? "Google Sign-In browser mein khul raha hai — complete karke Auth Code yahan paste karein."
         : (activeLoginOutput.trim().slice(-320) || "agy login ne OAuth URL print nahi kiya — Built-In Linux Engine logs check karein."),
     });
   }
 
   if (req.method === "POST" && url === "/v1/auth/submit-code") {
     const body = await readJsonBody(req);
-    const code = typeof body.code === "string" ? body.code.trim() : "";
+    let code = typeof body.code === "string" ? body.code.trim() : "";
     if (!code) {
       return sendJson(res, 400, { ok: false, message: "Auth code / token empty hai." });
     }
-
-    if (!activeLoginChild || !activeLoginChild.stdin || activeLoginChild.stdin.destroyed) {
-      const child = spawn(AGY_BIN, ["login"], {
-        env: AGY_ENV,
-        stdio: ["pipe", "pipe", "pipe"],
-      });
-      activeLoginChild = child;
-      activeLoginOutput = "";
-      await new Promise((resolve) => {
-        let done = false;
-        const finish = () => { if (!done) { done = true; clearTimeout(t); resolve(); } };
-        const onOut = (b) => {
-          activeLoginOutput += stripAnsi(b.toString("utf8")) + "\n";
-          if (extractOAuthUrl(activeLoginOutput) || /paste|code|token|enter/i.test(activeLoginOutput)) {
-            setTimeout(finish, 400);
-          }
-        };
-        child.stdout.on("data", onOut);
-        child.stderr.on("data", onOut);
-        child.on("exit", () => { if (activeLoginChild === child) activeLoginChild = null; finish(); });
-        const t = setTimeout(finish, 10000);
-      });
+    // If user pasted a full callback URL containing ?code=..., extract the code automatically
+    if (/^https?:\/\//i.test(code)) {
+      const m = code.match(/[?&]code=([^&\s]+)/i);
+      if (m && m[1]) {
+        try { code = decodeURIComponent(m[1]); } catch { code = m[1]; }
+      } else {
+        return sendJson(res, 200, {
+          ok: false,
+          bridgeOnline: true,
+          authenticated: false,
+          message: "Ye login page ka URL hai, Authorization Code nahi — browser mein Allow/Continue ke baad jo code mile (ya ?code=... link) woh paste karein.",
+        });
+      }
     }
 
     const childRef = activeLoginChild;
     if (!childRef || !childRef.stdin || childRef.stdin.destroyed) {
+      // Never spawn a fresh agy login here — its PKCE code_verifier wouldn't match the user's code!
       return sendJson(res, 200, {
         ok: false,
         bridgeOnline: true,
         authenticated: false,
-        message: "agy login session band ho gaya — pehle dobara Official Sign-In dabayein, phir naya code paste karein.",
+        message: "Login session expire ho gaya — pehle dobara 'Official Sign-In' tap karein, naya code copy karein aur turant paste karke Submit dabayein.",
       });
     }
 
+    let postSubmitOutput = "";
+    const onPostData = (buf) => {
+      postSubmitOutput += stripAnsi(buf.toString("utf8"));
+    };
+    childRef.stdout.on("data", onPostData);
+    childRef.stderr.on("data", onPostData);
+
     try {
-      childRef.stdin.write(code + "\n");
-      childRef.stdin.end();
+      // Write code + CR (\r) into the real PTY so interactive TTY prompts accept Enter cleanly
+      childRef.stdin.write(code + "\r");
     } catch (e) {
       return sendJson(res, 200, {
         ok: false,
@@ -1017,16 +1081,20 @@ const server = http.createServer(async (req, res) => {
       let done = false;
       const finish = () => { if (!done) { done = true; resolve(); } };
       childRef.once("exit", finish);
-      setTimeout(finish, 12000);
+      setTimeout(finish, 15000);
     });
 
+    childRef.stdout.off("data", onPostData);
+    childRef.stderr.off("data", onPostData);
+
     const st = await getCachedOrFreshStatus(true);
+    const cleanPost = postSubmitOutput.replace(code, "[code]").trim();
     return sendJson(res, 200, {
       ok: st.authenticated,
       ...st,
       message: st.authenticated
         ? `Antigravity CLI authenticated! (${st.models.length} models synced)`
-        : (stripAnsi(activeLoginOutput).trim().slice(-320) || "Code verify nahi hua — Official Sign-In se naya code generate karke try karein."),
+        : (cleanPost.slice(-300) || "Code verify nahi hua — dobara Official Sign-In se naya code generate karke try karein."),
     });
   }
 
