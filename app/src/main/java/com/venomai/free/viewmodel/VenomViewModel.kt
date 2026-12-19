@@ -254,10 +254,18 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 entitlementManager.entitlement.value.isPaidSubscription
         },
         onLiveInspectorMessage = { summary ->
-            appendTranscriptMessage(
-                role = TranscriptRole.VENOM,
-                text = summary
-            )
+            val cleanSummary = summary.trim()
+            if (cleanSummary.isNotBlank()) {
+                appendTranscriptMessage(
+                    role = TranscriptRole.VENOM,
+                    text = cleanSummary
+                )
+                if (isLiveSessionActive(_uiState.value.connectionState)) {
+                    liveClient.sendTextMessage(
+                        "[SYSTEM TASK UPDATE — Speak this naturally to Boss right now in Hinglish in your own voice, concise and accurate, mentioning all key details/filenames]: $cleanSummary"
+                    )
+                }
+            }
         },
         isByokVerifiedProvider = { entitlementManager.entitlement.value.isUserOwnApiKeyVerified },
         onVerificationChanged = { refreshEntitlementsNow() }
