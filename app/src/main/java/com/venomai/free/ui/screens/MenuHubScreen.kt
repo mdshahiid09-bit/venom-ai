@@ -192,6 +192,15 @@ fun MenuHubScreen(
         )
 
         SectionNavCard(
+            iconRes = R.drawable.ic_spark,
+            accent = VenomColors.CyanAccent,
+            title = "Cinematic Experience",
+            subtitle = "Replay movie-style boot intro, switch AI voice persona & verify live setup.",
+            badge = "REPLAY • INTRO",
+            onClick = { com.venomai.free.ui.onboarding.cinematic.CinematicReplayController.triggerReplay() }
+        )
+
+        SectionNavCard(
             iconRes = R.drawable.ic_shield,
             accent = VenomColors.EmeraldAccent,
             title = "Backup & Restore",

@@ -5,6 +5,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -21,7 +22,7 @@ import java.net.URL
 import java.net.URLEncoder
 
 /**
- * Production first-launch gate wired to Venom AI's real API key & voice settings.
+ * Production first-launch & Menu replay gate wired to Venom AI's real API key & voice settings.
  * Performs live HTTPS ping verification against Google Gemini API (zero fake validation).
  */
 @Composable
@@ -34,9 +35,12 @@ fun CinematicOnboardingHost(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var showOnboarding by remember(forceShow) {
-        mutableStateOf(forceShow || !CinematicVoiceDirector.isOnboardingCompleted(context))
+    val replayRequested by CinematicReplayController.replayRequested.collectAsState()
+    var firstLaunchPending by remember {
+        mutableStateOf(!CinematicVoiceDirector.isOnboardingCompleted(context))
     }
+
+    val showOnboarding = forceShow || firstLaunchPending || replayRequested
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -67,7 +71,8 @@ fun CinematicOnboardingHost(
                     onSaveApiKey(verifiedKey)
                 }
                 onPersonaSelected(persona)
-                showOnboarding = false
+                firstLaunchPending = false
+                CinematicReplayController.dismissReplay()
             }
         )
     } else {
