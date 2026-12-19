@@ -394,30 +394,48 @@ class VenomToolRegistry(context: Context) {
         return when (action) {
             "run_task" -> {
                 if (prompt.isBlank()) return ToolExecutionResult("prompt is required for run_task", "Missing prompt", isError = true)
-                when (val decision = orch.dispatchGuard.tryAcquire(prompt, externalIsRunning = orch.uiState.value.isRunning)) {
-                    is com.venomai.free.taskagent.TaskDispatchDecision.BlockedAlreadyRunning ->
-                        ToolExecutionResult(decision.message, "Already running")
-                    is com.venomai.free.taskagent.TaskDispatchDecision.BlockedDuplicate ->
-                        ToolExecutionResult(decision.message, "Duplicate blocked")
-                    is com.venomai.free.taskagent.TaskDispatchDecision.Allowed -> {
-                        try {
-                            val summary = orch.executePromptSuspend(prompt, emptyList(), com.venomai.free.taskagent.TaskInputMode.ASK_OR_TASK, fromGeminiLive = true)
-                            ToolExecutionResult(summary, "Task executed")
-                        } finally {
-                            orch.dispatchGuard.release()
-                        }
-                    }
+                val runningCount = orch.uiState.value.runningSessionIds.size
+                if (runningCount >= 3) {
+                    return ToolExecutionResult(
+                        "Pehle se 3 tasks parallel chal rahe hain. Ek complete hone do ya Stop karke naya start karo.",
+                        "Max parallel reached"
+                    )
                 }
+                val startMsg = orch.launchPromptFromVoiceAsync(
+                    prompt = prompt,
+                    mode = com.venomai.free.taskagent.TaskInputMode.ASK_OR_TASK
+                )
+                ToolExecutionResult(startMsg, "Started in background")
             }
             "generate_image" -> {
                 if (prompt.isBlank()) return ToolExecutionResult("prompt is required for generate_image", "Missing prompt", isError = true)
-                val summary = orch.executePromptSuspend(prompt, emptyList(), com.venomai.free.taskagent.TaskInputMode.GENERATE_IMAGE, fromGeminiLive = true)
-                ToolExecutionResult(summary, "Image generated")
+                val runningCount = orch.uiState.value.runningSessionIds.size
+                if (runningCount >= 3) {
+                    return ToolExecutionResult(
+                        "Pehle se 3 tasks parallel chal rahe hain. Ek complete hone do phir image banaati hoon.",
+                        "Max parallel reached"
+                    )
+                }
+                val startMsg = orch.launchPromptFromVoiceAsync(
+                    prompt = prompt,
+                    mode = com.venomai.free.taskagent.TaskInputMode.GENERATE_IMAGE
+                )
+                ToolExecutionResult(startMsg, "Image started")
             }
             "generate_video" -> {
                 if (prompt.isBlank()) return ToolExecutionResult("prompt is required for generate_video", "Missing prompt", isError = true)
-                val summary = orch.executePromptSuspend(prompt, emptyList(), com.venomai.free.taskagent.TaskInputMode.GENERATE_VIDEO, fromGeminiLive = true)
-                ToolExecutionResult(summary, "Video generated")
+                val runningCount = orch.uiState.value.runningSessionIds.size
+                if (runningCount >= 3) {
+                    return ToolExecutionResult(
+                        "Pehle se 3 tasks parallel chal rahe hain. Ek complete hone do phir video banaati hoon.",
+                        "Max parallel reached"
+                    )
+                }
+                val startMsg = orch.launchPromptFromVoiceAsync(
+                    prompt = prompt,
+                    mode = com.venomai.free.taskagent.TaskInputMode.GENERATE_VIDEO
+                )
+                ToolExecutionResult(startMsg, "Video started")
             }
             "inspect_status" -> {
                 val status = orch.getInspectorStatusSummary()
