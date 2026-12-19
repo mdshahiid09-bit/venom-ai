@@ -1197,7 +1197,7 @@ class TaskAgentOrchestrator(
         }
 
         val wantsAgyImageGen = Regex(
-            "(?:image|photo|pic|picture|logo|poster|banner|thumbnail|wallpaper|avatar)\s+(?:banao|banado|create|generate|make|draw)|(?:generate|create|draw|make)\s+(?:an?\s+)?(?:image|photo|picture|logo|poster|banner|wallpaper)",
+            "(?:image|photo|pic|picture|logo|poster|banner|thumbnail|wallpaper|avatar)\\s+(?:banao|banado|create|generate|make|draw)|(?:generate|create|draw|make)\\s+(?:an?\\s+)?(?:image|photo|picture|logo|poster|banner|wallpaper)",
             RegexOption.IGNORE_CASE
         ).containsMatchIn(prompt)
 
