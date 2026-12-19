@@ -254,6 +254,62 @@ class FirebaseRtdbRepository(
             )
         }
 
+        // Same-owner reinstall migration: if the SAME verified Google UID owns this key and
+        // the existing slot is either a legacy random UUID (non vnm_hw_) or same phone model,
+        // replace the stale slot cleanly instead of blocking the legitimate owner with 1/1 limit.
+        val sameOwnerVerified = existingOwnerUid.isNotBlank() &&
+            ownerUid.isNotBlank() &&
+            existingOwnerUid == ownerUid
+        val staleSamePhoneKey: String? = if (sameOwnerVerified && currentBoundCount >= safeMax) {
+            val cleanModel = modelName.trim()
+            devicesMap.entries.firstOrNull { (k, v) ->
+                val oldKey = k?.toString().orEmpty()
+                val entryMap = v as? Map<*, *>
+                val oldModel = (entryMap?.get("model") as? String)?.trim().orEmpty()
+                val oldOwner = (entryMap?.get("ownerUid") as? String)?.trim().orEmpty()
+                val isSameOwnerSlot = oldOwner.isBlank() || oldOwner == ownerUid
+                val isLegacyRandomId = !oldKey.startsWith("vnm_hw_")
+                val isSameModel = cleanModel.isNotBlank() && oldModel.equals(cleanModel, ignoreCase = true)
+                isSameOwnerSlot && (isLegacyRandomId || isSameModel)
+            }?.key?.toString()
+        } else {
+            null
+        }
+        if (staleSamePhoneKey != null) {
+            val migrateUpdates = mutableMapOf<String, Any?>(
+                "activeCount" to currentBoundCount.coerceAtLeast(1),
+                "devices/$staleSamePhoneKey" to null,
+                "devices/$cleanDevice" to mapOf(
+                    "deviceId" to cleanDevice,
+                    "model" to modelName.take(64),
+                    "ownerUid" to ownerUid,
+                    "ownerEmail" to ownerEmail,
+                    "boundAtMs" to System.currentTimeMillis(),
+                    "migratedFrom" to staleSamePhoneKey
+                )
+            )
+            val migratedOk = try {
+                withTimeoutOrNull(FETCH_TIMEOUT_MS) {
+                    kotlinx.coroutines.suspendCancellableCoroutine<Boolean> { cont ->
+                        bindingRef.updateChildren(migrateUpdates) { error, _ ->
+                            if (cont.isActive) cont.resume(error == null) {}
+                        }
+                    }
+                } ?: false
+            } catch (_: Exception) {
+                false
+            }
+            if (migratedOk) {
+                return DeviceBindingClaimResult(
+                    allowed = true,
+                    boundCount = currentBoundCount.coerceAtLeast(1),
+                    maxDevices = safeMax,
+                    alreadyBound = true,
+                    message = "Device restored for your account ($currentBoundCount/$safeMax)."
+                )
+            }
+        }
+
         if (currentBoundCount >= safeMax) {
             return DeviceBindingClaimResult(
                 allowed = false,
@@ -415,33 +471,47 @@ class FirebaseRtdbRepository(
             expiresAtMs = (raw["expiresAtMs"] as? Number)?.toLong() ?: 0L,
             geminiKeyConfigured = (raw["geminiKeyConfigured"] as? Boolean) ?: false,
             geminiKeyPreview = (raw["geminiKeyPreview"] as? String)?.trim().orEmpty(),
+            encryptedGeminiApiKey = (raw["encryptedGeminiApiKey"] as? String)?.trim().orEmpty(),
             boundDeviceId = (raw["boundDeviceId"] as? String)?.trim().orEmpty(),
             appVersion = (raw["appVersion"] as? String)?.trim().orEmpty(),
             lastActiveAtMs = (raw["lastActiveAtMs"] as? Number)?.toLong() ?: 0L
         )
     }
 
-    fun syncUserAccountRecord(record: RemoteUserAccountRecord) {
+    fun syncUserAccountRecord(
+        record: RemoteUserAccountRecord,
+        allowClearLicense: Boolean = false,
+        allowClearApiKey: Boolean = false
+    ) {
         val cleanUid = record.uid.trim().replace(Regex("[^A-Za-z0-9_-]"), "")
         if (cleanUid.isEmpty()) return
         val db = getDatabaseOrNull() ?: return
         val ref = db.getReference(FirebaseRtdbPaths.userProfilePath(cleanUid))
-        val payload = mapOf<String, Any>(
+        val payload = mutableMapOf<String, Any>(
             "uid" to cleanUid,
             "email" to record.email,
             "displayName" to record.displayName,
             "photoUrl" to record.photoUrl,
-            "planTier" to record.planTier,
-            "planLabel" to record.planLabel,
-            "licenseKeyId" to record.licenseKeyId,
-            "licenseStatus" to record.licenseStatus,
-            "expiresAtMs" to record.expiresAtMs,
-            "geminiKeyConfigured" to record.geminiKeyConfigured,
-            "geminiKeyPreview" to record.geminiKeyPreview,
             "boundDeviceId" to record.boundDeviceId,
             "appVersion" to record.appVersion,
             "lastActiveAtMs" to System.currentTimeMillis()
         )
+        // Guard: NEVER wipe a user's cloud-bound license key on a fresh reinstall/network race
+        if (allowClearLicense || record.licenseKeyId.isNotBlank() || record.planTier.uppercase() != "FREE") {
+            payload["planTier"] = record.planTier
+            payload["planLabel"] = record.planLabel
+            payload["licenseKeyId"] = record.licenseKeyId
+            payload["licenseStatus"] = record.licenseStatus
+            payload["expiresAtMs"] = record.expiresAtMs
+        }
+        // Guard: NEVER wipe a user's encrypted Gemini API key backup when local prefs are empty
+        if (allowClearApiKey || record.geminiKeyConfigured || record.encryptedGeminiApiKey.isNotBlank()) {
+            payload["geminiKeyConfigured"] = record.geminiKeyConfigured
+            payload["geminiKeyPreview"] = record.geminiKeyPreview
+            if (record.encryptedGeminiApiKey.isNotBlank() || allowClearApiKey) {
+                payload["encryptedGeminiApiKey"] = record.encryptedGeminiApiKey
+            }
+        }
         runCatching { ref.updateChildren(payload) }
     }
 

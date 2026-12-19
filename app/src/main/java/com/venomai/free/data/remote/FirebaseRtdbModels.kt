@@ -218,6 +218,7 @@ data class RemoteUserAccountRecord(
     val expiresAtMs: Long = 0L,
     val geminiKeyConfigured: Boolean = false,
     val geminiKeyPreview: String = "",
+    val encryptedGeminiApiKey: String = "",
     val boundDeviceId: String = "",
     val appVersion: String = "",
     val lastActiveAtMs: Long = 0L

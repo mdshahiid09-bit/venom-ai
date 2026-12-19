@@ -5611,14 +5611,33 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 refreshEntitlementsNow()
             }
 
-            // 2. Auto-restore any RTDB-bound license key saved for this Google UID
+            // 2. Auto-restore BOTH RTDB-bound license key AND encrypted Gemini API key for this Google UID
             val remoteProfile = runCatching { rtdbRepository.fetchUserAccountRecord(user.uid) }.getOrNull()
+            val localApiKey = _uiState.value.settings.apiKey.trim()
+            if (localApiKey.isBlank() && !remoteProfile?.encryptedGeminiApiKey.isNullOrBlank()) {
+                val decryptedKey = com.venomai.free.security.AccountCloudRestoreHelper.decryptApiKeyForUid(
+                    uid = user.uid,
+                    payload = remoteProfile!!.encryptedGeminiApiKey
+                )
+                if (decryptedKey.isNotBlank()) {
+                    storage.saveApiKey(decryptedKey)
+                    val restoredSettings = _uiState.value.settings.copy(apiKey = decryptedKey)
+                    storage.saveSettings(restoredSettings)
+                    _uiState.update { it.copy(settings = restoredSettings) }
+                    addLog("API_KEY", "Auto-restored encrypted Gemini API key from signed-in account.")
+                }
+            }
             val activeLocalKey = _uiState.value.licenseState.licenseKeyId
             val restoredKey = remoteProfile?.licenseKeyId?.takeIf { it.length >= 6 }
             if (activeLocalKey.isBlank() && !restoredKey.isNullOrBlank()) {
                 activateLicenseKey(restoredKey)
-            } else {
+            } else if (remoteProfile != null) {
                 syncCurrentAuthUserToRtdb()
+            } else {
+                // Network hiccup / timeout: attach governance listener without overwriting cloud license
+                rtdbRepository.attachUserGovernanceListener(user.uid) { gov ->
+                    _uiState.update { it.copy(userGovernance = gov) }
+                }
             }
         }
     }
@@ -5628,6 +5647,11 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         val lic = licenseOverride ?: _uiState.value.licenseState
         val apiKey = _uiState.value.settings.apiKey.trim()
         val keyPreview = if (apiKey.length >= 8) "${apiKey.take(4)}••••${apiKey.takeLast(4)}" else ""
+        val encryptedKey = if (apiKey.isNotEmpty()) {
+            com.venomai.free.security.AccountCloudRestoreHelper.encryptApiKeyForUid(user.uid, apiKey)
+        } else {
+            ""
+        }
         val record = com.venomai.free.data.remote.RemoteUserAccountRecord(
             uid = user.uid,
             email = user.email,
@@ -5640,6 +5664,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             expiresAtMs = lic.expiresAtMs,
             geminiKeyConfigured = apiKey.isNotEmpty(),
             geminiKeyPreview = keyPreview,
+            encryptedGeminiApiKey = encryptedKey,
             boundDeviceId = storage.getOrCreateDeviceInstallId(),
             appVersion = com.venomai.free.BuildConfig.VERSION_NAME,
             lastActiveAtMs = System.currentTimeMillis()

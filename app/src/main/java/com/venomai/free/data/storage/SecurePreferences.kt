@@ -419,7 +419,27 @@ class SecurePreferences(context: Context) {
         return digest.joinToString("") { "%02x".format(it) }.take(32)
     }
 
+    /**
+     * Returns a hardware-stable device ID derived from Settings.Secure.ANDROID_ID (Android 8+).
+     * Survives app uninstall/reinstall and Clear All Data on the SAME physical phone,
+     * preventing "Device limit reached (1/1)" lockouts while still blocking key sharing across phones.
+     */
     fun getOrCreateDeviceInstallId(): String {
+        val rawAndroidId = try {
+            Settings.Secure.getString(appContext.contentResolver, Settings.Secure.ANDROID_ID)
+        } catch (_: Exception) {
+            null
+        }?.trim().orEmpty()
+        if (rawAndroidId.isNotEmpty() && rawAndroidId != "9774d56d682e549c") {
+            val digest = MessageDigest.getInstance("SHA-256")
+                .digest("venom_dev_$rawAndroidId".toByteArray(Charsets.UTF_8))
+            val stableId = "vnm_hw_" + digest.joinToString("") { "%02x".format(it) }.take(16)
+            val existing = encryptedPrefs.getString(KEY_DEVICE_INSTALL_ID, null)?.trim()
+            if (existing != stableId) {
+                encryptedPrefs.edit().putString(KEY_DEVICE_INSTALL_ID, stableId).apply()
+            }
+            return stableId
+        }
         val existing = encryptedPrefs.getString(KEY_DEVICE_INSTALL_ID, null)?.trim()
         if (!existing.isNullOrEmpty()) return existing
         val created = "vnm_" + UUID.randomUUID().toString().replace("-", "").take(16)

@@ -6,27 +6,34 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import com.venomai.free.R
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 import java.util.Collections
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Single-channel offline audio director for Cinematic First-Time Onboarding.
  *
- * Guarantees:
- * - Zero overlapping voices (mutex-guarded stop-before-play).
- * - One-shot cue guard per session to prevent recomposition/rotation replays.
- * - Safe lookup across both external folder (/storage/emulated/0/VenomProjects/voice_packs/cinematic/)
- *   and optional res/raw/<clip_name>.ogg resources.
- * - Zero-crash graceful fallback: when a clip file is not bundled yet, subtitles still animate cleanly.
+ * Permanent fixes (v1.0.322):
+ * 1. Compile-time R.raw.* lookup + res/raw/keep.xml so R8 isShrinkResources never strips clips.
+ * 2. AudioAttributes.USAGE_MEDIA + CONTENT_TYPE_SPEECH so voices play on the normal Media volume
+ *    stream instead of muted Accessibility volume on Xiaomi/Realme/Oppo/Vivo/Samsung devices.
+ * 3. Guaranteed single-fire onComplete callback (AtomicBoolean + main-thread safety watchdog +
+ *    error/missing-clip fallback) so onboarding never gets stuck.
  */
 class CinematicVoiceDirector(context: Context) {
     private val appContext = context.applicationContext
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val playerLock = Any()
     private var activePlayer: MediaPlayer? = null
+    private var activeWatchdog: Runnable? = null
     private var focusRequest: AudioFocusRequest? = null
     private val playedCues: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
 
@@ -75,6 +82,7 @@ class CinematicVoiceDirector(context: Context) {
         onComplete: (() -> Unit)? = null
     ) {
         if (!oneShotKey.isNullOrBlank() && !playedCues.add(oneShotKey)) {
+            mainHandler.post { onComplete?.invoke() }
             return
         }
         val subtitle = subtitleFor(persona, cue)
@@ -91,17 +99,35 @@ class CinematicVoiceDirector(context: Context) {
 
         if (_isMuted.value) {
             _isPlaying.value = false
-            onComplete?.invoke()
+            mainHandler.post { onComplete?.invoke() }
             return
         }
 
         // Stop any previously playing clip immediately so two voices never overlap
         stopCurrent(clearSubtitle = false)
 
-        val started = startClipSafely(clipBaseName, onComplete)
+        val completedOnce = AtomicBoolean(false)
+        val finishOnce: () -> Unit = {
+            if (completedOnce.compareAndSet(false, true)) {
+                stopCurrent(clearSubtitle = false)
+                mainHandler.post { onComplete?.invoke() }
+            }
+        }
+
+        // Safety watchdog: never let onboarding stall if a device codec hangs
+        val watchdog = Runnable {
+            Log.w(TAG, "Watchdog timeout reached for clip=$clipBaseName")
+            finishOnce()
+        }
+        synchronized(playerLock) {
+            activeWatchdog = watchdog
+        }
+        mainHandler.postDelayed(watchdog, WATCHDOG_TIMEOUT_MS)
+
+        val started = startClipSafely(clipBaseName, finishOnce)
         if (!started) {
-            // Graceful subtitle-only fallback when offline .ogg clip has not been added yet
-            _isPlaying.value = false
+            Log.w(TAG, "Clip unavailable or failed to start: $clipBaseName; falling back cleanly")
+            finishOnce()
         }
     }
 
@@ -114,48 +140,88 @@ class CinematicVoiceDirector(context: Context) {
         CinematicCue.SFX_BOOT_HUM, CinematicCue.SFX_UNLOCK_CHIME -> ""
     }
 
-    private fun startClipSafely(clipBaseName: String, onComplete: (() -> Unit)?): Boolean {
+    private fun startClipSafely(clipBaseName: String, onDone: () -> Unit): Boolean {
         val externalFile = resolveExternalClip(clipBaseName)
         val rawResId = resolveRawResourceId(clipBaseName)
-        if (externalFile == null && rawResId == 0) return false
+        if (externalFile == null && rawResId == 0) {
+            Log.w(TAG, "No external file or raw resource found for $clipBaseName")
+            return false
+        }
 
+        var createdPlayer: MediaPlayer? = null
         return runCatching {
             requestTransientAudioFocus()
-            val mp = MediaPlayer().apply {
-                setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                        .build()
-                )
-                if (externalFile != null) {
-                    setDataSource(externalFile.absolutePath)
-                } else {
-                    val afd = appContext.resources.openRawResourceFd(rawResId)
-                        ?: return@runCatching false
-                    afd.use { setDataSource(it.fileDescriptor, it.startOffset, it.length) }
-                }
-                setOnPreparedListener { player ->
-                    if (!_isMuted.value) {
-                        _isPlaying.value = true
-                        runCatching { player.start() }
+            val mp = MediaPlayer()
+            createdPlayer = mp
+            mp.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+            if (externalFile != null) {
+                mp.setDataSource(externalFile.absolutePath)
+            } else {
+                val afd = appContext.resources.openRawResourceFd(rawResId)
+                    ?: run {
+                        runCatching { mp.release() }
+                        return false
+                    }
+                afd.use {
+                    if (it.declaredLength < 0L) {
+                        mp.setDataSource(it.fileDescriptor)
+                    } else {
+                        mp.setDataSource(it.fileDescriptor, it.startOffset, it.declaredLength)
                     }
                 }
-                setOnCompletionListener {
-                    stopCurrent(clearSubtitle = false)
-                    onComplete?.invoke()
+            }
+            mp.setVolume(1.0f, 1.0f)
+            mp.setOnPreparedListener { player ->
+                if (_isMuted.value) {
+                    onDone()
+                    return@setOnPreparedListener
                 }
-                setOnErrorListener { _, _, _ ->
-                    stopCurrent(clearSubtitle = false)
-                    true
+                _isPlaying.value = true
+                // Extend watchdog based on actual clip duration (+1.5s buffer, capped at 25s)
+                val durationMs = runCatching { player.duration.toLong() }.getOrDefault(0L)
+                if (durationMs > 0L) {
+                    val safeDelay = (durationMs + 1500L).coerceIn(3000L, 25000L)
+                    synchronized(playerLock) {
+                        activeWatchdog?.let { existing ->
+                            mainHandler.removeCallbacks(existing)
+                            mainHandler.postDelayed(existing, safeDelay)
+                        }
+                    }
                 }
-                prepareAsync()
+                val startedOk = runCatching { player.start(); true }.getOrDefault(false)
+                if (!startedOk) {
+                    onDone()
+                }
+            }
+            mp.setOnCompletionListener {
+                onDone()
+            }
+            mp.setOnErrorListener { _, what, extra ->
+                Log.e(TAG, "MediaPlayer error for $clipBaseName: what=$what extra=$extra")
+                onDone()
+                true
             }
             synchronized(playerLock) {
                 activePlayer = mp
             }
+            mp.prepareAsync()
             true
-        }.getOrDefault(false)
+        }.getOrElse { err ->
+            Log.e(TAG, "Exception starting clip=$clipBaseName", err)
+            createdPlayer?.let { p ->
+                runCatching { p.reset() }
+                runCatching { p.release() }
+            }
+            synchronized(playerLock) {
+                if (activePlayer === createdPlayer) activePlayer = null
+            }
+            false
+        }
     }
 
     private fun resolveExternalClip(clipBaseName: String): File? {
@@ -174,9 +240,38 @@ class CinematicVoiceDirector(context: Context) {
         return null
     }
 
-    private fun resolveRawResourceId(clipBaseName: String): Int = runCatching {
-        appContext.resources.getIdentifier(clipBaseName, "raw", appContext.packageName)
-    }.getOrDefault(0)
+    private fun resolveRawResourceId(clipBaseName: String): Int {
+        val staticId = when (clipBaseName) {
+            "aria_brain_online" -> R.raw.aria_brain_online
+            "aria_guide_key" -> R.raw.aria_guide_key
+            "aria_guide_perms" -> R.raw.aria_guide_perms
+            "aria_preview" -> R.raw.aria_preview
+            "kavya_brain_online" -> R.raw.kavya_brain_online
+            "kavya_guide_key" -> R.raw.kavya_guide_key
+            "kavya_guide_perms" -> R.raw.kavya_guide_perms
+            "kavya_preview" -> R.raw.kavya_preview
+            "nova_brain_online" -> R.raw.nova_brain_online
+            "nova_guide_key" -> R.raw.nova_guide_key
+            "nova_guide_perms" -> R.raw.nova_guide_perms
+            "nova_preview" -> R.raw.nova_preview
+            "orion_brain_online" -> R.raw.orion_brain_online
+            "orion_guide_key" -> R.raw.orion_guide_key
+            "orion_guide_perms" -> R.raw.orion_guide_perms
+            "orion_preview" -> R.raw.orion_preview
+            "sfx_boot_hum" -> R.raw.sfx_boot_hum
+            "sfx_unlock_chime" -> R.raw.sfx_unlock_chime
+            "venom_boot_intro" -> R.raw.venom_boot_intro
+            "venom_brain_online" -> R.raw.venom_brain_online
+            "venom_guide_key" -> R.raw.venom_guide_key
+            "venom_guide_perms" -> R.raw.venom_guide_perms
+            "venom_preview" -> R.raw.venom_preview
+            else -> 0
+        }
+        if (staticId != 0) return staticId
+        return runCatching {
+            appContext.resources.getIdentifier(clipBaseName, "raw", appContext.packageName)
+        }.getOrDefault(0)
+    }
 
     private fun requestTransientAudioFocus() {
         val am = audioManager ?: return
@@ -185,7 +280,7 @@ class CinematicVoiceDirector(context: Context) {
                 val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
                     .setAudioAttributes(
                         AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
                             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                             .build()
                     )
@@ -223,7 +318,12 @@ class CinematicVoiceDirector(context: Context) {
 
     fun stopCurrent(clearSubtitle: Boolean = true) {
         synchronized(playerLock) {
+            activeWatchdog?.let { mainHandler.removeCallbacks(it) }
+            activeWatchdog = null
             activePlayer?.let { mp ->
+                runCatching { mp.setOnPreparedListener(null) }
+                runCatching { mp.setOnCompletionListener(null) }
+                runCatching { mp.setOnErrorListener(null) }
                 runCatching { if (mp.isPlaying) mp.stop() }
                 runCatching { mp.reset() }
                 runCatching { mp.release() }
@@ -243,6 +343,9 @@ class CinematicVoiceDirector(context: Context) {
     }
 
     companion object {
+        private const val TAG = "CinematicVoiceDirector"
+        private const val WATCHDOG_TIMEOUT_MS = 6500L
+
         fun isOnboardingCompleted(context: Context): Boolean = runCatching {
             context.applicationContext
                 .getSharedPreferences(CinematicPersona.PREFS_NAME, Context.MODE_PRIVATE)
