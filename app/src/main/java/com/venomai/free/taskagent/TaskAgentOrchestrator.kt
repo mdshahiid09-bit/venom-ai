@@ -634,7 +634,13 @@ class TaskAgentOrchestrator(
         }
     }
 
+    @Volatile
+    private var forceFreshNextAgySession: Boolean = false
+    private val poisonedAgySessionIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
     fun startFreshAgySession(onDone: (String) -> Unit = {}) {
+        forceFreshNextAgySession = true
+        poisonedAgySessionIds.clear()
         clearHistory()
         updateConfig { it.copy(agyContinueSession = false) }
         onDone("Started a fresh Agy coding session.")
@@ -1350,6 +1356,9 @@ class TaskAgentOrchestrator(
                 )
             }
 
+            val shouldContinueSession = cfg.agyContinueSession &&
+                !forceFreshNextAgySession &&
+                (targetSessionId !in poisonedAgySessionIds)
             val streamRes = providerClient.streamAgyBridgeChat(
                 bridgeBaseUrl = cfg.effectiveBaseUrl(TaskAiProvider.ANTIGRAVITY_CLI),
                 modelId = effectiveModel,
@@ -1357,7 +1366,7 @@ class TaskAgentOrchestrator(
                 mode = cfg.agyMode,
                 agentName = cfg.agyAgent,
                 sandboxMode = cfg.agySandbox,
-                continueSession = cfg.agyContinueSession,
+                continueSession = shouldContinueSession,
                 workspaceDir = workspaceDir,
                 systemPrompt = buildAntigravitySystemPrompt(cfg, workspaceDir),
                 turns = conversation,
@@ -1426,23 +1435,40 @@ class TaskAgentOrchestrator(
                 if (streamRes.httpCode == 401) {
                     refreshAgyBridgeStatus()
                 }
-                val err = streamRes.errorMessage ?: "Antigravity CLI execution error."
+                val rawErr = streamRes.errorMessage ?: "Antigravity CLI execution error."
+                val parsedErr = AgyErrorUtils.parseAgyError(rawErr)
+                if (parsedErr.shouldResetSession) {
+                    poisonedAgySessionIds.add(targetSessionId)
+                    forceFreshNextAgySession = true
+                    updateConfig { it.copy(agyContinueSession = false) }
+                }
                 lastVoiceMilestoneKeyMap.remove(targetSessionId)
                 appendMessageToSession(
                     targetSessionId,
                     TaskChatMessage(
                         id = UUID.randomUUID().toString(),
                         role = TaskMessageRole.ASSISTANT,
-                        text = err,
+                        text = parsedErr.summary,
                         providerLabel = streamRes.usedProviderLabel,
-                        isError = true
+                        isError = true,
+                        rawErrorDetails = parsedErr.rawDetails.ifBlank { null },
+                        isSafetyBlocked = parsedErr.isSafetyBlocked
                     )
                 )
                 if (fromGeminiLive) {
-                    onLiveInspectorMessage("Ye kaam fail ho gaya: ${err.take(140)}. Retry karoon?")
+                    val voiceMsg = if (parsedErr.isSafetyBlocked) {
+                        "Ye prompt safety filter ne block kar diya tha. Maine session reset kar diya hai — ab agla message bhejo."
+                    } else {
+                        "Ye kaam fail ho gaya: ${parsedErr.summary.take(140)}"
+                    }
+                    onLiveInspectorMessage(voiceMsg)
                 }
-                return err
+                return parsedErr.summary
             }
+
+            // Successful non-safety turn clears any prior poisoned/reset flag so normal continuity resumes
+            forceFreshNextAgySession = false
+            poisonedAgySessionIds.remove(targetSessionId)
 
             // Auto-attach all files created or modified by Antigravity CLI in the workspace!
             streamRes.touchedFiles.forEach { rawPath ->

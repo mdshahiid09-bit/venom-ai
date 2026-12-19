@@ -125,6 +125,7 @@ import androidx.core.content.FileProvider
 import com.venomai.free.R
 import com.venomai.free.ui.screens.imagestudio.*
 import com.venomai.free.data.chat.ChatAttachment
+import com.venomai.free.taskagent.AgyErrorUtils
 import com.venomai.free.taskagent.TaskAgentUiState
 import com.venomai.free.taskagent.TaskChatMessage
 import com.venomai.free.taskagent.TaskInputMode
@@ -176,7 +177,7 @@ private object TasksUiTokens {
     val TextSecondary: Color get() = VenomColors.TextSecondary
     val TextMuted: Color get() = VenomColors.TextMuted
     val SuccessGreen = Color(0xFF34D399)
-    val ErrorRed = Color(0xFFF87171)
+    val ErrorRed: Color get() = if (VenomColors.isDarkMode) Color(0xFFFB7185) else Color(0xFFBE123C)
     val GoldHairline = Color(0x66FBBF24)
     val GoldText = Color(0xFFFCD34D)
     val RadiusChip = 12.dp
@@ -1331,7 +1332,13 @@ fun TasksTabBody(
                                     TaskMediaExporter.shareArtifact(context, art)
                                         .onFailure { onFeedback("Share failed: ${it.message}") }
                                 },
-                                onInfoArtifact = { art -> infoArtifact = art }
+                                onInfoArtifact = { art -> infoArtifact = art },
+                                onStartFreshSession = {
+                                    com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.startFreshAgySession { msgOut ->
+                                        onFeedback(msgOut)
+                                    }
+                                },
+                                onFeedback = onFeedback
                             )
                         }
                         is TaskDisplayEntry.TimelineGroup -> {
@@ -2389,7 +2396,9 @@ private fun TaskMessageItem(
     onPreviewArtifact: (TaskMediaArtifact) -> Unit,
     onSaveArtifact: (TaskMediaArtifact) -> Unit,
     onShareArtifact: (TaskMediaArtifact) -> Unit,
-    onInfoArtifact: (TaskMediaArtifact) -> Unit = {}
+    onInfoArtifact: (TaskMediaArtifact) -> Unit = {},
+    onStartFreshSession: () -> Unit = {},
+    onFeedback: (String) -> Unit = {}
 ) {
     val timeStr = remember(msg.timestampMs) {
         SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(msg.timestampMs))
@@ -2485,74 +2494,102 @@ private fun TaskMessageItem(
             }
         }
 
-        val bubbleShape = if (isUser) {
-            RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp)
+        if (msg.isError) {
+            val parsedError = remember(msg.text, msg.rawErrorDetails, msg.isSafetyBlocked) {
+                val base = AgyErrorUtils.parseAgyError(msg.text, msg.rawErrorDetails)
+                if (msg.isSafetyBlocked && !base.isSafetyBlocked) {
+                    base.copy(
+                        title = "Request Blocked",
+                        isSafetyBlocked = true,
+                        shouldResetSession = true
+                    )
+                } else base
+            }
+            TaskHighContrastErrorCard(
+                parsed = parsedError,
+                onStartFreshSession = onStartFreshSession,
+                onCopyDetails = { copiedText ->
+                    onFeedback("Copied error details.")
+                }
+            )
+            if (msg.artifacts.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                msg.artifacts.forEach { art ->
+                    ArtifactInlineCard(
+                        artifact = art,
+                        onPreview = { onPreviewArtifact(art) },
+                        onSave = { onSaveArtifact(art) },
+                        onShare = { onShareArtifact(art) },
+                        onInfo = { onInfoArtifact(art) }
+                    )
+                }
+            }
         } else {
-            RoundedCornerShape(topStart = 6.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 20.dp)
-        }
-        val bubbleBrush = when {
-            msg.isError -> Brush.linearGradient(listOf(Color(0x2EEF4444), Color(0x227F1D1D)))
-            isUser -> Brush.linearGradient(listOf(TasksUiTokens.UserBubbleStart, TasksUiTokens.UserBubbleEnd))
-            else -> Brush.linearGradient(listOf(TasksUiTokens.SurfaceElevated, TasksUiTokens.SurfaceDark))
-        }
-        val bubbleBorder = when {
-            msg.isError -> Color(0x66EF4444)
-            isUser -> Color(0x4D38BDF8)
-            else -> TasksUiTokens.BorderSubtle
-        }
+            val bubbleShape = if (isUser) {
+                RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp)
+            } else {
+                RoundedCornerShape(topStart = 6.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 20.dp)
+            }
+            val bubbleBrush = if (isUser) {
+                Brush.linearGradient(listOf(TasksUiTokens.UserBubbleStart, TasksUiTokens.UserBubbleEnd))
+            } else {
+                Brush.linearGradient(listOf(TasksUiTokens.SurfaceElevated, TasksUiTokens.SurfaceDark))
+            }
+            val bubbleBorder = if (isUser) Color(0x4D38BDF8) else TasksUiTokens.BorderSubtle
 
-        Column(
-            modifier = Modifier
-                .then(
-                    if (isUser || msg.isError) {
-                        Modifier
-                            .then(if (isUser) Modifier.widthIn(max = 310.dp) else Modifier.fillMaxWidth())
-                            .clip(bubbleShape)
-                            .background(bubbleBrush)
-                            .border(1.dp, bubbleBorder, bubbleShape)
-                            .padding(horizontal = 14.dp, vertical = 11.dp)
+            Column(
+                modifier = Modifier
+                    .then(
+                        if (isUser) {
+                            Modifier
+                                .widthIn(max = 310.dp)
+                                .clip(bubbleShape)
+                                .background(bubbleBrush)
+                                .border(1.dp, bubbleBorder, bubbleShape)
+                                .padding(horizontal = 14.dp, vertical = 11.dp)
+                        } else {
+                            // V2: Agy replies render FLAT directly on background (no boxed bubble)
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 2.dp, vertical = 2.dp)
+                        }
+                    ),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (msg.text.isNotBlank()) {
+                    if (!isUser) {
+                        PremiumMarkdownText(
+                            markdown = msg.text,
+                            textColor = TasksUiTokens.TextPrimary
+                        )
                     } else {
-                        // V2: Agy replies render FLAT directly on background (no boxed bubble)
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 2.dp, vertical = 2.dp)
+                        Text(
+                            text = msg.text,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, lineHeight = 22.sp),
+                            color = TasksUiTokens.TextPrimary
+                        )
                     }
-                ),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            if (msg.text.isNotBlank()) {
-                if (!isUser && !msg.isError) {
-                    PremiumMarkdownText(
-                        markdown = msg.text,
-                        textColor = TasksUiTokens.TextPrimary
-                    )
-                } else {
-                    Text(
-                        text = msg.text,
-                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, lineHeight = 22.sp),
-                        color = if (msg.isError) Color(0xFFFECACA) else TasksUiTokens.TextPrimary
+                }
+
+                val livePreviewUrl = remember(msg.previewUrl, msg.text) {
+                    msg.previewUrl.ifBlank {
+                        Regex("https?://(?:localhost|127\\.0\\.0\\.1):\\d+(?:/[^\\s`\"'<>()\\]]*)?", RegexOption.IGNORE_CASE)
+                            .find(msg.text)?.value.orEmpty()
+                    }
+                }
+                if (!isUser && livePreviewUrl.isNotBlank()) {
+                    LocalhostPreviewInlineCard(url = livePreviewUrl)
+                }
+
+                msg.artifacts.forEach { art ->
+                    ArtifactInlineCard(
+                        artifact = art,
+                        onPreview = { onPreviewArtifact(art) },
+                        onSave = { onSaveArtifact(art) },
+                        onShare = { onShareArtifact(art) },
+                        onInfo = { onInfoArtifact(art) }
                     )
                 }
-            }
-
-            val livePreviewUrl = remember(msg.previewUrl, msg.text) {
-                msg.previewUrl.ifBlank {
-                    Regex("https?://(?:localhost|127\\.0\\.0\\.1):\\d+(?:/[^\\s`\"'<>()\\]]*)?", RegexOption.IGNORE_CASE)
-                        .find(msg.text)?.value.orEmpty()
-                }
-            }
-            if (!isUser && livePreviewUrl.isNotBlank()) {
-                LocalhostPreviewInlineCard(url = livePreviewUrl)
-            }
-
-            msg.artifacts.forEach { art ->
-                ArtifactInlineCard(
-                    artifact = art,
-                    onPreview = { onPreviewArtifact(art) },
-                    onSave = { onSaveArtifact(art) },
-                    onShare = { onShareArtifact(art) },
-                    onInfo = { onInfoArtifact(art) }
-                )
             }
         }
         if (isUser) {
@@ -2927,6 +2964,156 @@ private fun groupTaskTimelineEntries(messages: List<TaskChatMessage>): List<Task
     }
     flushTools()
     return out
+}
+
+@Composable
+private fun TaskHighContrastErrorCard(
+    parsed: com.venomai.free.taskagent.ParsedAgyError,
+    onStartFreshSession: () -> Unit,
+    onCopyDetails: (String) -> Unit
+) {
+    val isDark = VenomColors.isDarkMode
+    val cardBg = if (isDark) Color(0xFF2A1216) else Color(0xFFFFF1F2)
+    val cardBorder = if (isDark) Color(0xFFFB7185) else Color(0xFFE11D48)
+    val titleColor = if (isDark) Color(0xFFFFE4E6) else Color(0xFF881337)
+    val bodyColor = if (isDark) Color(0xFFFFE4E6) else Color(0xFF1F2937)
+    val detailsBg = if (isDark) Color(0xFF1B0A0D) else Color(0xFFFFE4E6)
+    val detailsText = if (isDark) Color(0xFFFDA4AF) else Color(0xFF374151)
+    val actionBg = if (isDark) Color(0xFFFB7185) else Color(0xFFE11D48)
+    val actionText = if (isDark) Color(0xFF2A1216) else Color.White
+
+    val clipboard = LocalClipboardManager.current
+    var showDetails by remember(parsed.rawDetails) { mutableStateOf(false) }
+    var copied by remember(parsed.rawDetails) { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            kotlinx.coroutines.delay(1500L)
+            copied = false
+        }
+    }
+
+    val shape = RoundedCornerShape(16.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(cardBg)
+            .border(1.dp, cardBorder, shape)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                painter = painterResource(id = R.drawable.ic_error),
+                contentDescription = parsed.title,
+                tint = cardBorder,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = parsed.title,
+                color = titleColor,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        Text(
+            text = parsed.summary,
+            color = bodyColor,
+            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 20.sp)
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (parsed.isSafetyBlocked || parsed.shouldResetSession) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(actionBg)
+                        .clickable(onClick = onStartFreshSession)
+                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                ) {
+                    Text(
+                        text = "Start Fresh Session",
+                        color = actionText,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+            if (parsed.rawDetails.isNotBlank()) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .border(1.dp, cardBorder.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                        .clickable { showDetails = !showDetails }
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = if (showDetails) "Hide Details" else "Details",
+                        color = titleColor,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .border(1.dp, cardBorder.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                        .clickable {
+                            clipboard.setText(AnnotatedString(parsed.rawDetails))
+                            copied = true
+                            onCopyDetails(parsed.rawDetails)
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(id = if (copied) R.drawable.ic_check else R.drawable.ic_copy),
+                        contentDescription = if (copied) "Copied" else "Copy raw error",
+                        tint = if (copied) Color(0xFF10B981) else titleColor,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            }
+        }
+
+        AnimatedVisibility(visible = showDetails && parsed.rawDetails.isNotBlank()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 170.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(detailsBg)
+                    .border(0.6.dp, cardBorder.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                    .verticalScroll(rememberScrollState())
+                    .horizontalScroll(rememberScrollState())
+                    .padding(10.dp)
+            ) {
+                Text(
+                    text = parsed.rawDetails,
+                    color = detailsText,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    fontFamily = FontFamily.Monospace
+                )
+            }
+        }
+    }
 }
 
 private fun buildTaskAgentProgressState(

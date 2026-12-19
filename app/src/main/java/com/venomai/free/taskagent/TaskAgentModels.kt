@@ -273,6 +273,8 @@ data class TaskChatMessage(
     val providerLabel: String? = null,
     val toolName: String? = null,
     val isError: Boolean = false,
+    val rawErrorDetails: String? = null,
+    val isSafetyBlocked: Boolean = false,
     val artifacts: List<TaskMediaArtifact> = emptyList(),
     val previewUrl: String = ""
 )

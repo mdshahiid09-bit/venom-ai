@@ -1409,6 +1409,21 @@ const server = http.createServer(async (req, res) => {
       const touchedFiles = diffWorkspace(beforeSnap, effectiveCwd);
       let finalText = (finalCandidate || accumulatedText).trim();
       const errCombined = stripAnsi(stderrAll).trim();
+      const isSafetyRejected = /blocked by content safety filters?|prohibited use policy|content safety|safety filter|\bSAFETY\b/i.test(
+        errCombined + " " + finalText
+      );
+
+      // Fail fast on content-safety rejections — NEVER retry or re-send the poisoned prompt
+      if (isSafetyRejected) {
+        emit({
+          type: "error",
+          code: 400,
+          safetyBlocked: true,
+          message: (errCombined || finalText).slice(0, 1200) || "Blocked by content safety filter.",
+        });
+        if (!res.writableEnded) res.end();
+        return;
+      }
 
       // Safety net: if stream-json exited 0 with empty parsed text, retry once with plain --output-format text!
       if (code === 0 && !finalText) {
