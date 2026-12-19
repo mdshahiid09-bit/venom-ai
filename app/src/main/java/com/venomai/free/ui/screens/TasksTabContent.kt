@@ -1370,6 +1370,31 @@ fun TasksTabBody(
                     }
                 }
             }
+                if (showScrollToLatest) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 10.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xE610151F))
+                            .border(1.dp, Color(0x2EFFFFFF), CircleShape)
+                            .clickable {
+                                scope.launch {
+                                    val lastIdx = (listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
+                                    listState.animateScrollToItem(lastIdx)
+                                }
+                            }
+                            .padding(horizontal = 14.dp, vertical = 7.dp)
+                    ) {
+                        Text(
+                            text = "Latest ↓",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TasksUiTokens.TextPrimary,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            }
         }
 
         // Destructive Action Confirmation Guard Card (Delete / Overwrite / rm)
@@ -1416,31 +1441,6 @@ fun TasksTabBody(
                         contentAlignment = Alignment.Center
                     ) {
                         Text("Cancel", style = MaterialTheme.typography.labelMedium, color = ClayColors.TextDark, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-                if (showScrollToLatest) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = 10.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xE610151F))
-                            .border(1.dp, Color(0x2EFFFFFF), CircleShape)
-                            .clickable {
-                                scope.launch {
-                                    val lastIdx = (listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
-                                    listState.animateScrollToItem(lastIdx)
-                                }
-                            }
-                            .padding(horizontal = 14.dp, vertical = 7.dp)
-                    ) {
-                        Text(
-                            text = "Latest ↓",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TasksUiTokens.TextPrimary,
-                            fontWeight = FontWeight.Medium
-                        )
                     }
                 }
             }
