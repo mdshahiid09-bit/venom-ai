@@ -733,6 +733,21 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onShowMessage = { viewModel.showSnackbar(it) }
                 )
 
+                AppScreen.VenomLabSection -> com.venomai.free.keyboard.settings.VenomLabScreen(
+                    isPaidPlan = uiState.licenseState.isOwnerMasterBypass() ||
+                        com.venomai.free.telegram.TelegramAutomationEngine.isPaidUnlocked(uiState.currentEntitlements()),
+                    onOpenKeyboardStudio = { viewModel.navigateTo(AppScreen.VenomKeyboardStudioSection) },
+                    onBack = { viewModel.navigateBack() }
+                )
+
+                AppScreen.VenomKeyboardStudioSection -> com.venomai.free.keyboard.settings.VenomKeyboardStudioScreen(
+                    isPaidPlan = uiState.licenseState.isOwnerMasterBypass() ||
+                        com.venomai.free.telegram.TelegramAutomationEngine.isPaidUnlocked(uiState.currentEntitlements()),
+                    onUpgradeClick = { viewModel.navigateTo(AppScreen.BuyPlanSection) },
+                    onBack = { viewModel.navigateBack() },
+                    onShowMessage = { viewModel.showSnackbar(it) }
+                )
+
                 AppScreen.TelegramAutomationSection -> com.venomai.free.telegram.ui.TelegramAutomationScreen(
                     state = telegramState,
                     isPaidUnlocked = com.venomai.free.telegram.TelegramAutomationEngine.isPaidUnlocked(uiState.currentEntitlements()),

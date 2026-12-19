@@ -316,5 +316,17 @@
             android:excludeFromRecents="true"
             android:launchMode="singleTop"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+            <service
+            android:name=".keyboard.VenomKeyboardService"
+            android:label="Venom Keyboard"
+            android:exported="true"
+            android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data
+                android:name="android.view.im"
+                android:resource="@xml/venom_keyboard_method" />
+        </service>
     </application>
 </manifest>

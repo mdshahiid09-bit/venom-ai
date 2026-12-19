@@ -1,0 +1,149 @@
+package com.venomai.free.keyboard
+
+import android.content.Context
+import android.provider.Settings
+import android.view.inputmethod.InputMethodManager
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
+
+/**
+ * Single authoritative bridge between Venom AI voice/tools and the built-in VenomKeyboardService.
+ * Strictly enforces: Paid Plan -> Master Toggle ON -> Built-in IME Active -> Privacy Lock.
+ * ZERO silent fallback to Accessibility ACTION_SET_TEXT or clipboard paste.
+ */
+object VenomKeyboardBridge {
+
+    private val _isServiceBound = MutableStateFlow(false)
+    val isServiceBound: StateFlow<Boolean> = _isServiceBound.asStateFlow()
+
+    private val _liveState = MutableStateFlow(VenomKeyboardLiveState())
+    val liveState: StateFlow<VenomKeyboardLiveState> = _liveState.asStateFlow()
+
+    private val commandChannel = Channel<LiveTypeCommand>(capacity = Channel.BUFFERED)
+    val commands: Flow<LiveTypeCommand> = commandChannel.receiveAsFlow()
+
+    private val stopSignal = MutableStateFlow(0L)
+    val stopRequests: StateFlow<Long> = stopSignal.asStateFlow()
+
+    private val undoSignal = MutableStateFlow(0L)
+    val undoRequests: StateFlow<Long> = undoSignal.asStateFlow()
+
+    // Phase-2 hook: wired by Venom AI voice/translator engine when active
+    @Volatile
+    var onTranslateRequested: ((text: String) -> Unit)? = null
+
+    @Volatile
+    var onMicRequested: (() -> Unit)? = null
+
+    internal fun setServiceBound(bound: Boolean) {
+        _isServiceBound.value = bound
+        if (!bound) {
+            _liveState.value = _liveState.value.copy(
+                isTyping = false,
+                activeKeyId = null,
+                activeKeyLabel = null,
+                trailPoints = emptyList()
+            )
+        }
+    }
+
+    internal fun updateLiveState(transform: (VenomKeyboardLiveState) -> VenomKeyboardLiveState) {
+        _liveState.value = transform(_liveState.value)
+    }
+
+    fun isKeyboardEnabledInSystem(context: Context): Boolean {
+        val pkg = context.packageName
+        val enabled = Settings.Secure.getString(
+            context.contentResolver,
+            Settings.Secure.ENABLED_INPUT_METHODS
+        ).orEmpty()
+        return enabled.contains("$pkg/.keyboard.VenomKeyboardService") ||
+            enabled.contains("$pkg/com.venomai.free.keyboard.VenomKeyboardService")
+    }
+
+    fun isKeyboardSelectedAsDefault(context: Context): Boolean {
+        val pkg = context.packageName
+        val current = Settings.Secure.getString(
+            context.contentResolver,
+            Settings.Secure.DEFAULT_INPUT_METHOD
+        ).orEmpty()
+        return current.contains("$pkg/.keyboard.VenomKeyboardService") ||
+            current.contains("$pkg/com.venomai.free.keyboard.VenomKeyboardService")
+    }
+
+    fun openSystemInputMethodSettings(context: Context) {
+        runCatching {
+            val intent = android.content.Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+        }
+    }
+
+    fun showKeyboardPicker(context: Context) {
+        runCatching {
+            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            imm?.showInputMethodPicker()
+        }
+    }
+
+    fun canLiveType(isPaidPlan: Boolean, ignoreServiceBound: Boolean = false): LiveTypeGateResult {
+        if (!isPaidPlan) return LiveTypeGateResult.PLAN_REQUIRED
+        val settings = VenomKeyboardRepository.settingsFlow.value
+        if (!settings.liveTypingEnabled) return LiveTypeGateResult.TOGGLE_OFF
+        if (_liveState.value.isPrivacyLocked) return LiveTypeGateResult.PRIVACY_LOCKED
+        if (!ignoreServiceBound && !_isServiceBound.value) return LiveTypeGateResult.IME_NOT_ACTIVE
+        return LiveTypeGateResult.ALLOWED
+    }
+
+    fun refusalMessage(result: LiveTypeGateResult, femalePersona: Boolean = false): String {
+        val verb = if (femalePersona) "sakti" else "sakta"
+        return when (result) {
+            LiveTypeGateResult.PLAN_REQUIRED ->
+                "Venom Keyboard live typing sirf PRO aur MAX plans ke liye hai."
+            LiveTypeGateResult.TOGGLE_OFF ->
+                "Main abhi live typing nahi kar $verb hoon — Venom Keyboard ka live typing toggle OFF hai."
+            LiveTypeGateResult.IME_NOT_ACTIVE ->
+                "Main abhi live typing nahi kar $verb hoon — pehle Venom Lab se Venom Keyboard enable aur select kar lo."
+            LiveTypeGateResult.PRIVACY_LOCKED ->
+                "Password ya OTP field par Privacy Lock ON hai, isliye main yahan read ya live type nahi kar $verb."
+            LiveTypeGateResult.EMPTY_TEXT ->
+                "Type karne ke liye koi text nahi mila."
+            LiveTypeGateResult.ALLOWED -> "OK"
+        }
+    }
+
+    fun enqueueLiveType(
+        text: String,
+        isPaidPlan: Boolean,
+        speedPreset: KeyboardSpeedPreset? = null,
+        replacePreviousChars: Int = 0,
+        meaningPreview: String? = null,
+        autoSendAfter: Boolean = false
+    ): LiveTypeGateResult {
+        if (text.isEmpty() && replacePreviousChars <= 0) return LiveTypeGateResult.EMPTY_TEXT
+        val gate = canLiveType(isPaidPlan = isPaidPlan)
+        if (gate != LiveTypeGateResult.ALLOWED) return gate
+        commandChannel.trySend(
+            LiveTypeCommand(
+                text = text,
+                speedPreset = speedPreset,
+                replacePreviousChars = replacePreviousChars,
+                meaningPreview = meaningPreview,
+                autoSendAfter = autoSendAfter
+            )
+        )
+        return LiveTypeGateResult.ALLOWED
+    }
+
+    fun stopTyping() {
+        stopSignal.value = System.nanoTime()
+    }
+
+    fun undoLastAiEdit() {
+        undoSignal.value = System.nanoTime()
+    }
+}

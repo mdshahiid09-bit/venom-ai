@@ -1,0 +1,202 @@
+package com.venomai.free.keyboard.settings
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.venomai.free.R
+import com.venomai.free.keyboard.VenomKeyboardBridge
+import com.venomai.free.keyboard.VenomKeyboardRepository
+import com.venomai.free.ui.components.GlassCard
+import com.venomai.free.ui.screens.SectionScaffold
+import com.venomai.free.ui.theme.VenomColors
+
+val VENOM_GOLD_LIGHT = Color(0xFFFFD54F)
+val VENOM_GOLD_DEEP = Color(0xFFFFB300)
+
+@Composable
+fun VenomLabPremiumBadge(label: String = "PREMIUM") {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(Brush.horizontalGradient(listOf(VENOM_GOLD_LIGHT, VENOM_GOLD_DEEP)))
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = Color(0xFF1A1300),
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
+/**
+ * Venom Lab — dedicated Advance Section holding all new power tools and studios.
+ * Displays the Golden Premium Badge and launches Venom Keyboard Studio.
+ */
+@Composable
+fun VenomLabScreen(
+    isPaidPlan: Boolean,
+    onOpenKeyboardStudio: () -> Unit,
+    onBack: () -> Unit
+) {
+    val context = LocalContext.current
+    LaunchedEffect(Unit) { VenomKeyboardRepository.init(context) }
+
+    val settings by VenomKeyboardRepository.settingsFlow.collectAsState()
+    val isEnabled = VenomKeyboardBridge.isKeyboardEnabledInSystem(context)
+    val isDefault = VenomKeyboardBridge.isKeyboardSelectedAsDefault(context)
+
+    val statusText = when {
+        !isPaidPlan -> "PRO / MAX"
+        !settings.liveTypingEnabled -> "OFF"
+        isDefault -> "ACTIVE"
+        isEnabled -> "ENABLED"
+        else -> "SETUP"
+    }
+    val statusColor = when (statusText) {
+        "ACTIVE" -> VenomColors.EmeraldAccent
+        "ENABLED" -> VenomColors.CyanAccent
+        "PRO / MAX" -> VENOM_GOLD_LIGHT
+        else -> VenomColors.AmberAccent
+    }
+
+    SectionScaffold(
+        title = "Venom Lab",
+        subtitle = "Next-gen AI power tools & experimental studios",
+        onBack = onBack
+    ) {
+        // Golden Header Banner
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            borderAccent = VENOM_GOLD_LIGHT.copy(alpha = 0.72f)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_spark),
+                        contentDescription = null,
+                        tint = VENOM_GOLD_LIGHT,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Venom Lab",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = VenomColors.TextPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                VenomLabPremiumBadge("GOLDEN PREMIUM")
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "All new advanced tools & studios live here so your main menu stays clean.",
+                style = MaterialTheme.typography.bodySmall,
+                color = VenomColors.TextSecondary
+            )
+        }
+
+        // Flagship Module: Venom Keyboard Studio
+        GlassCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onOpenKeyboardStudio() },
+            borderAccent = if (isPaidPlan) VenomColors.CyanAccent.copy(alpha = 0.65f) else VENOM_GOLD_LIGHT.copy(alpha = 0.55f)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(VenomColors.CyanAccent.copy(alpha = 0.16f))
+                        .border(1.dp, VenomColors.CyanAccent.copy(alpha = 0.5f), RoundedCornerShape(14.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_bolt),
+                        contentDescription = null,
+                        tint = VenomColors.CyanAccent,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "Venom Keyboard Studio",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = VenomColors.TextPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(statusColor.copy(alpha = 0.18f))
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = statusText,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = statusColor,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = "Gboard-style keyboard with real live neon AI typing, speed presets & privacy lock",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VenomColors.TextSecondary
+                    )
+                }
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_chevron_right),
+                    contentDescription = "Open",
+                    tint = VenomColors.TextSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    }
+}

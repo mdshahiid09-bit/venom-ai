@@ -172,6 +172,15 @@ fun MenuHubScreen(
         )
 
         SectionNavCard(
+            iconRes = R.drawable.ic_spark,
+            accent = androidx.compose.ui.graphics.Color(0xFFFFD54F),
+            title = "Venom Lab",
+            subtitle = "Advance power tools & studios — includes Venom Keyboard Studio (PRO / MAX).",
+            badge = "GOLDEN PREMIUM",
+            onClick = { onNavigateSection(AppScreen.VenomLabSection) }
+        )
+
+        SectionNavCard(
             iconRes = R.drawable.ic_eye,
             accent = VenomColors.EmeraldAccent,
             title = "Screen Vision Glow Studio",
