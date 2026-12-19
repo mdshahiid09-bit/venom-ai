@@ -606,7 +606,7 @@ fun TasksTabBody(
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(if (selected) Color(0xFF2563EB) else Color(0xFF1E293B))
                                     .clickable { pickedEffort = valStr }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
                             ) {
                                 Text(lbl, style = MaterialTheme.typography.labelSmall, color = Color.White, softWrap = false)
                             }
@@ -1066,8 +1066,8 @@ fun TasksTabBody(
                 .clip(RoundedCornerShape(16.dp))
                 .background(Color(0xFF0F172A))
                 .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(16.dp))
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1246,7 +1246,7 @@ fun TasksTabBody(
                         .clip(RoundedCornerShape(10.dp))
                         .background(Color(0xFF1E293B))
                         .clickable { showTerminalDrawer = true }
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     Text(
                         text = "Console",
@@ -1266,7 +1266,7 @@ fun TasksTabBody(
                                 folderDraftText = it.workspaceDir
                             }
                         }
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     val fName = activeSessionRec?.workspaceDir?.takeIf { it.isNotBlank() }?.let { File(it).name.ifBlank { "Folder" } } ?: "Folder"
                     Text(
@@ -1282,7 +1282,7 @@ fun TasksTabBody(
                         .clip(RoundedCornerShape(10.dp))
                         .background(Color(0xFF1E293B))
                         .clickable { showBigWorkspaceModal = true }
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     Text(
                         text = "Files (${workspaceSummary.totalFiles})",
@@ -1297,7 +1297,7 @@ fun TasksTabBody(
                         .clip(RoundedCornerShape(10.dp))
                         .background(Color(0xFF1E293B))
                         .clickable(onClick = onOpenTaskSettings)
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     Text(
                         text = "Settings",
@@ -1929,7 +1929,7 @@ fun TasksTabBody(
                             .clip(RoundedCornerShape(14.dp))
                             .background(ClayColors.UserBubbleSky)
                             .border(1.dp, ClayColors.AccentBlue.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
@@ -2333,11 +2333,11 @@ private fun ArtifactInlineCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(ClayColors.UserBubbleSky.copy(alpha = 0.45f))
-            .border(1.dp, ClayColors.AccentBlue.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xFF0A1220))
+            .border(1.dp, Color(0x2838BDF8), RoundedCornerShape(14.dp))
             .clickable(onClick = onPreview)
-            .padding(10.dp),
+            .padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         if (artifact.mediaType == TaskMediaType.IMAGE) {
@@ -2385,11 +2385,11 @@ private fun ArtifactInlineCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = artifact.displayName,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = ClayColors.TextDark,
-                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color(0xFFF8FAFC),
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
-                    overflow = TextOverflow.Clip
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = "$ext • ${TerminalFormatters.formatBytes(artifact.sizeBytes)} • Sandbox",

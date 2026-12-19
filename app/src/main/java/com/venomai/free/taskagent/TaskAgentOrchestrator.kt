@@ -1032,10 +1032,30 @@ class TaskAgentOrchestrator(
         }
 
         return when (mode) {
-            TaskInputMode.GENERATE_IMAGE -> runImageGeneration(cfg, prompt, fromGeminiLive)
+            TaskInputMode.GENERATE_IMAGE -> runAgyImageGeneration(cfg, prompt, fromGeminiLive, targetSessionId)
             TaskInputMode.GENERATE_VIDEO -> runVideoGeneration(cfg, prompt, fromGeminiLive)
             TaskInputMode.ASK_OR_TASK -> runMultiStepTaskAgent(cfg, prompt, attachments, fromGeminiLive, targetSessionId)
         }
+    }
+
+    private suspend fun runAgyImageGeneration(
+        cfg: TaskAgentConfig,
+        prompt: String,
+        fromGeminiLive: Boolean,
+        targetSessionId: String
+    ): String {
+        val workspaceDir = _uiState.value.sessions.firstOrNull { it.id == targetSessionId }?.workspaceDir?.takeIf { it.isNotBlank() }
+            ?: if (cfg.codingWorkspaceMode == "CUSTOM" && cfg.customCodingWorkspacePath.isNotBlank()) cfg.customCodingWorkspacePath.trim()
+            else com.venomai.free.terminal.VenomLinuxSandbox.getBigWorkspaceRoot(appContext).absolutePath
+        val outDir = File(workspaceDir, "generated_images").apply { mkdirs() }
+        val agyPrompt = buildString {
+            append("Generate a high-quality image strictly using Antigravity (Agy) native image generation for this request:\n")
+            append(prompt.trim())
+            append("\n\nIMPORTANT: Save the final generated image file (.png, .jpg, or .webp) directly inside: ")
+            append(outDir.absolutePath)
+            append("\nUse a clean descriptive filename. Confirm the exact saved path once done.")
+        }
+        return runMultiStepTaskAgent(cfg, agyPrompt, emptyList(), fromGeminiLive, targetSessionId)
     }
 
     private suspend fun runImageGeneration(
@@ -1136,21 +1156,60 @@ class TaskAgentOrchestrator(
         val initialParts = mutableListOf<MultimodalPart>()
         val attachmentContext = StringBuilder()
 
+        val activeWsDir = _uiState.value.sessions.firstOrNull { it.id == targetSessionId }?.workspaceDir?.takeIf { it.isNotBlank() }
+            ?: if (cfg.codingWorkspaceMode == "CUSTOM" && cfg.customCodingWorkspacePath.isNotBlank()) cfg.customCodingWorkspacePath.trim()
+            else com.venomai.free.terminal.VenomLinuxSandbox.getBigWorkspaceRoot(appContext).absolutePath
+        val attachStageDir = File(activeWsDir, ".venom_attachments").apply { mkdirs() }
+
         attachments.forEach { att ->
-            if (att.isImage && !att.base64Data.isNullOrBlank()) {
-                initialParts.add(MultimodalPart(imageBase64 = att.base64Data, mimeType = att.mimeType))
-                attachmentContext.append("\n[Attached Image: ${att.displayName}, path=${att.localFilePath ?: "memory"}]")
-            } else if (!att.localFilePath.isNullOrBlank()) {
-                val readRes = fileEngine.readFileSmart(att.localFilePath, cfg.defaultWorkingDir, cfg.enableApkZipPdfOcr)
-                attachmentContext.append("\n[Attached File: ${att.displayName}, path=${att.localFilePath}]\n${readRes.contentPreview?.take(8000) ?: readRes.message}\n")
+            val safeName = att.displayName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "attachment_${System.currentTimeMillis()}" }
+            var stagedPath = att.localFilePath.orEmpty()
+            runCatching {
+                val srcFile = att.localFilePath?.let { File(it) }?.takeIf { it.exists() && it.isFile }
+                val destFile = File(attachStageDir, safeName)
+                if (srcFile != null) {
+                    srcFile.copyTo(destFile, overwrite = true)
+                    stagedPath = destFile.absolutePath
+                } else if (att.isImage && !att.base64Data.isNullOrBlank()) {
+                    val bytes = android.util.Base64.decode(att.base64Data, android.util.Base64.DEFAULT)
+                    destFile.writeBytes(bytes)
+                    stagedPath = destFile.absolutePath
+                }
+            }
+            val sizeInfo = stagedPath.takeIf { it.isNotBlank() }?.let { File(it).takeIf { f -> f.exists() }?.length() } ?: 0L
+            when {
+                att.isImage -> {
+                    if (!att.base64Data.isNullOrBlank()) {
+                        initialParts.add(MultimodalPart(imageBase64 = att.base64Data, mimeType = att.mimeType))
+                    }
+                    attachmentContext.append("\n[Attached Image: ${att.displayName} | mime=${att.mimeType} | size=${sizeInfo}B | workspacePath=$stagedPath]")
+                    attachmentContext.append("\nAnalyze this real image directly at the path above (describe visuals, text/OCR, layout, bugs, or details requested).")
+                }
+                att.mimeType.startsWith("video/", ignoreCase = true) -> {
+                    attachmentContext.append("\n[Attached Video: ${att.displayName} | mime=${att.mimeType} | size=${sizeInfo}B | workspacePath=$stagedPath]")
+                    attachmentContext.append("\nInspect this real video file at the path above (use ffprobe/ffmpeg or frame extraction if available in shell to analyze content, duration, resolution, and frames).")
+                }
+                stagedPath.isNotBlank() -> {
+                    val readRes = fileEngine.readFileSmart(stagedPath, cfg.defaultWorkingDir, cfg.enableApkZipPdfOcr)
+                    attachmentContext.append("\n[Attached File: ${att.displayName} | mime=${att.mimeType} | size=${sizeInfo}B | workspacePath=$stagedPath]\n${readRes.contentPreview?.take(8000) ?: readRes.message}\n")
+                }
             }
         }
 
+        val wantsAgyImageGen = Regex(
+            "(?:image|photo|pic|picture|logo|poster|banner|thumbnail|wallpaper|avatar)\s+(?:banao|banado|create|generate|make|draw)|(?:generate|create|draw|make)\s+(?:an?\s+)?(?:image|photo|picture|logo|poster|banner|wallpaper)",
+            RegexOption.IGNORE_CASE
+        ).containsMatchIn(prompt)
+
         val combinedUserPrompt = buildString {
-            append(prompt.ifBlank { "Analyze the attached content carefully." })
+            append(prompt.ifBlank { "Analyze the attached media/file carefully." })
             if (attachmentContext.isNotBlank()) {
-                append("\n\n--- ATTACHED FILES ---\n")
+                append("\n\n--- ATTACHED MEDIA & FILES (STAGED IN WORKSPACE) ---\n")
                 append(attachmentContext)
+            }
+            if (wantsAgyImageGen) {
+                val imgOutDir = File(activeWsDir, "generated_images").apply { mkdirs() }
+                append("\n\n[IMAGE OUTPUT REQUIREMENT]: Generate this image using Antigravity (Agy) native image generation and save the resulting .png/.jpg/.webp file directly inside ${imgOutDir.absolutePath} so it displays inline in chat with Save to Gallery.")
             }
         }
         initialParts.add(0, MultimodalPart(text = combinedUserPrompt))

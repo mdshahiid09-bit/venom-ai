@@ -27,6 +27,32 @@ object TaskMediaExporter {
             val src = File(artifact.localPath)
             if (!src.exists()) error("File not found: ${artifact.displayName}")
 
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && artifact.mediaType == TaskMediaType.IMAGE) {
+                val resolver = context.applicationContext.contentResolver
+                val safeMime = artifact.mimeType.ifBlank {
+                    when (src.extension.lowercase()) {
+                        "jpg", "jpeg" -> "image/jpeg"
+                        "webp" -> "image/webp"
+                        else -> "image/png"
+                    }
+                }
+                val values = ContentValues().apply {
+                    put(MediaStore.Images.Media.DISPLAY_NAME, artifact.displayName)
+                    put(MediaStore.Images.Media.MIME_TYPE, safeMime)
+                    put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/VenomAI")
+                    put(MediaStore.Images.Media.IS_PENDING, 1)
+                }
+                val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                    ?: error("MediaStore could not create Gallery entry in Pictures/VenomAI")
+                resolver.openOutputStream(uri)?.use { out ->
+                    src.inputStream().use { inp -> inp.copyTo(out) }
+                } ?: error("Unable to write image to Gallery")
+                values.clear()
+                values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+                return@runCatching "Saved to Gallery: Pictures/VenomAI/${artifact.displayName} (${TerminalFormatters.formatBytes(src.length())})"
+            }
+
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
                 (artifact.mediaType == TaskMediaType.PDF || artifact.mediaType == TaskMediaType.FILE)
             ) {

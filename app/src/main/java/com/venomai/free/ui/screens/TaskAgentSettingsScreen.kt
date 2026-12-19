@@ -1722,90 +1722,15 @@ private fun MediaGenerationSection(
     var imgKeyInput by remember { mutableStateOf("") }
     var vidKeyInput by remember { mutableStateOf("") }
 
-    SettingsCard(title = "Image Generation", subtitle = "Google Imagen/Gemini, OpenRouter/Flux, OpenAI or Custom") {
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            ImageGenProvider.entries.forEach { p ->
-                SelectableChip(
-                    label = p.displayName,
-                    selected = cfg.imageProvider == p,
-                    onClick = { onUpdateConfig { it.copy(imageProvider = p, imageModel = "") } }
-                )
-            }
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        ClayTextField(
-            value = cfg.imageModel,
-            onValueChange = { m -> onUpdateConfig { it.copy(imageModel = m) } },
-            label = "Image Model ID",
-            placeholder = "Fetch live image models and pick one"
+    SettingsCard(
+        title = "Image Generation (Agy-Only)",
+        subtitle = "Powered directly by Antigravity CLI (Agy) — no separate image API keys needed"
+    ) {
+        Text(
+            text = "All image requests from Tasks chat (auto-detected or via + menu) are routed straight to Agy. Generated images render inline with 1-tap Save to Gallery (Pictures/VenomAI), Preview, Share, and Regenerate.",
+            style = MaterialTheme.typography.bodySmall,
+            color = Color(0xFF94A3B8)
         )
-        if (taskState.fetchedImageModels.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(6.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                taskState.fetchedImageModels.take(18).forEach { m ->
-                    SelectableChip(
-                        label = m,
-                        selected = cfg.imageModel.trim().equals(m, ignoreCase = true),
-                        onClick = { onUpdateConfig { it.copy(imageModel = m) } }
-                    )
-                }
-            }
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            ActionPill(if (taskState.isFetchingImageModels) "Fetching..." else "Fetch Live Image Models") {
-                if (imgKeyInput.isNotBlank()) {
-                    onSaveApiKey("image", imgKeyInput)
-                    imgKeyInput = ""
-                }
-                onFetchImageModels()
-            }
-            if (taskState.isFetchingImageModels) {
-                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color(0xFF38BDF8))
-            }
-        }
-        if (cfg.imageProvider == ImageGenProvider.CUSTOM_IMAGE) {
-            Spacer(modifier = Modifier.height(8.dp))
-            ClayTextField(
-                value = cfg.customImageBaseUrl,
-                onValueChange = { u -> onUpdateConfig { it.copy(customImageBaseUrl = u) } },
-                label = "Custom Image Endpoint Base URL",
-                placeholder = "https://api.example.com/v1"
-            )
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("1:1", "16:9", "9:16").forEach { ar ->
-                SelectableChip(label = ar, selected = cfg.imageAspectRatio == ar, onClick = {
-                    onUpdateConfig { it.copy(imageAspectRatio = ar) }
-                })
-            }
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(
-                value = imgKeyInput,
-                onValueChange = { imgKeyInput = it },
-                label = { Text(if (taskState.hasImageKey) "Image API Key (Saved)" else "Dedicated Image API Key (optional)") },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                modifier = Modifier.weight(1f),
-                colors = clayTextFieldColors()
-            )
-            ActionPill("Save") {
-                if (imgKeyInput.isNotBlank()) {
-                    onSaveApiKey("image", imgKeyInput)
-                    imgKeyInput = ""
-                    onFeedback("Image API key saved.")
-                }
-            }
-        }
     }
 
     SettingsCard(title = "Video Generation (Google Flow / Veo & Custom)", subtitle = "Generate videos directly inside Tasks tab") {
