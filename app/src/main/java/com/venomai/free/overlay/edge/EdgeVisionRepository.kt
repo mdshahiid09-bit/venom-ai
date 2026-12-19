@@ -33,6 +33,8 @@ object EdgeVisionRepository {
     private val KEY_CORNER_RADIUS_DP = floatPreferencesKey("edge_corner_radius_dp")
     private val KEY_DIRECTION = stringPreferencesKey("edge_direction")
     private val KEY_VOICE_TRIGGER = booleanPreferencesKey("edge_trigger_voice_listening")
+    private val KEY_NOTCH_CURVE = booleanPreferencesKey("edge_notch_curve_enabled")
+    private val KEY_CAMERA_HALO = booleanPreferencesKey("edge_camera_halo_sync_enabled")
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _settingsFlow = MutableStateFlow(EdgeVisionSettings())
@@ -56,14 +58,16 @@ object EdgeVisionRepository {
                     activeStyleId = prefs[KEY_ACTIVE_STYLE] ?: EdgeStyleRegistry.DEFAULT_STYLE_ID,
                     savedPremiumStyleId = prefs[KEY_SAVED_PREMIUM],
                     thicknessDp = (prefs[KEY_THICKNESS] ?: 3.5f).coerceIn(2f, 10f),
-                    speedMultiplier = (prefs[KEY_SPEED] ?: 1.0f).coerceIn(0.4f, 2.5f),
+                    speedMultiplier = (prefs[KEY_SPEED] ?: 0.65f).coerceIn(0.2f, 2.5f),
                     glowIntensity = (prefs[KEY_GLOW] ?: 0.85f).coerceIn(0.1f, 1.0f),
                     customPrimaryHex = prefs[KEY_CUSTOM_COLOR],
                     customSecondaryHex = prefs[KEY_CUSTOM_SECONDARY],
                     customTertiaryHex = prefs[KEY_CUSTOM_TERTIARY],
                     cornerRadiusOverrideDp = prefs[KEY_CORNER_RADIUS_DP] ?: -1f,
                     direction = parseDirection(prefs[KEY_DIRECTION]),
-                    triggerOnVoiceListening = prefs[KEY_VOICE_TRIGGER] ?: false
+                    triggerOnVoiceListening = prefs[KEY_VOICE_TRIGGER] ?: false,
+                    notchCurveEnabled = prefs[KEY_NOTCH_CURVE] ?: false,
+                    cameraHaloSyncEnabled = prefs[KEY_CAMERA_HALO] ?: false
                 )
             }.collect { loaded ->
                 _settingsFlow.value = loaded
@@ -79,14 +83,16 @@ object EdgeVisionRepository {
                 activeStyleId = prefs[KEY_ACTIVE_STYLE] ?: EdgeStyleRegistry.DEFAULT_STYLE_ID,
                 savedPremiumStyleId = prefs[KEY_SAVED_PREMIUM],
                 thicknessDp = (prefs[KEY_THICKNESS] ?: 3.5f).coerceIn(2f, 10f),
-                speedMultiplier = (prefs[KEY_SPEED] ?: 1.0f).coerceIn(0.4f, 2.5f),
+                speedMultiplier = (prefs[KEY_SPEED] ?: 0.65f).coerceIn(0.2f, 2.5f),
                 glowIntensity = (prefs[KEY_GLOW] ?: 0.85f).coerceIn(0.1f, 1.0f),
                 customPrimaryHex = prefs[KEY_CUSTOM_COLOR],
                 customSecondaryHex = prefs[KEY_CUSTOM_SECONDARY],
                 customTertiaryHex = prefs[KEY_CUSTOM_TERTIARY],
                 cornerRadiusOverrideDp = prefs[KEY_CORNER_RADIUS_DP] ?: -1f,
                 direction = parseDirection(prefs[KEY_DIRECTION]),
-                triggerOnVoiceListening = prefs[KEY_VOICE_TRIGGER] ?: false
+                triggerOnVoiceListening = prefs[KEY_VOICE_TRIGGER] ?: false,
+                notchCurveEnabled = prefs[KEY_NOTCH_CURVE] ?: false,
+                cameraHaloSyncEnabled = prefs[KEY_CAMERA_HALO] ?: false
             )
         }
     }
@@ -106,7 +112,7 @@ object EdgeVisionRepository {
                     prefs.remove(KEY_SAVED_PREMIUM)
                 }
                 prefs[KEY_THICKNESS] = updated.thicknessDp.coerceIn(2f, 10f)
-                prefs[KEY_SPEED] = updated.speedMultiplier.coerceIn(0.4f, 2.5f)
+                prefs[KEY_SPEED] = updated.speedMultiplier.coerceIn(0.2f, 2.5f)
                 prefs[KEY_GLOW] = updated.glowIntensity.coerceIn(0.1f, 1.0f)
                 if (updated.customPrimaryHex != null) {
                     prefs[KEY_CUSTOM_COLOR] = updated.customPrimaryHex
@@ -126,6 +132,8 @@ object EdgeVisionRepository {
                 prefs[KEY_CORNER_RADIUS_DP] = updated.cornerRadiusOverrideDp
                 prefs[KEY_DIRECTION] = updated.direction.name
                 prefs[KEY_VOICE_TRIGGER] = updated.triggerOnVoiceListening
+                prefs[KEY_NOTCH_CURVE] = updated.notchCurveEnabled
+                prefs[KEY_CAMERA_HALO] = updated.cameraHaloSyncEnabled
             }
         }
     }

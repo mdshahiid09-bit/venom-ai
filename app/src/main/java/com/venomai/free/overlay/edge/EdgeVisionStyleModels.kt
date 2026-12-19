@@ -44,14 +44,16 @@ data class EdgeVisionSettings(
     val activeStyleId: String = EdgeStyleRegistry.DEFAULT_STYLE_ID,
     val savedPremiumStyleId: String? = null,
     val thicknessDp: Float = 3.5f,
-    val speedMultiplier: Float = 1.0f,
+    val speedMultiplier: Float = 0.65f,
     val glowIntensity: Float = 0.85f,
     val customPrimaryHex: Long? = null,
     val customSecondaryHex: Long? = null,
     val customTertiaryHex: Long? = null,
     val cornerRadiusOverrideDp: Float = -1f,
     val direction: EdgeGlowDirection = EdgeGlowDirection.CLOCKWISE,
-    val triggerOnVoiceListening: Boolean = false
+    val triggerOnVoiceListening: Boolean = false,
+    val notchCurveEnabled: Boolean = false,
+    val cameraHaloSyncEnabled: Boolean = false
 )
 
 /**

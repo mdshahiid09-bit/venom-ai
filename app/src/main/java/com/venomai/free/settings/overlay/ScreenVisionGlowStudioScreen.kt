@@ -57,6 +57,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.venomai.free.R
@@ -104,7 +105,7 @@ fun ScreenVisionGlowStudioScreen(
 
     SectionScaffold(
         title = "Screen Vision Glow Studio",
-        subtitle = "20 FREE 4-side animations when Venom AI watches your screen",
+        subtitle = "${EdgeStyleRegistry.styles.size} FREE 4-side animations when Venom AI watches your screen",
         onBack = onBack
     ) {
         // 1. Hero Status & Master Controls Card
@@ -134,10 +135,12 @@ fun ScreenVisionGlowStudioScreen(
                                 .padding(horizontal = 8.dp, vertical = 2.dp)
                         ) {
                             Text(
-                                text = "100% FREE • ALL PLANS",
+                                text = "FREE",
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = VenomColors.EmeraldAccent
+                                color = VenomColors.EmeraldAccent,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -283,7 +286,7 @@ fun ScreenVisionGlowStudioScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "20 Free Glow Styles",
+                    text = "${EdgeStyleRegistry.styles.size} Free Glow Styles",
                     style = MaterialTheme.typography.titleMedium,
                     color = VenomColors.TextPrimary,
                     fontWeight = FontWeight.Bold
@@ -342,6 +345,116 @@ fun ScreenVisionGlowStudioScreen(
             )
             Spacer(modifier = Modifier.height(12.dp))
 
+            // Screen Edge Fit & Camera Options (Default: Clean Equal 4-Side)
+            Text("Screen Edge Fit", style = MaterialTheme.typography.labelMedium, color = VenomColors.TextSecondary)
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Notch Curve Dip",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VenomColors.TextPrimary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "OFF = Clean equal 4-side rectangle (best for all phones)",
+                        fontSize = 10.sp,
+                        color = VenomColors.TextSecondary
+                    )
+                }
+                Switch(
+                    checked = settings.notchCurveEnabled,
+                    onCheckedChange = { on ->
+                        EdgeVisionRepository.update(context) { it.copy(notchCurveEnabled = on) }
+                        EdgeVisionOverlayController.show(context, durationMs = 3000L, forceShow = true)
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = VenomColors.CyanAccent
+                    )
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Camera Cutout Halo Ring",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VenomColors.TextPrimary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "Optional synced neon ring around punch-hole cameras",
+                        fontSize = 10.sp,
+                        color = VenomColors.TextSecondary
+                    )
+                }
+                Switch(
+                    checked = settings.cameraHaloSyncEnabled,
+                    onCheckedChange = { on ->
+                        EdgeVisionRepository.update(context) { it.copy(cameraHaloSyncEnabled = on) }
+                        EdgeVisionOverlayController.show(context, durationMs = 3000L, forceShow = true)
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = VenomColors.CyanAccent
+                    )
+                )
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Speed Preset Chips (Lazy / Calm / Smooth / Fast)
+            Text("Animation Mood & Speed", style = MaterialTheme.typography.labelMedium, color = VenomColors.TextSecondary)
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val speedPresets = listOf(
+                    "Lazy" to 0.35f,
+                    "Calm" to 0.65f,
+                    "Smooth" to 1.0f,
+                    "Fast" to 1.8f
+                )
+                speedPresets.forEach { (presetLabel, presetVal) ->
+                    val isSel = kotlin.math.abs(settings.speedMultiplier - presetVal) < 0.1f
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (isSel) VenomColors.CyanAccent.copy(alpha = 0.22f) else VenomColors.GlassFill)
+                            .border(
+                                1.dp,
+                                if (isSel) VenomColors.CyanAccent else VenomColors.GlassBorderSubtle,
+                                RoundedCornerShape(10.dp)
+                            )
+                            .clickable {
+                                EdgeVisionRepository.update(context) { it.copy(speedMultiplier = presetVal) }
+                                EdgeVisionOverlayController.show(context, durationMs = 3600L, forceShow = true)
+                            }
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = presetLabel,
+                            fontSize = 11.sp,
+                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isSel) VenomColors.CyanAccent else VenomColors.TextSecondary,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+
             // Direction Picker
             Text("Animation Direction", style = MaterialTheme.typography.labelMedium, color = VenomColors.TextSecondary)
             Spacer(modifier = Modifier.height(6.dp))
@@ -387,10 +500,10 @@ fun ScreenVisionGlowStudioScreen(
                 onValueChange = { v -> EdgeVisionRepository.update(context) { it.copy(thicknessDp = v) } }
             )
             StudioSliderRow(
-                label = "Animation Speed",
-                valueText = "${String.format("%.1f", settings.speedMultiplier)}x",
+                label = "Animation Speed (Fine-Tune)",
+                valueText = "${String.format("%.2f", settings.speedMultiplier)}x",
                 value = settings.speedMultiplier,
-                range = 0.4f..2.5f,
+                range = 0.2f..2.5f,
                 onValueChange = { v -> EdgeVisionRepository.update(context) { it.copy(speedMultiplier = v) } }
             )
             StudioSliderRow(
@@ -486,7 +599,7 @@ private fun StudioStyleCard(
         initialValue = 0f,
         targetValue = 6.2831855f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2600, easing = LinearEasing),
+            animation = tween(durationMillis = 6500, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "miniPhase_${style.id}"
@@ -559,13 +672,15 @@ private fun StudioStyleCard(
                     style = MaterialTheme.typography.labelLarge,
                     color = VenomColors.TextPrimary,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = style.subtitle,
                     fontSize = 10.sp,
                     color = VenomColors.TextSecondary,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }

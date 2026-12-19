@@ -342,7 +342,8 @@ private fun buildPerfectFitEdgePath(
     brRaw: Float,
     blRaw: Float,
     geometry: ScreenEdgeGeometry,
-    densityPx: Float
+    densityPx: Float,
+    notchCurveEnabled: Boolean
 ): AndroidPath {
     val left = inset
     val top = inset
@@ -359,8 +360,8 @@ private fun buildPerfectFitEdgePath(
     path.moveTo(left + tl, top)
 
     val notch = geometry.topCutoutRect
-    if (geometry.isTopNotchTouchingEdge && notch != null && notch.width() < (right - left) * 0.72f) {
-        val pad = 3.5f * densityPx + inset * 0.45f
+    if (notchCurveEnabled && geometry.isTopNotchTouchingEdge && notch != null && notch.width() < (right - left) * 0.55f) {
+        val pad = 1.5f * densityPx + inset * 0.25f
         val nLeft = (notch.left - pad).coerceIn(left + tl + 4f, right - tr - 24f)
         val nRight = (notch.right + pad).coerceIn(nLeft + 16f, right - tr - 4f)
         val nBottom = (notch.bottom + pad).coerceIn(top + 6f, bottom * 0.16f)
@@ -469,7 +470,7 @@ private fun EdgeNeonOverlayCanvas(
         }
     }
 
-    val durationMs = (2400f / settings.speedMultiplier.coerceIn(0.4f, 2.5f)).toInt().coerceIn(650, 6000)
+    val durationMs = (7800f / settings.speedMultiplier.coerceIn(0.2f, 2.5f)).toInt().coerceIn(1800, 39000)
     val transition = rememberInfiniteTransition(label = "edgeNeonTransition")
     val progress by transition.animateFloat(
         initialValue = 0f,
@@ -525,7 +526,7 @@ private fun EdgeNeonOverlayCanvas(
             val bl = manualCornerPx ?: geometry.cornerBL
 
             val coreInset = strokePx * 0.5f + 1.25f
-            val corePathAndroid = buildPerfectFitEdgePath(w, h, coreInset, tl, tr, br, bl, geometry, densityPx)
+            val corePathAndroid = buildPerfectFitEdgePath(w, h, coreInset, tl, tr, br, bl, geometry, densityPx, settings.notchCurveEnabled)
             val corePath = corePathAndroid.asComposePath()
             val measure = PathMeasure(corePathAndroid, true)
             val totalLen = measure.length
@@ -576,7 +577,7 @@ private fun EdgeNeonOverlayCanvas(
             }
 
             var maxCutoutProximity = 0f
-            val punchRect = if (geometry.isPunchHoleFloating) geometry.topCutoutRect else null
+            val punchRect = if (settings.cameraHaloSyncEnabled && geometry.isPunchHoleFloating) geometry.topCutoutRect else null
             val punchCx = punchRect?.exactCenterX()
             val punchCy = punchRect?.exactCenterY()
 
@@ -650,7 +651,7 @@ private fun EdgeNeonOverlayCanvas(
             } else {
                 // Classic 20 modes — upgraded to use exact per-corner hardware path + notch dip!
                 val bloomStroke = strokePx * 4.4f
-                val bloomPath = buildPerfectFitEdgePath(w, h, bloomStroke * 0.5f + 1f, tl, tr, br, bl, geometry, densityPx).asComposePath()
+                val bloomPath = buildPerfectFitEdgePath(w, h, bloomStroke * 0.5f + 1f, tl, tr, br, bl, geometry, densityPx, settings.notchCurveEnabled).asComposePath()
                 drawPath(
                     path = bloomPath,
                     brush = primaryBrush,
@@ -659,7 +660,7 @@ private fun EdgeNeonOverlayCanvas(
                 )
 
                 val haloStroke = strokePx * 2.2f
-                val haloPath = buildPerfectFitEdgePath(w, h, haloStroke * 0.5f + 1f, tl, tr, br, bl, geometry, densityPx).asComposePath()
+                val haloPath = buildPerfectFitEdgePath(w, h, haloStroke * 0.5f + 1f, tl, tr, br, bl, geometry, densityPx, settings.notchCurveEnabled).asComposePath()
                 drawPath(
                     path = haloPath,
                     brush = if (settings.direction == EdgeGlowDirection.DUAL_OPPOSITE) reverseBrush else primaryBrush,
