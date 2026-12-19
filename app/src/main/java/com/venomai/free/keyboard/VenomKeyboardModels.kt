@@ -161,6 +161,7 @@ data class VenomKeyboardLiveState(
     val clipboardHistory: List<String> = emptyList(),
     val canUndo: Boolean = false,
     val isPrivacyLocked: Boolean = false,
+    val isListeningVoice: Boolean = false,
     val imeActionLabel: String = "Enter",
     val imeActionCode: Int = 0
 )

@@ -9,10 +9,10 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlin.math.abs
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -171,6 +171,7 @@ fun VenomKeyboardView(
     onPasteClipboardText: (String) -> Unit = { _ -> onPasteClipboard() },
     onTranslateText: (String) -> Unit = { _ -> },
     onClearClipboard: () -> Unit = {},
+    onRefreshClipboard: () -> Unit = {},
     onTranslateClipboard: () -> Unit,
     onTransformDraft: (KeyboardTransformMode) -> Unit = {},
     onToggleQuickAiBar: () -> Unit = {},
@@ -178,6 +179,7 @@ fun VenomKeyboardView(
     onOpenSettings: () -> Unit = {},
     onMoveCursor: (Int) -> Unit = {},
     onMicClick: () -> Unit,
+    onMicLongPress: () -> Unit = {},
     onClearMeaning: () -> Unit,
     onDismissError: () -> Unit = {}
 ) {
@@ -199,7 +201,7 @@ fun VenomKeyboardView(
     val glowTheme = settings.glowTheme
     val keyHeight = settings.heightPreset.keyHeightDp.dp
     val upperCase = capsLock || shiftOnce
-    val longPressDelayMs = settings.longPressDelayMs.coerceIn(220, 600).toLong()
+    val longPressDelayMs = settings.longPressDelayMs.coerceIn(360, 700).toLong()
     val density = LocalDensity.current
 
     Column(
@@ -218,6 +220,7 @@ fun VenomKeyboardView(
             isTranslatorActive = liveState.translatorModeActive,
             isClipboardOpen = showClipboardDrawer,
             isPrivacyLocked = liveState.isPrivacyLocked,
+            isListeningVoice = liveState.isListeningVoice,
             onSparkOrStopClick = {
                 if (liveState.isTyping) {
                     onStopTyping()
@@ -235,13 +238,15 @@ fun VenomKeyboardView(
                 onTranslateClipboard()
             },
             onClipboardClick = {
+                onRefreshClipboard()
                 if (!liveState.isPrivacyLocked) {
                     showClipboardDrawer = !showClipboardDrawer
                 }
             },
             onSettingsClick = onOpenSettings,
             onCycleThemeClick = onCycleTheme,
-            onMicClick = onMicClick
+            onMicClick = onMicClick,
+            onMicLongPress = onMicLongPress
         )
 
         // Row 2 — 3-Column Gboard Suggestion / Quick AI / Context Strip (38dp)
@@ -786,8 +791,9 @@ fun VenomKeyboardView(
                 }
             }
 
-            // Floating Key-Press Preview Popup Bubble (user tap OR Venom Live AI typing)
-            val isAiPopup = !liveState.activeKeyId.isNullOrEmpty() &&
+            // Floating Key-Press Preview Popup Bubble (non-interactive visual overlay only)
+            val isAiPopup = liveState.isTyping &&
+                !liveState.activeKeyId.isNullOrEmpty() &&
                 !liveState.activeKeyLabel.isNullOrEmpty() &&
                 liveState.activeKeyId != "SPACE"
             val popupKeyId = if (isAiPopup) liveState.activeKeyId else touchPopupKeyId
@@ -855,13 +861,15 @@ private fun GboardIconToolbar(
     isTranslatorActive: Boolean,
     isClipboardOpen: Boolean,
     isPrivacyLocked: Boolean,
+    isListeningVoice: Boolean,
     onSparkOrStopClick: () -> Unit,
     onEmojiClick: () -> Unit,
     onTranslateClick: () -> Unit,
     onClipboardClick: () -> Unit,
     onSettingsClick: () -> Unit,
     onCycleThemeClick: () -> Unit,
-    onMicClick: () -> Unit
+    onMicClick: () -> Unit,
+    onMicLongPress: () -> Unit
 ) {
     Row(
         modifier = Modifier
@@ -955,19 +963,101 @@ private fun GboardIconToolbar(
             )
         }
 
-        // 7. Mic voice input
-        ToolbarIconButton(
-            active = false,
-            activeBg = Color.Transparent,
-            onClick = onMicClick
-        ) {
-            Icon(
-                painter = painterResource(id = R.drawable.ic_mic),
-                contentDescription = "Voice input",
-                tint = if (isPrivacyLocked) KEY_MUTED.copy(alpha = 0.4f) else KEY_TEXT.copy(alpha = 0.9f),
-                modifier = Modifier.size(19.dp)
+        // 7. Dual-mode Mic (tap = inline voice dictation / stop, long-press = Venom Live AI Voice)
+        ToolbarDualMicButton(
+            active = isListeningVoice,
+            accentColor = glowPrimary,
+            isPrivacyLocked = isPrivacyLocked,
+            onTap = onMicClick,
+            onLongPress = onMicLongPress
+        )
+    }
+}
+
+@Composable
+private fun ToolbarDualMicButton(
+    active: Boolean,
+    accentColor: Color,
+    isPrivacyLocked: Boolean,
+    onTap: () -> Unit,
+    onLongPress: () -> Unit
+) {
+    var isPressed by remember { mutableStateOf(false) }
+    val latestTap by rememberUpdatedState(onTap)
+    val latestLongPress by rememberUpdatedState(onLongPress)
+    val scope = rememberCoroutineScope()
+
+    Box(
+        modifier = Modifier
+            .size(38.dp)
+            .clip(CircleShape)
+            .background(
+                when {
+                    active -> accentColor.copy(alpha = 0.28f)
+                    isPressed -> KEY_FUNC_PRESSED
+                    else -> Color.Transparent
+                }
             )
-        }
+            .then(
+                if (active) Modifier.border(1.dp, accentColor, CircleShape) else Modifier
+            )
+            .pointerInput("TOOLBAR_MIC") {
+                val slopX = 10.dp.toPx()
+                val slopY = 10.dp.toPx()
+                awaitPointerEventScope {
+                    while (true) {
+                        val downEvent = awaitPointerEvent()
+                        val down = downEvent.changes.firstOrNull { it.changedToDownIgnoreConsumed() } ?: continue
+                        val pointerId = down.id
+                        isPressed = true
+                        var fired = false
+                        var cancelled = false
+                        val lpJob = scope.launch {
+                            delay(460L)
+                            if (!cancelled) {
+                                fired = true
+                                latestLongPress()
+                            }
+                        }
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == pointerId }
+                            if (change == null) {
+                                lpJob.cancel()
+                                isPressed = false
+                                break
+                            }
+                            val inBounds = change.position.x in -slopX..(size.width + slopX) &&
+                                change.position.y in -slopY..(size.height + slopY)
+                            if (!inBounds) {
+                                cancelled = true
+                                lpJob.cancel()
+                                isPressed = false
+                            }
+                            if (change.changedToUpIgnoreConsumed() || !change.pressed) {
+                                lpJob.cancel()
+                                isPressed = false
+                                if (!fired && !cancelled && inBounds) {
+                                    latestTap()
+                                }
+                                break
+                            }
+                        }
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            painter = painterResource(id = R.drawable.ic_mic),
+            contentDescription = if (active) "Stop voice dictation" else "Voice input (hold for Venom Live)",
+            tint = when {
+                isPrivacyLocked -> KEY_MUTED.copy(alpha = 0.4f)
+                active -> accentColor
+                else -> KEY_TEXT.copy(alpha = 0.9f)
+            },
+            modifier = Modifier.size(19.dp)
+        )
     }
 }
 
@@ -1479,28 +1569,56 @@ private fun KeyButton(
                 }
             }
             .pointerInput(keyId) {
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
-                    isPressed = true
-                    latestPopup?.invoke(latestLabel)
+                val slopX = 12.dp.toPx()
+                val slopY = 16.dp.toPx()
+                awaitPointerEventScope {
+                    while (true) {
+                        val downEvent = awaitPointerEvent()
+                        val down = downEvent.changes.firstOrNull { it.changedToDownIgnoreConsumed() } ?: continue
+                        val pointerId = down.id
+                        isPressed = true
+                        latestPopup?.invoke(latestLabel)
 
-                    var longPressTriggered = false
-                    val lpJob: Job? = latestLongPress?.let { lpAction ->
-                        scope.launch {
-                            delay(latestDelay)
-                            longPressTriggered = true
-                            latestPopup?.invoke(latestHint ?: latestLabel)
-                            lpAction()
+                        var longPressTriggered = false
+                        var movedOut = false
+                        val lpJob: Job? = latestLongPress?.let { lpAction ->
+                            scope.launch {
+                                delay(latestDelay.coerceAtLeast(360L))
+                                if (!movedOut) {
+                                    longPressTriggered = true
+                                    latestPopup?.invoke(latestHint ?: latestLabel)
+                                    lpAction()
+                                }
+                            }
                         }
-                    }
 
-                    val up = waitForUpOrCancellation()
-                    lpJob?.cancel()
-                    isPressed = false
-                    latestPopup?.invoke(null)
-
-                    if (up != null && !longPressTriggered) {
-                        latestClick()
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == pointerId }
+                            if (change == null) {
+                                lpJob?.cancel()
+                                isPressed = false
+                                latestPopup?.invoke(null)
+                                break
+                            }
+                            val inBounds = change.position.x in -slopX..(size.width + slopX) &&
+                                change.position.y in -slopY..(size.height + slopY)
+                            if (!inBounds && !movedOut) {
+                                movedOut = true
+                                lpJob?.cancel()
+                                isPressed = false
+                                latestPopup?.invoke(null)
+                            }
+                            if (change.changedToUpIgnoreConsumed() || !change.pressed) {
+                                lpJob?.cancel()
+                                isPressed = false
+                                latestPopup?.invoke(null)
+                                if (!movedOut && !longPressTriggered && inBounds) {
+                                    latestClick()
+                                }
+                                break
+                            }
+                        }
                     }
                 }
             },
@@ -1573,45 +1691,74 @@ private fun SpacebarKey(
                 val p = coords.positionInRoot()
                 onPositioned(Offset(p.x + coords.size.width / 2f, p.y + coords.size.height / 2f))
             }
-            .pointerInput("SPACE_SWIPE") {
-                detectHorizontalDragGestures(
-                    onDragStart = {
+            .pointerInput("SPACE_UNIFIED") {
+                val dragThresholdPx = 18.dp.toPx()
+                val slopX = 12.dp.toPx()
+                val slopY = 16.dp.toPx()
+                awaitPointerEventScope {
+                    while (true) {
+                        val downEvent = awaitPointerEvent()
+                        val down = downEvent.changes.firstOrNull { it.changedToDownIgnoreConsumed() } ?: continue
+                        val pointerId = down.id
+                        var lastX = down.position.x
+                        val startX = down.position.x
+                        isPressed = true
                         dragAccum = 0f
                         draggedCursor = false
-                        isPressed = true
-                    },
-                    onHorizontalDrag = { _, dragAmount ->
-                        dragAccum += dragAmount
-                        val steps = (dragAccum / CURSOR_DRAG_STEP_PX).toInt()
-                        if (steps != 0) {
-                            draggedCursor = true
-                            dragAccum -= steps * CURSOR_DRAG_STEP_PX
-                            latestMoveCursor(steps)
+                        var lpFired = false
+                        var cancelled = false
+
+                        val lpJob = scope.launch {
+                            delay(500L)
+                            if (!draggedCursor && !cancelled) {
+                                lpFired = true
+                                latestLongPress()
+                            }
                         }
-                    },
-                    onDragEnd = { isPressed = false },
-                    onDragCancel = { isPressed = false }
-                )
-            }
-            .pointerInput("SPACE_TAP") {
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
-                    isPressed = true
-                    var lpFired = false
-                    val lpJob = scope.launch {
-                        delay(450L)
-                        if (!draggedCursor) {
-                            lpFired = true
-                            latestLongPress()
+
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == pointerId }
+                            if (change == null) {
+                                lpJob.cancel()
+                                isPressed = false
+                                draggedCursor = false
+                                break
+                            }
+                            val dxTotal = abs(change.position.x - startX)
+                            val dxStep = change.position.x - lastX
+                            lastX = change.position.x
+                            val inBounds = change.position.x in -slopX..(size.width + slopX) &&
+                                change.position.y in -slopY..(size.height + slopY)
+
+                            if (!lpFired && (draggedCursor || dxTotal >= dragThresholdPx)) {
+                                if (!draggedCursor) {
+                                    draggedCursor = true
+                                    lpJob.cancel()
+                                }
+                                dragAccum += dxStep
+                                val steps = (dragAccum / CURSOR_DRAG_STEP_PX).toInt()
+                                if (steps != 0) {
+                                    dragAccum -= steps * CURSOR_DRAG_STEP_PX
+                                    latestMoveCursor(steps)
+                                }
+                            } else if (!inBounds && !draggedCursor) {
+                                cancelled = true
+                                lpJob.cancel()
+                                isPressed = false
+                            }
+
+                            if (change.changedToUpIgnoreConsumed() || !change.pressed) {
+                                lpJob.cancel()
+                                isPressed = false
+                                if (!lpFired && !draggedCursor && !cancelled && inBounds) {
+                                    latestTap()
+                                }
+                                draggedCursor = false
+                                break
+                            }
                         }
                     }
-                    val up = waitForUpOrCancellation()
-                    lpJob.cancel()
-                    isPressed = false
-                    if (up != null && !lpFired && !draggedCursor) {
-                        latestTap()
-                    }
-                    draggedCursor = false
                 }
             },
         contentAlignment = Alignment.Center
@@ -1677,20 +1824,45 @@ private fun BackspaceKeyButton(
                 onPositioned(Offset(p.x + coords.size.width / 2f, p.y + coords.size.height / 2f))
             }
             .pointerInput("BACKSPACE") {
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
-                    isPressed = true
-                    latestBackspace()
-                    val repeatJob = scope.launch {
-                        delay(BACKSPACE_INITIAL_DELAY_MS)
-                        while (isActive) {
-                            latestBackspace()
-                            delay(BACKSPACE_REPEAT_MS)
+                val slopX = 12.dp.toPx()
+                val slopY = 16.dp.toPx()
+                awaitPointerEventScope {
+                    while (true) {
+                        val downEvent = awaitPointerEvent()
+                        val down = downEvent.changes.firstOrNull { it.changedToDownIgnoreConsumed() } ?: continue
+                        val pointerId = down.id
+                        isPressed = true
+                        latestBackspace()
+                        var movedOut = false
+                        val repeatJob = scope.launch {
+                            delay(BACKSPACE_INITIAL_DELAY_MS)
+                            while (isActive && !movedOut) {
+                                latestBackspace()
+                                delay(BACKSPACE_REPEAT_MS)
+                            }
+                        }
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == pointerId }
+                            if (change == null) {
+                                repeatJob.cancel()
+                                isPressed = false
+                                break
+                            }
+                            val inBounds = change.position.x in -slopX..(size.width + slopX) &&
+                                change.position.y in -slopY..(size.height + slopY)
+                            if (!inBounds) {
+                                movedOut = true
+                                repeatJob.cancel()
+                                isPressed = false
+                            }
+                            if (change.changedToUpIgnoreConsumed() || !change.pressed) {
+                                repeatJob.cancel()
+                                isPressed = false
+                                break
+                            }
                         }
                     }
-                    waitForUpOrCancellation()
-                    repeatJob.cancel()
-                    isPressed = false
                 }
             },
         contentAlignment = Alignment.Center
@@ -1780,12 +1952,35 @@ private fun SpecialKeyButton(
                 }
             }
             .pointerInput(keyId) {
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
-                    isPressed = true
-                    val up = waitForUpOrCancellation()
-                    isPressed = false
-                    if (up != null) latestClick()
+                val slopX = 12.dp.toPx()
+                val slopY = 16.dp.toPx()
+                awaitPointerEventScope {
+                    while (true) {
+                        val downEvent = awaitPointerEvent()
+                        val down = downEvent.changes.firstOrNull { it.changedToDownIgnoreConsumed() } ?: continue
+                        val pointerId = down.id
+                        isPressed = true
+                        var movedOut = false
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == pointerId }
+                            if (change == null) {
+                                isPressed = false
+                                break
+                            }
+                            val inBounds = change.position.x in -slopX..(size.width + slopX) &&
+                                change.position.y in -slopY..(size.height + slopY)
+                            if (!inBounds) {
+                                movedOut = true
+                                isPressed = false
+                            }
+                            if (change.changedToUpIgnoreConsumed() || !change.pressed) {
+                                isPressed = false
+                                if (!movedOut && inBounds) latestClick()
+                                break
+                            }
+                        }
+                    }
                 }
             },
         contentAlignment = Alignment.Center
@@ -1814,12 +2009,35 @@ private fun ActionEnterKeyButton(
             .clip(pillShape)
             .background(if (isPressed) accentColor.copy(alpha = 0.82f) else accentColor)
             .pointerInput("ACTION_ENTER") {
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
-                    isPressed = true
-                    val up = waitForUpOrCancellation()
-                    isPressed = false
-                    if (up != null) latestClick()
+                val slopX = 12.dp.toPx()
+                val slopY = 16.dp.toPx()
+                awaitPointerEventScope {
+                    while (true) {
+                        val downEvent = awaitPointerEvent()
+                        val down = downEvent.changes.firstOrNull { it.changedToDownIgnoreConsumed() } ?: continue
+                        val pointerId = down.id
+                        isPressed = true
+                        var movedOut = false
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == pointerId }
+                            if (change == null) {
+                                isPressed = false
+                                break
+                            }
+                            val inBounds = change.position.x in -slopX..(size.width + slopX) &&
+                                change.position.y in -slopY..(size.height + slopY)
+                            if (!inBounds) {
+                                movedOut = true
+                                isPressed = false
+                            }
+                            if (change.changedToUpIgnoreConsumed() || !change.pressed) {
+                                isPressed = false
+                                if (!movedOut && inBounds) latestClick()
+                                break
+                            }
+                        }
+                    }
                 }
             },
         contentAlignment = Alignment.Center

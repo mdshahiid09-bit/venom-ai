@@ -1,20 +1,27 @@
 package com.venomai.free.keyboard
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.inputmethodservice.InputMethodService
 import android.os.Build
+import android.os.Bundle
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.text.InputType
 import android.view.KeyEvent
 import android.view.SoundEffectConstants
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedTextRequest
+import androidx.core.content.ContextCompat
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.ComposeView
@@ -56,6 +63,7 @@ class VenomKeyboardService : InputMethodService() {
     private var lastUndoReplacedText: String = ""
     private var lastUndoInsertedCount: Int = 0
     private var activeKeySeq: Long = 0L
+    private var speechRecognizer: SpeechRecognizer? = null
 
     private fun attachOwnersToWindowAndView(targetView: View?) {
         val owner = lifecycleOwner ?: return
@@ -131,6 +139,7 @@ class VenomKeyboardService : InputMethodService() {
                     onPasteClipboardText = { snippet -> pasteClipboardText(snippet) },
                     onTranslateText = { snippet -> handleTranslate(explicitText = snippet) },
                     onClearClipboard = { clearClipboard() },
+                    onRefreshClipboard = { refreshClipboardSnapshot() },
                     onTranslateClipboard = { handleTranslate(explicitText = null) },
                     onTransformDraft = { mode -> handleTransformDraft(mode) },
                     onToggleQuickAiBar = {
@@ -142,6 +151,7 @@ class VenomKeyboardService : InputMethodService() {
                     onOpenSettings = { openKeyboardSettings() },
                     onMoveCursor = { delta -> handleMoveCursor(delta) },
                     onMicClick = { handleMicRequest() },
+                    onMicLongPress = { handleMicLongPressVenomLive() },
                     onClearMeaning = {
                         VenomKeyboardBridge.updateLiveState {
                             it.copy(meaningPreview = null, translatorModeActive = false)
@@ -192,10 +202,13 @@ class VenomKeyboardService : InputMethodService() {
 
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
+        stopVoiceDictation()
         cancelActiveTyping()
     }
 
     override fun onDestroy() {
+        stopVoiceDictation()
+        destroySpeechRecognizer()
         cancelActiveTyping()
         aiJob?.cancel()
         bannerClearJob?.cancel()
@@ -269,6 +282,22 @@ class VenomKeyboardService : InputMethodService() {
         triggerKeyFeedback()
     }
 
+    private fun refreshClipboardSnapshot() {
+        if (VenomKeyboardBridge.liveState.value.isPrivacyLocked) {
+            showInlineError("Privacy Lock ON — clipboard disabled on password/OTP field.")
+            return
+        }
+        val clip = readClipboardSnippet()
+        VenomKeyboardBridge.updateLiveState { st ->
+            val updatedHistory = if (!clip.isNullOrBlank()) {
+                (listOf(clip) + st.clipboardHistory.filterNot { it == clip }).take(5)
+            } else {
+                st.clipboardHistory.take(5)
+            }
+            st.copy(clipboardPreview = clip, clipboardHistory = updatedHistory, errorText = null)
+        }
+    }
+
     private fun cycleGlowTheme() {
         val allThemes = KeyboardGlowTheme.entries
         var nextLabel = ""
@@ -301,8 +330,8 @@ class VenomKeyboardService : InputMethodService() {
 
     private fun openKeyboardSettings() {
         triggerKeyFeedback()
-        runCatching {
-            val intent = Intent(this, MainActivity::class.java).apply {
+        val launched = try {
+            val intent = Intent(this@VenomKeyboardService, MainActivity::class.java).apply {
                 addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK or
                         Intent.FLAG_ACTIVITY_SINGLE_TOP or
@@ -310,9 +339,16 @@ class VenomKeyboardService : InputMethodService() {
                 )
                 putExtra(VenomKeyboardBridge.EXTRA_OPEN_KEYBOARD_STUDIO, true)
             }
+            requestHideSelf(0)
             startActivity(intent)
+            true
+        } catch (e: Throwable) {
+            showInlineError("Unable to open Settings: ${e.localizedMessage ?: "system blocked launch"}")
+            false
         }
-        VenomKeyboardBridge.onOpenSettingsRequested?.invoke()
+        if (launched) {
+            VenomKeyboardBridge.onOpenSettingsRequested?.invoke()
+        }
     }
 
     private fun handleMicRequest() {
@@ -321,24 +357,143 @@ class VenomKeyboardService : InputMethodService() {
             return
         }
         triggerKeyFeedback()
+        if (VenomKeyboardBridge.liveState.value.isListeningVoice) {
+            stopVoiceDictation()
+            return
+        }
+        val hasMicPerm = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (hasMicPerm && SpeechRecognizer.isRecognitionAvailable(this)) {
+            startInlineVoiceDictation()
+        } else {
+            showInlineError("Mic permission needed in Venom AI — opening Voice mode...")
+            handleMicLongPressVenomLive()
+        }
+    }
+
+    private fun handleMicLongPressVenomLive() {
+        if (VenomKeyboardBridge.liveState.value.isPrivacyLocked) {
+            showInlineError("Privacy Lock ON — voice input blocked on password/OTP field.")
+            return
+        }
+        stopVoiceDictation()
+        triggerKeyFeedback()
         val hook = VenomKeyboardBridge.onMicRequested
         if (hook != null) {
             hook.invoke()
             showTemporaryStatus("Venom Live Mic toggled", durationMs = 1500L)
-        } else {
-            runCatching {
-                val intent = Intent(this, MainActivity::class.java).apply {
-                    addFlags(
-                        Intent.FLAG_ACTIVITY_NEW_TASK or
-                            Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                            Intent.FLAG_ACTIVITY_CLEAR_TOP
-                    )
-                    putExtra(VenomKeyboardBridge.EXTRA_START_VOICE_TYPING, true)
-                }
-                startActivity(intent)
-            }
-            showTemporaryStatus("Opening Venom Live Voice...", durationMs = 1800L)
         }
+        try {
+            val intent = Intent(this@VenomKeyboardService, MainActivity::class.java).apply {
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP
+                )
+                putExtra(VenomKeyboardBridge.EXTRA_START_VOICE_TYPING, true)
+            }
+            requestHideSelf(0)
+            startActivity(intent)
+            showTemporaryStatus("Opening Venom Live Voice...", durationMs = 1800L)
+        } catch (e: Throwable) {
+            showInlineError("Could not launch Venom Live: ${e.localizedMessage ?: "blocked"}")
+        }
+    }
+
+    private fun startInlineVoiceDictation() {
+        destroySpeechRecognizer()
+        val recognizer = try {
+            SpeechRecognizer.createSpeechRecognizer(this)
+        } catch (e: Throwable) {
+            showInlineError("Voice recognizer unavailable: ${e.localizedMessage ?: "error"}")
+            return
+        }
+        speechRecognizer = recognizer
+        recognizer.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) {
+                VenomKeyboardBridge.updateLiveState {
+                    it.copy(isListeningVoice = true, statusBanner = "Listening… (tap Mic to stop)", errorText = null)
+                }
+            }
+
+            override fun onBeginningOfSpeech() {}
+            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onBufferReceived(buffer: ByteArray?) {}
+
+            override fun onEndOfSpeech() {
+                VenomKeyboardBridge.updateLiveState {
+                    if (it.isListeningVoice) it.copy(statusBanner = "Transcribing…") else it
+                }
+            }
+
+            override fun onError(error: Int) {
+                val msg = when (error) {
+                    SpeechRecognizer.ERROR_AUDIO -> "Audio recording error"
+                    SpeechRecognizer.ERROR_NO_MATCH -> "No speech heard — try again"
+                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Voice timed out"
+                    SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Network error during voice input"
+                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Grant Microphone permission in Venom AI"
+                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Mic busy — try again"
+                    else -> "Voice input error ($error)"
+                }
+                VenomKeyboardBridge.updateLiveState {
+                    it.copy(isListeningVoice = false, statusBanner = null, errorText = msg)
+                }
+                destroySpeechRecognizer()
+            }
+
+            override fun onResults(results: Bundle?) {
+                val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                val spoken = matches?.firstOrNull()?.trim().orEmpty()
+                VenomKeyboardBridge.updateLiveState {
+                    it.copy(isListeningVoice = false, statusBanner = null, errorText = null)
+                }
+                if (spoken.isNotEmpty() && !VenomKeyboardBridge.liveState.value.isPrivacyLocked) {
+                    currentInputConnection?.commitText("$spoken ", 1)
+                    triggerKeyFeedback()
+                } else if (spoken.isEmpty()) {
+                    showInlineError("No speech detected.")
+                }
+                destroySpeechRecognizer()
+            }
+
+            override fun onPartialResults(partialResults: Bundle?) {}
+            override fun onEvent(eventType: Int, params: Bundle?) {}
+        })
+
+        val recIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+        }
+        try {
+            VenomKeyboardBridge.updateLiveState {
+                it.copy(isListeningVoice = true, statusBanner = "Listening… (tap Mic to stop)", errorText = null)
+            }
+            recognizer.startListening(recIntent)
+        } catch (e: Throwable) {
+            destroySpeechRecognizer()
+            VenomKeyboardBridge.updateLiveState { it.copy(isListeningVoice = false, statusBanner = null) }
+            showInlineError("Could not start mic: ${e.localizedMessage ?: "error"}")
+        }
+    }
+
+    private fun stopVoiceDictation() {
+        runCatching { speechRecognizer?.stopListening() }
+        runCatching { speechRecognizer?.cancel() }
+        destroySpeechRecognizer()
+        if (VenomKeyboardBridge.liveState.value.isListeningVoice) {
+            VenomKeyboardBridge.updateLiveState {
+                it.copy(isListeningVoice = false, statusBanner = null)
+            }
+        }
+    }
+
+    private fun destroySpeechRecognizer() {
+        runCatching { speechRecognizer?.destroy() }
+        speechRecognizer = null
     }
 
     private fun resolveDraftAndReplaceCount(explicitText: String?): Pair<String, Int> {
@@ -392,14 +547,19 @@ class VenomKeyboardService : InputMethodService() {
             VenomKeyboardBridge.updateLiveState {
                 it.copy(isAiBusy = false, meaningPreview = res.meaningPreview)
             }
-            runLiveTypeCommand(
-                LiveTypeCommand(
-                    text = res.translatedText.orEmpty(),
-                    replacePreviousChars = replaceCount,
-                    meaningPreview = res.meaningPreview,
-                    autoSendAfter = false
+            val translated = res.translatedText.orEmpty()
+            if (VenomKeyboardRepository.settingsFlow.value.liveTypingEnabled) {
+                runLiveTypeCommand(
+                    LiveTypeCommand(
+                        text = translated,
+                        replacePreviousChars = replaceCount,
+                        meaningPreview = res.meaningPreview,
+                        autoSendAfter = false
+                    )
                 )
-            )
+            } else {
+                applyDirectToolbarReplacement(translated, replaceCount, res.meaningPreview)
+            }
         }
     }
 
@@ -435,15 +595,45 @@ class VenomKeyboardService : InputMethodService() {
                 return@launch
             }
             VenomKeyboardBridge.updateLiveState { it.copy(isAiBusy = false, statusBanner = null) }
-            runLiveTypeCommand(
-                LiveTypeCommand(
-                    text = res.correctedText.orEmpty(),
-                    replacePreviousChars = replaceCount,
-                    meaningPreview = res.summary,
-                    autoSendAfter = false
+            val rewritten = res.correctedText.orEmpty()
+            if (VenomKeyboardRepository.settingsFlow.value.liveTypingEnabled) {
+                runLiveTypeCommand(
+                    LiveTypeCommand(
+                        text = rewritten,
+                        replacePreviousChars = replaceCount,
+                        meaningPreview = res.summary,
+                        autoSendAfter = false
+                    )
                 )
+            } else {
+                applyDirectToolbarReplacement(rewritten, replaceCount, res.summary)
+            }
+        }
+    }
+
+    private fun applyDirectToolbarReplacement(
+        text: String,
+        replacePreviousChars: Int,
+        meaningPreview: String?
+    ) {
+        if (VenomKeyboardBridge.liveState.value.isPrivacyLocked || text.isEmpty()) return
+        val ic = currentInputConnection ?: return
+        lastUndoReplacedText = if (replacePreviousChars > 0) {
+            ic.getTextBeforeCursor(replacePreviousChars, 0)?.toString().orEmpty()
+        } else ""
+        if (replacePreviousChars > 0) {
+            ic.deleteSurroundingText(replacePreviousChars, 0)
+        }
+        ic.commitText(text, 1)
+        lastUndoInsertedCount = text.length
+        VenomKeyboardBridge.updateLiveState {
+            it.copy(
+                canUndo = true,
+                meaningPreview = meaningPreview ?: it.meaningPreview,
+                errorText = null
             )
         }
+        triggerKeyFeedback()
     }
 
     private fun handleMoveCursor(delta: Int) {
@@ -470,9 +660,9 @@ class VenomKeyboardService : InputMethodService() {
     }
 
     private fun handleManualCommit(text: String, keyId: String) {
+        // Synchronous direct commit on Main thread with zero recomposition-inducing bridge updates
         currentInputConnection?.commitText(text, 1)
         triggerKeyFeedback()
-        recordKeyFlash(keyId = keyId, label = text, isDelete = false)
     }
 
     private fun handleManualBackspace() {
@@ -484,7 +674,6 @@ class VenomKeyboardService : InputMethodService() {
             ic.deleteSurroundingText(1, 0)
         }
         triggerKeyFeedback()
-        recordKeyFlash(keyId = "BACKSPACE", label = "⌫", isDelete = true)
     }
 
     private fun handleEnterAction() {
@@ -500,7 +689,6 @@ class VenomKeyboardService : InputMethodService() {
             ic.commitText("\n", 1)
         }
         triggerKeyFeedback()
-        recordKeyFlash(keyId = "ENTER", label = "↵", isDelete = false)
     }
 
     private fun triggerKeyFeedback() {
