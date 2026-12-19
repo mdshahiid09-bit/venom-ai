@@ -9,6 +9,23 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -76,15 +93,295 @@ fun TaskArtifactPreviewDialog(
     onDismiss: () -> Unit,
     onFeedback: (String) -> Unit,
     onRegeneratePrompt: (TaskMediaArtifact, String) -> Unit,
-    onModifyFileWithAi: (TaskMediaArtifact, String) -> Unit
+    onModifyFileWithAi: (TaskMediaArtifact, String) -> Unit,
+    engineLabel: String? = null,
+    modelLabel: String? = null,
+    effortLabel: String? = null,
+    modeLabel: String? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var showInfoSheet by remember { mutableStateOf(false) }
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
     ) {
+        if (artifact.mediaType == TaskMediaType.IMAGE) {
+            var showControls by remember { mutableStateOf(true) }
+            var scale by remember { mutableFloatStateOf(1f) }
+            var offsetX by remember { mutableFloatStateOf(0f) }
+            var offsetY by remember { mutableFloatStateOf(0f) }
+            var dismissDragY by remember { mutableFloatStateOf(0f) }
+            var containerSize by remember { mutableStateOf(IntSize.Zero) }
+            var editPrompt by remember(artifact.id) { mutableStateOf(artifact.promptUsed.orEmpty()) }
+
+            val bmp = remember(artifact.localPath) {
+                runCatching { BitmapFactory.decodeFile(artifact.localPath)?.asImageBitmap() }.getOrNull()
+            }
+            val dims = remember(artifact.localPath) {
+                runCatching {
+                    val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFile(artifact.localPath, opts)
+                    if (opts.outWidth > 0 && opts.outHeight > 0) opts.outWidth to opts.outHeight else null
+                }.getOrNull()
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xFF05070B))
+                    .onSizeChanged { containerSize = it }
+            ) {
+                // Full-screen pinch/double-tap zoom + pan clamped + swipe-down dismiss image surface
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(Unit) {
+                            detectTapGestures(
+                                onTap = { showControls = !showControls },
+                                onDoubleTap = {
+                                    if (scale > 1.05f) {
+                                        scale = 1f
+                                        offsetX = 0f
+                                        offsetY = 0f
+                                    } else {
+                                        scale = 2.5f
+                                    }
+                                }
+                            )
+                        }
+                        .pointerInput(Unit) {
+                            detectTransformGestures { _, pan, zoom, _ ->
+                                val nextScale = (scale * zoom).coerceIn(1f, 5f)
+                                scale = nextScale
+                                if (nextScale > 1.01f) {
+                                    val maxX = (containerSize.width * (nextScale - 1f)) / 2f
+                                    val maxY = (containerSize.height * (nextScale - 1f)) / 2f
+                                    offsetX = (offsetX + pan.x).coerceIn(-maxX, maxX)
+                                    offsetY = (offsetY + pan.y).coerceIn(-maxY, maxY)
+                                    dismissDragY = 0f
+                                } else {
+                                    offsetX = 0f
+                                    offsetY = 0f
+                                }
+                            }
+                        }
+                        .pointerInput(scale) {
+                            if (scale <= 1.02f) {
+                                detectVerticalDragGestures(
+                                    onDragEnd = {
+                                        if (dismissDragY > 180f) {
+                                            onDismiss()
+                                        }
+                                        dismissDragY = 0f
+                                    },
+                                    onDragCancel = { dismissDragY = 0f },
+                                    onVerticalDrag = { _, dragAmount ->
+                                        dismissDragY = (dismissDragY + dragAmount).coerceAtLeast(0f)
+                                    }
+                                )
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (bmp != null) {
+                        Image(
+                            bitmap = bmp,
+                            contentDescription = artifact.displayName,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    scaleX = scale
+                                    scaleY = scale
+                                    translationX = offsetX
+                                    translationY = offsetY + dismissDragY
+                                    alpha = (1f - (dismissDragY / 700f)).coerceIn(0.45f, 1f)
+                                }
+                        )
+                    } else {
+                        Text(
+                            text = "Image preview unavailable.",
+                            color = Color(0xA6FFFFFF),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
+
+                // Floating Top Bar (statusBarsPadding safe-area)
+                AnimatedVisibility(
+                    visible = showControls,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier.align(Alignment.TopCenter)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0x9905070B))
+                            .statusBarsPadding()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = artifact.displayName,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = Color(0xEBFFFFFF),
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            val metaText = buildString {
+                                if (dims != null) append("${dims.first}×${dims.second} • ")
+                                append(TerminalFormatters.formatBytes(artifact.sizeBytes))
+                            }
+                            Text(
+                                text = metaText,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 10.sp
+                                ),
+                                color = Color(0xA6FFFFFF),
+                                maxLines = 1
+                            )
+                        }
+                        ViewerGlassActionChip(
+                            label = "Save",
+                            onClick = {
+                                scope.launch {
+                                    val res = TaskMediaExporter.saveToPublicStorage(context, artifact)
+                                    onFeedback(res.getOrElse { "Save failed: ${it.message}" })
+                                }
+                            }
+                        )
+                        ViewerGlassActionChip(
+                            label = "Share",
+                            onClick = {
+                                TaskMediaExporter.shareArtifact(context, artifact)
+                                    .onFailure { onFeedback("Share failed: ${it.message}") }
+                            }
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(Color(0x26FFFFFF))
+                                .border(1.dp, Color(0x33FFFFFF), CircleShape)
+                                .clickable { showInfoSheet = true },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_info),
+                                contentDescription = "Image Info",
+                                tint = Color(0xEBFFFFFF),
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(Color(0x26FFFFFF))
+                                .border(1.dp, Color(0x33FFFFFF), CircleShape)
+                                .clickable(onClick = onDismiss),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_close),
+                                contentDescription = "Close Viewer",
+                                tint = Color(0xEBFFFFFF),
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Floating Bottom Bar: Edit prompt + Regenerate (navigationBarsPadding + imePadding safe!)
+                AnimatedVisibility(
+                    visible = showControls,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xCC05070B))
+                            .navigationBarsPadding()
+                            .imePadding()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = editPrompt,
+                            onValueChange = { editPrompt = it },
+                            placeholder = {
+                                Text(
+                                    text = "Edit prompt to regenerate...",
+                                    color = Color(0x88FFFFFF),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(22.dp),
+                            modifier = Modifier.weight(1f),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = Color(0x14FFFFFF),
+                                unfocusedContainerColor = Color(0x0DFFFFFF),
+                                focusedTextColor = Color(0xEBFFFFFF),
+                                unfocusedTextColor = Color(0xEBFFFFFF),
+                                focusedBorderColor = Color(0x8860A5FA),
+                                unfocusedBorderColor = Color(0x24FFFFFF),
+                                cursorColor = Color(0xFF60A5FA)
+                            )
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(22.dp))
+                                .background(
+                                    if (editPrompt.isNotBlank()) Color(0xFF3B82F6) else Color(0x24FFFFFF)
+                                )
+                                .clickable(enabled = editPrompt.isNotBlank()) {
+                                    onDismiss()
+                                    onRegeneratePrompt(artifact, editPrompt.trim())
+                                }
+                                .padding(horizontal = 16.dp, vertical = 13.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Regenerate",
+                                color = if (editPrompt.isNotBlank()) Color.White else Color(0x70FFFFFF),
+                                fontWeight = FontWeight.SemiBold,
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (showInfoSheet) {
+                TaskArtifactInfoDialog(
+                    artifact = artifact,
+                    dimensions = dims,
+                    engineLabel = engineLabel,
+                    modelLabel = modelLabel,
+                    effortLabel = effortLabel,
+                    modeLabel = modeLabel,
+                    onDismiss = { showInfoSheet = false }
+                )
+            }
+            return@Dialog
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -93,7 +390,7 @@ fun TaskArtifactPreviewDialog(
                 .imePadding()
                 .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
-            // Top bar
+            // Top bar for video / document / file previews
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -160,88 +457,7 @@ fun TaskArtifactPreviewDialog(
             Spacer(modifier = Modifier.height(12.dp))
 
             when (artifact.mediaType) {
-                TaskMediaType.IMAGE -> {
-                    var scale by remember { mutableFloatStateOf(1f) }
-                    var offsetX by remember { mutableFloatStateOf(0f) }
-                    var offsetY by remember { mutableFloatStateOf(0f) }
-                    var editPrompt by remember { mutableStateOf(artifact.promptUsed.orEmpty()) }
-                    val bmp = remember(artifact.localPath) {
-                        runCatching { BitmapFactory.decodeFile(artifact.localPath)?.asImageBitmap() }.getOrNull()
-                    }
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(Color(0xFF141820))
-                            .pointerInput(Unit) {
-                                detectTransformGestures { _, pan, zoom, _ ->
-                                    scale = (scale * zoom).coerceIn(1f, 4f)
-                                    if (scale > 1f) {
-                                        offsetX += pan.x
-                                        offsetY += pan.y
-                                    } else {
-                                        offsetX = 0f
-                                        offsetY = 0f
-                                    }
-                                }
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (bmp != null) {
-                            Image(
-                                bitmap = bmp,
-                                contentDescription = artifact.displayName,
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .graphicsLayer(
-                                        scaleX = scale,
-                                        scaleY = scale,
-                                        translationX = offsetX,
-                                        translationY = offsetY
-                                    )
-                            )
-                        } else {
-                            Text("Image preview unavailable.", color = Color.White)
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = editPrompt,
-                            onValueChange = { editPrompt = it },
-                            placeholder = { Text("Edit prompt to regenerate...", color = Color(0xFF94A3B8)) },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedTextColor = Color.White,
-                                unfocusedTextColor = Color.White,
-                                focusedBorderColor = ClayColors.AccentBlue,
-                                unfocusedBorderColor = Color(0x55FFFFFF)
-                            )
-                        )
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(ClayColors.AccentBlue)
-                                .clickable {
-                                    if (editPrompt.isNotBlank()) {
-                                        onDismiss()
-                                        onRegeneratePrompt(artifact, editPrompt.trim())
-                                    }
-                                }
-                                .padding(horizontal = 14.dp, vertical = 12.dp)
-                        ) {
-                            Text("Regenerate", color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
-                        }
-                    }
-                }
-
+                TaskMediaType.IMAGE -> Unit
                 TaskMediaType.VIDEO -> {
                     var editPrompt by remember { mutableStateOf(artifact.promptUsed.orEmpty()) }
                     Box(
@@ -537,5 +753,179 @@ fun TaskArtifactPreviewDialog(
                 }
             }
         }
+    }
+}
+
+
+@Composable
+private fun ViewerGlassActionChip(
+    label: String,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color(0x26FFFFFF))
+            .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = Color(0xEBFFFFFF),
+            fontWeight = FontWeight.Medium,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+fun TaskArtifactInfoDialog(
+    artifact: TaskMediaArtifact,
+    dimensions: Pair<Int, Int>? = null,
+    engineLabel: String? = null,
+    modelLabel: String? = null,
+    effortLabel: String? = null,
+    modeLabel: String? = null,
+    onDismiss: () -> Unit
+) {
+    val resolvedDims = dimensions ?: remember(artifact.localPath) {
+        if (artifact.mediaType == TaskMediaType.IMAGE) {
+            runCatching {
+                val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(artifact.localPath, opts)
+                if (opts.outWidth > 0 && opts.outHeight > 0) opts.outWidth to opts.outHeight else null
+            }.getOrNull()
+        } else null
+    }
+    val ext = remember(artifact.displayName) {
+        artifact.displayName.substringAfterLast('.', artifact.mediaType.name).uppercase()
+    }
+    val createdStr = remember(artifact.createdAtMs) {
+        if (artifact.createdAtMs > 0L) {
+            SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault()).format(Date(artifact.createdAtMs))
+        } else null
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0x88000000))
+                .clickable(onClick = onDismiss),
+            contentAlignment = Alignment.BottomCenter
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                    .background(Color(0xFF0E121A))
+                    .border(1.dp, Color(0x1EFFFFFF), RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                    .clickable(enabled = false) {}
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Details",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color(0xEBFFFFFF),
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(Color(0x14FFFFFF))
+                            .clickable(onClick = onDismiss),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_close),
+                            contentDescription = "Close Details",
+                            tint = Color(0xEBFFFFFF),
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+
+                SelectionContainer {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (!artifact.promptUsed.isNullOrBlank()) {
+                            InfoSheetSection(label = "Prompt", value = artifact.promptUsed)
+                        }
+                        InfoSheetSection(label = "File name", value = artifact.displayName)
+                        InfoSheetSection(label = "Format", value = ext)
+                        if (resolvedDims != null) {
+                            InfoSheetSection(label = "Resolution", value = "${resolvedDims.first} × ${resolvedDims.second} px")
+                        }
+                        if (artifact.sizeBytes > 0L) {
+                            InfoSheetSection(label = "Size", value = TerminalFormatters.formatBytes(artifact.sizeBytes))
+                        }
+                        if (createdStr != null) {
+                            InfoSheetSection(label = "Created", value = createdStr)
+                        }
+                        if (artifact.localPath.isNotBlank()) {
+                            InfoSheetSection(label = "Location", value = artifact.localPath, mono = true)
+                        }
+                        if (!engineLabel.isNullOrBlank()) {
+                            InfoSheetSection(label = "Engine", value = engineLabel)
+                        }
+                        if (!modelLabel.isNullOrBlank()) {
+                            InfoSheetSection(label = "Model", value = modelLabel, mono = true)
+                        }
+                        if (!effortLabel.isNullOrBlank()) {
+                            InfoSheetSection(label = "Effort", value = effortLabel)
+                        }
+                        if (!modeLabel.isNullOrBlank()) {
+                            InfoSheetSection(label = "Mode", value = modeLabel)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InfoSheetSection(
+    label: String,
+    value: String,
+    mono: Boolean = false
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0x0DFFFFFF))
+            .border(1.dp, Color(0x14FFFFFF), RoundedCornerShape(14.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = Color(0x88FFFFFF),
+            fontWeight = FontWeight.Medium
+        )
+        Text(
+            text = value,
+            style = if (mono) {
+                MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+            } else {
+                MaterialTheme.typography.bodySmall
+            },
+            color = Color(0xEBFFFFFF)
+        )
     }
 }
