@@ -1509,7 +1509,28 @@ class TaskAgentOrchestrator(
                 )
             }
             appendMessagesToSession(targetSessionId, batchMessages)
-            if (detectedLocalUrl.isNotBlank() && cfg.autoOpenLocalhostPreview) {
+            val isLikelyWebsiteOrProject = detectedLocalUrl.isNotBlank() ||
+                createdArtifacts.any {
+                    it.displayName.lowercase() in setOf("index.html", "package.json", "vite.config.js", "vite.config.ts")
+                }
+            if (isLikelyWebsiteOrProject) {
+                val detectedProjectDir = createdArtifacts
+                    .firstOrNull { it.displayName.equals("package.json", true) || it.displayName.equals("index.html", true) }
+                    ?.localPath?.let { File(it).parentFile?.absolutePath }
+                    ?: workspaceDir
+                activeWebsiteProjectDir = detectedProjectDir
+                val projectSlug = File(detectedProjectDir).name.ifBlank { "venom_project" }
+                val techLabel = if (createdArtifacts.any { it.displayName.equals("package.json", true) }) "React/Vite" else "HTML/CSS/JS"
+                recordProjectInMasterIndex(
+                    projectName = projectSlug,
+                    folderPath = detectedProjectDir,
+                    techStack = techLabel,
+                    previewUrl = detectedLocalUrl,
+                    sessionId = targetSessionId,
+                    summary = stripMarkdownForVoiceAndTranscript(cleanFinal).take(160)
+                )
+            }
+            if (!fromGeminiLive && detectedLocalUrl.isNotBlank() && cfg.autoOpenLocalhostPreview) {
                 runCatching {
                     val viewIntent = android.content.Intent(
                         android.content.Intent.ACTION_VIEW,
@@ -1519,6 +1540,16 @@ class TaskAgentOrchestrator(
                     }
                     appContext.startActivity(viewIntent)
                 }
+            }
+            // Always post Android system push notification when a coding/website/file task finishes
+            if (createdArtifacts.isNotEmpty() || detectedLocalUrl.isNotBlank()) {
+                val notifTitle = if (detectedLocalUrl.isNotBlank()) "Website Ready — Venom AI" else "Task Complete — Venom AI"
+                val notifBody = if (detectedLocalUrl.isNotBlank()) {
+                    "Preview ready: $detectedLocalUrl"
+                } else {
+                    "${createdArtifacts.size} file(s) ready in Tasks tab."
+                }
+                postTaskCompletionNotification(notifTitle, notifBody, detectedLocalUrl)
             }
             if (!_uiState.value.agyBridgeStatus.bridgeOnline || !_uiState.value.agyBridgeStatus.authenticated) {
                 refreshAgyBridgeStatus()
@@ -1551,8 +1582,13 @@ class TaskAgentOrchestrator(
                     }
                     createdArtifacts.isNotEmpty() -> {
                         val names = createdArtifacts.take(4).joinToString(", ") { it.displayName }
-                        val urlNote = if (detectedLocalUrl.isNotBlank()) " Live preview: $detectedLocalUrl." else ""
-                        "Boss, kaam complete ho gaya! Files ready: $names.$urlNote ${stripMarkdownForVoiceAndTranscript(cleanFinal).take(260).trim()}"
+                        val urlNote = if (detectedLocalUrl.isNotBlank()) " Live preview ready hai: $detectedLocalUrl." else ""
+                        val confirmAsk = if (detectedLocalUrl.isNotBlank()) {
+                            " Preview open karoon ya project ZIP share karoon?"
+                        } else {
+                            " Project ZIP share karoon?"
+                        }
+                        "Boss, kaam complete ho gaya! Files ready: $names.$urlNote$confirmAsk ${stripMarkdownForVoiceAndTranscript(cleanFinal).take(200).trim()}"
                     }
                     else -> "Boss, kaam complete ho gaya! ${stripMarkdownForVoiceAndTranscript(cleanFinal).take(360).trim()}"
                 }
@@ -2079,6 +2115,200 @@ class TaskAgentOrchestrator(
         return primary
     }
 
+    private fun getVenomProjectsIndexFile(): File {
+        val primaryRoot = File("/storage/emulated/0/VenomProjects")
+        val rootDir = if ((primaryRoot.exists() && primaryRoot.canWrite()) || primaryRoot.mkdirs()) {
+            primaryRoot
+        } else {
+            File(appContext.filesDir, "VenomProjects").apply { mkdirs() }
+        }
+        return File(rootDir, "projects_index.json")
+    }
+
+    private fun recordProjectInMasterIndex(
+        projectName: String,
+        folderPath: String,
+        techStack: String,
+        previewUrl: String,
+        sessionId: String,
+        summary: String
+    ) {
+        runCatching {
+            val idxFile = getVenomProjectsIndexFile()
+            val arr = if (idxFile.exists()) {
+                org.json.JSONArray(idxFile.readText(Charsets.UTF_8).ifBlank { "[]" })
+            } else {
+                org.json.JSONArray()
+            }
+            val next = org.json.JSONArray()
+            val newObj = org.json.JSONObject().apply {
+                put("name", projectName)
+                put("folderPath", folderPath)
+                put("techStack", techStack)
+                put("previewUrl", previewUrl)
+                put("sessionId", sessionId)
+                put("summary", summary.take(200))
+                put("updatedAtMs", System.currentTimeMillis())
+            }
+            next.put(newObj)
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                if (!obj.optString("folderPath").equals(folderPath, ignoreCase = true)) {
+                    next.put(obj)
+                }
+                if (next.length() >= 40) break
+            }
+            idxFile.writeText(next.toString(2), Charsets.UTF_8)
+        }
+    }
+
+    fun listIndexedProjectsSummary(): String {
+        return runCatching {
+            val idxFile = getVenomProjectsIndexFile()
+            if (!idxFile.exists()) return "Abhi tak koi saved project index mein nahi mila."
+            val arr = org.json.JSONArray(idxFile.readText(Charsets.UTF_8).ifBlank { "[]" })
+            if (arr.length() == 0) return "Abhi tak koi saved project index mein nahi mila."
+            buildString {
+                append("Saved Projects (${arr.length()}):\n")
+                for (i in 0 until minOf(arr.length(), 15)) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val name = o.optString("name", "project")
+                    val stack = o.optString("techStack", "Web")
+                    val path = o.optString("folderPath", "")
+                    val url = o.optString("previewUrl", "")
+                    append("${i + 1}. $name ($stack) — $path")
+                    if (url.isNotBlank()) append(" [preview: $url]")
+                    append("\n")
+                }
+            }.trim()
+        }.getOrElse { "Project list padhne mein error: ${it.localizedMessage}" }
+    }
+
+    fun findIndexedProjectPath(query: String): String? {
+        val q = query.trim().lowercase()
+        if (q.isBlank()) return null
+        return runCatching {
+            val idxFile = getVenomProjectsIndexFile()
+            if (!idxFile.exists()) return null
+            val arr = org.json.JSONArray(idxFile.readText(Charsets.UTF_8).ifBlank { "[]" })
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val name = o.optString("name", "")
+                val path = o.optString("folderPath", "")
+                if (path.isNotBlank() && (name.lowercase().contains(q) || path.lowercase().contains(q))) {
+                    if (File(path).exists()) return path
+                }
+            }
+            null
+        }.getOrNull()
+    }
+
+    fun openProjectPreview(urlOrProject: String): String {
+        val candidate = urlOrProject.trim()
+        val resolvedUrl = when {
+            candidate.startsWith("http://", true) || candidate.startsWith("https://", true) -> candidate
+            else -> runCatching {
+                val idxFile = getVenomProjectsIndexFile()
+                if (!idxFile.exists()) return@runCatching ""
+                val arr = org.json.JSONArray(idxFile.readText(Charsets.UTF_8).ifBlank { "[]" })
+                var found = ""
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    if (candidate.isBlank() || o.optString("name", "").contains(candidate, ignoreCase = true)) {
+                        found = o.optString("previewUrl", "")
+                        if (found.isNotBlank()) break
+                    }
+                }
+                found
+            }.getOrDefault("")
+        }
+        if (resolvedUrl.isBlank()) {
+            return "Is project ke liye koi live localhost preview URL abhi available nahi hai."
+        }
+        return runCatching {
+            val intent = android.content.Intent(
+                android.content.Intent.ACTION_VIEW,
+                android.net.Uri.parse(resolvedUrl)
+            ).apply { addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK) }
+            appContext.startActivity(intent)
+            "Live preview open kar diya: $resolvedUrl"
+        }.getOrElse { "Preview open karne mein error: ${it.localizedMessage}" }
+    }
+
+    fun zipProjectForSharing(projectNameOrPath: String): String {
+        val targetPath = when {
+            projectNameOrPath.isBlank() -> activeWebsiteProjectDir
+            File(projectNameOrPath).isDirectory -> projectNameOrPath
+            else -> findIndexedProjectPath(projectNameOrPath) ?: activeWebsiteProjectDir
+        } ?: return "Koi active ya matching project folder nahi mila."
+        val srcDir = File(targetPath)
+        if (!srcDir.exists() || !srcDir.isDirectory) {
+            return "Project folder nahi mila: $targetPath"
+        }
+        return runCatching {
+            val exportDir = File(getVenomProjectsIndexFile().parentFile, "_exports").apply { mkdirs() }
+            val zipFile = File(exportDir, "${srcDir.name}_${System.currentTimeMillis() / 1000}.zip")
+            java.util.zip.ZipOutputStream(java.io.BufferedOutputStream(java.io.FileOutputStream(zipFile))).use { zos ->
+                srcDir.walkTopDown()
+                    .onEnter { dir -> dir.name != "node_modules" && dir.name != ".git" }
+                    .filter { it.isFile }
+                    .forEach { file ->
+                        val rel = file.relativeTo(srcDir).path.replace('\\', '/')
+                        zos.putNextEntry(java.util.zip.ZipEntry(rel))
+                        file.inputStream().use { it.copyTo(zos) }
+                        zos.closeEntry()
+                    }
+            }
+            "Project ZIP ready hai: ${zipFile.absolutePath} (${TerminalFormatters.formatBytes(zipFile.length())})."
+        }.getOrElse { "ZIP banane mein error: ${it.localizedMessage}" }
+    }
+
+    private fun postTaskCompletionNotification(title: String, body: String, previewUrl: String) {
+        runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                val perm = appContext.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                if (perm != android.content.pm.PackageManager.PERMISSION_GRANTED) return
+            }
+            val nm = appContext.getSystemService(android.content.Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager ?: return
+            val channelId = "venom_coding_tasks"
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                val ch = android.app.NotificationChannel(
+                    channelId,
+                    "Venom AI Coding & Tasks",
+                    android.app.NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = "Notifications when Antigravity CLI websites or coding tasks finish."
+                }
+                nm.createNotificationChannel(ch)
+            }
+            val contentIntent = if (previewUrl.isNotBlank()) {
+                android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(previewUrl)).apply {
+                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            } else {
+                appContext.packageManager.getLaunchIntentForPackage(appContext.packageName)
+            }
+            val pendingIntent = contentIntent?.let {
+                android.app.PendingIntent.getActivity(
+                    appContext,
+                    4109,
+                    it,
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+                )
+            }
+            val notif = androidx.core.app.NotificationCompat.Builder(appContext, channelId)
+                .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setStyle(androidx.core.app.NotificationCompat.BigTextStyle().bigText(body))
+                .setAutoCancel(true)
+                .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
+                .apply { if (pendingIntent != null) setContentIntent(pendingIntent) }
+                .build()
+            nm.notify(4109, notif)
+        }
+    }
+
     private fun buildAntigravitySystemPrompt(cfg: TaskAgentConfig, workspaceDir: String): String {
         val projectTag = if (cfg.codingWorkspaceMode == "CUSTOM") {
             File(workspaceDir).name.ifBlank { "custom_project" }
@@ -2090,8 +2320,9 @@ class TaskAgentOrchestrator(
             append("RULES:\n")
             append("1. Act like a real Antigravity CLI coding engineer in Termux/Linux: use your native file write, file edit, read, search, and bash/shell tools directly inside $workspaceDir to build, edit, test, and verify real code, websites, scripts, and documents.\n")
             append("2. NEVER output raw JSON tool wrappers, ANSI codes, or verbose internal CLI logs. Execute real files directly in $workspaceDir and verify they exist before finishing.\n")
-            append("3. OUTPUT QUALITY: For websites/apps, always write complete, responsive, modern, clean UI code (no placeholders, no TODOs, no half-finished stubs). Test/verify syntax and confirm exact filenames + live preview URL when applicable.\n")
-            append("4. FINAL REPLY FORMAT: Give a short, crisp, well-structured summary (what was created/changed, exact filename(s), and any quick next step) in the user's preferred language.\n")
+            append("3. OUTPUT QUALITY & TECH STACK: For websites/apps, always write complete, responsive, modern, clean UI code (no placeholders, no TODOs, no half-finished stubs). Support BOTH clean HTML/CSS/JS and React + Vite apps. For React/Vite projects: create a clean project subfolder under $workspaceDir (unless asked to edit an EXISTING PROJECT), install/build cleanly, run `npm run build` to verify 0 errors, then serve the `dist/` build on a free localhost port and print the exact `http://localhost:<port>` preview URL.\n")
+            append("4. EXISTING PROJECT EDITS: When asked to edit or redesign an existing project, edit files DIRECTLY inside that project folder (do not create duplicate copies) and end with a concise change summary listing modified files.\n")
+            append("5. FINAL REPLY FORMAT: Give a short, crisp, well-structured summary (what was created/changed, exact folder/filename(s), and live preview URL if applicable) in plain text (avoid ugly raw markdown file links) in the user's preferred language.\n")
             append("5. If the user just greets you casually (e.g. 'hi', 'hello'), reply warmly and briefly without creating unnecessary files.\n")
             if (memContext.isNotBlank()) {
                 append("\n--- LONG-TERM CODING MEMORY ---\n")

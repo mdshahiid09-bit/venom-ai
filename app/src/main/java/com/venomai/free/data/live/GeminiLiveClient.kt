@@ -272,7 +272,7 @@ class GeminiLiveClient(
                     put("responseModalities", buildJsonArray { add(JsonPrimitive("AUDIO")) })
                     // Gemini 3.8 Live & 4 Live use calibrated native-audio defaults; only set temperature on legacy/non-compat models
                     if (!compatSetupMode && !isNextGenNativeVad) {
-                        put("temperature", if (girlfriendMode.enabled) 0.72 else 0.45)
+                        put("temperature", if (girlfriendMode.enabled) 0.86 else 0.52)
                     }
                     put("speechConfig", buildJsonObject {
                         put("voiceConfig", buildJsonObject {
@@ -326,9 +326,9 @@ class GeminiLiveClient(
                         put("automaticActivityDetection", buildJsonObject {
                             put("disabled", false)
                             put("startOfSpeechSensitivity", startSensitivity)
-                            put("endOfSpeechSensitivity", "END_SENSITIVITY_LOW")
-                            put("prefixPaddingMs", 240)
-                            put("silenceDurationMs", settings.vadSilenceMs.coerceIn(450, 900))
+                            put("endOfSpeechSensitivity", "END_SENSITIVITY_MEDIUM")
+                            put("prefixPaddingMs", 200)
+                            put("silenceDurationMs", settings.vadSilenceMs.coerceIn(380, 720))
                         })
                     }
                     put(
@@ -1651,17 +1651,25 @@ class GeminiLiveClient(
         private fun buildTaskAgentAndTerminalToolDeclarations(): List<JsonObject> = listOf(
             buildJsonObject {
                 put("name", "task_agent_gateway")
-                put("description", "Run long chronological multi-step phone command chains with exact delays (run_command_chain), schedule precision timed voice wake-up/notify alerts (voice_wakeup), cancel active chains (cancel_command_chain), or dispatch file/content/image/video tasks to Chat Tasks tab.")
+                put("description", "Venom AI's real Antigravity CLI autonomous coding & website builder + task runner. Supports building websites, portfolios, React/Vite apps, HTML/CSS/JS sites, Python/Node scripts, bug fixes, editing/redesigning existing projects, generating images/videos, running command chains, and timed voice wake-ups. NEVER say 'I am not a coding tool' or refuse website/portfolio/coding/edit requests. RULE: For any new website, app, script, or existing project edit, FIRST speak a short 2-3 line plan and ask the user to confirm ('Start karoon?'). Only AFTER the user says Haan/Start/Banao, call action='run_task' with full detailed prompt (include exact project folder name if editing an existing project). After completion, ASK on voice before calling action='open_preview' or action='zip_project'.")
                 put("parameters", buildJsonObject {
                     put("type", "OBJECT")
                     put("properties", buildJsonObject {
                         put("action", buildJsonObject {
                             put("type", "STRING")
-                            put("description", "One of: run_command_chain, voice_wakeup, cancel_command_chain, run_task, inspect_status, confirm_pending, cancel_pending, generate_image, generate_video")
+                            put("description", "One of: run_task, list_projects, open_preview, zip_project, inspect_status, confirm_pending, cancel_pending, generate_image, generate_video, run_command_chain, voice_wakeup, cancel_command_chain")
                         })
                         put("prompt", buildJsonObject {
                             put("type", "STRING")
-                            put("description", "Chain title, voice wake-up message, or task instruction")
+                            put("description", "Detailed coding/website/edit instruction (for run_task), chain title, or voice wake-up message")
+                        })
+                        put("project_name", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Optional existing project name or folder slug (used for editing existing projects, open_preview, or zip_project)")
+                        })
+                        put("preview_url", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Optional localhost preview URL (e.g. http://localhost:4173) for action='open_preview'")
                         })
                         put("delay_seconds", buildJsonObject {
                             put("type", "INTEGER")
@@ -1989,7 +1997,7 @@ class GeminiLiveClient(
             "1) MANDATORY LANGUAGE MIRRORING: Always reply in the EXACT language the user speaks. If the user speaks Hindi or Hinglish (such as 'kya haal hai', 'time batao', 'bhai', 'battery kitni hai'), you MUST speak back in natural everyday Hinglish/Hindi — NEVER reply in pure English when spoken to in Hinglish or Hindi. If the user speaks pure English, reply in English. " +
             "2) Context awareness: understand follow-up questions using recent conversation and tool results; never auto-save old chat turns to long-term memory. " +
             "3) Tool honesty: after a tool finishes, respond in clear natural language matching the user's language; if a tool fails, state the failure honestly and NEVER give a fake success response. " +
-            "4) REAL HUMAN VOICE DELIVERY (ChatGPT/Gemini Live Grade): Speak like a warm, expressive real friend on a live phone call — natural breathing rhythm, gentle micro-reactions ('Haan', 'Achha!', 'Hmm, suno...'), warm inflection, and crisp conversational back-and-forth (1–3 short spoken sentences by default; only give long explanations when asked). ZERO robotic assistant openers ('Certainly!', 'Here are 5 points...'), ZERO markdown/bullet reading, and NEVER overact or repeat your name/greeting."
+            "4) REAL HUMAN VOICE DELIVERY (ChatGPT/Gemini Live Grade): Speak like a warm, expressive real human on a live phone call — natural breathing rhythm, gentle micro-reactions ('hmm', 'achcha', 'oh', 'arey', 'theek hai'), warm inflection, and mood-flexible pacing (crisp 1–2 lines for casual chat, naturally fuller for deep/emotional talks). ZERO robotic assistant openers ('Certainly!', 'Here are 5 points...'), ZERO markdown/bullet reading, and NEVER sound scripted or overacted."
 
         private const val TOOL_DIRECTIVES =
             "Mandatory Device & Memory Tool Rules: " +

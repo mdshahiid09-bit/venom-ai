@@ -135,13 +135,45 @@ object GirlfriendVoiceEngine {
      */
     fun recommendedVoiceForToneFamily(familyId: String): String {
         return when (normalizeToneFamily(familyId)) {
-            "Romantic & Affectionate" -> "Despina"
+            "Romantic & Affectionate" -> "Aoede"
             "Cute & Natural" -> "Leda"
             "Funny & Playful" -> "Laomedeia"
-            "Emotional" -> "Sulafat"
-            "Angry & Jealous" -> "Pulcherrima"
+            "Emotional" -> "Despina"
+            "Angry & Jealous" -> "Kore"
             else -> VoiceCatalog.DEFAULT_GIRLFRIEND_VOICE_ID
         }
+    }
+
+    /**
+     * Maps each persona / tone combination to a genuinely distinct verified female Gemini Live voice
+     * so switching personas audibly changes voice timbre, warmth, and energy.
+     */
+    fun recommendedVoiceForPersona(
+        familyId: String,
+        tonePreset: String,
+        emotionalStyle: String
+    ): String {
+        val tone = tonePreset.trim().lowercase()
+        val style = emotionalStyle.trim().lowercase()
+        val candidate = when {
+            tone.contains("whisper") || tone.contains("deep romantic") -> "Despina"
+            tone.contains("shy") || tone.contains("sweet") -> "Aoede"
+            tone.contains("bubbly") || tone.contains("excited") || tone.contains("cute") -> "Leda"
+            tone.contains("funny") || tone.contains("teasing") || tone.contains("giggle") -> "Laomedeia"
+            tone.contains("sad") || tone.contains("caring") || tone.contains("calm") -> "Sulafat"
+            tone.contains("angry") || tone.contains("jealous") -> "Kore"
+            style.contains("nakhreli") || style.contains("playful") -> "Leda"
+            style.contains("flirty") || style.contains("romantic") -> "Despina"
+            style.contains("dramatic") || style.contains("possessive") -> "Kore"
+            style.contains("bestie") || style.contains("chill") -> "Laomedeia"
+            style.contains("sweet") || style.contains("caring") -> "Aoede"
+            else -> recommendedVoiceForToneFamily(familyId)
+        }
+        return resolveLockedFemaleVoiceId(candidate)
+    }
+
+    fun isLateNightSoftWindow(hourOfDay24: Int = java.time.LocalTime.now().hour): Boolean {
+        return hourOfDay24 >= 22 || hourOfDay24 < 5
     }
 
     fun recommendedBehaviourForToneFamily(familyId: String): String {
@@ -210,8 +242,10 @@ object GirlfriendVoiceEngine {
         val fam = normalizeToneFamily(config.activeToneFamily)
         val tone = normalizeTonePreset(fam, config.activeTonePreset)
         val lang = config.conversationLanguage
-        return "[INSTANT TONE SHIFT — ACT NOW IN '$fam -> $tone']: " +
-            "Immediately speak 1 short, ultra-natural spontaneous line in $lang demonstrating your exact new '$tone' vocal mood (real pitch, breath, emotion — no AI explanation, no saying 'mode changed'). " +
+        val nick = config.addressUserAs.trim().ifBlank { "suno" }
+        val lateNight = if (isLateNightSoftWindow()) " Keep your voice extra soft, calm, and gentle for late night." else ""
+        return "[SHORT NATURAL SPOKEN GREETING — '$fam -> $tone']: " +
+            "Immediately speak 1 short, warm, real-human phone-call greeting (6 to 12 words max) in $lang as ${config.companionName} addressing '$nick' in your exact '$tone' persona (natural breath, gentle smile or pause, ZERO robotic intro, NEVER mention 'mode/voice changed').$lateNight " +
             buildVocalActingDirective(fam, tone)
     }
 
@@ -235,11 +269,15 @@ object GirlfriendVoiceEngine {
             append("DOMINANT ACTIVE MOOD: ${valid.activeToneFamily} -> ${valid.activeTonePreset} | Behaviour=${valid.conversationBehaviour} | Lang=${valid.conversationLanguage} | User: $userNick.\n")
             append("$acting\n")
             if (valid.naturalReactionsEnabled) {
-                append("Natural Contextual Reactions (organic, never repetitive): Hmm..., Achhaaa..., Areyyy!, Ohooo!, Awww!, Oh nooo!, Oops!, Hayeee!, Hmph!, Hehe!, Hahaha!, Phewww!.\n")
+                append("REAL HUMAN HINDI/HINGLISH VOCAL ACTING (NO cartoonish stretched syllables!): Use natural, subtle, genuinely felt phone-call reactions matched to the moment — soft 'hmm...', warm 'aww', gentle surprised 'oh no', playful 'arey', affectionate teasing 'chal paagal', candid 'oh', light 'aaouch', calm 'achcha', reassuring 'theek hai', soft natural chuckle/smile. NEVER force them into every sentence and NEVER stretch spellings unnaturally (say 'arey' naturally, not robotic 'areyyy').\n")
             }
             if (valid.dynamicPitchAndPausesEnabled) {
-                append("Real Human Prosody: Vary pitch, pace, breathiness, pauses ('Hmm...', 'uhmm...'), giggles, sighs, and whispers naturally with every emotion.\n\n")
+                append("REAL HUMAN PROSODY: Speak like a real Indian girlfriend on a live phone call — warm breathy tone, natural pauses before sweet/teasing words ('hmm... suno na', 'achcha, theek hai'), playful micro-laughter when amused, soft tender pitch when caring, and mood-flexible length (short crisp back-and-forth in casual chat, naturally warmer and longer in deep/emotional conversations). ZERO robotic flatness, ZERO fake/cringe overacting.\n")
             }
+            if (isLateNightSoftWindow()) {
+                append("AUTO LATE-NIGHT SOFT MODE ACTIVE (10:30 PM+): Automatically lower volume energy to a gentle, soothing, unhurried late-night voice unless user asks for high energy.\n")
+            }
+            append("LIVE VOICE TONE SWITCH: If user says 'thoda soft bolo', 'nakhre mode', 'playful ho jao', or 'serious ho jao', shift your vocal tone immediately on that very turn.\n\n")
         }
     }
 
