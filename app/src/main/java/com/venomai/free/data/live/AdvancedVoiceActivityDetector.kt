@@ -11,17 +11,17 @@ import kotlin.math.sqrt
  */
 data class VadConfig(
     val sampleRateHz: Int = 16000,
-    val bargeInConfidenceThreshold: Float = 0.68f,
-    val listeningConfidenceThreshold: Float = 0.36f,
-    val bargeInMinConsecutiveFrames: Int = 4, // 4 * 40ms = 160ms catches short "Stop" / "Ruko" while rejecting 40ms impulses
-    val bargeInMinVoicedFrames: Int = 2, // At least 2 of 4 frames must exhibit periodic vocal-cord pitch
-    val minVoicingScoreForBargeIn: Float = 0.44f, // Rejects aperiodic coughs, sneezes, fan, traffic & noise
+    val bargeInConfidenceThreshold: Float = 0.56f,
+    val listeningConfidenceThreshold: Float = 0.34f,
+    val bargeInMinConsecutiveFrames: Int = 3, // 3 * 40ms = 120ms responsive ChatGPT-grade interrupt while rejecting impulses
+    val bargeInMinVoicedFrames: Int = 2, // At least 2 of 3 frames must exhibit periodic vocal-cord pitch
+    val minVoicingScoreForBargeIn: Float = 0.36f, // Rejects aperiodic coughs, fan & traffic while catching soft normal speech
     val listeningMinConsecutiveFrames: Int = 2, // 2 * 40ms = 80ms fast onset while rejecting 40ms clicks/pops
-    val listeningHangoverFrames: Int = 15, // 15 * 40ms = 600ms smooth hysteresis hangover
-    val bargeInSnrMultiplierAec: Float = 2.6f,
-    val bargeInSnrMultiplierNoAec: Float = 3.6f,
-    val minBargeInRmsAec: Float = 0.115f,
-    val minBargeInRmsNoAec: Float = 0.24f,
+    val listeningHangoverFrames: Int = 12, // 12 * 40ms = 480ms snappy turn-end hysteresis
+    val bargeInSnrMultiplierAec: Float = 2.15f,
+    val bargeInSnrMultiplierNoAec: Float = 3.1f,
+    val minBargeInRmsAec: Float = 0.085f,
+    val minBargeInRmsNoAec: Float = 0.19f,
     val minListeningRms: Float = 0.015f, // Fast pickup for normal/soft user speech when AI is idle
     val maxImpulseCrestFactor: Float = 4.6f, // Rejects sharp claps, horns, cough bursts & mic bumps
     val noiseFloorAlpha: Float = 0.035f,

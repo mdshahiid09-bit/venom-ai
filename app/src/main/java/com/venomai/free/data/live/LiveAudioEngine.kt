@@ -74,7 +74,7 @@ class LiveAudioEngine(
     private val bargeInEnabledFlag = AtomicBoolean(true)
     private val antiSelfInterruptGuardFlag = AtomicBoolean(true)
     private val bargeInSensitivityRef = AtomicReference(BargeInSensitivity.BALANCED)
-    private val bargeInCooldownMsRef = AtomicLong(850L)
+    private val bargeInCooldownMsRef = AtomicLong(420L)
     private val suppressedEchoCount = AtomicInteger(0)
     private val confirmedBargeInCount = AtomicInteger(0)
     private val lastInterruptReasonRef = AtomicReference("None")
@@ -97,13 +97,13 @@ class LiveAudioEngine(
         bargeInEnabled: Boolean = true,
         antiSelfInterruptGuard: Boolean = true,
         bargeInSensitivity: BargeInSensitivity = BargeInSensitivity.BALANCED,
-        bargeInCooldownMs: Int = 850
+        bargeInCooldownMs: Int = 420
     ) {
         if (!isRunning.compareAndSet(false, true)) return
         bargeInEnabledFlag.set(bargeInEnabled)
         antiSelfInterruptGuardFlag.set(antiSelfInterruptGuard)
         bargeInSensitivityRef.set(bargeInSensitivity)
-        bargeInCooldownMsRef.set(bargeInCooldownMs.coerceIn(400, 1500).toLong())
+        bargeInCooldownMsRef.set(bargeInCooldownMs.coerceIn(300, 1500).toLong())
         engineStartedAtMs.set(System.currentTimeMillis())
         lastUserSpeechAtMs.set(0L)
         bargeInHoldUntilMs.set(0L)
@@ -322,8 +322,8 @@ class LiveAudioEngine(
                     val elapsedSincePlayback = now - lastPlaybackActiveMs.get()
                     val strictEchoGuard = antiSelfInterruptGuardFlag.get()
                     val sensitivity = bargeInSensitivityRef.get()
-                    val activeWindowMs = if (strictEchoGuard) 260L else ACTIVE_PLAYBACK_WINDOW_MS
-                    val echoTailMs = if (strictEchoGuard) 720L else ECHO_GATE_TAIL_MS
+                    val activeWindowMs = if (strictEchoGuard) 400L else ACTIVE_PLAYBACK_WINDOW_MS
+                    val echoTailMs = if (strictEchoGuard) 1150L else ECHO_GATE_TAIL_MS
                     val isActivelyPlaying = !isInBargeInHold && (
                         playbackQueue.isNotEmpty() ||
                             elapsedSincePlayback <= activeWindowMs
@@ -371,6 +371,9 @@ class LiveAudioEngine(
                             bargeInVoicedFrames = 0
                             bargeInMissStreak = 0
                             bargePreBuffer.clear()
+                            synchronized(audioTrackLock) {
+                                runCatching { audioTrack?.setVolume(1.0f) }
+                            }
                             if (!ownerGateActive) {
                                 if (sustainedTalkFrame) {
                                     talkConfirmStreak++
@@ -437,6 +440,10 @@ class LiveAudioEngine(
                             if (bargeInEnabledFlag.get() && now >= bargeInCooldownUntilMs.get() && strongUserSpeech) {
                                 bargeInMissStreak = 0
                                 bargeInConfirmFrames++
+                                // Smooth ChatGPT-grade 30% volume ducking on initial speech onset
+                                synchronized(audioTrackLock) {
+                                    runCatching { audioTrack?.setVolume(0.30f) }
+                                }
                                 if (analysis.isVoicedSpeech || analysis.speechConfidence >= 0.52f) {
                                     bargeInVoicedFrames++
                                 }
@@ -447,7 +454,7 @@ class LiveAudioEngine(
 
                                 val requiredConsecutive = when (sensitivity) {
                                     BargeInSensitivity.HIGH -> 2
-                                    BargeInSensitivity.BALANCED -> 2
+                                    BargeInSensitivity.BALANCED -> 3
                                     BargeInSensitivity.LOW -> 4
                                 }
                                 val requiredVoiced = when (sensitivity) {
@@ -502,11 +509,14 @@ class LiveAudioEngine(
                                             onPcmCaptured(bargePreBuffer.removeFirst())
                                         }
                                     } else {
-                                        // Non-owner / TV / noise: silently drop without interrupting AI playback
+                                        // Non-owner / TV / noise: silently drop and restore full playback volume
                                         bargeInConfirmFrames = 0
                                         bargeInVoicedFrames = 0
                                         talkConfirmStreak = 0
                                         bargePreBuffer.clear()
+                                        synchronized(audioTrackLock) {
+                                            runCatching { audioTrack?.setVolume(1.0f) }
+                                        }
                                         onInputAmplitude(0f)
                                         onPcmCaptured(if (read == CAPTURE_CHUNK_BYTES) silenceChunk else ByteArray(read))
                                     }
@@ -525,6 +535,9 @@ class LiveAudioEngine(
                                     bargeInConfirmFrames = 0
                                     bargeInVoicedFrames = 0
                                     bargePreBuffer.clear()
+                                    synchronized(audioTrackLock) {
+                                        runCatching { audioTrack?.setVolume(1.0f) }
+                                    }
                                 }
                                 talkConfirmStreak = 0
                                 onInputAmplitude(0f)
@@ -543,13 +556,13 @@ class LiveAudioEngine(
                             )
                             if (allowTailSpeech) {
                                 echoTailConfirmStreak++
-                                if (echoTailPreBuffer.size >= 2) echoTailPreBuffer.removeFirst()
+                                if (echoTailPreBuffer.size >= 3) echoTailPreBuffer.removeFirst()
                                 echoTailPreBuffer.addLast(data)
                             } else {
                                 echoTailConfirmStreak = 0
                                 echoTailPreBuffer.clear()
                             }
-                            if (allowTailSpeech && echoTailConfirmStreak >= 2) {
+                            if (allowTailSpeech && echoTailConfirmStreak >= 3) {
                                 lastPlaybackActiveMs.set(0L)
                                 echoTailConfirmStreak = 0
                                 if (sustainedTalkFrame) {
@@ -1078,9 +1091,9 @@ class LiveAudioEngine(
         const val OUTPUT_SAMPLE_RATE = 24000
         // 40ms of 16kHz 16-bit mono PCM = 1280 bytes
         private const val CAPTURE_CHUNK_BYTES = 1280
-        // Active playback window & post-speech echo tail
-        private const val ACTIVE_PLAYBACK_WINDOW_MS = 180L
-        private const val ECHO_GATE_TAIL_MS = 420L
+        // Active playback window & post-speech echo tail (absorbs full AudioTrack hardware buffer + room reverb)
+        private const val ACTIVE_PLAYBACK_WINDOW_MS = 320L
+        private const val ECHO_GATE_TAIL_MS = 900L
         // 20ms of 24kHz 16-bit mono PCM = 960 bytes for ultra-snappy <20ms interrupt latency
         private const val PLAYBACK_SUBCHUNK_BYTES = 960
         // Drop residual server audio packets briefly (420ms) after local barge-in; auto-cleared immediately on new responseId
@@ -1118,7 +1131,7 @@ class LiveAudioEngine(
             }
             // Adaptive echo-ratio protection when hardware AEC is unavailable on loudspeaker
             if (antiSelfInterruptGuard && !aecActive && speakerOutputRms > 0.04f) {
-                minRms = maxOf(minRms, speakerOutputRms * 0.55f)
+                minRms = maxOf(minRms, speakerOutputRms * 0.65f)
             }
             val minConf = if (antiSelfInterruptGuard) 0.52f else 0.42f
             return analysis.rms >= minRms && analysis.speechConfidence >= minConf
@@ -1132,8 +1145,8 @@ class LiveAudioEngine(
             if (!analysis.isSpeechCandidate || !analysis.isVoicedSpeech) return false
             if (!antiSelfInterruptGuard) return !analysis.isTransientImpulse
             return !analysis.isTransientImpulse &&
-                analysis.speechConfidence >= 0.54f &&
-                analysis.rms >= maxOf(0.048f, analysis.noiseFloor * 2.2f)
+                analysis.speechConfidence >= 0.60f &&
+                analysis.rms >= maxOf(0.062f, analysis.noiseFloor * 2.5f)
         }
 
         fun isSustainedTalkSpeechFrame(analysis: VadFrameAnalysis): Boolean {
