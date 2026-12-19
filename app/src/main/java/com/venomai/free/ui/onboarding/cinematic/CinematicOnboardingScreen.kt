@@ -171,8 +171,21 @@ fun CinematicOnboardingScreen(
             OnboardingScene.BOOT -> {
                 director.playCue(selectedPersona, CinematicCue.SFX_BOOT_HUM, oneShotKey = "sfx_boot_hum")
                 delay(450L)
-                director.playCue(selectedPersona, CinematicCue.BOOT_INTRO, oneShotKey = "boot_intro")
-                delay(3050L)
+                var bootIntroDone = false
+                director.playCue(
+                    selectedPersona,
+                    CinematicCue.BOOT_INTRO,
+                    oneShotKey = "boot_intro",
+                    onComplete = { bootIntroDone = true }
+                )
+                // Wait until venom_boot_intro.ogg finishes speaking completely (+ natural breath pause)
+                val maxWaitMs = if (isMuted) 3050L else 12_000L
+                var waitedMs = 0L
+                while (!bootIntroDone && waitedMs < maxWaitMs) {
+                    delay(120L)
+                    waitedMs += 120L
+                }
+                delay(400L)
                 scene = OnboardingScene.PICK_PERSONA
             }
             OnboardingScene.PICK_PERSONA -> {
