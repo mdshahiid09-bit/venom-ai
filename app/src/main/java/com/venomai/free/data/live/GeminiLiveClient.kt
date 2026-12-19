@@ -1651,17 +1651,25 @@ class GeminiLiveClient(
         private fun buildTaskAgentAndTerminalToolDeclarations(): List<JsonObject> = listOf(
             buildJsonObject {
                 put("name", "task_agent_gateway")
-                put("description", "Run long chronological multi-step phone command chains with exact delays (run_command_chain), schedule precision timed voice wake-up/notify alerts (voice_wakeup), cancel active chains (cancel_command_chain), or dispatch file/content/image/video tasks to Chat Tasks tab.")
+                put("description", "Venom AI's real Antigravity CLI autonomous coding & website builder + task runner. Supports building websites, portfolios, React/Vite apps, HTML/CSS/JS sites, Python/Node scripts, bug fixes, editing/redesigning existing projects, generating images/videos, running command chains, and timed voice wake-ups. NEVER say 'I am not a coding tool' or refuse website/portfolio/coding/edit requests. RULE: For any new website, app, script, or existing project edit, FIRST speak a short 2-3 line plan and ask the user to confirm ('Start karoon?'). Only AFTER the user says Haan/Start/Banao, call action='run_task' with full detailed prompt (include exact project folder name if editing an existing project). After completion, ASK on voice before calling action='open_preview' or action='zip_project'.")
                 put("parameters", buildJsonObject {
                     put("type", "OBJECT")
                     put("properties", buildJsonObject {
                         put("action", buildJsonObject {
                             put("type", "STRING")
-                            put("description", "One of: run_command_chain, voice_wakeup, cancel_command_chain, run_task, inspect_status, confirm_pending, cancel_pending, generate_image, generate_video")
+                            put("description", "One of: run_task, list_projects, open_preview, zip_project, inspect_status, confirm_pending, cancel_pending, generate_image, generate_video, run_command_chain, voice_wakeup, cancel_command_chain")
                         })
                         put("prompt", buildJsonObject {
                             put("type", "STRING")
-                            put("description", "Chain title, voice wake-up message, or task instruction")
+                            put("description", "Detailed coding/website/edit instruction (for run_task), chain title, or voice wake-up message")
+                        })
+                        put("project_name", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Optional existing project name or folder slug (used for editing existing projects, open_preview, or zip_project)")
+                        })
+                        put("preview_url", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Optional localhost preview URL (e.g. http://localhost:4173) for action='open_preview'")
                         })
                         put("delay_seconds", buildJsonObject {
                             put("type", "INTEGER")

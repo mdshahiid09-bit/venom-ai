@@ -394,6 +394,17 @@ class VenomToolRegistry(context: Context) {
         return when (action) {
             "run_task" -> {
                 if (prompt.isBlank()) return ToolExecutionResult("prompt is required for run_task", "Missing prompt", isError = true)
+                val projectName = args["project_name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                val enrichedPrompt = if (projectName.isNotBlank()) {
+                    val existingFolder = orch.findIndexedProjectPath(projectName)
+                    if (existingFolder != null) {
+                        "[EXISTING PROJECT EDIT: Edit directly inside $existingFolder and give a concise change summary.]\n$prompt"
+                    } else {
+                        "[PROJECT NAME: $projectName]\n$prompt"
+                    }
+                } else {
+                    prompt
+                }
                 val runningCount = orch.uiState.value.runningSessionIds.size
                 if (runningCount >= 3) {
                     return ToolExecutionResult(
@@ -402,10 +413,25 @@ class VenomToolRegistry(context: Context) {
                     )
                 }
                 val startMsg = orch.launchPromptFromVoiceAsync(
-                    prompt = prompt,
+                    prompt = enrichedPrompt,
                     mode = com.venomai.free.taskagent.TaskInputMode.ASK_OR_TASK
                 )
                 ToolExecutionResult(startMsg, "Started in background")
+            }
+            "list_projects" -> {
+                val summary = orch.listIndexedProjectsSummary()
+                ToolExecutionResult(summary, "Projects listed")
+            }
+            "open_preview" -> {
+                val url = args["preview_url"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                val projectName = args["project_name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                val msg = orch.openProjectPreview(url.ifBlank { projectName.ifBlank { prompt } })
+                ToolExecutionResult(msg, "Preview opened")
+            }
+            "zip_project" -> {
+                val projectName = args["project_name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                val msg = orch.zipProjectForSharing(projectName.ifBlank { prompt })
+                ToolExecutionResult(msg, "Project ZIP ready")
             }
             "generate_image" -> {
                 if (prompt.isBlank()) return ToolExecutionResult("prompt is required for generate_image", "Missing prompt", isError = true)
