@@ -22,7 +22,7 @@ class AllToolsBaselineRegistryTest {
     fun all82ToolsAreRegisteredWithZeroDuplicatesAndValidDescriptions() {
         val fullArr = GeminiLiveClient.buildAllToolsJsonArray(includeGoogleSearch = false)
         val decls = fullArr.first().jsonObject["functionDeclarations"]!!.jsonArray
-        assertEquals("Total registered tool count must remain 90", 90, decls.size)
+        assertEquals("Total registered tool count must remain 92", 92, decls.size)
 
         val seen = HashSet<String>()
         decls.forEach { el ->
@@ -42,7 +42,7 @@ class AllToolsBaselineRegistryTest {
         // Verify all 25 compact Live tools exist in the full 82-tool registry
         val compactArr = GeminiLiveClient.buildCompactLiveToolsJsonArray(includeGoogleSearch = false)
         val compactDecls = compactArr.first().jsonObject["functionDeclarations"]!!.jsonArray
-        assertEquals(28, compactDecls.size)
+        assertEquals(34, compactDecls.size)
         compactDecls.forEach { el ->
             val name = el.jsonObject["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
             assertTrue("Compact tool '$name' must exist in full 82-tool registry", name in seen)
