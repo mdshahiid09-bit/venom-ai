@@ -2793,6 +2793,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             "get_mood" -> executeGetMoodTool()
             "telegram_automation_gateway" -> executeTelegramAutomationTool(call)
             "youtube_automation_gateway" -> executeYouTubeAutomationTool(call)
+            "venom_keyboard_status" -> executeVenomKeyboardStatusTool()
+            "venom_keyboard_read_current_input" -> executeVenomKeyboardReadCurrentInputTool()
             "venom_keyboard_live_type" -> executeVenomKeyboardLiveTypeTool(call)
             "venom_keyboard_translate_type" -> executeVenomKeyboardTranslateTypeTool(call)
             "venom_keyboard_ai_edit" -> executeVenomKeyboardAiEditTool(call)
@@ -2867,15 +2869,77 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun executeVenomKeyboardStatusTool(): ToolExecutionResult {
+        com.venomai.free.keyboard.VenomKeyboardRepository.init(appContext)
+        val isPaid = isKeyboardPaidUnlocked()
+        val settings = com.venomai.free.keyboard.VenomKeyboardRepository.settingsFlow.value
+        val enabled = com.venomai.free.keyboard.VenomKeyboardBridge.isKeyboardEnabledInSystem(appContext)
+        val selected = com.venomai.free.keyboard.VenomKeyboardBridge.isKeyboardSelectedAsDefault(appContext)
+        val bound = com.venomai.free.keyboard.VenomKeyboardBridge.isServiceBound.value
+        val privacyLocked = com.venomai.free.keyboard.VenomKeyboardBridge.liveState.value.isPrivacyLocked
+        val jsonPayload = org.json.JSONObject().apply {
+            put("isPaidPlan", isPaid)
+            put("liveTypingEnabled", settings.liveTypingEnabled)
+            put("enabledInSystem", enabled)
+            put("selectedAsDefault", selected)
+            put("isServiceBound", bound)
+            put("isPrivacyLocked", privacyLocked)
+            put("configuredProvider", settings.selectedProvider.name)
+            put("configuredModel", settings.selectedModelId.ifBlank { "auto-live-fetch" })
+            put("defaultSpeedPreset", settings.speedPreset.name)
+        }.toString()
+        return ToolExecutionResult(
+            responseText = jsonPayload,
+            chatNotice = if (isPaid && settings.liveTypingEnabled && (selected || bound) && !privacyLocked) {
+                "keyboard ready"
+            } else {
+                "keyboard status checked"
+            }
+        )
+    }
+
+    private fun executeVenomKeyboardReadCurrentInputTool(): ToolExecutionResult {
+        if (!isKeyboardPaidUnlocked()) {
+            val msg = com.venomai.free.keyboard.VenomKeyboardBridge.refusalMessage(
+                com.venomai.free.keyboard.LiveTypeGateResult.PLAN_REQUIRED
+            )
+            return ToolExecutionResult(responseText = msg, chatNotice = "PRO/MAX required", isError = true)
+        }
+        val snap = com.venomai.free.keyboard.VenomKeyboardBridge.getCurrentInputSnapshot()
+        if (snap.isPrivacyLocked) {
+            val msg = com.venomai.free.keyboard.VenomKeyboardBridge.refusalMessage(
+                com.venomai.free.keyboard.LiveTypeGateResult.PRIVACY_LOCKED
+            )
+            return ToolExecutionResult(responseText = msg, chatNotice = "privacy lock ON", isError = true)
+        }
+        if (!com.venomai.free.keyboard.VenomKeyboardBridge.isServiceBound.value) {
+            val msg = com.venomai.free.keyboard.VenomKeyboardBridge.refusalMessage(
+                com.venomai.free.keyboard.LiveTypeGateResult.IME_NOT_ACTIVE
+            )
+            return ToolExecutionResult(responseText = msg, chatNotice = "keyboard inactive", isError = true)
+        }
+        val payload = org.json.JSONObject().apply {
+            put("beforeCursor", snap.beforeCursor)
+            put("afterCursor", snap.afterCursor)
+            put("selectedText", snap.selectedText)
+            put("clipboardSnippet", if (snap.beforeCursor.isBlank() && snap.afterCursor.isBlank()) snap.clipboardSnippet else "")
+        }.toString()
+        return ToolExecutionResult(responseText = payload, chatNotice = "read input box")
+    }
+
     private fun executeVenomKeyboardLiveTypeTool(call: LiveFunctionCall): ToolExecutionResult {
         val text = call.args["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
         val replaceChars = call.args["replacePreviousChars"]?.jsonPrimitive?.contentOrNull
             ?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+        val speedPreset = com.venomai.free.keyboard.KeyboardSpeedPreset.fromRaw(
+            call.args["speedPreset"]?.jsonPrimitive?.contentOrNull
+        )
         val meaningPreview = call.args["meaningPreview"]?.jsonPrimitive?.contentOrNull
             ?.trim()?.takeIf { it.isNotEmpty() }
         val gate = com.venomai.free.keyboard.VenomKeyboardBridge.enqueueLiveType(
             text = text,
             isPaidPlan = isKeyboardPaidUnlocked(),
+            speedPreset = speedPreset,
             replacePreviousChars = replaceChars,
             meaningPreview = meaningPreview,
             autoSendAfter = false
@@ -2899,6 +2963,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 com.venomai.free.keyboard.VenomKeyboardRepository.settingsFlow.value
                     .translatorTargetLanguage.displayName
             } ?: "English"
+        val suppliedPreview = call.args["meaningPreview"]?.jsonPrimitive?.contentOrNull
+            ?.trim()?.takeIf { it.isNotEmpty() }
         val paid = isKeyboardPaidUnlocked()
         val gate = com.venomai.free.keyboard.VenomKeyboardBridge.canLiveType(isPaidPlan = paid)
         if (gate != com.venomai.free.keyboard.LiveTypeGateResult.ALLOWED) {
@@ -2914,15 +2980,16 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             val err = result.errorMessage ?: "Translation failed."
             return ToolExecutionResult(responseText = err, chatNotice = "translate failed", isError = true)
         }
+        val finalPreview = suppliedPreview ?: result.meaningPreview
         val enqueueRes = com.venomai.free.keyboard.VenomKeyboardBridge.enqueueLiveType(
             text = result.translatedText.orEmpty(),
             isPaidPlan = paid,
-            meaningPreview = result.meaningPreview,
+            meaningPreview = finalPreview,
             autoSendAfter = false
         )
         return if (enqueueRes == com.venomai.free.keyboard.LiveTypeGateResult.ALLOWED) {
             ToolExecutionResult(
-                responseText = "Translated to $targetLang and started live-typing. Meaning preview: ${result.meaningPreview.orEmpty()}. Manual Send only.",
+                responseText = "Translated to $targetLang and started live-typing. Meaning preview: ${finalPreview.orEmpty()}. Manual Send only.",
                 chatNotice = "translated -> $targetLang"
             )
         } else {
@@ -8695,7 +8762,11 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         )
         // Top priority order: Mandatory Venom Rules -> Admin Realtime Prompt/Greetings -> Quota/Renewal Emotional Nudge -> Music/YouTube Prefs -> Mode -> Favourites -> Secret GF -> Admin Diagnostics
         val ytBlock = com.venomai.free.youtube.YouTubeAutomationEngine.buildAiContextSummary(_youtubeState.value)
-        return listOf(homeBlock, rulesBlock, adminVoiceBlock, moodBlock, nudgeBlock, ytBlock, musicBlock, modeBlock, favSummary, secretBlock, extra, base)
+        val keyboardBlock = com.venomai.free.keyboard.VenomKeyboardBridge.buildLiveStatusPromptBlock(
+            context = appContext,
+            isPaidPlan = isKeyboardPaidUnlocked()
+        )
+        return listOf(keyboardBlock, homeBlock, rulesBlock, adminVoiceBlock, moodBlock, nudgeBlock, ytBlock, musicBlock, modeBlock, favSummary, secretBlock, extra, base)
             .filter { it.isNotBlank() }
             .joinToString("\n\n")
     }

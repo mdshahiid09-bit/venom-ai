@@ -12,13 +12,29 @@ class GeminiLiveCompactTpmTest {
     @Test
     fun fullToolArrayRemainsAt67AndCompactStaysUnder20() {
         val full = GeminiLiveClient.buildAllToolsJsonArray(includeGoogleSearch = false)
-        val fullCount = full.first().jsonObject["functionDeclarations"]!!.jsonArray.size
-        assertEquals(90, fullCount)
+        val fullDecls = full.first().jsonObject["functionDeclarations"]!!.jsonArray
+        val fullCount = fullDecls.size
+        assertEquals(92, fullCount)
+        val fullNames = fullDecls.mapNotNull { it.jsonObject["name"]?.toString()?.trim('"') }.toSet()
 
         val compact = GeminiLiveClient.buildCompactLiveToolsJsonArray(includeGoogleSearch = false)
         val compactDecls = compact.first().jsonObject["functionDeclarations"]!!.jsonArray
-        assertTrue("Compact tools should be between 10 and 28", compactDecls.size in 10..28)
+        val compactNames = compactDecls.mapNotNull { it.jsonObject["name"]?.toString()?.trim('"') }.toSet()
+        assertTrue("Compact tools should be between 10 and 36", compactDecls.size in 10..36)
         assertTrue("Compact tools JSON should stay well under 16,000 chars", compact.toString().length < 16_000)
+
+        val expectedKeyboardTools = listOf(
+            "venom_keyboard_status",
+            "venom_keyboard_read_current_input",
+            "venom_keyboard_live_type",
+            "venom_keyboard_translate_type",
+            "venom_keyboard_ai_edit",
+            "venom_keyboard_undo"
+        )
+        expectedKeyboardTools.forEach { toolName ->
+            assertTrue("Missing $toolName in full declarations", toolName in fullNames)
+            assertTrue("Missing $toolName in compact declarations", toolName in compactNames)
+        }
     }
 
     @Test

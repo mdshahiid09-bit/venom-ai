@@ -161,7 +161,7 @@ object VenomKeyboardRepository {
 
                 VenomKeyboardSettings(
                     liveTypingEnabled = prefs[KEY_ENABLED] ?: true,
-                    speedPreset = parseEnum(prefs[KEY_SPEED], KeyboardSpeedPreset.PRO_FAST),
+                    speedPreset = parseEnum(prefs[KEY_SPEED], KeyboardSpeedPreset.GHOST_LIGHTNING),
                     heightPreset = parseEnum(prefs[KEY_HEIGHT], KeyboardHeightPreset.NORMAL),
                     glowTheme = parseEnum(prefs[KEY_THEME], KeyboardGlowTheme.VENOM_PRISM),
                     showNumberRow = prefs[KEY_NUMBER_ROW] ?: true,

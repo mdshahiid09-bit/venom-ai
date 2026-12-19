@@ -298,9 +298,14 @@ class GeminiLiveClient(
                     val dStr = now.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", java.util.Locale.ENGLISH))
                     "\n\n[LIVE DEVICE CLOCK ANCHOR]: Session connected at $t12 on $dStr (${now.zone.id}). Whenever the user asks the current time or date, ALWAYS call get_time fresh and speak the exact returned time verbatim."
                 }.getOrDefault("")
+                val keyboardLiveRuleAnchor =
+                    "\n\n[VENOM KEYBOARD ACCESS]: You DO have direct built-in Venom Keyboard tools: venom_keyboard_status, venom_keyboard_read_current_input, venom_keyboard_live_type, venom_keyboard_translate_type, venom_keyboard_ai_edit, venom_keyboard_undo. " +
+                    "When asked 'kya tum keyboard use kar sakte ho?', FIRST call venom_keyboard_status(). " +
+                    "Only refuse if status proves Free plan, toggle OFF, not enabled/selected, or Privacy Lock ON. " +
+                    "When asked to write/reply/translate/type on screen (WhatsApp/Notes/any app), call venom_keyboard_live_type or venom_keyboard_translate_type with manual Send only."
                 put("systemInstruction", buildJsonObject {
                     put("parts", buildJsonArray {
-                        add(buildJsonObject { put("text", fullSystemPrompt + sessionClockAnchor) })
+                        add(buildJsonObject { put("text", fullSystemPrompt + sessionClockAnchor + keyboardLiveRuleAnchor) })
                     })
                 })
                 val requiresNonBlockingTools = cleanModelId.contains("extended-thinking", ignoreCase = true)
@@ -1888,8 +1893,24 @@ class GeminiLiveClient(
                 })
             },
             buildJsonObject {
+                put("name", "venom_keyboard_status")
+                put("description", "Return real-time Venom Keyboard status JSON (isPaidPlan, liveTypingEnabled, enabledInSystem, selectedAsDefault, isServiceBound, isPrivacyLocked, configuredProvider, configuredModel). ALWAYS call this FIRST before answering whether you can use the keyboard.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {})
+                })
+            },
+            buildJsonObject {
+                put("name", "venom_keyboard_read_current_input")
+                put("description", "Safely read text before/after cursor and selection from the focused input box via built-in Venom Keyboard (or clipboard snippet if empty). Blocked on Password/OTP fields.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {})
+                })
+            },
+            buildJsonObject {
                 put("name", "venom_keyboard_live_type")
-                put("description", "Live-type text directly through the built-in Venom Keyboard (PRO/MAX/Admin only, Privacy Lock enforced, manual Send). Set replacePreviousChars > 0 for visible Backspace AI typo correction.")
+                put("description", "Blazing AI-speed live-type text directly through built-in Venom Keyboard (PRO/MAX/Admin only, Privacy Lock enforced, manual Send ALWAYS). Set replacePreviousChars > 0 for visible Backspace AI typo correction.")
                 put("parameters", buildJsonObject {
                     put("type", "OBJECT")
                     put("properties", buildJsonObject {
@@ -1900,6 +1921,10 @@ class GeminiLiveClient(
                         put("replacePreviousChars", buildJsonObject {
                             put("type", "INTEGER")
                             put("description", "Optional number of characters before cursor to visibly backspace before typing corrected text (default 0).")
+                        })
+                        put("speedPreset", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Optional speed: AI_FAST (default, ~11ms/char), BLAZING_AI (~15ms/char), INSTANT (0ms), or DEMO.")
                         })
                         put("meaningPreview", buildJsonObject {
                             put("type", "STRING")
@@ -1922,6 +1947,10 @@ class GeminiLiveClient(
                         put("targetLanguage", buildJsonObject {
                             put("type", "STRING")
                             put("description", "Target language name (e.g. English, Hindi, Spanish, Arabic, French, German, Japanese, Urdu, Bengali, Tamil).")
+                        })
+                        put("meaningPreview", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Optional concise Hinglish back-meaning preview shown above the keyboard.")
                         })
                     })
                     put("required", buildJsonArray { add("text"); add("targetLanguage") })
@@ -1978,7 +2007,9 @@ class GeminiLiveClient(
                 "set_wifi", "set_bluetooth", "set_dnd", "open_system_settings_panel", "read_screen_tool",
                 "screen_action_tool", "remember", "list_memories", "web_search_tool", "get_calendar_agenda",
                 "morning_daily_briefing", "smart_voice_scheduled_reminder", "whatsapp_automation_gateway",
-                "task_agent_gateway", "proactive_screen_companion", "youtube_automation_gateway", "set_mood", "get_mood"
+                "task_agent_gateway", "proactive_screen_companion", "youtube_automation_gateway", "set_mood", "get_mood",
+                "venom_keyboard_status", "venom_keyboard_read_current_input", "venom_keyboard_live_type",
+                "venom_keyboard_translate_type", "venom_keyboard_ai_edit", "venom_keyboard_undo"
             )
             val fullArr = buildAllToolsJsonArray(
                 includeGoogleSearch = false,

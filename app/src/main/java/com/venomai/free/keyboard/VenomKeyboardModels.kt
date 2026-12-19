@@ -52,9 +52,21 @@ enum class KeyboardSpeedPreset(
     val wpmHint: String
 ) {
     INSTANT("Instant", 0L, "Instant"),
-    GHOST_LIGHTNING("Fast", 22L, "~450 WPM"),
-    PRO_FAST("Natural", 48L, "~200 WPM"),
-    DEMO_REEL("Demo", 85L, "~115 WPM")
+    GHOST_LIGHTNING("AI Fast", 11L, "~900 WPM"),
+    PRO_FAST("Blazing AI", 15L, "~680 WPM"),
+    DEMO_REEL("Demo", 85L, "~115 WPM");
+
+    companion object {
+        fun fromRaw(raw: String?): KeyboardSpeedPreset? {
+            return when (raw?.trim()?.uppercase()) {
+                "INSTANT", "0" -> INSTANT
+                "AI_FAST", "GHOST_LIGHTNING", "FAST", "BLAZING", "TURBO" -> GHOST_LIGHTNING
+                "BLAZING_AI", "PRO_FAST", "NATURAL" -> PRO_FAST
+                "DEMO", "DEMO_REEL", "SLOW" -> DEMO_REEL
+                else -> null
+            }
+        }
+    }
 }
 
 @Serializable
@@ -122,7 +134,7 @@ enum class LiveTypeGateResult {
 @Serializable
 data class VenomKeyboardSettings(
     val liveTypingEnabled: Boolean = true,
-    val speedPreset: KeyboardSpeedPreset = KeyboardSpeedPreset.PRO_FAST,
+    val speedPreset: KeyboardSpeedPreset = KeyboardSpeedPreset.GHOST_LIGHTNING,
     val heightPreset: KeyboardHeightPreset = KeyboardHeightPreset.NORMAL,
     val glowTheme: KeyboardGlowTheme = KeyboardGlowTheme.VENOM_PRISM,
     val showNumberRow: Boolean = true,
@@ -172,4 +184,12 @@ data class LiveTypeCommand(
     val replacePreviousChars: Int = 0,
     val meaningPreview: String? = null,
     val autoSendAfter: Boolean = false
+)
+
+data class KeyboardInputSnapshot(
+    val beforeCursor: String = "",
+    val afterCursor: String = "",
+    val selectedText: String = "",
+    val clipboardSnippet: String = "",
+    val isPrivacyLocked: Boolean = false
 )

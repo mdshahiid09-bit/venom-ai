@@ -93,6 +93,20 @@ class VenomKeyboardService : InputMethodService() {
                 currentInputConnection?.getTextBeforeCursor(maxChars, 0)?.toString().orEmpty()
             }.getOrDefault("")
         }
+        VenomKeyboardBridge.readInputSnapshotProvider = {
+            if (VenomKeyboardBridge.liveState.value.isPrivacyLocked) {
+                KeyboardInputSnapshot(isPrivacyLocked = true)
+            } else {
+                val ic = currentInputConnection
+                KeyboardInputSnapshot(
+                    beforeCursor = runCatching { ic?.getTextBeforeCursor(500, 0)?.toString().orEmpty() }.getOrDefault(""),
+                    afterCursor = runCatching { ic?.getTextAfterCursor(300, 0)?.toString().orEmpty() }.getOrDefault(""),
+                    selectedText = runCatching { ic?.getSelectedText(0)?.toString().orEmpty() }.getOrDefault(""),
+                    clipboardSnippet = readClipboardSnippet().orEmpty(),
+                    isPrivacyLocked = false
+                )
+            }
+        }
 
         serviceScope.launch {
             VenomKeyboardBridge.commands.collect { cmd ->
@@ -749,7 +763,6 @@ class VenomKeyboardService : InputMethodService() {
     }
 
     private fun runLiveTypeCommand(cmd: LiveTypeCommand) {
-        val ic = currentInputConnection ?: return
         val settings = VenomKeyboardRepository.settingsFlow.value
         if (!settings.liveTypingEnabled || VenomKeyboardBridge.liveState.value.isPrivacyLocked) return
 
@@ -759,6 +772,20 @@ class VenomKeyboardService : InputMethodService() {
 
         typingJob = serviceScope.launch {
             try {
+                // Wait briefly (up to 1500ms) if Android is still attaching InputConnection after app switch
+                var ic = currentInputConnection
+                if (ic == null && VenomKeyboardBridge.isServiceBound.value) {
+                    val deadline = System.currentTimeMillis() + 1500L
+                    while (ic == null && System.currentTimeMillis() < deadline) {
+                        delay(50L)
+                        ic = currentInputConnection
+                    }
+                }
+                if (ic == null) {
+                    showInlineError("No active text box focused — tap inside a chat or note first.")
+                    return@launch
+                }
+
                 lastUndoReplacedText = if (cmd.replacePreviousChars > 0) {
                     ic.getTextBeforeCursor(cmd.replacePreviousChars, 0)?.toString().orEmpty()
                 } else ""
@@ -775,9 +802,9 @@ class VenomKeyboardService : InputMethodService() {
                     )
                 }
 
-                // Visible Backspace AI Correction phase
+                // Rapid Backspace AI Correction phase
                 if (cmd.replacePreviousChars > 0) {
-                    val delDelay = (delayMs * 0.7f).toLong().coerceIn(0L, 45L)
+                    val delDelay = (delayMs * 0.65f).toLong().coerceIn(0L, 28L)
                     repeat(cmd.replacePreviousChars) {
                         ic.deleteSurroundingText(1, 0)
                         recordKeyFlash("BACKSPACE", "⌫", isDelete = true)
@@ -792,6 +819,7 @@ class VenomKeyboardService : InputMethodService() {
                 } else {
                     val startMs = System.currentTimeMillis()
                     var charsDone = 0
+                    val hapticStride = if (delayMs <= 18L) 3 else 1
                     for (ch in cmd.text) {
                         ic.commitText(ch.toString(), 1)
                         charsDone++
@@ -804,7 +832,9 @@ class VenomKeyboardService : InputMethodService() {
                             else -> ch.toString()
                         }
                         recordKeyFlash(keyId, bubble, isDelete = false)
-                        triggerKeyFeedback()
+                        if (charsDone % hapticStride == 0) {
+                            triggerKeyFeedback()
+                        }
 
                         val elapsedMin = ((System.currentTimeMillis() - startMs).coerceAtLeast(80L)) / 60000f
                         val wpm = ((charsDone / 5f) / elapsedMin).roundToInt().coerceIn(10, 999)

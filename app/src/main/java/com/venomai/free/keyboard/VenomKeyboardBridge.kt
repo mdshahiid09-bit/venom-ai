@@ -52,15 +52,46 @@ object VenomKeyboardBridge {
     @Volatile
     var readTextBeforeCursorProvider: ((maxChars: Int) -> String)? = null
 
+    @Volatile
+    var readInputSnapshotProvider: (() -> KeyboardInputSnapshot)? = null
+
     internal fun getCurrentDraftBeforeCursor(maxChars: Int = 500): String {
         if (_liveState.value.isPrivacyLocked) return ""
         return runCatching { readTextBeforeCursorProvider?.invoke(maxChars).orEmpty() }.getOrDefault("")
+    }
+
+    internal fun getCurrentInputSnapshot(): KeyboardInputSnapshot {
+        if (_liveState.value.isPrivacyLocked) {
+            return KeyboardInputSnapshot(isPrivacyLocked = true)
+        }
+        return runCatching {
+            readInputSnapshotProvider?.invoke() ?: KeyboardInputSnapshot()
+        }.getOrDefault(KeyboardInputSnapshot())
+    }
+
+    fun buildLiveStatusPromptBlock(context: Context, isPaidPlan: Boolean): String {
+        val enabled = isKeyboardEnabledInSystem(context)
+        val selected = isKeyboardSelectedAsDefault(context)
+        val bound = _isServiceBound.value
+        val liveEnabled = VenomKeyboardRepository.settingsFlow.value.liveTypingEnabled
+        val privacyLocked = _liveState.value.isPrivacyLocked
+        val ready = isPaidPlan && liveEnabled && (selected || bound) && !privacyLocked
+        return "[VENOM KEYBOARD LIVE STATUS]\n" +
+            "- PaidUnlocked=$isPaidPlan | LiveTypingToggle=$liveEnabled | EnabledInSystem=$enabled | " +
+            "SelectedAsDefault=$selected | ServiceBound=$bound | PrivacyLock=$privacyLocked | ReadyNow=$ready\n" +
+            "- Tools available: venom_keyboard_status, venom_keyboard_read_current_input, " +
+            "venom_keyboard_live_type, venom_keyboard_translate_type, venom_keyboard_ai_edit, venom_keyboard_undo.\n" +
+            "- When asked if you can use the keyboard, ALWAYS call venom_keyboard_status() FIRST! " +
+            "If ready, confirm confidently and offer to live-type replies/notes (user manually taps Send). " +
+            "Only refuse with the exact reason if status shows Free plan, toggle OFF, keyboard not enabled/selected, or Privacy Lock ON.\n" +
+            "- When asked to write/reply/translate/type on screen, call venom_keyboard_live_type or venom_keyboard_translate_type (NEVER auto-send)."
     }
 
     internal fun setServiceBound(bound: Boolean) {
         _isServiceBound.value = bound
         if (!bound) {
             readTextBeforeCursorProvider = null
+            readInputSnapshotProvider = null
             _liveState.value = _liveState.value.copy(
                 isTyping = false,
                 isAiBusy = false,
