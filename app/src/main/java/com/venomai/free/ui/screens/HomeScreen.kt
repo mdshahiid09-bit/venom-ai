@@ -305,6 +305,12 @@ fun HomeScreen(
             }
         }
 
+        com.venomai.free.ui.components.UrgentTickerBanner(
+            ticker = uiState.rtdbState.snapshot.urgentTicker,
+            effectivePlan = uiState.currentEntitlements().effectivePlan,
+            modifier = Modifier.padding(top = 8.dp)
+        )
+
         if (isVerifiedMasterAdmin) {
             Spacer(modifier = Modifier.height(6.dp))
             Box(

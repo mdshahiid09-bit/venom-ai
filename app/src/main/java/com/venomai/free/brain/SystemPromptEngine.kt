@@ -121,6 +121,11 @@ class SystemPromptEngine {
         val licKey = licenseState.licenseKeyId.trim()
         var out = if (key.length >= 6) assembled.replace(key, "[REDACTED]") else assembled
         if (licKey.length >= 6) out = out.replace(licKey, "[REDACTED_LICENSE]")
+        out = com.venomai.free.data.remote.OptionBPromptExtras.appendRules(
+            basePrompt = out,
+            companions = com.venomai.free.data.remote.OptionBRuntimePolicyCache.latestSnapshot.companions,
+            isGirlfriendMode = settings.girlfriendModeEnabled
+        )
         return out
     }
 
