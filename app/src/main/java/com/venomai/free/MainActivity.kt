@@ -196,7 +196,15 @@ class MainActivity : ComponentActivity() {
                 designTheme = UiDesignTheme.fromId(rootState.settings.uiDesignThemeId)
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    com.venomai.free.ui.onboarding.cinematic.CinematicOnboardingHost {
+                    com.venomai.free.ui.onboarding.cinematic.CinematicOnboardingHost(
+                        initialApiKey = rootState.settings.apiKey,
+                        onSaveApiKey = { key -> viewModel.saveApiKey(key) },
+                        onPersonaSelected = { persona ->
+                            viewModel.updateSettings("Voice set to ${persona.displayName}") {
+                                it.copy(voiceName = persona.recommendedGeminiVoiceId)
+                            }
+                        }
+                    ) {
                         VenomRootApp(viewModel = viewModel)
                     }
                     if (agenticProgress.active && !isAppLocked && !isDecoyActive) {
