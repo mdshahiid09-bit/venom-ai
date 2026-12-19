@@ -124,7 +124,7 @@ class SystemPromptEngine {
         out = com.venomai.free.data.remote.OptionBPromptExtras.appendRules(
             basePrompt = out,
             companions = com.venomai.free.data.remote.OptionBRuntimePolicyCache.latestSnapshot.companions,
-            isGirlfriendMode = settings.girlfriendModeEnabled
+            isGirlfriendMode = girlfriendMode.enabled
         )
         return out
     }
