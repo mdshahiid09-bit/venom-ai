@@ -1928,6 +1928,24 @@ class GeminiLiveClient(
                 })
             },
             buildJsonObject {
+                put("name", "venom_keyboard_ai_edit")
+                put("description", "Read current draft text before cursor via Venom Keyboard, edit/fix/rewrite it using the user's configured BYOK Keyboard AI Provider (Gemini/Groq/OpenRouter), and visibly backspace-replace it (PRO/MAX/Admin only, Privacy Lock enforced).")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("instruction", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "What edit/rewrite to apply to the current draft text on screen.")
+                        })
+                        put("mode", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Optional mode: FIX_GRAMMAR (default), FORMAL, CASUAL, SHORTEN, EXPAND.")
+                        })
+                    })
+                    put("required", buildJsonArray { add("instruction") })
+                })
+            },
+            buildJsonObject {
                 put("name", "venom_keyboard_undo")
                 put("description", "Undo the last Venom Keyboard AI live typing or correction edit cleanly.")
                 put("parameters", buildJsonObject {

@@ -250,6 +250,10 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
+        if (intent.getBooleanExtra(com.venomai.free.keyboard.VenomKeyboardBridge.EXTRA_OPEN_KEYBOARD_STUDIO, false)) {
+            intent.removeExtra(com.venomai.free.keyboard.VenomKeyboardBridge.EXTRA_OPEN_KEYBOARD_STUDIO)
+            viewModel.navigateTo(AppScreen.VenomKeyboardStudioSection)
+        }
         if (intent.getBooleanExtra("venom_auto_start_live", false)) {
             intent.removeExtra("venom_auto_start_live")
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {

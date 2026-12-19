@@ -40,6 +40,7 @@ class AIToolOrchestrator(
         "youtube_automation_gateway",
         "venom_keyboard_live_type",
         "venom_keyboard_translate_type",
+        "venom_keyboard_ai_edit",
         "venom_keyboard_undo"
     )
     private var lastToolSignature: String = ""

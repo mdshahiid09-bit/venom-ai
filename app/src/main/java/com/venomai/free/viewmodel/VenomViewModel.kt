@@ -2479,6 +2479,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             "youtube_automation_gateway" -> executeYouTubeAutomationTool(call)
             "venom_keyboard_live_type" -> executeVenomKeyboardLiveTypeTool(call)
             "venom_keyboard_translate_type" -> executeVenomKeyboardTranslateTypeTool(call)
+            "venom_keyboard_ai_edit" -> executeVenomKeyboardAiEditTool(call)
             "venom_keyboard_undo" -> executeVenomKeyboardUndoTool()
             else -> ToolExecutionResult(
                 responseText = "Unknown app tool: ${call.name}",
@@ -2507,13 +2508,12 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     return@launch
                 }
-                val apiKey = _uiState.value.settings.apiKey.ifBlank { storage.loadSettings().apiKey }
                 val targetLang = com.venomai.free.keyboard.VenomKeyboardRepository.settingsFlow.value
                     .translatorTargetLanguage.displayName
-                val result = com.venomai.free.keyboard.VenomKeyboardAiEngine.translate(
+                val result = com.venomai.free.keyboard.VenomKeyboardAiEngine.translateWithPreview(
+                    context = appContext,
                     text = sourceText,
-                    targetLanguage = targetLang,
-                    apiKey = apiKey
+                    targetLanguage = targetLang
                 )
                 if (!result.isSuccess) {
                     val err = result.errorMessage ?: "Translation failed."
@@ -2589,11 +2589,10 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             val msg = com.venomai.free.keyboard.VenomKeyboardBridge.refusalMessage(gate)
             return ToolExecutionResult(responseText = msg, chatNotice = "keyboard blocked", isError = true)
         }
-        val apiKey = _uiState.value.settings.apiKey.ifBlank { storage.loadSettings().apiKey }
-        val result = com.venomai.free.keyboard.VenomKeyboardAiEngine.translate(
+        val result = com.venomai.free.keyboard.VenomKeyboardAiEngine.translateWithPreview(
+            context = appContext,
             text = text,
-            targetLanguage = targetLang,
-            apiKey = apiKey
+            targetLanguage = targetLang
         )
         if (!result.isSuccess) {
             val err = result.errorMessage ?: "Translation failed."
@@ -2609,6 +2608,53 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             ToolExecutionResult(
                 responseText = "Translated to $targetLang and started live-typing. Meaning preview: ${result.meaningPreview.orEmpty()}. Manual Send only.",
                 chatNotice = "translated -> $targetLang"
+            )
+        } else {
+            val msg = com.venomai.free.keyboard.VenomKeyboardBridge.refusalMessage(enqueueRes)
+            ToolExecutionResult(responseText = msg, chatNotice = "keyboard blocked", isError = true)
+        }
+    }
+
+    private suspend fun executeVenomKeyboardAiEditTool(call: LiveFunctionCall): ToolExecutionResult {
+        val paid = isKeyboardPaidUnlocked()
+        val gate = com.venomai.free.keyboard.VenomKeyboardBridge.canLiveType(isPaidPlan = paid)
+        if (gate != com.venomai.free.keyboard.LiveTypeGateResult.ALLOWED) {
+            val msg = com.venomai.free.keyboard.VenomKeyboardBridge.refusalMessage(gate)
+            return ToolExecutionResult(responseText = msg, chatNotice = "keyboard blocked", isError = true)
+        }
+        val draft = com.venomai.free.keyboard.VenomKeyboardBridge.getCurrentDraftBeforeCursor(500)
+        if (draft.isBlank()) {
+            return ToolExecutionResult(
+                responseText = "No draft text found before cursor to edit.",
+                chatNotice = "no draft text",
+                isError = true
+            )
+        }
+        val mode = com.venomai.free.keyboard.KeyboardTransformMode.fromRaw(
+            call.args["mode"]?.jsonPrimitive?.contentOrNull
+        )
+        val rawInstruction = call.args["instruction"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val finalInstruction = if (rawInstruction.isNotBlank()) rawInstruction else mode.instruction
+        val result = com.venomai.free.keyboard.VenomKeyboardAiEngine.rewriteWithInstruction(
+            context = appContext,
+            text = draft,
+            instruction = finalInstruction
+        )
+        if (!result.isSuccess) {
+            val err = result.errorMessage ?: "AI edit failed."
+            return ToolExecutionResult(responseText = err, chatNotice = "edit failed", isError = true)
+        }
+        val enqueueRes = com.venomai.free.keyboard.VenomKeyboardBridge.enqueueLiveType(
+            text = result.correctedText.orEmpty(),
+            isPaidPlan = paid,
+            replacePreviousChars = draft.length,
+            meaningPreview = result.summary,
+            autoSendAfter = false
+        )
+        return if (enqueueRes == com.venomai.free.keyboard.LiveTypeGateResult.ALLOWED) {
+            ToolExecutionResult(
+                responseText = "Replaced ${draft.length} chars using Venom Keyboard AI editor (${result.summary.orEmpty()}). Manual Send required.",
+                chatNotice = "keyboard AI edit"
             )
         } else {
             val msg = com.venomai.free.keyboard.VenomKeyboardBridge.refusalMessage(enqueueRes)

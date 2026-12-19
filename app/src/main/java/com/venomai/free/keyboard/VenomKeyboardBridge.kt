@@ -1,6 +1,8 @@
 package com.venomai.free.keyboard
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
 import kotlinx.coroutines.channels.Channel
@@ -16,6 +18,11 @@ import kotlinx.coroutines.flow.receiveAsFlow
  * ZERO silent fallback to Accessibility ACTION_SET_TEXT or clipboard paste.
  */
 object VenomKeyboardBridge {
+
+    const val EXTRA_OPEN_KEYBOARD_STUDIO = "venom_open_keyboard_studio"
+    const val EXTRA_START_VOICE_TYPING = "venom_auto_start_live"
+
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     private val _isServiceBound = MutableStateFlow(false)
     val isServiceBound: StateFlow<Boolean> = _isServiceBound.asStateFlow()
@@ -42,11 +49,21 @@ object VenomKeyboardBridge {
     @Volatile
     var onOpenSettingsRequested: (() -> Unit)? = null
 
+    @Volatile
+    var readTextBeforeCursorProvider: ((maxChars: Int) -> String)? = null
+
+    internal fun getCurrentDraftBeforeCursor(maxChars: Int = 500): String {
+        if (_liveState.value.isPrivacyLocked) return ""
+        return runCatching { readTextBeforeCursorProvider?.invoke(maxChars).orEmpty() }.getOrDefault("")
+    }
+
     internal fun setServiceBound(bound: Boolean) {
         _isServiceBound.value = bound
         if (!bound) {
+            readTextBeforeCursorProvider = null
             _liveState.value = _liveState.value.copy(
                 isTyping = false,
+                isAiBusy = false,
                 activeKeyId = null,
                 activeKeyLabel = null,
                 trailPoints = emptyList()
@@ -142,15 +159,18 @@ object VenomKeyboardBridge {
         if (text.isEmpty() && replacePreviousChars <= 0) return LiveTypeGateResult.EMPTY_TEXT
         val gate = canLiveType(isPaidPlan = isPaidPlan)
         if (gate != LiveTypeGateResult.ALLOWED) return gate
-        commandChannel.trySend(
-            LiveTypeCommand(
-                text = text,
-                speedPreset = speedPreset,
-                replacePreviousChars = replacePreviousChars,
-                meaningPreview = meaningPreview,
-                autoSendAfter = autoSendAfter
-            )
+        val cmd = LiveTypeCommand(
+            text = text,
+            speedPreset = speedPreset,
+            replacePreviousChars = replacePreviousChars,
+            meaningPreview = meaningPreview,
+            autoSendAfter = autoSendAfter
         )
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            commandChannel.trySend(cmd)
+        } else {
+            mainHandler.post { commandChannel.trySend(cmd) }
+        }
         return LiveTypeGateResult.ALLOWED
     }
 

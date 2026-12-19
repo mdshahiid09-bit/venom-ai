@@ -63,7 +63,7 @@ class AppToolRegistryTest {
             assertTrue("Missing $name in shared declarations", name in allDeclared)
         }
         assertFalse("control_girlfriend_mode should not overlap with the 8 approved tools", "control_girlfriend_mode" in allDeclared)
-        assertEquals(89, allDeclared.size) // 86 previous + 3 venom_keyboard_* tools
+        assertEquals(90, allDeclared.size) // 89 previous + venom_keyboard_ai_edit
     }
 
     @Test

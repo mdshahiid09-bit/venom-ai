@@ -4,15 +4,57 @@ import androidx.compose.ui.graphics.Color
 import kotlinx.serialization.Serializable
 
 @Serializable
+enum class KeyboardAiProvider(
+    val displayName: String,
+    val baseHint: String
+) {
+    GEMINI("Gemini", "AIza... (blank = use app key)"),
+    GROQ("Groq", "gsk_..."),
+    OPENROUTER("OpenRouter", "sk-or-...")
+}
+
+@Serializable
+enum class KeyboardTransformMode(val label: String, val instruction: String) {
+    FIX_GRAMMAR(
+        "Fix",
+        "Fix spelling, grammar, punctuation, and clarity while preserving the user's exact language (Hinglish/Hindi/English) and meaning."
+    ),
+    FORMAL(
+        "Formal",
+        "Rewrite into polite, crisp, professional wording while keeping the user's language and intent."
+    ),
+    CASUAL(
+        "Casual",
+        "Rewrite into friendly, natural, relaxed chat wording while keeping the user's language and intent."
+    ),
+    SHORTEN(
+        "Shorten",
+        "Make the message concise and punchy without losing the core meaning."
+    ),
+    EXPAND(
+        "Expand",
+        "Expand smoothly with natural clarity and helpful detail without fluff."
+    );
+
+    companion object {
+        fun fromRaw(raw: String?): KeyboardTransformMode {
+            val upper = raw?.trim()?.uppercase().orEmpty()
+            return entries.firstOrNull { it.name == upper || it.label.equals(raw?.trim(), ignoreCase = true) }
+                ?: FIX_GRAMMAR
+        }
+    }
+}
+
+@Serializable
 enum class KeyboardSpeedPreset(
     val label: String,
     val charDelayMs: Long,
     val wpmHint: String
 ) {
-    GHOST_LIGHTNING("Ghost", 20L, "~500 WPM"),
-    PRO_FAST("Pro Fast", 45L, "~220 WPM"),
-    DEMO_REEL("Demo", 85L, "~115 WPM"),
-    INSTANT("Instant", 0L, "Instant")
+    INSTANT("Instant", 0L, "Instant"),
+    GHOST_LIGHTNING("Fast", 22L, "~450 WPM"),
+    PRO_FAST("Natural", 48L, "~200 WPM"),
+    DEMO_REEL("Demo", 85L, "~115 WPM")
 }
 
 @Serializable
@@ -85,9 +127,14 @@ data class VenomKeyboardSettings(
     val glowTheme: KeyboardGlowTheme = KeyboardGlowTheme.VENOM_PRISM,
     val showNumberRow: Boolean = true,
     val hapticsEnabled: Boolean = true,
+    val hapticStrengthMs: Int = 14,
     val keySoundEnabled: Boolean = false,
+    val longPressDelayMs: Int = 340,
     val autoSend: Boolean = false,
-    val translatorTargetLanguage: KeyboardTranslatorLanguage = KeyboardTranslatorLanguage.ENGLISH
+    val translatorTargetLanguage: KeyboardTranslatorLanguage = KeyboardTranslatorLanguage.ENGLISH,
+    val selectedProvider: KeyboardAiProvider = KeyboardAiProvider.GEMINI,
+    val selectedModelId: String = "",
+    val availableModels: List<String> = emptyList()
 )
 
 data class PressedTrailPoint(
@@ -97,7 +144,10 @@ data class PressedTrailPoint(
 
 data class VenomKeyboardLiveState(
     val isTyping: Boolean = false,
+    val isAiBusy: Boolean = false,
     val statusText: String = "",
+    val statusBanner: String? = null,
+    val errorText: String? = null,
     val currentWpm: Int = 0,
     val activeKeyId: String? = null,
     val activeKeyLabel: String? = null,
@@ -106,6 +156,7 @@ data class VenomKeyboardLiveState(
     val trailPoints: List<PressedTrailPoint> = emptyList(),
     val meaningPreview: String? = null,
     val translatorModeActive: Boolean = false,
+    val quickAiBarOpen: Boolean = false,
     val clipboardPreview: String? = null,
     val clipboardHistory: List<String> = emptyList(),
     val canUndo: Boolean = false,
