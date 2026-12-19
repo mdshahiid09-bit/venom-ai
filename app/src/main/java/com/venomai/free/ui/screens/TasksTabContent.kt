@@ -149,23 +149,23 @@ import java.util.Locale
  * and destructive action confirmation card.
  */
 private object TasksUiTokens {
-    val SurfaceDark = Color(0xFF0A0D12)
-    val SurfaceElevated = Color(0x14FFFFFF)
-    val GlassAlpha4 = Color(0x0AFFFFFF)
-    val GlassAlpha6 = Color(0x0FFFFFFF)
-    val GlassAlpha9 = Color(0x17FFFFFF)
-    val BorderSubtle = Color(0x1AFFFFFF)
-    val BorderStrong = Color(0x24FFFFFF)
-    val BorderFocus = Color(0x9960A5FA)
-    val AccentStart = Color(0xFF3B82F6)
-    val AccentEnd = Color(0xFF60A5FA)
-    val AccentSubtle = Color(0xFF60A5FA)
-    val AccentGlow = Color(0x2E60A5FA)
-    val UserBubbleStart = Color(0x17FFFFFF)
-    val UserBubbleEnd = Color(0x12FFFFFF)
-    val TextPrimary = Color(0xEBFFFFFF)
-    val TextSecondary = Color(0x9EFFFFFF)
-    val TextMuted = Color(0x6BFFFFFF)
+    val SurfaceDark: Color get() = VenomColors.DeepSpace
+    val SurfaceElevated: Color get() = VenomColors.GlassFillStrong
+    val GlassAlpha4: Color get() = VenomColors.GlassFill.copy(alpha = 0.72f)
+    val GlassAlpha6: Color get() = VenomColors.GlassFill
+    val GlassAlpha9: Color get() = VenomColors.GlassFillStrong
+    val BorderSubtle: Color get() = VenomColors.GlassBorderSubtle
+    val BorderStrong: Color get() = VenomColors.GlassBorder
+    val BorderFocus: Color get() = VenomColors.CyanAccent.copy(alpha = 0.75f)
+    val AccentStart: Color get() = VenomColors.VioletAccent
+    val AccentEnd: Color get() = VenomColors.CyanAccent
+    val AccentSubtle: Color get() = VenomColors.CyanAccent
+    val AccentGlow: Color get() = VenomColors.CyanAccent.copy(alpha = 0.18f)
+    val UserBubbleStart: Color get() = VenomColors.GlassFillStrong
+    val UserBubbleEnd: Color get() = VenomColors.GlassFill
+    val TextPrimary: Color get() = VenomColors.TextPrimary
+    val TextSecondary: Color get() = VenomColors.TextSecondary
+    val TextMuted: Color get() = VenomColors.TextMuted
     val SuccessGreen = Color(0xFF34D399)
     val ErrorRed = Color(0xFFF87171)
     val GoldHairline = Color(0x66FBBF24)

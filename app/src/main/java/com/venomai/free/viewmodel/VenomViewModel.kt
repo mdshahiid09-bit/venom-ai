@@ -2402,7 +2402,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             val gfPolicy = com.venomai.free.data.remote.OptionBControlGfPolicy.evaluate(
                 effectiveTier = _uiState.value.currentEntitlements().effectivePlan,
                 snapshot = _uiState.value.rtdbState.snapshot,
-                isOwnerBypass = _uiState.value.isOwnerBypassActive()
+                isOwnerBypass = _uiState.value.licenseState.isOwnerMasterBypass()
             )
             if (!gfPolicy.allowed) {
                 updateToolChip(chipId = chipId, text = gfPolicy.reason, status = ToolChipStatus.ERROR)

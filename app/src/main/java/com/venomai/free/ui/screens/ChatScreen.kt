@@ -299,15 +299,15 @@ fun ChatScreen(
                     modifier = Modifier
                         .size(40.dp)
                         .clip(CircleShape)
-                        .background(Color(0x0FFFFFFF))
-                        .border(1.dp, Color(0x1EFFFFFF), CircleShape)
+                        .background(VenomColors.GlassFill)
+                        .border(1.dp, VenomColors.GlassBorderSubtle, CircleShape)
                         .clickable { tasksDrawerTrigger++ },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         painter = painterResource(id = R.drawable.ic_menu),
                         contentDescription = "Open Sessions Drawer",
-                        tint = Color(0xEBFFFFFF),
+                        tint = VenomColors.TextPrimary,
                         modifier = Modifier.size(18.dp)
                     )
                     if (taskState.runningSessionIds.isNotEmpty()) {
@@ -332,7 +332,7 @@ fun ChatScreen(
                     Text(
                         text = "Tasks",
                         style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp),
-                        color = Color(0xEBFFFFFF),
+                        color = VenomColors.TextPrimary,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -341,8 +341,8 @@ fun ChatScreen(
                     Row(
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(Color(0x0DFFFFFF))
-                            .border(1.dp, Color(0x14FFFFFF), CircleShape)
+                            .background(VenomColors.GlassFill)
+                            .border(1.dp, VenomColors.GlassBorderSubtle, CircleShape)
                             .padding(horizontal = 8.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -359,7 +359,7 @@ fun ChatScreen(
                                 fontSize = 10.sp,
                                 fontFamily = FontFamily.Monospace
                             ),
-                            color = Color(0xA6FFFFFF),
+                            color = VenomColors.TextSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -375,8 +375,8 @@ fun ChatScreen(
                         modifier = Modifier
                             .size(40.dp)
                             .clip(CircleShape)
-                            .background(Color(0x0FFFFFFF))
-                            .border(1.dp, Color(0x1EFFFFFF), CircleShape)
+                            .background(VenomColors.GlassFill)
+                            .border(1.dp, VenomColors.GlassBorderSubtle, CircleShape)
                             .clickable {
                                 com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.createNewSession()
                             },
@@ -385,7 +385,7 @@ fun ChatScreen(
                         Icon(
                             painter = painterResource(id = R.drawable.ic_add),
                             contentDescription = "New Chat",
-                            tint = Color(0xEBFFFFFF),
+                            tint = VenomColors.TextPrimary,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -393,17 +393,17 @@ fun ChatScreen(
                         modifier = Modifier
                             .size(40.dp)
                             .clip(CircleShape)
-                            .background(Color(0x0FFFFFFF))
-                            .border(1.dp, Color(0x1EFFFFFF), CircleShape)
+                            .background(VenomColors.GlassFill)
+                            .border(1.dp, VenomColors.GlassBorderSubtle, CircleShape)
                             .clickable { tasksOverflowTrigger++ },
                         contentAlignment = Alignment.Center
                     ) {
                         Canvas(modifier = Modifier.size(18.dp)) {
                             val cx = size.width / 2f
                             val r = 1.9.dp.toPx()
-                            drawCircle(color = Color(0xEBFFFFFF), radius = r, center = Offset(cx, size.height * 0.22f))
-                            drawCircle(color = Color(0xEBFFFFFF), radius = r, center = Offset(cx, size.height * 0.50f))
-                            drawCircle(color = Color(0xEBFFFFFF), radius = r, center = Offset(cx, size.height * 0.78f))
+                            drawCircle(color = VenomColors.TextPrimary, radius = r, center = Offset(cx, size.height * 0.22f))
+                            drawCircle(color = VenomColors.TextPrimary, radius = r, center = Offset(cx, size.height * 0.50f))
+                            drawCircle(color = VenomColors.TextPrimary, radius = r, center = Offset(cx, size.height * 0.78f))
                         }
                     }
                 }
@@ -512,8 +512,8 @@ fun ChatScreen(
                 .fillMaxWidth()
                 .height(40.dp)
                 .clip(RoundedCornerShape(20.dp))
-                .background(Color(0x0AFFFFFF))
-                .border(1.dp, Color(0x17FFFFFF), RoundedCornerShape(20.dp))
+                .background(VenomColors.GlassFill.copy(alpha = 0.72f))
+                .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(20.dp))
                 .padding(3.dp)
         ) {
             val pillWidth = maxWidth / 2
@@ -528,8 +528,8 @@ fun ChatScreen(
                     .width(pillWidth)
                     .fillMaxHeight()
                     .clip(RoundedCornerShape(17.dp))
-                    .background(Color(0x1AFFFFFF))
-                    .border(1.dp, Color(0x24FFFFFF), RoundedCornerShape(17.dp))
+                    .background(VenomColors.GlassFillStrong)
+                    .border(1.dp, VenomColors.GlassBorder, RoundedCornerShape(17.dp))
             ) {
                 // Subtle desaturated Venom blue bottom accent glow
                 Box(
@@ -563,7 +563,7 @@ fun ChatScreen(
                         Text(
                             text = tabTitle,
                             style = MaterialTheme.typography.labelMedium,
-                            color = if (active) Color(0xEBFFFFFF) else Color(0x9EFFFFFF),
+                            color = if (active) VenomColors.TextPrimary else VenomColors.TextSecondary,
                             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                             maxLines = 1
                         )
