@@ -1,5 +1,7 @@
 package com.venomai.free.ui.screens
 
+import com.venomai.free.ui.theme.VenomColors
+
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory

@@ -1,4 +1,6 @@
 package com.venomai.free.ui.screens
+
+import com.venomai.free.ui.theme.VenomColors
 import com.venomai.free.config.DeveloperIdentity
 
 import androidx.compose.animation.AnimatedVisibility
