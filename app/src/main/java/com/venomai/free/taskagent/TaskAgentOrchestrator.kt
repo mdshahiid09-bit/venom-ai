@@ -52,6 +52,8 @@ class TaskAgentOrchestrator(
     val dispatchGuard = TaskDispatchGuard()
     @Volatile var activeWebsiteProjectDir: String? = null
     @Volatile private var lastVoiceMilestoneMs: Long = 0L
+    private val lastVoiceMilestoneKeyMap = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val recentVoicePromptMap = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val sessionLiveStepsMap = java.util.concurrent.ConcurrentHashMap<String, List<LiveWorkStep>>()
     private val sessionJobsMap = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Job>()
 
@@ -989,6 +991,50 @@ class TaskAgentOrchestrator(
         sessionJobsMap[targetSid] = job
     }
 
+    /**
+     * Launches a voice-triggered task/image/video asynchronously in a dedicated background session
+     * so Gemini Live's tool call returns STARTED in <1s and NEVER hits AIToolOrchestrator timeout.
+     */
+    fun launchPromptFromVoiceAsync(
+        prompt: String,
+        mode: TaskInputMode
+    ): String {
+        val cleanPrompt = prompt.trim()
+        val normKey = "${mode.name}:${cleanPrompt.lowercase()}"
+        val nowMs = System.currentTimeMillis()
+        val prevMs = recentVoicePromptMap[normKey] ?: 0L
+        if (nowMs - prevMs < 8_000L) {
+            return "STARTED_ALREADY: Ye request abhi launch ho chuki hai. Live progress updates milte rahenge."
+        }
+        recentVoicePromptMap[normKey] = nowMs
+
+        // If another task is already running in the active session, open a fresh parallel session (up to max 3).
+        val st = _uiState.value
+        val activeBusy = st.activeSessionId in st.runningSessionIds
+        if (activeBusy && st.runningSessionIds.size < 3) {
+            createNewSession()
+        }
+
+        val startAck = when (mode) {
+            TaskInputMode.GENERATE_IMAGE -> "STARTED: Haan, image bana rahi hoon — jaise hi ready hogi ya koi naya step hoga, turant bataungi."
+            TaskInputMode.GENERATE_VIDEO -> "STARTED: Haan, video bana rahi hoon — live updates deti rahungi."
+            else -> "STARTED: Haan, kaam shuru kar diya hai — real progress updates aur final result turant bataungi."
+        }
+        lastVoiceMilestoneKeyMap.remove(_uiState.value.activeSessionId)
+
+        scope.launch {
+            try {
+                executePromptSuspend(cleanPrompt, emptyList(), mode, fromGeminiLive = true)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val errMsg = e.localizedMessage?.take(180) ?: "unexpected error"
+                onLiveInspectorMessage("Ye kaam fail ho gaya: $errMsg. Retry karoon?")
+            }
+        }
+        return startAck
+    }
+
     suspend fun executePromptSuspend(
         prompt: String,
         attachments: List<ChatAttachment> = emptyList(),
@@ -1049,11 +1095,14 @@ class TaskAgentOrchestrator(
             else com.venomai.free.terminal.VenomLinuxSandbox.getBigWorkspaceRoot(appContext).absolutePath
         val outDir = File(workspaceDir, "generated_images").apply { mkdirs() }
         val agyPrompt = buildString {
-            append("Generate a high-quality image strictly using Antigravity (Agy) native image generation for this request:\n")
+            append("Generate a photorealistic, high-detail, clean composition image strictly using Antigravity (Agy) native image generation for this request:\n")
             append(prompt.trim())
-            append("\n\nIMPORTANT: Save the final generated image file (.png, .jpg, or .webp) directly inside: ")
+            append("\n\nQUALITY RULES:\n")
+            append("- Sharp focus, natural lighting, balanced framing, zero watermarks, zero distorted text.\n")
+            append("- Save the final image (.png, .jpg, or .webp) directly inside: ")
             append(outDir.absolutePath)
-            append("\nUse a clean descriptive filename. Confirm the exact saved path once done.")
+            append("\n- Verify the saved file exists and is non-empty (> 10 KB).\n")
+            append("- Reply concisely with ONLY: exact filename, dimensions/size if available, and a 1-line description (no raw JSON or CLI dump).")
         }
         return runMultiStepTaskAgent(cfg, agyPrompt, emptyList(), fromGeminiLive, targetSessionId)
     }
@@ -1312,12 +1361,30 @@ class TaskAgentOrchestrator(
                             liveWorkSteps = if (isActive) updatedSteps else st.liveWorkSteps
                         )
                     }
-                    if (fromGeminiLive && cfg.agyVoiceMilestonesEnabled) {
-                        val nowMs = System.currentTimeMillis()
-                        if (nowMs - lastVoiceMilestoneMs >= 12000L && liveStep.title.isNotBlank()) {
-                            lastVoiceMilestoneMs = nowMs
-                            val brief = if (liveStep.detail.isNotBlank()) "${liveStep.title}: ${liveStep.detail.take(48)}" else liveStep.title
-                            onLiveInspectorMessage("Agy update: $brief")
+                    if (fromGeminiLive && cfg.agyVoiceMilestonesEnabled && liveStep.title.isNotBlank()) {
+                        val rawTitle = liveStep.title.trim()
+                        val rawLow = rawTitle.lowercase()
+                        // Skip repetitive boot/CLI flag noise; speak ONLY real distinct milestones in natural Hinglish
+                        val isBootNoise = rawLow.startsWith("starting antigravity cli") ||
+                            rawLow.contains("mode=accept-edits") ||
+                            rawLow.contains("initializing")
+                        if (!isBootNoise) {
+                            val stepKey = "${rawTitle.take(64)}|${liveStep.detail.take(36)}"
+                            val prevKey = lastVoiceMilestoneKeyMap[targetSessionId]
+                            if (stepKey != prevKey) {
+                                lastVoiceMilestoneKeyMap[targetSessionId] = stepKey
+                                val friendly = when {
+                                    rawLow.contains("generat") && rawLow.contains("image") -> "Image generate ho rahi hai."
+                                    rawLow.contains("save") || rawLow.contains("write") -> "File save ho rahi hai."
+                                    rawLow.contains("build") || rawLow.contains("compile") -> "Build chal raha hai."
+                                    rawLow.contains("test") || rawLow.contains("verify") -> "Output verify ho raha hai."
+                                    rawLow.contains("read") || rawLow.contains("inspect") || rawLow.contains("search") -> "Files check kar rahi hoon."
+                                    rawLow.contains("edit") || rawLow.contains("update") -> "Code update ho raha hai."
+                                    rawLow.contains("error") || rawLow.contains("fail") -> "Ek issue aaya: ${rawTitle.take(70)}"
+                                    else -> rawTitle.take(80)
+                                }
+                                onLiveInspectorMessage(friendly)
+                            }
                         }
                     }
                 },
@@ -1348,6 +1415,7 @@ class TaskAgentOrchestrator(
                     refreshAgyBridgeStatus()
                 }
                 val err = streamRes.errorMessage ?: "Antigravity CLI execution error."
+                lastVoiceMilestoneKeyMap.remove(targetSessionId)
                 appendMessageToSession(
                     targetSessionId,
                     TaskChatMessage(
@@ -1358,6 +1426,9 @@ class TaskAgentOrchestrator(
                         isError = true
                     )
                 )
+                if (fromGeminiLive) {
+                    onLiveInspectorMessage("Ye kaam fail ho gaya: ${err.take(140)}. Retry karoon?")
+                }
                 return err
             }
 
@@ -1985,8 +2056,10 @@ class TaskAgentOrchestrator(
             append("Preferred reply language: ${cfg.preferredLanguage}. Output style: ${cfg.outputStyle.instruction}\n")
             append("RULES:\n")
             append("1. Act like a real Antigravity CLI coding engineer in Termux/Linux: use your native file write, file edit, read, search, and bash/shell tools directly inside $workspaceDir to build, edit, test, and verify real code, websites, scripts, and documents.\n")
-            append("2. NEVER output raw JSON tool wrappers — execute real files directly in $workspaceDir and then give a clear, concise summary of what you built or modified with exact filenames.\n")
-            append("3. If the user just greets you casually (e.g. 'hi', 'hello'), reply warmly and briefly without creating unnecessary files.\n")
+            append("2. NEVER output raw JSON tool wrappers, ANSI codes, or verbose internal CLI logs. Execute real files directly in $workspaceDir and verify they exist before finishing.\n")
+            append("3. OUTPUT QUALITY: For websites/apps, always write complete, responsive, modern, clean UI code (no placeholders, no TODOs, no half-finished stubs). Test/verify syntax and confirm exact filenames + live preview URL when applicable.\n")
+            append("4. FINAL REPLY FORMAT: Give a short, crisp, well-structured summary (what was created/changed, exact filename(s), and any quick next step) in the user's preferred language.\n")
+            append("5. If the user just greets you casually (e.g. 'hi', 'hello'), reply warmly and briefly without creating unnecessary files.\n")
             if (memContext.isNotBlank()) {
                 append("\n--- LONG-TERM CODING MEMORY ---\n")
                 append(memContext)
