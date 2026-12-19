@@ -14,24 +14,30 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
+import java.io.FileOutputStream
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Single-channel offline audio director for Cinematic First-Time Onboarding.
  *
- * Permanent fixes (v1.0.322):
- * 1. Compile-time R.raw.* lookup + res/raw/keep.xml so R8 isShrinkResources never strips clips.
+ * Permanent fixes (v1.0.310):
+ * 1. Compile-time R.raw.* lookup + explicit res/raw/keep.xml + noCompress ("ogg", "mp3", "wav")
+ *    so R8 isShrinkResources never strips or compresses clips in Release APKs.
  * 2. AudioAttributes.USAGE_MEDIA + CONTENT_TYPE_SPEECH so voices play on the normal Media volume
  *    stream instead of muted Accessibility volume on Xiaomi/Realme/Oppo/Vivo/Samsung devices.
- * 3. Guaranteed single-fire onComplete callback (AtomicBoolean + main-thread safety watchdog +
- *    error/missing-clip fallback) so onboarding never gets stuck.
+ * 3. Thread-safe raw-to-cache extraction (cacheDir/cinematic_voices/<clip>.ogg) played via
+ *    MediaPlayer.setDataSource(file.absolutePath) + prepareAsync(), with synchronous
+ *    MediaPlayer.create(appContext, rawResId) fallback if file extraction or setDataSource throws.
+ * 4. Guaranteed single-fire onComplete callback (AtomicBoolean + main-thread safety watchdog +
+ *    error/missing-clip fallback) + exposed lastError StateFlow so silent failures are never hidden.
  */
 class CinematicVoiceDirector(context: Context) {
     private val appContext = context.applicationContext
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     private val mainHandler = Handler(Looper.getMainLooper())
     private val playerLock = Any()
+    private val cacheLock = Any()
     private var activePlayer: MediaPlayer? = null
     private var activeWatchdog: Runnable? = null
     private var focusRequest: AudioFocusRequest? = null
@@ -48,6 +54,9 @@ class CinematicVoiceDirector(context: Context) {
 
     private val _activeCueKey = MutableStateFlow<String?>(null)
     val activeCueKey: StateFlow<String?> = _activeCueKey.asStateFlow()
+
+    private val _lastError = MutableStateFlow<String?>(null)
+    val lastError: StateFlow<String?> = _lastError.asStateFlow()
 
     private fun loadMutedPreference(): Boolean = runCatching {
         appContext.getSharedPreferences(CinematicPersona.PREFS_NAME, Context.MODE_PRIVATE)
@@ -96,6 +105,7 @@ class CinematicVoiceDirector(context: Context) {
             else -> "${persona.id}_${cue.suffix}"
         }
         _activeCueKey.value = clipBaseName
+        _lastError.value = null
 
         if (_isMuted.value) {
             _isPlaying.value = false
@@ -116,7 +126,7 @@ class CinematicVoiceDirector(context: Context) {
 
         // Safety watchdog: never let onboarding stall if a device codec hangs
         val watchdog = Runnable {
-            Log.w(TAG, "Watchdog timeout reached for clip=$clipBaseName")
+            reportError("Watchdog timeout reached for clip=$clipBaseName")
             finishOnce()
         }
         synchronized(playerLock) {
@@ -126,8 +136,80 @@ class CinematicVoiceDirector(context: Context) {
 
         val started = startClipSafely(clipBaseName, finishOnce)
         if (!started) {
-            Log.w(TAG, "Clip unavailable or failed to start: $clipBaseName; falling back cleanly")
+            if (_lastError.value.isNullOrBlank()) {
+                reportError("Clip unavailable or failed to start: $clipBaseName")
+            }
             finishOnce()
+        }
+    }
+
+    private fun reportError(message: String, cause: Throwable? = null) {
+        _lastError.value = message
+        if (cause != null) {
+            Log.e(TAG, message, cause)
+        } else {
+            Log.e(TAG, message)
+        }
+    }
+
+    private fun buildSpeechAudioAttributes(): AudioAttributes =
+        AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+            .build()
+
+    private fun extendWatchdogForDuration(player: MediaPlayer) {
+        val durationMs = runCatching { player.duration.toLong() }.getOrDefault(0L)
+        if (durationMs > 0L) {
+            val safeDelay = (durationMs + 1500L).coerceIn(3000L, 25000L)
+            synchronized(playerLock) {
+                activeWatchdog?.let { existing ->
+                    mainHandler.removeCallbacks(existing)
+                    mainHandler.postDelayed(existing, safeDelay)
+                }
+            }
+        }
+    }
+
+    private fun ensureCachedRawClip(clipBaseName: String, rawResId: Int): File? {
+        synchronized(cacheLock) {
+            return runCatching {
+                val dir = File(appContext.cacheDir, VOICE_CACHE_DIR_NAME)
+                if (!dir.exists() && !dir.mkdirs()) {
+                    reportError("Failed to create voice cache directory: ${dir.absolutePath}")
+                    return null
+                }
+                val target = File(dir, "$clipBaseName.ogg")
+                if (target.exists() && target.isFile && target.length() > 0L) {
+                    return target
+                }
+                val temp = File(dir, "$clipBaseName.ogg.tmp")
+                if (temp.exists()) {
+                    temp.delete()
+                }
+                appContext.resources.openRawResource(rawResId).use { input ->
+                    FileOutputStream(temp).use { output ->
+                        input.copyTo(output, bufferSize = 8192)
+                        output.flush()
+                    }
+                }
+                if (!temp.exists() || temp.length() <= 0L) {
+                    temp.delete()
+                    reportError("Extracted cached clip is empty for $clipBaseName (resId=$rawResId)")
+                    return null
+                }
+                if (target.exists()) {
+                    target.delete()
+                }
+                if (!temp.renameTo(target)) {
+                    temp.copyTo(target, overwrite = true)
+                    temp.delete()
+                }
+                target
+            }.getOrElse { err ->
+                reportError("Failed to cache raw clip=$clipBaseName (resId=$rawResId)", err)
+                null
+            }
         }
     }
 
@@ -144,56 +226,53 @@ class CinematicVoiceDirector(context: Context) {
         val externalFile = resolveExternalClip(clipBaseName)
         val rawResId = resolveRawResourceId(clipBaseName)
         if (externalFile == null && rawResId == 0) {
-            Log.w(TAG, "No external file or raw resource found for $clipBaseName")
+            reportError("No external file or raw resource found for $clipBaseName")
             return false
         }
 
+        val audioAttributes = buildSpeechAudioAttributes()
+        val dataSourceFile: File? = externalFile ?: ensureCachedRawClip(clipBaseName, rawResId)
+
+        if (dataSourceFile != null) {
+            val asyncStarted = startFromFileAsync(clipBaseName, dataSourceFile, audioAttributes, onDone)
+            if (asyncStarted) return true
+        }
+
+        if (rawResId != 0) {
+            return startRawFallbackSync(clipBaseName, rawResId, audioAttributes, onDone)
+        }
+        return false
+    }
+
+    private fun startFromFileAsync(
+        clipBaseName: String,
+        sourceFile: File,
+        audioAttributes: AudioAttributes,
+        onDone: () -> Unit
+    ): Boolean {
         var createdPlayer: MediaPlayer? = null
         return runCatching {
             requestTransientAudioFocus()
             val mp = MediaPlayer()
             createdPlayer = mp
-            mp.setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .build()
-            )
-            if (externalFile != null) {
-                mp.setDataSource(externalFile.absolutePath)
-            } else {
-                val afd = appContext.resources.openRawResourceFd(rawResId)
-                    ?: run {
-                        runCatching { mp.release() }
-                        return false
-                    }
-                afd.use {
-                    if (it.declaredLength < 0L) {
-                        mp.setDataSource(it.fileDescriptor)
-                    } else {
-                        mp.setDataSource(it.fileDescriptor, it.startOffset, it.declaredLength)
-                    }
-                }
-            }
+            mp.setAudioAttributes(audioAttributes)
+            mp.setDataSource(sourceFile.absolutePath)
             mp.setVolume(1.0f, 1.0f)
             mp.setOnPreparedListener { player ->
-                if (_isMuted.value) {
+                val isStillActive = synchronized(playerLock) { activePlayer === player }
+                if (!isStillActive || _isMuted.value) {
                     onDone()
                     return@setOnPreparedListener
                 }
                 _isPlaying.value = true
-                // Extend watchdog based on actual clip duration (+1.5s buffer, capped at 25s)
-                val durationMs = runCatching { player.duration.toLong() }.getOrDefault(0L)
-                if (durationMs > 0L) {
-                    val safeDelay = (durationMs + 1500L).coerceIn(3000L, 25000L)
-                    synchronized(playerLock) {
-                        activeWatchdog?.let { existing ->
-                            mainHandler.removeCallbacks(existing)
-                            mainHandler.postDelayed(existing, safeDelay)
-                        }
-                    }
+                extendWatchdogForDuration(player)
+                val startedOk = runCatching {
+                    player.start()
+                    true
+                }.getOrElse { startErr ->
+                    reportError("MediaPlayer.start() failed for $clipBaseName", startErr)
+                    false
                 }
-                val startedOk = runCatching { player.start(); true }.getOrDefault(false)
                 if (!startedOk) {
                     onDone()
                 }
@@ -202,7 +281,7 @@ class CinematicVoiceDirector(context: Context) {
                 onDone()
             }
             mp.setOnErrorListener { _, what, extra ->
-                Log.e(TAG, "MediaPlayer error for $clipBaseName: what=$what extra=$extra")
+                reportError("MediaPlayer error for $clipBaseName (file): what=$what extra=$extra")
                 onDone()
                 true
             }
@@ -212,15 +291,72 @@ class CinematicVoiceDirector(context: Context) {
             mp.prepareAsync()
             true
         }.getOrElse { err ->
-            Log.e(TAG, "Exception starting clip=$clipBaseName", err)
-            createdPlayer?.let { p ->
-                runCatching { p.reset() }
-                runCatching { p.release() }
+            reportError("setDataSource/prepareAsync failed for clip=$clipBaseName path=${sourceFile.absolutePath}", err)
+            releaseSilently(createdPlayer)
+            false
+        }
+    }
+
+    private fun startRawFallbackSync(
+        clipBaseName: String,
+        rawResId: Int,
+        audioAttributes: AudioAttributes,
+        onDone: () -> Unit
+    ): Boolean {
+        var createdPlayer: MediaPlayer? = null
+        return runCatching {
+            requestTransientAudioFocus()
+            val mp = runCatching {
+                MediaPlayer.create(
+                    appContext,
+                    rawResId,
+                    audioAttributes,
+                    AudioManager.AUDIO_SESSION_ID_GENERATE
+                )
+            }.getOrNull() ?: MediaPlayer.create(appContext, rawResId)
+                ?: run {
+                    reportError("MediaPlayer.create() returned null for $clipBaseName (resId=$rawResId)")
+                    return false
+                }
+            createdPlayer = mp
+            if (_isMuted.value) {
+                releaseSilently(mp)
+                onDone()
+                return true
+            }
+            mp.setVolume(1.0f, 1.0f)
+            mp.setOnCompletionListener {
+                onDone()
+            }
+            mp.setOnErrorListener { _, what, extra ->
+                reportError("MediaPlayer error for $clipBaseName (raw fallback): what=$what extra=$extra")
+                onDone()
+                true
             }
             synchronized(playerLock) {
-                if (activePlayer === createdPlayer) activePlayer = null
+                activePlayer = mp
             }
+            _isPlaying.value = true
+            extendWatchdogForDuration(mp)
+            mp.start()
+            _lastError.value = null
+            true
+        }.getOrElse { err ->
+            reportError("Synchronous raw fallback failed for clip=$clipBaseName (resId=$rawResId)", err)
+            releaseSilently(createdPlayer)
             false
+        }
+    }
+
+    private fun releaseSilently(player: MediaPlayer?) {
+        if (player == null) return
+        runCatching { player.setOnPreparedListener(null) }
+        runCatching { player.setOnCompletionListener(null) }
+        runCatching { player.setOnErrorListener(null) }
+        runCatching { player.reset() }
+        runCatching { player.release() }
+        synchronized(playerLock) {
+            if (activePlayer === player) activePlayer = null
         }
     }
 
@@ -344,6 +480,7 @@ class CinematicVoiceDirector(context: Context) {
 
     companion object {
         private const val TAG = "CinematicVoiceDirector"
+        private const val VOICE_CACHE_DIR_NAME = "cinematic_voices"
         private const val WATCHDOG_TIMEOUT_MS = 6500L
 
         fun isOnboardingCompleted(context: Context): Boolean = runCatching {

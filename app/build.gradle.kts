@@ -19,8 +19,8 @@ android {
         applicationId = "com.venomai.free"
         minSdk = 26
         targetSdk = 35
-        versionCode = 310
-        versionName = "1.0.309"
+        versionCode = 311
+        versionName = "1.0.310"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -85,7 +85,7 @@ android {
     }
 
     androidResources {
-        noCompress += "onnx"
+        noCompress += listOf("onnx", "ogg", "mp3", "wav")
     }
 
     buildFeatures {

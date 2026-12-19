@@ -1,3 +1,3 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@raw/aria_*,@raw/kavya_*,@raw/nova_*,@raw/orion_*,@raw/venom_*,@raw/sfx_*" />
+    tools:keep="@raw/aria_brain_online,@raw/aria_guide_key,@raw/aria_guide_perms,@raw/aria_preview,@raw/kavya_brain_online,@raw/kavya_guide_key,@raw/kavya_guide_perms,@raw/kavya_preview,@raw/nova_brain_online,@raw/nova_guide_key,@raw/nova_guide_perms,@raw/nova_preview,@raw/orion_brain_online,@raw/orion_guide_key,@raw/orion_guide_perms,@raw/orion_preview,@raw/sfx_boot_hum,@raw/sfx_unlock_chime,@raw/venom_boot_intro,@raw/venom_brain_online,@raw/venom_guide_key,@raw/venom_guide_perms,@raw/venom_preview" />
