@@ -121,6 +121,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.venomai.free.R
+import com.venomai.free.ui.screens.imagestudio.*
 import com.venomai.free.data.chat.ChatAttachment
 import com.venomai.free.taskagent.TaskAgentUiState
 import com.venomai.free.taskagent.TaskChatMessage
@@ -216,6 +217,17 @@ fun TasksTabBody(
     var drawerMenuSessionId by remember { mutableStateOf<String?>(null) }
     var pendingDeleteSession by remember { mutableStateOf<com.venomai.free.taskagent.AgySessionRecord?>(null) }
     var isComposerFocused by remember { mutableStateOf(false) }
+    var imageModeEnabled by remember { mutableStateOf(false) }
+    var selectedImageStyle by remember { mutableStateOf(ImageStylePreset.AUTO) }
+    var enhanceImagePrompt by remember { mutableStateOf(true) }
+    var saveToastArtifact by remember { mutableStateOf<TaskMediaArtifact?>(null) }
+    var favRefreshTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(saveToastArtifact) {
+        if (saveToastArtifact != null) {
+            kotlinx.coroutines.delay(3500L)
+            saveToastArtifact = null
+        }
+    }
 
     LaunchedEffect(externalDrawerOpenRequest) {
         if (externalDrawerOpenRequest > 0) showHistoryDrawer = true
@@ -1298,7 +1310,12 @@ fun TasksTabBody(
                                 onSaveArtifact = { art ->
                                     scope.launch {
                                         val res = TaskMediaExporter.saveToPublicStorage(context, art)
-                                        onFeedback(res.getOrElse { "Save failed: ${it.message}" })
+                                        if (res.isSuccess) {
+                                            if (art.mediaType == TaskMediaType.IMAGE) saveToastArtifact = art
+                                            onFeedback(res.getOrNull().orEmpty())
+                                        } else {
+                                            onFeedback("Save failed: ${res.exceptionOrNull()?.message}")
+                                        }
                                     }
                                 },
                                 onShareArtifact = { art ->
@@ -1325,15 +1342,26 @@ fun TasksTabBody(
 
                 if (taskState.isRunning && !lastIsTimeline) {
                     item(key = "task_running_step") {
-                        GeminiThinkingTimelineCard(
-                            steps = emptyList(),
-                            isRunning = true,
-                            activeStepLabel = taskState.activeStepLabel ?: "Working with Antigravity CLI...",
-                            liveWorkSteps = taskState.liveWorkSteps,
-                            modelLabel = displayedModelLabel,
-                            onStop = { com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.stopActiveTask() },
-                            onDetails = { showTerminalDrawer = true }
-                        )
+                        val isImageRun = imageModeEnabled ||
+                            taskState.inputMode == TaskInputMode.GENERATE_IMAGE ||
+                            (taskState.activeStepLabel?.contains("image", ignoreCase = true) == true)
+                        if (isImageRun) {
+                            ImageGeneratingDotGrid(
+                                stageText = taskState.liveWorkSteps.lastOrNull()?.title ?: taskState.activeStepLabel,
+                                realPercent = null,
+                                aspectRatio = 1f
+                            )
+                        } else {
+                            GeminiThinkingTimelineCard(
+                                steps = emptyList(),
+                                isRunning = true,
+                                activeStepLabel = taskState.activeStepLabel ?: "Working with Antigravity CLI...",
+                                liveWorkSteps = taskState.liveWorkSteps,
+                                modelLabel = displayedModelLabel,
+                                onStop = { com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.stopActiveTask() },
+                                onDetails = { showTerminalDrawer = true }
+                            )
+                        }
                     }
                 }
 
@@ -1459,6 +1487,99 @@ fun TasksTabBody(
         Spacer(modifier = Modifier.height(8.dp))
 
         // '+' Mode Menu (Strictly triggers Photo/Camera/File-PDF/Generate Image/Generate Video/Macros)
+        // Image Mode active chip OR subtle intent suggestion chip above composer
+        if (imageModeEnabled) {
+            Row(
+                modifier = Modifier
+                    .padding(bottom = 6.dp)
+                    .clip(CircleShape)
+                    .background(Color(0x2460A5FA))
+                    .border(1.dp, Color(0x6660A5FA), CircleShape)
+                    .clickable { showModeMenu = true }
+                    .padding(horizontal = 11.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = "Image: ${selectedImageStyle.label}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TasksUiTokens.TextPrimary,
+                    fontWeight = FontWeight.Medium
+                )
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_close),
+                    contentDescription = "Disable Image mode",
+                    tint = TasksUiTokens.TextSecondary,
+                    modifier = Modifier
+                        .size(13.dp)
+                        .clickable { imageModeEnabled = false }
+                )
+            }
+        } else if (ImageStyleDirectives.looksLikeImageIntent(inputText)) {
+            Row(
+                modifier = Modifier
+                    .padding(bottom = 6.dp)
+                    .clip(CircleShape)
+                    .background(TasksUiTokens.GlassAlpha6)
+                    .border(1.dp, TasksUiTokens.BorderSubtle, CircleShape)
+                    .clickable { imageModeEnabled = true }
+                    .padding(horizontal = 11.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Image mode on karo?",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TasksUiTokens.AccentSubtle,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+
+        // Save Toast with 40dp thumbnail + Share button
+        val toastArt = saveToastArtifact
+        if (toastArt != null) {
+            val toastBmp = remember(toastArt.localPath) {
+                ImageStudioBitmapOps.decodeSampled(toastArt.localPath, 160)?.asImageBitmap()
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color(0xF010151F))
+                    .border(1.dp, TasksUiTokens.BorderStrong, RoundedCornerShape(16.dp))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (toastBmp != null) {
+                    Image(
+                        bitmap = toastBmp,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(40.dp).clip(RoundedCornerShape(8.dp))
+                    )
+                }
+                Text(
+                    text = "Image saved. Share it with someone.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TasksUiTokens.TextPrimary,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "Share",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TasksUiTokens.AccentSubtle,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clickable {
+                        saveToastArtifact = null
+                        TaskMediaExporter.shareArtifact(context, toastArt)
+                            .onFailure { onFeedback("Share failed: ${it.message}") }
+                    }
+                )
+            }
+        }
+
         AnimatedVisibility(visible = showModeMenu) {
             Column(
                 modifier = Modifier
@@ -1468,6 +1589,63 @@ fun TasksTabBody(
                     .padding(10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                // Image Studio Style Selector (explicit opt-in; off for normal coding tasks)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Image Mode", style = MaterialTheme.typography.labelMedium, color = ClayColors.TextDark, fontWeight = FontWeight.SemiBold)
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (imageModeEnabled) Color(0xFF3B82F6) else Color(0xFF1E293B))
+                                .clickable { imageModeEnabled = !imageModeEnabled }
+                                .padding(horizontal = 12.dp, vertical = 4.dp)
+                        ) {
+                            Text(if (imageModeEnabled) "ON" else "OFF", color = Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    if (imageModeEnabled) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            ImageStylePreset.values().forEach { preset ->
+                                val sel = selectedImageStyle == preset
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(if (sel) Color(0x2E60A5FA) else Color(0x14FFFFFF))
+                                        .border(1.dp, if (sel) TasksUiTokens.AccentSubtle else TasksUiTokens.BorderSubtle, RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            selectedImageStyle = preset
+                                            if (preset == ImageStylePreset.AS_IS) enhanceImagePrompt = false
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                                ) {
+                                    Text(preset.label, style = MaterialTheme.typography.labelSmall, color = if (sel) Color.White else Color(0xFF94A3B8), maxLines = 1)
+                                }
+                            }
+                        }
+                        val canToggleEnhance = selectedImageStyle != ImageStylePreset.AS_IS
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(enabled = canToggleEnhance) { enhanceImagePrompt = !enhanceImagePrompt }
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "Enhance prompt: ${if (canToggleEnhance && enhanceImagePrompt) "ON" else "OFF"}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (canToggleEnhance) TasksUiTokens.AccentSubtle else Color(0xFF64748B)
+                            )
+                        }
+                    }
+                }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ModeTile(R.drawable.ic_camera, "Camera", Color(0x1FF59E0B), Color(0x55F59E0B), Color(0xFFD97706), Modifier.weight(1f)) {
                         showModeMenu = false
@@ -1774,7 +1952,10 @@ fun TasksTabBody(
                             inputText = ""
                             pendingAttachments = emptyList()
                             showModeMenu = false
-                            onSubmitTask(txt, toSend)
+                            val finalTxt = if (imageModeEnabled && selectedImageStyle != ImageStylePreset.AS_IS) {
+                                txt + ImageStyleDirectives.buildDirective(selectedImageStyle, enhanceImagePrompt)
+                            } else txt
+                            onSubmitTask(finalTxt, toSend)
                         }
                     },
                 contentAlignment = Alignment.Center
@@ -2132,7 +2313,27 @@ fun TasksTabBody(
             engineLabel = if (taskState.config.primaryProvider == com.venomai.free.taskagent.TaskAiProvider.ANTIGRAVITY_CLI) "Antigravity CLI" else taskState.config.primaryProvider.displayName,
             modelLabel = activeModelRoot,
             effortLabel = activeSessionRecRoot?.effort?.takeIf { it.isNotBlank() },
-            modeLabel = taskState.inputMode.name.takeIf { it.isNotBlank() }
+            modeLabel = taskState.inputMode.name.takeIf { it.isNotBlank() },
+            onSendImageStudioTask = { instruction, paths ->
+                scope.launch {
+                    val atts = withContext(Dispatchers.IO) {
+                        paths.mapNotNull { pathStr ->
+                            val f = File(pathStr)
+                            if (f.exists() && f.isFile) {
+                                val bytes = f.readBytes()
+                                ChatAttachment(
+                                    name = f.name,
+                                    mimeType = if (f.extension.equals("png", true)) "image/png" else "image/jpeg",
+                                    dataBase64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP),
+                                    isImage = true,
+                                    sizeBytes = f.length()
+                                )
+                            } else null
+                        }
+                    }
+                    onSubmitTask(instruction, atts)
+                }
+            }
         )
     }
 
@@ -2399,7 +2600,28 @@ private fun ArtifactInlineCard(
                             )
                             .align(Alignment.Center)
                     )
-                    // Corner Info (i) glass button
+                    val cardCtx = LocalContext.current
+                    val isFavCard = remember(artifact.localPath) { ImageFavoritesStore.isFavorite(cardCtx, artifact.localPath) }
+                    // Top-left Favorite star badge (if favorited)
+                    if (isFavCard) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(8.dp)
+                                .size(26.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xB8080B10)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_spark),
+                                contentDescription = "Favorite",
+                                tint = Color(0xFFFCD34D),
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    }
+                    // Top-right Info (i) glass button
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
@@ -2416,6 +2638,25 @@ private fun ArtifactInlineCard(
                             contentDescription = "Image Info",
                             tint = Color(0xEBFFFFFF),
                             modifier = Modifier.size(15.dp)
+                        )
+                    }
+                    // Bottom-right quick Share glass circle
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(8.dp)
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(Color(0x99080B10))
+                            .border(1.dp, Color(0x33FFFFFF), CircleShape)
+                            .clickable(onClick = onShare),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_share),
+                            contentDescription = "Quick Share",
+                            tint = Color(0xEBFFFFFF),
+                            modifier = Modifier.size(14.dp)
                         )
                     }
                 }
@@ -2457,18 +2698,82 @@ private fun ArtifactInlineCard(
             }
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MiniCardButton(
-                label = when (artifact.mediaType) {
-                    TaskMediaType.VIDEO -> "Play"
-                    TaskMediaType.IMAGE -> "Preview"
-                    else -> "Open"
-                },
-                onClick = onPreview
-            )
-            MiniCardButton("Download", onClick = onSave)
-            MiniCardButton("Share", onClick = onShare)
-            MiniCardButton("Info", onClick = onInfo)
+        val artCtx = LocalContext.current
+        var showCardMoreMenu by remember { mutableStateOf(false) }
+        var isFavToggle by remember(artifact.localPath) { mutableStateOf(ImageFavoritesStore.isFavorite(artCtx, artifact.localPath)) }
+        if (artifact.mediaType == TaskMediaType.IMAGE) {
+            val isHdImg = remember(artifact.localPath) { ImageStudioBitmapOps.isHd(artifact.localPath) }
+            val parsedMeta = remember(artifact.promptUsed, artifact.displayName) {
+                parseImageStudioReply(artifact.promptUsed.orEmpty(), artifact.displayName)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_check),
+                    contentDescription = null,
+                    tint = TasksUiTokens.SuccessGreen,
+                    modifier = Modifier.size(13.dp)
+                )
+                Text(
+                    text = if (isHdImg) "HD Image Created" else "Image Created",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                    color = TasksUiTokens.SuccessGreen,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+            if (parsedMeta.title.isNotBlank()) {
+                Text(
+                    text = parsedMeta.title,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TasksUiTokens.TextPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Box {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                MiniCardButton(
+                    label = when (artifact.mediaType) {
+                        TaskMediaType.VIDEO -> "Play"
+                        TaskMediaType.IMAGE -> "Preview"
+                        else -> "Open"
+                    },
+                    onClick = onPreview
+                )
+                MiniCardButton("Download", onClick = onSave)
+                MiniCardButton("Share", onClick = onShare)
+                if (artifact.mediaType == TaskMediaType.IMAGE) {
+                    MiniCardButton("More", onClick = { showCardMoreMenu = true })
+                } else {
+                    MiniCardButton("Info", onClick = onInfo)
+                }
+            }
+            DropdownMenu(
+                expanded = showCardMoreMenu,
+                onDismissRequest = { showCardMoreMenu = false },
+                modifier = Modifier.background(Color(0xFF121826))
+            ) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            if (isFavToggle) "Remove from Favorites" else "Add to Favorites",
+                            color = TasksUiTokens.TextPrimary
+                        )
+                    },
+                    onClick = {
+                        isFavToggle = ImageFavoritesStore.toggle(artCtx, artifact.localPath)
+                        showCardMoreMenu = false
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text("Image info", color = TasksUiTokens.TextPrimary) },
+                    onClick = {
+                        showCardMoreMenu = false
+                        onInfo()
+                    }
+                )
+            }
         }
     }
 }

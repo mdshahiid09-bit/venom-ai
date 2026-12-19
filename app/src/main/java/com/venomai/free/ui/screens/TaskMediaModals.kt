@@ -72,6 +72,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.venomai.free.R
+import com.venomai.free.ui.screens.imagestudio.*
 import com.venomai.free.taskagent.TaskMediaArtifact
 import com.venomai.free.taskagent.TaskMediaExporter
 import com.venomai.free.taskagent.TaskMediaType
@@ -97,7 +98,8 @@ fun TaskArtifactPreviewDialog(
     engineLabel: String? = null,
     modelLabel: String? = null,
     effortLabel: String? = null,
-    modeLabel: String? = null
+    modeLabel: String? = null,
+    onSendImageStudioTask: (String, List<String>) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -118,6 +120,9 @@ fun TaskArtifactPreviewDialog(
             var dismissDragY by remember { mutableFloatStateOf(0f) }
             var containerSize by remember { mutableStateOf(IntSize.Zero) }
             var editPrompt by remember(artifact.id) { mutableStateOf(artifact.promptUsed.orEmpty()) }
+            var activeToolOverlay by remember { mutableStateOf<String?>(null) } // "EDIT","MARKUP","RESIZE","REMOVE"
+            var showRegenerateBar by remember { mutableStateOf(false) }
+            var pendingEditExtraPath by remember { mutableStateOf<String?>(null) }
 
             val bmp = remember(artifact.localPath) {
                 runCatching { BitmapFactory.decodeFile(artifact.localPath)?.asImageBitmap() }.getOrNull()
@@ -302,73 +307,139 @@ fun TaskArtifactPreviewDialog(
                     }
                 }
 
-                // Floating Bottom Bar: Edit prompt + Regenerate (navigationBarsPadding + imePadding safe!)
+                // Floating Bottom Bar: 5 Image Studio Tools (Edit, Markup, Resize, Remove, Regenerate)
                 AnimatedVisibility(
                     visible = showControls,
                     enter = fadeIn(),
                     exit = fadeOut(),
                     modifier = Modifier.align(Alignment.BottomCenter)
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Color(0xCC05070B))
+                            .background(Color(0xD905070B))
                             .navigationBarsPadding()
                             .imePadding()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        OutlinedTextField(
-                            value = editPrompt,
-                            onValueChange = { editPrompt = it },
-                            placeholder = {
-                                Text(
-                                    text = "Edit prompt to regenerate...",
-                                    color = Color(0x88FFFFFF),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                        if (showRegenerateBar) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = editPrompt,
+                                    onValueChange = { editPrompt = it },
+                                    placeholder = {
+                                        Text(
+                                            text = "Edit prompt to regenerate...",
+                                            color = Color(0x88FFFFFF),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(22.dp),
+                                    modifier = Modifier.weight(1f),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedContainerColor = Color(0x14FFFFFF),
+                                        unfocusedContainerColor = Color(0x0DFFFFFF),
+                                        focusedTextColor = Color(0xEBFFFFFF),
+                                        unfocusedTextColor = Color(0xEBFFFFFF),
+                                        focusedBorderColor = Color(0x8860A5FA),
+                                        unfocusedBorderColor = Color(0x24FFFFFF),
+                                        cursorColor = Color(0xFF60A5FA)
+                                    )
                                 )
-                            },
-                            singleLine = true,
-                            shape = RoundedCornerShape(22.dp),
-                            modifier = Modifier.weight(1f),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = Color(0x14FFFFFF),
-                                unfocusedContainerColor = Color(0x0DFFFFFF),
-                                focusedTextColor = Color(0xEBFFFFFF),
-                                unfocusedTextColor = Color(0xEBFFFFFF),
-                                focusedBorderColor = Color(0x8860A5FA),
-                                unfocusedBorderColor = Color(0x24FFFFFF),
-                                cursorColor = Color(0xFF60A5FA)
-                            )
-                        )
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(22.dp))
-                                .background(
-                                    if (editPrompt.isNotBlank()) Color(0xFF3B82F6) else Color(0x24FFFFFF)
-                                )
-                                .clickable(enabled = editPrompt.isNotBlank()) {
-                                    onDismiss()
-                                    onRegeneratePrompt(artifact, editPrompt.trim())
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(22.dp))
+                                        .background(if (editPrompt.isNotBlank()) Color(0xFF3B82F6) else Color(0x24FFFFFF))
+                                        .clickable(enabled = editPrompt.isNotBlank()) {
+                                            onDismiss()
+                                            onRegeneratePrompt(artifact, editPrompt.trim())
+                                        }
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "Regenerate",
+                                        color = if (editPrompt.isNotBlank()) Color.White else Color(0x70FFFFFF),
+                                        fontWeight = FontWeight.SemiBold,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        maxLines = 1
+                                    )
                                 }
-                                .padding(horizontal = 16.dp, vertical = 13.dp),
-                            contentAlignment = Alignment.Center
+                            }
+                        }
+                        // 5-tool row (48dp touch targets)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "Regenerate",
-                                color = if (editPrompt.isNotBlank()) Color.White else Color(0x70FFFFFF),
-                                fontWeight = FontWeight.SemiBold,
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1
-                            )
+                            ViewerGlassActionChip("Edit") { activeToolOverlay = "EDIT" }
+                            ViewerGlassActionChip("Markup") { activeToolOverlay = "MARKUP" }
+                            ViewerGlassActionChip("Resize") { activeToolOverlay = "RESIZE" }
+                            ViewerGlassActionChip("Remove") { activeToolOverlay = "REMOVE" }
+                            ViewerGlassActionChip(if (showRegenerateBar) "Hide" else "Regen") {
+                                showRegenerateBar = !showRegenerateBar
+                            }
                         }
                     }
                 }
             }
 
-            if (showInfoSheet) {
+            // Full-screen Image Studio Tool Overlays
+            when (activeToolOverlay) {
+                "MARKUP" -> ImageMarkupOverlay(
+                    imagePath = artifact.localPath,
+                    onDismiss = { activeToolOverlay = null },
+                    onSaved = { outFile ->
+                        activeToolOverlay = null
+                        onFeedback("Markup saved: ${outFile.name}")
+                    },
+                    onUseForEdit = { outFile ->
+                        pendingEditExtraPath = outFile.absolutePath
+                        activeToolOverlay = "EDIT"
+                    },
+                    onError = onFeedback
+                )
+                "RESIZE" -> ImageResizeOverlay(
+                    imagePath = artifact.localPath,
+                    onDismiss = { activeToolOverlay = null },
+                    onSaved = { outFile ->
+                        activeToolOverlay = null
+                        onFeedback("Resized copy saved: ${outFile.name}")
+                    },
+                    onError = onFeedback
+                )
+                "EDIT" -> ImageAiEditOverlay(
+                    imagePath = artifact.localPath,
+                    extraAttachedPath = pendingEditExtraPath,
+                    onDismiss = { activeToolOverlay = null; pendingEditExtraPath = null },
+                    onSendEdit = { instruction, paths ->
+                        activeToolOverlay = null
+                        pendingEditExtraPath = null
+                        onDismiss()
+                        onSendImageStudioTask(instruction, paths)
+                    }
+                )
+                "REMOVE" -> ImageAiRemoveOverlay(
+                    imagePath = artifact.localPath,
+                    onDismiss = { activeToolOverlay = null },
+                    onSendRemove = { instruction, paths ->
+                        activeToolOverlay = null
+                        onDismiss()
+                        onSendImageStudioTask(instruction, paths)
+                    },
+                    onError = onFeedback
+                )
+            }
+
+                        if (showInfoSheet) {
                 TaskArtifactInfoDialog(
                     artifact = artifact,
                     dimensions = dims,
