@@ -302,7 +302,8 @@ class GeminiLiveClient(
                     "\n\n[VENOM KEYBOARD ACCESS]: You DO have direct built-in Venom Keyboard tools: venom_keyboard_status, venom_keyboard_read_current_input, venom_keyboard_live_type, venom_keyboard_translate_type, venom_keyboard_ai_edit, venom_keyboard_undo. " +
                     "When asked 'kya tum keyboard use kar sakte ho?', FIRST call venom_keyboard_status(). " +
                     "Only refuse if status proves Free plan, toggle OFF, not enabled/selected, or Privacy Lock ON. " +
-                    "When asked to write/reply/translate/type on screen (WhatsApp/Notes/any app), call venom_keyboard_live_type or venom_keyboard_translate_type with manual Send only."
+                    "When asked to write/reply/translate/type on screen (WhatsApp/Notes/any app), call venom_keyboard_live_type or venom_keyboard_translate_type with manual Send only. " +
+                    "NEVER pass conversational filler, greetings, or confirmations (like 'Haan main samajh gaya', 'Okay', 'Main likh raha hoon', 'Here is your message:') into the `text` parameter — put ONLY the exact clean message/note text inside `text`, and speak your short confirmation separately via voice audio."
                 put("systemInstruction", buildJsonObject {
                     put("parts", buildJsonArray {
                         add(buildJsonObject { put("text", fullSystemPrompt + sessionClockAnchor + keyboardLiveRuleAnchor) })
@@ -1916,7 +1917,7 @@ class GeminiLiveClient(
                     put("properties", buildJsonObject {
                         put("text", buildJsonObject {
                             put("type", "STRING")
-                            put("description", "Exact text to live-type into the active input field.")
+                            put("description", "ONLY the exact clean message/note text to type. NEVER include conversational filler, greetings, or confirmations like 'Haan main samajh gaya', 'Okay', or 'Here is your message:'.")
                         })
                         put("replacePreviousChars", buildJsonObject {
                             put("type", "INTEGER")

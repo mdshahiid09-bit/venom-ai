@@ -22,10 +22,67 @@ object VenomKeyboardBridge {
     const val EXTRA_OPEN_KEYBOARD_STUDIO = "venom_open_keyboard_studio"
     const val EXTRA_START_VOICE_TYPING = "venom_auto_start_live"
 
-    private val mainHandler = Handler(Looper.getMainLooper())
+    private val mainHandler: Handler by lazy { Handler(Looper.getMainLooper()) }
 
     private val _isServiceBound = MutableStateFlow(false)
     val isServiceBound: StateFlow<Boolean> = _isServiceBound.asStateFlow()
+
+    private val _isAssistantSpeaking = MutableStateFlow(false)
+    val isAssistantSpeaking: StateFlow<Boolean> = _isAssistantSpeaking.asStateFlow()
+
+    @Volatile
+    private var lastAssistantAudioAtMs: Long = 0L
+
+    private const val SPEAKER_ECHO_TAIL_MS = 750L
+
+    private val LEADING_META_PREFIX_REGEX = Regex(
+        """^(?i)(?:here(?:'s| is)\s+(?:your|the)\s+(?:message|reply|translated\s+text|translation|draft|note|text)\s*:\s*|(?:message|reply|translated(?:\s+text)?|translation|draft|note|text|output)\s*:\s*)"""
+    )
+
+    fun setAssistantSpeaking(speaking: Boolean, nowMs: Long = System.currentTimeMillis()) {
+        if (speaking || _isAssistantSpeaking.value) {
+            lastAssistantAudioAtMs = nowMs
+        }
+        _isAssistantSpeaking.value = speaking
+    }
+
+    fun isSpeakerEchoWindowActive(
+        nowMs: Long = System.currentTimeMillis(),
+        echoTailMs: Long = SPEAKER_ECHO_TAIL_MS
+    ): Boolean {
+        if (_isAssistantSpeaking.value) return true
+        val last = lastAssistantAudioAtMs
+        return last > 0L && (nowMs - last) in 0L until echoTailMs
+    }
+
+    /**
+     * Strips accidental leading meta labels (e.g. "Here is your message:", "Reply:", "Translated:")
+     * and balanced outer quotes without altering legitimate message words or contractions.
+     */
+    fun sanitizeKeyboardPayload(rawText: String): String {
+        var cleaned = rawText.trim()
+        if (cleaned.isEmpty()) return ""
+        repeat(2) {
+            val stripped = LEADING_META_PREFIX_REGEX.replaceFirst(cleaned, "").trim()
+            if (stripped == cleaned) return@repeat
+            cleaned = stripped
+        }
+        if (cleaned.length >= 2) {
+            val first = cleaned.first()
+            val last = cleaned.last()
+            val isBalancedOuterQuotes =
+                (first == '"' && last == '"') ||
+                    (first == '\'' && last == '\'') ||
+                    (first == '“' && last == '”')
+            if (isBalancedOuterQuotes) {
+                val inner = cleaned.substring(1, cleaned.length - 1).trim()
+                if (inner.isNotEmpty() || first == '"' || first == '“' || first == '\'') {
+                    cleaned = inner
+                }
+            }
+        }
+        return cleaned.trim()
+    }
 
     private val _liveState = MutableStateFlow(VenomKeyboardLiveState())
     val liveState: StateFlow<VenomKeyboardLiveState> = _liveState.asStateFlow()
@@ -187,11 +244,12 @@ object VenomKeyboardBridge {
         meaningPreview: String? = null,
         autoSendAfter: Boolean = false
     ): LiveTypeGateResult {
-        if (text.isEmpty() && replacePreviousChars <= 0) return LiveTypeGateResult.EMPTY_TEXT
+        val cleanText = if (text.isNotEmpty()) sanitizeKeyboardPayload(text) else ""
+        if (cleanText.isEmpty() && replacePreviousChars <= 0) return LiveTypeGateResult.EMPTY_TEXT
         val gate = canLiveType(isPaidPlan = isPaidPlan)
         if (gate != LiveTypeGateResult.ALLOWED) return gate
         val cmd = LiveTypeCommand(
-            text = text,
+            text = cleanText,
             speedPreset = speedPreset,
             replacePreviousChars = replacePreviousChars,
             meaningPreview = meaningPreview,

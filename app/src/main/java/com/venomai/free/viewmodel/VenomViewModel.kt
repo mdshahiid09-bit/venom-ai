@@ -562,6 +562,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             if (dispatch != PlaybackDispatchResult.PLAYED) return
             audioChunksPlayedInTurn.incrementAndGet()
             lastModelAudioAtMs = System.currentTimeMillis()
+            com.venomai.free.keyboard.VenomKeyboardBridge.setAssistantSpeaking(true, lastModelAudioAtMs)
             _uiState.update { state ->
                 state.copy(
                     connectionState = LiveConnectionState.SPEAKING,
@@ -860,6 +861,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         override fun onInterrupted(sessionId: Long, responseId: String?) {
+            com.venomai.free.keyboard.VenomKeyboardBridge.setAssistantSpeaking(false)
             val now = System.currentTimeMillis()
             val settings = _uiState.value.settings
             if (!settings.bargeInEnabled && audioEngine.isActivelyPlayingAudio()) {
@@ -897,6 +899,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             }
             val playedAudioChunks = audioChunksPlayedInTurn.getAndSet(0)
             playbackController.markResponseCompleted(sessionId, responseId)
+            com.venomai.free.keyboard.VenomKeyboardBridge.setAssistantSpeaking(false)
             audioEngine.resetVadForNextTurn()
             commitPendingUserTurnIfNeeded()
             commitPendingModelTurnIfNeeded()
@@ -2928,7 +2931,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun executeVenomKeyboardLiveTypeTool(call: LiveFunctionCall): ToolExecutionResult {
-        val text = call.args["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val rawText = call.args["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val text = com.venomai.free.keyboard.VenomKeyboardBridge.sanitizeKeyboardPayload(rawText)
         val replaceChars = call.args["replacePreviousChars"]?.jsonPrimitive?.contentOrNull
             ?.toIntOrNull()?.coerceAtLeast(0) ?: 0
         val speedPreset = com.venomai.free.keyboard.KeyboardSpeedPreset.fromRaw(

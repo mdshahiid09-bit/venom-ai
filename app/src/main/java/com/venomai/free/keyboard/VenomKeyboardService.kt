@@ -123,6 +123,14 @@ class VenomKeyboardService : InputMethodService() {
                 performUndoLastAiEdit()
             }
         }
+        serviceScope.launch {
+            VenomKeyboardBridge.isAssistantSpeaking.collect { speaking ->
+                if (speaking && VenomKeyboardBridge.liveState.value.isListeningVoice) {
+                    stopVoiceDictation()
+                    showTemporaryStatus("Paused mic while Venom is speaking", durationMs = 1400L)
+                }
+            }
+        }
     }
 
     override fun onCreateInputView(): View {
@@ -375,6 +383,10 @@ class VenomKeyboardService : InputMethodService() {
             stopVoiceDictation()
             return
         }
+        if (VenomKeyboardBridge.isSpeakerEchoWindowActive()) {
+            showTemporaryStatus("Venom is speaking — wait a moment", durationMs = 1400L)
+            return
+        }
         val hasMicPerm = ContextCompat.checkSelfPermission(
             this,
             Manifest.permission.RECORD_AUDIO
@@ -463,6 +475,11 @@ class VenomKeyboardService : InputMethodService() {
                 val spoken = matches?.firstOrNull()?.trim().orEmpty()
                 VenomKeyboardBridge.updateLiveState {
                     it.copy(isListeningVoice = false, statusBanner = null, errorText = null)
+                }
+                if (VenomKeyboardBridge.isSpeakerEchoWindowActive()) {
+                    showTemporaryStatus("Ignored speaker echo", durationMs = 1200L)
+                    destroySpeechRecognizer()
+                    return
                 }
                 if (spoken.isNotEmpty() && !VenomKeyboardBridge.liveState.value.isPrivacyLocked) {
                     currentInputConnection?.commitText("$spoken ", 1)
