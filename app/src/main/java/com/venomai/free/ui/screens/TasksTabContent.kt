@@ -23,6 +23,15 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import android.provider.Settings
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -93,6 +102,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -2592,6 +2602,17 @@ private fun GeminiThinkingTimelineCard(
     onStop: (() -> Unit)? = null,
     onDetails: (() -> Unit)? = null
 ) {
+    val context = LocalContext.current
+    val animationsEnabled = remember(context) {
+        runCatching {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f
+            ) > 0f
+        }.getOrDefault(true)
+    }
+
     var userToggled by remember { mutableStateOf<Boolean?>(null) }
     val expanded = userToggled ?: false
     var elapsedSec by remember(isRunning) { mutableStateOf(0) }
@@ -2605,160 +2626,456 @@ private fun GeminiThinkingTimelineCard(
         }
     }
     val elapsedText = String.format(Locale.US, "%02d:%02d", elapsedSec / 60, elapsedSec % 60)
+
+    // Slide-up + fade entrance (240ms)
+    var entered by remember { mutableStateOf(!animationsEnabled) }
+    LaunchedEffect(Unit) { entered = true }
+    val enterAlpha by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = tween(durationMillis = if (animationsEnabled) 240 else 0, easing = FastOutSlowInEasing),
+        label = "cardEnterAlpha"
+    )
+    val enterOffsetY by animateFloatAsState(
+        targetValue = if (entered) 0f else 24f,
+        animationSpec = tween(durationMillis = if (animationsEnabled) 240 else 0, easing = FastOutSlowInEasing),
+        label = "cardEnterY"
+    )
+
     val latestLive = liveWorkSteps.lastOrNull()
-    val liveActionText = latestLive?.let { st ->
-        if (st.detail.isNotBlank()) "${st.title}: ${st.detail.take(42)}" else st.title
+    val currentStepName = remember(latestLive) {
+        latestLive?.title?.trim()?.takeIf { it.isNotBlank() }
     }
+    val hasError = !isRunning && (steps.any { it.isError } || liveWorkSteps.any { it.icon == "error" })
     val totalSteps = (steps.size + liveWorkSteps.size).coerceAtLeast(1)
-    val headerTitle = when {
-        isRunning -> liveActionText ?: activeStepLabel?.takeIf { it.isNotBlank() } ?: "Working with Agy..."
+    // Raw status text kept UNMODIFIED — zero string parsing
+    val primaryLineText = when {
+        isRunning -> activeStepLabel?.takeIf { it.isNotBlank() }
+            ?: latestLive?.let { st -> if (st.detail.isNotBlank()) "${st.title}: ${st.detail}" else st.title }
+            ?: "Working with Antigravity CLI..."
+        hasError -> steps.lastOrNull { it.isError }?.text?.takeIf { it.isNotBlank() }
+            ?: "Task stopped with error"
         totalSteps == 1 -> "Completed 1 step"
         else -> "Completed $totalSteps steps"
     }
 
-    Column(
+    // Completed check pop scale
+    val completePopScale by animateFloatAsState(
+        targetValue = if (!isRunning && !hasError) 1f else 0.85f,
+        animationSpec = tween(durationMillis = if (animationsEnabled) 220 else 0, easing = FastOutSlowInEasing),
+        label = "completePop"
+    )
+
+    // Infinite animations ONLY live while isRunning && animationsEnabled
+    val infTransition = if (isRunning && animationsEnabled) {
+        rememberInfiniteTransition(label = "miniTerminalAnim")
+    } else null
+
+    val ringAngle by (infTransition?.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1600, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "glowRingAngle"
+    ) ?: remember { mutableStateOf(0f) })
+
+    val cursorAlpha by (infTransition?.animateFloat(
+        initialValue = 1f,
+        targetValue = 0.15f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 550, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "cursorBlink"
+    ) ?: remember { mutableStateOf(1f) })
+
+    val shimmerFrac by (infTransition?.animateFloat(
+        initialValue = -0.35f,
+        targetValue = 1.35f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1500, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "bottomShimmer"
+    ) ?: remember { mutableStateOf(0.5f) })
+
+    val stopInteraction = remember { MutableInteractionSource() }
+    val stopPressed by stopInteraction.collectIsPressedAsState()
+    val stopScale by animateFloatAsState(
+        targetValue = if (stopPressed) 0.96f else 1f,
+        animationSpec = tween(durationMillis = 100),
+        label = "stopPressScale"
+    )
+
+    val semanticSummary = when {
+        isRunning -> "Antigravity running, $primaryLineText"
+        hasError -> "Antigravity error, $primaryLineText"
+        else -> "Antigravity completed, $primaryLineText"
+    }
+
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 2.dp)
+            .graphicsLayer {
+                alpha = enterAlpha
+                translationY = enterOffsetY
+            }
+            .clip(RoundedCornerShape(18.dp))
+            .background(TasksUiTokens.GlassAlpha6)
+            .border(1.dp, TasksUiTokens.BorderSubtle, RoundedCornerShape(18.dp))
+            .animateContentSize(
+                animationSpec = tween(
+                    durationMillis = if (animationsEnabled) 220 else 0,
+                    easing = FastOutSlowInEasing
+                )
+            )
+            .semantics { contentDescription = semanticSummary }
     ) {
-        // Minimal 1-line live progress pill (tap to expand/collapse full live step logs)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(Color(0xFF0F172A))
-                .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(14.dp))
-                .clickable { userToggled = !expanded }
-                .padding(horizontal = 12.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Main compact mini-terminal row (~60–72dp)
             Row(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 60.dp)
+                    .clickable { userToggled = !expanded }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                if (isRunning) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(15.dp),
-                        strokeWidth = 2.dp,
-                        color = Color(0xFF38BDF8)
-                    )
-                } else {
+                // LEFT: 32dp circular glass badge + rotating blue glow arc ring (or check/error)
+                Box(
+                    modifier = Modifier.size(32.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (isRunning) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val strokePx = 2.dp.toPx()
+                            rotate(degrees = ringAngle) {
+                                drawArc(
+                                    brush = Brush.sweepGradient(
+                                        colors = listOf(
+                                            Color.Transparent,
+                                            Color(0x5560A5FA),
+                                            TasksUiTokens.AccentSubtle,
+                                            Color(0xCC93C5FD)
+                                        )
+                                    ),
+                                    startAngle = 0f,
+                                    sweepAngle = 270f,
+                                    useCenter = false,
+                                    style = Stroke(width = strokePx, cap = StrokeCap.Round)
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(26.dp)
+                                .clip(CircleShape)
+                                .background(Color(0x14FFFFFF)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            // Crisp ">_" terminal vector glyph
+                            Canvas(modifier = Modifier.size(13.dp)) {
+                                val w = size.width
+                                val h = size.height
+                                val p = Path().apply {
+                                    moveTo(w * 0.16f, h * 0.24f)
+                                    lineTo(w * 0.46f, h * 0.50f)
+                                    lineTo(w * 0.16f, h * 0.76f)
+                                }
+                                drawPath(
+                                    path = p,
+                                    color = TasksUiTokens.TextPrimary,
+                                    style = Stroke(width = 1.7.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                                )
+                                drawLine(
+                                    color = TasksUiTokens.AccentSubtle,
+                                    start = Offset(w * 0.54f, h * 0.76f),
+                                    end = Offset(w * 0.86f, h * 0.76f),
+                                    strokeWidth = 1.7.dp.toPx(),
+                                    cap = StrokeCap.Round
+                                )
+                            }
+                        }
+                    } else if (hasError) {
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(Color(0x22EF4444))
+                                .border(1.dp, Color(0x55F87171), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_error),
+                                contentDescription = "Error",
+                                tint = TasksUiTokens.ErrorRed,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .scale(completePopScale)
+                                .clip(CircleShape)
+                                .background(Color(0x1E10B981))
+                                .border(1.dp, Color(0x5534D399), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_check),
+                                contentDescription = "Completed",
+                                tint = TasksUiTokens.SuccessGreen,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    }
+                }
+
+                // MIDDLE: Line 1 (raw mono status + blinking cursor) & Line 2 (real model chip + current step)
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Crossfade(
+                        targetState = primaryLineText,
+                        animationSpec = tween(durationMillis = if (animationsEnabled) 200 else 0),
+                        label = "statusCrossfade"
+                    ) { shownText ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = shownText,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 13.sp,
+                                    lineHeight = 18.sp
+                                ),
+                                color = if (hasError) TasksUiTokens.ErrorRed else TasksUiTokens.TextPrimary,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = if (expanded) Int.MAX_VALUE else 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (isRunning) {
+                                Spacer(modifier = Modifier.width(3.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .width(2.dp)
+                                        .height(14.dp)
+                                        .alpha(cursorAlpha)
+                                        .clip(RoundedCornerShape(1.dp))
+                                        .background(TasksUiTokens.AccentSubtle)
+                                )
+                            }
+                        }
+                    }
+
+                    // Line 2: Only render when real separate modelLabel or currentStepName exists
+                    val hasModel = isRunning && !modelLabel.isNullOrBlank()
+                    val hasStep = isRunning && !currentStepName.isNullOrBlank()
+                    if (hasModel || hasStep) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            if (hasModel) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(Color(0x0FFFFFFF))
+                                        .border(1.dp, Color(0x1AFFFFFF), RoundedCornerShape(6.dp))
+                                        .padding(horizontal = 6.dp, vertical = 1.dp)
+                                ) {
+                                    Text(
+                                        text = modelLabel.orEmpty(),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 10.sp
+                                        ),
+                                        color = TasksUiTokens.TextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            if (hasStep) {
+                                Text(
+                                    text = currentStepName.orEmpty(),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 11.sp
+                                    ),
+                                    color = TasksUiTokens.TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // RIGHT: Compact tonal Stop pill (32dp) + Details circular glass button (36dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (isRunning) {
+                        Box(
+                            modifier = Modifier
+                                .height(32.dp)
+                                .scale(stopScale)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(Color(0x24EF4444))
+                                .border(1.dp, Color(0x44F87171), RoundedCornerShape(16.dp))
+                                .clickable(
+                                    interactionSource = stopInteraction,
+                                    indication = null,
+                                    onClick = {
+                                        if (onStop != null) onStop()
+                                        else com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.stopActiveTask()
+                                    }
+                                )
+                                .padding(horizontal = 11.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Stop",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TasksUiTokens.ErrorRed,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
+                    }
                     Box(
                         modifier = Modifier
-                            .size(18.dp)
+                            .size(36.dp)
                             .clip(CircleShape)
-                            .background(Color(0x2210B981))
-                            .border(1.dp, Color(0x6610B981), CircleShape),
+                            .background(Color(0x0FFFFFFF))
+                            .border(1.dp, TasksUiTokens.BorderSubtle, CircleShape)
+                            .clickable {
+                                if (onDetails != null && !isRunning) onDetails()
+                                else userToggled = !expanded
+                            },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            painter = painterResource(id = R.drawable.ic_check),
-                            contentDescription = "Completed",
-                            tint = Color(0xFF34D399),
-                            modifier = Modifier.size(11.dp)
+                            painter = painterResource(id = R.drawable.ic_info),
+                            contentDescription = "Details",
+                            tint = TasksUiTokens.TextSecondary,
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                 }
-                Text(
-                    text = headerTitle,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Color(0xFFE2E8F0),
-                    fontWeight = FontWeight.Medium
-                )
             }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.padding(start = 8.dp)
-            ) {
-                if (isRunning) {
-                    Text(
-                        text = elapsedText,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFF94A3B8),
-                        fontFamily = FontFamily.Monospace
-                    )
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0x33EF4444))
-                            .clickable {
-                                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.stopActiveTask()
-                            }
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
+
+            // Expanded view: Live elapsed timer (hidden in main row!) + real timeline steps
+            AnimatedVisibility(visible = expanded) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, top = 0.dp, end = 12.dp, bottom = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    HorizontalDivider(color = Color(0x12FFFFFF))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Stop",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFFF87171),
-                            fontWeight = FontWeight.Bold
+                            text = if (isRunning) "Elapsed $elapsedText" else "$totalSteps step${if (totalSteps == 1) "" else "s"}",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp
+                            ),
+                            color = TasksUiTokens.TextMuted
+                        )
+                        if (onDetails != null) {
+                            Text(
+                                text = "Open console",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TasksUiTokens.AccentSubtle,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.clickable(onClick = onDetails)
+                            )
+                        }
+                    }
+                    steps.forEachIndexed { idx, step ->
+                        val isLastItem = idx == steps.lastIndex && !isRunning && liveWorkSteps.isEmpty()
+                        val isHighlight = !isRunning && idx == steps.lastIndex
+                        GeminiTimelineRow(
+                            label = formatFriendlyTimelineStep(step),
+                            iconType = step.toolName ?: "cmd",
+                            isActive = false,
+                            isHighlight = isHighlight,
+                            isError = step.isError,
+                            showConnectorBelow = !isLastItem
+                        )
+                    }
+                    liveWorkSteps.forEachIndexed { idx, ls ->
+                        val isLastLive = idx == liveWorkSteps.lastIndex
+                        val displayLine = if (ls.detail.isNotBlank() && !ls.title.contains(ls.detail)) {
+                            "${ls.title} — ${ls.detail}"
+                        } else ls.title
+                        GeminiTimelineRow(
+                            label = displayLine,
+                            iconType = ls.icon,
+                            isActive = isRunning && isLastLive,
+                            isHighlight = isLastLive,
+                            isError = ls.icon == "error",
+                            showConnectorBelow = !isLastLive
+                        )
+                    }
+                    if (isRunning && liveWorkSteps.isEmpty() && !activeStepLabel.isNullOrBlank()) {
+                        GeminiTimelineRow(
+                            label = activeStepLabel,
+                            iconType = "think",
+                            isActive = true,
+                            isHighlight = true,
+                            isError = false,
+                            showConnectorBelow = false
                         )
                     }
                 }
-                Text(
-                    text = if (expanded) "Hide" else "Details",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFF38BDF8),
-                    fontWeight = FontWeight.SemiBold
-                )
             }
         }
 
+        // BOTTOM: 2dp indeterminate blue shimmer line (clipped inside 18dp card corners, NO fake percent)
         if (isRunning) {
-            LinearProgressIndicator(
+            Canvas(
                 modifier = Modifier
+                    .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp)
                     .height(2.dp)
-                    .clip(CircleShape),
-                color = Color(0xFF38BDF8),
-                trackColor = Color(0xFF1E293B)
-            )
-        }
-        AnimatedVisibility(visible = expanded) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 6.dp, top = 4.dp, end = 6.dp, bottom = 4.dp)
             ) {
-                steps.forEachIndexed { idx, step ->
-                    val isLastItem = idx == steps.lastIndex && !isRunning && liveWorkSteps.isEmpty()
-                    val isHighlight = !isRunning && idx == steps.lastIndex
-                    GeminiTimelineRow(
-                        label = formatFriendlyTimelineStep(step),
-                        iconType = step.toolName ?: "cmd",
-                        isActive = false,
-                        isHighlight = isHighlight,
-                        isError = step.isError,
-                        showConnectorBelow = !isLastItem
-                    )
-                }
-                liveWorkSteps.forEachIndexed { idx, ls ->
-                    val isLastLive = idx == liveWorkSteps.lastIndex
-                    val displayLine = if (ls.detail.isNotBlank() && !ls.title.contains(ls.detail)) {
-                        "${ls.title} — ${ls.detail}"
-                    } else ls.title
-                    GeminiTimelineRow(
-                        label = displayLine,
-                        iconType = ls.icon,
-                        isActive = isRunning && isLastLive,
-                        isHighlight = isLastLive,
-                        isError = ls.icon == "error",
-                        showConnectorBelow = !isLastLive
-                    )
-                }
-                if (isRunning && liveWorkSteps.isEmpty() && !activeStepLabel.isNullOrBlank()) {
-                    GeminiTimelineRow(
-                        label = activeStepLabel,
-                        iconType = "think",
-                        isActive = true,
-                        isHighlight = true,
-                        isError = false,
-                        showConnectorBelow = false
-                    )
-                }
+                val w = size.width
+                val bandW = w * 0.36f
+                val startX = (w * shimmerFrac) - bandW * 0.5f
+                drawRect(color = Color(0x14FFFFFF))
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            Color(0x9960A5FA),
+                            TasksUiTokens.AccentSubtle,
+                            Color(0x9960A5FA),
+                            Color.Transparent
+                        ),
+                        startX = startX,
+                        endX = startX + bandW
+                    ),
+                    topLeft = Offset(startX, 0f),
+                    size = Size(bandW, size.height)
+                )
             }
         }
     }

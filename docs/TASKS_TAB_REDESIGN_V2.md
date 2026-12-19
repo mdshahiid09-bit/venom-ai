@@ -51,3 +51,16 @@ Logic/agy setup unchanged confirmed.
 - [ ] Viewer `Edit prompt + Regenerate` sits cleanly above nav bar & keyboard
 - [ ] Info sheet shows available metadata only with no `"N/A"`
 - [ ] Transcript tab and bottom navigation bar remain untouched
+
+## Starting Card Upgrade ("Mini Terminal Line")
+- **Only modified:** `GeminiThinkingTimelineCard` inside `app/src/main/java/com/venomai/free/ui/screens/TasksTabContent.kt` (+ this docs section).
+- **Before:** 3-line wrapped raw status text, small CircularProgressIndicator, scattered timer + loud red Stop pill + blue Details text, plain LinearProgressIndicator track.
+- **After:** Compact `60–72dp` glass card (`RoundedCornerShape(18.dp)`, `white 6%` fill, `1dp white 10%` hairline border):
+  - **Left:** `32dp` circular glass badge with Canvas `>_` vector glyph + `270°` rotating sweep-gradient blue glow arc ring (`1600ms` loop, pauses on reduce-motion).
+  - **Middle:** Raw mono status text (`13sp`, single line + ellipsis, unmodified string!) + blinking `2dp x 14dp` blue cursor (`550ms` blink) + `Crossfade(200ms)`. Secondary line renders real `modelLabel` glass chip and `currentStepName` only when available (no string parsing; `mode` chip omitted since not a separate field).
+  - **Right:** Compact tonal red `Stop` pill (`32dp`, press-scale `0.96`, same `stopActiveTask()` callback) + `36dp` circular glass `Details` button (`ic_info`, `contentDescription = "Details"`).
+  - **Expanded (tap):** Smooth `animateContentSize` + `AnimatedVisibility` showing full multi-line status, live `Elapsed MM:SS` timer (hidden on main row), `"Open console"` shortcut, and existing timeline steps.
+  - **Bottom:** `2dp` indeterminate blue shimmer line clipped inside rounded corners (zero fake percentage).
+  - **States:** Running (ring + cursor + shimmer), Completed (green check pop `0.85f -> 1.0f`), Error (static red icon).
+  - **Accessibility & Performance:** TalkBack semantic description, `ANIMATOR_DURATION_SCALE` reduce-motion respect, infinite animations active only while `isRunning`.
+- Logic/agy unchanged confirmed.
