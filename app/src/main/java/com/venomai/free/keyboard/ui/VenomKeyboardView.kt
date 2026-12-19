@@ -67,10 +67,10 @@ private val ALPHA_R3 = listOf("Z", "X", "C", "V", "B", "N", "M")
 
 private val SYM_R1 = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
 private val SYM_R2 = listOf("@", "#", "₹", "_", "&", "-", "+", "(", ")", "/")
-private val SYM_R3 = listOf("*", """, "'", ":", ";", "!", "?")
+private val SYM_R3 = listOf("*", "\"", "'", ":", ";", "!", "?")
 
 private val SYM2_R1 = listOf("~", "`", "|", "•", "√", "π", "÷", "×", "¶", "△")
-private val SYM2_R2 = listOf("£", "¢", "€", "¥", "^", "°", "=", "{", "}", "\")
+private val SYM2_R2 = listOf("£", "¢", "€", "¥", "^", "°", "=", "{", "}", "\\")
 private val SYM2_R3 = listOf("%", "©", "®", "™", "✓", "[", "]")
 
 private val EMOJI_ROWS = listOf(
@@ -306,7 +306,7 @@ fun VenomKeyboardView(
                         KeyRow(SYM_R1, keyHeight, liveState, glowTheme.primary, glowTheme.secondary, keyCenters) { onCommitText(it, it) }
                         KeyRow(SYM_R2, keyHeight, liveState, glowTheme.primary, glowTheme.secondary, keyCenters) { onCommitText(it, "SYMBOLS") }
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            SpecialKeyButton("=\<", "SYM2", keyHeight, Modifier.weight(1.45f), false, glowTheme.primary, false) {
+                            SpecialKeyButton("=\\<", "SYM2", keyHeight, Modifier.weight(1.45f), false, glowTheme.primary, false) {
                                 layer = KeyboardLayer.SYMBOLS_EXTRA
                             }
                             SYM_R3.forEach { sym ->

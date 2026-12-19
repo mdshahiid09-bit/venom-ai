@@ -212,8 +212,7 @@ class VenomKeyboardService : InputMethodService() {
                 ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
             }
         } else {
-            ic.commitText("
-", 1)
+            ic.commitText("\n", 1)
         }
         triggerKeyFeedback()
         recordKeyFlash(keyId = "ENTER", label = "↵", isDelete = false)
@@ -328,8 +327,7 @@ class VenomKeyboardService : InputMethodService() {
                         val keyId = mapCharToKeyId(ch)
                         val bubble = when (ch) {
                             ' ' -> "␣"
-                            '
-' -> "↵"
+                            '\n' -> "↵"
                             else -> ch.toString()
                         }
                         recordKeyFlash(keyId, bubble, isDelete = false)
@@ -388,8 +386,7 @@ class VenomKeyboardService : InputMethodService() {
 
     private fun mapCharToKeyId(ch: Char): String = when {
         ch == ' ' -> "SPACE"
-        ch == '
-' -> "ENTER"
+        ch == '\n' -> "ENTER"
         ch == ',' -> "COMMA"
         ch == '.' -> "PERIOD"
         ch.isLetter() -> ch.uppercaseChar().toString()
