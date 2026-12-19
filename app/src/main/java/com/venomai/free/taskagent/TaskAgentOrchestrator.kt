@@ -2321,7 +2321,12 @@ class TaskAgentOrchestrator(
             append("1. Act like a real Antigravity CLI coding engineer in Termux/Linux: use your native file write, file edit, read, search, and bash/shell tools directly inside $workspaceDir to build, edit, test, and verify real code, websites, scripts, and documents.\n")
             append("2. NEVER output raw JSON tool wrappers, ANSI codes, or verbose internal CLI logs. Execute real files directly in $workspaceDir and verify they exist before finishing.\n")
             append("3. OUTPUT QUALITY & TECH STACK: For websites/apps, always write complete, responsive, modern, clean UI code (no placeholders, no TODOs, no half-finished stubs). Support BOTH clean HTML/CSS/JS and React + Vite apps. For React/Vite projects: create a clean project subfolder under $workspaceDir (unless asked to edit an EXISTING PROJECT), install/build cleanly, run `npm run build` to verify 0 errors, then serve the `dist/` build on a free localhost port and print the exact `http://localhost:<port>` preview URL.\n")
-            append("4. EXISTING PROJECT EDITS: When asked to edit or redesign an existing project, edit files DIRECTLY inside that project folder (do not create duplicate copies) and end with a concise change summary listing modified files.\n")
+            append("4. SURGICAL IN-PLACE EDITING (LIKE A SENIOR ENGINEER — NEVER REGENERATE): When asked to change a name, text, color, layout tweak, bug fix, or add a feature to an existing website/project:\n")
+            append("   - FIRST locate the exact file(s) and line(s) with search/grep/read.\n")
+            append("   - NEVER rewrite, regenerate, or re-scaffold the entire website or overwrite untouched files!\n")
+            append("   - Apply ONLY minimal, surgical in-place edits to the exact affected lines/components (keep all other code, styles, and assets 100% intact).\n")
+            append("   - Do NOT re-run `npm install` unless `package.json` actually changed; for React/Vite edits, only rebuild (`npm run build`) when needed to update `dist/`.\n")
+            append("   - End with a concise change summary listing the exact modified file(s) and lines/sections updated.\n")
             append("5. FINAL REPLY FORMAT: Give a short, crisp, well-structured summary (what was created/changed, exact folder/filename(s), and live preview URL if applicable) in plain text (avoid ugly raw markdown file links) in the user's preferred language.\n")
             append("5. If the user just greets you casually (e.g. 'hi', 'hello'), reply warmly and briefly without creating unnecessary files.\n")
             if (memContext.isNotBlank()) {
@@ -2615,13 +2620,34 @@ When all steps are complete, respond directly in natural ${cfg.preferredLanguage
     fun getInspectorStatusSummary(): String {
         val st = _uiState.value
         val pending = st.pendingConfirmation
+        val runningIds = st.runningSessionIds
         return when {
-            pending != null -> "Waiting for user confirmation: ${pending.summaryPrompt}"
-            st.isRunning -> "Task running: ${st.activeStepLabel ?: "Working..."} (Provider: ${st.config.primaryProvider.displayName} • ${st.config.primaryModel})"
-            st.messages.isEmpty() -> "No active task in Tasks tab."
+            pending != null -> "STATUS: WAITING_CONFIRMATION — ${pending.summaryPrompt}"
+            runningIds.isNotEmpty() -> {
+                val activeId = if (st.activeSessionId in runningIds) st.activeSessionId else runningIds.first()
+                val startMs = st.runningSessionStartMs[activeId] ?: System.currentTimeMillis()
+                val elapsedSec = ((System.currentTimeMillis() - startMs) / 1000L).coerceAtLeast(0L)
+                val stepLabel = st.runningSessionStepLabels[activeId] ?: st.activeStepLabel ?: "Starting..."
+                val recentSteps = (sessionLiveStepsMap[activeId] ?: st.liveWorkSteps)
+                    .takeLast(3)
+                    .joinToString(" -> ") { it.title.take(48) }
+                val projectInfo = activeWebsiteProjectDir?.let { " | Project: $it" }.orEmpty()
+                "STATUS: RUNNING (${runningIds.size} active session(s)) | Elapsed: ${elapsedSec}s | Current step: $stepLabel" +
+                    (if (recentSteps.isNotBlank()) " | Recent steps: $recentSteps" else "") +
+                    projectInfo +
+                    " | HONESTY_RULE: Report ONLY these exact facts; do NOT invent percentages or fake completion."
+            }
+            st.messages.isEmpty() -> "STATUS: IDLE — No active or past task in Tasks tab."
             else -> {
                 val last = st.messages.lastOrNull { it.role == TaskMessageRole.ASSISTANT }
-                "Idle. Last completed result: ${last?.text?.take(300) ?: "None"}"
+                val stateLabel = if (last?.isError == true) "FAILED" else "COMPLETED"
+                val files = last?.artifacts?.take(5)?.joinToString(", ") { it.displayName }.orEmpty()
+                val preview = last?.previewUrl?.takeIf { it.isNotBlank() }?.let { " | Preview: $it" }.orEmpty()
+                val summary = stripMarkdownForVoiceAndTranscript(last?.text.orEmpty()).take(280)
+                "STATUS: $stateLabel" +
+                    (if (files.isNotBlank()) " | Files: $files" else "") +
+                    preview +
+                    (if (summary.isNotBlank()) " | Summary: $summary" else "")
             }
         }
     }
