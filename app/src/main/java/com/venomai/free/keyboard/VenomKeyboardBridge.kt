@@ -57,22 +57,34 @@ object VenomKeyboardBridge {
 
     fun isKeyboardEnabledInSystem(context: Context): Boolean {
         val pkg = context.packageName
-        val enabled = Settings.Secure.getString(
-            context.contentResolver,
-            Settings.Secure.ENABLED_INPUT_METHODS
-        ).orEmpty()
-        return enabled.contains("$pkg/.keyboard.VenomKeyboardService") ||
-            enabled.contains("$pkg/com.venomai.free.keyboard.VenomKeyboardService")
+        return runCatching {
+            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                ?: return@runCatching false
+            imm.enabledInputMethodList.any { info ->
+                info.packageName == pkg ||
+                    info.serviceName.endsWith("VenomKeyboardService")
+            }
+        }.getOrDefault(false) || _isServiceBound.value
     }
 
     fun isKeyboardSelectedAsDefault(context: Context): Boolean {
         val pkg = context.packageName
-        val current = Settings.Secure.getString(
-            context.contentResolver,
-            Settings.Secure.DEFAULT_INPUT_METHOD
-        ).orEmpty()
-        return current.contains("$pkg/.keyboard.VenomKeyboardService") ||
-            current.contains("$pkg/com.venomai.free.keyboard.VenomKeyboardService")
+        if (_isServiceBound.value) return true
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val matched = runCatching {
+                val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                imm?.currentInputMethodInfo?.packageName == pkg
+            }.getOrDefault(false)
+            if (matched) return true
+        }
+        return runCatching {
+            val current = Settings.Secure.getString(
+                context.contentResolver,
+                Settings.Secure.DEFAULT_INPUT_METHOD
+            ).orEmpty()
+            current.contains("$pkg/.keyboard.VenomKeyboardService") ||
+                current.contains("$pkg/com.venomai.free.keyboard.VenomKeyboardService")
+        }.getOrDefault(false)
     }
 
     fun openSystemInputMethodSettings(context: Context) {
