@@ -196,7 +196,9 @@ class MainActivity : ComponentActivity() {
                 designTheme = UiDesignTheme.fromId(rootState.settings.uiDesignThemeId)
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    VenomRootApp(viewModel = viewModel)
+                    com.venomai.free.ui.onboarding.cinematic.CinematicOnboardingHost {
+                        VenomRootApp(viewModel = viewModel)
+                    }
                     if (agenticProgress.active && !isAppLocked && !isDecoyActive) {
                         Box(
                             modifier = Modifier
