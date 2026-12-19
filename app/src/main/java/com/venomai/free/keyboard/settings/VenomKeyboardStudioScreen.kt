@@ -51,8 +51,10 @@ import com.venomai.free.R
 import com.venomai.free.keyboard.KeyboardGlowTheme
 import com.venomai.free.keyboard.KeyboardHeightPreset
 import com.venomai.free.keyboard.KeyboardSpeedPreset
+import com.venomai.free.keyboard.KeyboardTranslatorLanguage
 import com.venomai.free.keyboard.VenomKeyboardBridge
 import com.venomai.free.keyboard.VenomKeyboardRepository
+import kotlinx.coroutines.delay
 import com.venomai.free.ui.components.GlassCard
 import com.venomai.free.ui.screens.SectionScaffold
 import com.venomai.free.ui.theme.VenomColors
@@ -69,9 +71,19 @@ fun VenomKeyboardStudioScreen(
     LaunchedEffect(Unit) { VenomKeyboardRepository.init(context) }
 
     val settings by VenomKeyboardRepository.settingsFlow.collectAsState()
+    val isServiceBound by VenomKeyboardBridge.isServiceBound.collectAsState()
     var enabledInSystem by remember { mutableStateOf(VenomKeyboardBridge.isKeyboardEnabledInSystem(context)) }
     var selectedAsDefault by remember { mutableStateOf(VenomKeyboardBridge.isKeyboardSelectedAsDefault(context)) }
     var testInput by remember { mutableStateOf("") }
+
+    // Live 500ms polling + isServiceBound so "2. Select" flips immediately to green "Active ✓"
+    LaunchedEffect(isServiceBound) {
+        while (true) {
+            enabledInSystem = VenomKeyboardBridge.isKeyboardEnabledInSystem(context)
+            selectedAsDefault = isServiceBound || VenomKeyboardBridge.isKeyboardSelectedAsDefault(context)
+            delay(500L)
+        }
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -190,7 +202,14 @@ fun VenomKeyboardStudioScreen(
                     )
                 }
                 OutlinedButton(
-                    onClick = { VenomKeyboardBridge.showKeyboardPicker(context) },
+                    onClick = {
+                        if (!enabledInSystem) {
+                            onShowMessage("Pehle '1. Enable' mein Venom Keyboard ko ON karo.")
+                            VenomKeyboardBridge.openSystemInputMethodSettings(context)
+                        } else {
+                            VenomKeyboardBridge.showKeyboardPicker(context)
+                        }
+                    },
                     modifier = Modifier.weight(1f),
                     border = BorderStroke(
                         1.dp,
@@ -334,6 +353,50 @@ fun VenomKeyboardStudioScreen(
             }
             StudioToggleRow("Soft Key Click Sound", settings.keySoundEnabled) { on ->
                 VenomKeyboardRepository.update(context) { it.copy(keySoundEnabled = on) }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+            Text(
+                text = "Universal Live Translator Target Language",
+                style = MaterialTheme.typography.labelMedium,
+                color = VenomColors.TextSecondary
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                KeyboardTranslatorLanguage.entries.forEach { lang ->
+                    val sel = settings.translatorTargetLanguage == lang
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (sel) VenomColors.CyanAccent.copy(alpha = 0.22f) else VenomColors.GlassFill)
+                            .border(
+                                1.dp,
+                                if (sel) VenomColors.CyanAccent else VenomColors.GlassBorderSubtle,
+                                RoundedCornerShape(10.dp)
+                            )
+                            .clickable {
+                                VenomKeyboardRepository.update(context) {
+                                    it.copy(translatorTargetLanguage = lang)
+                                }
+                                onShowMessage("Translator target set to ${lang.displayName}")
+                            }
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = lang.displayName,
+                            fontSize = 11.sp,
+                            fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                            color = if (sel) VenomColors.CyanAccent else VenomColors.TextSecondary,
+                            maxLines = 1
+                        )
+                    }
+                }
             }
         }
 

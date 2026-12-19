@@ -11,6 +11,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,12 +25,15 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +62,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -89,22 +94,27 @@ private val SYM2_R2 = listOf("£", "¢", "€", "¥", "^", "°", "=", "{", "}", 
 private val SYM2_R3 = listOf("%", "©", "®", "™", "✓", "[", "]")
 
 private val EMOJI_ROWS = listOf(
-    listOf("😊", "😂", "🔥", "❤️", "👍", "🙏", "😍", "😎"),
-    listOf("🤝", "🎉", "💯", "✨", "⚡", "🚀", "😭", "🥰"),
-    listOf("🤔", "👌", "🙌", "💪", "🤩", "😅", "🫡", "🌟")
+    listOf("😀", "😂", "🥰", "😍", "😎", "🤩", "😊", "😇"),
+    listOf("🤔", "😅", "😭", "🙏", "🤝", "👍", "👌", "🙌"),
+    listOf("🔥", "❤️", "💯", "✨", "⚡", "🚀", "🎉", "💪"),
+    listOf("🫡", "🌟", "👑", "💎", "🎯", "🥳", "🤗", "😴"),
+    listOf("💙", "💜", "💚", "🧡", "🤍", "🖤", "🌸", "☕")
 )
 
-// Gboard Material You Dark Obsidian palette
-private val BG_OBSIDIAN = Color(0xFF12151B)
-private val KEY_FILL = Color(0xFF282C35)
-private val KEY_PRESSED = Color(0xFF3A404D)
-private val KEY_SPECIAL_FILL = Color(0xFF1D2129)
-private val KEY_SPECIAL_PRESSED = Color(0xFF2C323E)
-private val KEY_TOP_RIM = Color(0x18FFFFFF)
+private val DEFAULT_SUGGESTIONS = listOf("hello", "haan bhai", "theek hai")
+
+// Real Gboard Dark palette
+private val BG_GBOARD_DARK = Color(0xFF1B1B1F)
+private val KEY_ALPHA_FILL = Color(0xFF3C3C42)
+private val KEY_ALPHA_PRESSED = Color(0xFF4F4F58)
+private val KEY_FUNC_FILL = Color(0xFF2B2B31)
+private val KEY_FUNC_PRESSED = Color(0xFF3A3A43)
+private val KEY_TOP_RIM = Color(0x1CFFFFFF)
 private val KEY_SHADOW = Color(0x66000000)
-private val KEY_TEXT = Color(0xFFF1F3F7)
-private val KEY_MUTED = Color(0xFF9AA3B2)
-private val POPUP_BG = Color(0xFF353B48)
+private val STRIP_DIVIDER = Color(0xFF383840)
+private val KEY_TEXT = Color(0xFFF1F3F6)
+private val KEY_MUTED = Color(0xFFA0A4AE)
+private val POPUP_BG = Color(0xFF45454E)
 private val ACTION_ICON_DARK = Color(0xFF0B1016)
 private val DELETE_GLOW = Color(0xFFFF5252)
 private val PRIVACY_GREEN = Color(0xFF34D399)
@@ -115,6 +125,7 @@ private val KEY_GAP_V = 7.dp
 private val BACKSPACE_INITIAL_DELAY_MS = 360L
 private val BACKSPACE_REPEAT_MS = 55L
 private val LONG_PRESS_DIGIT_MS = 340L
+private const val CURSOR_DRAG_STEP_PX = 24f
 
 @Composable
 fun VenomKeyboardView(
@@ -127,7 +138,12 @@ fun VenomKeyboardView(
     onStopTyping: () -> Unit,
     onUndo: () -> Unit,
     onPasteClipboard: () -> Unit,
+    onPasteClipboardText: (String) -> Unit = { _ -> onPasteClipboard() },
+    onClearClipboard: () -> Unit = {},
     onTranslateClipboard: () -> Unit,
+    onCycleTheme: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
+    onMoveCursor: (Int) -> Unit = {},
     onMicClick: () -> Unit,
     onClearMeaning: () -> Unit
 ) {
@@ -135,6 +151,7 @@ fun VenomKeyboardView(
     var shiftOnce by remember { mutableStateOf(false) }
     var capsLock by remember { mutableStateOf(false) }
     var lastShiftTapMs by remember { mutableLongStateOf(0L) }
+    var showClipboardDrawer by remember { mutableStateOf(false) }
 
     // User touch popup preview state
     var touchPopupKeyId by remember { mutableStateOf<String?>(null) }
@@ -152,64 +169,80 @@ fun VenomKeyboardView(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(BG_OBSIDIAN)
+            .background(BG_GBOARD_DARK)
             .navigationBarsPadding()
-            .padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 10.dp)
+            .padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 8.dp)
     ) {
-        // Sleek Minimal Top Toolbar (40dp)
-        TopAiStrip(
-            settings = settings,
-            liveState = liveState,
-            onStopTyping = onStopTyping,
-            onUndo = onUndo,
-            onPasteClipboard = onPasteClipboard,
-            onTranslateClipboard = onTranslateClipboard,
+        // Row 1 — Top Gboard Icon Toolbar (42dp, 7 evenly spaced icons)
+        GboardIconToolbar(
+            glowPrimary = glowTheme.primary,
+            isTyping = liveState.isTyping,
+            isEmojiOpen = layer == KeyboardLayer.EMOJI,
+            isTranslatorActive = liveState.translatorModeActive,
+            isClipboardOpen = showClipboardDrawer,
+            isPrivacyLocked = liveState.isPrivacyLocked,
+            onSparkOrStopClick = {
+                if (liveState.isTyping) {
+                    onStopTyping()
+                } else {
+                    onTranslateClipboard()
+                }
+            },
+            onEmojiClick = {
+                showClipboardDrawer = false
+                layer = if (layer == KeyboardLayer.EMOJI) KeyboardLayer.ALPHA else KeyboardLayer.EMOJI
+            },
+            onTranslateClick = {
+                showClipboardDrawer = false
+                onTranslateClipboard()
+            },
+            onClipboardClick = {
+                if (!liveState.isPrivacyLocked) {
+                    showClipboardDrawer = !showClipboardDrawer
+                }
+            },
+            onSettingsClick = onOpenSettings,
+            onCycleThemeClick = onCycleTheme,
             onMicClick = onMicClick
         )
 
-        // Optional compact Hinglish meaning preview strip (Translator Mode)
+        // Row 2 — 3-Column Gboard Suggestion / Context Strip (38dp)
+        GboardSuggestionStrip(
+            liveState = liveState,
+            glowPrimary = glowTheme.primary,
+            targetLangLabel = settings.translatorTargetLanguage.displayName,
+            onPasteClipboard = onPasteClipboard,
+            onCommitSuggestion = { word -> onCommitText("$word ", "SUGGEST") },
+            onTranslate = onTranslateClipboard,
+            onUndo = onUndo,
+            onStopTyping = onStopTyping,
+            onClearMeaning = onClearMeaning
+        )
+
+        // Inline Clipboard Drawer Panel (blocked on Password/OTP fields)
         AnimatedVisibility(
-            visible = !liveState.meaningPreview.isNullOrBlank() && !liveState.isPrivacyLocked,
-            enter = fadeIn(tween(150)),
-            exit = fadeOut(tween(150))
+            visible = showClipboardDrawer && !liveState.isPrivacyLocked,
+            enter = fadeIn(tween(130)),
+            exit = fadeOut(tween(130))
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 3.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(KEY_SPECIAL_FILL)
-                    .border(0.75.dp, glowTheme.primary.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = liveState.meaningPreview.orEmpty(),
-                    color = KEY_TEXT.copy(alpha = 0.92f),
-                    fontSize = 11.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Box(
-                    modifier = Modifier
-                        .size(22.dp)
-                        .clip(CircleShape)
-                        .clickable { onClearMeaning() },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_close),
-                        contentDescription = "Clear meaning",
-                        tint = KEY_MUTED,
-                        modifier = Modifier.size(13.dp)
-                    )
-                }
-            }
+            ClipboardDrawerPanel(
+                snippets = liveState.clipboardHistory.ifEmpty {
+                    liveState.clipboardPreview?.let { listOf(it) }.orEmpty()
+                },
+                accentColor = glowTheme.primary,
+                onPasteItem = { snippet ->
+                    onPasteClipboardText(snippet)
+                    showClipboardDrawer = false
+                },
+                onClearAll = {
+                    onClearClipboard()
+                    showClipboardDrawer = false
+                },
+                onClose = { showClipboardDrawer = false }
+            )
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(5.dp))
 
         // Main Keyboard Grid + Live Neon Ribbon Trail + Floating Preview Popup
         Box(
@@ -290,12 +323,10 @@ fun VenomKeyboardView(
                                 glowSecondary = glowTheme.secondary,
                                 onKeyPositioned = updateKeyCenter,
                                 onPressPopup = onUserPressChange
-                            ) { k, _ ->
-                                onCommitText(k, k)
-                            }
+                            ) { k, _ -> onCommitText(k, k) }
                         }
 
-                        // Row 1: Q-P with subtle 1-0 digit hints & long-press when Number Row is OFF
+                        // Top Row (Q-P) with subtle 1-0 digit hints & long-press when Number Row is OFF
                         KeyRow(
                             keys = ALPHA_R1.map { if (upperCase) it else it.lowercase() },
                             keyIds = ALPHA_R1,
@@ -309,9 +340,7 @@ fun VenomKeyboardView(
                             onPressPopup = onUserPressChange,
                             onLongPressKey = if (!settings.showNumberRow) {
                                 { _, _, hint ->
-                                    if (!hint.isNullOrEmpty()) {
-                                        onCommitText(hint, hint)
-                                    }
+                                    if (!hint.isNullOrEmpty()) onCommitText(hint, hint)
                                 }
                             } else {
                                 null
@@ -321,11 +350,11 @@ fun VenomKeyboardView(
                             if (shiftOnce && !capsLock) shiftOnce = false
                         }
 
-                        // Row 2: A-L with authentic Gboard half-key side inset (19dp)
+                        // Middle Row (A-L) with authentic Gboard 18dp half-key inset
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 19.dp),
+                                .padding(horizontal = 18.dp),
                             horizontalArrangement = Arrangement.spacedBy(KEY_GAP_H)
                         ) {
                             ALPHA_R2.forEach { id ->
@@ -357,7 +386,7 @@ fun VenomKeyboardView(
                             SpecialKeyButton(
                                 keyId = "SHIFT",
                                 height = keyHeight,
-                                modifier = Modifier.weight(1.45f),
+                                modifier = Modifier.weight(1.48f),
                                 active = shiftActive,
                                 accentColor = glowTheme.primary,
                                 isGlowActive = false,
@@ -402,7 +431,7 @@ fun VenomKeyboardView(
 
                             BackspaceKeyButton(
                                 height = keyHeight,
-                                modifier = Modifier.weight(1.45f),
+                                modifier = Modifier.weight(1.48f),
                                 isGlowActive = liveState.activeKeyId == "BACKSPACE",
                                 onPositioned = { updateKeyCenter("BACKSPACE", it) },
                                 onBackspace = onBackspace
@@ -443,7 +472,7 @@ fun VenomKeyboardView(
                                 label = "=\\<",
                                 keyId = "SYM2",
                                 height = keyHeight,
-                                modifier = Modifier.weight(1.45f),
+                                modifier = Modifier.weight(1.48f),
                                 active = false,
                                 accentColor = glowTheme.primary,
                                 isGlowActive = false
@@ -467,7 +496,7 @@ fun VenomKeyboardView(
 
                             BackspaceKeyButton(
                                 height = keyHeight,
-                                modifier = Modifier.weight(1.45f),
+                                modifier = Modifier.weight(1.48f),
                                 isGlowActive = liveState.activeKeyId == "BACKSPACE",
                                 onPositioned = { updateKeyCenter("BACKSPACE", it) },
                                 onBackspace = onBackspace
@@ -508,7 +537,7 @@ fun VenomKeyboardView(
                                 label = "?123",
                                 keyId = "SYM1",
                                 height = keyHeight,
-                                modifier = Modifier.weight(1.45f),
+                                modifier = Modifier.weight(1.48f),
                                 active = false,
                                 accentColor = glowTheme.primary,
                                 isGlowActive = false
@@ -532,7 +561,7 @@ fun VenomKeyboardView(
 
                             BackspaceKeyButton(
                                 height = keyHeight,
-                                modifier = Modifier.weight(1.45f),
+                                modifier = Modifier.weight(1.48f),
                                 isGlowActive = liveState.activeKeyId == "BACKSPACE",
                                 onPositioned = { updateKeyCenter("BACKSPACE", it) },
                                 onBackspace = onBackspace
@@ -541,32 +570,53 @@ fun VenomKeyboardView(
                     }
 
                     KeyboardLayer.EMOJI -> {
-                        EMOJI_ROWS.forEachIndexed { rIdx, row ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(KEY_GAP_H)
+                        // Scrollable Emoji Picker + quick Backspace inside emoji view
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(keyHeight * 3 + KEY_GAP_V * 2)
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(KEY_GAP_V)
                             ) {
-                                row.forEachIndexed { cIdx, em ->
-                                    val emId = "EM_${rIdx}_$cIdx"
-                                    KeyButton(
-                                        label = em,
-                                        keyId = emId,
-                                        height = keyHeight,
-                                        fontSizeSp = 22f,
-                                        modifier = Modifier.weight(1f),
-                                        liveState = liveState,
-                                        glowPrimary = glowTheme.primary,
-                                        glowSecondary = glowTheme.secondary,
-                                        onPositioned = { updateKeyCenter(emId, it) },
-                                        onPressPopup = { lbl -> onUserPressChange(emId, lbl) }
-                                    ) { onCommitText(em, "EMOJI") }
+                                EMOJI_ROWS.forEachIndexed { rIdx, row ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(KEY_GAP_H)
+                                    ) {
+                                        row.forEachIndexed { cIdx, em ->
+                                            val emId = "EM_${rIdx}_$cIdx"
+                                            KeyButton(
+                                                label = em,
+                                                keyId = emId,
+                                                height = keyHeight,
+                                                fontSizeSp = 22f,
+                                                modifier = Modifier.weight(1f),
+                                                liveState = liveState,
+                                                glowPrimary = glowTheme.primary,
+                                                glowSecondary = glowTheme.secondary,
+                                                onPositioned = { updateKeyCenter(emId, it) },
+                                                onPressPopup = { lbl -> onUserPressChange(emId, lbl) }
+                                            ) { onCommitText(em, "EMOJI") }
+                                        }
+                                    }
                                 }
                             }
+                            BackspaceKeyButton(
+                                height = keyHeight * 0.85f,
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .width(56.dp)
+                                    .padding(end = 2.dp, bottom = 2.dp),
+                                isGlowActive = liveState.activeKeyId == "BACKSPACE",
+                                onPositioned = { updateKeyCenter("BACKSPACE", it) },
+                                onBackspace = onBackspace
+                            )
                         }
                     }
                 }
 
-                // Bottom Row: ?123 | , | Emoji | Globe | Spacebar | . | Accent Action Pill
+                // Bottom Row: Pill ?123 | , | Emoji | Wide Spacebar (swipe cursor!) | . | Solid Accent Enter Pill
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(KEY_GAP_H),
@@ -576,7 +626,7 @@ fun VenomKeyboardView(
                         label = if (layer == KeyboardLayer.ALPHA) "?123" else "ABC",
                         keyId = "MODE",
                         height = keyHeight,
-                        modifier = Modifier.weight(1.42f),
+                        modifier = Modifier.weight(1.48f),
                         active = layer != KeyboardLayer.ALPHA,
                         accentColor = glowTheme.primary,
                         isGlowActive = false
@@ -589,7 +639,7 @@ fun VenomKeyboardView(
                         keyId = "COMMA",
                         height = keyHeight,
                         fontSizeSp = 20f,
-                        modifier = Modifier.weight(0.90f),
+                        modifier = Modifier.weight(0.92f),
                         liveState = liveState,
                         glowPrimary = glowTheme.primary,
                         glowSecondary = glowTheme.secondary,
@@ -601,7 +651,7 @@ fun VenomKeyboardView(
                     SpecialKeyButton(
                         keyId = "EMOJI_TOGGLE",
                         height = keyHeight,
-                        modifier = Modifier.weight(0.92f),
+                        modifier = Modifier.weight(0.95f),
                         active = layer == KeyboardLayer.EMOJI,
                         accentColor = glowTheme.primary,
                         isGlowActive = false,
@@ -612,27 +662,16 @@ fun VenomKeyboardView(
                         EmojiVectorIcon(tint = tint, modifier = Modifier.size(20.dp))
                     }
 
-                    SpecialKeyButton(
-                        keyId = "GLOBE",
-                        height = keyHeight,
-                        modifier = Modifier.weight(0.92f),
-                        active = false,
-                        accentColor = glowTheme.primary,
-                        isGlowActive = false,
-                        onClick = onSwitchKeyboard
-                    ) { tint ->
-                        GlobeVectorIcon(tint = tint, modifier = Modifier.size(19.dp))
-                    }
-
                     SpacebarKey(
                         height = keyHeight,
-                        modifier = Modifier.weight(3.4f),
+                        modifier = Modifier.weight(4.1f),
                         isAiActive = liveState.activeKeyId == "SPACE",
                         isAiTyping = liveState.isTyping,
                         glowPrimary = glowTheme.primary,
                         onPositioned = { updateKeyCenter("SPACE", it) },
                         onTap = { onCommitText(" ", "SPACE") },
-                        onLongPress = onSwitchKeyboard
+                        onLongPress = onSwitchKeyboard,
+                        onHorizontalMoveCursor = onMoveCursor
                     )
 
                     KeyButton(
@@ -640,7 +679,7 @@ fun VenomKeyboardView(
                         keyId = "PERIOD",
                         height = keyHeight,
                         fontSizeSp = 20f,
-                        modifier = Modifier.weight(0.90f),
+                        modifier = Modifier.weight(0.92f),
                         liveState = liveState,
                         glowPrimary = glowTheme.primary,
                         glowSecondary = glowTheme.secondary,
@@ -651,7 +690,7 @@ fun VenomKeyboardView(
 
                     ActionEnterKeyButton(
                         height = keyHeight,
-                        modifier = Modifier.weight(1.45f),
+                        modifier = Modifier.weight(1.48f),
                         imeActionLabel = liveState.imeActionLabel,
                         accentColor = glowTheme.primary,
                         onClick = onEnterAction
@@ -668,19 +707,19 @@ fun VenomKeyboardView(
             val popupCenter = popupKeyId?.let { keyCenters[it] }
 
             if (popupCenter != null && !popupLabel.isNullOrEmpty() && popupKeyId != "SPACE" && popupKeyId != "BACKSPACE") {
-                val popupWidthDp = 46.dp
-                val popupHeightDp = 52.dp
+                val popupWidthDp = 48.dp
+                val popupHeightDp = 54.dp
                 val halfW = with(density) { popupWidthDp.toPx() / 2f }
+                val popupWidthPx = with(density) { popupWidthDp.toPx() }
+                val maxPopupX = (gridWidthPx - popupWidthPx).roundToInt().coerceAtLeast(0)
                 val liftPx = with(density) { (keyHeight / 2f + popupHeightDp + 6.dp).toPx() }
                 val isDeleteAccent = isAiPopup && liveState.activeKeyIsDelete
                 val rimColor = when {
                     isDeleteAccent -> DELETE_GLOW
                     isAiPopup -> glowTheme.primary
-                    else -> Color(0x30FFFFFF)
+                    else -> Color(0x36FFFFFF)
                 }
 
-                val popupWidthPx = with(density) { popupWidthDp.toPx() }
-                val maxPopupX = (gridWidthPx - popupWidthPx).roundToInt().coerceAtLeast(0)
                 Box(
                     modifier = Modifier
                         .zIndex(8f)
@@ -715,197 +754,447 @@ fun VenomKeyboardView(
     }
 }
 
+// ---------------------------------------------------------------------------
+// Row 1 — Top Gboard Icon Toolbar (42dp, 7 evenly spaced icons)
+// ---------------------------------------------------------------------------
+
 @Composable
-private fun TopAiStrip(
-    settings: VenomKeyboardSettings,
-    liveState: VenomKeyboardLiveState,
-    onStopTyping: () -> Unit,
-    onUndo: () -> Unit,
-    onPasteClipboard: () -> Unit,
-    onTranslateClipboard: () -> Unit,
+private fun GboardIconToolbar(
+    glowPrimary: Color,
+    isTyping: Boolean,
+    isEmojiOpen: Boolean,
+    isTranslatorActive: Boolean,
+    isClipboardOpen: Boolean,
+    isPrivacyLocked: Boolean,
+    onSparkOrStopClick: () -> Unit,
+    onEmojiClick: () -> Unit,
+    onTranslateClick: () -> Unit,
+    onClipboardClick: () -> Unit,
+    onSettingsClick: () -> Unit,
+    onCycleThemeClick: () -> Unit,
     onMicClick: () -> Unit
 ) {
-    val glow = settings.glowTheme
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(40.dp)
+            .height(42.dp)
             .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.SpaceEvenly
     ) {
-        // Left circular spark button (switches to STOP close button during AI typing)
-        Box(
-            modifier = Modifier
-                .size(32.dp)
-                .clip(CircleShape)
-                .background(if (liveState.isTyping) DELETE_GLOW.copy(alpha = 0.22f) else KEY_SPECIAL_FILL)
-                .border(
-                    width = 0.75.dp,
-                    color = if (liveState.isTyping) DELETE_GLOW.copy(alpha = 0.65f) else KEY_TOP_RIM,
-                    shape = CircleShape
-                )
-                .clickable {
-                    if (liveState.isTyping) onStopTyping()
-                },
-            contentAlignment = Alignment.Center
+        // 1. Venom Spark / STOP button
+        ToolbarIconButton(
+            active = isTyping,
+            activeBg = DELETE_GLOW.copy(alpha = 0.24f),
+            onClick = onSparkOrStopClick
         ) {
             Icon(
                 painter = painterResource(
-                    id = if (liveState.isTyping) R.drawable.ic_close else R.drawable.ic_spark
+                    id = if (isTyping) R.drawable.ic_close else R.drawable.ic_spark
                 ),
-                contentDescription = if (liveState.isTyping) "Stop AI typing" else "Venom AI",
-                tint = if (liveState.isTyping) DELETE_GLOW else glow.primary,
-                modifier = Modifier.size(16.dp)
+                contentDescription = if (isTyping) "Stop AI typing" else "Venom AI",
+                tint = if (isTyping) DELETE_GLOW else glowPrimary,
+                modifier = Modifier.size(19.dp)
             )
         }
 
-        // Center rounded status / clipboard pill
-        val centerClickable = !liveState.isPrivacyLocked &&
-            !liveState.isTyping &&
-            !liveState.clipboardPreview.isNullOrBlank()
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .height(30.dp)
-                .clip(RoundedCornerShape(15.dp))
-                .background(KEY_SPECIAL_FILL)
-                .border(
-                    width = 0.5.dp,
-                    color = when {
-                        liveState.isPrivacyLocked -> PRIVACY_GREEN.copy(alpha = 0.35f)
-                        liveState.isTyping -> glow.primary.copy(alpha = 0.45f)
-                        else -> KEY_TOP_RIM
-                    },
-                    shape = RoundedCornerShape(15.dp)
-                )
-                .then(if (centerClickable) Modifier.clickable { onPasteClipboard() } else Modifier)
-                .padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        // 2. Emoji toggle
+        ToolbarIconButton(
+            active = isEmojiOpen,
+            activeBg = glowPrimary.copy(alpha = 0.18f),
+            onClick = onEmojiClick
         ) {
-            when {
-                liveState.isPrivacyLocked -> {
+            EmojiVectorIcon(
+                tint = if (isEmojiOpen) glowPrimary else KEY_TEXT.copy(alpha = 0.85f),
+                modifier = Modifier.size(20.dp)
+            )
+        }
+
+        // 3. Translate quick-toggle
+        ToolbarIconButton(
+            active = isTranslatorActive,
+            activeBg = glowPrimary.copy(alpha = 0.18f),
+            onClick = onTranslateClick
+        ) {
+            TranslateVectorIcon(
+                tint = if (isTranslatorActive) glowPrimary else KEY_TEXT.copy(alpha = 0.85f),
+                modifier = Modifier.size(20.dp)
+            )
+        }
+
+        // 4. Clipboard drawer toggle
+        ToolbarIconButton(
+            active = isClipboardOpen,
+            activeBg = glowPrimary.copy(alpha = 0.18f),
+            onClick = onClipboardClick
+        ) {
+            Icon(
+                painter = painterResource(id = R.drawable.ic_copy),
+                contentDescription = "Clipboard",
+                tint = when {
+                    isPrivacyLocked -> KEY_MUTED.copy(alpha = 0.4f)
+                    isClipboardOpen -> glowPrimary
+                    else -> KEY_TEXT.copy(alpha = 0.85f)
+                },
+                modifier = Modifier.size(18.dp)
+            )
+        }
+
+        // 5. Settings gear
+        ToolbarIconButton(
+            active = false,
+            activeBg = Color.Transparent,
+            onClick = onSettingsClick
+        ) {
+            Icon(
+                painter = painterResource(id = R.drawable.ic_settings),
+                contentDescription = "Keyboard Settings",
+                tint = KEY_TEXT.copy(alpha = 0.85f),
+                modifier = Modifier.size(19.dp)
+            )
+        }
+
+        // 6. Theme / Palette quick-cycle
+        ToolbarIconButton(
+            active = false,
+            activeBg = Color.Transparent,
+            onClick = onCycleThemeClick
+        ) {
+            PaletteVectorIcon(
+                tint = glowPrimary,
+                modifier = Modifier.size(19.dp)
+            )
+        }
+
+        // 7. Mic voice input
+        ToolbarIconButton(
+            active = false,
+            activeBg = Color.Transparent,
+            onClick = onMicClick
+        ) {
+            Icon(
+                painter = painterResource(id = R.drawable.ic_mic),
+                contentDescription = "Voice input",
+                tint = if (isPrivacyLocked) KEY_MUTED.copy(alpha = 0.4f) else KEY_TEXT.copy(alpha = 0.9f),
+                modifier = Modifier.size(19.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ToolbarIconButton(
+    active: Boolean,
+    activeBg: Color,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .clip(CircleShape)
+            .background(if (active) activeBg else Color.Transparent)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        content()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Row 2 — 3-Column Gboard Suggestion / Context Strip (38dp)
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun GboardSuggestionStrip(
+    liveState: VenomKeyboardLiveState,
+    glowPrimary: Color,
+    targetLangLabel: String,
+    onPasteClipboard: () -> Unit,
+    onCommitSuggestion: (String) -> Unit,
+    onTranslate: () -> Unit,
+    onUndo: () -> Unit,
+    onStopTyping: () -> Unit,
+    onClearMeaning: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(38.dp)
+            .padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        when {
+            liveState.isPrivacyLocked -> {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
                     Icon(
                         painter = painterResource(id = R.drawable.ic_shield),
                         contentDescription = "Privacy Lock",
                         tint = PRIVACY_GREEN,
-                        modifier = Modifier.size(13.dp)
+                        modifier = Modifier.size(14.dp)
                     )
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Privacy Lock • OTP Safe",
+                        text = "Privacy Lock ON • Password / OTP Safe",
                         color = PRIVACY_GREEN,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                liveState.isTyping -> {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(glow.primary)
-                    )
-                    Text(
-                        text = "${liveState.statusText.ifBlank { "VENOM LIVE" }} • ${liveState.currentWpm} WPM",
-                        color = glow.primary,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                !liveState.clipboardPreview.isNullOrBlank() -> {
-                    Text(
-                        text = liveState.clipboardPreview,
-                        color = KEY_TEXT.copy(alpha = 0.82f),
-                        fontSize = 11.5.sp,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                else -> {
-                    Text(
-                        text = "Venom AI",
-                        color = KEY_MUTED,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        softWrap = false
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
-        }
 
-        // Clean compact Undo & Translate pills
-        if (!liveState.isPrivacyLocked && (liveState.canUndo || liveState.isTyping)) {
-            ToolbarPill(label = "Undo", textColor = KEY_TEXT.copy(alpha = 0.9f), onClick = onUndo)
-        }
-        if (!liveState.isPrivacyLocked && !liveState.isTyping && !liveState.clipboardPreview.isNullOrBlank()) {
-            ToolbarPill(
-                label = "Translate",
-                textColor = glow.primary,
-                onClick = onTranslateClipboard
-            )
-        }
+            liveState.isTyping -> {
+                Row(
+                    modifier = Modifier
+                        .weight(1.8f)
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(glowPrimary)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "${liveState.statusText.ifBlank { "VENOM LIVE" }} • ${liveState.currentWpm} WPM",
+                        color = glowPrimary,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                StripDivider()
+                StripCell(
+                    text = "Undo",
+                    color = KEY_TEXT,
+                    modifier = Modifier.weight(0.7f),
+                    onClick = onUndo
+                )
+                StripDivider()
+                StripCell(
+                    text = "STOP",
+                    color = DELETE_GLOW,
+                    bold = true,
+                    modifier = Modifier.weight(0.7f),
+                    onClick = onStopTyping
+                )
+            }
 
-        // Right circular mic button
-        Box(
-            modifier = Modifier
-                .size(32.dp)
-                .clip(CircleShape)
-                .background(KEY_SPECIAL_FILL)
-                .border(0.75.dp, KEY_TOP_RIM, CircleShape)
-                .clickable { onMicClick() },
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                painter = painterResource(id = R.drawable.ic_mic),
-                contentDescription = "Voice input",
-                tint = KEY_TEXT.copy(alpha = 0.9f),
-                modifier = Modifier.size(16.dp)
-            )
+            !liveState.meaningPreview.isNullOrBlank() -> {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(glowPrimary.copy(alpha = 0.12f))
+                        .border(0.5.dp, glowPrimary.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = liveState.meaningPreview,
+                        color = KEY_TEXT.copy(alpha = 0.94f),
+                        fontSize = 11.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onClearMeaning),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_close),
+                            contentDescription = "Clear meaning",
+                            tint = KEY_MUTED,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
+                }
+            }
+
+            else -> {
+                val clip = liveState.clipboardPreview
+                if (!clip.isNullOrBlank()) {
+                    StripCell(
+                        text = clip,
+                        color = KEY_TEXT.copy(alpha = 0.88f),
+                        modifier = Modifier.weight(1.4f),
+                        onClick = onPasteClipboard
+                    )
+                } else {
+                    StripCell(
+                        text = DEFAULT_SUGGESTIONS[0],
+                        color = KEY_TEXT.copy(alpha = 0.82f),
+                        modifier = Modifier.weight(1f),
+                        onClick = { onCommitSuggestion(DEFAULT_SUGGESTIONS[0]) }
+                    )
+                }
+                StripDivider()
+                StripCell(
+                    text = if (liveState.canUndo) "Undo" else DEFAULT_SUGGESTIONS[1],
+                    color = if (liveState.canUndo) glowPrimary else KEY_TEXT.copy(alpha = 0.9f),
+                    bold = liveState.canUndo,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        if (liveState.canUndo) onUndo() else onCommitSuggestion(DEFAULT_SUGGESTIONS[1])
+                    }
+                )
+                StripDivider()
+                StripCell(
+                    text = if (!clip.isNullOrBlank()) "Translate → $targetLangLabel" else DEFAULT_SUGGESTIONS[2],
+                    color = if (!clip.isNullOrBlank()) glowPrimary else KEY_TEXT.copy(alpha = 0.82f),
+                    modifier = Modifier.weight(if (!clip.isNullOrBlank()) 1.2f else 1f),
+                    onClick = {
+                        if (!clip.isNullOrBlank()) onTranslate() else onCommitSuggestion(DEFAULT_SUGGESTIONS[2])
+                    }
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun ToolbarPill(
-    label: String,
-    textColor: Color,
+private fun StripDivider() {
+    Box(
+        modifier = Modifier
+            .width(1.dp)
+            .height(18.dp)
+            .background(STRIP_DIVIDER)
+    )
+}
+
+@Composable
+private fun StripCell(
+    text: String,
+    color: Color,
+    bold: Boolean = false,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     Box(
-        modifier = Modifier
-            .height(28.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(KEY_SPECIAL_FILL)
-            .border(0.5.dp, KEY_TOP_RIM, RoundedCornerShape(14.dp))
+        modifier = modifier
+            .height(34.dp)
+            .clip(RoundedCornerShape(6.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
-            text = label,
-            color = textColor,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Medium,
+            text = text,
+            color = color,
+            fontSize = 12.sp,
+            fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal,
             maxLines = 1,
-            softWrap = false
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
         )
     }
 }
+
+// ---------------------------------------------------------------------------
+// Inline Clipboard Drawer Panel
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun ClipboardDrawerPanel(
+    snippets: List<String>,
+    accentColor: Color,
+    onPasteItem: (String) -> Unit,
+    onClearAll: () -> Unit,
+    onClose: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 2.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(KEY_FUNC_FILL)
+            .border(0.5.dp, KEY_TOP_RIM, RoundedCornerShape(10.dp))
+            .padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "Clipboard",
+                color = KEY_TEXT,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (snippets.isNotEmpty()) {
+                    Text(
+                        text = "Clear",
+                        color = DELETE_GLOW,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.clickable(onClick = onClearAll)
+                    )
+                }
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_close),
+                    contentDescription = "Close clipboard",
+                    tint = KEY_MUTED,
+                    modifier = Modifier
+                        .size(15.dp)
+                        .clickable(onClick = onClose)
+                )
+            }
+        }
+        if (snippets.isEmpty()) {
+            Text(
+                text = "No copied text yet.",
+                color = KEY_MUTED,
+                fontSize = 11.sp,
+                modifier = Modifier.padding(vertical = 4.dp)
+            )
+        } else {
+            snippets.take(4).forEach { snippet ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(KEY_ALPHA_FILL)
+                        .clickable { onPasteItem(snippet) }
+                        .padding(horizontal = 10.dp, vertical = 7.dp)
+                ) {
+                    Text(
+                        text = snippet,
+                        color = KEY_TEXT,
+                        fontSize = 11.5.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Key Rows & Keycaps
+// ---------------------------------------------------------------------------
 
 @Composable
 private fun KeyRow(
@@ -986,9 +1275,9 @@ private fun KeyButton(
     )
     val keyShape = RoundedCornerShape(KEY_CORNER)
     val baseFill = when {
-        useSpecialFill -> if (isPressed) KEY_SPECIAL_PRESSED else KEY_SPECIAL_FILL
-        isPressed -> KEY_PRESSED
-        else -> KEY_FILL
+        useSpecialFill -> if (isPressed) KEY_FUNC_PRESSED else KEY_FUNC_FILL
+        isPressed -> KEY_ALPHA_PRESSED
+        else -> KEY_ALPHA_FILL
     }
 
     Box(
@@ -1055,7 +1344,7 @@ private fun KeyButton(
         if (!hint.isNullOrEmpty()) {
             Text(
                 text = hint,
-                color = KEY_MUTED.copy(alpha = 0.72f),
+                color = KEY_MUTED.copy(alpha = 0.8f),
                 fontSize = 9.sp,
                 fontWeight = FontWeight.Normal,
                 maxLines = 1,
@@ -1085,11 +1374,15 @@ private fun SpacebarKey(
     glowPrimary: Color,
     onPositioned: (Offset) -> Unit,
     onTap: () -> Unit,
-    onLongPress: () -> Unit
+    onLongPress: () -> Unit,
+    onHorizontalMoveCursor: (Int) -> Unit
 ) {
     var isPressed by remember { mutableStateOf(false) }
+    var dragAccum by remember { mutableFloatStateOf(0f) }
+    var draggedCursor by remember { mutableStateOf(false) }
     val latestTap by rememberUpdatedState(onTap)
     val latestLongPress by rememberUpdatedState(onLongPress)
+    val latestMoveCursor by rememberUpdatedState(onHorizontalMoveCursor)
     val scope = rememberCoroutineScope()
     val keyShape = RoundedCornerShape(KEY_CORNER)
 
@@ -1101,8 +1394,8 @@ private fun SpacebarKey(
             .background(
                 when {
                     isAiActive -> glowPrimary.copy(alpha = 0.28f)
-                    isPressed -> KEY_PRESSED
-                    else -> KEY_FILL
+                    isPressed -> KEY_ALPHA_PRESSED
+                    else -> KEY_ALPHA_FILL
                 }
             )
             .keyTopRim(
@@ -1115,22 +1408,45 @@ private fun SpacebarKey(
                 val p = coords.positionInRoot()
                 onPositioned(Offset(p.x + coords.size.width / 2f, p.y + coords.size.height / 2f))
             }
-            .pointerInput("SPACE") {
+            .pointerInput("SPACE_SWIPE") {
+                detectHorizontalDragGestures(
+                    onDragStart = {
+                        dragAccum = 0f
+                        draggedCursor = false
+                        isPressed = true
+                    },
+                    onHorizontalDrag = { _, dragAmount ->
+                        dragAccum += dragAmount
+                        val steps = (dragAccum / CURSOR_DRAG_STEP_PX).toInt()
+                        if (steps != 0) {
+                            draggedCursor = true
+                            dragAccum -= steps * CURSOR_DRAG_STEP_PX
+                            latestMoveCursor(steps)
+                        }
+                    },
+                    onDragEnd = { isPressed = false },
+                    onDragCancel = { isPressed = false }
+                )
+            }
+            .pointerInput("SPACE_TAP") {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
                     isPressed = true
                     var lpFired = false
                     val lpJob = scope.launch {
-                        delay(420L)
-                        lpFired = true
-                        latestLongPress()
+                        delay(450L)
+                        if (!draggedCursor) {
+                            lpFired = true
+                            latestLongPress()
+                        }
                     }
                     val up = waitForUpOrCancellation()
                     lpJob.cancel()
                     isPressed = false
-                    if (up != null && !lpFired) {
+                    if (up != null && !lpFired && !draggedCursor) {
                         latestTap()
                     }
+                    draggedCursor = false
                 }
             },
         contentAlignment = Alignment.Center
@@ -1138,7 +1454,7 @@ private fun SpacebarKey(
         Text(
             text = if (isAiTyping) "VENOM LIVE" else "English / Hinglish",
             color = if (isAiActive || isAiTyping) glowPrimary else KEY_MUTED,
-            fontSize = if (isAiTyping) 10.5.sp else 11.sp,
+            fontSize = if (isAiTyping) 10.5.sp else 11.5.sp,
             fontWeight = if (isAiTyping) FontWeight.SemiBold else FontWeight.Normal,
             letterSpacing = if (isAiTyping) 0.6.sp else 0.sp,
             maxLines = 1,
@@ -1181,8 +1497,8 @@ private fun BackspaceKeyButton(
             .background(
                 when {
                     isGlowActive -> DELETE_GLOW.copy(alpha = 0.34f)
-                    isPressed -> KEY_SPECIAL_PRESSED
-                    else -> KEY_SPECIAL_FILL
+                    isPressed -> KEY_FUNC_PRESSED
+                    else -> KEY_FUNC_FILL
                 }
             )
             .keyTopRim(
@@ -1282,8 +1598,8 @@ private fun SpecialKeyButton(
                 when {
                     isGlowActive -> accentColor.copy(alpha = 0.34f)
                     active -> accentColor.copy(alpha = 0.22f)
-                    isPressed -> KEY_SPECIAL_PRESSED
-                    else -> KEY_SPECIAL_FILL
+                    isPressed -> KEY_FUNC_PRESSED
+                    else -> KEY_FUNC_FILL
                 }
             )
             .keyTopRim(
@@ -1326,12 +1642,12 @@ private fun ActionEnterKeyButton(
     var isPressed by remember { mutableStateOf(false) }
     val latestClick by rememberUpdatedState(onClick)
     val actionLower = imeActionLabel.trim().lowercase()
-    val pillShape = RoundedCornerShape(KEY_CORNER + 2.dp)
+    val pillShape = RoundedCornerShape(height / 2f)
 
     Box(
         modifier = modifier
             .height(height)
-            .keyElevationShadow(KEY_CORNER + 2.dp)
+            .keyElevationShadow(height / 2f)
             .clip(pillShape)
             .background(if (isPressed) accentColor.copy(alpha = 0.82f) else accentColor)
             .pointerInput("ACTION_ENTER") {
@@ -1347,22 +1663,26 @@ private fun ActionEnterKeyButton(
             },
         contentAlignment = Alignment.Center
     ) {
-        when {
-            actionLower == "send" -> Icon(
+        when (actionLower) {
+            "send" -> Icon(
                 painter = painterResource(id = R.drawable.ic_send),
                 contentDescription = "Send",
                 tint = ACTION_ICON_DARK,
                 modifier = Modifier.size(19.dp)
             )
-            actionLower == "done" -> Icon(
+            "done" -> Icon(
                 painter = painterResource(id = R.drawable.ic_check),
                 contentDescription = "Done",
                 tint = ACTION_ICON_DARK,
                 modifier = Modifier.size(20.dp)
             )
-            actionLower == "search" -> SearchVectorIcon(
+            "search" -> SearchVectorIcon(
                 tint = ACTION_ICON_DARK,
                 modifier = Modifier.size(19.dp)
+            )
+            "next", "go" -> ForwardArrowVectorIcon(
+                tint = ACTION_ICON_DARK,
+                modifier = Modifier.size(20.dp)
             )
             else -> EnterVectorIcon(
                 tint = ACTION_ICON_DARK,
@@ -1373,7 +1693,7 @@ private fun ActionEnterKeyButton(
 }
 
 // ---------------------------------------------------------------------------
-// Subtle Gboard key bevel shadow & 0.5dp top highlight rim helpers
+// Subtle Gboard bevel shadow & 0.5dp top highlight rim helpers
 // ---------------------------------------------------------------------------
 
 private fun Modifier.keyElevationShadow(cornerRadius: Dp): Modifier = drawBehind {
@@ -1397,7 +1717,7 @@ private fun Modifier.keyTopRim(
 } else {
     drawBehind {
         val strokePx = borderWidth.toPx()
-        val inset = cornerRadius.toPx() * 0.75f
+        val inset = cornerRadius.toPx() * 0.7f
         drawLine(
             color = color,
             start = Offset(inset, strokePx / 2f),
@@ -1409,7 +1729,7 @@ private fun Modifier.keyTopRim(
 }
 
 // ---------------------------------------------------------------------------
-// Razor-sharp monochrome Canvas vector icons (1.75dp Round stroke)
+// Razor-sharp monochrome Canvas vector icons (1.8dp Round stroke)
 // ---------------------------------------------------------------------------
 
 @Composable
@@ -1422,9 +1742,8 @@ private fun ShiftVectorIcon(
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
-        val stroke = 1.75.dp.toPx()
-        val arrowBottom = if (capsLock) h * 0.74f else h * 0.82f
-        val bodyBottom = arrowBottom
+        val stroke = 1.8.dp.toPx()
+        val bodyBottom = if (capsLock) h * 0.74f else h * 0.82f
         val neckY = h * 0.50f
         val topY = h * 0.14f
 
@@ -1452,8 +1771,8 @@ private fun ShiftVectorIcon(
         if (capsLock) {
             drawLine(
                 color = tint,
-                start = Offset(w * 0.30f, h * 0.88f),
-                end = Offset(w * 0.70f, h * 0.88f),
+                start = Offset(w * 0.28f, h * 0.88f),
+                end = Offset(w * 0.72f, h * 0.88f),
                 strokeWidth = stroke,
                 cap = StrokeCap.Round
             )
@@ -1466,7 +1785,7 @@ private fun BackspaceVectorIcon(tint: Color, modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
-        val stroke = 1.75.dp.toPx()
+        val stroke = 1.8.dp.toPx()
         val tag = Path().apply {
             moveTo(w * 0.34f, h * 0.22f)
             lineTo(w * 0.86f, h * 0.22f)
@@ -1480,7 +1799,6 @@ private fun BackspaceVectorIcon(tint: Color, modifier: Modifier = Modifier) {
             color = tint,
             style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
-        // Crisp X inside backspace tag
         drawLine(
             color = tint,
             start = Offset(w * 0.46f, h * 0.38f),
@@ -1503,7 +1821,7 @@ private fun EmojiVectorIcon(tint: Color, modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
-        val stroke = 1.7.dp.toPx()
+        val stroke = 1.75.dp.toPx()
         val r = minOf(w, h) * 0.40f
         val cx = w / 2f
         val cy = h / 2f
@@ -1513,11 +1831,9 @@ private fun EmojiVectorIcon(tint: Color, modifier: Modifier = Modifier) {
             center = Offset(cx, cy),
             style = Stroke(width = stroke)
         )
-        // Eyes
         val eyeR = stroke * 0.55f
         drawCircle(color = tint, radius = eyeR, center = Offset(cx - r * 0.34f, cy - r * 0.20f))
         drawCircle(color = tint, radius = eyeR, center = Offset(cx + r * 0.34f, cy - r * 0.20f))
-        // Smile
         val smile = Path().apply {
             moveTo(cx - r * 0.42f, cy + r * 0.16f)
             quadraticBezierTo(cx, cy + r * 0.62f, cx + r * 0.42f, cy + r * 0.16f)
@@ -1531,34 +1847,50 @@ private fun EmojiVectorIcon(tint: Color, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun GlobeVectorIcon(tint: Color, modifier: Modifier = Modifier) {
+private fun TranslateVectorIcon(tint: Color, modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
         val stroke = 1.65.dp.toPx()
-        val r = minOf(w, h) * 0.41f
+        // Left A-glyph + top bar hint
+        drawLine(tint, Offset(w * 0.14f, h * 0.24f), Offset(w * 0.54f, h * 0.24f), stroke, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.34f, h * 0.12f), Offset(w * 0.34f, h * 0.24f), stroke, StrokeCap.Round)
+        val arc = Path().apply {
+            moveTo(w * 0.46f, h * 0.24f)
+            quadraticBezierTo(w * 0.36f, h * 0.56f, w * 0.14f, h * 0.68f)
+        }
+        drawPath(arc, tint, style = Stroke(stroke, cap = StrokeCap.Round))
+        val revArc = Path().apply {
+            moveTo(w * 0.22f, h * 0.36f)
+            quadraticBezierTo(w * 0.32f, h * 0.54f, w * 0.46f, h * 0.62f)
+        }
+        drawPath(revArc, tint, style = Stroke(stroke, cap = StrokeCap.Round))
+        // Right Latin A
+        val letterA = Path().apply {
+            moveTo(w * 0.54f, h * 0.86f)
+            lineTo(w * 0.72f, h * 0.36f)
+            lineTo(w * 0.90f, h * 0.86f)
+        }
+        drawPath(letterA, tint, style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawLine(tint, Offset(w * 0.60f, h * 0.70f), Offset(w * 0.84f, h * 0.70f), stroke, StrokeCap.Round)
+    }
+}
+
+@Composable
+private fun PaletteVectorIcon(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val stroke = 1.65.dp.toPx()
+        val r = minOf(w, h) * 0.40f
         val cx = w / 2f
         val cy = h / 2f
-        drawCircle(
-            color = tint,
-            radius = r,
-            center = Offset(cx, cy),
-            style = Stroke(width = stroke)
-        )
-        // Equator
-        drawLine(
-            color = tint,
-            start = Offset(cx - r, cy),
-            end = Offset(cx + r, cy),
-            strokeWidth = stroke * 0.85f
-        )
-        // Meridian ellipse
-        drawOval(
-            color = tint,
-            topLeft = Offset(cx - r * 0.46f, cy - r),
-            size = Size(r * 0.92f, r * 2f),
-            style = Stroke(width = stroke * 0.85f)
-        )
+        drawCircle(tint, r, Offset(cx, cy), style = Stroke(stroke))
+        val dotR = stroke * 0.65f
+        drawCircle(tint, dotR, Offset(cx - r * 0.36f, cy - r * 0.18f))
+        drawCircle(tint, dotR, Offset(cx, cy - r * 0.42f))
+        drawCircle(tint, dotR, Offset(cx + r * 0.36f, cy - r * 0.18f))
+        drawCircle(tint, dotR, Offset(cx + r * 0.26f, cy + r * 0.30f))
     }
 }
 
@@ -1570,19 +1902,30 @@ private fun SearchVectorIcon(tint: Color, modifier: Modifier = Modifier) {
         val stroke = 1.9.dp.toPx()
         val r = minOf(w, h) * 0.28f
         val center = Offset(w * 0.43f, h * 0.43f)
-        drawCircle(
-            color = tint,
-            radius = r,
-            center = center,
-            style = Stroke(width = stroke)
-        )
+        drawCircle(tint, r, center, style = Stroke(stroke))
         drawLine(
-            color = tint,
-            start = Offset(center.x + r * 0.72f, center.y + r * 0.72f),
-            end = Offset(w * 0.84f, h * 0.84f),
-            strokeWidth = stroke,
-            cap = StrokeCap.Round
+            tint,
+            Offset(center.x + r * 0.72f, center.y + r * 0.72f),
+            Offset(w * 0.84f, h * 0.84f),
+            stroke,
+            StrokeCap.Round
         )
+    }
+}
+
+@Composable
+private fun ForwardArrowVectorIcon(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val stroke = 1.9.dp.toPx()
+        drawLine(tint, Offset(w * 0.18f, h * 0.50f), Offset(w * 0.80f, h * 0.50f), stroke, StrokeCap.Round)
+        val head = Path().apply {
+            moveTo(w * 0.58f, h * 0.26f)
+            lineTo(w * 0.82f, h * 0.50f)
+            lineTo(w * 0.58f, h * 0.74f)
+        }
+        drawPath(head, tint, style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }
 
@@ -1597,20 +1940,12 @@ private fun EnterVectorIcon(tint: Color, modifier: Modifier = Modifier) {
             lineTo(w * 0.82f, h * 0.60f)
             lineTo(w * 0.20f, h * 0.60f)
         }
-        drawPath(
-            path = linePath,
-            color = tint,
-            style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        )
+        drawPath(linePath, tint, style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
         val arrowHead = Path().apply {
             moveTo(w * 0.36f, h * 0.42f)
             lineTo(w * 0.18f, h * 0.60f)
             lineTo(w * 0.36f, h * 0.78f)
         }
-        drawPath(
-            path = arrowHead,
-            color = tint,
-            style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        )
+        drawPath(arrowHead, tint, style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }

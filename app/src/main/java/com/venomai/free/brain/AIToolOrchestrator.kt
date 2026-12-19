@@ -37,7 +37,10 @@ class AIToolOrchestrator(
         "set_mood",
         "get_mood",
         "telegram_automation_gateway",
-        "youtube_automation_gateway"
+        "youtube_automation_gateway",
+        "venom_keyboard_live_type",
+        "venom_keyboard_translate_type",
+        "venom_keyboard_undo"
     )
     private var lastToolSignature: String = ""
     private var consecutiveSameSignatureCount: Int = 0

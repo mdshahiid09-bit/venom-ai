@@ -20,8 +20,8 @@ enum class KeyboardHeightPreset(
     val label: String,
     val keyHeightDp: Float
 ) {
-    COMPACT("Compact", 40f),
-    NORMAL("Normal", 46f),
+    COMPACT("Compact", 44f),
+    NORMAL("Normal", 48f),
     TALL("Tall", 52f)
 }
 
@@ -41,6 +41,24 @@ enum class KeyboardGlowTheme(
     val primary: Color get() = Color(primaryHex)
     val secondary: Color get() = Color(secondaryHex)
     val trail: Color get() = Color(trailHex)
+}
+
+@Serializable
+enum class KeyboardTranslatorLanguage(
+    val displayName: String,
+    val code: String
+) {
+    ENGLISH("English", "en"),
+    HINDI("Hindi", "hi"),
+    HINGLISH("Hinglish", "hi-Latn"),
+    SPANISH("Spanish", "es"),
+    ARABIC("Arabic", "ar"),
+    FRENCH("French", "fr"),
+    GERMAN("German", "de"),
+    JAPANESE("Japanese", "ja"),
+    URDU("Urdu", "ur"),
+    BENGALI("Bengali", "bn"),
+    TAMIL("Tamil", "ta")
 }
 
 enum class KeyboardLayer {
@@ -68,7 +86,8 @@ data class VenomKeyboardSettings(
     val showNumberRow: Boolean = true,
     val hapticsEnabled: Boolean = true,
     val keySoundEnabled: Boolean = false,
-    val autoSend: Boolean = false
+    val autoSend: Boolean = false,
+    val translatorTargetLanguage: KeyboardTranslatorLanguage = KeyboardTranslatorLanguage.ENGLISH
 )
 
 data class PressedTrailPoint(
@@ -86,7 +105,9 @@ data class VenomKeyboardLiveState(
     val activeKeySeq: Long = 0L,
     val trailPoints: List<PressedTrailPoint> = emptyList(),
     val meaningPreview: String? = null,
+    val translatorModeActive: Boolean = false,
     val clipboardPreview: String? = null,
+    val clipboardHistory: List<String> = emptyList(),
     val canUndo: Boolean = false,
     val isPrivacyLocked: Boolean = false,
     val imeActionLabel: String = "Enter",

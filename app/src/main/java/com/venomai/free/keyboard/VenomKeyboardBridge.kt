@@ -39,6 +39,9 @@ object VenomKeyboardBridge {
     @Volatile
     var onMicRequested: (() -> Unit)? = null
 
+    @Volatile
+    var onOpenSettingsRequested: (() -> Unit)? = null
+
     internal fun setServiceBound(bound: Boolean) {
         _isServiceBound.value = bound
         if (!bound) {

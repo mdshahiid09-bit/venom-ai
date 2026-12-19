@@ -25,6 +25,7 @@ object VenomKeyboardRepository {
     private val KEY_HAPTICS = booleanPreferencesKey("vk_haptics_enabled")
     private val KEY_SOUND = booleanPreferencesKey("vk_key_sound_enabled")
     private val KEY_AUTO_SEND = booleanPreferencesKey("vk_auto_send")
+    private val KEY_TRANSLATOR_LANG = stringPreferencesKey("vk_translator_target_lang")
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _settingsFlow = MutableStateFlow(VenomKeyboardSettings())
@@ -50,7 +51,11 @@ object VenomKeyboardRepository {
                     showNumberRow = prefs[KEY_NUMBER_ROW] ?: true,
                     hapticsEnabled = prefs[KEY_HAPTICS] ?: true,
                     keySoundEnabled = prefs[KEY_SOUND] ?: false,
-                    autoSend = prefs[KEY_AUTO_SEND] ?: false
+                    autoSend = prefs[KEY_AUTO_SEND] ?: false,
+                    translatorTargetLanguage = parseEnum(
+                        prefs[KEY_TRANSLATOR_LANG],
+                        KeyboardTranslatorLanguage.ENGLISH
+                    )
                 )
             }.collect { loaded ->
                 _settingsFlow.value = loaded
@@ -73,6 +78,7 @@ object VenomKeyboardRepository {
                 prefs[KEY_HAPTICS] = updated.hapticsEnabled
                 prefs[KEY_SOUND] = updated.keySoundEnabled
                 prefs[KEY_AUTO_SEND] = updated.autoSend
+                prefs[KEY_TRANSLATOR_LANG] = updated.translatorTargetLanguage.name
             }
         }
     }

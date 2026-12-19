@@ -1886,6 +1886,54 @@ class GeminiLiveClient(
                     })
                     put("required", buildJsonArray { add("action") })
                 })
+            },
+            buildJsonObject {
+                put("name", "venom_keyboard_live_type")
+                put("description", "Live-type text directly through the built-in Venom Keyboard (PRO/MAX/Admin only, Privacy Lock enforced, manual Send). Set replacePreviousChars > 0 for visible Backspace AI typo correction.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("text", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Exact text to live-type into the active input field.")
+                        })
+                        put("replacePreviousChars", buildJsonObject {
+                            put("type", "INTEGER")
+                            put("description", "Optional number of characters before cursor to visibly backspace before typing corrected text (default 0).")
+                        })
+                        put("meaningPreview", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Optional concise Hinglish meaning preview shown above the keyboard.")
+                        })
+                    })
+                    put("required", buildJsonArray { add("text") })
+                })
+            },
+            buildJsonObject {
+                put("name", "venom_keyboard_translate_type")
+                put("description", "Translate text via Venom Keyboard Universal Live Translator into targetLanguage, show concise Hinglish back-meaning preview, and live-type it WITHOUT auto-sending (PRO/MAX/Admin only).")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("text", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Source text (Hinglish, Hindi, English, etc.) to translate and live-type.")
+                        })
+                        put("targetLanguage", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Target language name (e.g. English, Hindi, Spanish, Arabic, French, German, Japanese, Urdu, Bengali, Tamil).")
+                        })
+                    })
+                    put("required", buildJsonArray { add("text"); add("targetLanguage") })
+                })
+            },
+            buildJsonObject {
+                put("name", "venom_keyboard_undo")
+                put("description", "Undo the last Venom Keyboard AI live typing or correction edit cleanly.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {})
+                })
             }
         )
 

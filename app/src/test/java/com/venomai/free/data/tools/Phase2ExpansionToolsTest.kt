@@ -16,8 +16,8 @@ class Phase2ExpansionToolsTest {
             .first().jsonObject["functionDeclarations"]!!.jsonArray
             .map { it.jsonObject["name"]!!.jsonPrimitive.content }
 
-        assertEquals(86, names.size)
-        assertEquals(86, names.distinct().size)
+        assertEquals(89, names.size)
+        assertEquals(89, names.distinct().size)
         assertTrue("get_network_info" in names)
         assertTrue("set_screen_timeout" in names)
         assertTrue("set_stream_volume" in names)

@@ -18,8 +18,8 @@ class Phase1ExpansionToolsTest {
             .first().jsonObject["functionDeclarations"]!!.jsonArray
             .map { it.jsonObject["name"]!!.jsonPrimitive.content }
 
-        assertEquals(86, names.size)
-        assertEquals(86, names.distinct().size)
+        assertEquals(89, names.size)
+        assertEquals(89, names.distinct().size)
         assertTrue("get_device_info" in names)
         assertTrue("get_storage_info" in names)
         assertTrue("auto_update_app" in names)

@@ -16,8 +16,8 @@ class Phase3ExpansionToolsTest {
             .first().jsonObject["functionDeclarations"]!!.jsonArray
             .map { it.jsonObject["name"]!!.jsonPrimitive.content }
 
-        assertEquals(86, names.size)
-        assertEquals(86, names.distinct().size)
+        assertEquals(89, names.size)
+        assertEquals(89, names.distinct().size)
         assertTrue("get_calendar_agenda" in names)
         assertTrue("morning_daily_briefing" in names)
         assertTrue("focus_pomodoro_coach" in names)

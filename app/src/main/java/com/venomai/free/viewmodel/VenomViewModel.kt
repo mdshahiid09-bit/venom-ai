@@ -1282,6 +1282,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         com.venomai.free.automation.ProductivityToolsEngine.registerVoiceCallback { directive, allowIdleVoice ->
             handleAppInstallMonitorDirective(directive, allowIdleVoice)
         }
+        bindVenomKeyboardBridgeHooks()
         viewModelScope.launch {
             voiceGuardianAssetManager.status.collect { status ->
                 _voiceGuardianUiState.update { it.copy(modelStatus = status) }
@@ -2476,12 +2477,157 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             "get_mood" -> executeGetMoodTool()
             "telegram_automation_gateway" -> executeTelegramAutomationTool(call)
             "youtube_automation_gateway" -> executeYouTubeAutomationTool(call)
+            "venom_keyboard_live_type" -> executeVenomKeyboardLiveTypeTool(call)
+            "venom_keyboard_translate_type" -> executeVenomKeyboardTranslateTypeTool(call)
+            "venom_keyboard_undo" -> executeVenomKeyboardUndoTool()
             else -> ToolExecutionResult(
                 responseText = "Unknown app tool: ${call.name}",
                 chatNotice = "unknown tool",
                 isError = true
             )
         }
+    }
+
+    private fun isKeyboardPaidUnlocked(): Boolean {
+        val st = _uiState.value
+        return st.licenseState.isOwnerMasterBypass() ||
+            com.venomai.free.telegram.TelegramAutomationEngine.isPaidUnlocked(st.currentEntitlements())
+    }
+
+    private fun bindVenomKeyboardBridgeHooks() {
+        com.venomai.free.keyboard.VenomKeyboardRepository.init(appContext)
+        com.venomai.free.keyboard.VenomKeyboardBridge.onTranslateRequested = { sourceText ->
+            viewModelScope.launch {
+                val paid = isKeyboardPaidUnlocked()
+                val gate = com.venomai.free.keyboard.VenomKeyboardBridge.canLiveType(isPaidPlan = paid)
+                if (gate != com.venomai.free.keyboard.LiveTypeGateResult.ALLOWED) {
+                    val msg = com.venomai.free.keyboard.VenomKeyboardBridge.refusalMessage(gate)
+                    com.venomai.free.keyboard.VenomKeyboardBridge.updateLiveState {
+                        it.copy(meaningPreview = msg, translatorModeActive = false)
+                    }
+                    return@launch
+                }
+                val apiKey = _uiState.value.settings.apiKey.ifBlank { storage.loadSettings().apiKey }
+                val targetLang = com.venomai.free.keyboard.VenomKeyboardRepository.settingsFlow.value
+                    .translatorTargetLanguage.displayName
+                val result = com.venomai.free.keyboard.VenomKeyboardAiEngine.translate(
+                    text = sourceText,
+                    targetLanguage = targetLang,
+                    apiKey = apiKey
+                )
+                if (!result.isSuccess) {
+                    val err = result.errorMessage ?: "Translation failed."
+                    com.venomai.free.keyboard.VenomKeyboardBridge.updateLiveState {
+                        it.copy(meaningPreview = err, translatorModeActive = false)
+                    }
+                    return@launch
+                }
+                val enqueueRes = com.venomai.free.keyboard.VenomKeyboardBridge.enqueueLiveType(
+                    text = result.translatedText.orEmpty(),
+                    isPaidPlan = paid,
+                    meaningPreview = result.meaningPreview,
+                    autoSendAfter = false
+                )
+                if (enqueueRes != com.venomai.free.keyboard.LiveTypeGateResult.ALLOWED) {
+                    val msg = com.venomai.free.keyboard.VenomKeyboardBridge.refusalMessage(enqueueRes)
+                    com.venomai.free.keyboard.VenomKeyboardBridge.updateLiveState {
+                        it.copy(meaningPreview = msg)
+                    }
+                }
+            }
+        }
+        com.venomai.free.keyboard.VenomKeyboardBridge.onMicRequested = {
+            if (!isKeyboardPaidUnlocked()) {
+                val msg = com.venomai.free.keyboard.VenomKeyboardBridge.refusalMessage(
+                    com.venomai.free.keyboard.LiveTypeGateResult.PLAN_REQUIRED
+                )
+                _uiState.update { it.copy(snackbarMessage = msg) }
+            } else if (!com.venomai.free.keyboard.VenomKeyboardBridge.liveState.value.isPrivacyLocked) {
+                viewModelScope.launch { toggleLiveSession() }
+            }
+        }
+        com.venomai.free.keyboard.VenomKeyboardBridge.onOpenSettingsRequested = {
+            navigateTo(AppScreen.VenomKeyboardStudioSection)
+        }
+    }
+
+    private fun executeVenomKeyboardLiveTypeTool(call: LiveFunctionCall): ToolExecutionResult {
+        val text = call.args["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val replaceChars = call.args["replacePreviousChars"]?.jsonPrimitive?.contentOrNull
+            ?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+        val meaningPreview = call.args["meaningPreview"]?.jsonPrimitive?.contentOrNull
+            ?.trim()?.takeIf { it.isNotEmpty() }
+        val gate = com.venomai.free.keyboard.VenomKeyboardBridge.enqueueLiveType(
+            text = text,
+            isPaidPlan = isKeyboardPaidUnlocked(),
+            replacePreviousChars = replaceChars,
+            meaningPreview = meaningPreview,
+            autoSendAfter = false
+        )
+        return if (gate == com.venomai.free.keyboard.LiveTypeGateResult.ALLOWED) {
+            val action = if (replaceChars > 0) "correcting $replaceChars char(s) & typing" else "live-typing"
+            ToolExecutionResult(
+                responseText = "Venom Keyboard started $action (${text.length} chars). Manual Send required.",
+                chatNotice = "Venom Keyboard live typing"
+            )
+        } else {
+            val msg = com.venomai.free.keyboard.VenomKeyboardBridge.refusalMessage(gate)
+            ToolExecutionResult(responseText = msg, chatNotice = "keyboard blocked", isError = true)
+        }
+    }
+
+    private suspend fun executeVenomKeyboardTranslateTypeTool(call: LiveFunctionCall): ToolExecutionResult {
+        val text = call.args["text"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val targetLang = call.args["targetLanguage"]?.jsonPrimitive?.contentOrNull?.trim()
+            ?.ifBlank {
+                com.venomai.free.keyboard.VenomKeyboardRepository.settingsFlow.value
+                    .translatorTargetLanguage.displayName
+            } ?: "English"
+        val paid = isKeyboardPaidUnlocked()
+        val gate = com.venomai.free.keyboard.VenomKeyboardBridge.canLiveType(isPaidPlan = paid)
+        if (gate != com.venomai.free.keyboard.LiveTypeGateResult.ALLOWED) {
+            val msg = com.venomai.free.keyboard.VenomKeyboardBridge.refusalMessage(gate)
+            return ToolExecutionResult(responseText = msg, chatNotice = "keyboard blocked", isError = true)
+        }
+        val apiKey = _uiState.value.settings.apiKey.ifBlank { storage.loadSettings().apiKey }
+        val result = com.venomai.free.keyboard.VenomKeyboardAiEngine.translate(
+            text = text,
+            targetLanguage = targetLang,
+            apiKey = apiKey
+        )
+        if (!result.isSuccess) {
+            val err = result.errorMessage ?: "Translation failed."
+            return ToolExecutionResult(responseText = err, chatNotice = "translate failed", isError = true)
+        }
+        val enqueueRes = com.venomai.free.keyboard.VenomKeyboardBridge.enqueueLiveType(
+            text = result.translatedText.orEmpty(),
+            isPaidPlan = paid,
+            meaningPreview = result.meaningPreview,
+            autoSendAfter = false
+        )
+        return if (enqueueRes == com.venomai.free.keyboard.LiveTypeGateResult.ALLOWED) {
+            ToolExecutionResult(
+                responseText = "Translated to $targetLang and started live-typing. Meaning preview: ${result.meaningPreview.orEmpty()}. Manual Send only.",
+                chatNotice = "translated -> $targetLang"
+            )
+        } else {
+            val msg = com.venomai.free.keyboard.VenomKeyboardBridge.refusalMessage(enqueueRes)
+            ToolExecutionResult(responseText = msg, chatNotice = "keyboard blocked", isError = true)
+        }
+    }
+
+    private fun executeVenomKeyboardUndoTool(): ToolExecutionResult {
+        if (!isKeyboardPaidUnlocked()) {
+            val msg = com.venomai.free.keyboard.VenomKeyboardBridge.refusalMessage(
+                com.venomai.free.keyboard.LiveTypeGateResult.PLAN_REQUIRED
+            )
+            return ToolExecutionResult(responseText = msg, chatNotice = "PRO/MAX required", isError = true)
+        }
+        com.venomai.free.keyboard.VenomKeyboardBridge.undoLastAiEdit()
+        return ToolExecutionResult(
+            responseText = "Requested undo of last Venom Keyboard AI edit.",
+            chatNotice = "keyboard undo"
+        )
     }
 
     // PHASE 3: FULL-APP UI/UX DESIGN THEME SWITCHER

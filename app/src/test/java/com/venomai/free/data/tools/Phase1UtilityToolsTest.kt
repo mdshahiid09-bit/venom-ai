@@ -25,8 +25,8 @@ class Phase1UtilityToolsTest {
         val declarations = toolsArray[0].jsonObject["functionDeclarations"]!!.jsonArray
         val names = declarations.map { it.jsonObject["name"]!!.jsonPrimitive.content }
 
-        assertEquals(86, names.size)
-        assertEquals(86, names.distinct().size)
+        assertEquals(89, names.size)
+        assertEquals(89, names.distinct().size)
 
         Phase1UtilityToolsExecutor.SUPPORTED_TOOL_NAMES.forEach { expected ->
             assertTrue("Missing Phase 1 tool $expected", expected in names)
