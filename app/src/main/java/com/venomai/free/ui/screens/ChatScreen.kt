@@ -78,6 +78,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -263,76 +267,213 @@ fun ChatScreen(
             .padding(horizontal = 18.dp)
             .padding(top = 12.dp, bottom = 108.dp)
     ) {
-        // Clay Header (center title column weighted so right-corner Trash & Settings icons NEVER squish)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            ClayCircleIconButton(
-                iconRes = R.drawable.ic_menu,
-                contentDescription = "Open Menu",
-                tint = ClayColors.TextDark,
-                onClick = onOpenMenu
-            )
+        // V2 Redesign: Tasks drawer & overflow menu triggers (UI-only state)
+        var tasksDrawerTrigger by remember { mutableIntStateOf(0) }
+        var tasksOverflowTrigger by remember { mutableIntStateOf(0) }
 
-            Column(
-                modifier = Modifier.weight(1f),
-                horizontalAlignment = Alignment.CenterHorizontally
+        if (selectedChatTab == 1) {
+            // Ultra-Minimal 56dp Glass Header for Tasks Tab (V2 Redesign)
+            val agyHeaderStatus = taskState.agyBridgeStatus
+            val activeSessionModel = taskState.sessions
+                .firstOrNull { it.id == taskState.activeSessionId }
+                ?.modelId
+                ?.takeIf { it.isNotBlank() }
+                ?: taskState.config.primaryModel
+                    .ifBlank { taskState.config.primaryProvider.displayName }
+                    .removePrefix("models/")
+            val statusDotColor = when {
+                taskState.config.primaryProvider != com.venomai.free.taskagent.TaskAiProvider.ANTIGRAVITY_CLI -> Color(0xFF60A5FA)
+                agyHeaderStatus.bridgeOnline && agyHeaderStatus.authenticated -> Color(0xFF34D399)
+                agyHeaderStatus.bridgeOnline -> Color(0xFFFBBF24)
+                else -> Color(0xFFF87171)
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(
-                    text = if (selectedChatTab == 0) "Live Transcript" else "Tasks",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = ClayColors.TextDark,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                val activeHeaderModel = if (selectedChatTab == 0) {
-                    val m = com.venomai.free.data.model.VenomPresets.shortModelDisplayName(
-                        uiState.activeLiveModelId ?: uiState.settings.modelId
+                // Left: 40dp circular glass drawer button + live running dot badge
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(Color(0x0FFFFFFF))
+                        .border(1.dp, Color(0x1EFFFFFF), CircleShape)
+                        .clickable { tasksDrawerTrigger++ },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_menu),
+                        contentDescription = "Open Sessions Drawer",
+                        tint = Color(0xEBFFFFFF),
+                        modifier = Modifier.size(18.dp)
                     )
-                    if (uiState.isUsingFallbackLiveModel) "$m (Fallback)" else m
-                } else {
-                    "${taskState.config.primaryProvider.displayName} • ${taskState.config.primaryModel}"
-                }
-                val isFallbackShown = selectedChatTab == 0 && uiState.isUsingFallbackLiveModel
-                Text(
-                    text = activeHeaderModel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (isFallbackShown) Color(0xFFD97706) else ClayColors.AccentBlue,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (isVerifiedMasterAdmin) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(Color(0x1FF59E0B))
-                            .border(1.dp, Color(0x66FBBF24), CircleShape)
-                            .clickable(onClick = onOpenAdminCenter)
-                            .padding(horizontal = 10.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = "ADMIN • CREATOR",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.sp,
-                                letterSpacing = 0.8.sp
-                            ),
-                            color = Color(0xFFFCD34D),
-                            fontWeight = FontWeight.Bold
+                    if (taskState.runningSessionIds.isNotEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 6.dp, end = 6.dp)
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF60A5FA))
+                                .border(1.dp, Color(0xFF0A0D12), CircleShape)
                         )
                     }
                 }
-            }
 
+                // Center: "Tasks" + compact mono status pill (NO ADMIN badge in header)
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = "Tasks",
+                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp),
+                        color = Color(0xEBFFFFFF),
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color(0x0DFFFFFF))
+                            .border(1.dp, Color(0x14FFFFFF), CircleShape)
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(statusDotColor)
+                        )
+                        Text(
+                            text = activeSessionModel,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontFamily = FontFamily.Monospace
+                            ),
+                            color = Color(0xA6FFFFFF),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                // Right: New Chat (+) + More (three dots) glass buttons
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(Color(0x0FFFFFFF))
+                            .border(1.dp, Color(0x1EFFFFFF), CircleShape)
+                            .clickable {
+                                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.createNewSession()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_add),
+                            contentDescription = "New Chat",
+                            tint = Color(0xEBFFFFFF),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(Color(0x0FFFFFFF))
+                            .border(1.dp, Color(0x1EFFFFFF), CircleShape)
+                            .clickable { tasksOverflowTrigger++ },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Canvas(modifier = Modifier.size(18.dp)) {
+                            val cx = size.width / 2f
+                            val r = 1.9.dp.toPx()
+                            drawCircle(color = Color(0xEBFFFFFF), radius = r, center = Offset(cx, size.height * 0.22f))
+                            drawCircle(color = Color(0xEBFFFFFF), radius = r, center = Offset(cx, size.height * 0.50f))
+                            drawCircle(color = Color(0xEBFFFFFF), radius = r, center = Offset(cx, size.height * 0.78f))
+                        }
+                    }
+                }
+            }
+        } else {
+            // Clay Header for Live Transcript (kept untouched)
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (selectedChatTab == 0) {
+                ClayCircleIconButton(
+                    iconRes = R.drawable.ic_menu,
+                    contentDescription = "Open Menu",
+                    tint = ClayColors.TextDark,
+                    onClick = onOpenMenu
+                )
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "Live Transcript",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = ClayColors.TextDark,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    val m = com.venomai.free.data.model.VenomPresets.shortModelDisplayName(
+                        uiState.activeLiveModelId ?: uiState.settings.modelId
+                    )
+                    val activeHeaderModel = if (uiState.isUsingFallbackLiveModel) "$m (Fallback)" else m
+                    val isFallbackShown = uiState.isUsingFallbackLiveModel
+                    Text(
+                        text = activeHeaderModel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isFallbackShown) Color(0xFFD97706) else ClayColors.AccentBlue,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (isVerifiedMasterAdmin) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Color(0x1FF59E0B))
+                                .border(1.dp, Color(0x66FBBF24), CircleShape)
+                                .clickable(onClick = onOpenAdminCenter)
+                                .padding(horizontal = 10.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "ADMIN • CREATOR",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.sp,
+                                    letterSpacing = 0.8.sp
+                                ),
+                                color = Color(0xFFFCD34D),
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     ClayCircleIconButton(
                         iconRes = R.drawable.ic_add,
                         contentDescription = "New Chat Session",
@@ -345,48 +486,40 @@ fun ChatScreen(
                         tint = ClayColors.TextDark,
                         onClick = onOpenChatHistory
                     )
-                }
-                if (selectedChatTab == 0 && uiState.transcripts.isNotEmpty()) {
+                    if (uiState.transcripts.isNotEmpty()) {
+                        ClayCircleIconButton(
+                            iconRes = R.drawable.ic_trash,
+                            contentDescription = "Clear Transcript",
+                            tint = Color(0xFFFB7185),
+                            color = Color(0x1FEF4444),
+                            onClick = onRequestClearChat
+                        )
+                    }
                     ClayCircleIconButton(
-                        iconRes = R.drawable.ic_trash,
-                        contentDescription = "Clear Transcript",
-                        tint = Color(0xFFFB7185),
-                        color = Color(0x1FEF4444),
-                        onClick = onRequestClearChat
-                    )
-                } else if (selectedChatTab == 1 && taskState.messages.isNotEmpty()) {
-                    ClayCircleIconButton(
-                        iconRes = R.drawable.ic_trash,
-                        contentDescription = "Clear Tasks",
-                        tint = Color(0xFFFB7185),
-                        color = Color(0x1FEF4444),
-                        onClick = onClearTaskChat
+                        iconRes = R.drawable.ic_settings,
+                        contentDescription = "Open Settings",
+                        tint = ClayColors.TextDark,
+                        onClick = onOpenSettings
                     )
                 }
-                ClayCircleIconButton(
-                    iconRes = R.drawable.ic_settings,
-                    contentDescription = if (selectedChatTab == 0) "Open Settings" else "Open Task Settings",
-                    tint = ClayColors.TextDark,
-                    onClick = if (selectedChatTab == 0) onOpenSettings else onOpenTaskSettings
-                )
             }
         }
 
-        // Compact Transcript | Tasks Tab Switcher (leaves Live Transcript UI 100% untouched)
-        Spacer(modifier = Modifier.height(10.dp))
+        // V2 Slim 40dp Glass Transcript | Tasks Segmented Switcher (white alpha + subtle blue underline glow)
+        Spacer(modifier = Modifier.height(8.dp))
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(44.dp)
-                .clip(RoundedCornerShape(22.dp))
-                .background(Color(0xFF0C1220))
-                .border(1.dp, Color(0x1FFFFFFF), RoundedCornerShape(22.dp))
-                .padding(4.dp)
+                .height(40.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(Color(0x0AFFFFFF))
+                .border(1.dp, Color(0x17FFFFFF), RoundedCornerShape(20.dp))
+                .padding(3.dp)
         ) {
             val pillWidth = maxWidth / 2
             val indicatorOffset by animateDpAsState(
                 targetValue = if (selectedChatTab == 0) 0.dp else pillWidth,
-                animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+                animationSpec = tween(durationMillis = 250, easing = FastOutSlowInEasing),
                 label = "chatTabIndicator"
             )
             Box(
@@ -394,13 +527,28 @@ fun ChatScreen(
                     .offset(x = indicatorOffset)
                     .width(pillWidth)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(Color(0xFF2563EB), Color(0xFF38BDF8))
+                    .clip(RoundedCornerShape(17.dp))
+                    .background(Color(0x1AFFFFFF))
+                    .border(1.dp, Color(0x24FFFFFF), RoundedCornerShape(17.dp))
+            ) {
+                // Subtle desaturated Venom blue bottom accent glow
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth(0.42f)
+                        .height(2.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color(0xCC60A5FA),
+                                    Color.Transparent
+                                )
+                            )
                         )
-                    )
-            )
+                )
+            }
             Row(modifier = Modifier.fillMaxSize()) {
                 listOf("Transcript" to 0, "Tasks" to 1).forEach { (tabTitle, idx) ->
                     val active = selectedChatTab == idx
@@ -408,15 +556,15 @@ fun ChatScreen(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .clip(RoundedCornerShape(18.dp))
+                            .clip(RoundedCornerShape(17.dp))
                             .clickable { selectedChatTab = idx },
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = tabTitle,
                             style = MaterialTheme.typography.labelMedium,
-                            color = if (active) Color(0xFFFFFFFF) else Color(0xFF94A3B8),
-                            fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
+                            color = if (active) Color(0xEBFFFFFF) else Color(0x9EFFFFFF),
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                             maxLines = 1
                         )
                     }
@@ -425,7 +573,7 @@ fun ChatScreen(
         }
 
         if (selectedChatTab == 1) {
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             TasksTabBody(
                 taskState = taskState,
                 onSubmitTask = onSubmitTask,
@@ -438,6 +586,11 @@ fun ChatScreen(
                 onOpenTaskSettings = onOpenTaskSettings,
                 onFeedback = onTaskFeedback,
                 onNavigateBackToTranscript = { selectedChatTab = 0 },
+                isVerifiedMasterAdmin = isVerifiedMasterAdmin,
+                onOpenAdminCenter = onOpenAdminCenter,
+                onClearTaskChat = onClearTaskChat,
+                externalDrawerOpenRequest = tasksDrawerTrigger,
+                externalOverflowOpenRequest = tasksOverflowTrigger,
                 modifier = Modifier.weight(1f)
             )
             return
