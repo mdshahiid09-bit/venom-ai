@@ -404,22 +404,15 @@ class GeminiLiveClient(
         if (!isSetupCompleted.get() || jpegBytes.isEmpty()) return false
         val b64 = Base64.encodeToString(jpegBytes, Base64.NO_WRAP)
         if (bypassCameraGate) {
-            // For on-demand phone screen screenshots during tool calls, also inject clientContent inlineData
-            // so the model directly sees the crisp screenshot pixels while answering the tool response.
-            val imgTurn = buildJsonObject {
+            // Stream fresh frame via realtimeInput.video only — never store old screenshots in permanent chat turns.
+            val freshHint = buildJsonObject {
                 put("clientContent", buildJsonObject {
                     put("turns", buildJsonArray {
                         add(buildJsonObject {
                             put("role", "user")
                             put("parts", buildJsonArray {
                                 add(buildJsonObject {
-                                    put("inlineData", buildJsonObject {
-                                        put("mimeType", "image/jpeg")
-                                        put("data", b64)
-                                    })
-                                })
-                                add(buildJsonObject {
-                                    put("text", "[Live phone screen screenshot captured right now via read_screen_tool. Inspect it clearly to answer the user.]")
+                                    put("text", "[LIVE SCREEN UPDATED RIGHT NOW — inspect ONLY the newest realtimeInput.video frame and ignore all earlier screenshots.]")
                                 })
                             })
                         })
@@ -427,7 +420,7 @@ class GeminiLiveClient(
                     put("turnComplete", false)
                 })
             }
-            ws.send(imgTurn.toString())
+            ws.send(freshHint.toString())
         }
         val payload = buildJsonObject {
             put("realtimeInput", buildJsonObject {

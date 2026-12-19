@@ -70,14 +70,23 @@ object EdgeVisionOverlayController {
     private var autoHideJob: Job? = null
     private val cornerRadiusPxFlow = MutableStateFlow(56f)
     private val previewOverrideStyleIdFlow = MutableStateFlow<String?>(null)
+    @Volatile
+    private var showToken: Long = 0L
 
     fun isShowing(): Boolean = edgeView != null
 
     /**
      * Persistent 4-side neon edge glow synced strictly with active Screen Vision.
      * Stays smoothly animated around all 4 physical edges until [hide] is called.
+     * NEVER displays if Screen Vision is OFF or manually locked OFF.
      */
     fun showPersistentForScreenVision(context: Context): Boolean {
+        if (!com.venomai.free.automation.ScreenVisionPrivacyGuard.userScreenVisionEnabled ||
+            com.venomai.free.automation.ScreenVisionPrivacyGuard.userManualOffLock
+        ) {
+            hide()
+            return false
+        }
         return show(context = context, durationMs = 0L, overrideStyleId = null, forceShow = true)
     }
 
@@ -104,7 +113,9 @@ object EdgeVisionOverlayController {
             }
         }
 
+        val myToken = ++showToken
         mainHandler.post {
+            if (myToken != showToken) return@post
             val wm = appCtx.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return@post
             cornerRadiusPxFlow.value = detectDeviceCornerRadiusPx(wm, appCtx)
             if (edgeView != null) return@post
@@ -183,6 +194,7 @@ object EdgeVisionOverlayController {
     }
 
     fun hide() {
+        showToken++
         autoHideJob?.cancel()
         autoHideJob = null
         previewOverrideStyleIdFlow.value = null

@@ -271,6 +271,7 @@ data class RemoteUrgentTicker(
     val enabled: Boolean = false,
     val text: String = "",
     val severity: String = "info",
+    val audience: String = "all",
     val actionUrl: String = "",
     val updatedAtMs: Long = 0L
 )
@@ -439,6 +440,10 @@ data class RtdbPublicSnapshot(
     val reviewPrompt: RemoteReviewPromptConfig = RemoteReviewPromptConfig(),
     val sponsorCard: RemoteSponsorCardConfig = RemoteSponsorCardConfig(),
     val festivalTheme: RemoteFestivalThemeConfig = RemoteFestivalThemeConfig(),
+    val companions: RemoteCompanionsConfig = RemoteCompanionsConfig(),
+    val studios: RemoteStudiosConfig = RemoteStudiosConfig(),
+    val automationMedia: RemoteAutomationMediaConfig = RemoteAutomationMediaConfig(),
+    val monetization: RemoteMonetizationConfig = RemoteMonetizationConfig(),
     val syncedAtMs: Long = 0L
 )
 
@@ -648,6 +653,7 @@ object RtdbPayloadMapper {
             enabled = asBoolean(tickerMap?.get("enabled"), false),
             text = asString(tickerMap?.get("text")).ifBlank { asString(tickerMap?.get("message")) },
             severity = asString(tickerMap?.get("severity")).ifBlank { "info" }.lowercase(),
+            audience = asString(tickerMap?.get("audience")).ifBlank { "all" }.lowercase(),
             actionUrl = asString(tickerMap?.get("actionUrl")),
             updatedAtMs = asLong(tickerMap?.get("updatedAtMs"))
         )
@@ -793,6 +799,51 @@ object RtdbPayloadMapper {
             reviewPrompt = reviewPrompt,
             sponsorCard = sponsorCard,
             festivalTheme = festivalTheme,
+            companions = RemoteCompanionsConfig(
+                girlfriendGlobalEnabled = asBoolean((root["companions"] as? Map<*, *>)?.get("girlfriendGlobalEnabled"), featureFlags.girlfriendModeEnabled),
+                girlfriendAllowedVoices = asStringList((root["companions"] as? Map<*, *>)?.get("girlfriendAllowedVoices")),
+                girlfriendSystemPrompt = asString((root["companions"] as? Map<*, *>)?.get("girlfriendSystemPrompt")),
+                venomMoodEnabled = asBoolean((root["companions"] as? Map<*, *>)?.get("venomMoodEnabled"), true),
+                venomGlobalRulesText = asString((root["companions"] as? Map<*, *>)?.get("venomGlobalRulesText")),
+                telegramBotEnabled = asBoolean((root["companions"] as? Map<*, *>)?.get("telegramBotEnabled"), true),
+                updatedAtMs = asLong((root["companions"] as? Map<*, *>)?.get("updatedAtMs"))
+            ),
+            studios = RemoteStudiosConfig(
+                unlockedFreeOrbs = asStringList((root["studios"] as? Map<*, *>)?.get("unlockedFreeOrbs")),
+                paidOrbLockEnforced = asBoolean((root["studios"] as? Map<*, *>)?.get("paidOrbLockEnforced"), true),
+                uiDesignStudioEnabled = asBoolean((root["studios"] as? Map<*, *>)?.get("uiDesignStudioEnabled"), true),
+                fourSideNeonGlowMinTier = asString((root["studios"] as? Map<*, *>)?.get("fourSideNeonGlowMinTier")).ifBlank { "FREE" },
+                identityLanguageLock = asBoolean((root["studios"] as? Map<*, *>)?.get("identityLanguageLock"), false),
+                customInstructionsMinTier = asString((root["studios"] as? Map<*, *>)?.get("customInstructionsMinTier")).ifBlank { "FREE" },
+                imageGenFreeDaily = asInt((root["studios"] as? Map<*, *>)?.get("imageGenFreeDaily"), 5),
+                imageGenProDaily = asInt((root["studios"] as? Map<*, *>)?.get("imageGenProDaily"), 50),
+                imageGenMaxDaily = asInt((root["studios"] as? Map<*, *>)?.get("imageGenMaxDaily"), 200),
+                updatedAtMs = asLong((root["studios"] as? Map<*, *>)?.get("updatedAtMs"))
+            ),
+            automationMedia = RemoteAutomationMediaConfig(
+                eventTriggersEnabled = asBoolean((root["automation_media"] as? Map<*, *>)?.get("eventTriggersEnabled"), true),
+                maxTriggersPerUser = asInt((root["automation_media"] as? Map<*, *>)?.get("maxTriggersPerUser"), 10),
+                taskAgentEnabled = asBoolean((root["automation_media"] as? Map<*, *>)?.get("taskAgentEnabled"), true),
+                maxTaskSteps = asInt((root["automation_media"] as? Map<*, *>)?.get("maxTaskSteps"), 12),
+                productivityMonitorEnabled = asBoolean((root["automation_media"] as? Map<*, *>)?.get("productivityMonitorEnabled"), true),
+                appInstallMonitorEnabled = asBoolean((root["automation_media"] as? Map<*, *>)?.get("appInstallMonitorEnabled"), true),
+                commsSocialStudioEnabled = asBoolean((root["automation_media"] as? Map<*, *>)?.get("commsSocialStudioEnabled"), true),
+                musicYoutubeControlsEnabled = asBoolean((root["automation_media"] as? Map<*, *>)?.get("musicYoutubeControlsEnabled"), true),
+                favoriteContactsEnabled = asBoolean((root["automation_media"] as? Map<*, *>)?.get("favoriteContactsEnabled"), true),
+                maxFavoriteContactsFree = asInt((root["automation_media"] as? Map<*, *>)?.get("maxFavoriteContactsFree"), 5),
+                maxFavoriteContactsPaid = asInt((root["automation_media"] as? Map<*, *>)?.get("maxFavoriteContactsPaid"), 50),
+                updatedAtMs = asLong((root["automation_media"] as? Map<*, *>)?.get("updatedAtMs"))
+            ),
+            monetization = RemoteMonetizationConfig(
+                flashSaleEnabled = asBoolean((root["monetization"] as? Map<*, *>)?.get("flashSaleEnabled"), false),
+                flashSaleDiscountPercent = asInt((root["monetization"] as? Map<*, *>)?.get("flashSaleDiscountPercent"), 0),
+                flashSaleEndsAtMs = asLong((root["monetization"] as? Map<*, *>)?.get("flashSaleEndsAtMs")),
+                flashSaleLabel = asString((root["monetization"] as? Map<*, *>)?.get("flashSaleLabel")),
+                referralEnabled = asBoolean((root["monetization"] as? Map<*, *>)?.get("referralEnabled"), false),
+                referralBonusDays = asInt((root["monetization"] as? Map<*, *>)?.get("referralBonusDays"), 0),
+                referralDiscountPercent = asInt((root["monetization"] as? Map<*, *>)?.get("referralDiscountPercent"), 0),
+                updatedAtMs = asLong((root["monetization"] as? Map<*, *>)?.get("updatedAtMs"))
+            ),
             syncedAtMs = syncedAtMs
         )
     }

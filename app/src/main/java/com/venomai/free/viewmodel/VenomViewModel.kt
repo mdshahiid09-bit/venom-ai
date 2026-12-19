@@ -2399,6 +2399,24 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         legacyGfCalls.forEach { call ->
             val chipId = UUID.randomUUID().toString()
             appendToolChip(chipId, call.name, "updating...", ToolChipStatus.RUNNING)
+            val gfPolicy = com.venomai.free.data.remote.OptionBControlGfPolicy.evaluate(
+                effectiveTier = _uiState.value.currentEntitlements().effectivePlan,
+                snapshot = _uiState.value.rtdbState.snapshot,
+                isOwnerBypass = _uiState.value.isOwnerBypassActive()
+            )
+            if (!gfPolicy.allowed) {
+                updateToolChip(chipId = chipId, text = gfPolicy.reason, status = ToolChipStatus.ERROR)
+                addLog("GIRLFRIEND_MODE", "${call.name} BLOCKED -> ${gfPolicy.reason}", isError = true)
+                pushConversationContext("Tool(${call.name}): ${gfPolicy.reason}")
+                allRuns.add(
+                    OrchestratedToolRun(
+                        call = call,
+                        result = ToolExecutionResult(gfPolicy.reason, gfPolicy.reason, isError = true),
+                        wireResponse = gfPolicy.reason
+                    )
+                )
+                return@forEach
+            }
             val (wireResp, notice, isErr, shouldReconnect) = handleGirlfriendModeVoiceCommand(call)
             updateToolChip(
                 chipId = chipId,
@@ -6897,7 +6915,15 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                                     }
                                 }
                             }
-                            val result = toolsExecutor.execute(parsed.toolName, argsJson)
+                            val wakePolicy = com.venomai.free.data.remote.OptionBRuntimePolicyCache.evaluateTool(
+                                toolName = parsed.toolName,
+                                overrideTier = _uiState.value.currentEntitlements().effectivePlan
+                            )
+                            val result = if (!wakePolicy.allowed) {
+                                com.venomai.free.data.tools.ToolExecutionResult(wakePolicy.reason, wakePolicy.reason, isError = true)
+                            } else {
+                                toolsExecutor.execute(parsed.toolName, argsJson)
+                            }
                             val msg = "${parsed.humanLabel}: ${result.responseText}"
                             addLog("WAKE_OFFLINE", "Spoken='$spoken' -> $msg", isError = result.isError)
                             _uiState.update {
@@ -7802,7 +7828,15 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
     fun speakMorningBriefingNow() {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            val res = toolsExecutor.execute("morning_daily_briefing", kotlinx.serialization.json.buildJsonObject {})
+            val briefPolicy = com.venomai.free.data.remote.OptionBRuntimePolicyCache.evaluateTool(
+                toolName = "morning_daily_briefing",
+                overrideTier = _uiState.value.currentEntitlements().effectivePlan
+            )
+            val res = if (!briefPolicy.allowed) {
+                com.venomai.free.data.tools.ToolExecutionResult(briefPolicy.reason, briefPolicy.reason, isError = true)
+            } else {
+                toolsExecutor.execute("morning_daily_briefing", kotlinx.serialization.json.buildJsonObject {})
+            }
             val ok = handleAppInstallMonitorDirective(res.responseText, allowIdleVoice = true)
             showSnackbar(if (ok) "Speaking Morning Briefing via Gemini Live..." else "Set Gemini API key & internet to speak briefing.")
         }
@@ -7891,7 +7925,13 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 if (liveClient.isConnected()) liveClient.sendGuaranteedSpokenDirective(directive) else false
             },
             onExecuteStepTool = { stepToolName, stepArgs ->
-                if (phaseToolRegistry.handles(stepToolName)) {
+                val stepPolicy = com.venomai.free.data.remote.OptionBRuntimePolicyCache.evaluateTool(
+                    toolName = stepToolName,
+                    overrideTier = _uiState.value.currentEntitlements().effectivePlan
+                )
+                if (!stepPolicy.allowed) {
+                    com.venomai.free.data.tools.ToolExecutionResult(stepPolicy.reason, stepPolicy.reason, isError = true)
+                } else if (phaseToolRegistry.handles(stepToolName)) {
                     phaseToolRegistry.execute(stepToolName, stepArgs)
                 } else {
                     toolsExecutor.execute(stepToolName, stepArgs)
@@ -7945,6 +7985,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
                 val shouldShowGlowNow = !companionPrivacyStopped &&
+                    com.venomai.free.automation.ScreenVisionPrivacyGuard.userScreenVisionEnabled &&
+                    !com.venomai.free.automation.ScreenVisionPrivacyGuard.userManualOffLock &&
                     sensitiveAppLabel == null &&
                     !com.venomai.free.automation.ThermalCoolingEngine.screenVisionThermalPaused
                 syncScreenVisionGlowOverlay(shouldShowGlowNow)
