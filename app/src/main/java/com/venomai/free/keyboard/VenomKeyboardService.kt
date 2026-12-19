@@ -49,9 +49,27 @@ class VenomKeyboardService : InputMethodService() {
     private var lastUndoInsertedCount: Int = 0
     private var activeKeySeq: Long = 0L
 
+    private fun attachOwnersToWindowAndView(targetView: View?) {
+        val owner = lifecycleOwner ?: return
+        runCatching {
+            window?.window?.decorView?.let { decor ->
+                decor.setViewTreeLifecycleOwner(owner)
+                decor.setViewTreeSavedStateRegistryOwner(owner)
+                decor.setViewTreeViewModelStoreOwner(owner)
+            }
+        }
+        targetView?.let { v ->
+            v.setViewTreeLifecycleOwner(owner)
+            v.setViewTreeSavedStateRegistryOwner(owner)
+            v.setViewTreeViewModelStoreOwner(owner)
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         VenomKeyboardRepository.init(applicationContext)
+        lifecycleOwner = OverlayLifecycleOwner().apply { onCreate() }
+        attachOwnersToWindowAndView(null)
         VenomKeyboardBridge.setServiceBound(true)
 
         serviceScope.launch {
@@ -72,12 +90,14 @@ class VenomKeyboardService : InputMethodService() {
     }
 
     override fun onCreateInputView(): View {
-        lifecycleOwner?.onDestroy()
-        val owner = OverlayLifecycleOwner().apply { onCreate() }
-        lifecycleOwner = owner
+        if (lifecycleOwner == null) {
+            lifecycleOwner = OverlayLifecycleOwner().apply { onCreate() }
+        }
+        val owner = lifecycleOwner!!
+        attachOwnersToWindowAndView(null)
 
         val view = ComposeView(this).apply {
-            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnLifecycleDestroyed(owner))
             setViewTreeLifecycleOwner(owner)
             setViewTreeSavedStateRegistryOwner(owner)
             setViewTreeViewModelStoreOwner(owner)
@@ -111,8 +131,14 @@ class VenomKeyboardService : InputMethodService() {
         return view
     }
 
+    override fun onWindowShown() {
+        super.onWindowShown()
+        attachOwnersToWindowAndView(composeView)
+    }
+
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        attachOwnersToWindowAndView(composeView)
         val privacyLocked = isSensitiveInput(info)
         val actionInfo = resolveImeAction(info)
         val clip = if (privacyLocked) null else readClipboardSnippet()
