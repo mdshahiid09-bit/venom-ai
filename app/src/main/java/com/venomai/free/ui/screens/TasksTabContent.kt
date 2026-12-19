@@ -221,7 +221,7 @@ fun TasksTabBody(
     var selectedImageStyle by remember { mutableStateOf(ImageStylePreset.AUTO) }
     var enhanceImagePrompt by remember { mutableStateOf(true) }
     var saveToastArtifact by remember { mutableStateOf<TaskMediaArtifact?>(null) }
-    var favRefreshTick by remember { mutableIntStateOf(0) }
+    var favRefreshTick by remember { mutableStateOf(0) }
     LaunchedEffect(saveToastArtifact) {
         if (saveToastArtifact != null) {
             kotlinx.coroutines.delay(3500L)
@@ -2322,11 +2322,12 @@ fun TasksTabBody(
                             if (f.exists() && f.isFile) {
                                 val bytes = f.readBytes()
                                 ChatAttachment(
-                                    name = f.name,
+                                    displayName = f.name,
                                     mimeType = if (f.extension.equals("png", true)) "image/png" else "image/jpeg",
-                                    dataBase64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP),
+                                    base64Data = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP),
                                     isImage = true,
-                                    sizeBytes = f.length()
+                                    sizeBytes = f.length(),
+                                    localFilePath = f.absolutePath
                                 )
                             } else null
                         }
