@@ -1,6 +1,8 @@
 package com.venomai.free.overlay.edge
 
+import android.content.ComponentCallbacks
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Path as AndroidPath
 import android.graphics.PathMeasure
 import android.graphics.PixelFormat
@@ -90,7 +92,10 @@ object EdgeVisionOverlayController {
     private val showToken = AtomicLong(0L)
     private var windowManager: WindowManager? = null
     private var edgeView: ComposeView? = null
+    private var edgeLayoutParams: WindowManager.LayoutParams? = null
     private var lifecycleOwner: OverlayLifecycleOwner? = null
+    private var appContextRef: Context? = null
+    private var configCallbacks: ComponentCallbacks? = null
     private var autoHideJob: Job? = null
     private val screenGeometryFlow = MutableStateFlow(ScreenEdgeGeometry())
     private val previewOverrideStyleIdFlow = MutableStateFlow<String?>(null)
@@ -138,8 +143,6 @@ object EdgeVisionOverlayController {
             screenGeometryFlow.value = detectScreenGeometry(wm, appCtx)
             if (edgeView != null) return@post
 
-            val (realW, realH) = getPhysicalScreenBounds(wm)
-
             val owner = OverlayLifecycleOwner().apply { onCreate() }
             val composeView = ComposeView(appCtx).apply {
                 setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
@@ -166,8 +169,8 @@ object EdgeVisionOverlayController {
             }
 
             val params = WindowManager.LayoutParams(
-                realW,
-                realH,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
                 overlayType,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
@@ -190,16 +193,51 @@ object EdgeVisionOverlayController {
                 wm.addView(composeView, params)
                 windowManager = wm
                 edgeView = composeView
+                edgeLayoutParams = params
                 lifecycleOwner = owner
-                // Refresh cutout geometry once the overlay attaches with real display insets
-                composeView.post {
-                    if (showToken.get() == myToken) {
-                        val attachedInsets = composeView.rootWindowInsets
-                        if (attachedInsets != null) {
-                            screenGeometryFlow.value = extractGeometryFromInsets(attachedInsets, wm, appCtx)
+                appContextRef = appCtx
+
+                val refreshGeometry = {
+                    val v = edgeView
+                    val w = windowManager
+                    if (v != null && w != null && showToken.get() == myToken) {
+                        val attachedInsets = v.rootWindowInsets
+                        screenGeometryFlow.value = if (attachedInsets != null) {
+                            extractGeometryFromInsets(attachedInsets, w, appCtx)
+                        } else {
+                            detectScreenGeometry(w, appCtx)
+                        }
+                        edgeLayoutParams?.let { lp ->
+                            lp.width = WindowManager.LayoutParams.MATCH_PARENT
+                            lp.height = WindowManager.LayoutParams.MATCH_PARENT
+                            runCatching { w.updateViewLayout(v, lp) }
                         }
                     }
                 }
+
+                // Refresh cutout geometry once attached with real display insets
+                composeView.post { refreshGeometry() }
+
+                // Instant orientation / display size change handler (Free Fire, YouTube, landscape games)
+                composeView.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+                    val newW = right - left
+                    val newH = bottom - top
+                    val oldW = oldRight - oldLeft
+                    val oldH = oldBottom - oldTop
+                    if (newW != oldW || newH != oldH) {
+                        composeView.post { refreshGeometry() }
+                    }
+                }
+
+                val callbacks = object : ComponentCallbacks {
+                    override fun onConfigurationChanged(newConfig: Configuration) {
+                        mainHandler.post { refreshGeometry() }
+                    }
+
+                    override fun onLowMemory() {}
+                }
+                configCallbacks = callbacks
+                runCatching { appCtx.registerComponentCallbacks(callbacks) }
             } catch (_: Throwable) {
                 owner.onDestroy()
                 edgeView = null
@@ -229,9 +267,17 @@ object EdgeVisionOverlayController {
             val view = edgeView
             val owner = lifecycleOwner
             val wm = windowManager
+            val cb = configCallbacks
+            val ctxRef = appContextRef
             edgeView = null
+            edgeLayoutParams = null
             lifecycleOwner = null
             windowManager = null
+            configCallbacks = null
+            appContextRef = null
+            if (cb != null && ctxRef != null) {
+                runCatching { ctxRef.unregisterComponentCallbacks(cb) }
+            }
             if (view != null) {
                 runCatching { wm?.removeViewImmediate(view) }
                     .onFailure { runCatching { wm?.removeView(view) } }
@@ -361,11 +407,11 @@ private fun buildPerfectFitEdgePath(
 
     val notch = geometry.topCutoutRect
     if (notchCurveEnabled && geometry.isTopNotchTouchingEdge && notch != null && notch.width() < (right - left) * 0.55f) {
-        val pad = 1.5f * densityPx + inset * 0.25f
+        val pad = 0.5f * densityPx
         val nLeft = (notch.left - pad).coerceIn(left + tl + 4f, right - tr - 24f)
         val nRight = (notch.right + pad).coerceIn(nLeft + 16f, right - tr - 4f)
         val nBottom = (notch.bottom + pad).coerceIn(top + 6f, bottom * 0.16f)
-        val dipRadius = ((nRight - nLeft) * 0.24f).coerceIn(8f * densityPx, (nBottom - top) * 0.9f)
+        val dipRadius = ((nRight - nLeft) * 0.18f).coerceIn(5f * densityPx, (nBottom - top) * 0.72f)
 
         path.lineTo((nLeft - dipRadius).coerceAtLeast(left + tl), top)
         path.cubicTo(
