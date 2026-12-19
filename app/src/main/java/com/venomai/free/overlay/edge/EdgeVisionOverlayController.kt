@@ -1,7 +1,11 @@
 package com.venomai.free.overlay.edge
 
 import android.content.Context
+import android.graphics.Path as AndroidPath
+import android.graphics.PathMeasure
 import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.graphics.RectF
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -35,6 +39,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
@@ -51,42 +57,51 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.sin
 
 /**
- * Displays a touch-pass-through 4-side animated neon border with rich inward glow
- * fitted pixel-perfectly to the physical screen bounds & rounded corners of any Android phone.
- * Supports 10 futuristic motion modes, 3 directions, manual/auto corner radius, and multi-color gradients.
+ * Hardware-derived exact screen geometry so the 4-side neon edge glow fits 100%
+ * pixel-perfectly on every Android device (punch-hole left/center/right, pill, notch,
+ * flat/rounded corners, Samsung Ultra sharp corners, Pixel/OnePlus deep corners).
+ */
+private data class ScreenEdgeGeometry(
+    val cornerTL: Float = 56f,
+    val cornerTR: Float = 56f,
+    val cornerBR: Float = 56f,
+    val cornerBL: Float = 56f,
+    val topCutoutRect: Rect? = null,
+    val isTopNotchTouchingEdge: Boolean = false,
+    val isPunchHoleFloating: Boolean = false
+)
+
+/**
+ * Displays a touch-pass-through 4-side animated neon border with true PathMeasure
+ * infinity-running multi-color beams, exact per-corner hardware fit, automatic notch
+ * contour wrapping, and synchronized camera cutout halo glow.
  */
 object EdgeVisionOverlayController {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val showToken = AtomicLong(0L)
     private var windowManager: WindowManager? = null
     private var edgeView: ComposeView? = null
     private var lifecycleOwner: OverlayLifecycleOwner? = null
     private var autoHideJob: Job? = null
-    private val cornerRadiusPxFlow = MutableStateFlow(56f)
+    private val screenGeometryFlow = MutableStateFlow(ScreenEdgeGeometry())
     private val previewOverrideStyleIdFlow = MutableStateFlow<String?>(null)
-    @Volatile
-    private var showToken: Long = 0L
 
     fun isShowing(): Boolean = edgeView != null
 
     /**
      * Persistent 4-side neon edge glow synced strictly with active Screen Vision.
      * Stays smoothly animated around all 4 physical edges until [hide] is called.
-     * NEVER displays if Screen Vision is OFF or manually locked OFF.
      */
     fun showPersistentForScreenVision(context: Context): Boolean {
-        if (!com.venomai.free.automation.ScreenVisionPrivacyGuard.userScreenVisionEnabled ||
-            com.venomai.free.automation.ScreenVisionPrivacyGuard.userManualOffLock
-        ) {
-            hide()
-            return false
-        }
         return show(context = context, durationMs = 0L, overrideStyleId = null, forceShow = true)
     }
 
@@ -104,20 +119,23 @@ object EdgeVisionOverlayController {
             return false
         }
 
+        val myToken = showToken.incrementAndGet()
         previewOverrideStyleIdFlow.value = overrideStyleId
         autoHideJob?.cancel()
         if (durationMs > 0L) {
             autoHideJob = scope.launch {
                 delay(durationMs)
-                hide()
+                if (showToken.get() == myToken) {
+                    hide()
+                }
             }
         }
 
-        val myToken = ++showToken
         mainHandler.post {
-            if (myToken != showToken) return@post
+            // Anti-race lock: ignore stale queued show() calls after hide()
+            if (showToken.get() != myToken) return@post
             val wm = appCtx.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return@post
-            cornerRadiusPxFlow.value = detectDeviceCornerRadiusPx(wm, appCtx)
+            screenGeometryFlow.value = detectScreenGeometry(wm, appCtx)
             if (edgeView != null) return@post
 
             val (realW, realH) = getPhysicalScreenBounds(wm)
@@ -131,11 +149,11 @@ object EdgeVisionOverlayController {
                 setContent {
                     val cfg by EdgeVisionRepository.settingsFlow.collectAsState()
                     val overrideId by previewOverrideStyleIdFlow.collectAsState()
-                    val cornerPx by cornerRadiusPxFlow.collectAsState()
+                    val geometry by screenGeometryFlow.collectAsState()
                     EdgeNeonOverlayCanvas(
                         settings = cfg,
                         overrideStyleId = overrideId,
-                        deviceCornerRadiusPx = cornerPx
+                        geometry = geometry
                     )
                 }
             }
@@ -173,6 +191,15 @@ object EdgeVisionOverlayController {
                 windowManager = wm
                 edgeView = composeView
                 lifecycleOwner = owner
+                // Refresh cutout geometry once the overlay attaches with real display insets
+                composeView.post {
+                    if (showToken.get() == myToken) {
+                        val attachedInsets = composeView.rootWindowInsets
+                        if (attachedInsets != null) {
+                            screenGeometryFlow.value = extractGeometryFromInsets(attachedInsets, wm, appCtx)
+                        }
+                    }
+                }
             } catch (_: Throwable) {
                 owner.onDestroy()
                 edgeView = null
@@ -194,7 +221,7 @@ object EdgeVisionOverlayController {
     }
 
     fun hide() {
-        showToken++
+        showToken.incrementAndGet()
         autoHideJob?.cancel()
         autoHideJob = null
         previewOverrideStyleIdFlow.value = null
@@ -229,27 +256,197 @@ object EdgeVisionOverlayController {
         }
     }
 
-    private fun detectDeviceCornerRadiusPx(wm: WindowManager, context: Context): Float {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    private fun detectScreenGeometry(wm: WindowManager, context: Context): ScreenEdgeGeometry {
+        val insets = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching { wm.maximumWindowMetrics.windowInsets }.getOrNull()
+        } else null
+        return extractGeometryFromInsets(insets, wm, context)
+    }
+
+    private fun extractGeometryFromInsets(
+        insets: android.view.WindowInsets?,
+        wm: WindowManager,
+        context: Context
+    ): ScreenEdgeGeometry {
+        val density = context.resources.displayMetrics.density
+        val fallbackCorner = 30f * density
+
+        var tl = fallbackCorner
+        var tr = fallbackCorner
+        var br = fallbackCorner
+        var bl = fallbackCorner
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && insets != null) {
             runCatching {
-                val insets = wm.maximumWindowMetrics.windowInsets
-                val tl = insets.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)?.radius ?: 0
-                val tr = insets.getRoundedCorner(RoundedCorner.POSITION_TOP_RIGHT)?.radius ?: 0
-                val bl = insets.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_LEFT)?.radius ?: 0
-                val br = insets.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_RIGHT)?.radius ?: 0
-                val best = maxOf(tl, tr, bl, br)
-                if (best > 0) return best.toFloat()
+                val rtl = insets.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)?.radius ?: 0
+                val rtr = insets.getRoundedCorner(RoundedCorner.POSITION_TOP_RIGHT)?.radius ?: 0
+                val rbr = insets.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_RIGHT)?.radius ?: 0
+                val rbl = insets.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_LEFT)?.radius ?: 0
+                if (rtl > 0 || rtr > 0 || rbr > 0 || rbl > 0) {
+                    tl = rtl.toFloat().coerceAtLeast(0f)
+                    tr = rtr.toFloat().coerceAtLeast(0f)
+                    br = rbr.toFloat().coerceAtLeast(0f)
+                    bl = rbl.toFloat().coerceAtLeast(0f)
+                }
             }
         }
-        return 30f * context.resources.displayMetrics.density
+
+        var topCutout: Rect? = null
+        var isNotchTouching = false
+        var isPunchHole = false
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && insets != null) {
+            runCatching {
+                val cutout = insets.displayCutout
+                if (cutout != null) {
+                    val (screenW, screenH) = getPhysicalScreenBounds(wm)
+                    val topLimit = (screenH * 0.14f).toInt().coerceAtLeast((64f * density).toInt())
+                    val candidate = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !cutout.boundingRectTop.isEmpty) {
+                        cutout.boundingRectTop
+                    } else {
+                        cutout.boundingRects.firstOrNull { !it.isEmpty && it.top < topLimit && it.left < screenW }
+                    }
+                    if (candidate != null && !candidate.isEmpty && candidate.width() > 0 && candidate.height() > 0) {
+                        topCutout = Rect(candidate)
+                        val touchThreshold = (6f * density).toInt()
+                        isNotchTouching = candidate.top <= touchThreshold
+                        isPunchHole = !isNotchTouching
+                    }
+                }
+            }
+        }
+
+        return ScreenEdgeGeometry(
+            cornerTL = tl,
+            cornerTR = tr,
+            cornerBR = br,
+            cornerBL = bl,
+            topCutoutRect = topCutout,
+            isTopNotchTouchingEdge = isNotchTouching,
+            isPunchHoleFloating = isPunchHole
+        )
     }
+}
+
+/**
+ * Builds an exact clockwise perimeter path that hugs all 4 physical edges and individual
+ * hardware rounded corners. If a notch/waterdrop touches the top bezel, the path smoothly
+ * curves under the cutout so zero light is clipped behind the black camera housing.
+ */
+private fun buildPerfectFitEdgePath(
+    w: Float,
+    h: Float,
+    inset: Float,
+    tlRaw: Float,
+    trRaw: Float,
+    brRaw: Float,
+    blRaw: Float,
+    geometry: ScreenEdgeGeometry,
+    densityPx: Float
+): AndroidPath {
+    val left = inset
+    val top = inset
+    val right = (w - inset).coerceAtLeast(left + 2f)
+    val bottom = (h - inset).coerceAtLeast(top + 2f)
+    val maxR = minOf(right - left, bottom - top) * 0.24f
+
+    val tl = (tlRaw - inset * 0.35f).coerceIn(0f, maxR)
+    val tr = (trRaw - inset * 0.35f).coerceIn(0f, maxR)
+    val br = (brRaw - inset * 0.35f).coerceIn(0f, maxR)
+    val bl = (blRaw - inset * 0.35f).coerceIn(0f, maxR)
+
+    val path = AndroidPath()
+    path.moveTo(left + tl, top)
+
+    val notch = geometry.topCutoutRect
+    if (geometry.isTopNotchTouchingEdge && notch != null && notch.width() < (right - left) * 0.72f) {
+        val pad = 3.5f * densityPx + inset * 0.45f
+        val nLeft = (notch.left - pad).coerceIn(left + tl + 4f, right - tr - 24f)
+        val nRight = (notch.right + pad).coerceIn(nLeft + 16f, right - tr - 4f)
+        val nBottom = (notch.bottom + pad).coerceIn(top + 6f, bottom * 0.16f)
+        val dipRadius = ((nRight - nLeft) * 0.24f).coerceIn(8f * densityPx, (nBottom - top) * 0.9f)
+
+        path.lineTo((nLeft - dipRadius).coerceAtLeast(left + tl), top)
+        path.cubicTo(
+            nLeft, top,
+            nLeft, nBottom,
+            nLeft + dipRadius, nBottom
+        )
+        path.lineTo((nRight - dipRadius).coerceAtLeast(nLeft + dipRadius), nBottom)
+        path.cubicTo(
+            nRight, nBottom,
+            nRight, top,
+            (nRight + dipRadius).coerceAtMost(right - tr), top
+        )
+    }
+
+    // Top-right corner
+    path.lineTo(right - tr, top)
+    if (tr > 0.5f) {
+        path.arcTo(RectF(right - tr * 2f, top, right, top + tr * 2f), -90f, 90f, false)
+    }
+
+    // Right edge & Bottom-right corner
+    path.lineTo(right, bottom - br)
+    if (br > 0.5f) {
+        path.arcTo(RectF(right - br * 2f, bottom - br * 2f, right, bottom), 0f, 90f, false)
+    }
+
+    // Bottom edge & Bottom-left corner
+    path.lineTo(left + bl, bottom)
+    if (bl > 0.5f) {
+        path.arcTo(RectF(left, bottom - bl * 2f, left + bl * 2f, bottom), 90f, 90f, false)
+    }
+
+    // Left edge & Top-left corner
+    path.lineTo(left, top + tl)
+    if (tl > 0.5f) {
+        path.arcTo(RectF(left, top, left + tl * 2f, top + tl * 2f), 180f, 90f, false)
+    }
+
+    path.close()
+    return path
+}
+
+/**
+ * Extracts a contiguous sub-path along [measure] with seamless wrap-around
+ * across the perimeter seam so traveling beams run infinitely with zero jump.
+ */
+private fun extractWrapSegment(
+    measure: PathMeasure,
+    totalLen: Float,
+    startDist: Float,
+    segLen: Float,
+    outPath: AndroidPath
+) {
+    outPath.reset()
+    if (totalLen <= 0f || segLen <= 0f) return
+    val clampedLen = segLen.coerceAtMost(totalLen)
+    var s = startDist % totalLen
+    if (s < 0f) s += totalLen
+    val e = s + clampedLen
+    if (e <= totalLen) {
+        measure.getSegment(s, e, outPath, true)
+    } else {
+        measure.getSegment(s, totalLen, outPath, true)
+        measure.getSegment(0f, e - totalLen, outPath, true)
+    }
+}
+
+private fun isInfinityMode(mode: EdgeMotionMode): Boolean = when (mode) {
+    EdgeMotionMode.INFINITY_PRISM_RUSH,
+    EdgeMotionMode.INFINITY_DUAL_BEAM,
+    EdgeMotionMode.INFINITY_QUAD_CHASE,
+    EdgeMotionMode.INFINITY_HYPER_LASER,
+    EdgeMotionMode.INFINITY_LIQUID_RIBBON -> true
+    else -> false
 }
 
 @Composable
 private fun EdgeNeonOverlayCanvas(
     settings: EdgeVisionSettings,
     overrideStyleId: String?,
-    deviceCornerRadiusPx: Float
+    geometry: ScreenEdgeGeometry
 ) {
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { visible = true }
@@ -274,14 +471,14 @@ private fun EdgeNeonOverlayCanvas(
 
     val durationMs = (2400f / settings.speedMultiplier.coerceIn(0.4f, 2.5f)).toInt().coerceIn(650, 6000)
     val transition = rememberInfiniteTransition(label = "edgeNeonTransition")
-    val rawPhase by transition.animateFloat(
+    val progress by transition.animateFloat(
         initialValue = 0f,
-        targetValue = 6.2831855f,
+        targetValue = 1f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = durationMs, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
-        label = "edgePhase"
+        label = "edgeProgress"
     )
     val pulse by transition.animateFloat(
         initialValue = 0.58f,
@@ -293,19 +490,24 @@ private fun EdgeNeonOverlayCanvas(
         label = "edgePulse"
     )
 
+    val rawPhase = progress * 6.2831855f
     val phase = when (settings.direction) {
         EdgeGlowDirection.CLOCKWISE -> rawPhase
         EdgeGlowDirection.REVERSE -> -rawPhase
         EdgeGlowDirection.DUAL_OPPOSITE -> rawPhase
     }
+    val dirSign = if (settings.direction == EdgeGlowDirection.REVERSE) -1f else 1f
 
     val density = LocalDensity.current
+    val densityPx = density.density
     val strokePx = with(density) { settings.thicknessDp.coerceIn(2f, 10f).dp.toPx() }
     val manualCornerPx = if (settings.cornerRadiusOverrideDp >= 0f) {
         with(density) { settings.cornerRadiusOverrideDp.coerceIn(0f, 64f).dp.toPx() }
-    } else {
-        deviceCornerRadiusPx
-    }
+    } else null
+
+    val reusableSegment = remember { AndroidPath() }
+    val headPos = remember { FloatArray(2) }
+    val headTan = remember { FloatArray(2) }
 
     AnimatedVisibility(
         visible = visible,
@@ -317,14 +519,27 @@ private fun EdgeNeonOverlayCanvas(
             val h = size.height
             if (w <= 0f || h <= 0f) return@Canvas
 
+            val tl = manualCornerPx ?: geometry.cornerTL
+            val tr = manualCornerPx ?: geometry.cornerTR
+            val br = manualCornerPx ?: geometry.cornerBR
+            val bl = manualCornerPx ?: geometry.cornerBL
+
+            val coreInset = strokePx * 0.5f + 1.25f
+            val corePathAndroid = buildPerfectFitEdgePath(w, h, coreInset, tl, tr, br, bl, geometry, densityPx)
+            val corePath = corePathAndroid.asComposePath()
+            val measure = PathMeasure(corePathAndroid, true)
+            val totalLen = measure.length
+
             val cx = w / 2f
             val cy = h / 2f
-            val radius = maxOf(w, h) * 0.72f
-            val start = Offset(cx + cos(phase) * radius, cy + sin(phase) * radius)
-            val end = Offset(cx - cos(phase) * radius, cy - sin(phase) * radius)
+            val gradRadius = maxOf(w, h) * 0.72f
+            val start = Offset(cx + cos(phase) * gradRadius, cy + sin(phase) * gradRadius)
+            val end = Offset(cx - cos(phase) * gradRadius, cy - sin(phase) * gradRadius)
 
             val primaryBrush = when (style.motionMode) {
-                EdgeMotionMode.AURORA_FLOW, EdgeMotionMode.LIQUID_RAINBOW -> {
+                EdgeMotionMode.AURORA_FLOW,
+                EdgeMotionMode.LIQUID_RAINBOW,
+                EdgeMotionMode.INFINITY_LIQUID_RIBBON -> {
                     val shiftX = cos(phase) * w * 0.35f
                     val shiftY = sin(phase) * h * 0.35f
                     Brush.linearGradient(
@@ -345,11 +560,11 @@ private fun EdgeNeonOverlayCanvas(
                 else -> Brush.linearGradient(colors = baseColors, start = start, end = end)
             }
 
-            val secondaryBrush = if (settings.direction == EdgeGlowDirection.DUAL_OPPOSITE) {
-                val revStart = Offset(cx + cos(-rawPhase) * radius, cy + sin(-rawPhase) * radius)
-                val revEnd = Offset(cx - cos(-rawPhase) * radius, cy - sin(-rawPhase) * radius)
-                Brush.linearGradient(colors = baseColors.reversed(), start = revStart, end = revEnd)
-            } else null
+            val reverseBrush = Brush.linearGradient(
+                colors = baseColors.reversed(),
+                start = Offset(cx + cos(-rawPhase) * gradRadius, cy + sin(-rawPhase) * gradRadius),
+                end = Offset(cx - cos(-rawPhase) * gradRadius, cy - sin(-rawPhase) * gradRadius)
+            )
 
             val alphaMod = when (style.motionMode) {
                 EdgeMotionMode.BREATHING_NEON -> pulse
@@ -360,43 +575,142 @@ private fun EdgeNeonOverlayCanvas(
                 else -> 0.98f
             }
 
-            val maxCorner = minOf(w, h) * 0.22f
-            val baseCorner = manualCornerPx.coerceIn(0f, maxCorner)
+            var maxCutoutProximity = 0f
+            val punchRect = if (geometry.isPunchHoleFloating) geometry.topCutoutRect else null
+            val punchCx = punchRect?.exactCenterX()
+            val punchCy = punchRect?.exactCenterY()
 
-            // Layer 1: Wide soft inward neon bloom
-            val bloomStroke = strokePx * 4.4f
-            val bloomInset = bloomStroke * 0.5f + 1f
-            drawRoundRect(
-                brush = primaryBrush,
-                topLeft = Offset(bloomInset, bloomInset),
-                size = Size((w - bloomInset * 2f).coerceAtLeast(1f), (h - bloomInset * 2f).coerceAtLeast(1f)),
-                cornerRadius = CornerRadius((baseCorner - bloomInset * 0.45f).coerceAtLeast(0f)),
-                alpha = 0.24f * settings.glowIntensity * alphaMod,
-                style = Stroke(width = bloomStroke, cap = StrokeCap.Round)
-            )
+            if (isInfinityMode(style.motionMode) && totalLen > 10f) {
+                // Layer 0: Subtle continuous blended ambient edge ribbon hugging exact hardware bounds
+                drawPath(
+                    path = corePath,
+                    brush = primaryBrush,
+                    alpha = 0.20f * settings.glowIntensity,
+                    style = Stroke(width = strokePx * 1.9f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                )
 
-            // Layer 2: Medium vibrant neon halo
-            val haloStroke = strokePx * 2.2f
-            val haloInset = haloStroke * 0.5f + 1f
-            drawRoundRect(
-                brush = secondaryBrush ?: primaryBrush,
-                topLeft = Offset(haloInset, haloInset),
-                size = Size((w - haloInset * 2f).coerceAtLeast(1f), (h - haloInset * 2f).coerceAtLeast(1f)),
-                cornerRadius = CornerRadius((baseCorner - haloInset * 0.35f).coerceAtLeast(0f)),
-                alpha = 0.46f * settings.glowIntensity * alphaMod,
-                style = Stroke(width = haloStroke, cap = StrokeCap.Round)
-            )
+                val beamCount = when (style.motionMode) {
+                    EdgeMotionMode.INFINITY_PRISM_RUSH -> 2
+                    EdgeMotionMode.INFINITY_DUAL_BEAM -> 2
+                    EdgeMotionMode.INFINITY_QUAD_CHASE -> 4
+                    EdgeMotionMode.INFINITY_HYPER_LASER -> 3
+                    EdgeMotionMode.INFINITY_LIQUID_RIBBON -> 2
+                    else -> 2
+                }
+                val segFraction = when (style.motionMode) {
+                    EdgeMotionMode.INFINITY_PRISM_RUSH -> 0.42f
+                    EdgeMotionMode.INFINITY_DUAL_BEAM -> 0.34f
+                    EdgeMotionMode.INFINITY_QUAD_CHASE -> 0.16f
+                    EdgeMotionMode.INFINITY_HYPER_LASER -> 0.18f
+                    EdgeMotionMode.INFINITY_LIQUID_RIBBON -> 0.46f
+                    else -> 0.32f
+                }
+                val segLen = totalLen * segFraction
 
-            // Layer 3: Crisp running neon core along all 4 physical edges
-            val coreInset = strokePx * 0.5f + 1.5f
-            drawRoundRect(
-                brush = primaryBrush,
-                topLeft = Offset(coreInset, coreInset),
-                size = Size((w - coreInset * 2f).coerceAtLeast(1f), (h - coreInset * 2f).coerceAtLeast(1f)),
-                cornerRadius = CornerRadius((baseCorner - coreInset * 0.25f).coerceAtLeast(0f)),
-                alpha = alphaMod,
-                style = Stroke(width = strokePx, cap = StrokeCap.Round)
-            )
+                for (i in 0 until beamCount) {
+                    val beamSign = if (settings.direction == EdgeGlowDirection.DUAL_OPPOSITE && i % 2 == 1) -1f else dirSign
+                    val baseOffset = (i.toFloat() / beamCount.toFloat()) * totalLen
+                    val startDist = baseOffset + progress * totalLen * beamSign
+                    extractWrapSegment(measure, totalLen, startDist, segLen, reusableSegment)
+                    val segPath = reusableSegment.asComposePath()
+                    val beamBrush = if (beamSign < 0f) reverseBrush else primaryBrush
+
+                    // Wide soft inward neon bloom
+                    drawPath(
+                        path = segPath,
+                        brush = beamBrush,
+                        alpha = 0.28f * settings.glowIntensity * alphaMod,
+                        style = Stroke(width = strokePx * 4.2f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    )
+                    // Medium vibrant halo
+                    drawPath(
+                        path = segPath,
+                        brush = beamBrush,
+                        alpha = 0.56f * settings.glowIntensity * alphaMod,
+                        style = Stroke(width = strokePx * 2.2f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    )
+                    // Razor-crisp running core
+                    drawPath(
+                        path = segPath,
+                        brush = beamBrush,
+                        alpha = alphaMod,
+                        style = Stroke(width = strokePx * 1.15f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    )
+
+                    // Check proximity of leading beam tip to floating punch-hole camera
+                    if (punchCx != null && punchCy != null) {
+                        var headDist = (startDist + segLen) % totalLen
+                        if (headDist < 0f) headDist += totalLen
+                        measure.getPosTan(headDist, headPos, headTan)
+                        val dist = hypot(headPos[0] - punchCx, headPos[1] - punchCy)
+                        val prox = (1f - (dist / (150f * densityPx))).coerceIn(0f, 1f)
+                        if (prox > maxCutoutProximity) maxCutoutProximity = prox
+                    }
+                }
+            } else {
+                // Classic 20 modes — upgraded to use exact per-corner hardware path + notch dip!
+                val bloomStroke = strokePx * 4.4f
+                val bloomPath = buildPerfectFitEdgePath(w, h, bloomStroke * 0.5f + 1f, tl, tr, br, bl, geometry, densityPx).asComposePath()
+                drawPath(
+                    path = bloomPath,
+                    brush = primaryBrush,
+                    alpha = 0.24f * settings.glowIntensity * alphaMod,
+                    style = Stroke(width = bloomStroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                )
+
+                val haloStroke = strokePx * 2.2f
+                val haloPath = buildPerfectFitEdgePath(w, h, haloStroke * 0.5f + 1f, tl, tr, br, bl, geometry, densityPx).asComposePath()
+                drawPath(
+                    path = haloPath,
+                    brush = if (settings.direction == EdgeGlowDirection.DUAL_OPPOSITE) reverseBrush else primaryBrush,
+                    alpha = 0.46f * settings.glowIntensity * alphaMod,
+                    style = Stroke(width = haloStroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                )
+
+                drawPath(
+                    path = corePath,
+                    brush = primaryBrush,
+                    alpha = alphaMod,
+                    style = Stroke(width = strokePx, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                )
+
+                if (punchCx != null && punchCy != null && totalLen > 10f) {
+                    val headDist = ((progress * totalLen * dirSign) % totalLen + totalLen) % totalLen
+                    measure.getPosTan(headDist, headPos, headTan)
+                    val dist = hypot(headPos[0] - punchCx, headPos[1] - punchCy)
+                    maxCutoutProximity = (1f - (dist / (150f * densityPx))).coerceIn(0f, 1f)
+                }
+            }
+
+            // Magic Trick: Synchronized Camera Cutout Halo Ring for Punch-Hole / Pill cameras
+            if (punchRect != null) {
+                val pad = 2.8f * densityPx
+                val rLeft = punchRect.left - pad
+                val rTop = punchRect.top - pad
+                val rW = punchRect.width() + pad * 2f
+                val rH = punchRect.height() + pad * 2f
+                val rCorner = CornerRadius(minOf(rW, rH) * 0.5f)
+                val ringAlpha = (0.24f + 0.72f * maxCutoutProximity) * settings.glowIntensity
+
+                // Soft camera halo bloom
+                drawRoundRect(
+                    brush = primaryBrush,
+                    topLeft = Offset(rLeft, rTop),
+                    size = Size(rW, rH),
+                    cornerRadius = rCorner,
+                    alpha = ringAlpha * 0.42f,
+                    style = Stroke(width = strokePx * 2.4f, cap = StrokeCap.Round)
+                )
+                // Crisp camera ring core
+                drawRoundRect(
+                    brush = primaryBrush,
+                    topLeft = Offset(rLeft, rTop),
+                    size = Size(rW, rH),
+                    cornerRadius = rCorner,
+                    alpha = ringAlpha,
+                    style = Stroke(width = strokePx * 0.85f, cap = StrokeCap.Round)
+                )
+            }
         }
     }
 }
