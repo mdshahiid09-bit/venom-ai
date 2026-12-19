@@ -58,6 +58,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.venomai.free.data.chat.ChatAttachment
 import com.venomai.free.data.model.TranscriptAttachmentRef
+import com.venomai.free.ui.chat.AgentProgressCard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -703,6 +704,24 @@ fun ChatScreen(
                                 result = msg.text,
                                 status = msg.toolStatus ?: ToolChipStatus.SUCCESS
                             )
+                        } else if (msg.agentProgress != null) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                AgentProgressCard(state = msg.agentProgress)
+                                if (msg.text.isNotBlank() || msg.attachments.isNotEmpty()) {
+                                    ClayTranscriptBubble(
+                                        message = msg,
+                                        assistantLabel = assistantTitle,
+                                        onCopy = {
+                                            clipboard.setText(AnnotatedString(msg.text))
+                                            onCopiedFeedback()
+                                        },
+                                        onImageClick = { attRef -> fullscreenImageAttachment = attRef }
+                                    )
+                                }
+                            }
                         } else {
                             ClayTranscriptBubble(
                                 message = msg,

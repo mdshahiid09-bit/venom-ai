@@ -43,6 +43,11 @@ import com.venomai.free.data.live.ResponsePlaybackController
 import com.venomai.free.data.live.LiveFunctionCall
 import com.venomai.free.data.live.LiveNotificationAction
 import com.venomai.free.data.live.LiveSessionControlBus
+import com.venomai.free.ui.chat.AgentActionLog
+import com.venomai.free.ui.chat.AgentChecklistStep
+import com.venomai.free.ui.chat.AgentProgressCardState
+import com.venomai.free.ui.chat.AgentProgressUtils
+import com.venomai.free.ui.chat.AgentStepStatus
 import com.venomai.free.data.live.LiveSessionService
 import com.venomai.free.data.model.AppLogEntry
 import com.venomai.free.data.model.AppScreen
@@ -2169,6 +2174,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 val current = _uiState.value
                 val systemPrompt = buildTextChatSystemPrompt(historySnapshot)
+                val turnAgentTracker = AgentTurnCardTracker()
                 val outcome = if (hasImageAttachments) {
                     val visionCfg = current.chatVisionConfig
                     addLog(
@@ -2198,7 +2204,13 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                         chatModelId = txCfg.effectivePrimaryModel(),
                         fallbackModels = txCfg.effectiveFallbacks(),
                         systemInstructionProvider = { buildTextChatSystemPrompt(historySnapshot) },
-                        onExecuteTools = { calls -> executeUnifiedToolBatch(calls, isLiveSession = false) }
+                        onExecuteTools = { calls ->
+                            executeUnifiedToolBatch(
+                                calls = calls,
+                                isLiveSession = false,
+                                agentTracker = turnAgentTracker
+                            )
+                        }
                     )
                 }
                 val primaryTxModel = _transcriptChatModelConfig.value.effectivePrimaryModel()
@@ -2213,7 +2225,15 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 if (outcome.replyText != null) {
                     val formatted = aiBrain.formatAndValidateAssistantText(outcome.replyText)
                         ?: outcome.replyText.trim()
-                    appendTranscriptMessage(TranscriptRole.VENOM, formatted)
+                    if (turnAgentTracker.hasProgress()) {
+                        finalizeAgentCardMessage(
+                            tracker = turnAgentTracker,
+                            text = formatted,
+                            failureMessage = null
+                        )
+                    } else {
+                        appendTranscriptMessage(TranscriptRole.VENOM, formatted)
+                    }
                     if (syncToLiveVoiceContext && isLiveSessionActive(_uiState.value.connectionState)) {
                         attachments.filter { it.isImage && !it.base64Data.isNullOrBlank() }.forEach { att ->
                             runCatching {
@@ -2234,7 +2254,13 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                         current.settings.apiKey
                     )
                     addLog("CHAT", errMsg, isError = true)
-                    if (attachments.isNotEmpty()) {
+                    if (turnAgentTracker.hasProgress()) {
+                        finalizeAgentCardMessage(
+                            tracker = turnAgentTracker,
+                            text = if (attachments.isNotEmpty()) "Image analyze karne me error aaya: $errMsg" else "",
+                            failureMessage = errMsg
+                        )
+                    } else if (attachments.isNotEmpty()) {
                         appendTranscriptMessage(
                             TranscriptRole.VENOM,
                             "Image analyze karne me error aaya: $errMsg"
@@ -2243,7 +2269,33 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     _uiState.update { it.copy(errorBanner = errMsg) }
                 }
             } catch (e: CancellationException) {
-                _uiState.update { it.copy(liveOutputPreview = "") }
+                var cancelledToPersist: List<TranscriptMessage>? = null
+                _uiState.update { state ->
+                    val updated = state.transcripts.map { msg ->
+                        val prog = msg.agentProgress
+                        if (!msg.isFinal && prog != null && prog.isRunning) {
+                            msg.copy(
+                                isFinal = true,
+                                agentProgress = AgentProgressUtils.finalizeCard(
+                                    state = prog,
+                                    totalThoughtMs = (System.currentTimeMillis() - msg.timestampMs).coerceAtLeast(prog.totalThoughtMs),
+                                    failureMessage = "Cancelled"
+                                )
+                            )
+                        } else msg
+                    }
+                    if (updated != state.transcripts) {
+                        cancelledToPersist = updated
+                        state.copy(liveOutputPreview = "", transcripts = updated)
+                    } else {
+                        state.copy(liveOutputPreview = "")
+                    }
+                }
+                cancelledToPersist?.let { list ->
+                    viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
+                        storage.saveTranscripts(list)
+                    }
+                }
                 throw e
             } catch (e: Exception) {
                 val errMsg = aiBrain.handleFailure(
@@ -2251,7 +2303,31 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     _uiState.value.settings.apiKey
                 )
                 addLog("CHAT", errMsg, isError = true)
-                _uiState.update { it.copy(liveOutputPreview = "", errorBanner = errMsg) }
+                var erroredToPersist: List<TranscriptMessage>? = null
+                _uiState.update { state ->
+                    val updated = state.transcripts.map { msg ->
+                        val prog = msg.agentProgress
+                        if (!msg.isFinal && prog != null && prog.isRunning) {
+                            msg.copy(
+                                isFinal = true,
+                                agentProgress = AgentProgressUtils.finalizeCard(
+                                    state = prog,
+                                    totalThoughtMs = (System.currentTimeMillis() - msg.timestampMs).coerceAtLeast(prog.totalThoughtMs),
+                                    failureMessage = errMsg
+                                )
+                            )
+                        } else msg
+                    }
+                    if (updated != state.transcripts) {
+                        erroredToPersist = updated
+                    }
+                    state.copy(liveOutputPreview = "", errorBanner = errMsg, transcripts = updated)
+                }
+                erroredToPersist?.let { list ->
+                    viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                        storage.saveTranscripts(list)
+                    }
+                }
             }
         }
     }
@@ -2294,11 +2370,214 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         return prompt
     }
 
+    private data class InFlightAgentStep(
+        val stepId: String,
+        val actionId: String,
+        val startedAtMs: Long
+    )
+
+    private class AgentTurnCardTracker {
+        val messageId: String = UUID.randomUUID().toString()
+        val createdAtMs: Long = System.currentTimeMillis()
+        private val lock = Any()
+        private var currentState: AgentProgressCardState? = null
+        private val pendingStepIds = ArrayDeque<Pair<String, String>>()
+        private val inFlightByKey = mutableMapOf<String, InFlightAgentStep>()
+
+        fun hasProgress(): Boolean = synchronized(lock) { currentState != null }
+
+        fun snapshot(): AgentProgressCardState? = synchronized(lock) { currentState }
+
+        fun registerBatch(calls: List<LiveFunctionCall>): AgentProgressCardState = synchronized(lock) {
+            val newSteps = calls.map { call ->
+                val stepId = UUID.randomUUID().toString()
+                pendingStepIds.addLast(stepId to call.name)
+                AgentChecklistStep(
+                    id = stepId,
+                    label = AgentProgressUtils.humanizeToolLabel(call.name),
+                    status = AgentStepStatus.PENDING
+                )
+            }
+            val existing = currentState
+            val totalSteps = (existing?.steps?.size ?: 0) + newSteps.size
+            val summary = "Executing $totalSteps real tool step${if (totalSteps == 1) "" else "s"}: " +
+                ((existing?.steps ?: emptyList()) + newSteps).joinToString(", ") { it.label }
+            val next = if (existing == null) {
+                AgentProgressCardState(
+                    messageId = messageId,
+                    isRunning = true,
+                    activeStatusLine = "Preparing ${calls.size} step${if (calls.size == 1) "" else "s"}...",
+                    totalThoughtMs = (System.currentTimeMillis() - createdAtMs).coerceAtLeast(0L),
+                    thoughtSummary = summary,
+                    steps = newSteps
+                )
+            } else {
+                existing.copy(
+                    isRunning = true,
+                    activeStatusLine = "Running next step...",
+                    totalThoughtMs = (System.currentTimeMillis() - createdAtMs).coerceAtLeast(existing.totalThoughtMs),
+                    thoughtSummary = summary,
+                    steps = existing.steps + newSteps
+                )
+            }
+            currentState = next
+            next
+        }
+
+        fun markCallStarted(call: LiveFunctionCall): Pair<String, AgentProgressCardState> = synchronized(lock) {
+            val key = UUID.randomUUID().toString()
+            val matchIdx = pendingStepIds.indexOfFirst { it.second == call.name }
+            val stepId = if (matchIdx >= 0) {
+                pendingStepIds.removeAt(matchIdx).first
+            } else {
+                UUID.randomUUID().toString()
+            }
+            val actionId = "act_$key"
+            val nowMs = System.currentTimeMillis()
+            inFlightByKey[key] = InFlightAgentStep(stepId = stepId, actionId = actionId, startedAtMs = nowMs)
+
+            val argsSummary = AgentProgressUtils.summarizeToolArgs(call.args)
+            val action = AgentActionLog(
+                id = actionId,
+                kind = AgentProgressUtils.classifyToolAction(call.name),
+                title = AgentProgressUtils.formatActionTitle(call.name, argsSummary),
+                status = AgentStepStatus.ACTIVE
+            )
+            val base = currentState ?: AgentProgressCardState(
+                messageId = messageId,
+                isRunning = true,
+                activeStatusLine = "Running ${call.name}...",
+                totalThoughtMs = (nowMs - createdAtMs).coerceAtLeast(0L)
+            )
+            val next = AgentProgressUtils.startStep(
+                state = base.copy(totalThoughtMs = (nowMs - createdAtMs).coerceAtLeast(base.totalThoughtMs)),
+                stepId = stepId,
+                action = action,
+                statusLine = "Running ${call.name}..."
+            )
+            currentState = next
+            key to next
+        }
+
+        fun markCallFinished(
+            key: String,
+            rawDetail: String,
+            isError: Boolean
+        ): AgentProgressCardState? = synchronized(lock) {
+            val inflight = inFlightByKey.remove(key) ?: return@synchronized currentState
+            val base = currentState ?: return@synchronized null
+            val nowMs = System.currentTimeMillis()
+            val next = AgentProgressUtils.finishStep(
+                state = base,
+                stepId = inflight.stepId,
+                actionId = inflight.actionId,
+                finalStatus = if (isError) AgentStepStatus.FAILED else AgentStepStatus.DONE,
+                detail = rawDetail,
+                elapsedMs = (nowMs - inflight.startedAtMs).coerceAtLeast(0L),
+                totalThoughtMs = (nowMs - createdAtMs).coerceAtLeast(base.totalThoughtMs)
+            )
+            currentState = next
+            next
+        }
+
+        fun finalize(failureMessage: String?): AgentProgressCardState? = synchronized(lock) {
+            val base = currentState ?: return@synchronized null
+            val nowMs = System.currentTimeMillis()
+            val next = AgentProgressUtils.finalizeCard(
+                state = base,
+                totalThoughtMs = (nowMs - createdAtMs).coerceAtLeast(base.totalThoughtMs),
+                failureMessage = failureMessage
+            )
+            currentState = next
+            next
+        }
+    }
+
+    private fun upsertAgentCardMessage(tracker: AgentTurnCardTracker, cardState: AgentProgressCardState) {
+        _uiState.update { state ->
+            val idx = state.transcripts.indexOfFirst { it.id == tracker.messageId }
+            val updated = if (idx >= 0) {
+                state.transcripts.toMutableList().apply {
+                    this[idx] = this[idx].copy(agentProgress = cardState)
+                }
+            } else {
+                state.transcripts + TranscriptMessage(
+                    id = tracker.messageId,
+                    role = TranscriptRole.VENOM,
+                    text = "",
+                    timestampMs = tracker.createdAtMs,
+                    isFinal = false,
+                    agentProgress = cardState
+                )
+            }
+            state.copy(transcripts = updated)
+        }
+    }
+
+    private fun finalizeAgentCardMessage(
+        tracker: AgentTurnCardTracker,
+        text: String,
+        failureMessage: String?
+    ) {
+        val finalized = tracker.finalize(failureMessage) ?: return
+        val cleanedText = text.trim()
+        if (cleanedText.isNotEmpty()) {
+            pushConversationContext("Assistant: $cleanedText")
+        }
+        var savedList: List<TranscriptMessage> = emptyList()
+        _uiState.update { state ->
+            val idx = state.transcripts.indexOfFirst { it.id == tracker.messageId }
+            val updated = if (idx >= 0) {
+                state.transcripts.toMutableList().apply {
+                    this[idx] = this[idx].copy(
+                        text = text,
+                        isFinal = true,
+                        agentProgress = finalized
+                    )
+                }
+            } else {
+                state.transcripts + TranscriptMessage(
+                    id = tracker.messageId,
+                    role = TranscriptRole.VENOM,
+                    text = text,
+                    timestampMs = tracker.createdAtMs,
+                    isFinal = true,
+                    agentProgress = finalized
+                )
+            }
+            savedList = updated
+            state.copy(transcripts = updated)
+        }
+        if (savedList.isNotEmpty()) {
+            val activeSid = _activeChatSessionId.value
+            viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                storage.saveTranscripts(savedList)
+            }
+            _chatSessions.value = chatSessionStore.saveOrUpdateSession(
+                sessionId = activeSid,
+                messages = savedList
+            )
+            if (cleanedText.isNotEmpty()) {
+                turnsSinceLastInsightExtraction++
+                if (turnsSinceLastInsightExtraction >= 3) {
+                    turnsSinceLastInsightExtraction = 0
+                    triggerSessionInsightExtraction(activeSid, savedList, immediate = false)
+                }
+            }
+        }
+    }
+
     private suspend fun executeUnifiedToolBatch(
         calls: List<LiveFunctionCall>,
-        isLiveSession: Boolean
+        isLiveSession: Boolean,
+        agentTracker: AgentTurnCardTracker? = null
     ): List<OrchestratedToolRun> {
         val standardAndAppCalls = calls.filter { it.name != "control_girlfriend_mode" }
+        val activeTracker = if (calls.isNotEmpty()) agentTracker ?: AgentTurnCardTracker() else null
+        if (activeTracker != null) {
+            val plannedState = activeTracker.registerBatch(calls)
+            upsertAgentCardMessage(activeTracker, plannedState)
+        }
         val modeCfg = _venomModeConfig.value
         val trackAgentic = modeCfg.executionMode == com.venomai.free.modes.VenomExecutionMode.ADVANCED_AGENTIC &&
             modeCfg.showHomeStepPill && calls.isNotEmpty()
@@ -2334,17 +2613,31 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 planLabel = ent.effectivePlan.name,
                 lockMessageOverride = ent.freeLockMessage,
                 onToolStarted = { call ->
-                    val chipId = UUID.randomUUID().toString()
-                    appendToolChip(chipId, call.name, "running...", ToolChipStatus.RUNNING)
+                    val stepKey = if (activeTracker != null) {
+                        val (key, cardState) = activeTracker.markCallStarted(call)
+                        upsertAgentCardMessage(activeTracker, cardState)
+                        key
+                    } else {
+                        val chipId = UUID.randomUUID().toString()
+                        appendToolChip(chipId, call.name, "running...", ToolChipStatus.RUNNING)
+                        chipId
+                    }
                     addLog("TOOL", "Executing ${call.name}")
-                    chipId
+                    stepKey
                 },
-                onToolFinished = { chipId, call, res ->
-                    updateToolChip(
-                        chipId = chipId,
-                        text = res.chatNotice,
-                        status = if (res.isError) ToolChipStatus.ERROR else ToolChipStatus.SUCCESS
-                    )
+                onToolFinished = { stepKey, call, res ->
+                    if (activeTracker != null) {
+                        val rawDetail = res.responseText.ifBlank { res.chatNotice }
+                        activeTracker.markCallFinished(stepKey, rawDetail, res.isError)?.let { updated ->
+                            upsertAgentCardMessage(activeTracker, updated)
+                        }
+                    } else {
+                        updateToolChip(
+                            chipId = stepKey,
+                            text = res.chatNotice,
+                            status = if (res.isError) ToolChipStatus.ERROR else ToolChipStatus.SUCCESS
+                        )
+                    }
                     addLog("TOOL", "${call.name} -> ${res.chatNotice}", isError = res.isError)
                 },
                 customAppToolExecutor = { call ->
@@ -2398,15 +2691,28 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         legacyGfCalls.forEach { call ->
-            val chipId = UUID.randomUUID().toString()
-            appendToolChip(chipId, call.name, "updating...", ToolChipStatus.RUNNING)
+            val stepKey = if (activeTracker != null) {
+                val (key, cardState) = activeTracker.markCallStarted(call)
+                upsertAgentCardMessage(activeTracker, cardState)
+                key
+            } else {
+                val chipId = UUID.randomUUID().toString()
+                appendToolChip(chipId, call.name, "updating...", ToolChipStatus.RUNNING)
+                chipId
+            }
             val gfPolicy = com.venomai.free.data.remote.OptionBControlGfPolicy.evaluate(
                 effectiveTier = _uiState.value.currentEntitlements().effectivePlan,
                 snapshot = _uiState.value.rtdbState.snapshot,
                 isOwnerBypass = _uiState.value.licenseState.isOwnerMasterBypass()
             )
             if (!gfPolicy.allowed) {
-                updateToolChip(chipId = chipId, text = gfPolicy.reason, status = ToolChipStatus.ERROR)
+                if (activeTracker != null) {
+                    activeTracker.markCallFinished(stepKey, gfPolicy.reason, isError = true)?.let { updated ->
+                        upsertAgentCardMessage(activeTracker, updated)
+                    }
+                } else {
+                    updateToolChip(chipId = stepKey, text = gfPolicy.reason, status = ToolChipStatus.ERROR)
+                }
                 addLog("GIRLFRIEND_MODE", "${call.name} BLOCKED -> ${gfPolicy.reason}", isError = true)
                 pushConversationContext("Tool(${call.name}): ${gfPolicy.reason}")
                 allRuns.add(
@@ -2419,11 +2725,17 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 return@forEach
             }
             val (wireResp, notice, isErr, shouldReconnect) = handleGirlfriendModeVoiceCommand(call)
-            updateToolChip(
-                chipId = chipId,
-                text = notice,
-                status = if (isErr) ToolChipStatus.ERROR else ToolChipStatus.SUCCESS
-            )
+            if (activeTracker != null) {
+                activeTracker.markCallFinished(stepKey, wireResp.ifBlank { notice }, isError = isErr)?.let { updated ->
+                    upsertAgentCardMessage(activeTracker, updated)
+                }
+            } else {
+                updateToolChip(
+                    chipId = stepKey,
+                    text = notice,
+                    status = if (isErr) ToolChipStatus.ERROR else ToolChipStatus.SUCCESS
+                )
+            }
             addLog("GIRLFRIEND_MODE", "${call.name} -> $notice", isError = isErr)
             pushConversationContext("Tool(${call.name}): $wireResp")
             if (shouldReconnect && isLiveSession) {
@@ -2436,6 +2748,10 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     wireResponse = wireResp
                 )
             )
+        }
+
+        if (activeTracker != null && agentTracker == null) {
+            finalizeAgentCardMessage(tracker = activeTracker, text = "", failureMessage = null)
         }
 
         if (trackAgentic) {

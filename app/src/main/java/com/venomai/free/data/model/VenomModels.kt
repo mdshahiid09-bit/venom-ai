@@ -3,6 +3,7 @@ package com.venomai.free.data.model
 import com.venomai.free.data.contacts.FavoriteContact
 import com.venomai.free.data.contacts.FavoriteContactsSettings
 import com.venomai.free.data.remote.RtdbUiState
+import com.venomai.free.ui.chat.AgentProgressCardState
 import kotlinx.serialization.Serializable
 
 enum class LiveConnectionState {
@@ -54,7 +55,8 @@ data class TranscriptMessage(
     val toolStatus: ToolChipStatus? = null,
     val searchQuery: String? = null,
     val searchSources: List<SearchSourceLink> = emptyList(),
-    val attachments: List<TranscriptAttachmentRef> = emptyList()
+    val attachments: List<TranscriptAttachmentRef> = emptyList(),
+    val agentProgress: AgentProgressCardState? = null
 )
 
 @Serializable
