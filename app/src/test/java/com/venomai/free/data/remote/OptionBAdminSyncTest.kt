@@ -70,7 +70,7 @@ class OptionBAdminSyncTest {
 
     @Test
     fun mapperParsesSafeDefaultsAndOptionBNodes() {
-        val emptySnap = RtdbPayloadMapper.mapPublicSnapshot(emptyMap())
+        val emptySnap = RtdbPayloadMapper.parsePublicRootMap(emptyMap<String, Any>())
         assertTrue(emptySnap.companions.venomMoodEnabled)
         assertTrue(emptySnap.studios.paidOrbLockEnforced)
         assertTrue(emptySnap.automationMedia.taskAgentEnabled)
@@ -98,7 +98,7 @@ class OptionBAdminSyncTest {
                 "flashSaleLabel" to "FEST40"
             )
         )
-        val snap = RtdbPayloadMapper.mapPublicSnapshot(populated)
+        val snap = RtdbPayloadMapper.parsePublicRootMap(populated)
         assertEquals("paid", snap.urgentTicker.audience)
         assertFalse(snap.companions.girlfriendGlobalEnabled)
         assertEquals(listOf("Aoede", "Sulafat"), snap.companions.girlfriendAllowedVoices)
