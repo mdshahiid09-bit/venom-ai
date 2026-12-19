@@ -1035,6 +1035,18 @@ class TaskAgentOrchestrator(
         return startAck
     }
 
+    private fun stripMarkdownForVoiceAndTranscript(raw: String): String {
+        return raw
+            .replace(Regex("\\[([^\\]]+)]\\([^)]+\\)"), "$1")
+            .replace(Regex("file:///\\S+"), "")
+            .replace(Regex("\\*\\*|__|`|\\*"), "")
+            .replace(Regex("(?m)^#{1,6}\\s+"), "")
+            .replace(Regex("(?im)^generating\\b[^\\n]*\\n+"), "")
+            .replace(Regex("[ \\t]{2,}"), " ")
+            .replace(Regex("\\n{2,}"), "\n")
+            .trim()
+    }
+
     suspend fun executePromptSuspend(
         prompt: String,
         attachments: List<ChatAttachment> = emptyList(),
@@ -1102,7 +1114,7 @@ class TaskAgentOrchestrator(
             append("- Save the final image (.png, .jpg, or .webp) directly inside: ")
             append(outDir.absolutePath)
             append("\n- Verify the saved file exists and is non-empty (> 10 KB).\n")
-            append("- Reply concisely with ONLY: exact filename, dimensions/size if available, and a 1-line description (no raw JSON or CLI dump).")
+            append("- Reply concisely in PLAIN TEXT ONLY (no markdown **bold**, no [link](file:///) syntax, no raw JSON or CLI dump): exact filename, dimensions/size if available, and a 1-line description.")
         }
         return runMultiStepTaskAgent(cfg, agyPrompt, emptyList(), fromGeminiLive, targetSessionId)
     }
@@ -1522,8 +1534,29 @@ class TaskAgentOrchestrator(
                 )
                 _uiState.update { it.copy(codingMemories = updatedMem) }
             }
-            if (fromGeminiLive && cfg.liveInspectionEnabled && cfg.autoVoiceSummaryEnabled) {
-                onLiveInspectorMessage(cleanFinal.take(400))
+            if (fromGeminiLive && cfg.autoVoiceSummaryEnabled) {
+                lastVoiceMilestoneKeyMap.remove(targetSessionId)
+                val imgArtifacts = createdArtifacts.filter { it.mediaType == TaskMediaType.IMAGE }
+                val spokenAnnouncement = when {
+                    imgArtifacts.isNotEmpty() -> {
+                        val names = imgArtifacts.joinToString(", ") {
+                            "${it.displayName} (${TerminalFormatters.formatBytes(it.sizeBytes)})"
+                        }
+                        val extra = stripMarkdownForVoiceAndTranscript(cleanFinal).take(260).trim()
+                        if (extra.isNotBlank()) {
+                            "Boss, image ban chuki hai! Saved: $names. Tasks tab mein preview, Gallery save aur share ke liye ready hai. $extra"
+                        } else {
+                            "Boss, image ban chuki hai! Saved: $names. Tasks tab mein preview, Gallery save aur share ke liye ready hai."
+                        }
+                    }
+                    createdArtifacts.isNotEmpty() -> {
+                        val names = createdArtifacts.take(4).joinToString(", ") { it.displayName }
+                        val urlNote = if (detectedLocalUrl.isNotBlank()) " Live preview: $detectedLocalUrl." else ""
+                        "Boss, kaam complete ho gaya! Files ready: $names.$urlNote ${stripMarkdownForVoiceAndTranscript(cleanFinal).take(260).trim()}"
+                    }
+                    else -> "Boss, kaam complete ho gaya! ${stripMarkdownForVoiceAndTranscript(cleanFinal).take(360).trim()}"
+                }
+                onLiveInspectorMessage(spokenAnnouncement)
             }
             return cleanFinal
         }
