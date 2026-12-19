@@ -134,6 +134,13 @@ import com.venomai.free.taskagent.TaskMediaExporter
 import com.venomai.free.taskagent.TaskMediaType
 import com.venomai.free.taskagent.TaskMessageRole
 import com.venomai.free.terminal.TerminalFormatters
+import com.venomai.free.ui.chat.AgentActionKind
+import com.venomai.free.ui.chat.AgentActionLog
+import com.venomai.free.ui.chat.AgentChecklistStep
+import com.venomai.free.ui.chat.AgentProgressCard
+import com.venomai.free.ui.chat.AgentProgressCardState
+import com.venomai.free.ui.chat.AgentProgressUtils
+import com.venomai.free.ui.chat.AgentStepStatus
 import com.venomai.free.ui.components.ClayColors
 import com.venomai.free.ui.components.claySurface
 import kotlinx.coroutines.Dispatchers
@@ -1329,15 +1336,27 @@ fun TasksTabBody(
                         }
                         is TaskDisplayEntry.TimelineGroup -> {
                             val isActiveTail = taskState.isRunning && entry == displayEntries.lastOrNull()
-                            GeminiThinkingTimelineCard(
+                            val sessionStartMs = taskState.runningSessionStartMs[taskState.activeSessionId]
+                            val cardState = buildTaskAgentProgressState(
+                                cardId = entry.steps.firstOrNull()?.id ?: "task_group_${entry.hashCode()}",
                                 steps = entry.steps,
                                 isRunning = isActiveTail,
                                 activeStepLabel = if (isActiveTail) taskState.activeStepLabel else null,
                                 liveWorkSteps = if (isActiveTail) taskState.liveWorkSteps else emptyList(),
-                                modelLabel = if (isActiveTail) displayedModelLabel else null,
-                                onStop = if (isActiveTail) { { com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.stopActiveTask() } } else null,
-                                onDetails = if (isActiveTail) { { showTerminalDrawer = true } } else null
+                                runStartMs = if (isActiveTail) sessionStartMs else null
                             )
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                AgentProgressCard(state = cardState)
+                                if (isActiveTail) {
+                                    TaskAgentActiveActionsRow(
+                                        onDetails = { showTerminalDrawer = true },
+                                        onStop = { com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.stopActiveTask() }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -1354,15 +1373,25 @@ fun TasksTabBody(
                                 aspectRatio = 1f
                             )
                         } else {
-                            GeminiThinkingTimelineCard(
+                            val sessionStartMs = taskState.runningSessionStartMs[taskState.activeSessionId]
+                            val cardState = buildTaskAgentProgressState(
+                                cardId = "task_live_${taskState.activeSessionId}_${sessionStartMs ?: 0L}",
                                 steps = emptyList(),
                                 isRunning = true,
                                 activeStepLabel = taskState.activeStepLabel ?: "Working with Antigravity CLI...",
                                 liveWorkSteps = taskState.liveWorkSteps,
-                                modelLabel = displayedModelLabel,
-                                onStop = { com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.stopActiveTask() },
-                                onDetails = { showTerminalDrawer = true }
+                                runStartMs = sessionStartMs
                             )
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                AgentProgressCard(state = cardState)
+                                TaskAgentActiveActionsRow(
+                                    onDetails = { showTerminalDrawer = true },
+                                    onStop = { com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.stopActiveTask() }
+                                )
+                            }
                         }
                     }
                 }
@@ -2898,6 +2927,153 @@ private fun groupTaskTimelineEntries(messages: List<TaskChatMessage>): List<Task
     }
     flushTools()
     return out
+}
+
+private fun buildTaskAgentProgressState(
+    cardId: String,
+    steps: List<TaskChatMessage>,
+    isRunning: Boolean,
+    activeStepLabel: String?,
+    liveWorkSteps: List<com.venomai.free.taskagent.LiveWorkStep>,
+    runStartMs: Long?
+): AgentProgressCardState {
+    val actions = mutableListOf<AgentActionLog>()
+    val checklist = mutableListOf<AgentChecklistStep>()
+
+    var prevTs: Long? = runStartMs
+    steps.forEach { msg ->
+        val rawTitle = msg.toolName?.takeIf { it.isNotBlank() }
+            ?: msg.text.lineSequence().firstOrNull()?.trim().orEmpty().ifBlank { "task_step" }
+        val kind = AgentProgressUtils.classifyToolAction(rawTitle)
+        val status = if (msg.isError) AgentStepStatus.FAILED else AgentStepStatus.DONE
+        val elapsed = if (prevTs != null && msg.timestampMs > prevTs!!) msg.timestampMs - prevTs!! else 0L
+        prevTs = msg.timestampMs
+        actions += AgentActionLog(
+            id = "msg_${msg.id}",
+            kind = kind,
+            title = rawTitle.take(80),
+            detail = AgentProgressUtils.truncateDetail(msg.text),
+            elapsedMs = elapsed,
+            status = status
+        )
+        checklist += AgentChecklistStep(
+            id = "step_msg_${msg.id}",
+            label = AgentProgressUtils.humanizeToolLabel(rawTitle),
+            status = status
+        )
+    }
+
+    liveWorkSteps.forEachIndexed { idx, ls ->
+        val kind = when (ls.icon.lowercase(Locale.US)) {
+            "think" -> AgentActionKind.THOUGHT
+            "read", "file" -> AgentActionKind.EXPLORED
+            "edit" -> AgentActionKind.EDITED
+            "cmd" -> AgentActionKind.RAN
+            "search" -> AgentActionKind.SEARCHED
+            else -> AgentProgressUtils.classifyToolAction(ls.title)
+        }
+        val status = when {
+            ls.icon.equals("error", ignoreCase = true) -> AgentStepStatus.FAILED
+            isRunning && idx == liveWorkSteps.lastIndex -> AgentStepStatus.ACTIVE
+            else -> AgentStepStatus.DONE
+        }
+        val elapsed = if (prevTs != null && ls.timestampMs > prevTs!!) ls.timestampMs - prevTs!! else 0L
+        prevTs = ls.timestampMs
+        actions += AgentActionLog(
+            id = "live_${ls.id}",
+            kind = kind,
+            title = ls.title.ifBlank { "Working..." }.take(80),
+            detail = AgentProgressUtils.truncateDetail(ls.detail),
+            elapsedMs = elapsed,
+            status = status
+        )
+        checklist += AgentChecklistStep(
+            id = "step_live_${ls.id}",
+            label = ls.title.ifBlank { "Working..." },
+            status = status
+        )
+    }
+
+    val allTimestamps = buildList {
+        runStartMs?.let { add(it) }
+        steps.forEach { add(it.timestampMs) }
+        liveWorkSteps.forEach { add(it.timestampMs) }
+    }
+    val totalThoughtMs = when {
+        isRunning && runStartMs != null -> (System.currentTimeMillis() - runStartMs).coerceAtLeast(0L)
+        allTimestamps.size >= 2 -> (allTimestamps.max() - allTimestamps.min()).coerceAtLeast(0L)
+        else -> 0L
+    }
+
+    val hasError = checklist.any { it.status == AgentStepStatus.FAILED }
+    val statusLine = when {
+        isRunning -> activeStepLabel?.takeIf { it.isNotBlank() }
+            ?: liveWorkSteps.lastOrNull()?.title?.takeIf { it.isNotBlank() }
+            ?: "Working..."
+        hasError -> "Completed with errors"
+        else -> "Done"
+    }
+    val summary = checklist.take(8).joinToString(" • ") { it.label }
+        .let { if (checklist.size > 8) "$it (+${checklist.size - 8} more)" else it }
+
+    return AgentProgressCardState(
+        messageId = cardId,
+        isRunning = isRunning,
+        activeStatusLine = statusLine,
+        totalThoughtMs = totalThoughtMs,
+        thoughtSummary = summary,
+        actions = actions,
+        steps = checklist
+    )
+}
+
+@Composable
+private fun TaskAgentActiveActionsRow(
+    onDetails: () -> Unit,
+    onStop: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color(0xFF161D29))
+                .border(0.6.dp, Color(0xFF283344), RoundedCornerShape(8.dp))
+                .clickable(onClick = onDetails)
+                .padding(horizontal = 10.dp, vertical = 5.dp)
+        ) {
+            Text(
+                text = "Terminal",
+                color = Color(0xFF9BA6B8),
+                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1
+            )
+        }
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color(0x33EF4444))
+                .border(0.6.dp, Color(0x88EF4444), RoundedCornerShape(8.dp))
+                .clickable(onClick = onStop)
+                .padding(horizontal = 10.dp, vertical = 5.dp)
+        ) {
+            Text(
+                text = "Stop",
+                color = Color(0xFFFCA5A5),
+                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
+        }
+    }
 }
 
 @Composable

@@ -15,8 +15,14 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.text.font.FontFamily
@@ -228,6 +234,7 @@ fun TaskArtifactPreviewDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(Color(0x9905070B))
+                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                             .statusBarsPadding()
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -317,10 +324,11 @@ fun TaskArtifactPreviewDialog(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Color(0xD905070B))
+                            .background(Color(0xE005070B))
+                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
                             .navigationBarsPadding()
                             .imePadding()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                            .padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         if (showRegenerateBar) {
@@ -374,10 +382,12 @@ fun TaskArtifactPreviewDialog(
                                 }
                             }
                         }
-                        // 5-tool row (48dp touch targets)
+                        // 5-tool row (fully visible above gesture bar & 3-button nav bar)
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             ViewerGlassActionChip("Edit") { activeToolOverlay = "EDIT" }
@@ -839,14 +849,15 @@ private fun ViewerGlassActionChip(
             .background(Color(0x26FFFFFF))
             .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(18.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .padding(horizontal = 10.dp, vertical = 9.dp)
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
             color = Color(0xEBFFFFFF),
             fontWeight = FontWeight.Medium,
-            maxLines = 1
+            maxLines = 1,
+            softWrap = false
         )
     }
 }
