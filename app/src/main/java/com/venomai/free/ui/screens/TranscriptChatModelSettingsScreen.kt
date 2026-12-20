@@ -56,16 +56,11 @@ fun TranscriptChatModelSettingsScreen(
     onFetchLiveModels: () -> Unit,
     onTestConnection: () -> Unit
 ) {
-    val defaultSuggested = remember {
-        listOf(
-            "gemini-2.5-flash",
-            "gemini-2.5-flash-lite",
-            "gemini-3.5-flash-lite",
-            "gemini-2.5-pro"
-        )
-    }
     val allChips = remember(fetchedModels) {
-        (fetchedModels.filter { !it.contains("2.0-flash") }.take(14) + defaultSuggested).distinct()
+        fetchedModels
+            .filter { !com.venomai.free.data.chat.TranscriptChatModelConfig.isRetiredChatModel(it) }
+            .take(18)
+            .distinct()
     }
     var fallbackText by remember(config.fallbackModels) {
         mutableStateOf(config.fallbackModels.joinToString(", "))
@@ -148,7 +143,7 @@ fun TranscriptChatModelSettingsScreen(
                     value = config.primaryModel,
                     onValueChange = { m -> onUpdateConfig { it.copy(primaryModel = m) } },
                     label = { Text("Primary Model ID") },
-                    placeholder = { Text("gemini-2.5-flash") },
+                    placeholder = { Text("Auto (live fetched model)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -285,7 +280,7 @@ fun TranscriptChatModelSettingsScreen(
                             onUpdateConfig { it.copy(fallbackModels = parsed) }
                         },
                         label = { Text("Fallback Models (comma-separated)") },
-                        placeholder = { Text("gemini-2.5-flash-lite, gemini-3.5-flash-lite, gemini-2.5-pro") },
+                        placeholder = { Text("Leave blank for auto live fallback") },
                         singleLine = false,
                         maxLines = 3,
                         modifier = Modifier.fillMaxWidth(),
@@ -308,7 +303,7 @@ fun TranscriptChatModelSettingsScreen(
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        defaultSuggested.forEach { m ->
+                        allChips.forEach { m ->
                             val included = config.fallbackModels.contains(m)
                             Box(
                                 modifier = Modifier
