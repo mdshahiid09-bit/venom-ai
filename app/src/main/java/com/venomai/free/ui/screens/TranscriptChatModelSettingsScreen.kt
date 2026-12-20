@@ -303,7 +303,7 @@ fun TranscriptChatModelSettingsScreen(
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        defaultSuggested.forEach { m ->
+                        allChips.forEach { m ->
                             val included = config.fallbackModels.contains(m)
                             Box(
                                 modifier = Modifier
