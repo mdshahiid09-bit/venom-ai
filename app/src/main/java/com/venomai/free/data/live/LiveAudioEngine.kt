@@ -65,7 +65,12 @@ class LiveAudioEngine(
     private var automaticGainControl: AutomaticGainControl? = null
 
     private val vad = AdvancedVoiceActivityDetector(vadConfig)
-    private val voiceGate = VoiceGateStateMachine(utteranceHangoverFrames = 10, listeningOnsetFrames = vadConfig.listeningMinConsecutiveFrames)
+    private val voiceGate = VoiceGateStateMachine(
+        verifyWindowFrames = 8,
+        utteranceHangoverFrames = 20,
+        rejectCooldownMs = 80L,
+        listeningOnsetFrames = vadConfig.listeningMinConsecutiveFrames
+    )
     private val playbackQueue = LinkedBlockingQueue<ByteArray>()
     private val isRunning = AtomicBoolean(false)
     private val isMutedFlag = AtomicBoolean(false)

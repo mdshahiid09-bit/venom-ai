@@ -368,7 +368,7 @@ class GeminiChatClient {
                 }
             }
         }
-        val FALLBACK_CHAT_MODELS = listOf("gemini-2.5-flash-lite", "gemini-3.5-flash-lite", "gemini-2.5-pro")
+        val FALLBACK_CHAT_MODELS = listOf("gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.5-pro")
         const val MAX_TOOL_ROUNDS = 4
 
         fun shouldRetryWithFallbackModel(errorMessage: String?): Boolean {

@@ -66,12 +66,16 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.UUID
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -120,6 +124,7 @@ fun ChatScreen(
     onOpenVisionSettings: () -> Unit = onOpenSettings,
     onSendText: (String) -> Unit,
     onSendTextWithAttachments: (String, List<ChatAttachment>) -> Unit = { txt, _ -> onSendText(txt) },
+    isTypedChatLockedByOwnerVoice: Boolean = false,
     onRequestClearChat: () -> Unit,
     onStartNewSession: () -> Unit = {},
     onOpenChatHistory: () -> Unit = {},
@@ -1000,9 +1005,47 @@ fun ChatScreen(
             }
         }
 
+        if (isTypedChatLockedByOwnerVoice) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(ClayColors.SurfaceWhite.copy(alpha = 0.85f))
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = com.venomai.free.data.live.VoiceGateStateMachine.TYPED_CHAT_LOCK_MESSAGE,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ClayColors.TextMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
         // Clay Live Text Input Bar with '+' Attachment Button
+        val sendLocked = isTypedChatLockedByOwnerVoice
+        val submitTypedMessage = {
+            if (!sendLocked) {
+                val trimmed = inputText.trim()
+                if (trimmed.isNotEmpty() || pendingAttachments.isNotEmpty()) {
+                    val toSend = pendingAttachments
+                    pendingAttachments = emptyList()
+                    showAttachMenu = false
+                    inputText = ""
+                    if (toSend.isNotEmpty()) {
+                        onSendTextWithAttachments(trimmed, toSend)
+                    } else {
+                        onSendText(trimmed)
+                    }
+                }
+            }
+        }
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .alpha(if (sendLocked) 0.48f else 1f),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -1012,21 +1055,22 @@ fun ChatScreen(
                 modifier = Modifier
                     .size(48.dp)
                     .claySurface(
-                        color = if (showAttachMenu) ClayColors.AccentCyan else ClayColors.SurfaceWhite,
+                        color = if (showAttachMenu && !sendLocked) ClayColors.AccentCyan else ClayColors.SurfaceWhite,
                         cornerRadius = 24.dp,
                         depth = 7.dp,
-                        isPressed = plusPressed
+                        isPressed = plusPressed && !sendLocked
                     )
                     .clickable(
+                        enabled = !sendLocked,
                         interactionSource = plusInteraction,
                         indication = null
                     ) { showAttachMenu = !showAttachMenu },
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = if (showAttachMenu) "×" else "+",
+                    text = if (showAttachMenu && !sendLocked) "×" else "+",
                     style = MaterialTheme.typography.headlineSmall,
-                    color = if (showAttachMenu) com.venomai.free.ui.theme.VenomColors.onAccent(ClayColors.AccentCyan) else ClayColors.TextDark,
+                    color = if (showAttachMenu && !sendLocked) com.venomai.free.ui.theme.VenomColors.onAccent(ClayColors.AccentCyan) else ClayColors.TextDark,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -1038,25 +1082,35 @@ fun ChatScreen(
             ) {
                 OutlinedTextField(
                     value = inputText,
-                    onValueChange = { inputText = it },
+                    onValueChange = { if (!sendLocked) inputText = it },
+                    enabled = !sendLocked,
                     modifier = Modifier.fillMaxWidth(),
                     placeholder = {
                         Text(
-                            text = if (pendingAttachments.isNotEmpty()) "Ask about attached image/file..." else "Ask Venom AI or send command...",
+                            text = when {
+                                sendLocked -> "Locked by Owner Voice ID"
+                                pendingAttachments.isNotEmpty() -> "Ask about attached image/file..."
+                                else -> "Ask Venom AI or send command..."
+                            },
                             color = ClayColors.TextMuted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(onSend = { submitTypedMessage() }),
                     shape = RoundedCornerShape(28.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = Color.Transparent,
                         unfocusedBorderColor = Color.Transparent,
+                        disabledBorderColor = Color.Transparent,
                         focusedTextColor = ClayColors.TextDark,
                         unfocusedTextColor = ClayColors.TextDark,
+                        disabledTextColor = ClayColors.TextMuted,
                         focusedContainerColor = Color.Transparent,
-                        unfocusedContainerColor = Color.Transparent
+                        unfocusedContainerColor = Color.Transparent,
+                        disabledContainerColor = Color.Transparent
                     )
                 )
             }
@@ -1070,25 +1124,13 @@ fun ChatScreen(
                         color = ClayColors.AccentCyan,
                         cornerRadius = 24.dp,
                         depth = 8.dp,
-                        isPressed = sendPressed
+                        isPressed = sendPressed && !sendLocked
                     )
                     .clickable(
+                        enabled = !sendLocked,
                         interactionSource = sendInteraction,
                         indication = null
-                    ) {
-                        val trimmed = inputText.trim()
-                        if (trimmed.isNotEmpty() || pendingAttachments.isNotEmpty()) {
-                            val toSend = pendingAttachments
-                            pendingAttachments = emptyList()
-                            showAttachMenu = false
-                            inputText = ""
-                            if (toSend.isNotEmpty()) {
-                                onSendTextWithAttachments(trimmed, toSend)
-                            } else {
-                                onSendText(trimmed)
-                            }
-                        }
-                    },
+                    ) { submitTypedMessage() },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(

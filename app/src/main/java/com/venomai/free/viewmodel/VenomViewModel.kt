@@ -1840,6 +1840,12 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         stopUpdateVoiceAnnouncement()
         // Atomic mic handoff: release Vosk AudioRecord BEFORE Gemini Live acquires microphone
         pauseWakeWordForLiveSession()
+        // Pre-warm Voice Guardian ONNX sessions off the audio thread so first owner turn is fast
+        if (voiceGuardianEngine.isGateActive()) {
+            viewModelScope.launch {
+                runCatching { voiceGuardianAssetManager.verifyOnnxSessionsLoad() }
+            }
+        }
         val currentState = _uiState.value
         val snap = currentState.rtdbState.snapshot
         if (snap.maintenance.enabled && !currentState.isMaintenanceBypassed()) {
@@ -1978,10 +1984,30 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun isTypedChatLockedByOwnerVoice(): Boolean {
+        val state = _uiState.value
+        val vg = _voiceGuardianUiState.value
+        return com.venomai.free.data.live.VoiceGateStateMachine.isTypedChatLocked(
+            voiceGuardianEnabled = vg.isEnabled,
+            voiceGuardianHasVoice = vg.hasEnrolledVoice,
+            ownerLockEnabled = state.ownerVoiceConfig.ownerLockEnabled,
+            enrolledOwnersCount = state.enrolledOwners.size,
+            temporaryPauseUntilMs = state.ownerVoiceConfig.temporaryPauseUntilMs
+        )
+    }
+
     fun sendLiveText(
         text: String,
         attachments: List<com.venomai.free.data.chat.ChatAttachment> = emptyList()
     ) {
+        if (isTypedChatLockedByOwnerVoice()) {
+            _uiState.update {
+                it.copy(
+                    snackbarMessage = com.venomai.free.data.live.VoiceGateStateMachine.TYPED_CHAT_LOCK_MESSAGE
+                )
+            }
+            return
+        }
         val cleaned = text.trim()
         if (cleaned.isEmpty() && attachments.isEmpty()) return
         val now = System.currentTimeMillis()
@@ -2227,8 +2253,9 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                             outcome.usedModelId != primaryTxModel
                     )
                 }
-                if (outcome.replyText != null) {
+                if (!outcome.replyText.isNullOrBlank()) {
                     val formatted = aiBrain.formatAndValidateAssistantText(outcome.replyText)
+                        ?.takeIf { it.isNotBlank() }
                         ?: outcome.replyText.trim()
                     if (turnAgentTracker.hasProgress()) {
                         finalizeAgentCardMessage(
@@ -2265,13 +2292,17 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                             text = if (attachments.isNotEmpty()) "Image analyze karne me error aaya: $errMsg" else "",
                             failureMessage = errMsg
                         )
-                    } else if (attachments.isNotEmpty()) {
+                    } else {
                         appendTranscriptMessage(
                             TranscriptRole.VENOM,
-                            "Image analyze karne me error aaya: $errMsg"
+                            if (attachments.isNotEmpty()) {
+                                "Image analyze karne me error aaya: $errMsg"
+                            } else {
+                                "Reply error: $errMsg"
+                            }
                         )
                     }
-                    _uiState.update { it.copy(errorBanner = errMsg) }
+                    _uiState.update { it.copy(errorBanner = errMsg, liveOutputPreview = "") }
                 }
             } catch (e: CancellationException) {
                 var cancelledToPersist: List<TranscriptMessage>? = null

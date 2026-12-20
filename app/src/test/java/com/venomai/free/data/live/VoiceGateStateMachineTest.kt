@@ -172,4 +172,45 @@ class VoiceGateStateMachineTest {
         assertTrue(passed.acceptedNow)
         assertTrue("Expected bounded pre-roll + 3 onset frames (<= 7)", passed.chunks.size in 4..7)
     }
+
+    @Test
+    fun defaultFastWindow_verifiesOwnerIn8Frames320msAndBlocksImpostor() {
+        val gate = VoiceGateStateMachine()
+        var accepted = false
+        for (i in 1..8) {
+            val res = gate.processIdleFrame(chunk(i.toByte()), true, true, ownerGateActive = true, nowMs = i * 40L) {
+                VoiceVerificationDecision(allowed = true, similarity = 0.72f, matchedOwnerId = "owner", reason = "ok", usedThreshold = 0.55f)
+            }
+            if (res is VoiceGateStateMachine.FrameOutcome.PassAudio && res.acceptedNow) {
+                accepted = true
+            }
+        }
+        assertTrue("Default fast 8-frame (320ms) window must accept owner", accepted)
+
+        val strictGate = VoiceGateStateMachine()
+        var blocked = false
+        for (i in 1..8) {
+            val res = strictGate.processIdleFrame(chunk(i.toByte()), true, true, ownerGateActive = true, nowMs = i * 40L) {
+                VoiceVerificationDecision(allowed = false, similarity = 0.30f, reason = "Non-owner blocked", usedThreshold = 0.55f)
+            }
+            if (res is VoiceGateStateMachine.FrameOutcome.DropSilence && res.decision?.allowed == false) {
+                blocked = true
+            }
+        }
+        assertTrue("Fast window must still strictly reject non-owner", blocked)
+    }
+
+    @Test
+    fun isTypedChatLocked_blocksWhenEitherOwnerLockActiveAndAllowsWhenOffOrPaused() {
+        val now = 10_000L
+        // Voice Guardian active -> LOCKED
+        assertTrue(VoiceGateStateMachine.isTypedChatLocked(true, true, false, 0, 0L, now))
+        // Legacy Owner Lock active -> LOCKED
+        assertTrue(VoiceGateStateMachine.isTypedChatLocked(false, false, true, 1, 0L, now))
+        // Both OFF or no enrolled voice -> ALLOWED
+        assertFalse(VoiceGateStateMachine.isTypedChatLocked(false, true, false, 1, 0L, now))
+        assertFalse(VoiceGateStateMachine.isTypedChatLocked(true, false, true, 0, 0L, now))
+        // Temporarily paused -> ALLOWED
+        assertFalse(VoiceGateStateMachine.isTypedChatLocked(true, true, true, 1, now + 60_000L, now))
+    }
 }

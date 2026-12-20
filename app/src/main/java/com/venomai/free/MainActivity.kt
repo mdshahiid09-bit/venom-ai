@@ -1238,13 +1238,23 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                                     onOpenUpgradePlan = { viewModel.navigateTo(AppScreen.BuyPlanSection) }
                                 )
 
-                                MainTab.CHAT -> ChatScreen(
+                                MainTab.CHAT -> {
+                                    val vgChatState by viewModel.voiceGuardianUiState.collectAsStateWithLifecycle()
+                                    val chatLockedByOwner = com.venomai.free.data.live.VoiceGateStateMachine.isTypedChatLocked(
+                                        voiceGuardianEnabled = vgChatState.isEnabled,
+                                        voiceGuardianHasVoice = vgChatState.hasEnrolledVoice,
+                                        ownerLockEnabled = uiState.ownerVoiceConfig.ownerLockEnabled,
+                                        enrolledOwnersCount = uiState.enrolledOwners.size,
+                                        temporaryPauseUntilMs = uiState.ownerVoiceConfig.temporaryPauseUntilMs
+                                    )
+                                    ChatScreen(
                                     uiState = uiState,
                                     onOpenMenu = { viewModel.selectTab(MainTab.MODULES) },
                                     onOpenSettings = { viewModel.navigateTo(AppScreen.SettingsHub) },
                                     onOpenVisionSettings = { viewModel.navigateTo(AppScreen.ChatVisionSection) },
                                     onSendText = { viewModel.sendLiveText(it) },
                                     onSendTextWithAttachments = { txt, atts -> viewModel.sendLiveText(txt, atts) },
+                                    isTypedChatLockedByOwnerVoice = chatLockedByOwner,
                                     onRequestClearChat = { viewModel.requestClearChat() },
                                     onStartNewSession = { viewModel.startNewChatSession() },
                                     onOpenChatHistory = { viewModel.navigateTo(AppScreen.ChatHistorySection) },
@@ -1265,6 +1275,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                                     isVerifiedMasterAdmin = com.venomai.free.auth.MasterAdminConfig.isVerifiedMasterAdmin(authState.user),
                                     onOpenAdminCenter = { viewModel.navigateTo(AppScreen.AdminCommandCenterSection) }
                                 )
+                                }
 
                                 MainTab.MEMORIES -> MemoriesSectionScreen(
                                     uiState = uiState,

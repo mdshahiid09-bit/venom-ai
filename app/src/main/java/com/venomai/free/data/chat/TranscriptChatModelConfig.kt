@@ -12,7 +12,7 @@ data class TranscriptChatModelConfig(
     val fallbackEnabled: Boolean = true,
     val fallbackModels: List<String> = listOf(
         "gemini-2.5-flash-lite",
-        "gemini-3.5-flash-lite",
+        "gemini-2.5-flash",
         "gemini-2.5-pro"
     )
 ) {
@@ -49,7 +49,7 @@ class TranscriptChatModelStore(context: Context) {
         return parsed.copy(
             primaryModel = cleanPrimary,
             fallbackModels = parsed.effectiveFallbacks().ifEmpty {
-                listOf("gemini-2.5-flash-lite", "gemini-3.5-flash-lite", "gemini-2.5-pro")
+                listOf("gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.5-pro")
             }
         )
     }
