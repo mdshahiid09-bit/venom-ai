@@ -756,6 +756,14 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onOpenKeyboardStudio = { viewModel.navigateTo(AppScreen.VenomKeyboardStudioSection) },
                     onOpenSkillsStudio = { viewModel.navigateTo(AppScreen.MySkillsSection) },
                     onOpenAdminGitHubOps = { viewModel.navigateTo(AppScreen.AdminGitHubOpsSection) },
+                    onOpenNotesStudio = { viewModel.navigateTo(AppScreen.VenomNotesSection) },
+                    onBack = { viewModel.navigateBack() }
+                )
+
+                AppScreen.VenomNotesSection -> com.venomai.free.notes.VenomNotesScreen(
+                    isPaidPlan = uiState.licenseState.isOwnerMasterBypass() ||
+                        com.venomai.free.telegram.TelegramAutomationEngine.isPaidUnlocked(uiState.currentEntitlements()),
+                    onShowMessage = { viewModel.showSnackbar(it) },
                     onBack = { viewModel.navigateBack() }
                 )
 
