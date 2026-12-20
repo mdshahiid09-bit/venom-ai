@@ -5483,6 +5483,26 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun startAdvanceBrainMonitor() {
         advanceBrainMonitorJob?.cancel()
+        if (_uiState.value.licenseState.isAdminLicense() || _uiState.value.licenseState.isOwnerMasterBypass()) {
+            com.venomai.free.githubops.GitHubOpsRuntime.startMonitoring(
+                context = appContext,
+                scope = viewModelScope,
+                isAdminProvider = {
+                    _uiState.value.licenseState.isAdminLicense() || _uiState.value.licenseState.isOwnerMasterBypass()
+                },
+                batteryTempProvider = {
+                    val intent = appContext.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+                    val tenths = intent?.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0
+                    if (tenths > 0) tenths / 10f else 0f
+                },
+                onTransition = { transition ->
+                    addLog("GITHUB_OPS", "${transition.type.name}: Run #${transition.runNumber} (${transition.branch})")
+                    if (liveClient.isConnected() && !companionSleeping && !_uiState.value.isMuted) {
+                        liveClient.sendGuaranteedSpokenDirective(transition.spokenHinglish)
+                    }
+                }
+            )
+        }
         advanceBrainMonitorJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             val (engine, store) = com.venomai.free.brain.advance.AdvanceBrainRuntime.ensure(appContext)
             engine.resetSession()
@@ -5506,6 +5526,15 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 kotlinx.coroutines.delay(2_500L)
             }
+        }
+    }
+
+    fun speakGitHubOpsSummary(summary: String) {
+        if (summary.isBlank()) return
+        if (liveClient.isConnected()) {
+            liveClient.sendGuaranteedSpokenDirective(summary)
+        } else {
+            showSnackbar(summary)
         }
     }
 
@@ -8933,7 +8962,10 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             context = appContext,
             isPaidPlan = isKeyboardPaidUnlocked()
         )
-        return listOf(keyboardBlock, homeBlock, rulesBlock, adminVoiceBlock, moodBlock, nudgeBlock, ytBlock, musicBlock, modeBlock, favSummary, secretBlock, extra, base)
+        val githubOpsBlock = if (state.licenseState.isAdminLicense() || state.licenseState.isOwnerMasterBypass()) {
+            com.venomai.free.githubops.GitHubOpsRuntime.buildLivePromptBlock()
+        } else ""
+        return listOf(githubOpsBlock, keyboardBlock, homeBlock, rulesBlock, adminVoiceBlock, moodBlock, nudgeBlock, ytBlock, musicBlock, modeBlock, favSummary, secretBlock, extra, base)
             .filter { it.isNotBlank() }
             .joinToString("\n\n")
     }
