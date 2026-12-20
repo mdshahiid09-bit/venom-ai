@@ -71,27 +71,47 @@ class GeminiChatClient {
             )
         }
 
-        val candidateModels = (listOf(chatModelId) + fallbackModels).map { it.trim().removePrefix("models/") }.filter { it.isNotBlank() }.distinct()
+        val configuredCandidates = (listOf(chatModelId) + fallbackModels)
+            .map { it.trim().removePrefix("models/") }
+            .filter { it.isNotBlank() && !TranscriptChatModelConfig.isRetiredChatModel(it) }
+            .distinct()
+
+        val attempted = mutableSetOf<String>()
         var lastError: String? = null
-        for (activeModel in candidateModels) {
-            val outcome = sendMessageWithModel(
-                cleanKey = cleanKey,
-                chatModelId = activeModel,
-                systemInstruction = systemInstruction,
-                recentContext = recentContext,
-                userText = userText,
-                attachments = attachments,
-                toolsArray = toolsArray,
-                systemInstructionProvider = systemInstructionProvider,
-                onExecuteTools = onExecuteTools
-            )
-            if (outcome.replyText != null) return@withContext outcome.copy(usedModelId = activeModel)
-            lastError = outcome.errorMessage
-            if (!shouldRetryWithFallbackModel(lastError)) return@withContext outcome
+
+        suspend fun tryCandidates(list: List<String>): GeminiChatOutcome? {
+            for (activeModel in list) {
+                if (!attempted.add(activeModel)) continue
+                val outcome = sendMessageWithModel(
+                    cleanKey = cleanKey,
+                    chatModelId = activeModel,
+                    systemInstruction = systemInstruction,
+                    recentContext = recentContext,
+                    userText = userText,
+                    attachments = attachments,
+                    toolsArray = toolsArray,
+                    systemInstructionProvider = systemInstructionProvider,
+                    onExecuteTools = onExecuteTools
+                )
+                if (outcome.replyText != null) return outcome.copy(usedModelId = activeModel)
+                lastError = outcome.errorMessage
+                if (!shouldRetryWithFallbackModel(lastError)) return outcome
+            }
+            return null
         }
+
+        // 1. Try user-selected / configured non-retired models first (if any)
+        tryCandidates(configuredCandidates)?.let { return@withContext it }
+
+        // 2. Auto-discover live available generateContent models from Gemini API (no hardcoded deprecated models!)
+        val liveModels = fetchLiveGenerateContentModels(cleanKey)
+        if (liveModels.isNotEmpty()) {
+            tryCandidates(liveModels)?.let { return@withContext it }
+        }
+
         return@withContext GeminiChatOutcome(
             replyText = null,
-            errorMessage = lastError ?: "Gemini API quota limit reached."
+            errorMessage = lastError ?: "No live Gemini chat models available for this API key."
         )
     }
 
@@ -331,8 +351,28 @@ class GeminiChatClient {
         })
     }
 
+    private fun fetchLiveGenerateContentModels(cleanKey: String): List<String> {
+        val now = System.currentTimeMillis()
+        if (cachedLiveModels.isNotEmpty() && (now - cachedLiveModelsAtMs) < LIVE_MODEL_CACHE_TTL_MS) {
+            return cachedLiveModels
+        }
+        val url = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=100&key=$cleanKey"
+        return runCatching {
+            val req = Request.Builder().url(url).get().build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use emptyList()
+                val ranked = parseAndRankLiveChatModels(resp.body?.string().orEmpty())
+                if (ranked.isNotEmpty()) {
+                    cachedLiveModels = ranked
+                    cachedLiveModelsAtMs = now
+                }
+                ranked
+            }
+        }.getOrDefault(emptyList())
+    }
+
     companion object {
-        const val DEFAULT_CHAT_MODEL = "gemini-2.5-flash"
+        const val DEFAULT_CHAT_MODEL = ""
 
         /**
          * Strips screen-reading tools when the user directly attaches image(s) via inlineData
@@ -368,7 +408,47 @@ class GeminiChatClient {
                 }
             }
         }
-        val FALLBACK_CHAT_MODELS = listOf("gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.5-pro")
+        val FALLBACK_CHAT_MODELS: List<String> = emptyList()
+
+        private const val LIVE_MODEL_CACHE_TTL_MS = 10 * 60 * 1000L
+        @Volatile private var cachedLiveModels: List<String> = emptyList()
+        @Volatile private var cachedLiveModelsAtMs: Long = 0L
+
+        internal fun parseAndRankLiveChatModels(jsonBody: String): List<String> {
+            val parser = Json { ignoreUnknownKeys = true }
+            val arr = runCatching {
+                parser.parseToJsonElement(jsonBody).jsonObject["models"]?.jsonArray
+            }.getOrNull() ?: return emptyList()
+            val names = arr.mapNotNull { elem ->
+                val obj = runCatching { elem.jsonObject }.getOrNull() ?: return@mapNotNull null
+                val rawName = obj["name"]?.jsonPrimitive?.contentOrNull?.removePrefix("models/")?.trim().orEmpty()
+                if (rawName.isBlank()) return@mapNotNull null
+                val lower = rawName.lowercase()
+                if (!lower.contains("gemini")) return@mapNotNull null
+                if (lower.contains("embedding") || lower.contains("imagen") || lower.contains("tts") ||
+                    lower.contains("aqa") || lower.contains("robotics") || lower.contains("computer-use") ||
+                    lower.contains("native-audio") || lower.contains("live") ||
+                    TranscriptChatModelConfig.isRetiredChatModel(lower)
+                ) return@mapNotNull null
+                val methods = obj["supportedGenerationMethods"]?.jsonArray
+                    ?.mapNotNull { it.jsonPrimitive.contentOrNull }
+                    .orEmpty()
+                if (methods.isNotEmpty() && methods.none { it == "generateContent" }) return@mapNotNull null
+                rawName
+            }.distinct()
+
+            // Prefer newest flash models first for low latency & broad API key availability
+            return names.sortedWith(
+                compareByDescending<String> {
+                    val m = Regex("gemini-(\\d+(?:\\.\\d+)?)").find(it.lowercase())
+                    m?.groupValues?.getOrNull(1)?.toDoubleOrNull() ?: 0.0
+                }.thenByDescending {
+                    it.contains("flash", ignoreCase = true) && !it.contains("lite", ignoreCase = true)
+                }.thenByDescending {
+                    it.contains("flash-lite", ignoreCase = true)
+                }.thenBy { it }
+            )
+        }
         const val MAX_TOOL_ROUNDS = 4
 
         fun shouldRetryWithFallbackModel(errorMessage: String?): Boolean {
@@ -388,7 +468,8 @@ class GeminiChatClient {
                 errorMessage.contains("rate limit", ignoreCase = true) ||
                 errorMessage.contains("overloaded", ignoreCase = true) ||
                 errorMessage.contains("not found", ignoreCase = true) ||
-                errorMessage.contains("not supported", ignoreCase = true)
+                errorMessage.contains("not supported", ignoreCase = true) ||
+                errorMessage.contains("no longer available", ignoreCase = true)
         }
     }
 }

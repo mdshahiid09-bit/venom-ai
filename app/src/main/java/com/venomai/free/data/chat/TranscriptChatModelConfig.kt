@@ -8,24 +8,38 @@ import kotlinx.serialization.json.Json
 
 @Serializable
 data class TranscriptChatModelConfig(
-    val primaryModel: String = "gemini-2.5-flash",
+    val primaryModel: String = "",
     val fallbackEnabled: Boolean = true,
-    val fallbackModels: List<String> = listOf(
-        "gemini-2.5-flash-lite",
-        "gemini-2.5-flash",
-        "gemini-2.5-pro"
-    )
+    val fallbackModels: List<String> = emptyList()
 ) {
     fun effectivePrimaryModel(): String =
-        primaryModel.trim().removePrefix("models/").ifBlank { "gemini-2.5-flash" }
+        primaryModel.trim().removePrefix("models/").takeUnless { isRetiredChatModel(it) }.orEmpty()
 
     fun effectiveFallbacks(): List<String> = if (!fallbackEnabled) {
         emptyList()
     } else {
         fallbackModels
             .map { it.trim().removePrefix("models/") }
-            .filter { it.isNotBlank() && it != "gemini-2.0-flash" && it != "gemini-2.0-flash-lite" }
+            .filter { it.isNotBlank() && !isRetiredChatModel(it) }
             .distinct()
+    }
+
+    companion object {
+        val RETIRED_CHAT_MODELS = setOf(
+            "gemini-2.0-flash",
+            "gemini-2.0-flash-lite",
+            "gemini-2.5-pro",
+            "gemini-2.5-pro-preview-03-25",
+            "gemini-2.5-pro-preview-05-06",
+            "gemini-2.5-pro-preview-06-05"
+        )
+
+        fun isRetiredChatModel(modelId: String): Boolean {
+            val clean = modelId.trim().removePrefix("models/").lowercase()
+            return clean in RETIRED_CHAT_MODELS ||
+                clean.startsWith("gemini-2.0-flash") ||
+                clean == "gemini-2.5-pro"
+        }
     }
 }
 
@@ -42,15 +56,12 @@ class TranscriptChatModelStore(context: Context) {
         val raw = prefs.getString(KEY_CONFIG, null) ?: return TranscriptChatModelConfig()
         val parsed = runCatching { json.decodeFromString<TranscriptChatModelConfig>(raw) }
             .getOrDefault(TranscriptChatModelConfig())
-        // Auto-migrate away from retired Gemini 2.0 Flash / Lite models if ever stored
-        val cleanPrimary = parsed.effectivePrimaryModel().let {
-            if (it == "gemini-2.0-flash" || it == "gemini-2.0-flash-lite") "gemini-2.5-flash" else it
-        }
+        // Auto-migrate away from retired/404 models so live model discovery takes over cleanly
+        val cleanPrimary = parsed.effectivePrimaryModel()
+        val cleanFallbacks = parsed.effectiveFallbacks()
         return parsed.copy(
             primaryModel = cleanPrimary,
-            fallbackModels = parsed.effectiveFallbacks().ifEmpty {
-                listOf("gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.5-pro")
-            }
+            fallbackModels = cleanFallbacks
         )
     }
 
