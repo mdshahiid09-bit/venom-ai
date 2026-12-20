@@ -67,7 +67,9 @@ data class VoiceGuardianUiState(
 private val GUARDIAN_ENROLLMENT_PROMPTS = listOf(
     "Hey Venom, sirf meri awaaz sunna aur kisi aur ko ignore karna.",
     "Venom AI, aaj ka schedule aur important updates batao.",
-    "Main tumhara owner bol raha hoon, Voice Guardian active rakho."
+    "Main tumhara owner bol raha hoon, Voice Guardian active rakho.",
+    "Mere bina kisi aur ki command mat maanna, lock tight rakho.",
+    "Hey Venom, battery aur time batao, mera phone safe rakho."
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -77,9 +79,13 @@ fun VoiceGuardianCard(
     recorder: OwnerVoiceEnrollmentRecorder,
     onPauseLiveMic: () -> Unit,
     onDownloadModels: () -> Unit,
+    onVerifyModels: () -> Unit = {},
     onToggleEnabled: (Boolean) -> Unit,
     onChangeStrictness: (GuardianStrictness) -> Unit,
-    onProcessEnrollmentSample: suspend (ByteArray) -> Pair<EnrollmentQualityCheck, Pair<FloatArray?, Boolean>>,
+    onProcessEnrollmentSample: suspend (ByteArray, Boolean?) -> Pair<EnrollmentQualityCheck, Pair<FloatArray?, Boolean>>,
+    onTestVoiceSample: suspend (ByteArray) -> VerificationResult = {
+        VerificationResult(false, 0f, 0L, false, "Test unavailable")
+    },
     onSaveEnrollment: (List<FloatArray>, Boolean) -> Unit,
     onDeleteVoiceprint: () -> Unit
 ) {
@@ -88,15 +94,23 @@ fun VoiceGuardianCard(
     var currentStep by remember { mutableIntStateOf(0) }
     var isRecording by remember { mutableStateOf(false) }
     var isProcessing by remember { mutableStateOf(false) }
+    var isTestingVoice by remember { mutableStateOf(false) }
+    var lastTestResult by remember { mutableStateOf<VerificationResult?>(null) }
     var liveAmp by remember { mutableFloatStateOf(0f) }
     var feedbackMessage by remember { mutableStateOf<String?>(null) }
     var feedbackIsError by remember { mutableStateOf(false) }
     val collectedVectors = remember { mutableStateListOf<FloatArray>() }
-    var allUsedNeural by remember { mutableStateOf(true) }
+    var lockedNeuralMode by remember { mutableStateOf<Boolean?>(null) }
+
+    androidx.compose.runtime.LaunchedEffect(state.modelStatus.sileroVadReady, state.modelStatus.speakerModelReady) {
+        if (state.modelStatus.allModelsReady && !state.modelStatus.isDownloading) {
+            onVerifyModels()
+        }
+    }
 
     DisposableEffect(Unit) {
         onDispose {
-            if (isRecording) {
+            if (isRecording || isTestingVoice) {
                 recorder.cancelCapture()
             }
         }
@@ -106,7 +120,8 @@ fun VoiceGuardianCard(
         onPauseLiveMic()
         collectedVectors.clear()
         currentStep = 0
-        allUsedNeural = true
+        lockedNeuralMode = null
+        lastTestResult = null
         feedbackMessage = null
         feedbackIsError = false
         showEnrollFlow = true
@@ -343,7 +358,7 @@ fun VoiceGuardianCard(
                             ) {
                                 Column {
                                     Text(
-                                        text = "${level.label} (${String.format(Locale.US, "%.2f", level.threshold)})",
+                                        text = level.label,
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                         color = if (selected) VenomColors.CyanAccent else VenomColors.TextPrimary
@@ -403,6 +418,77 @@ fun VoiceGuardianCard(
                                 text = "Delete",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = VenomColors.CrimsonAccent
+                            )
+                        }
+                    }
+                }
+
+                if (state.hasEnrolledVoice) {
+                    OutlinedButton(
+                        onClick = {
+                            if (!isTestingVoice && !isProcessing) {
+                                onPauseLiveMic()
+                                lastTestResult = null
+                                isTestingVoice = true
+                                scope.launch {
+                                    recorder.startCapture(
+                                        onAmplitude = { amp -> liveAmp = amp },
+                                        onError = { err ->
+                                            isTestingVoice = false
+                                            lastTestResult = VerificationResult(false, 0f, 0L, false, err)
+                                        }
+                                    )
+                                }
+                            } else if (isTestingVoice && !isProcessing) {
+                                isTestingVoice = false
+                                isProcessing = true
+                                scope.launch {
+                                    val pcm = recorder.awaitStopCaptureAndGetPcm()
+                                    val res = withContext(Dispatchers.Default) {
+                                        onTestVoiceSample(pcm)
+                                    }
+                                    isProcessing = false
+                                    lastTestResult = res
+                                }
+                            }
+                        },
+                        enabled = !isProcessing,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, VenomColors.EmeraldAccent.copy(alpha = 0.6f))
+                    ) {
+                        Icon(
+                            painter = painterResource(if (isTestingVoice) R.drawable.ic_mic_off else R.drawable.ic_waveform),
+                            contentDescription = null,
+                            tint = VenomColors.EmeraldAccent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = when {
+                                isProcessing -> "Checking Voice Guardian..."
+                                isTestingVoice -> "Stop & Verify My Voice"
+                                else -> "Test Voice Guardian (Live Check)"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = VenomColors.EmeraldAccent
+                        )
+                    }
+
+                    lastTestResult?.let { res ->
+                        val color = if (res.isOwner) VenomColors.EmeraldAccent else VenomColors.CrimsonAccent
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(color.copy(alpha = 0.12f))
+                                .border(1.dp, color.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Text(
+                                text = "${if (res.isOwner) "OWNER MATCH" else "BLOCKED"} • Score ${(res.score * 100).toInt()}% • ${if (res.usedNeuralOnnx) "TitaNet ONNX" else "Offline MFCC"} • ${res.reason}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = color
                             )
                         }
                     }
@@ -521,11 +607,9 @@ fun VoiceGuardianCard(
                                     isRecording = false
                                     isProcessing = true
                                     scope.launch {
-                                        val pcm = withContext(Dispatchers.IO) {
-                                            recorder.stopCaptureAndGetPcm()
-                                        }
+                                        val pcm = recorder.awaitStopCaptureAndGetPcm()
                                         val (quality, embPair) = withContext(Dispatchers.Default) {
-                                            onProcessEnrollmentSample(pcm)
+                                            onProcessEnrollmentSample(pcm, lockedNeuralMode)
                                         }
                                         isProcessing = false
                                         val vec = embPair.first
@@ -534,12 +618,15 @@ fun VoiceGuardianCard(
                                             feedbackIsError = true
                                             feedbackMessage = quality.reason
                                         } else {
+                                            if (lockedNeuralMode == null) {
+                                                lockedNeuralMode = usedNeural
+                                            }
                                             collectedVectors.add(vec)
-                                            allUsedNeural = allUsedNeural && usedNeural
+                                            val engineLabel = if (usedNeural) "TitaNet ONNX" else "Offline MFCC"
                                             feedbackIsError = false
-                                            feedbackMessage = "Sample ${currentStep + 1} verified (${quality.speechDurationMs}ms speech)."
+                                            feedbackMessage = "Sample ${currentStep + 1} verified (${quality.speechDurationMs}ms • $engineLabel)."
                                             if (currentStep + 1 >= totalSteps) {
-                                                onSaveEnrollment(collectedVectors.toList(), allUsedNeural)
+                                                onSaveEnrollment(collectedVectors.toList(), lockedNeuralMode == true)
                                                 showEnrollFlow = false
                                             } else {
                                                 currentStep += 1

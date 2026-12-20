@@ -48,6 +48,9 @@ object VoiceGuardianMath {
 
     const val TARGET_SAMPLE_RATE_HZ = 16000
     const val MIN_SPEECH_DURATION_MS = 1200L
+    const val MIN_RUNTIME_IDLE_SPEECH_MS = 280L
+    const val MIN_RUNTIME_BARGE_IN_SPEECH_MS = 140L
+    const val ENROLLMENT_SAMPLE_COUNT = 5
     const val MIN_RMS_ENERGY = 0.012f
     private const val N_FFT = 512
     private const val WIN_LENGTH = 400 // 25ms @ 16kHz
@@ -138,19 +141,42 @@ object VoiceGuardianMath {
         return l2Normalize(sum)
     }
 
+    fun computeBestMatchSimilarity(
+        candidate: FloatArray,
+        ownerCentroid: FloatArray,
+        ownerSamples: List<FloatArray>
+    ): Float {
+        if (candidate.isEmpty() || ownerCentroid.isEmpty() || candidate.size != ownerCentroid.size) return 0f
+        val centroidSim = cosineSimilarity(candidate, ownerCentroid)
+        val bestSampleSim = ownerSamples
+            .filter { it.size == candidate.size }
+            .maxOfOrNull { cosineSimilarity(candidate, it) }
+            ?: centroidSim
+        // Require strong alignment: weighted blend prevents single noisy sample from opening gate
+        return (centroidSim * 0.60f + bestSampleSim * 0.40f).coerceIn(-1f, 1f)
+    }
+
+    fun validateEnrollmentConsistency(samples: List<FloatArray>, expectedDim: Int? = null): Boolean {
+        if (samples.isEmpty()) return false
+        val dim = expectedDim ?: samples.first().size
+        if (dim <= 0) return false
+        return samples.all { it.size == dim }
+    }
+
     fun evaluateScore(
         similarity: Float,
         strictness: GuardianStrictness,
         speechDurationMs: Long,
-        usedNeuralOnnx: Boolean
+        usedNeuralOnnx: Boolean,
+        minSpeechDurationMs: Long = MIN_SPEECH_DURATION_MS
     ): VerificationResult {
-        if (speechDurationMs < MIN_SPEECH_DURATION_MS) {
+        if (speechDurationMs < minSpeechDurationMs) {
             return VerificationResult(
                 isOwner = false,
                 score = similarity,
                 speechDurationMs = speechDurationMs,
                 usedNeuralOnnx = usedNeuralOnnx,
-                reason = "Speech too short (${speechDurationMs}ms < ${MIN_SPEECH_DURATION_MS}ms)"
+                reason = "Speech too short (${speechDurationMs}ms < ${minSpeechDurationMs}ms)"
             )
         }
         val allowed = similarity >= strictness.threshold
@@ -159,7 +185,11 @@ object VoiceGuardianMath {
             score = similarity,
             speechDurationMs = speechDurationMs,
             usedNeuralOnnx = usedNeuralOnnx,
-            reason = if (allowed) "Owner verified" else "Unrecognized speaker"
+            reason = if (allowed) {
+                "Owner verified (${(similarity * 100).toInt()}% >= ${(strictness.threshold * 100).toInt()}%)"
+            } else {
+                "Non-owner blocked (${(similarity * 100).toInt()}% < ${(strictness.threshold * 100).toInt()}%)"
+            }
         )
     }
 
