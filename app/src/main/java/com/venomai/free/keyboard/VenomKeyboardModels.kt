@@ -54,7 +54,8 @@ enum class KeyboardSpeedPreset(
     INSTANT("Instant", 0L, "Instant"),
     GHOST_LIGHTNING("AI Fast", 11L, "~900 WPM"),
     PRO_FAST("Blazing AI", 15L, "~680 WPM"),
-    DEMO_REEL("Demo", 85L, "~115 WPM");
+    DEMO_REEL("Demo", 85L, "~115 WPM"),
+    HUMAN_NATURAL("Human", 95L, "~55 WPM");
 
     companion object {
         fun fromRaw(raw: String?): KeyboardSpeedPreset? {
@@ -63,6 +64,7 @@ enum class KeyboardSpeedPreset(
                 "AI_FAST", "GHOST_LIGHTNING", "FAST", "BLAZING", "TURBO" -> GHOST_LIGHTNING
                 "BLAZING_AI", "PRO_FAST", "NATURAL" -> PRO_FAST
                 "DEMO", "DEMO_REEL", "SLOW" -> DEMO_REEL
+                "HUMAN", "HUMAN_NATURAL", "REAL_HUMAN" -> HUMAN_NATURAL
                 else -> null
             }
         }
@@ -146,7 +148,16 @@ data class VenomKeyboardSettings(
     val translatorTargetLanguage: KeyboardTranslatorLanguage = KeyboardTranslatorLanguage.ENGLISH,
     val selectedProvider: KeyboardAiProvider = KeyboardAiProvider.GEMINI,
     val selectedModelId: String = "",
-    val availableModels: List<String> = emptyList()
+    val availableModels: List<String> = emptyList(),
+    val humanTypingEnabled: Boolean = false,
+    val humanTypingTypos: Boolean = false,
+    val suggestionsEnabled: Boolean = true,
+    val nextWordSuggestionsEnabled: Boolean = true,
+    val autoCorrectEnabled: Boolean = false,
+    val autoCapitalizeEnabled: Boolean = true,
+    val clipboardEnabled: Boolean = true,
+    val activeLanguage: String = "EN",
+    val oneHandedMode: String = "OFF"
 )
 
 data class PressedTrailPoint(
@@ -175,7 +186,16 @@ data class VenomKeyboardLiveState(
     val isPrivacyLocked: Boolean = false,
     val isListeningVoice: Boolean = false,
     val imeActionLabel: String = "Enter",
-    val imeActionCode: Int = 0
+    val imeActionCode: Int = 0,
+    val imeCustomActionLabel: String? = null,
+    val isMultilineField: Boolean = false,
+    val clipboardEntries: List<ClipboardClipItem> = emptyList(),
+    val suggestions: List<String> = emptyList(),
+    val activeWordPrefix: String = "",
+    val bestCorrection: String? = null,
+    val lastAutocorrectOriginal: String? = null,
+    val lastAutocorrectCommitted: String? = null,
+    val toolbarExpanded: Boolean = false
 )
 
 data class LiveTypeCommand(
