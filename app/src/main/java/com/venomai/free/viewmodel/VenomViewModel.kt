@@ -7708,6 +7708,25 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         super.onCleared()
     }
 
+    suspend fun executeMacroStepTool(
+        toolName: String,
+        args: kotlinx.serialization.json.JsonObject
+    ): Pair<Boolean, String> {
+        val policy = com.venomai.free.data.tools.ToolPolicyManager.checkToolAccessFromCache(
+            toolName = toolName,
+            overrideTier = _uiState.value.currentEntitlements().effectivePlan
+        )
+        if (!policy.allowed) {
+            return false to policy.reason
+        }
+        val res = if (phaseToolRegistry.handles(toolName)) {
+            phaseToolRegistry.execute(toolName, args)
+        } else {
+            toolsExecutor.execute(toolName, args)
+        }
+        return !res.isError to (res.chatNotice.ifBlank { res.responseText })
+    }
+
     fun downloadVoiceGuardianModels() {
         viewModelScope.launch {
             voiceGuardianAssetManager.downloadMissingModels()

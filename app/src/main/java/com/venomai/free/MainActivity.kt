@@ -758,6 +758,13 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onOpenAdminGitHubOps = { viewModel.navigateTo(AppScreen.AdminGitHubOpsSection) },
                     onOpenNotesStudio = { viewModel.navigateTo(AppScreen.VenomNotesSection) },
                     onOpenDiagnosticsLab = { viewModel.navigateTo(AppScreen.DiagnosticsLabSection) },
+                    onOpenVoiceMacros = { viewModel.navigateTo(AppScreen.VoiceMacrosSection) },
+                    onBack = { viewModel.navigateBack() }
+                )
+
+                AppScreen.VoiceMacrosSection -> com.venomai.free.macros.VoiceMacrosScreen(
+                    onExecuteStepTool = { toolName, args -> viewModel.executeMacroStepTool(toolName, args) },
+                    onShowMessage = { viewModel.showSnackbar(it) },
                     onBack = { viewModel.navigateBack() }
                 )
 

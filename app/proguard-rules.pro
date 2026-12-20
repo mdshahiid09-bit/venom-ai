@@ -181,6 +181,11 @@
 -keepclassmembers class com.venomai.free.youtube.** { *** Companion; }
 -keepclasseswithmembers class com.venomai.free.youtube.** { kotlinx.serialization.KSerializer serializer(...); }
 
+# Voice Macros Studio Serialization (v1.0.339)
+-keep,includedescriptorclasses class com.venomai.free.macros.**$$serializer { *; }
+-keepclassmembers class com.venomai.free.macros.** { *** Companion; }
+-keepclasseswithmembers class com.venomai.free.macros.** { kotlinx.serialization.KSerializer serializer(...); }
+
 # Venom Notes Studio Serialization (v1.0.331)
 -keep,includedescriptorclasses class com.venomai.free.notes.**$$serializer { *; }
 -keepclassmembers class com.venomai.free.notes.** {
