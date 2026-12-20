@@ -21,6 +21,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -208,8 +213,14 @@ fun VenomLabScreen(
         }
 
         // Flagship Module: Venom Skills + Custom Skills Studio
-        val skillStore = androidx.compose.runtime.remember { com.venomai.free.skills.SkillRuntime.store(context) }
-        val activeSkillCount = skillStore.listAll().count { it.enabled }
+        var activeSkillCount by remember { mutableIntStateOf(0) }
+        LaunchedEffect(context) {
+            activeSkillCount = withContext(Dispatchers.IO) {
+                runCatching {
+                    com.venomai.free.skills.SkillRuntime.store(context).listAll().count { it.enabled }
+                }.getOrDefault(0)
+            }
+        }
         GlassCard(
             modifier = Modifier
                 .fillMaxWidth()

@@ -1,7 +1,7 @@
 {
-  "schemaVersion": "1.1.0",
+  "schemaVersion": "1.1.1",
   "phase": "5A-verified-local",
-  "updatedAt": "2026-12-20T10:14:00Z",
+  "updatedAt": "2026-12-20T21:11:00Z",
   "purpose": "Canonical shared Firebase Realtime Database contract between Venom AI Android (com.venomai.free), Venom AI Web Admin (venom-ai-admin), and published database.rules.json to eliminate schema drift.",
   "sourceReferences": {
     "android": [
@@ -525,6 +525,7 @@
       "fields": {
         "date": { "type": "string_yyyy_mm_dd", "default": "" },
         "secondsUsed": { "type": "int", "default": 0 },
+        "gfSecondsUsed": { "type": "int", "default": 0, "note": "Written by Android FirebaseRtdbRepository.pushFreeVoiceUsage()" },
         "epoch": { "type": "long", "default": 0 },
         "updatedAtMs": { "type": "long_ms", "default": 0 }
       }
