@@ -3,12 +3,12 @@
 > **Single Source of Truth** for all **85 declared tools** in Venom AI (`com.venomai.free`).
 > Read this file before adding any new tool (`AGENTS.md` Section 1) to prevent name/trigger collisions and maintain Free/Paid entitlement parity.
 
-- **Total Declared Tools:** `82` (`74` in `GeminiLiveClient.kt` + `8` in `AppToolRegistry.kt`)
+- **Total Declared Tools:** `85` (`77` in `GeminiLiveClient.kt` + `8` in `AppToolRegistry.kt`)
 - **Compact Live Set (Gemini 4 Live / 3.8 Live 65K-TPM):** `25` core tools (`GeminiLiveClient.buildCompactLiveToolsJsonArray`)
 - **CI Test Gate:** `.github/workflows/build-release.yml` runs `gradle testDebugUnitTest assembleDebug assembleRelease` (test fail = build fail).
 - **Automated Baseline Suite:** `app/src/test/java/com/venomai/free/AllToolsBaselineRegistryTest.kt`
 
-## All 82 Registered Tools
+## All 85 Registered Tools
 
 | # | Tool Name | Category | Primary Files | Permissions | Plan Lock | How to Test |
 |---|---|---|---|---|---|---|
