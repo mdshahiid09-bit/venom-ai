@@ -18,10 +18,10 @@ import java.util.UUID
  */
 class VoiceGateStateMachine(
     private val preBufferFrames: Int = 10,
-    private val verifyWindowFrames: Int = 12,
+    private val verifyWindowFrames: Int = 8,
     private val maxUnvoicedToleranceFrames: Int = 3,
     private val utteranceHangoverFrames: Int = 20,
-    private val rejectCooldownMs: Long = 120L,
+    private val rejectCooldownMs: Long = 80L,
     private val listeningOnsetFrames: Int = 3
 ) {
     private val idlePreBuffer = ArrayDeque<ByteArray>(preBufferFrames + 1)
@@ -202,5 +202,27 @@ class VoiceGateStateMachine(
         val out = ByteArrayOutputStream(total)
         for (f in frames) out.write(f)
         return out.toByteArray()
+    }
+
+    companion object {
+        const val TYPED_CHAT_LOCK_MESSAGE = "Owner Voice ID active — turn it OFF to send typed messages"
+
+        /**
+         * Single source of truth for whether manual typed Chat/Transcript sending is blocked
+         * by an active Owner Voice ID lock (Voice Guardian OR Owner-Only Voice Lock).
+         */
+        fun isTypedChatLocked(
+            voiceGuardianEnabled: Boolean,
+            voiceGuardianHasVoice: Boolean,
+            ownerLockEnabled: Boolean,
+            enrolledOwnersCount: Int,
+            temporaryPauseUntilMs: Long,
+            nowMs: Long = System.currentTimeMillis()
+        ): Boolean {
+            if (temporaryPauseUntilMs > nowMs) return false
+            val guardianActive = voiceGuardianEnabled && voiceGuardianHasVoice
+            val legacyActive = ownerLockEnabled && enrolledOwnersCount > 0
+            return guardianActive || legacyActive
+        }
     }
 }
