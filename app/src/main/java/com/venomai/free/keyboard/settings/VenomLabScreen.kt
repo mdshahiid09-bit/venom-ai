@@ -78,6 +78,7 @@ fun VenomLabScreen(
     onOpenSkillsStudio: () -> Unit,
     onOpenAdminGitHubOps: () -> Unit = {},
     onOpenNotesStudio: () -> Unit = {},
+    onOpenDiagnosticsLab: () -> Unit = {},
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -443,6 +444,79 @@ fun VenomLabScreen(
                         text = "Clean offline notes & Master Prompts, auto-format (zero ** / ##) & 1-tap Venom Keyboard live typing",
                         style = MaterialTheme.typography.bodySmall,
                         color = VenomColors.TextSecondary
+                    )
+                }
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_chevron_right),
+                    contentDescription = "Open",
+                    tint = VenomColors.TextSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+
+        // Flagship Module: Diagnostics & Health Lab
+        GlassCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onOpenDiagnosticsLab() },
+            borderAccent = VenomColors.CyanAccent.copy(alpha = 0.65f)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(VenomColors.CyanAccent.copy(alpha = 0.16f))
+                        .border(1.dp, VenomColors.CyanAccent.copy(alpha = 0.5f), RoundedCornerShape(14.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_shield),
+                        contentDescription = null,
+                        tint = VenomColors.CyanAccent,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "Diagnostics & Health Lab",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = VenomColors.TextPrimary,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(VenomColors.CyanAccent.copy(alpha = 0.18f))
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "FREE",
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = VenomColors.CyanAccent,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = "Live thermal, RAM, RTDB sync, ONNX & R8 serialization checks with redacted report copy",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VenomColors.TextSecondary,
+                        maxLines = 2,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                     )
                 }
                 Icon(
