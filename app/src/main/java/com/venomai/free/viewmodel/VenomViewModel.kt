@@ -215,6 +215,9 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     @Volatile
     private var latestCameraFrameJpeg: ByteArray? = null
 
+    private val _uiState = MutableStateFlow(VenomUiState())
+    val uiState: StateFlow<VenomUiState> = _uiState.asStateFlow()
+
     private val toolsExecutor = DeviceToolsExecutor(
         context = appContext,
         memoryStore = memoryStore,
@@ -240,8 +243,6 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private var turnsSinceLastInsightExtraction: Int = 0
     private val aiBrain = AIBrain(memoryStore, toolsExecutor)
 
-    private val _uiState = MutableStateFlow(VenomUiState())
-    val uiState: StateFlow<VenomUiState> = _uiState.asStateFlow()
 
     private val apiKeyVerificationService = ApiKeyVerificationService()
 
@@ -1278,6 +1279,47 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         clearBargeInGate = { audioEngine.clearBargeInGate() },
         onDiagnosticLog = { msg -> addLog("PLAYBACK", msg) }
     )
+
+    // Startup-safe declarations: all StateFlows, receivers, locks & lazy delegates MUST be
+    // initialized BEFORE init { } because viewModelScope runs on Dispatchers.Main.immediate.
+    private val _backupRestorePhase = MutableStateFlow<BackupRestoreUiPhase>(BackupRestoreUiPhase.Idle)
+    val backupRestorePhase: StateFlow<BackupRestoreUiPhase> = _backupRestorePhase.asStateFlow()
+    @Volatile private var lastAnnouncedUpdateTag: String? = null
+    private var batteryReceiver: android.content.BroadcastReceiver? = null
+    @Volatile private var isClearingViewModel = false
+    private var updateAnnounceClient: GeminiLiveClient? = null
+    private var updateAnnounceTrack: android.media.AudioTrack? = null
+    private var updateAnnounceTimeoutJob: kotlinx.coroutines.Job? = null
+    private var updateAnnouncePlaybackJob: kotlinx.coroutines.Job? = null
+    private val updateAnnounceAudioLock = Any()
+    @Volatile private var cachedVoskModelDir: java.io.File? = null
+
+    private val wakeWordEngine: com.venomai.free.data.wakeword.VoskWakeWordEngine by lazy {
+        com.venomai.free.data.wakeword.VoskWakeWordEngine(
+            onWakeDetected = { phrase, isTest -> handleWakeWordDetected(phrase, isTest) },
+            onStatusChanged = { st ->
+                _uiState.update { it.copy(wakeWord = it.wakeWord.copy(listeningStatus = st)) }
+            },
+            onError = { err ->
+                addLog("WAKE", err, isError = true)
+                _uiState.update {
+                    it.copy(
+                        wakeWord = it.wakeWord.copy(
+                            listeningStatus = com.venomai.free.data.wakeword.WakeWordListeningStatus.ERROR,
+                            testStatusMessage = err
+                        ),
+                        snackbarMessage = err
+                    )
+                }
+            },
+            rmsThresholdProvider = {
+                com.venomai.free.data.wakeword.WakeWordMatcher.sensitivityToRmsThreshold(
+                    _uiState.value.settings.wakeSensitivityLevel
+                )
+            }
+        )
+    }
+    @Volatile private var isDownloadingVoskModel = false
 
     init {
         runCatching { audioEngine.setVoiceGuardianEngine(voiceGuardianEngine) }
@@ -4693,8 +4735,6 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private val _backupRestorePhase = MutableStateFlow<BackupRestoreUiPhase>(BackupRestoreUiPhase.Idle)
-    val backupRestorePhase: StateFlow<BackupRestoreUiPhase> = _backupRestorePhase.asStateFlow()
 
     fun buildCurrentBackupJson(): String {
         val memories = memoryStore.all()
@@ -5567,7 +5607,6 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         liveClient.sendGuaranteedSpokenDirective(directive)
     }
 
-    @Volatile private var lastAnnouncedUpdateTag: String? = null
 
     fun skipUpdateForNow() {
         val cur = _uiState.value.updateState as? UpdateUiState.UpdateRequired ?: return
@@ -6883,7 +6922,6 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private var batteryReceiver: android.content.BroadcastReceiver? = null
 
     fun setAppDarkMode(enabled: Boolean) {
         notifyInstantLiveSettingChange("App Dark Mode turned ${if (enabled) "ON" else "OFF"}")
@@ -6970,39 +7008,6 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         runCatching { appContext.unregisterReceiver(r) }
     }
 
-    @Volatile private var isClearingViewModel = false
-    private var updateAnnounceClient: GeminiLiveClient? = null
-    private var updateAnnounceTrack: android.media.AudioTrack? = null
-    private var updateAnnounceTimeoutJob: kotlinx.coroutines.Job? = null
-    private var updateAnnouncePlaybackJob: kotlinx.coroutines.Job? = null
-    private val updateAnnounceAudioLock = Any()
-    @Volatile private var cachedVoskModelDir: java.io.File? = null
-
-    private val wakeWordEngine: com.venomai.free.data.wakeword.VoskWakeWordEngine by lazy {
-        com.venomai.free.data.wakeword.VoskWakeWordEngine(
-            onWakeDetected = { phrase, isTest -> handleWakeWordDetected(phrase, isTest) },
-            onStatusChanged = { st ->
-                _uiState.update { it.copy(wakeWord = it.wakeWord.copy(listeningStatus = st)) }
-            },
-            onError = { err ->
-                addLog("WAKE", err, isError = true)
-                _uiState.update {
-                    it.copy(
-                        wakeWord = it.wakeWord.copy(
-                            listeningStatus = com.venomai.free.data.wakeword.WakeWordListeningStatus.ERROR,
-                            testStatusMessage = err
-                        ),
-                        snackbarMessage = err
-                    )
-                }
-            },
-            rmsThresholdProvider = {
-                com.venomai.free.data.wakeword.WakeWordMatcher.sensitivityToRmsThreshold(
-                    _uiState.value.settings.wakeSensitivityLevel
-                )
-            }
-        )
-    }
 
     private fun hasRecordAudioPermission(): Boolean =
         androidx.core.content.ContextCompat.checkSelfPermission(
@@ -7265,7 +7270,6 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    @Volatile private var isDownloadingVoskModel = false
 
     fun downloadOfflineWakeWordModel(autoEnableAfter: Boolean = false) {
         if (isDownloadingVoskModel) return
