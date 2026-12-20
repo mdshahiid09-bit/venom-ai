@@ -116,3 +116,12 @@
 -keep class androidx.security.crypto.** { *; }
 -keep class com.google.crypto.tink.** { *; }
 -keep class com.venomai.free.service.** { *; }
+
+# Advance Venom Brain Serialization (v1.0.323)
+-keep,includedescriptorclasses class com.venomai.free.brain.advance.**$$serializer { *; }
+-keepclassmembers class com.venomai.free.brain.advance.** {
+    *** Companion;
+}
+-keepclasseswithmembers class com.venomai.free.brain.advance.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}

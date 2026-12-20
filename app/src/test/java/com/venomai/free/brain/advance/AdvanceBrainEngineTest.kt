@@ -128,4 +128,23 @@ class AdvanceBrainEngineTest {
         assertFalse(AdvanceBrainEngine.containsRoboticBoilerplate("Hey, kya chal raha hai?"))
         assertTrue(AdvanceBrainEngine.containsRoboticBoilerplate("How can I help you today?"))
     }
+
+    @Test
+    fun importJsonlParsesValidLinesSkipsCorruptAndSupportsReplace() {
+        val store = BrainMemoryStore()
+        val payload = listOf(
+            """{"layer":"habit","id":"h1","category":"routine","summary":"Morning run","confidence":0.8,"lastObservedAtMs":200}""",
+            """NOT_VALID_JSON_LINE""",
+            """{"layer":"ongoing_topic","id":"t1","topic":"Phase 2 UI","status":"open","updatedAtMs":300}""",
+            """{"layer":"engagement","score":4,"engagedCount":5,"ignoredCount":1}""",
+            """{"layer":"style_profile","preferredVibe":"playful_hinglish","humorLevel":4,"warmthLevel":3,"prefersShortReplies":true}"""
+        ).joinToString("\n")
+        val imported = store.importJsonl(payload, replaceExisting = true)
+        assertEquals(4, imported)
+        assertEquals(1, store.current().habits.size)
+        assertEquals("Morning run", store.current().habits.first().summary)
+        assertEquals(1, store.current().ongoingTopics.size)
+        assertEquals(4, store.current().engagement.score)
+        assertEquals("playful_hinglish", store.current().styleProfile.preferredVibe)
+    }
 }

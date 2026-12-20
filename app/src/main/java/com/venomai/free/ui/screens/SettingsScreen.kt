@@ -493,6 +493,11 @@ fun SettingsScreen(
             onClick = { onNavigateSection(AppScreen.ProductivitySection) }
         )
 
+        // 9E. Advance Venom Brain + 4-Layer Self-Learning
+        com.venomai.free.brain.advance.AdvanceBrainSettingsCard(
+            isAdmin = uiState.licenseState.isAdminLicense()
+        )
+
         // 10. Software Updates & Storage
         SectionNavCard(
             iconRes = R.drawable.ic_update,
