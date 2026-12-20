@@ -493,9 +493,17 @@ fun SettingsScreen(
             onClick = { onNavigateSection(AppScreen.ProductivitySection) }
         )
 
-        // 9E. Advance Venom Brain + 4-Layer Self-Learning
-        com.venomai.free.brain.advance.AdvanceBrainSettingsCard(
-            isAdmin = uiState.licenseState.isAdminLicense()
+        // 9E. Advance Venom Brain + 4-Layer Self-Learning (Full-Screen Page)
+        val brainCfg = remember(refreshTick) {
+            com.venomai.free.brain.advance.AdvanceBrainRuntime.store(context).loadConfig()
+        }
+        SectionNavCard(
+            iconRes = R.drawable.ic_bolt,
+            accent = if (brainCfg.enabled) VenomColors.CyanAccent else VenomColors.VioletAccent,
+            title = "Advance Venom Brain",
+            subtitle = "Full-screen studio: autonomous speech, live reactions & 4-layer self-learning.",
+            badge = if (brainCfg.enabled) "ON · ${brainCfg.silenceIntervalSeconds}s" else "OPEN",
+            onClick = { onNavigateSection(AppScreen.AdvanceBrainSection) }
         )
 
         // 10. Software Updates & Storage

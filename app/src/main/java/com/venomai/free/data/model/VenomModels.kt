@@ -471,6 +471,7 @@ sealed interface AppScreen {
     data object AppInstallMonitorSection : AppScreen
     data object ThermalCoolingSection : AppScreen
     data object ProductivitySection : AppScreen
+    data object AdvanceBrainSection : AppScreen
     data object AboutSection : AppScreen
     data object CustomizationSection : AppScreen
     data object UiDesignStudioSection : AppScreen

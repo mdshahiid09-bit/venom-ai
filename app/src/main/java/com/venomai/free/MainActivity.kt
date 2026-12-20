@@ -93,6 +93,7 @@ import com.venomai.free.ui.screens.UpdatesSectionScreen
 import com.venomai.free.ui.screens.AppInstallMonitorSectionScreen
 import com.venomai.free.ui.screens.ThermalCoolingSectionScreen
 import com.venomai.free.ui.screens.ProductivitySectionScreen
+import com.venomai.free.ui.screens.AdvanceBrainScreen
 import com.venomai.free.ui.screens.ScreenVisionControlSectionScreen
 import com.venomai.free.ui.screens.VoiceAudioSectionScreen
 import com.venomai.free.ui.screens.WakeWordDebugScreen
@@ -712,6 +713,16 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onStopPomodoro = { viewModel.stopPomodoroFromSettings() },
                     onSpeakMorningBriefing = { viewModel.speakMorningBriefingNow() },
                     onCancelReminder = { id -> viewModel.cancelScheduledReminder(id) }
+                )
+
+                AppScreen.AdvanceBrainSection -> AdvanceBrainScreen(
+                    isAdmin = uiState.licenseState.isAdminLicense(),
+                    activePersonaLabel = when {
+                        uiState.girlfriendMode.enabled -> "Girlfriend Mode"
+                        uiState.licenseState.isAdminLicense() -> "Master Admin Boss"
+                        else -> "Friend"
+                    },
+                    onBack = { viewModel.navigateBack() }
                 )
 
                 AppScreen.AboutSection -> AboutSectionScreen(
