@@ -498,6 +498,7 @@ sealed interface AppScreen {
     data object ScreenVisionGlowStudioSection : AppScreen
     data object VenomLabSection : AppScreen
     data object VenomKeyboardStudioSection : AppScreen
+    data object MySkillsSection : AppScreen
     data object ScreenVisionControlSection : AppScreen
     data object VenomMoodSection : AppScreen
     data object TelegramAutomationSection : AppScreen

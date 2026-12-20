@@ -94,6 +94,7 @@ import com.venomai.free.ui.screens.AppInstallMonitorSectionScreen
 import com.venomai.free.ui.screens.ThermalCoolingSectionScreen
 import com.venomai.free.ui.screens.ProductivitySectionScreen
 import com.venomai.free.ui.screens.AdvanceBrainScreen
+import com.venomai.free.ui.screens.MySkillsScreen
 import com.venomai.free.ui.screens.ScreenVisionControlSectionScreen
 import com.venomai.free.ui.screens.VoiceAudioSectionScreen
 import com.venomai.free.ui.screens.WakeWordDebugScreen
@@ -752,6 +753,13 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     isPaidPlan = uiState.licenseState.isOwnerMasterBypass() ||
                         com.venomai.free.telegram.TelegramAutomationEngine.isPaidUnlocked(uiState.currentEntitlements()),
                     onOpenKeyboardStudio = { viewModel.navigateTo(AppScreen.VenomKeyboardStudioSection) },
+                    onOpenSkillsStudio = { viewModel.navigateTo(AppScreen.MySkillsSection) },
+                    onBack = { viewModel.navigateBack() }
+                )
+
+                AppScreen.MySkillsSection -> MySkillsScreen(
+                    isPaidPlan = uiState.licenseState.isOwnerMasterBypass() ||
+                        com.venomai.free.telegram.TelegramAutomationEngine.isPaidUnlocked(uiState.currentEntitlements()),
                     onBack = { viewModel.navigateBack() }
                 )
 

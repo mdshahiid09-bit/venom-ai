@@ -125,3 +125,12 @@
 -keepclasseswithmembers class com.venomai.free.brain.advance.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
+
+# Venom Skills Studio Serialization (v1.0.325)
+-keep,includedescriptorclasses class com.venomai.free.skills.**$$serializer { *; }
+-keepclassmembers class com.venomai.free.skills.** {
+    *** Companion;
+}
+-keepclasseswithmembers class com.venomai.free.skills.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
