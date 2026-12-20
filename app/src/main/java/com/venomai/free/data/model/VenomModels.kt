@@ -526,6 +526,7 @@ data class VenomUiState(
     val splashProgress: Float = 0.08f,
     val splashStageLabel: String = "Initializing Venom A.I....",
     val previousScreen: AppScreen = AppScreen.Main,
+    val navigationBackStack: List<AppScreen> = emptyList(),
     val activeTab: MainTab = MainTab.HOME,
     val settings: VenomSettings = VenomSettings(),
     val chatVisionConfig: com.venomai.free.data.chat.ChatVisionConfig = com.venomai.free.data.chat.ChatVisionConfig(),

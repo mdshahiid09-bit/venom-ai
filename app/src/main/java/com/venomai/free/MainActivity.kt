@@ -536,8 +536,18 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
         return
     }
 
+    val chatListState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val screenScrollStates = remember { mutableMapOf<String, androidx.compose.foundation.ScrollState>() }
+    val tabScrollStates = remember { mutableMapOf<MainTab, androidx.compose.foundation.ScrollState>() }
+
     val rootContent: @Composable () -> Unit = {
         Crossfade(targetState = uiState.currentScreen, label = "screenTransition") { screen ->
+            val sectionScroll = screenScrollStates.getOrPut(screen.javaClass.simpleName) {
+                androidx.compose.foundation.ScrollState(initial = 0)
+            }
+            androidx.compose.runtime.CompositionLocalProvider(
+                com.venomai.free.ui.screens.LocalSectionScrollState provides sectionScroll
+            ) {
             when (screen) {
                 AppScreen.Splash -> androidx.compose.foundation.layout.Box(
                     modifier = Modifier.fillMaxSize()
@@ -1228,6 +1238,12 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                 AppScreen.Main -> {
                     Box(modifier = Modifier.fillMaxSize()) {
                         Crossfade(targetState = uiState.activeTab, label = "tabTransition") { tab ->
+                            val tabScroll = tabScrollStates.getOrPut(tab) {
+                                androidx.compose.foundation.ScrollState(initial = 0)
+                            }
+                            androidx.compose.runtime.CompositionLocalProvider(
+                                com.venomai.free.ui.screens.LocalSectionScrollState provides tabScroll
+                            ) {
                             when (tab) {
                                 MainTab.HOME -> HomeScreen(
                                     uiState = uiState,
@@ -1290,7 +1306,8 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                                     onClearTaskChat = { viewModel.clearTaskHistory() },
                                     onTaskFeedback = { viewModel.showSnackbar(it) },
                                     isVerifiedMasterAdmin = com.venomai.free.auth.MasterAdminConfig.isVerifiedMasterAdmin(authState.user),
-                                    onOpenAdminCenter = { viewModel.navigateTo(AppScreen.AdminCommandCenterSection) }
+                                    onOpenAdminCenter = { viewModel.navigateTo(AppScreen.AdminCommandCenterSection) },
+                                    listState = chatListState
                                 )
                                 }
 
@@ -1316,6 +1333,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                                     telegramBadge = if (telegramState.config.enabled && telegramState.hasBotToken) "ACTIVE" else "PRO",
                                     extraBottomPadding = 112.dp
                                 )
+                            }
                             }
                         }
 
@@ -1349,6 +1367,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                         }
                     }
                 }
+            }
             }
         }
 
