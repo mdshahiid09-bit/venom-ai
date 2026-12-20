@@ -33,7 +33,7 @@ object VenomNotesRuntime {
         val cleanExt = extension.trim().trimStart('.').lowercase().ifBlank { "txt" }
         val base = title.trim()
             .replace(Regex("[^A-Za-z0-9._ -]+"), "_")
-            .replace(Regex("\\s+"), "_")
+            .replace(Regex("[\\s_]+"), "_")
             .trim('_', '.', '-')
             .take(48)
             .ifBlank { "Venom_Note_${System.currentTimeMillis()}" }
