@@ -887,7 +887,7 @@ fun VenomNotesScreen(
                     })
                     ToolStripChip("Type KB", AppleGold, onClick = {
                         val res = VenomNotesRuntime.sendToVenomKeyboard(editTitle, editContent, isPaidPlan)
-                        onShowMessage(if (res.allowed) "Queued in Venom Keyboard" else res.reason)
+                        onShowMessage(if (res == com.venomai.free.keyboard.LiveTypeGateResult.ALLOWED) "Queued in Venom Keyboard" else com.venomai.free.keyboard.VenomKeyboardBridge.refusalMessage(res))
                     })
                 }
 
