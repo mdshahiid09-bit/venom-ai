@@ -31,6 +31,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.heightIn
+import com.venomai.free.keyboard.ClipboardClipItem
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -132,25 +134,25 @@ private val EMOJI_CATEGORIES = listOf(
     )
 )
 
-private val DEFAULT_SUGGESTIONS = listOf("hello", "haan bhai", "theek hai")
+// Real suggestions served by VenomKeyboardSuggester — zero fake placeholders!
 
 // Real Gboard Dark Obsidian palette
-private val BG_GBOARD_DARK = Color(0xFF1B1B1F)
-private val KEY_ALPHA_FILL = Color(0xFF3C3C42)
+private val BG_GBOARD_DARK = Color(0xFF0E1013)
+private val KEY_ALPHA_FILL = Color(0xFF1C2026)
 private val KEY_ALPHA_PRESSED = Color(0xFF4F4F58)
-private val KEY_FUNC_FILL = Color(0xFF2B2B31)
+private val KEY_FUNC_FILL = Color(0xFF262C34)
 private val KEY_FUNC_PRESSED = Color(0xFF3A3A43)
 private val KEY_TOP_RIM = Color(0x1CFFFFFF)
 private val KEY_SHADOW = Color(0x66000000)
-private val STRIP_DIVIDER = Color(0xFF383840)
-private val KEY_TEXT = Color(0xFFF1F3F6)
+private val STRIP_DIVIDER = Color(0xFF2A3038)
+private val KEY_TEXT = Color(0xFFF2F5F8)
 private val KEY_MUTED = Color(0xFFA0A4AE)
 private val POPUP_BG = Color(0xFF45454E)
 private val ACTION_ICON_DARK = Color(0xFF0B1016)
 private val DELETE_GLOW = Color(0xFFFF5252)
 private val PRIVACY_GREEN = Color(0xFF34D399)
 
-private val KEY_CORNER = 7.dp
+private val KEY_CORNER = 12.dp
 private val KEY_GAP_H = 5.dp
 private val KEY_GAP_V = 7.dp
 private val BACKSPACE_INITIAL_DELAY_MS = 350L
@@ -170,6 +172,16 @@ fun VenomKeyboardView(
     onPasteClipboard: () -> Unit,
     onPasteClipboardText: (String) -> Unit = { _ -> onPasteClipboard() },
     onTranslateText: (String) -> Unit = { _ -> },
+    onCommitSuggestion: (String) -> Unit = { word -> onCommitText("$word ", "SUGGEST") },
+    onRemoveSuggestion: (String) -> Unit = {},
+    onTogglePinClipboard: (String) -> Unit = {},
+    onDeleteClipboardItem: (String) -> Unit = {},
+    onClearUnpinnedClipboard: () -> Unit = {},
+    onCopyAgainClipboard: (String) -> Unit = {},
+    onToggleClipboardEnabled: (Boolean) -> Unit = {},
+    onToggleToolbar: () -> Unit = {},
+    onToggleLanguage: () -> Unit = {},
+    onToggleOneHanded: () -> Unit = {},
     onClearClipboard: () -> Unit = {},
     onRefreshClipboard: () -> Unit = {},
     onTranslateClipboard: () -> Unit,
@@ -255,7 +267,7 @@ fun VenomKeyboardView(
             glowPrimary = glowTheme.primary,
             targetLangLabel = settings.translatorTargetLanguage.displayName,
             onPasteClipboard = onPasteClipboard,
-            onCommitSuggestion = { word -> onCommitText("$word ", "SUGGEST") },
+            onCommitSuggestion = onCommitSuggestion,
             onTransform = onTransformDraft,
             onTranslate = onTranslateClipboard,
             onUndo = onUndo,
@@ -270,19 +282,28 @@ fun VenomKeyboardView(
             enter = fadeIn(tween(130)),
             exit = fadeOut(tween(130))
         ) {
-            ClipboardDrawerPanel(
-                snippets = liveState.clipboardHistory.ifEmpty {
+            val resolvedEntries = liveState.clipboardEntries.ifEmpty {
+                liveState.clipboardHistory.ifEmpty {
                     liveState.clipboardPreview?.let { listOf(it) }.orEmpty()
-                }.take(5),
-                accentColor = glowTheme.primary,
+                }.map { ClipboardClipItem(text = it) }
+            }
+            ClipboardDrawerPanel(
+                entries = resolvedEntries,
+                clipboardEnabled = settings.clipboardEnabled,
+                accentColor = Color(0xFF3D8BFF),
+                onToggleEnabled = onToggleClipboardEnabled,
                 onPasteItem = { snippet ->
                     onPasteClipboardText(snippet)
                     showClipboardDrawer = false
                 },
+                onCopyAgain = onCopyAgainClipboard,
+                onTogglePin = onTogglePinClipboard,
+                onDeleteItem = onDeleteClipboardItem,
                 onTranslateItem = { snippet ->
                     onTranslateText(snippet)
                     showClipboardDrawer = false
                 },
+                onClearUnpinned = onClearUnpinnedClipboard,
                 onClearAll = {
                     onClearClipboard()
                     showClipboardDrawer = false
@@ -756,7 +777,7 @@ fun VenomKeyboardView(
 
                     SpacebarKey(
                         height = keyHeight,
-                        modifier = Modifier.weight(4.1f),
+                        modifier = Modifier.weight(5.4f),
                         isAiActive = liveState.activeKeyId == "SPACE",
                         isAiTyping = liveState.isTyping,
                         glowPrimary = glowTheme.primary,
@@ -1273,31 +1294,44 @@ private fun GboardSuggestionStrip(
                 }
             }
 
+            liveState.suggestions.isNotEmpty() -> {
+                val s = liveState.suggestions
+                if (s.size >= 2) {
+                    StripCell(s[1], KEY_TEXT.copy(alpha = 0.88f), modifier = Modifier.weight(1f)) {
+                        onCommitSuggestion(s[1])
+                    }
+                    StripDivider()
+                }
+                StripCell(
+                    text = s[0],
+                    color = KEY_TEXT,
+                    bold = true,
+                    modifier = Modifier.weight(1.2f)
+                ) {
+                    onCommitSuggestion(s[0])
+                }
+                if (s.size >= 3) {
+                    StripDivider()
+                    StripCell(s[2], KEY_TEXT.copy(alpha = 0.88f), modifier = Modifier.weight(1f)) {
+                        onCommitSuggestion(s[2])
+                    }
+                }
+            }
+
             else -> {
                 val clip = liveState.clipboardPreview
                 if (!clip.isNullOrBlank()) {
-                    StripCell(clip, KEY_TEXT.copy(alpha = 0.88f), modifier = Modifier.weight(1.4f), onClick = onPasteClipboard)
+                    StripCell("Paste: ${clip.take(26)}", Color(0xFF3D8BFF), modifier = Modifier.weight(1.5f), onClick = onPasteClipboard)
                 } else {
-                    StripCell(DEFAULT_SUGGESTIONS[0], KEY_TEXT.copy(alpha = 0.82f), modifier = Modifier.weight(1f)) {
-                        onCommitSuggestion(DEFAULT_SUGGESTIONS[0])
-                    }
+                    StripCell("", KEY_MUTED, modifier = Modifier.weight(1.2f)) {}
                 }
-                StripDivider()
-                StripCell(
-                    text = if (liveState.canUndo) "Undo" else DEFAULT_SUGGESTIONS[1],
-                    color = if (liveState.canUndo) glowPrimary else KEY_TEXT.copy(alpha = 0.9f),
-                    bold = liveState.canUndo,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    if (liveState.canUndo) onUndo() else onCommitSuggestion(DEFAULT_SUGGESTIONS[1])
+                if (liveState.canUndo) {
+                    StripDivider()
+                    StripCell("Undo", Color(0xFF3D8BFF), bold = true, modifier = Modifier.weight(0.75f), onClick = onUndo)
                 }
-                StripDivider()
-                StripCell(
-                    text = if (!clip.isNullOrBlank()) "Translate → $targetLangLabel" else DEFAULT_SUGGESTIONS[2],
-                    color = if (!clip.isNullOrBlank()) glowPrimary else KEY_TEXT.copy(alpha = 0.82f),
-                    modifier = Modifier.weight(if (!clip.isNullOrBlank()) 1.2f else 1f)
-                ) {
-                    if (!clip.isNullOrBlank()) onTranslate() else onCommitSuggestion(DEFAULT_SUGGESTIONS[2])
+                if (!clip.isNullOrBlank()) {
+                    StripDivider()
+                    StripCell("Translate → $targetLangLabel", Color(0xFF3D8BFF), modifier = Modifier.weight(1.1f), onClick = onTranslate)
                 }
             }
         }
@@ -1349,103 +1383,227 @@ private fun StripCell(
 
 @Composable
 private fun ClipboardDrawerPanel(
-    snippets: List<String>,
+    entries: List<ClipboardClipItem>,
+    clipboardEnabled: Boolean,
     accentColor: Color,
+    onToggleEnabled: (Boolean) -> Unit,
     onPasteItem: (String) -> Unit,
+    onCopyAgain: (String) -> Unit,
+    onTogglePin: (String) -> Unit,
+    onDeleteItem: (String) -> Unit,
     onTranslateItem: (String) -> Unit,
+    onClearUnpinned: () -> Unit,
     onClearAll: () -> Unit,
     onClose: () -> Unit
 ) {
+    var expandedItem by remember { mutableStateOf<ClipboardClipItem?>(null) }
+    val pinnedCount = entries.count { it.pinned }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 2.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(KEY_FUNC_FILL)
-            .border(0.5.dp, KEY_TOP_RIM, RoundedCornerShape(10.dp))
-            .padding(8.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp)
+            .padding(horizontal = 6.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0xFF14181F))
+            .border(1.dp, Color(0xFF2A3038), RoundedCornerShape(16.dp))
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        // Header: back arrow, Clipboard title, on/off toggle, Clear all
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text("Clipboard (${snippets.size}/5)", color = KEY_TEXT, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (snippets.isNotEmpty()) {
-                    Text(
-                        text = "Clear",
-                        color = DELETE_GLOW,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.clickable(onClick = onClearAll)
-                    )
-                }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(
-                    painter = painterResource(id = R.drawable.ic_close),
+                    painter = painterResource(id = R.drawable.ic_arrow_back),
                     contentDescription = "Close clipboard",
-                    tint = KEY_MUTED,
+                    tint = KEY_TEXT,
                     modifier = Modifier
-                        .size(15.dp)
-                        .clickable(onClick = onClose)
+                        .size(22.dp)
+                        .clickable(onClick = {
+                            if (expandedItem != null) expandedItem = null else onClose()
+                        })
+                )
+                Text(
+                    text = if (expandedItem != null) "Clip Preview" else "Clipboard",
+                    color = KEY_TEXT,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold
                 )
             }
+            if (expandedItem == null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = if (clipboardEnabled) "ON" else "OFF",
+                        color = if (clipboardEnabled) accentColor else KEY_MUTED,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(if (clipboardEnabled) accentColor.copy(alpha = 0.18f) else KEY_FUNC_FILL)
+                            .clickable { onToggleEnabled(!clipboardEnabled) }
+                            .padding(horizontal = 9.dp, vertical = 4.dp)
+                    )
+                    if (entries.any { !it.pinned }) {
+                        Text(
+                            text = if (pinnedCount > 0) "Clear unpinned" else "Clear all",
+                            color = DELETE_GLOW,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.clickable(onClick = if (pinnedCount > 0) onClearUnpinned else onClearAll)
+                        )
+                    }
+                }
+            }
         }
-        if (snippets.isEmpty()) {
-            Text("No copied text yet.", color = KEY_MUTED, fontSize = 11.sp, modifier = Modifier.padding(vertical = 4.dp))
-        } else {
-            snippets.forEach { snippet ->
-                Row(
+
+        val currentExpanded = expandedItem
+        if (currentExpanded != null) {
+            // Full scrollable preview for up to 10,000 characters
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(KEY_ALPHA_FILL)
+                    .border(1.dp, Color(0xFF2A3038), RoundedCornerShape(14.dp))
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = currentExpanded.text,
+                    color = KEY_TEXT,
+                    fontSize = 12.5.sp,
+                    lineHeight = 18.sp,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(7.dp))
-                        .background(KEY_ALPHA_FILL)
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        .heightIn(max = 150.dp)
+                        .verticalScroll(rememberScrollState())
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = snippet,
-                        color = KEY_TEXT,
-                        fontSize = 11.5.sp,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .weight(1f)
-                            .clickable { onPasteItem(snippet) }
+                        text = "${currentExpanded.text.length} / 10,000 chars",
+                        color = KEY_MUTED,
+                        fontSize = 10.5.sp
                     )
-                    Text(
-                        text = "Paste",
-                        color = KEY_TEXT.copy(alpha = 0.9f),
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.SemiBold,
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Copy again",
+                            color = accentColor,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .border(1.dp, accentColor, RoundedCornerShape(50))
+                                .clickable { onCopyAgain(currentExpanded.text) }
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                        Text(
+                            text = "Paste",
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(accentColor)
+                                .clickable {
+                                    onPasteItem(currentExpanded.text)
+                                    expandedItem = null
+                                }
+                                .padding(horizontal = 12.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+            }
+        } else if (!clipboardEnabled) {
+            Text("Clipboard saving is OFF.", color = KEY_MUTED, fontSize = 12.sp, modifier = Modifier.padding(vertical = 10.dp))
+        } else if (entries.isEmpty()) {
+            Text("Copy any text (up to 10,000 chars) to keep it here.", color = KEY_MUTED, fontSize = 11.5.sp, modifier = Modifier.padding(vertical = 10.dp))
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 195.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                entries.forEach { entry ->
+                    Column(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(KEY_FUNC_FILL)
-                            .clickable { onPasteItem(snippet) }
-                            .padding(horizontal = 7.dp, vertical = 4.dp)
-                    )
-                    Text(
-                        text = "Translate",
-                        color = accentColor,
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(accentColor.copy(alpha = 0.16f))
-                            .clickable { onTranslateItem(snippet) }
-                            .padding(horizontal = 7.dp, vertical = 4.dp)
-                    )
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(KEY_ALPHA_FILL)
+                            .border(
+                                width = 1.dp,
+                                color = if (entry.pinned) accentColor.copy(alpha = 0.6f) else Color(0xFF2A3038),
+                                shape = RoundedCornerShape(16.dp)
+                            )
+                            .clickable { onPasteItem(entry.text) }
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Text(
+                            text = entry.text,
+                            color = KEY_TEXT,
+                            fontSize = 12.sp,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = (if (entry.pinned) "Pinned • " else "") + "${entry.text.length} chars",
+                                color = if (entry.pinned) accentColor else KEY_MUTED,
+                                fontSize = 10.sp
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                if (entry.text.length > 100) {
+                                    Text(
+                                        text = "Expand",
+                                        color = accentColor,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.clickable { expandedItem = entry }
+                                    )
+                                }
+                                Text(
+                                    text = if (entry.pinned) "Unpin" else "Pin",
+                                    color = if (entry.pinned) accentColor else KEY_TEXT.copy(alpha = 0.85f),
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.clickable { onTogglePin(entry.id) }
+                                )
+                                Text(
+                                    text = "Translate",
+                                    color = accentColor,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.clickable { onTranslateItem(entry.text) }
+                                )
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_trash),
+                                    contentDescription = "Delete clip",
+                                    tint = DELETE_GLOW.copy(alpha = 0.88f),
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .clickable { onDeleteItem(entry.id) }
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
     }
 }
-
-// ---------------------------------------------------------------------------
-// Key Rows & Keycaps
-// ---------------------------------------------------------------------------
 
 @Composable
 private fun KeyRow(
@@ -1764,7 +1922,7 @@ private fun SpacebarKey(
         contentAlignment = Alignment.Center
     ) {
         Text(
-            text = if (isAiTyping) "VENOM LIVE" else "English / Hinglish",
+            text = if (isAiTyping) "Venom typing…" else "Venom Keyboard",
             color = if (isAiActive || isAiTyping) glowPrimary else KEY_MUTED,
             fontSize = if (isAiTyping) 10.5.sp else 11.5.sp,
             fontWeight = if (isAiTyping) FontWeight.SemiBold else FontWeight.Normal,

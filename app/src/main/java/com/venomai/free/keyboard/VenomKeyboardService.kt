@@ -3,6 +3,9 @@ package com.venomai.free.keyboard
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
+import kotlin.random.Random
+import android.os.TransactionTooLargeException
+import android.content.ClipDescription
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -59,6 +62,15 @@ class VenomKeyboardService : InputMethodService() {
     private var aiJob: Job? = null
     private var trailClearJob: Job? = null
     private var bannerClearJob: Job? = null
+    private var lastLearnedWord: String = ""
+    private var lastAutocorrectOriginal: String? = null
+    private var lastAutocorrectCommitted: String? = null
+    private val clipChangedListener = ClipboardManager.OnPrimaryClipChangedListener {
+        val settings = VenomKeyboardRepository.settingsFlow.value
+        val state = VenomKeyboardBridge.liveState.value
+        if (!settings.clipboardEnabled || state.isPrivacyLocked) return@OnPrimaryClipChangedListener
+        capturePrimaryClipboardToStore(showFeedback = false)
+    }
 
     private var lastUndoReplacedText: String = ""
     private var lastUndoInsertedCount: Int = 0
@@ -84,6 +96,12 @@ class VenomKeyboardService : InputMethodService() {
     override fun onCreate() {
         super.onCreate()
         VenomKeyboardRepository.init(applicationContext)
+        VenomKeyboardSuggester.init(applicationContext)
+        VenomKeyboardClipboardStore.init(applicationContext)
+        runCatching {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            cm?.addPrimaryClipChangedListener(clipChangedListener)
+        }
         lifecycleOwner = OverlayLifecycleOwner().apply { onCreate() }
         attachOwnersToWindowAndView(null)
         VenomKeyboardBridge.setServiceBound(true)
@@ -160,6 +178,20 @@ class VenomKeyboardService : InputMethodService() {
                     onPasteClipboard = { pasteClipboard() },
                     onPasteClipboardText = { snippet -> pasteClipboardText(snippet) },
                     onTranslateText = { snippet -> handleTranslate(explicitText = snippet) },
+                    onCommitSuggestion = { word -> handleCommitSuggestion(word) },
+                    onRemoveSuggestion = { word -> handleRemoveSuggestion(word) },
+                    onTogglePinClipboard = { id -> togglePinClipboard(id) },
+                    onDeleteClipboardItem = { id -> deleteClipboardItem(id) },
+                    onClearUnpinnedClipboard = { clearUnpinnedClipboard() },
+                    onCopyAgainClipboard = { txt -> copyTextToSystemClipboard(txt) },
+                    onToggleClipboardEnabled = { enabled ->
+                        VenomKeyboardRepository.update(applicationContext) { it.copy(clipboardEnabled = enabled) }
+                    },
+                    onToggleToolbar = {
+                        VenomKeyboardBridge.updateLiveState { it.copy(toolbarExpanded = !it.toolbarExpanded) }
+                    },
+                    onToggleLanguage = { toggleLanguageLayout() },
+                    onToggleOneHanded = { cycleOneHandedMode() },
                     onClearClipboard = { clearClipboard() },
                     onRefreshClipboard = { refreshClipboardSnapshot() },
                     onTranslateClipboard = { handleTranslate(explicitText = null) },
@@ -199,27 +231,43 @@ class VenomKeyboardService : InputMethodService() {
         attachOwnersToWindowAndView(composeView)
         val privacyLocked = isSensitiveInput(info)
         val actionInfo = resolveImeAction(info)
-        val clip = if (privacyLocked) null else readClipboardSnippet()
+        val customLabel = info?.actionLabel?.toString()?.takeIf { it.isNotBlank() }
+        val isMultiline = ((info?.inputType ?: 0) and InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0
+        val clipEnabled = VenomKeyboardRepository.settingsFlow.value.clipboardEnabled
+        if (!privacyLocked && clipEnabled) {
+            capturePrimaryClipboardToStore(showFeedback = false)
+        }
+        val entries = if (privacyLocked || !clipEnabled) emptyList() else VenomKeyboardClipboardStore.entries()
         VenomKeyboardBridge.updateLiveState { st ->
-            val updatedHistory = if (privacyLocked) {
-                emptyList()
-            } else if (!clip.isNullOrBlank()) {
-                (listOf(clip) + st.clipboardHistory.filterNot { it == clip }).take(5)
-            } else {
-                st.clipboardHistory.take(5)
-            }
             st.copy(
                 isPrivacyLocked = privacyLocked,
-                imeActionLabel = actionInfo.first,
+                imeActionLabel = customLabel ?: actionInfo.first,
                 imeActionCode = actionInfo.second,
-                clipboardPreview = clip,
-                clipboardHistory = updatedHistory,
+                imeCustomActionLabel = customLabel,
+                isMultilineField = isMultiline,
+                clipboardPreview = entries.firstOrNull()?.text,
+                clipboardEntries = entries,
+                clipboardHistory = entries.map { it.text }.take(40),
                 activeKeyId = null,
                 activeKeyLabel = null,
                 errorText = null,
-                trailPoints = emptyList()
+                trailPoints = emptyList(),
+                lastAutocorrectOriginal = null,
+                lastAutocorrectCommitted = null
             )
         }
+        lastAutocorrectOriginal = null
+        lastAutocorrectCommitted = null
+        refreshSuggestions()
+    }
+
+    override fun onUpdateSelection(
+        oldSelStart: Int, oldSelEnd: Int,
+        newSelStart: Int, newSelEnd: Int,
+        candidatesStart: Int, candidatesEnd: Int
+    ) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        refreshSuggestions()
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
@@ -234,6 +282,10 @@ class VenomKeyboardService : InputMethodService() {
         cancelActiveTyping()
         aiJob?.cancel()
         bannerClearJob?.cancel()
+        runCatching {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            cm?.removePrimaryClipChangedListener(clipChangedListener)
+        }
         VenomKeyboardBridge.setServiceBound(false)
         lifecycleOwner?.onDestroy()
         lifecycleOwner = null
@@ -246,6 +298,8 @@ class VenomKeyboardService : InputMethodService() {
         val type = info?.inputType ?: return false
         val cls = type and InputType.TYPE_MASK_CLASS
         val variation = type and InputType.TYPE_MASK_VARIATION
+        val incognito = (info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0
+        if (incognito) return true
         return when (cls) {
             InputType.TYPE_CLASS_TEXT -> variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
                 variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
@@ -261,18 +315,61 @@ class VenomKeyboardService : InputMethodService() {
             EditorInfo.IME_ACTION_SEND -> "Send" to action
             EditorInfo.IME_ACTION_SEARCH -> "Search" to action
             EditorInfo.IME_ACTION_NEXT -> "Next" to action
+            EditorInfo.IME_ACTION_PREVIOUS -> "Prev" to action
             EditorInfo.IME_ACTION_DONE -> "Done" to action
             EditorInfo.IME_ACTION_GO -> "Go" to action
             else -> "Enter" to EditorInfo.IME_ACTION_NONE
         }
     }
 
+    private fun isSensitiveClip(cm: ClipboardManager): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            cm.primaryClipDescription?.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE, false) == true
+        } else {
+            false
+        }
+    }
+
     private fun readClipboardSnippet(): String? {
         return runCatching {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return null
-            val text = cm.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString()?.trim()
-            if (text.isNullOrEmpty()) null else text.take(500)
+            if (isSensitiveClip(cm)) return null
+            val text = cm.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString()
+            if (text.isNullOrBlank()) null else text
         }.getOrNull()
+    }
+
+    private fun capturePrimaryClipboardToStore(showFeedback: Boolean) {
+        val raw = readClipboardSnippet() ?: return
+        when (val res = VenomKeyboardClipboardStore.addClip(raw)) {
+            is ClipboardAddResult.Saved -> {
+                VenomKeyboardBridge.updateLiveState { st ->
+                    st.copy(
+                        clipboardPreview = raw,
+                        clipboardEntries = res.entries,
+                        clipboardHistory = res.entries.map { it.text }.take(40)
+                    )
+                }
+            }
+            is ClipboardAddResult.TooLarge -> {
+                showInlineError("Clip is ${res.length} chars (max ${res.maxChars} chars saved).")
+            }
+            ClipboardAddResult.Skipped -> Unit
+        }
+    }
+
+    private fun copyTextToSystemClipboard(text: String) {
+        runCatching {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+            cm.setPrimaryClip(ClipData.newPlainText("Venom Clip", text))
+            showTemporaryStatus("Copied (${text.length} chars)")
+        }.onFailure { err ->
+            if (err is TransactionTooLargeException) {
+                showInlineError("Too large for system clipboard — kept safe in Venom history.")
+            } else {
+                showInlineError("Could not copy to system clipboard.")
+            }
+        }
     }
 
     private fun pasteClipboard() {
@@ -283,8 +380,25 @@ class VenomKeyboardService : InputMethodService() {
 
     private fun pasteClipboardText(text: String) {
         if (VenomKeyboardBridge.liveState.value.isPrivacyLocked || text.isEmpty()) return
-        currentInputConnection?.commitText(text, 1)
-        triggerKeyFeedback()
+        val ic = currentInputConnection ?: return
+        if (text.length <= 1000) {
+            ic.commitText(text, 1)
+            triggerKeyFeedback()
+            refreshSuggestions()
+        } else {
+            serviceScope.launch {
+                val chunkSize = 800
+                var idx = 0
+                while (idx < text.length) {
+                    val end = (idx + chunkSize).coerceAtMost(text.length)
+                    currentInputConnection?.commitText(text.substring(idx, end), 1)
+                    idx = end
+                    delay(12L)
+                }
+                showTemporaryStatus("Pasted ${text.length} chars")
+                refreshSuggestions()
+            }
+        }
     }
 
     private fun clearClipboard() {
@@ -297,8 +411,9 @@ class VenomKeyboardService : InputMethodService() {
                 cm?.setPrimaryClip(ClipData.newPlainText("", ""))
             }
         }
+        VenomKeyboardClipboardStore.clearAll()
         VenomKeyboardBridge.updateLiveState {
-            it.copy(clipboardPreview = null, clipboardHistory = emptyList())
+            it.copy(clipboardPreview = null, clipboardEntries = emptyList(), clipboardHistory = emptyList())
         }
         showTemporaryStatus("Clipboard cleared")
         triggerKeyFeedback()
@@ -309,14 +424,15 @@ class VenomKeyboardService : InputMethodService() {
             showInlineError("Privacy Lock ON — clipboard disabled on password/OTP field.")
             return
         }
-        val clip = readClipboardSnippet()
+        capturePrimaryClipboardToStore(showFeedback = false)
+        val entries = VenomKeyboardClipboardStore.entries()
         VenomKeyboardBridge.updateLiveState { st ->
-            val updatedHistory = if (!clip.isNullOrBlank()) {
-                (listOf(clip) + st.clipboardHistory.filterNot { it == clip }).take(5)
-            } else {
-                st.clipboardHistory.take(5)
-            }
-            st.copy(clipboardPreview = clip, clipboardHistory = updatedHistory, errorText = null)
+            st.copy(
+                clipboardPreview = entries.firstOrNull()?.text,
+                clipboardEntries = entries,
+                clipboardHistory = entries.map { it.text }.take(40),
+                errorText = null
+            )
         }
     }
 
@@ -691,13 +807,160 @@ class VenomKeyboardService : InputMethodService() {
     }
 
     private fun handleManualCommit(text: String, keyId: String) {
-        // Synchronous direct commit on Main thread with zero recomposition-inducing bridge updates
-        currentInputConnection?.commitText(text, 1)
+        val ic = currentInputConnection
+        val settings = VenomKeyboardRepository.settingsFlow.value
+        val state = VenomKeyboardBridge.liveState.value
+
+        val isBoundary = text == " " || text == "." || text == "," || text == "?" || text == "!"
+        if (isBoundary && !state.isPrivacyLocked && ic != null) {
+            val before = runCatching { ic.getTextBeforeCursor(80, 0)?.toString().orEmpty() }.getOrDefault("")
+            val (active, prev) = VenomKeyboardSuggester.extractContext(before)
+            if (text == " " && settings.autoCorrectEnabled && active.isNotEmpty()) {
+                val res = VenomKeyboardSuggester.suggest(before, nextWordEnabled = false)
+                val fix = res.bestCorrection
+                if (fix != null && !fix.equals(active, ignoreCase = false)) {
+                    ic.deleteSurroundingText(active.length, 0)
+                    ic.commitText("$fix ", 1)
+                    lastAutocorrectOriginal = active
+                    lastAutocorrectCommitted = "$fix "
+                    VenomKeyboardSuggester.learnWord(fix, prev.ifBlank { lastLearnedWord })
+                    lastLearnedWord = fix
+                    triggerKeyFeedback()
+                    refreshSuggestions()
+                    return
+                }
+            }
+            if (active.length >= 2) {
+                VenomKeyboardSuggester.learnWord(active, prev.ifBlank { lastLearnedWord })
+                lastLearnedWord = active
+            }
+        }
+        lastAutocorrectOriginal = null
+        lastAutocorrectCommitted = null
+        ic?.commitText(text, 1)
+        triggerKeyFeedback()
+        refreshSuggestions()
+    }
+
+    private fun handleCommitSuggestion(word: String) {
+        val ic = currentInputConnection ?: return
+        val state = VenomKeyboardBridge.liveState.value
+        val active = state.activeWordPrefix
+        if (active.isNotEmpty()) {
+            ic.deleteSurroundingText(active.length, 0)
+        }
+        ic.commitText("$word ", 1)
+        lastAutocorrectOriginal = if (active.isNotEmpty()) active else null
+        lastAutocorrectCommitted = if (active.isNotEmpty()) "$word " else null
+        if (!state.isPrivacyLocked) {
+            VenomKeyboardSuggester.learnWord(word, lastLearnedWord)
+            lastLearnedWord = word
+        }
+        triggerKeyFeedback()
+        refreshSuggestions()
+    }
+
+    private fun handleRemoveSuggestion(word: String) {
+        VenomKeyboardSuggester.removeSuggestion(word)
+        showTemporaryStatus("Removed '$word'")
+        refreshSuggestions()
+    }
+
+    private fun refreshSuggestions() {
+        val settings = VenomKeyboardRepository.settingsFlow.value
+        val state = VenomKeyboardBridge.liveState.value
+        if (state.isPrivacyLocked || !settings.suggestionsEnabled) {
+            VenomKeyboardBridge.updateLiveState {
+                if (it.suggestions.isEmpty() && it.activeWordPrefix.isEmpty()) it
+                else it.copy(suggestions = emptyList(), activeWordPrefix = "", bestCorrection = null)
+            }
+            return
+        }
+        val before = runCatching {
+            currentInputConnection?.getTextBeforeCursor(80, 0)?.toString().orEmpty()
+        }.getOrDefault("")
+        val res = VenomKeyboardSuggester.suggest(before, nextWordEnabled = settings.nextWordSuggestionsEnabled)
+        VenomKeyboardBridge.updateLiveState { st ->
+            if (st.suggestions == res.suggestions && st.activeWordPrefix == res.activeWord && st.bestCorrection == res.bestCorrection) st
+            else st.copy(
+                suggestions = res.suggestions,
+                activeWordPrefix = res.activeWord,
+                bestCorrection = res.bestCorrection
+            )
+        }
+    }
+
+    private fun togglePinClipboard(id: String) {
+        val entries = VenomKeyboardClipboardStore.togglePin(id)
+        VenomKeyboardBridge.updateLiveState {
+            it.copy(clipboardEntries = entries, clipboardHistory = entries.map { c -> c.text }.take(40))
+        }
+        triggerKeyFeedback()
+    }
+
+    private fun deleteClipboardItem(id: String) {
+        val entries = VenomKeyboardClipboardStore.removeClip(id)
+        VenomKeyboardBridge.updateLiveState {
+            it.copy(
+                clipboardPreview = entries.firstOrNull()?.text,
+                clipboardEntries = entries,
+                clipboardHistory = entries.map { c -> c.text }.take(40)
+            )
+        }
+        triggerKeyFeedback()
+    }
+
+    private fun clearUnpinnedClipboard() {
+        val entries = VenomKeyboardClipboardStore.clearUnpinned()
+        VenomKeyboardBridge.updateLiveState {
+            it.copy(
+                clipboardPreview = entries.firstOrNull()?.text,
+                clipboardEntries = entries,
+                clipboardHistory = entries.map { c -> c.text }.take(40)
+            )
+        }
+        showTemporaryStatus("Unpinned clips cleared")
+        triggerKeyFeedback()
+    }
+
+    private fun toggleLanguageLayout() {
+        VenomKeyboardRepository.update(applicationContext) { cfg ->
+            cfg.copy(activeLanguage = if (cfg.activeLanguage == "HI") "EN" else "HI")
+        }
+        triggerKeyFeedback()
+    }
+
+    private fun cycleOneHandedMode() {
+        VenomKeyboardRepository.update(applicationContext) { cfg ->
+            val next = when (cfg.oneHandedMode) {
+                "OFF" -> "RIGHT"
+                "RIGHT" -> "LEFT"
+                else -> "OFF"
+            }
+            cfg.copy(oneHandedMode = next)
+        }
         triggerKeyFeedback()
     }
 
     private fun handleManualBackspace() {
         val ic = currentInputConnection ?: return
+        // Gboard-style immediate backspace revert after autocorrect/suggestion replace
+        val orig = lastAutocorrectOriginal
+        val committed = lastAutocorrectCommitted
+        if (!orig.isNullOrEmpty() && !committed.isNullOrEmpty()) {
+            val before = runCatching { ic.getTextBeforeCursor(committed.length, 0)?.toString().orEmpty() }.getOrDefault("")
+            if (before == committed) {
+                ic.deleteSurroundingText(committed.length, 0)
+                ic.commitText(orig, 1)
+                lastAutocorrectOriginal = null
+                lastAutocorrectCommitted = null
+                triggerKeyFeedback()
+                refreshSuggestions()
+                return
+            }
+        }
+        lastAutocorrectOriginal = null
+        lastAutocorrectCommitted = null
         val selected = ic.getSelectedText(0)
         if (!selected.isNullOrEmpty()) {
             ic.commitText("", 1)
@@ -705,6 +968,7 @@ class VenomKeyboardService : InputMethodService() {
             ic.deleteSurroundingText(1, 0)
         }
         triggerKeyFeedback()
+        refreshSuggestions()
     }
 
     private fun handleEnterAction() {
@@ -856,7 +1120,27 @@ class VenomKeyboardService : InputMethodService() {
                         val elapsedMin = ((System.currentTimeMillis() - startMs).coerceAtLeast(80L)) / 60000f
                         val wpm = ((charsDone / 5f) / elapsedMin).roundToInt().coerceIn(10, 999)
                         VenomKeyboardBridge.updateLiveState { it.copy(currentWpm = wpm) }
-                        delay(delayMs)
+                        val isHumanMode = preset == KeyboardSpeedPreset.HUMAN_NATURAL || settings.humanTypingEnabled
+                        val stepDelay = if (isHumanMode) {
+                            val base = Random.nextLong(55L, 155L)
+                            when (ch) {
+                                ' ' -> base + Random.nextLong(45L, 140L)
+                                ',' -> base + Random.nextLong(180L, 280L)
+                                '.', '?', '!' -> base + Random.nextLong(320L, 520L)
+                                '\n' -> base + Random.nextLong(290L, 460L)
+                                else -> base
+                            }
+                        } else {
+                            delayMs
+                        }
+                        if (isHumanMode && settings.humanTypingTypos && ch.isLetter() && Random.nextInt(100) < 3) {
+                            val typoChar = if (ch.lowercaseChar() == 'e') 'r' else 's'
+                            ic.commitText(typoChar.toString(), 1)
+                            delay(Random.nextLong(120L, 240L))
+                            ic.deleteSurroundingText(1, 0)
+                            delay(Random.nextLong(70L, 130L))
+                        }
+                        delay(stepDelay)
                     }
                 }
 
