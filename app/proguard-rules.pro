@@ -134,3 +134,12 @@
 -keepclasseswithmembers class com.venomai.free.skills.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
+
+# Admin GitHub Ops Serialization (v1.0.329)
+-keep,includedescriptorclasses class com.venomai.free.githubops.**$$serializer { *; }
+-keepclassmembers class com.venomai.free.githubops.** {
+    *** Companion;
+}
+-keepclasseswithmembers class com.venomai.free.githubops.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}

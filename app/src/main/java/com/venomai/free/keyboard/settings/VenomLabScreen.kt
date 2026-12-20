@@ -68,8 +68,10 @@ fun VenomLabPremiumBadge(label: String = "PREMIUM") {
 @Composable
 fun VenomLabScreen(
     isPaidPlan: Boolean,
+    isAdmin: Boolean = false,
     onOpenKeyboardStudio: () -> Unit,
     onOpenSkillsStudio: () -> Unit,
+    onOpenAdminGitHubOps: () -> Unit = {},
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -274,6 +276,96 @@ fun VenomLabScreen(
                     tint = VenomColors.TextSecondary,
                     modifier = Modifier.size(18.dp)
                 )
+            }
+        }
+
+        // Admin-Only Flagship Module: Admin GitHub Ops (Read-Only)
+        if (isAdmin) {
+            val ghOpsSnap by com.venomai.free.githubops.GitHubOpsRuntime.state.collectAsState()
+            val ghRun = ghOpsSnap.selectedRun
+            val ghStatusText = when {
+                ghOpsSnap.isLoading -> "SYNC"
+                ghRun == null -> "GET ONLY"
+                ghRun.isRunning -> "LIVE"
+                ghRun.isSuccess -> "GREEN"
+                ghRun.isFailed -> "FAILED"
+                else -> "READY"
+            }
+            val ghStatusColor = when (ghStatusText) {
+                "LIVE" -> VenomColors.CyanAccent
+                "GREEN" -> VenomColors.EmeraldAccent
+                "FAILED" -> VenomColors.CrimsonAccent
+                "SYNC" -> VenomColors.AmberAccent
+                else -> VENOM_GOLD_LIGHT
+            }
+            GlassCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpenAdminGitHubOps() },
+                borderAccent = VENOM_GOLD_LIGHT.copy(alpha = 0.72f)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(VENOM_GOLD_DEEP.copy(alpha = 0.16f))
+                            .border(1.dp, VENOM_GOLD_LIGHT.copy(alpha = 0.55f), RoundedCornerShape(14.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_shield),
+                            contentDescription = null,
+                            tint = VENOM_GOLD_LIGHT,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "Admin GitHub Ops",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = VenomColors.TextPrimary,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(ghStatusColor.copy(alpha = 0.18f))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = ghStatusText,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ghStatusColor,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(
+                            text = "Live gh run watch step tracker, manual refresh, encrypted PAT, failed log viewer & Hinglish fix advisor",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = VenomColors.TextSecondary
+                        )
+                    }
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_chevron_right),
+                        contentDescription = "Open",
+                        tint = VenomColors.TextSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
         }
     }
