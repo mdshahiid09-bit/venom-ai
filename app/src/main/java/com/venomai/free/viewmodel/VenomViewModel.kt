@@ -8965,7 +8965,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         val githubOpsBlock = if (state.licenseState.isAdminLicense() || state.licenseState.isOwnerMasterBypass()) {
             com.venomai.free.githubops.GitHubOpsRuntime.buildLivePromptBlock()
         } else ""
-        return listOf(githubOpsBlock, keyboardBlock, homeBlock, rulesBlock, adminVoiceBlock, moodBlock, nudgeBlock, ytBlock, musicBlock, modeBlock, favSummary, secretBlock, extra, base)
+        val notesBlock = com.venomai.free.notes.VenomNotesRuntime.buildAiContextBlock(appContext)
+        return listOf(githubOpsBlock, notesBlock, keyboardBlock, homeBlock, rulesBlock, adminVoiceBlock, moodBlock, nudgeBlock, ytBlock, musicBlock, modeBlock, favSummary, secretBlock, extra, base)
             .filter { it.isNotBlank() }
             .joinToString("\n\n")
     }

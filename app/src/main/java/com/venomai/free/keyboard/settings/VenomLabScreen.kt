@@ -72,6 +72,7 @@ fun VenomLabScreen(
     onOpenKeyboardStudio: () -> Unit,
     onOpenSkillsStudio: () -> Unit,
     onOpenAdminGitHubOps: () -> Unit = {},
+    onOpenNotesStudio: () -> Unit = {},
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -366,6 +367,79 @@ fun VenomLabScreen(
                         modifier = Modifier.size(18.dp)
                     )
                 }
+            }
+        }
+
+        // Flagship Module: Venom Notes Studio
+        val notesStore = androidx.compose.runtime.remember { com.venomai.free.notes.VenomNotesRuntime.store(context) }
+        val notesList by notesStore.notesFlow.collectAsState()
+        GlassCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onOpenNotesStudio() },
+            borderAccent = VenomColors.VioletAccent.copy(alpha = 0.65f)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(VenomColors.VioletAccent.copy(alpha = 0.16f))
+                        .border(1.dp, VenomColors.VioletAccent.copy(alpha = 0.5f), RoundedCornerShape(14.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_document),
+                        contentDescription = null,
+                        tint = VenomColors.VioletAccent,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "Venom Notes Studio",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = VenomColors.TextPrimary,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(VenomColors.VioletAccent.copy(alpha = 0.18f))
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "${notesList.size} SAVED",
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = VenomColors.VioletAccent,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = "Clean offline notes & Master Prompts, auto-format (zero ** / ##) & 1-tap Venom Keyboard live typing",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VenomColors.TextSecondary
+                    )
+                }
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_chevron_right),
+                    contentDescription = "Open",
+                    tint = VenomColors.TextSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
             }
         }
     }

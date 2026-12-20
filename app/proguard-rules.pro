@@ -143,3 +143,12 @@
 -keepclasseswithmembers class com.venomai.free.githubops.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
+
+# Venom Notes Studio Serialization (v1.0.331)
+-keep,includedescriptorclasses class com.venomai.free.notes.**$$serializer { *; }
+-keepclassmembers class com.venomai.free.notes.** {
+    *** Companion;
+}
+-keepclasseswithmembers class com.venomai.free.notes.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
