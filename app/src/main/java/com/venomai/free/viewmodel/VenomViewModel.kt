@@ -2676,13 +2676,12 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 },
                 toolPolicyGate = { toolName ->
                     val st = _uiState.value
-                    val decision = com.venomai.free.data.remote.AdminRealtimePolicyEvaluator.evaluateToolAccess(
+                    com.venomai.free.data.tools.ToolPolicyManager.gateToolOrNull(
                         toolName = toolName,
                         effectiveTier = st.currentEntitlements().effectivePlan,
                         snapshot = st.rtdbState.snapshot,
                         isOwnerBypass = st.licenseState.isOwnerMasterBypass()
                     )
-                    if (decision.allowed) null else decision.reason
                 }
             )
             runs.forEach { run ->
@@ -2703,7 +2702,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 appendToolChip(chipId, call.name, "updating...", ToolChipStatus.RUNNING)
                 chipId
             }
-            val gfPolicy = com.venomai.free.data.remote.OptionBControlGfPolicy.evaluate(
+            val gfPolicy = com.venomai.free.data.tools.ToolPolicyManager.checkToolAccess(
+                toolName = call.name,
                 effectiveTier = _uiState.value.currentEntitlements().effectivePlan,
                 snapshot = _uiState.value.rtdbState.snapshot,
                 isOwnerBypass = _uiState.value.licenseState.isOwnerMasterBypass()
@@ -7519,7 +7519,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                                     }
                                 }
                             }
-                            val wakePolicy = com.venomai.free.data.remote.OptionBRuntimePolicyCache.evaluateTool(
+                            val wakePolicy = com.venomai.free.data.tools.ToolPolicyManager.checkToolAccessFromCache(
                                 toolName = parsed.toolName,
                                 overrideTier = _uiState.value.currentEntitlements().effectivePlan
                             )
@@ -8432,7 +8432,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
     fun speakMorningBriefingNow() {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            val briefPolicy = com.venomai.free.data.remote.OptionBRuntimePolicyCache.evaluateTool(
+            val briefPolicy = com.venomai.free.data.tools.ToolPolicyManager.checkToolAccessFromCache(
                 toolName = "morning_daily_briefing",
                 overrideTier = _uiState.value.currentEntitlements().effectivePlan
             )
@@ -8529,7 +8529,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 if (liveClient.isConnected()) liveClient.sendGuaranteedSpokenDirective(directive) else false
             },
             onExecuteStepTool = { stepToolName, stepArgs ->
-                val stepPolicy = com.venomai.free.data.remote.OptionBRuntimePolicyCache.evaluateTool(
+                val stepPolicy = com.venomai.free.data.tools.ToolPolicyManager.checkToolAccessFromCache(
                     toolName = stepToolName,
                     overrideTier = _uiState.value.currentEntitlements().effectivePlan
                 )

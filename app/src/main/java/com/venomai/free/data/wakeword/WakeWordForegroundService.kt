@@ -838,7 +838,16 @@ class WakeWordForegroundService : Service() {
                         )
                     )
                     val responses = calls.map { call ->
-                        val res = try {
+                        val policyDecision = com.venomai.free.data.tools.ToolPolicyManager.checkToolAccessFromCache(
+                            toolName = call.name
+                        )
+                        val res = if (!policyDecision.allowed) {
+                            com.venomai.free.data.tools.ToolExecutionResult(
+                                responseText = policyDecision.reason,
+                                chatNotice = policyDecision.reason,
+                                isError = true
+                            )
+                        } else try {
                             when {
                                 OverlayAiToolHandler.handles(call.name) -> {
                                     OverlayAiToolHandler.execute(
