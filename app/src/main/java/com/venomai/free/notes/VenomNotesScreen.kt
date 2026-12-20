@@ -9,24 +9,49 @@ import android.speech.RecognizerIntent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,28 +59,51 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -69,23 +117,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.venomai.free.R
+import com.venomai.free.keyboard.LiveTypeGateResult
+import com.venomai.free.keyboard.VenomKeyboardBridge
+import com.venomai.free.ui.theme.VenomColors
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
-
-// Apple Notes Warm Dark Grey + Gold/Amber Palette
-private val AppleBg = Color(0xFF1C1C1E)
-private val AppleSurface = Color(0xFF242426)
-private val AppleSurfaceAlt = Color(0xFF2C2C2E)
-private val AppleDivider = Color(0xFF38383A)
-private val AppleGold = Color(0xFFF5B841)
-private val AppleGoldSoft = Color(0x28F5B841)
-private val AppleText = Color(0xFFF5F5F7)
-private val AppleMuted = Color(0xFF98989D)
-private val AppleDanger = Color(0xFFFF6961)
-private val AppleSuccess = Color(0xFF30D158)
 
 private fun formatShortDate(ms: Long): String {
     val now = Calendar.getInstance()
@@ -124,10 +164,29 @@ private fun nextWeekMs(): Long = Calendar.getInstance().apply {
     set(Calendar.SECOND, 0)
 }.timeInMillis
 
+private fun categoryIconRes(cat: VenomNoteCategory): Int = when (cat) {
+    VenomNoteCategory.NOTE -> R.drawable.ic_document
+    VenomNoteCategory.PROMPT -> R.drawable.ic_bolt
+    VenomNoteCategory.IDEA -> R.drawable.ic_spark
+    VenomNoteCategory.TODO -> R.drawable.ic_check
+    VenomNoteCategory.MEETING -> R.drawable.ic_chat
+    VenomNoteCategory.CODE -> R.drawable.ic_layers
+}
+
+private fun categoryTintColor(tone: VenomNoteColorTone): Color = when (tone) {
+    VenomNoteColorTone.DEFAULT -> Color.Transparent
+    VenomNoteColorTone.AMBER -> VenomColors.AmberAccent
+    VenomNoteColorTone.SLATE -> VenomColors.CyanAccent
+    VenomNoteColorTone.SAGE -> VenomColors.EmeraldAccent
+    VenomNoteColorTone.ROSE -> VenomColors.CrimsonAccent
+    VenomNoteColorTone.NAVY -> VenomColors.VioletAccent
+}
+
 private enum class PinDialogMode {
     SET_PIN, UNLOCK_NOTE, MANAGE_PIN
 }
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun VenomNotesScreen(
     isPaidPlan: Boolean,
@@ -137,14 +196,26 @@ fun VenomNotesScreen(
     val context = LocalContext.current
     val store = remember { VenomNotesRuntime.store(context) }
     val allNotes by store.notesFlow.collectAsState()
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val density = LocalDensity.current
+    val isImeVisible = WindowInsets.ime.getBottom(density) > 0
+    val coroutineScope = rememberCoroutineScope()
+    val bodyBringIntoView = remember { BringIntoViewRequester() }
+    val searchFocusRequester = remember { FocusRequester() }
 
+    // UI state (preserves all existing logic)
     var showCinematicIntro by remember { mutableStateOf(!VenomNotesIntroPrefs.hasSeenIntro(context)) }
+    var searchExpanded by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var activeTab by remember { mutableStateOf(NotesTabFilter.ALL) }
     var activeCategoryFilter by remember { mutableStateOf<VenomNoteCategory?>(null) }
+    var isGridView by remember { mutableStateOf(true) }
+    var showListMenu by remember { mutableStateOf(false) }
 
     // Editor state
     var editorOpen by remember { mutableStateOf(false) }
+    var showEditorMenu by remember { mutableStateOf(false) }
     var editId by remember { mutableStateOf<String?>(null) }
     var editTitle by remember { mutableStateOf("") }
     var editContent by remember { mutableStateOf("") }
@@ -162,19 +233,23 @@ fun VenomNotesScreen(
     val undoHistory = remember { NoteUndoHistory(maxEntries = 60) }
     var undoCountTick by remember { mutableStateOf(0) }
 
-    // Dialog states
-    var showExportDialog by remember { mutableStateOf(false) }
-    var showMetaDialog by remember { mutableStateOf(false) }
+    // Sheets & Dialog states
+    var showExportSheet by remember { mutableStateOf(false) }
+    var showMetaSheet by remember { mutableStateOf(false) }
+    var showTypePickerSheet by remember { mutableStateOf(false) }
     var showEmptyTrashConfirm by remember { mutableStateOf(false) }
     var showSummaryDialog by remember { mutableStateOf<String?>(null) }
 
-    // PIN lock dialog state
+    // PIN lock state
     var pinDialogMode by remember { mutableStateOf<PinDialogMode?>(null) }
     var pendingUnlockAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     var pinInput by remember { mutableStateOf("") }
     var pinError by remember { mutableStateOf<String?>(null) }
 
-    // Voice-to-Note speech recognizer launcher
+    val primaryAccent = VenomColors.VioletAccent
+    val secondaryAccent = VenomColors.CyanAccent
+
+    // Voice-to-Note speech recognizer launcher (unchanged logic)
     val speechLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -182,8 +257,9 @@ fun VenomNotesScreen(
             val matches = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
             val spoken = matches?.firstOrNull()?.trim().orEmpty()
             if (spoken.isNotBlank()) {
-                undoHistory.record(editContent, if (editContent.isBlank()) spoken else "$editContent\n$spoken")
-                editContent = if (editContent.isBlank()) spoken else "$editContent\n$spoken"
+                val updated = if (editContent.isBlank()) spoken else "$editContent\n$spoken"
+                undoHistory.record(editContent, updated)
+                editContent = updated
                 undoCountTick++
                 onShowMessage("Voice added to note")
             }
@@ -226,7 +302,7 @@ fun VenomNotesScreen(
         savedStatus = "Saved"
     }
 
-    // Auto-save every keystroke with tiny 350ms debounce
+    // Auto-save every keystroke with 350ms debounce (unchanged logic)
     LaunchedEffect(
         editorOpen, editTitle, editContent, editCategory, editTagsText,
         editFolder, editPinned, editArchived, editLocked, editColor, editReminder
@@ -236,6 +312,13 @@ fun VenomNotesScreen(
         savedStatus = "Saving..."
         delay(350L)
         persistCurrentEditor()
+    }
+
+    LaunchedEffect(searchExpanded) {
+        if (searchExpanded) {
+            delay(80L)
+            runCatching { searchFocusRequester.requestFocus() }
+        }
     }
 
     fun openNewNote() {
@@ -341,17 +424,61 @@ fun VenomNotesScreen(
         }
     }
 
-    BackHandler(enabled = editorOpen || showCinematicIntro) {
+    // Unified single-step back handler — used by BOTH top bar arrow and Android system Back!
+    fun handleEditorBack() {
         when {
-            showCinematicIntro -> showCinematicIntro = false
-            editorOpen -> {
+            isImeVisible -> {
+                focusManager.clearFocus()
+                keyboardController?.hide()
+            }
+            showEditorMenu -> showEditorMenu = false
+            showExportSheet -> showExportSheet = false
+            showMetaSheet -> showMetaSheet = false
+            showTypePickerSheet -> showTypePickerSheet = false
+            showSummaryDialog != null -> showSummaryDialog = null
+            pinDialogMode != null -> {
+                pinDialogMode = null
+                pendingUnlockAction = null
+            }
+            previewMode -> previewMode = false
+            else -> {
                 persistCurrentEditor()
                 editorOpen = false
             }
         }
     }
 
-    // Filtered list calculation
+    fun handleListBack() {
+        when {
+            showListMenu -> showListMenu = false
+            showEmptyTrashConfirm -> showEmptyTrashConfirm = false
+            pinDialogMode != null -> {
+                pinDialogMode = null
+                pendingUnlockAction = null
+            }
+            isImeVisible -> {
+                focusManager.clearFocus()
+                keyboardController?.hide()
+            }
+            searchExpanded || searchQuery.isNotEmpty() -> {
+                focusManager.clearFocus()
+                keyboardController?.hide()
+                searchQuery = ""
+                searchExpanded = false
+            }
+            activeTab != NotesTabFilter.ALL || activeCategoryFilter != null -> {
+                activeTab = NotesTabFilter.ALL
+                activeCategoryFilter = null
+            }
+            else -> onBack()
+        }
+    }
+
+    BackHandler(enabled = !showCinematicIntro) {
+        if (editorOpen) handleEditorBack() else handleListBack()
+    }
+
+    // Filtered list (unchanged logic)
     val activeCount = allNotes.count { !it.isInTrash && !it.archived }
     val pinnedCount = allNotes.count { !it.isInTrash && !it.archived && it.pinned }
     val archiveCount = allNotes.count { !it.isInTrash && it.archived }
@@ -376,549 +503,847 @@ fun VenomNotesScreen(
         }
     }
 
-    // Root container — allows full-screen cinematic intro overlay OUTSIDE any scroll area
+    // Root edge-to-edge container with Venom theme gradient
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(AppleBg)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        VenomColors.DeepSpace,
+                        VenomColors.MidnightSurface,
+                        VenomColors.DeepSpace
+                    )
+                )
+            )
     ) {
         if (!editorOpen) {
-            // ================= MAIN APPLE NOTES 2-COLUMN GRID SCREEN =================
-            Column(modifier = Modifier.fillMaxSize()) {
-                // Header
+            // ================= NOTES LIST SCREEN =================
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .displayCutoutPadding()
+            ) {
+                // Ultra-clean Top Bar (24dp icons, 48dp touch targets, zero cramped text pills)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                        .padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(AppleSurfaceAlt)
-                                .clickable { onBack() },
-                            contentAlignment = Alignment.Center
+                    IconButton(
+                        onClick = { handleListBack() },
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_arrow_back),
+                            contentDescription = "Back",
+                            tint = VenomColors.TextPrimary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+
+                    Spacer(Modifier.width(4.dp))
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Notes",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = VenomColors.TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "Local Offline Vault • $activeCount notes",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = VenomColors.TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    // Search toggle icon
+                    IconButton(
+                        onClick = {
+                            if (searchExpanded) {
+                                focusManager.clearFocus()
+                                keyboardController?.hide()
+                                searchQuery = ""
+                                searchExpanded = false
+                            } else {
+                                searchExpanded = true
+                            }
+                        },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .semantics { contentDescription = "Toggle search" }
+                    ) {
+                        SearchVectorIcon(
+                            tint = if (searchExpanded || searchQuery.isNotEmpty()) secondaryAccent else VenomColors.TextPrimary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+
+                    // Grid / List toggle icon
+                    IconButton(
+                        onClick = { isGridView = !isGridView },
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_layers),
+                            contentDescription = if (isGridView) "Switch to list view" else "Switch to grid view",
+                            tint = if (isGridView) primaryAccent else VenomColors.TextPrimary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+
+                    // Overflow menu ("⋮": Intro, Lock Vault)
+                    Box {
+                        IconButton(
+                            onClick = { showListMenu = true },
+                            modifier = Modifier.size(48.dp)
                         ) {
                             Icon(
-                                painter = painterResource(R.drawable.ic_arrow_back),
-                                contentDescription = "Back",
-                                tint = AppleGold,
-                                modifier = Modifier.size(20.dp)
+                                painter = painterResource(R.drawable.ic_menu),
+                                contentDescription = "More options",
+                                tint = VenomColors.TextPrimary,
+                                modifier = Modifier.size(24.dp)
                             )
                         }
-                        Spacer(Modifier.width(12.dp))
-                        Column {
-                            Text(
-                                text = "Notes",
-                                color = AppleText,
-                                fontSize = 24.sp,
-                                fontWeight = FontWeight.Bold
+                        DropdownMenu(
+                            expanded = showListMenu,
+                            onDismissRequest = { showListMenu = false },
+                            containerColor = VenomColors.MidnightSurface
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Play Intro", color = VenomColors.TextPrimary) },
+                                leadingIcon = {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_spark),
+                                        contentDescription = null,
+                                        tint = secondaryAccent,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                },
+                                onClick = {
+                                    showListMenu = false
+                                    showCinematicIntro = true
+                                }
                             )
-                            Text(
-                                text = "$activeCount notes • Local Offline Vault",
-                                color = AppleMuted,
-                                fontSize = 11.sp
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        if (store.hasPin()) "Manage Vault PIN" else "Set Vault PIN Lock",
+                                        color = VenomColors.TextPrimary
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_shield),
+                                        contentDescription = null,
+                                        tint = primaryAccent,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                },
+                                onClick = {
+                                    showListMenu = false
+                                    pinInput = ""
+                                    pinError = null
+                                    pinDialogMode = if (store.hasPin()) PinDialogMode.MANAGE_PIN else PinDialogMode.SET_PIN
+                                }
                             )
                         }
                     }
+                }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        // Replay Cinematic Intro button (always 1-tap accessible)
-                        HeaderChipButton(
-                            label = "Intro",
-                            accent = true,
-                            onClick = { showCinematicIntro = true }
-                        )
-                        HeaderChipButton(
-                            label = if (store.hasPin()) "PIN" else "Lock",
-                            accent = false,
-                            onClick = {
-                                pinInput = ""
-                                pinError = null
-                                pinDialogMode = if (store.hasPin()) PinDialogMode.MANAGE_PIN else PinDialogMode.SET_PIN
+                // Expandable Glass Search Bar
+                AnimatedVisibility(
+                    visible = searchExpanded || searchQuery.isNotEmpty(),
+                    enter = fadeIn(tween(180)) + expandVertically(tween(200)),
+                    exit = fadeOut(tween(150)) + shrinkVertically(tween(180))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                            .heightIn(min = 50.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(VenomColors.GlassFillStrong)
+                            .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(16.dp))
+                            .padding(start = 14.dp, end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SearchVectorIcon(tint = VenomColors.TextSecondary, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Box(modifier = Modifier.weight(1f)) {
+                            if (searchQuery.isEmpty()) {
+                                Text(
+                                    text = "Search notes, folders, tags…",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = VenomColors.TextMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
-                        )
+                            BasicTextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyLarge.copy(color = VenomColors.TextPrimary),
+                                cursorBrush = SolidColor(primaryAccent),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .focusRequester(searchFocusRequester)
+                            )
+                        }
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(
+                                onClick = { searchQuery = "" },
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_close),
+                                    contentDescription = "Clear search",
+                                    tint = VenomColors.TextSecondary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
                     }
                 }
 
-                // Search Bar
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(AppleSurfaceAlt)
-                        .border(0.75.dp, AppleDivider, RoundedCornerShape(12.dp))
-                        .padding(horizontal = 14.dp, vertical = 11.dp)
-                ) {
-                    if (searchQuery.isEmpty()) {
-                        Text(
-                            text = "Search notes, folders, tags...",
-                            color = AppleMuted,
-                            fontSize = 14.sp
-                        )
-                    }
-                    BasicTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        singleLine = true,
-                        textStyle = TextStyle(color = AppleText, fontSize = 14.sp),
-                        cursorBrush = SolidColor(AppleGold),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
+                Spacer(Modifier.height(6.dp))
 
-                Spacer(Modifier.height(12.dp))
-
-                // Primary Tabs: All / Pinned / Archive / Trash
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                // Level 1 Filter Row: All / Pinned / Archive / Trash (LazyRow + fade edge)
+                FadingEdgeRow {
                     val tabItems = listOf(
                         NotesTabFilter.ALL to "All ($activeCount)",
                         NotesTabFilter.PINNED to "Pinned ($pinnedCount)",
                         NotesTabFilter.ARCHIVE to "Archive ($archiveCount)",
                         NotesTabFilter.TRASH to "Trash ($trashCount)"
                     )
-                    tabItems.forEach { (tab, label) ->
-                        val selected = activeTab == tab
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(if (selected) AppleGold else AppleSurfaceAlt)
-                                .border(0.75.dp, if (selected) AppleGold else AppleDivider, RoundedCornerShape(50))
-                                .clickable { activeTab = tab }
-                                .padding(horizontal = 14.dp, vertical = 7.dp)
-                        ) {
-                            Text(
-                                text = label,
-                                color = if (selected) Color(0xFF141416) else AppleText,
-                                fontSize = 12.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                            )
+                    LazyRow(
+                        contentPadding = PaddingValues(start = 16.dp, end = 28.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(tabItems, key = { it.first.name }) { (tab, label) ->
+                            val selected = activeTab == tab
+                            Box(
+                                modifier = Modifier
+                                    .heightIn(min = 38.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(if (selected) primaryAccent else VenomColors.GlassFill)
+                                    .border(
+                                        width = 1.dp,
+                                        color = if (selected) primaryAccent else VenomColors.GlassBorderSubtle,
+                                        shape = RoundedCornerShape(50)
+                                    )
+                                    .clickable { activeTab = tab }
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (selected) VenomColors.onAccent(primaryAccent) else VenomColors.TextPrimary,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                 }
 
                 Spacer(Modifier.height(8.dp))
 
-                // Category Chips
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    FilterMiniPill(
-                        label = "All Types",
-                        selected = activeCategoryFilter == null,
-                        onClick = { activeCategoryFilter = null }
-                    )
-                    VenomNoteCategory.entries.forEach { cat ->
-                        FilterMiniPill(
-                            label = cat.label,
-                            selected = activeCategoryFilter == cat,
-                            onClick = {
-                                activeCategoryFilter = if (activeCategoryFilter == cat) null else cat
-                            }
-                        )
+                // Level 2 Type Chips Row (with crisp icons + fade edge)
+                FadingEdgeRow {
+                    LazyRow(
+                        contentPadding = PaddingValues(start = 16.dp, end = 28.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        item(key = "ALL_TYPES") {
+                            TypeChip(
+                                label = "All Types",
+                                iconRes = R.drawable.ic_layers,
+                                selected = activeCategoryFilter == null,
+                                onClick = { activeCategoryFilter = null }
+                            )
+                        }
+                        items(VenomNoteCategory.entries, key = { it.name }) { cat ->
+                            TypeChip(
+                                label = cat.label,
+                                iconRes = categoryIconRes(cat),
+                                selected = activeCategoryFilter == cat,
+                                onClick = {
+                                    activeCategoryFilter = if (activeCategoryFilter == cat) null else cat
+                                }
+                            )
+                        }
                     }
                 }
 
                 Spacer(Modifier.height(10.dp))
-                HorizontalDivider(color = AppleDivider, thickness = 0.6.dp)
+                HorizontalDivider(color = VenomColors.GlassBorderSubtle, thickness = 0.75.dp)
 
                 // Trash Warning Banner
                 if (activeTab == NotesTabFilter.TRASH && trashCount > 0) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Color(0xFF2B1E1E))
+                            .background(VenomColors.CrimsonAccent.copy(alpha = 0.12f))
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             text = "Items auto-delete after 30 days",
-                            color = AppleDanger,
-                            fontSize = 12.sp
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = VenomColors.CrimsonAccent
                         )
                         Text(
                             text = "Empty Trash",
-                            color = AppleDanger,
-                            fontSize = 12.sp,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = VenomColors.CrimsonAccent,
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier.clickable { showEmptyTrashConfirm = true }
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { showEmptyTrashConfirm = true }
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
                 }
 
-                // 2-Column Note Card Grid
+                // Empty State OR Notes Grid / List
                 if (filteredNotes.isEmpty()) {
-                    Box(
+                    EmptyNotesOrbState(
+                        activeTab = activeTab,
                         modifier = Modifier
-                            .fillMaxSize()
-                            .padding(32.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = when (activeTab) {
-                                    NotesTabFilter.TRASH -> "Trash is empty"
-                                    NotesTabFilter.ARCHIVE -> "No archived notes"
-                                    NotesTabFilter.PINNED -> "No pinned notes yet"
-                                    NotesTabFilter.ALL -> "No notes yet"
-                                },
-                                color = AppleText,
-                                fontSize = 17.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = if (activeTab == NotesTabFilter.ALL) "Tap + to create a rich offline note, checklist or prompt." else "Nothing here right now.",
-                                color = AppleMuted,
-                                fontSize = 13.sp
-                            )
-                        }
-                    }
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                    )
                 } else {
-                    val rows = remember(filteredNotes) { filteredNotes.chunked(2) }
                     LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 96.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .imePadding(),
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 14.dp,
+                            bottom = 112.dp
+                        ),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        items(rows) { pair ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                pair.forEach { note ->
-                                    NoteGridCard(
-                                        note = note,
-                                        trashDaysLeft = if (note.isInTrash) store.trashDaysRemaining(note) else null,
-                                        modifier = Modifier.weight(1f),
-                                        onClick = {
-                                            if (note.isInTrash) {
+                        if (isGridView) {
+                            val rows = filteredNotes.chunked(2)
+                            items(rows, key = { pair -> pair.joinToString("-") { it.id } }) { pair ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .animateItem(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    pair.forEach { note ->
+                                        NoteGlassCard(
+                                            note = note,
+                                            compact = true,
+                                            trashDaysLeft = if (note.isInTrash) store.trashDaysRemaining(note) else null,
+                                            modifier = Modifier.weight(1f),
+                                            onClick = {
+                                                if (note.isInTrash) {
+                                                    store.restoreFromTrash(note.id)
+                                                    onShowMessage("Note restored")
+                                                } else {
+                                                    openExistingNote(note)
+                                                }
+                                            },
+                                            onTogglePin = { store.togglePin(note.id) },
+                                            onRestore = {
                                                 store.restoreFromTrash(note.id)
                                                 onShowMessage("Note restored")
-                                            } else {
-                                                openExistingNote(note)
+                                            },
+                                            onDeleteForever = {
+                                                store.deleteForever(note.id)
+                                                onShowMessage("Deleted permanently")
                                             }
-                                        },
-                                        onPin = { store.togglePin(note.id) },
-                                        onRestore = {
+                                        )
+                                    }
+                                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        } else {
+                            items(filteredNotes, key = { it.id }) { note ->
+                                NoteGlassCard(
+                                    note = note,
+                                    compact = false,
+                                    trashDaysLeft = if (note.isInTrash) store.trashDaysRemaining(note) else null,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .animateItem(),
+                                    onClick = {
+                                        if (note.isInTrash) {
                                             store.restoreFromTrash(note.id)
                                             onShowMessage("Note restored")
-                                        },
-                                        onDeleteForever = {
-                                            store.deleteForever(note.id)
-                                            onShowMessage("Deleted permanently")
+                                        } else {
+                                            openExistingNote(note)
                                         }
-                                    )
-                                }
-                                if (pair.size == 1) {
-                                    Spacer(Modifier.weight(1f))
-                                }
+                                    },
+                                    onTogglePin = { store.togglePin(note.id) },
+                                    onRestore = {
+                                        store.restoreFromTrash(note.id)
+                                        onShowMessage("Note restored")
+                                    },
+                                    onDeleteForever = {
+                                        store.deleteForever(note.id)
+                                        onShowMessage("Deleted permanently")
+                                    }
+                                )
                             }
                         }
                     }
                 }
             }
 
-            // Floating Gold + FAB
+            // Floating Accent FAB positioned safely ABOVE navigation bar inset
             if (activeTab != NotesTabFilter.TRASH) {
                 FloatingActionButton(
                     onClick = { openNewNote() },
-                    containerColor = AppleGold,
-                    contentColor = Color(0xFF141416),
+                    containerColor = primaryAccent,
+                    contentColor = VenomColors.onAccent(primaryAccent),
                     shape = CircleShape,
+                    elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 8.dp),
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(20.dp)
+                        .navigationBarsPadding()
+                        .padding(end = 20.dp, bottom = 20.dp)
+                        .size(58.dp)
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_add),
-                        contentDescription = "New Note",
+                        contentDescription = "New note",
                         modifier = Modifier.size(26.dp)
                     )
                 }
             }
         } else {
-            // ================= FULL-SCREEN REAL NOTEPAD EDITOR =================
+            // ================= NOTE EDITOR SCREEN =================
             val words = remember(editContent) {
                 val t = editContent.trim()
                 if (t.isEmpty()) 0 else t.split(Regex("\\s+")).count { it.isNotBlank() }
             }
             val canUndo = remember(undoCountTick) { undoHistory.canUndo() }
             val canRedo = remember(undoCountTick) { undoHistory.canRedo() }
+            val noteTint = categoryTintColor(editColor)
 
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(editColor.cardHex).let { if (editColor == VenomNoteColorTone.DEFAULT) AppleBg else it })
+                    .background(
+                        if (noteTint == Color.Transparent) {
+                            VenomColors.DeepSpace
+                        } else {
+                            noteTint.copy(alpha = 0.08f)
+                        }
+                    )
+                    .statusBarsPadding()
+                    .displayCutoutPadding()
+                    .navigationBarsPadding()
+                    .imePadding()
             ) {
-                // Top Editor Action Bar
+                // Clean Editor Top Bar: Back, Undo, Redo | Preview, Export/Share, Overflow "⋮"
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(AppleSurfaceAlt)
-                                .clickable {
-                                    persistCurrentEditor()
-                                    editorOpen = false
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_arrow_back),
-                                contentDescription = "Back",
-                                tint = AppleGold,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        // Undo & Redo
-                        EditorMiniPill(
-                            label = "↩",
-                            enabled = canUndo,
-                            onClick = {
-                                undoHistory.undo(editContent)?.let {
-                                    editContent = it
-                                    undoCountTick++
-                                }
-                            }
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        EditorMiniPill(
-                            label = "↪",
-                            enabled = canRedo,
-                            onClick = {
-                                undoHistory.redo(editContent)?.let {
-                                    editContent = it
-                                    undoCountTick++
-                                }
-                            }
+                    IconButton(
+                        onClick = { handleEditorBack() },
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_arrow_back),
+                            contentDescription = "Back to notes",
+                            tint = VenomColors.TextPrimary,
+                            modifier = Modifier.size(24.dp)
                         )
                     }
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        EditorMiniPill(
-                            label = if (previewMode) "Edit" else "Preview",
-                            active = previewMode,
-                            onClick = { previewMode = !previewMode }
-                        )
-                        EditorMiniPill(
-                            label = if (editPinned) "Pinned" else "Pin",
-                            active = editPinned,
-                            onClick = { editPinned = !editPinned }
-                        )
-                        EditorMiniPill(
-                            label = if (editLocked) "Locked" else "Lock",
-                            active = editLocked,
-                            onClick = {
-                                if (!store.hasPin()) {
-                                    pinInput = ""
-                                    pinError = null
-                                    pinDialogMode = PinDialogMode.SET_PIN
-                                } else {
-                                    editLocked = !editLocked
-                                    onShowMessage(if (editLocked) "Note locked" else "Note unlocked")
-                                }
+                    IconButton(
+                        onClick = {
+                            undoHistory.undo(editContent)?.let {
+                                editContent = it
+                                undoCountTick++
                             }
+                        },
+                        enabled = canUndo,
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_history),
+                            contentDescription = "Undo",
+                            tint = if (canUndo) VenomColors.TextPrimary else VenomColors.TextMuted.copy(alpha = 0.35f),
+                            modifier = Modifier.size(22.dp)
                         )
-                        EditorMiniPill(
-                            label = "Export",
-                            active = true,
-                            onClick = { showExportDialog = true }
+                    }
+
+                    IconButton(
+                        onClick = {
+                            undoHistory.redo(editContent)?.let {
+                                editContent = it
+                                undoCountTick++
+                            }
+                        },
+                        enabled = canRedo,
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_history),
+                            contentDescription = "Redo",
+                            tint = if (canRedo) VenomColors.TextPrimary else VenomColors.TextMuted.copy(alpha = 0.35f),
+                            modifier = Modifier
+                                .size(22.dp)
+                                .graphicsLayer { scaleX = -1f }
                         )
+                    }
+
+                    Spacer(Modifier.weight(1f))
+
+                    IconButton(
+                        onClick = { previewMode = !previewMode },
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(
+                                if (previewMode) R.drawable.ic_eye_off else R.drawable.ic_eye
+                            ),
+                            contentDescription = if (previewMode) "Switch to edit mode" else "Preview markdown",
+                            tint = if (previewMode) secondaryAccent else VenomColors.TextPrimary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+
+                    IconButton(
+                        onClick = { showExportSheet = true },
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_share),
+                            contentDescription = "Export and share",
+                            tint = VenomColors.TextPrimary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+
+                    // Overflow "⋮" menu for Pin, Lock, Details, Type, Archive, Delete
+                    Box {
+                        IconButton(
+                            onClick = { showEditorMenu = true },
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_menu),
+                                contentDescription = "More note actions",
+                                tint = VenomColors.TextPrimary,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showEditorMenu,
+                            onDismissRequest = { showEditorMenu = false },
+                            containerColor = VenomColors.MidnightSurface
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text(if (editPinned) "Unpin Note" else "Pin Note", color = VenomColors.TextPrimary) },
+                                leadingIcon = {
+                                    Icon(painterResource(R.drawable.ic_bolt), null, tint = if (editPinned) primaryAccent else VenomColors.TextSecondary, modifier = Modifier.size(20.dp))
+                                },
+                                onClick = {
+                                    showEditorMenu = false
+                                    editPinned = !editPinned
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(if (editLocked) "Unlock Note" else "Lock Note", color = VenomColors.TextPrimary) },
+                                leadingIcon = {
+                                    Icon(painterResource(R.drawable.ic_shield), null, tint = if (editLocked) secondaryAccent else VenomColors.TextSecondary, modifier = Modifier.size(20.dp))
+                                },
+                                onClick = {
+                                    showEditorMenu = false
+                                    if (!store.hasPin()) {
+                                        pinInput = ""
+                                        pinError = null
+                                        pinDialogMode = PinDialogMode.SET_PIN
+                                    } else {
+                                        editLocked = !editLocked
+                                        onShowMessage(if (editLocked) "Note locked" else "Note unlocked")
+                                    }
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Change Type", color = VenomColors.TextPrimary) },
+                                leadingIcon = {
+                                    Icon(painterResource(categoryIconRes(editCategory)), null, tint = VenomColors.TextSecondary, modifier = Modifier.size(20.dp))
+                                },
+                                onClick = {
+                                    showEditorMenu = false
+                                    showTypePickerSheet = true
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Details & Folder", color = VenomColors.TextPrimary) },
+                                leadingIcon = {
+                                    Icon(painterResource(R.drawable.ic_info), null, tint = VenomColors.TextSecondary, modifier = Modifier.size(20.dp))
+                                },
+                                onClick = {
+                                    showEditorMenu = false
+                                    showMetaSheet = true
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(if (editArchived) "Unarchive Note" else "Archive Note", color = VenomColors.TextPrimary) },
+                                leadingIcon = {
+                                    Icon(painterResource(R.drawable.ic_layers), null, tint = VenomColors.TextSecondary, modifier = Modifier.size(20.dp))
+                                },
+                                onClick = {
+                                    showEditorMenu = false
+                                    editArchived = !editArchived
+                                    persistCurrentEditor()
+                                    onShowMessage(if (editArchived) "Moved to Archive" else "Unarchived")
+                                }
+                            )
+                            if (editId != null) {
+                                DropdownMenuItem(
+                                    text = { Text("Move to Trash", color = VenomColors.CrimsonAccent) },
+                                    leadingIcon = {
+                                        Icon(painterResource(R.drawable.ic_trash), null, tint = VenomColors.CrimsonAccent, modifier = Modifier.size(20.dp))
+                                    },
+                                    onClick = {
+                                        showEditorMenu = false
+                                        store.moveToTrash(editId!!)
+                                        editorOpen = false
+                                        onShowMessage("Moved to Trash")
+                                    }
+                                )
+                            }
+                        }
                     }
                 }
 
-                // Meta strip: status, counts, folder, color, reminder
+                // Subtle Metadata Line
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
                         .padding(horizontal = 16.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
                         text = "$savedStatus • $words words • ${editContent.length} chars",
-                        color = AppleMuted,
-                        fontSize = 11.sp
+                        style = MaterialTheme.typography.labelSmall,
+                        color = VenomColors.TextMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
-                    Text(text = "•", color = AppleDivider, fontSize = 11.sp)
-                    Text(
-                        text = "${editCategory.label}${if (editFolder.isNotBlank()) " / $editFolder" else ""}",
-                        color = AppleGold,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.clickable { showMetaDialog = true }
-                    )
-                    if (editReminder != null) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(VenomColors.GlassFill)
+                            .border(0.75.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(50))
+                            .clickable { showTypePickerSheet = true }
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            painter = painterResource(categoryIconRes(editCategory)),
+                            contentDescription = "Note type",
+                            tint = secondaryAccent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
                         Text(
-                            text = "⏰ ${formatReminder(editReminder!!)}",
-                            color = AppleGold,
-                            fontSize = 11.sp,
-                            modifier = Modifier.clickable { showMetaDialog = true }
+                            text = editCategory.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = VenomColors.TextPrimary
                         )
                     }
-                    Text(
-                        text = "Details",
-                        color = AppleMuted,
-                        fontSize = 11.sp,
-                        textDecoration = TextDecoration.Underline,
-                        modifier = Modifier.clickable { showMetaDialog = true }
+                    Icon(
+                        painter = painterResource(R.drawable.ic_info),
+                        contentDescription = "Note details",
+                        tint = VenomColors.TextSecondary,
+                        modifier = Modifier
+                            .size(20.dp)
+                            .clickable { showMetaSheet = true }
                     )
                 }
 
-                HorizontalDivider(color = AppleDivider, thickness = 0.6.dp)
+                HorizontalDivider(color = VenomColors.GlassBorderSubtle, thickness = 0.75.dp)
 
-                // Title Field
-                BasicTextField(
-                    value = editTitle,
-                    onValueChange = { editTitle = it },
-                    textStyle = TextStyle(
-                        color = AppleText,
-                        fontSize = 23.sp,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    cursorBrush = SolidColor(AppleGold),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 14.dp),
-                    decorationBox = { inner ->
-                        if (editTitle.isEmpty()) {
-                            Text("Title", color = AppleMuted.copy(alpha = 0.6f), fontSize = 23.sp, fontWeight = FontWeight.Bold)
-                        }
-                        inner()
-                    }
-                )
-
-                // Main Content: Edit vs Live Markdown Preview
-                Box(
+                // Writing Area (Scrollable, cursor stays visible above keyboard)
+                Column(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 18.dp)
+                        .padding(horizontal = 20.dp, vertical = 14.dp)
                 ) {
-                    if (!previewMode) {
-                        BasicTextField(
-                            value = editContent,
-                            onValueChange = { updateContentWithHistory(it) },
-                            textStyle = TextStyle(
-                                color = AppleText.copy(alpha = 0.94f),
-                                fontSize = 15.5.sp,
-                                lineHeight = 23.5.sp
-                            ),
-                            cursorBrush = SolidColor(AppleGold),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(560.dp),
-                            decorationBox = { inner ->
-                                if (editContent.isEmpty()) {
-                                    Text(
-                                        "Start writing or tap Mic / AI tools below...",
-                                        color = AppleMuted.copy(alpha = 0.55f),
-                                        fontSize = 15.5.sp
-                                    )
-                                }
-                                inner()
-                            }
-                        )
-                    } else {
-                        MarkdownPreviewView(
-                            content = editContent,
-                            onToggleChecklist = { lineIdx ->
-                                updateContentWithHistory(
-                                    VenomNotesRuntime.toggleChecklistLine(editContent, lineIdx)
+                    BasicTextField(
+                        value = editTitle,
+                        onValueChange = { editTitle = it },
+                        textStyle = MaterialTheme.typography.headlineMedium.copy(
+                            color = VenomColors.TextPrimary,
+                            fontSize = 23.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        cursorBrush = SolidColor(primaryAccent),
+                        modifier = Modifier.fillMaxWidth(),
+                        decorationBox = { inner ->
+                            if (editTitle.isEmpty()) {
+                                Text(
+                                    text = "Title",
+                                    style = MaterialTheme.typography.headlineMedium.copy(fontSize = 23.sp),
+                                    color = VenomColors.TextMuted.copy(alpha = 0.65f)
                                 )
                             }
-                        )
+                            inner()
+                        }
+                    )
+
+                    Spacer(Modifier.height(14.dp))
+
+                    AnimatedContent(
+                        targetState = previewMode,
+                        transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(150)) },
+                        label = "editor_preview_crossfade"
+                    ) { isPreview ->
+                        if (!isPreview) {
+                            BasicTextField(
+                                value = editContent,
+                                onValueChange = {
+                                    updateContentWithHistory(it)
+                                    coroutineScope.launch {
+                                        runCatching { bodyBringIntoView.bringIntoView() }
+                                    }
+                                },
+                                textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                    color = VenomColors.TextPrimary,
+                                    fontSize = 16.sp,
+                                    lineHeight = 24.sp
+                                ),
+                                cursorBrush = SolidColor(primaryAccent),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 360.dp)
+                                    .bringIntoViewRequester(bodyBringIntoView),
+                                decorationBox = { inner ->
+                                    if (editContent.isEmpty()) {
+                                        Text(
+                                            text = "Start writing or use AI tools below…",
+                                            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
+                                            color = VenomColors.TextMuted.copy(alpha = 0.6f)
+                                        )
+                                    }
+                                    inner()
+                                }
+                            )
+                        } else {
+                            MarkdownPreviewView(
+                                content = editContent,
+                                onToggleChecklist = { lineIdx ->
+                                    updateContentWithHistory(
+                                        VenomNotesRuntime.toggleChecklistLine(editContent, lineIdx)
+                                    )
+                                }
+                            )
+                        }
                     }
                 }
 
-                // AI Action Strip (Voice Mic + Auto-Title + Clean Format + Summarize + Venom Keyboard)
-                HorizontalDivider(color = AppleDivider, thickness = 0.6.dp)
-                Row(
+                // Single Docked Bottom Glass Container (AI Strip + Formatting Toolbar)
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(AppleSurface)
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .background(VenomColors.MidnightSurface)
                 ) {
-                    ToolStripChip("Mic", AppleGold, onClick = { launchVoiceDictation() })
-                    ToolStripChip("Auto-Title", AppleText, onClick = {
-                        val generated = VenomNotesRuntime.autoTitleFromContent(editContent)
-                        editTitle = generated
-                        onShowMessage("Title updated")
-                    })
-                    ToolStripChip("AI Clean", AppleText, onClick = {
-                        val cleaned = VenomNotesRuntime.buildFormattedExportText("", editContent)
-                        updateContentWithHistory(cleaned)
-                        onShowMessage("Formatted cleanly")
-                    })
-                    ToolStripChip("Summarize", AppleText, onClick = {
-                        showSummaryDialog = VenomNotesRuntime.buildQuickSummary(editTitle, editContent)
-                    })
-                    ToolStripChip("Type KB", AppleGold, onClick = {
-                        val res = VenomNotesRuntime.sendToVenomKeyboard(editTitle, editContent, isPaidPlan)
-                        onShowMessage(if (res == com.venomai.free.keyboard.LiveTypeGateResult.ALLOWED) "Queued in Venom Keyboard" else com.venomai.free.keyboard.VenomKeyboardBridge.refusalMessage(res))
-                    })
-                }
+                    HorizontalDivider(color = VenomColors.GlassBorderSubtle, thickness = 0.8.dp)
 
-                // Rich Formatting Toolbar
-                HorizontalDivider(color = AppleDivider, thickness = 0.6.dp)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(AppleSurfaceAlt)
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    FormatKey("B", FontWeight.ExtraBold) { insertSnippet("**", "**") }
-                    FormatKey("I", FontWeight.Normal, italic = true) { insertSnippet("*", "*") }
-                    FormatKey("H1", FontWeight.Bold) { insertSnippet("# ", "", newline = true) }
-                    FormatKey("H2", FontWeight.Bold) { insertSnippet("## ", "", newline = true) }
-                    FormatKey("☐ Todo", FontWeight.Medium) { insertSnippet("- [ ] ", "", newline = true) }
-                    FormatKey("• List", FontWeight.Medium) { insertSnippet("- ", "", newline = true) }
-                    FormatKey("</>", FontWeight.Bold) { insertSnippet("\n```\n", "\n```\n") }
-                    FormatKey("— Line", FontWeight.Medium) { insertSnippet("──────────", "\n", newline = true) }
-                    FormatKey("Time", FontWeight.Medium) {
-                        val stamp = SimpleDateFormat("d MMM h:mm a", Locale.getDefault()).format(Date())
-                        insertSnippet("[$stamp] ", "")
+                    // Row 1: AI Tools Strip (Mic, Auto-Title, AI Clean, Summarize, Type KB)
+                    FadingEdgeRow(fadeColor = VenomColors.MidnightSurface) {
+                        LazyRow(
+                            contentPadding = PaddingValues(start = 12.dp, end = 28.dp, top = 6.dp, bottom = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            item {
+                                AiToolChip("Mic", R.drawable.ic_mic, secondaryAccent) { launchVoiceDictation() }
+                            }
+                            item {
+                                AiToolChip("Auto-Title", R.drawable.ic_spark, primaryAccent) {
+                                    editTitle = VenomNotesRuntime.autoTitleFromContent(editContent)
+                                    onShowMessage("Title updated")
+                                }
+                            }
+                            item {
+                                AiToolChip("AI Clean", R.drawable.ic_spark, VenomColors.TextPrimary) {
+                                    val cleaned = VenomNotesRuntime.buildFormattedExportText("", editContent)
+                                    updateContentWithHistory(cleaned)
+                                    onShowMessage("Formatted cleanly")
+                                }
+                            }
+                            item {
+                                AiToolChip("Summarize", R.drawable.ic_document, VenomColors.TextPrimary) {
+                                    showSummaryDialog = VenomNotesRuntime.buildQuickSummary(editTitle, editContent)
+                                }
+                            }
+                            item {
+                                AiToolChip("Type KB", R.drawable.ic_bolt, secondaryAccent) {
+                                    val res = VenomNotesRuntime.sendToVenomKeyboard(editTitle, editContent, isPaidPlan)
+                                    onShowMessage(
+                                        if (res == LiveTypeGateResult.ALLOWED) {
+                                            "Queued in Venom Keyboard"
+                                        } else {
+                                            VenomKeyboardBridge.refusalMessage(res)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = VenomColors.GlassBorderSubtle.copy(alpha = 0.5f), thickness = 0.5.dp)
+
+                    // Row 2: Rich Formatting Toolbar (48dp touch targets)
+                    FadingEdgeRow(fadeColor = VenomColors.MidnightSurface) {
+                        LazyRow(
+                            contentPadding = PaddingValues(start = 10.dp, end = 28.dp, top = 4.dp, bottom = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            item { FormatKeyButton("B", "Bold", FontWeight.ExtraBold) { insertSnippet("**", "**") } }
+                            item { FormatKeyButton("I", "Italic", FontWeight.Normal, italic = true) { insertSnippet("*", "*") } }
+                            item { FormatKeyButton("H1", "Heading 1", FontWeight.Bold) { insertSnippet("# ", "", newline = true) } }
+                            item { FormatKeyButton("H2", "Heading 2", FontWeight.Bold) { insertSnippet("## ", "", newline = true) } }
+                            item { FormatKeyButton("Todo", "Checklist item", FontWeight.Medium) { insertSnippet("- [ ] ", "", newline = true) } }
+                            item { FormatKeyButton("• List", "Bullet list", FontWeight.Medium) { insertSnippet("- ", "", newline = true) } }
+                            item { FormatKeyButton("</>", "Code block", FontWeight.Bold) { insertSnippet("\n```\n", "\n```\n") } }
+                            item { FormatKeyButton("Line", "Divider line", FontWeight.Medium) { insertSnippet("──────────", "\n", newline = true) } }
+                            item {
+                                FormatKeyButton("Time", "Insert timestamp", FontWeight.Medium) {
+                                    val stamp = SimpleDateFormat("d MMM h:mm a", Locale.getDefault()).format(Date())
+                                    insertSnippet("[$stamp] ", "")
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
 
-        // True Full-Screen Cinematic Intro Overlay (zIndex 50, outside scroll)
+        // Full-Screen Cinematic Intro Overlay (zIndex 50, outside scroll container)
         if (showCinematicIntro) {
             VenomNotesIntroOverlay(
                 onFinished = { showCinematicIntro = false }
@@ -926,263 +1351,292 @@ fun VenomNotesScreen(
         }
     }
 
-    // ================= DIALOGS =================
+    // ================= MODAL BOTTOM SHEETS (Glass style + safe insets) =================
 
-    // Export / Actions Dialog (.txt, .md, .pdf, Share, Copy, Archive, Move to Trash)
-    if (showExportDialog) {
-        AlertDialog(
-            onDismissRequest = { showExportDialog = false },
-            containerColor = AppleSurfaceAlt,
-            title = { Text("Export & Note Actions", color = AppleText, fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "Files save to Downloads/VenomNotes/",
-                        color = AppleMuted,
-                        fontSize = 12.sp
-                    )
-                    DialogRowAction("Save as .txt (Clean Text)") {
-                        showExportDialog = false
-                        exportAndSave("txt")
-                    }
-                    DialogRowAction("Save as .md (Markdown)") {
-                        showExportDialog = false
-                        exportAndSave("md")
-                    }
-                    DialogRowAction("Save as .pdf (Printable A4)") {
-                        showExportDialog = false
-                        exportAndSave("pdf")
-                    }
-                    DialogRowAction("Share PDF") {
-                        showExportDialog = false
-                        exportAndSave("pdf", shareAfter = true)
-                    }
-                    DialogRowAction("Share Text") {
-                        showExportDialog = false
-                        shareText(editTitle, VenomNotesRuntime.buildFormattedExportText(editTitle, editContent))
-                    }
-                    DialogRowAction("Copy Clean Text") {
-                        showExportDialog = false
-                        copyToClipboard("Note", VenomNotesRuntime.buildFormattedExportText(editTitle, editContent))
-                    }
-                    DialogRowAction(if (editArchived) "Unarchive Note" else "Archive Note") {
-                        editArchived = !editArchived
-                        persistCurrentEditor()
-                        showExportDialog = false
-                        onShowMessage(if (editArchived) "Moved to Archive" else "Unarchived")
-                    }
-                    if (editId != null) {
-                        DialogRowAction("Move to Trash (30 days)", danger = true) {
-                            store.moveToTrash(editId!!)
-                            showExportDialog = false
-                            editorOpen = false
-                            onShowMessage("Moved to Trash")
-                        }
-                    }
+    // Export / Share Bottom Sheet
+    if (showExportSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showExportSheet = false },
+            sheetState = sheetState,
+            containerColor = VenomColors.MidnightSurface,
+            contentColor = VenomColors.TextPrimary
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("Export & Share", style = MaterialTheme.typography.headlineSmall, color = VenomColors.TextPrimary)
+                Text("Saves directly to Downloads/VenomNotes/", style = MaterialTheme.typography.bodyMedium, color = VenomColors.TextSecondary)
+                Spacer(Modifier.height(4.dp))
+                SheetActionRow(R.drawable.ic_download, "Save as .txt", "Clean plain text formatting") {
+                    showExportSheet = false; exportAndSave("txt")
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { showExportDialog = false }) {
-                    Text("Close", color = AppleGold)
+                SheetActionRow(R.drawable.ic_document, "Save as .md", "Markdown with headings & checklists") {
+                    showExportSheet = false; exportAndSave("md")
                 }
+                SheetActionRow(R.drawable.ic_download, "Save as .pdf", "Printable A4 document") {
+                    showExportSheet = false; exportAndSave("pdf")
+                }
+                SheetActionRow(R.drawable.ic_share, "Share PDF", "Export and share via any app") {
+                    showExportSheet = false; exportAndSave("pdf", shareAfter = true)
+                }
+                SheetActionRow(R.drawable.ic_share, "Share Text", "Share clean formatted note text") {
+                    showExportSheet = false
+                    shareText(editTitle, VenomNotesRuntime.buildFormattedExportText(editTitle, editContent))
+                }
+                SheetActionRow(R.drawable.ic_copy, "Copy Clean Text", "Copy formatted note to clipboard") {
+                    showExportSheet = false
+                    copyToClipboard("Note", VenomNotesRuntime.buildFormattedExportText(editTitle, editContent))
+                }
+                Spacer(Modifier.height(12.dp))
             }
-        )
+        }
     }
 
-    // Details Dialog: Category, Folder, Tags, Color Tint, Reminder
-    if (showMetaDialog) {
-        AlertDialog(
-            onDismissRequest = { showMetaDialog = false },
-            containerColor = AppleSurfaceAlt,
-            title = { Text("Note Details", color = AppleText, fontWeight = FontWeight.Bold) },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text("Category", color = AppleMuted, fontSize = 12.sp)
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    // Type Picker Bottom Sheet
+    if (showTypePickerSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showTypePickerSheet = false },
+            sheetState = sheetState,
+            containerColor = VenomColors.MidnightSurface,
+            contentColor = VenomColors.TextPrimary
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text("Select Note Type", style = MaterialTheme.typography.headlineSmall, color = VenomColors.TextPrimary)
+                Spacer(Modifier.height(4.dp))
+                VenomNoteCategory.entries.forEach { cat ->
+                    SheetActionRow(
+                        iconRes = categoryIconRes(cat),
+                        title = cat.label,
+                        subtitle = if (editCategory == cat) "Selected" else "Tap to switch",
+                        accent = if (editCategory == cat) primaryAccent else VenomColors.TextSecondary
                     ) {
-                        VenomNoteCategory.entries.forEach { cat ->
-                            FilterMiniPill(
-                                label = cat.label,
-                                selected = editCategory == cat,
-                                onClick = { editCategory = cat }
-                            )
-                        }
-                    }
-                    Text("Card Color", color = AppleMuted, fontSize = 12.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        VenomNoteColorTone.entries.forEach { tone ->
-                            val selected = editColor == tone
-                            Box(
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(tone.cardHex))
-                                    .border(
-                                        width = if (selected) 2.5.dp else 1.dp,
-                                        color = if (selected) AppleGold else Color(tone.borderHex),
-                                        shape = CircleShape
-                                    )
-                                    .clickable { editColor = tone }
-                            )
-                        }
-                    }
-                    OutlinedTextField(
-                        value = editFolder,
-                        onValueChange = { editFolder = it },
-                        label = { Text("Folder (e.g. Work, Ideas)", color = AppleMuted) },
-                        singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = AppleGold,
-                            unfocusedBorderColor = AppleDivider,
-                            focusedTextColor = AppleText,
-                            unfocusedTextColor = AppleText
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = editTagsText,
-                        onValueChange = { editTagsText = it },
-                        label = { Text("Tags (comma separated)", color = AppleMuted) },
-                        singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = AppleGold,
-                            unfocusedBorderColor = AppleDivider,
-                            focusedTextColor = AppleText,
-                            unfocusedTextColor = AppleText
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Text("Reminder", color = AppleMuted, fontSize = 12.sp)
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        FilterMiniPill("7 PM", false) { editReminder = nextEveningMs() }
-                        FilterMiniPill("Tmrw 9 AM", false) { editReminder = tomorrowMorningMs() }
-                        FilterMiniPill("Next Week", false) { editReminder = nextWeekMs() }
-                        if (editReminder != null) {
-                            FilterMiniPill("Clear", true) { editReminder = null }
-                        }
+                        editCategory = cat
+                        showTypePickerSheet = false
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { showMetaDialog = false }) {
-                    Text("Done", color = AppleGold, fontWeight = FontWeight.Bold)
-                }
+                Spacer(Modifier.height(12.dp))
             }
-        )
+        }
+    }
+
+    // Details / Folder / Tags / Color / Reminder Bottom Sheet
+    if (showMetaSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showMetaSheet = false },
+            sheetState = sheetState,
+            containerColor = VenomColors.MidnightSurface,
+            contentColor = VenomColors.TextPrimary
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text("Note Details", style = MaterialTheme.typography.headlineSmall, color = VenomColors.TextPrimary)
+
+                Text("Accent Tone", style = MaterialTheme.typography.labelLarge, color = VenomColors.TextSecondary)
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    VenomNoteColorTone.entries.forEach { tone ->
+                        val dotColor = if (tone == VenomNoteColorTone.DEFAULT) VenomColors.GlassFillStrong else categoryTintColor(tone)
+                        val selected = editColor == tone
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(dotColor)
+                                .border(
+                                    width = if (selected) 2.5.dp else 1.dp,
+                                    color = if (selected) primaryAccent else VenomColors.GlassBorderSubtle,
+                                    shape = CircleShape
+                                )
+                                .clickable { editColor = tone }
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = editFolder,
+                    onValueChange = { editFolder = it },
+                    label = { Text("Folder (e.g. Work, Ideas)") },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = primaryAccent,
+                        unfocusedBorderColor = VenomColors.GlassBorderSubtle,
+                        focusedTextColor = VenomColors.TextPrimary,
+                        unfocusedTextColor = VenomColors.TextPrimary
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                OutlinedTextField(
+                    value = editTagsText,
+                    onValueChange = { editTagsText = it },
+                    label = { Text("Tags (comma separated)") },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = primaryAccent,
+                        unfocusedBorderColor = VenomColors.GlassBorderSubtle,
+                        focusedTextColor = VenomColors.TextPrimary,
+                        unfocusedTextColor = VenomColors.TextPrimary
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Text("Reminder", style = MaterialTheme.typography.labelLarge, color = VenomColors.TextSecondary)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item { TypeChip("7 PM", R.drawable.ic_history, false) { editReminder = nextEveningMs() } }
+                    item { TypeChip("Tmrw 9 AM", R.drawable.ic_history, false) { editReminder = tomorrowMorningMs() } }
+                    item { TypeChip("Next Week", R.drawable.ic_history, false) { editReminder = nextWeekMs() } }
+                    if (editReminder != null) {
+                        item { TypeChip("Clear", R.drawable.ic_close, true) { editReminder = null } }
+                    }
+                }
+                if (editReminder != null) {
+                    Text("Set for ${formatReminder(editReminder!!)}", style = MaterialTheme.typography.bodyMedium, color = secondaryAccent)
+                }
+
+                Button(
+                    onClick = { showMetaSheet = false },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = primaryAccent,
+                        contentColor = VenomColors.onAccent(primaryAccent)
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                ) {
+                    Text("Done", style = MaterialTheme.typography.labelLarge)
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+        }
     }
 
     // Quick AI Summary Dialog
     showSummaryDialog?.let { summary ->
         AlertDialog(
             onDismissRequest = { showSummaryDialog = null },
-            containerColor = AppleSurfaceAlt,
-            title = { Text("Quick Summary", color = AppleGold, fontWeight = FontWeight.Bold) },
-            text = { Text(summary, color = AppleText, fontSize = 14.sp, lineHeight = 20.sp) },
+            containerColor = VenomColors.MidnightSurface,
+            title = { Text("Quick Summary", color = secondaryAccent, style = MaterialTheme.typography.titleLarge) },
+            text = { Text(summary, color = VenomColors.TextPrimary, style = MaterialTheme.typography.bodyLarge) },
             confirmButton = {
                 TextButton(onClick = {
                     copyToClipboard("Summary", summary)
                     showSummaryDialog = null
-                }) { Text("Copy", color = AppleGold, fontWeight = FontWeight.Bold) }
+                }) { Text("Copy", color = primaryAccent) }
             },
             dismissButton = {
                 TextButton(onClick = { showSummaryDialog = null }) {
-                    Text("Close", color = AppleMuted)
+                    Text("Close", color = VenomColors.TextSecondary)
                 }
             }
         )
     }
 
-    // Empty Trash Confirmation
+    // Empty Trash Confirmation Dialog
     if (showEmptyTrashConfirm) {
         AlertDialog(
             onDismissRequest = { showEmptyTrashConfirm = false },
-            containerColor = AppleSurfaceAlt,
-            title = { Text("Empty Trash?", color = AppleDanger, fontWeight = FontWeight.Bold) },
-            text = { Text("All $trashCount trashed notes will be permanently deleted.", color = AppleText) },
+            containerColor = VenomColors.MidnightSurface,
+            title = { Text("Empty Trash?", color = VenomColors.CrimsonAccent, style = MaterialTheme.typography.titleLarge) },
+            text = { Text("All $trashCount trashed notes will be permanently deleted.", color = VenomColors.TextPrimary) },
             confirmButton = {
                 TextButton(onClick = {
                     store.emptyTrash()
                     showEmptyTrashConfirm = false
                     onShowMessage("Trash emptied")
-                }) { Text("Delete All", color = AppleDanger, fontWeight = FontWeight.Bold) }
+                }) { Text("Delete All", color = VenomColors.CrimsonAccent, fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
                 TextButton(onClick = { showEmptyTrashConfirm = false }) {
-                    Text("Cancel", color = AppleMuted)
+                    Text("Cancel", color = VenomColors.TextSecondary)
                 }
             }
         )
     }
 
-    // PIN Lock Dialog (Set / Unlock / Manage)
+    // PIN Lock Modal Bottom Sheet
     pinDialogMode?.let { mode ->
-        AlertDialog(
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
             onDismissRequest = {
                 pinDialogMode = null
                 pendingUnlockAction = null
             },
-            containerColor = AppleSurfaceAlt,
-            title = {
+            sheetState = sheetState,
+            containerColor = VenomColors.MidnightSurface,
+            contentColor = VenomColors.TextPrimary
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 Text(
-                    when (mode) {
-                        PinDialogMode.SET_PIN -> "Set 4-Digit Notes PIN"
-                        PinDialogMode.UNLOCK_NOTE -> "Enter PIN to Unlock"
-                        PinDialogMode.MANAGE_PIN -> "Notes Lock PIN"
+                    text = when (mode) {
+                        PinDialogMode.SET_PIN -> "Set 4-Digit Vault PIN"
+                        PinDialogMode.UNLOCK_NOTE -> "Unlock Private Note"
+                        PinDialogMode.MANAGE_PIN -> "Vault Lock Settings"
                     },
-                    color = AppleText,
-                    fontWeight = FontWeight.Bold
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = VenomColors.TextPrimary
                 )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (mode == PinDialogMode.MANAGE_PIN) {
-                        Text("Your private notes are protected by a 4-digit PIN.", color = AppleMuted, fontSize = 13.sp)
-                        DialogRowAction("Remove PIN & Unlock All", danger = true) {
-                            store.clearPin()
-                            editLocked = false
-                            pinDialogMode = null
-                            onShowMessage("PIN removed & notes unlocked")
-                        }
-                        DialogRowAction("Change PIN") {
-                            pinInput = ""
-                            pinError = null
-                            pinDialogMode = PinDialogMode.SET_PIN
-                        }
-                    } else {
-                        OutlinedTextField(
-                            value = pinInput,
-                            onValueChange = { if (it.length <= 4 && it.all(Char::isDigit)) pinInput = it },
-                            label = { Text("4-digit PIN", color = AppleMuted) },
-                            singleLine = true,
-                            visualTransformation = PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = AppleGold,
-                                unfocusedBorderColor = AppleDivider,
-                                focusedTextColor = AppleText,
-                                unfocusedTextColor = AppleText
-                            ),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        pinError?.let {
-                            Text(it, color = AppleDanger, fontSize = 12.sp)
-                        }
+
+                if (mode == PinDialogMode.MANAGE_PIN) {
+                    Text("Locked notes hide previews and require your PIN.", style = MaterialTheme.typography.bodyMedium, color = VenomColors.TextSecondary)
+                    SheetActionRow(R.drawable.ic_key, "Change PIN", "Replace your 4-digit passcode") {
+                        pinInput = ""
+                        pinError = null
+                        pinDialogMode = PinDialogMode.SET_PIN
                     }
-                }
-            },
-            confirmButton = {
-                if (mode != PinDialogMode.MANAGE_PIN) {
-                    TextButton(onClick = {
-                        when (mode) {
-                            PinDialogMode.SET_PIN -> {
+                    SheetActionRow(R.drawable.ic_trash, "Remove PIN & Unlock All", "Turns off lock protection", accent = VenomColors.CrimsonAccent) {
+                        store.clearPin()
+                        editLocked = false
+                        pinDialogMode = null
+                        onShowMessage("PIN removed & notes unlocked")
+                    }
+                } else {
+                    OutlinedTextField(
+                        value = pinInput,
+                        onValueChange = { if (it.length <= 4 && it.all(Char::isDigit)) pinInput = it },
+                        label = { Text("4-digit PIN") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = primaryAccent,
+                            unfocusedBorderColor = VenomColors.GlassBorderSubtle,
+                            focusedTextColor = VenomColors.TextPrimary,
+                            unfocusedTextColor = VenomColors.TextPrimary
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    pinError?.let {
+                        Text(it, color = VenomColors.CrimsonAccent, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Button(
+                        onClick = {
+                            if (mode == PinDialogMode.SET_PIN) {
                                 if (store.setPin(pinInput)) {
                                     pinDialogMode = null
                                     if (editorOpen) editLocked = true
@@ -1190,8 +1644,7 @@ fun VenomNotesScreen(
                                 } else {
                                     pinError = "Enter exactly 4 digits"
                                 }
-                            }
-                            PinDialogMode.UNLOCK_NOTE -> {
+                            } else {
                                 if (store.verifyPin(pinInput)) {
                                     val action = pendingUnlockAction
                                     pinDialogMode = null
@@ -1201,91 +1654,251 @@ fun VenomNotesScreen(
                                     pinError = "Incorrect PIN"
                                 }
                             }
-                            PinDialogMode.MANAGE_PIN -> Unit
-                        }
-                    }) {
-                        Text(if (mode == PinDialogMode.SET_PIN) "Save PIN" else "Unlock", color = AppleGold, fontWeight = FontWeight.Bold)
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = primaryAccent,
+                            contentColor = VenomColors.onAccent(primaryAccent)
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                    ) {
+                        Text(if (mode == PinDialogMode.SET_PIN) "Save PIN" else "Unlock", style = MaterialTheme.typography.labelLarge)
                     }
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    pinDialogMode = null
-                    pendingUnlockAction = null
-                }) { Text("Close", color = AppleMuted) }
+                Spacer(Modifier.height(12.dp))
             }
+        }
+    }
+}
+
+// ================= SHARED NOTES UI COMPONENTS =================
+
+@Composable
+private fun FadingEdgeRow(
+    fadeColor: Color = VenomColors.DeepSpace,
+    content: @Composable () -> Unit
+) {
+    Box(modifier = Modifier.fillMaxWidth()) {
+        content()
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .width(26.dp)
+                .height(42.dp)
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(Color.Transparent, fadeColor.copy(alpha = 0.92f))
+                    )
+                )
         )
     }
 }
 
 @Composable
-private fun NoteGridCard(
+private fun SearchVectorIcon(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val stroke = Stroke(width = size.minDimension * 0.11f, cap = StrokeCap.Round)
+        val r = size.minDimension * 0.31f
+        val cx = size.width * 0.42f
+        val cy = size.height * 0.42f
+        drawCircle(color = tint, radius = r, center = Offset(cx, cy), style = stroke)
+        drawLine(
+            color = tint,
+            start = Offset(cx + r * 0.72f, cy + r * 0.72f),
+            end = Offset(size.width * 0.88f, size.height * 0.88f),
+            strokeWidth = stroke.width,
+            cap = StrokeCap.Round
+        )
+    }
+}
+
+@Composable
+private fun TypeChip(
+    label: String,
+    iconRes: Int,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val accent = VenomColors.CyanAccent
+    Row(
+        modifier = Modifier
+            .heightIn(min = 38.dp)
+            .clip(RoundedCornerShape(50))
+            .background(if (selected) accent.copy(alpha = 0.18f) else VenomColors.GlassFill)
+            .border(
+                width = 1.dp,
+                color = if (selected) accent else VenomColors.GlassBorderSubtle,
+                shape = RoundedCornerShape(50)
+            )
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = null,
+            tint = if (selected) accent else VenomColors.TextSecondary,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (selected) VenomColors.TextPrimary else VenomColors.TextSecondary,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun EmptyNotesOrbState(
+    activeTab: NotesTabFilter,
+    modifier: Modifier = Modifier
+) {
+    val pulse = rememberInfiniteTransition(label = "notes_empty_orb")
+    val scale by pulse.animateFloat(
+        initialValue = 0.88f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1600, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "orb_scale"
+    )
+    Box(modifier = modifier.padding(32.dp), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                modifier = Modifier
+                    .size(84.dp)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.radialGradient(
+                            listOf(
+                                VenomColors.CyanAccent.copy(alpha = 0.28f * scale),
+                                VenomColors.VioletAccent.copy(alpha = 0.14f),
+                                VenomColors.GlassFill
+                            )
+                        )
+                    )
+                    .border(1.dp, VenomColors.GlassBorder, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_waveform),
+                    contentDescription = "Empty notes vault",
+                    tint = VenomColors.CyanAccent,
+                    modifier = Modifier.size(34.dp)
+                )
+            }
+            Spacer(Modifier.height(18.dp))
+            Text(
+                text = when (activeTab) {
+                    NotesTabFilter.TRASH -> "Trash is empty"
+                    NotesTabFilter.ARCHIVE -> "No archived notes"
+                    NotesTabFilter.PINNED -> "No pinned notes yet"
+                    NotesTabFilter.ALL -> "No notes yet"
+                },
+                style = MaterialTheme.typography.titleLarge,
+                color = VenomColors.TextPrimary
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = if (activeTab == NotesTabFilter.ALL) "Tap + to create a rich offline note, checklist, or prompt." else "Nothing matches this filter right now.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = VenomColors.TextSecondary
+            )
+        }
+    }
+}
+
+@Composable
+private fun NoteGlassCard(
     note: VenomNoteItem,
+    compact: Boolean,
     trashDaysLeft: Int?,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
-    onPin: () -> Unit,
+    onTogglePin: () -> Unit,
     onRestore: () -> Unit,
     onDeleteForever: () -> Unit
 ) {
     val (done, total) = remember(note.content) { note.checklistStats() }
-    val bg = Color(note.colorTone.cardHex)
-    val border = Color(note.colorTone.borderHex)
+    val toneColor = categoryTintColor(note.colorTone)
+    val borderCol = if (toneColor != Color.Transparent) toneColor.copy(alpha = 0.55f) else VenomColors.GlassBorderSubtle
     val snippet = remember(note.content, note.isLocked) {
-        if (note.isLocked) {
-            "🔒 Locked note — enter PIN to view"
-        } else {
-            note.content.replace("**", "").replace("## ", "").replace("# ", "").trim()
-        }
+        if (note.isLocked) "Locked note — tap to unlock"
+        else note.content.replace("**", "").replace("## ", "").replace("# ", "").trim()
     }
 
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(bg)
-            .border(0.8.dp, border, RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(18.dp))
+            .background(VenomColors.GlassFill)
+            .border(1.dp, borderCol, RoundedCornerShape(18.dp))
             .clickable { onClick() }
-            .padding(13.dp)
+            .padding(14.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(
-                text = note.category.label.uppercase(),
-                color = AppleGold,
-                fontSize = 9.5.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.7.sp
-            )
-            if (note.pinned && !note.isInTrash) {
-                Text("PIN", color = AppleGold, fontSize = 9.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clickable { onPin() })
-            } else if (note.isLocked) {
-                Text("LOCK", color = AppleMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    painter = painterResource(categoryIconRes(note.category)),
+                    contentDescription = note.category.label,
+                    tint = if (toneColor != Color.Transparent) toneColor else VenomColors.CyanAccent,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = note.category.label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = VenomColors.TextSecondary,
+                    maxLines = 1
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (note.isLocked) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_shield),
+                        contentDescription = "Locked",
+                        tint = VenomColors.CyanAccent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                if (note.pinned && !note.isInTrash) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_bolt),
+                        contentDescription = "Pinned",
+                        tint = VenomColors.VioletAccent,
+                        modifier = Modifier
+                            .size(18.dp)
+                            .clickable { onTogglePin() }
+                    )
+                }
             }
         }
 
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(8.dp))
 
         Text(
             text = note.normalizedTitle(),
-            color = AppleText,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.titleMedium,
+            color = VenomColors.TextPrimary,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
 
         if (snippet.isNotBlank()) {
-            Spacer(Modifier.height(5.dp))
+            Spacer(Modifier.height(4.dp))
             Text(
                 text = snippet,
-                color = if (note.isLocked) AppleGold.copy(alpha = 0.85f) else AppleMuted,
-                fontSize = 12.5.sp,
-                lineHeight = 17.sp,
-                maxLines = 4,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (note.isLocked) VenomColors.CyanAccent else VenomColors.TextSecondary,
+                maxLines = if (compact) 3 else 2,
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -1296,34 +1909,29 @@ private fun NoteGridCard(
                 progress = { done.toFloat() / total.toFloat() },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(3.dp)
+                    .height(4.dp)
                     .clip(RoundedCornerShape(50)),
-                color = AppleGold,
-                trackColor = AppleDivider
+                color = VenomColors.VioletAccent,
+                trackColor = VenomColors.GlassFillStrong
             )
             Spacer(Modifier.height(3.dp))
-            Text("$done/$total done", color = AppleMuted, fontSize = 10.sp)
+            Text("$done/$total done", style = MaterialTheme.typography.labelSmall, color = VenomColors.TextMuted)
         }
 
         Spacer(Modifier.height(10.dp))
 
         if (trashDaysLeft != null) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(
                     text = "Restore",
-                    color = AppleSuccess,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = VenomColors.EmeraldAccent,
                     modifier = Modifier.clickable { onRestore() }
                 )
                 Text(
                     text = "Delete (${trashDaysLeft}d)",
-                    color = AppleDanger,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = VenomColors.CrimsonAccent,
                     modifier = Modifier.clickable { onDeleteForever() }
                 )
             }
@@ -1335,16 +1943,124 @@ private fun NoteGridCard(
             ) {
                 Text(
                     text = if (note.folder.isNotBlank()) note.folder else formatShortDate(note.updatedAtMs),
-                    color = AppleMuted,
-                    fontSize = 10.5.sp,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = VenomColors.TextMuted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (note.reminderAtMs != null) {
-                    Text("⏰", fontSize = 10.sp)
+                if (note.tags.isNotEmpty()) {
+                    Text(
+                        text = "#${note.tags.first()}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = VenomColors.CyanAccent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun AiToolChip(
+    label: String,
+    iconRes: Int,
+    tint: Color,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .heightIn(min = 40.dp)
+            .clip(RoundedCornerShape(50))
+            .background(VenomColors.GlassFill)
+            .border(0.8.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(50))
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = label,
+            tint = tint,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = VenomColors.TextPrimary,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun FormatKeyButton(
+    label: String,
+    description: String,
+    weight: FontWeight,
+    italic: Boolean = false,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .heightIn(min = 44.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(VenomColors.GlassFill)
+            .border(0.8.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(10.dp))
+            .clickable { onClick() }
+            .semantics { contentDescription = description }
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = VenomColors.TextPrimary,
+            fontWeight = weight,
+            fontStyle = if (italic) FontStyle.Italic else FontStyle.Normal,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun SheetActionRow(
+    iconRes: Int,
+    title: String,
+    subtitle: String,
+    accent: Color = VenomColors.CyanAccent,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(VenomColors.GlassFill)
+            .border(0.8.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(14.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = null,
+            tint = accent,
+            modifier = Modifier.size(22.dp)
+        )
+        Spacer(Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = VenomColors.TextPrimary)
+            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = VenomColors.TextSecondary)
+        }
+        Icon(
+            painter = painterResource(R.drawable.ic_chevron_right),
+            contentDescription = null,
+            tint = VenomColors.TextMuted,
+            modifier = Modifier.size(18.dp)
+        )
     }
 }
 
@@ -1358,10 +2074,10 @@ private fun MarkdownPreviewView(
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         if (content.isBlank()) {
-            Text("Nothing to preview yet.", color = AppleMuted, fontSize = 14.sp)
+            Text("Nothing to preview yet.", style = MaterialTheme.typography.bodyLarge, color = VenomColors.TextMuted)
             return@Column
         }
         var inCodeBlock = false
@@ -1376,29 +2092,28 @@ private fun MarkdownPreviewView(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFF141416))
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(VenomColors.GlassFillStrong)
+                            .border(0.6.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
-                        Text(raw, color = Color(0xFFE5C07B), fontFamily = FontFamily.Monospace, fontSize = 12.5.sp)
+                        Text(raw, color = VenomColors.CyanAccent, fontFamily = FontFamily.Monospace, fontSize = 13.sp)
                     }
                 }
                 trimmed.startsWith("# ") -> {
                     Spacer(Modifier.height(4.dp))
                     Text(
                         trimmed.removePrefix("# "),
-                        color = AppleText,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = VenomColors.TextPrimary
                     )
                 }
                 trimmed.startsWith("## ") || trimmed.startsWith("▸ ") -> {
-                    Spacer(Modifier.height(3.dp))
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         trimmed.removePrefix("## ").removePrefix("▸ "),
-                        color = AppleGold,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold
+                        style = MaterialTheme.typography.titleLarge,
+                        color = VenomColors.CyanAccent
                     )
                 }
                 trimmed.startsWith("- [x] ") || trimmed.startsWith("- [X] ") || trimmed.startsWith("☑ ") -> {
@@ -1406,17 +2121,17 @@ private fun MarkdownPreviewView(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 36.dp)
                             .clickable { onToggleChecklist(idx) }
                             .padding(vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("☑", color = AppleGold, fontSize = 17.sp)
-                        Spacer(Modifier.width(8.dp))
+                        Icon(painterResource(R.drawable.ic_check), contentDescription = "Completed", tint = VenomColors.VioletAccent, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(10.dp))
                         Text(
                             label,
-                            color = AppleMuted,
-                            fontSize = 15.sp,
-                            textDecoration = TextDecoration.LineThrough
+                            style = MaterialTheme.typography.bodyLarge.copy(textDecoration = TextDecoration.LineThrough),
+                            color = VenomColors.TextMuted
                         )
                     }
                 }
@@ -1425,28 +2140,32 @@ private fun MarkdownPreviewView(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 36.dp)
                             .clickable { onToggleChecklist(idx) }
                             .padding(vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("☐", color = AppleGold, fontSize = 17.sp)
-                        Spacer(Modifier.width(8.dp))
-                        Text(label, color = AppleText, fontSize = 15.sp)
+                        Box(
+                            modifier = Modifier
+                                .size(20.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .border(1.5.dp, VenomColors.CyanAccent, RoundedCornerShape(6.dp))
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(label, style = MaterialTheme.typography.bodyLarge, color = VenomColors.TextPrimary)
                     }
                 }
                 trimmed.startsWith("- ") || trimmed.startsWith("• ") -> {
                     Row(verticalAlignment = Alignment.Top) {
-                        Text("•", color = AppleGold, fontSize = 16.sp, modifier = Modifier.padding(end = 8.dp))
-                        Text(parseInlineMarkdown(trimmed.removePrefix("- ").removePrefix("• ")), fontSize = 15.sp, lineHeight = 22.sp)
+                        Text("•", color = VenomColors.CyanAccent, fontSize = 16.sp, modifier = Modifier.padding(end = 8.dp))
+                        Text(parseInlineMarkdown(trimmed.removePrefix("- ").removePrefix("• ")), style = MaterialTheme.typography.bodyLarge)
                     }
                 }
                 trimmed.all { it == '─' || it == '━' || it == '-' } && trimmed.length >= 3 -> {
-                    HorizontalDivider(color = AppleDivider, thickness = 0.8.dp, modifier = Modifier.padding(vertical = 4.dp))
+                    HorizontalDivider(color = VenomColors.GlassBorderSubtle, thickness = 0.8.dp, modifier = Modifier.padding(vertical = 4.dp))
                 }
                 trimmed.isBlank() -> Spacer(Modifier.height(4.dp))
-                else -> {
-                    Text(parseInlineMarkdown(raw), fontSize = 15.sp, lineHeight = 22.sp)
-                }
+                else -> Text(parseInlineMarkdown(raw), style = MaterialTheme.typography.bodyLarge)
             }
         }
     }
@@ -1459,12 +2178,12 @@ private fun parseInlineMarkdown(input: String) = buildAnnotatedString {
             input.startsWith("**", i) -> {
                 val end = input.indexOf("**", i + 2)
                 if (end > i + 2) {
-                    pushStyle(SpanStyle(color = AppleText, fontWeight = FontWeight.Bold))
+                    pushStyle(SpanStyle(color = VenomColors.TextPrimary, fontWeight = FontWeight.Bold))
                     append(input.substring(i + 2, end))
                     pop()
                     i = end + 2
                 } else {
-                    pushStyle(SpanStyle(color = AppleText))
+                    pushStyle(SpanStyle(color = VenomColors.TextPrimary))
                     append("**")
                     pop()
                     i += 2
@@ -1473,12 +2192,12 @@ private fun parseInlineMarkdown(input: String) = buildAnnotatedString {
             input.startsWith("`", i) -> {
                 val end = input.indexOf("`", i + 1)
                 if (end > i + 1) {
-                    pushStyle(SpanStyle(color = AppleGold, fontFamily = FontFamily.Monospace, background = Color(0xFF141416)))
+                    pushStyle(SpanStyle(color = VenomColors.CyanAccent, fontFamily = FontFamily.Monospace, background = VenomColors.GlassFillStrong))
                     append(input.substring(i + 1, end))
                     pop()
                     i = end + 1
                 } else {
-                    pushStyle(SpanStyle(color = AppleText))
+                    pushStyle(SpanStyle(color = VenomColors.TextPrimary))
                     append("`")
                     pop()
                     i++
@@ -1487,148 +2206,23 @@ private fun parseInlineMarkdown(input: String) = buildAnnotatedString {
             input.startsWith("*", i) -> {
                 val end = input.indexOf("*", i + 1)
                 if (end > i + 1) {
-                    pushStyle(SpanStyle(color = AppleText, fontStyle = FontStyle.Italic))
+                    pushStyle(SpanStyle(color = VenomColors.TextPrimary, fontStyle = FontStyle.Italic))
                     append(input.substring(i + 1, end))
                     pop()
                     i = end + 1
                 } else {
-                    pushStyle(SpanStyle(color = AppleText))
+                    pushStyle(SpanStyle(color = VenomColors.TextPrimary))
                     append("*")
                     pop()
                     i++
                 }
             }
             else -> {
-                pushStyle(SpanStyle(color = AppleText.copy(alpha = 0.94f)))
+                pushStyle(SpanStyle(color = VenomColors.TextPrimary))
                 append(input[i])
                 pop()
                 i++
             }
         }
-    }
-}
-
-@Composable
-private fun HeaderChipButton(label: String, accent: Boolean, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(if (accent) AppleGoldSoft else AppleSurfaceAlt)
-            .border(0.8.dp, if (accent) AppleGold else AppleDivider, RoundedCornerShape(50))
-            .clickable { onClick() }
-            .padding(horizontal = 12.dp, vertical = 7.dp)
-    ) {
-        Text(
-            text = label,
-            color = if (accent) AppleGold else AppleText,
-            fontSize = 11.5.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-    }
-}
-
-@Composable
-private fun FilterMiniPill(label: String, selected: Boolean, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (selected) AppleGoldSoft else Color.Transparent)
-            .border(0.75.dp, if (selected) AppleGold else AppleDivider, RoundedCornerShape(8.dp))
-            .clickable { onClick() }
-            .padding(horizontal = 10.dp, vertical = 5.dp)
-    ) {
-        Text(
-            text = label,
-            color = if (selected) AppleGold else AppleMuted,
-            fontSize = 11.5.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
-        )
-    }
-}
-
-@Composable
-private fun EditorMiniPill(
-    label: String,
-    active: Boolean = false,
-    enabled: Boolean = true,
-    onClick: () -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (active) AppleGold else AppleSurfaceAlt)
-            .border(0.75.dp, if (active) AppleGold else AppleDivider, RoundedCornerShape(8.dp))
-            .clickable(enabled = enabled) { onClick() }
-            .padding(horizontal = 10.dp, vertical = 6.dp)
-    ) {
-        Text(
-            text = label,
-            color = when {
-                !enabled -> AppleMuted.copy(alpha = 0.35f)
-                active -> Color(0xFF141416)
-                else -> AppleText
-            },
-            fontSize = 11.5.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-    }
-}
-
-@Composable
-private fun ToolStripChip(label: String, color: Color, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(AppleSurfaceAlt)
-            .border(0.75.dp, AppleDivider, RoundedCornerShape(50))
-            .clickable { onClick() }
-            .padding(horizontal = 12.dp, vertical = 6.dp)
-    ) {
-        Text(text = label, color = color, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-    }
-}
-
-@Composable
-private fun FormatKey(
-    label: String,
-    weight: FontWeight,
-    italic: Boolean = false,
-    onClick: () -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(AppleSurface)
-            .border(0.7.dp, AppleDivider, RoundedCornerShape(8.dp))
-            .clickable { onClick() }
-            .padding(horizontal = 11.dp, vertical = 7.dp)
-    ) {
-        Text(
-            text = label,
-            color = AppleText,
-            fontSize = 12.5.sp,
-            fontWeight = weight,
-            fontStyle = if (italic) FontStyle.Italic else FontStyle.Normal
-        )
-    }
-}
-
-@Composable
-private fun DialogRowAction(label: String, danger: Boolean = false, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (danger) Color(0xFF332020) else AppleSurface)
-            .border(0.7.dp, if (danger) AppleDanger.copy(alpha = 0.4f) else AppleDivider, RoundedCornerShape(10.dp))
-            .clickable { onClick() }
-            .padding(horizontal = 14.dp, vertical = 12.dp)
-    ) {
-        Text(
-            text = label,
-            color = if (danger) AppleDanger else AppleText,
-            fontSize = 13.5.sp,
-            fontWeight = FontWeight.Medium
-        )
     }
 }
