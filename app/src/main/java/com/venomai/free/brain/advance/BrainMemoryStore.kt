@@ -135,9 +135,9 @@ class BrainMemoryStore(
     }
 
     private fun persist() {
-        prefs ?: return
+        val p = prefs ?: return
         runCatching {
-            prefs.edit().putString(KEY_SNAPSHOT, json.encodeToString(snapshot)).apply()
+            p.edit().putString(KEY_SNAPSHOT, json.encodeToString(snapshot)).apply()
         }
     }
 
