@@ -3,6 +3,7 @@ package com.venomai.free.notes
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.MediaPlayer
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -23,16 +24,25 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -48,14 +58,15 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.venomai.free.R
+import com.venomai.free.ui.theme.VenomColors
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.sin
@@ -94,7 +105,6 @@ private val NOTES_INTRO_SCENES = listOf(
 
 object VenomNotesIntroPrefs {
     private const val PREFS = "venom_notes_studio_prefs"
-    // Bumped to v2 so update users see the redesigned full-screen intro & static Bunty voices automatically
     private const val KEY_SEEN_V2 = "notes_cinematic_intro_seen_v2"
 
     fun hasSeenIntro(context: Context): Boolean =
@@ -107,19 +117,9 @@ object VenomNotesIntroPrefs {
     }
 }
 
-private val IntroBgTop = Color(0xFF0E0E10)
-private val IntroBgMid = Color(0xFF1C1C1E)
-private val IntroBgBottom = Color(0xFF111113)
-private val IntroGold = Color(0xFFF5B841)
-private val IntroGoldSoft = Color(0x33F5B841)
-private val IntroTextMain = Color(0xFFF5F5F7)
-private val IntroTextMuted = Color(0xFFA1A1A6)
-private val IntroSurface = Color(0xFF242426)
-private val IntroBorder = Color(0xFF3A3A3C)
-
 /**
- * Full-screen movie-style cinematic intro with static R.raw.notes_intro_1/2/3 offline ElevenLabs
- * Bunty male voice clips. Static resource IDs prevent R8 shrinkResources from stripping the audio.
+ * Full-screen Venom-themed cinematic intro using existing VenomColors tokens and full edge-to-edge
+ * window insets. Keeps static R.raw.notes_intro_1/2/3 playback and pref key completely unchanged.
  */
 @Composable
 fun VenomNotesIntroOverlay(
@@ -132,6 +132,8 @@ fun VenomNotesIntroOverlay(
     var mediaPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
 
     val scene = NOTES_INTRO_SCENES[sceneIndex]
+    val primaryAccent = VenomColors.VioletAccent
+    val secondaryAccent = VenomColors.CyanAccent
 
     fun releasePlayer() {
         runCatching {
@@ -184,6 +186,11 @@ fun VenomNotesIntroOverlay(
         }.getOrDefault(false)
     }
 
+    // System back on Intro returns straight to Notes List cleanly
+    BackHandler(enabled = true) {
+        finishIntro()
+    }
+
     LaunchedEffect(isMuted) {
         val vol = if (isMuted) 0f else 1f
         runCatching { mediaPlayer?.setVolume(vol, vol) }
@@ -198,7 +205,6 @@ fun VenomNotesIntroOverlay(
                 advanceOrFinish()
             }
         }
-        // Safe fallback timer so overlay never hangs if audio device is busy
         delay(if (started) scene.fallbackDurationMs + 2500L else scene.fallbackDurationMs)
         if (!autoAdvanced) {
             autoAdvanced = true
@@ -236,12 +242,19 @@ fun VenomNotesIntroOverlay(
             .zIndex(50f)
             .background(
                 Brush.verticalGradient(
-                    listOf(IntroBgTop, IntroBgMid, IntroBgBottom)
+                    listOf(
+                        VenomColors.DeepSpace,
+                        VenomColors.MidnightSurface,
+                        VenomColors.DeepSpace
+                    )
                 )
             )
-            .padding(horizontal = 24.dp, vertical = 28.dp)
+            .statusBarsPadding()
+            .displayCutoutPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp, vertical = 16.dp)
     ) {
-        // Top cinematic controls bar
+        // Top controls bar — crisp icon + skip, zero cramped pills
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -253,81 +266,94 @@ fun VenomNotesIntroOverlay(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
-                    .background(IntroGoldSoft)
-                    .border(1.dp, IntroGold.copy(alpha = 0.45f), RoundedCornerShape(50))
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    .background(primaryAccent.copy(alpha = 0.14f))
+                    .border(1.dp, primaryAccent.copy(alpha = 0.42f), RoundedCornerShape(50))
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(7.dp)
+                        .size(8.dp)
                         .clip(CircleShape)
-                        .background(if (audioPlaying) IntroGold else IntroTextMuted)
+                        .background(if (audioPlaying) secondaryAccent else VenomColors.TextMuted)
                 )
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(8.dp))
                 Text(
-                    text = if (isMuted) "MUTED" else if (audioPlaying) "BUNTY VOICE • OFFLINE" else "VENOM CINEMA",
-                    color = IntroGold,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.8.sp
+                    text = if (isMuted) "MUTED" else if (audioPlaying) "VOICE • OFFLINE" else "VENOM NOTES",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = VenomColors.TextPrimary,
+                    fontWeight = FontWeight.Bold
                 )
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = { isMuted = !isMuted },
                     modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(IntroSurface)
-                        .border(1.dp, IntroBorder, RoundedCornerShape(50))
-                        .clickable { isMuted = !isMuted }
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(VenomColors.GlassFill)
+                        .border(1.dp, VenomColors.GlassBorderSubtle, CircleShape)
                 ) {
-                    Text(
-                        text = if (isMuted) "Unmute" else "Mute",
-                        color = IntroTextMain,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium
+                    Icon(
+                        painter = painterResource(
+                            if (isMuted) R.drawable.ic_mic_off else R.drawable.ic_speaker
+                        ),
+                        contentDescription = if (isMuted) "Unmute intro voice" else "Mute intro voice",
+                        tint = if (isMuted) VenomColors.TextMuted else secondaryAccent,
+                        modifier = Modifier.size(24.dp)
                     )
                 }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(IntroSurface)
-                        .border(1.dp, IntroBorder, RoundedCornerShape(50))
-                        .clickable { finishIntro() }
-                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                Spacer(Modifier.width(8.dp))
+                TextButton(
+                    onClick = { finishIntro() },
+                    modifier = Modifier.height(48.dp)
                 ) {
                     Text(
                         text = "Skip",
-                        color = IntroTextMuted,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold
+                        style = MaterialTheme.typography.labelLarge,
+                        color = VenomColors.TextSecondary
                     )
                 }
             }
         }
 
-        // Center movie frame with glowing emblem + animated waveform visualizer
+        // Center movie frame with Venom glass orb + animated soundwave
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.Center),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Subtle letterbox gold hairline
             Box(
                 modifier = Modifier
-                    .width(72.dp)
-                    .height(2.dp)
-                    .background(IntroGold.copy(alpha = 0.7f))
-            )
-            Spacer(Modifier.height(28.dp))
+                    .size(72.dp)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.radialGradient(
+                            listOf(
+                                secondaryAccent.copy(alpha = 0.35f * glowScale),
+                                primaryAccent.copy(alpha = 0.16f),
+                                VenomColors.GlassFill
+                            )
+                        )
+                    )
+                    .border(1.dp, VenomColors.GlassBorder, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_waveform),
+                    contentDescription = "Venom voice waveform",
+                    tint = secondaryAccent,
+                    modifier = Modifier.size(32.dp)
+                )
+            }
 
-            // Animated cinematic soundwave bars
+            Spacer(Modifier.height(20.dp))
+
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(74.dp)
+                    .height(64.dp)
                     .padding(horizontal = 16.dp)
             ) {
                 val barCount = 26
@@ -336,13 +362,13 @@ fun VenomNotesIntroOverlay(
                 val centerY = size.height / 2f
                 for (i in 0 until barCount) {
                     val norm = abs(i - barCount / 2f) / (barCount / 2f)
-                    val envelope = (1f - norm * 0.72f)
-                    val activeAmp = if (audioPlaying) 0.92f else 0.34f
+                    val envelope = 1f - norm * 0.72f
+                    val activeAmp = if (audioPlaying) 0.92f else 0.30f
                     val h = (size.height * (0.14f + activeAmp * envelope * abs(sin(wavePhase + i * 0.55f))))
                         .coerceIn(6f, size.height * 0.94f)
-                    val alpha = (0.35f + 0.65f * envelope * glowScale).coerceIn(0.25f, 1f)
+                    val barColor = if (i % 2 == 0) primaryAccent else secondaryAccent
                     drawRoundRect(
-                        color = IntroGold.copy(alpha = alpha),
+                        color = barColor.copy(alpha = (0.35f + 0.65f * envelope * glowScale).coerceIn(0.25f, 1f)),
                         topLeft = Offset(i * gap + (gap - barW) / 2f, centerY - h / 2f),
                         size = Size(barW, h),
                         cornerRadius = CornerRadius(barW, barW)
@@ -350,13 +376,13 @@ fun VenomNotesIntroOverlay(
                 }
             }
 
-            Spacer(Modifier.height(26.dp))
+            Spacer(Modifier.height(24.dp))
 
             AnimatedContent(
                 targetState = scene,
                 transitionSpec = {
-                    (fadeIn(tween(420)) + slideInVertically(tween(420)) { it / 6 }) togetherWith
-                        fadeOut(tween(240))
+                    (fadeIn(tween(300)) + slideInVertically(tween(300)) { it / 8 }) togetherWith
+                        fadeOut(tween(180))
                 },
                 label = "notes_intro_scene"
             ) { activeScene ->
@@ -366,51 +392,40 @@ fun VenomNotesIntroOverlay(
                 ) {
                     Text(
                         text = activeScene.sceneTag,
-                        color = IntroGold,
-                        fontSize = 11.sp,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = secondaryAccent,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.6.sp
+                        letterSpacing = 1.4.sp
                     )
                     Spacer(Modifier.height(10.dp))
                     Text(
                         text = activeScene.title,
-                        color = IntroTextMain,
-                        fontSize = 30.sp,
-                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.displaySmall,
+                        color = VenomColors.TextPrimary,
                         textAlign = TextAlign.Center
                     )
                     Spacer(Modifier.height(16.dp))
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(IntroSurface.copy(alpha = 0.92f))
-                            .border(1.dp, IntroBorder, RoundedCornerShape(18.dp))
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(VenomColors.GlassFill)
+                            .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(20.dp))
                             .padding(horizontal = 20.dp, vertical = 18.dp)
                     ) {
                         Text(
                             text = activeScene.subtitle,
-                            color = IntroTextMain.copy(alpha = 0.92f),
-                            fontSize = 15.sp,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = VenomColors.TextPrimary,
                             lineHeight = 23.sp,
                             textAlign = TextAlign.Center
                         )
                     }
                 }
             }
-
-            Spacer(Modifier.height(26.dp))
-
-            // Letterbox bottom accent
-            Box(
-                modifier = Modifier
-                    .width(44.dp)
-                    .height(2.dp)
-                    .background(IntroBorder)
-            )
         }
 
-        // Bottom timeline & Next/Start button
+        // Bottom timeline & Next/Open action
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -423,8 +438,8 @@ fun VenomNotesIntroOverlay(
                     .fillMaxWidth()
                     .height(4.dp)
                     .clip(RoundedCornerShape(50)),
-                color = IntroGold,
-                trackColor = IntroBorder
+                color = primaryAccent,
+                trackColor = VenomColors.GlassFillStrong
             )
             Spacer(Modifier.height(16.dp))
             Row(
@@ -434,22 +449,22 @@ fun VenomNotesIntroOverlay(
             ) {
                 Text(
                     text = "Scene ${sceneIndex + 1} of ${NOTES_INTRO_SCENES.size}",
-                    color = IntroTextMuted,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = VenomColors.TextSecondary
                 )
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(IntroGold)
-                        .clickable { advanceOrFinish() }
-                        .padding(horizontal = 26.dp, vertical = 12.dp)
+                Button(
+                    onClick = { advanceOrFinish() },
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = primaryAccent,
+                        contentColor = VenomColors.onAccent(primaryAccent)
+                    ),
+                    modifier = Modifier.height(48.dp)
                 ) {
                     Text(
-                        text = if (sceneIndex < NOTES_INTRO_SCENES.lastIndex) "Next →" else "Open Notes",
-                        color = Color(0xFF141416),
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold
+                        text = if (sceneIndex < NOTES_INTRO_SCENES.lastIndex) "Next" else "Open Notes",
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.padding(horizontal = 10.dp)
                     )
                 }
             }
