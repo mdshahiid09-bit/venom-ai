@@ -144,10 +144,10 @@ fun ChatScreen(
     onTaskFeedback: (String) -> Unit = {},
     isVerifiedMasterAdmin: Boolean = false,
     onOpenAdminCenter: () -> Unit = {},
+    listState: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState(),
     modifier: Modifier = Modifier
 ) {
     var selectedChatTab by remember { mutableStateOf(0) } // 0 = Live Transcript, 1 = Tasks
-    val listState = rememberLazyListState()
     var inputText by remember { mutableStateOf("") }
     var pendingAttachments by remember { mutableStateOf<List<ChatAttachment>>(emptyList()) }
     var showAttachMenu by remember { mutableStateOf(false) }

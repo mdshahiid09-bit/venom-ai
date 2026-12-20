@@ -1805,7 +1805,20 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         if (!secDecision.allowed) {
             _uiState.update { it.copy(snackbarMessage = secDecision.reason) }
             if (secDecision.requiresUpgrade && screen != AppScreen.PlansLicenseSection && flags.plansScreenEnabled) {
-                _uiState.update { it.copy(currentScreen = AppScreen.PlansLicenseSection) }
+                _uiState.update { state ->
+                    val updatedStack = if (state.currentScreen != AppScreen.Splash &&
+                        state.navigationBackStack.lastOrNull() != state.currentScreen
+                    ) {
+                        (state.navigationBackStack + state.currentScreen).takeLast(32)
+                    } else {
+                        state.navigationBackStack
+                    }
+                    state.copy(
+                        previousScreen = state.currentScreen,
+                        currentScreen = AppScreen.PlansLicenseSection,
+                        navigationBackStack = updatedStack
+                    )
+                }
             }
             return
         }
@@ -1819,52 +1832,64 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         _uiState.update { state ->
-            val parent = when (screen) {
-                AppScreen.SettingsHub, AppScreen.MenuHub, AppScreen.Main -> AppScreen.Main
-                else -> state.currentScreen
+            if (screen == state.currentScreen) return@update state
+            if (screen == AppScreen.Main) {
+                return@update state.copy(
+                    previousScreen = AppScreen.Main,
+                    currentScreen = AppScreen.Main,
+                    navigationBackStack = emptyList()
+                )
             }
-            state.copy(previousScreen = parent, currentScreen = screen)
+            val updatedStack = if (state.currentScreen != AppScreen.Splash &&
+                state.navigationBackStack.lastOrNull() != state.currentScreen
+            ) {
+                (state.navigationBackStack + state.currentScreen).takeLast(32)
+            } else {
+                state.navigationBackStack
+            }
+            val parent = updatedStack.lastOrNull() ?: AppScreen.Main
+            state.copy(
+                previousScreen = parent,
+                currentScreen = screen,
+                navigationBackStack = updatedStack
+            )
         }
     }
 
     fun navigateBack() {
         _uiState.update { state ->
-            val target = when (state.currentScreen) {
-                AppScreen.SettingsHub, AppScreen.MenuHub -> AppScreen.Main
-                AppScreen.ApiKeySection,
-                AppScreen.ChatVisionSection,
-                AppScreen.ModelsSection,
-                AppScreen.VoiceAudioSection,
-                AppScreen.WakeWordDebugSection,
-                AppScreen.PersonaSection,
-                AppScreen.TelemetrySection,
-                AppScreen.UpdatesSection,
-                AppScreen.AppInstallMonitorSection,
-                AppScreen.ThermalCoolingSection,
-                AppScreen.ProductivitySection,
-                AppScreen.AboutSection,
-                AppScreen.CustomizationSection,
-                AppScreen.VoiceStudioSection,
-                AppScreen.PersonalInfoSection,
-                AppScreen.CustomInstructionsSection,
-                AppScreen.GirlfriendModeSection,
-                AppScreen.PlansLicenseSection,
-                AppScreen.AdminCommandCenterSection,
-                AppScreen.BuyPlanSection,
-                AppScreen.OwnerVoiceIdSection,
-                AppScreen.InterruptBargeInSection,
-                AppScreen.PermissionsSection,
-                AppScreen.MemoriesSection,
-                AppScreen.LogsSection,
-                AppScreen.VoicePersonalitySection -> state.previousScreen
-                else -> AppScreen.Main
+            if (state.navigationBackStack.isNotEmpty()) {
+                val target = state.navigationBackStack.last()
+                val remaining = state.navigationBackStack.dropLast(1)
+                val newPrev = remaining.lastOrNull() ?: AppScreen.Main
+                state.copy(
+                    currentScreen = target,
+                    previousScreen = newPrev,
+                    navigationBackStack = remaining
+                )
+            } else {
+                val target = when (state.currentScreen) {
+                    AppScreen.SettingsHub, AppScreen.MenuHub, AppScreen.Main -> AppScreen.Main
+                    else -> state.previousScreen
+                }
+                state.copy(
+                    currentScreen = target,
+                    previousScreen = AppScreen.Main,
+                    navigationBackStack = emptyList()
+                )
             }
-            state.copy(currentScreen = target, previousScreen = AppScreen.Main)
         }
     }
 
     fun selectTab(tab: MainTab) {
-        _uiState.update { it.copy(currentScreen = AppScreen.Main, previousScreen = AppScreen.Main, activeTab = tab) }
+        _uiState.update {
+            it.copy(
+                currentScreen = AppScreen.Main,
+                previousScreen = AppScreen.Main,
+                navigationBackStack = emptyList(),
+                activeTab = tab
+            )
+        }
     }
 
     fun toggleLiveSession() {
