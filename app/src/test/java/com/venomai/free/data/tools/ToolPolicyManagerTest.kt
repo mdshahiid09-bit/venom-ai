@@ -51,6 +51,36 @@ class ToolPolicyManagerTest {
     }
 
     @Test
+    fun dndDisabledViaAliasOrCaseInsensitiveKeyOrWildcardBlocksExecution() {
+        val aliasSnap = RtdbPublicSnapshot(
+            toolControls = mapOf(
+                "do_not_disturb" to RemoteToolControl(enabled = false, notice = "DND off by admin")
+            )
+        )
+        val aliasDecision = ToolPolicyManager.checkToolAccess("set_dnd", PlanTier.MAX, aliasSnap, isOwnerBypass = true)
+        assertFalse(aliasDecision.allowed)
+        assertEquals("DND off by admin", aliasDecision.reason)
+
+        val caseSnap = RtdbPublicSnapshot(
+            toolControls = mapOf(
+                " SET_DND " to RemoteToolControl(enabled = false, notice = "DND case blocked")
+            )
+        )
+        val caseDecision = ToolPolicyManager.checkToolAccess("set_dnd", PlanTier.FREE, caseSnap, isOwnerBypass = false)
+        assertFalse(caseDecision.allowed)
+        assertEquals("DND case blocked", caseDecision.reason)
+
+        val wildcardSnap = RtdbPublicSnapshot(
+            toolControls = mapOf(
+                "*" to RemoteToolControl(enabled = false, notice = "All tools disabled")
+            )
+        )
+        val wildcardDecision = ToolPolicyManager.checkToolAccess("set_dnd", PlanTier.MAX, wildcardSnap, isOwnerBypass = true)
+        assertFalse(wildcardDecision.allowed)
+        assertEquals("All tools disabled", wildcardDecision.reason)
+    }
+
+    @Test
     fun safeCoreModeBlocksNonCoreToolsForNonOwner() {
         val snap = RtdbPublicSnapshot(
             safeCoreMode = RemoteSafeCoreMode(

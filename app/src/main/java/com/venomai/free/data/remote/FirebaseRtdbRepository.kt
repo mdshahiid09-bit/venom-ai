@@ -72,6 +72,7 @@ class FirebaseRtdbRepository(
     private fun loadInitialState(): RtdbUiState {
         val cached = RtdbPayloadMapper.decodeSnapshot(cachePrefs.getString(KEY_PUBLIC_CACHE, null))
         return if (cached != null) {
+            OptionBRuntimePolicyCache.latestSnapshot = cached
             RtdbUiState(
                 connectionState = RtdbConnectionState.OFFLINE_CACHED,
                 snapshot = cached,
@@ -170,6 +171,7 @@ class FirebaseRtdbRepository(
             }
         }
 
+        OptionBRuntimePolicyCache.latestSnapshot = updated.snapshot
         _state.value = updated
         return updated
     }
@@ -818,6 +820,7 @@ class FirebaseRtdbRepository(
     }
 
     private fun saveCache(snapshot: RtdbPublicSnapshot) {
+        OptionBRuntimePolicyCache.latestSnapshot = snapshot
         try {
             cachePrefs.edit()
                 .putString(KEY_PUBLIC_CACHE, RtdbPayloadMapper.encodeSnapshot(snapshot))

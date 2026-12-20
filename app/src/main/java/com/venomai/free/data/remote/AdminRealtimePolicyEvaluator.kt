@@ -21,13 +21,47 @@ object AdminRealtimePolicyEvaluator {
         PlanTier.FREE -> 0
     }
 
+    private fun resolveToolControl(
+        toolName: String,
+        toolControls: Map<String, RemoteToolControl>
+    ): RemoteToolControl? {
+        if (toolControls.isEmpty()) return null
+        toolControls[toolName]?.let { return it }
+
+        val normalized = toolName.trim().lowercase()
+        toolControls.entries.firstOrNull {
+            it.key.trim().lowercase() == normalized
+        }?.value?.let { return it }
+
+        val aliases = when (normalized) {
+            "set_dnd" -> listOf("do_not_disturb", "set_dnd_mode", "dnd", "dnd_mode", "toggle_dnd")
+            "get_dnd_status" -> listOf("do_not_disturb", "dnd", "dnd_status")
+            "set_wifi" -> listOf("wifi", "toggle_wifi")
+            "set_bluetooth" -> listOf("bluetooth", "toggle_bluetooth")
+            "set_torch" -> listOf("torch", "flashlight", "toggle_torch")
+            "set_brightness" -> listOf("brightness")
+            "set_volume" -> listOf("volume")
+            else -> emptyList()
+        }
+        for (alias in aliases) {
+            toolControls.entries.firstOrNull {
+                it.key.trim().lowercase() == alias
+            }?.value?.let { return it }
+        }
+
+        // Global wildcard kill-switch ("*" or "all")
+        toolControls["*"]?.let { if (!it.enabled) return it }
+        toolControls["all"]?.let { if (!it.enabled) return it }
+        return null
+    }
+
     fun evaluateToolAccess(
         toolName: String,
         effectiveTier: PlanTier,
         snapshot: RtdbPublicSnapshot,
         isOwnerBypass: Boolean
     ): PolicyAccessDecision {
-        val ctrl = snapshot.toolControls[toolName]
+        val ctrl = resolveToolControl(toolName, snapshot.toolControls)
         // Explicit Admin Panel OFF toggle ALWAYS enforces in real time for EVERYONE (including Owner/Admin testing).
         if (ctrl != null && !ctrl.enabled) {
             val msg = ctrl.notice.ifBlank {
