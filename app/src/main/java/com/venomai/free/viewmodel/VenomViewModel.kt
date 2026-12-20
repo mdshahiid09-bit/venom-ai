@@ -477,6 +477,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private val lastOutputAmpUiUpdateMs = java.util.concurrent.atomic.AtomicLong(0L)
     @Volatile private var lastProactiveSpeechAtMs: Long = 0L
     private var proactiveHomeMonitorJob: kotlinx.coroutines.Job? = null
+    private var advanceBrainMonitorJob: kotlinx.coroutines.Job? = null
     private val proactiveHomeState = com.venomai.free.brain.ProactiveHomeState()
     private val recentExecutedToolCalls = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private var lastSentText: String = ""
@@ -527,6 +528,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             lastProactiveSpeechAtMs = System.currentTimeMillis()
             startContinuousLiveScreenVision()
             startProactiveHomeMonitor()
+            startAdvanceBrainMonitor()
             val previewPrompt = pendingVoicePreviewPrompt
             if (previewPrompt != null) {
                 pendingVoicePreviewPrompt = null
@@ -5414,9 +5416,92 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun currentAdvanceBrainPersona(): com.venomai.free.brain.advance.BrainPersona {
+        val state = _uiState.value
+        return when {
+            state.girlfriendMode.enabled -> com.venomai.free.brain.advance.BrainPersona.GIRLFRIEND
+            state.licenseState.isAdminLicense() -> com.venomai.free.brain.advance.BrainPersona.BOSS_ADMIN
+            else -> com.venomai.free.brain.advance.BrainPersona.FRIEND
+        }
+    }
+
+    private fun buildAdvanceBrainContext(appLabel: String = ""): com.venomai.free.brain.advance.BrainObservationContext {
+        val nowCal = java.util.Calendar.getInstance()
+        val intent = runCatching {
+            appContext.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+        }.getOrNull()
+        val level = intent?.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = intent?.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100) ?: 100
+        val pct = if (level >= 0 && scale > 0) ((level * 100f) / scale).toInt().coerceIn(0, 100) else 80
+        val status = intent?.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1) ?: -1
+        val charging = status == android.os.BatteryManager.BATTERY_STATUS_CHARGING ||
+            status == android.os.BatteryManager.BATTERY_STATUS_FULL
+        val tempTenths = intent?.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, 320) ?: 320
+        val now = System.currentTimeMillis()
+        return com.venomai.free.brain.advance.BrainObservationContext(
+            hourOfDay = nowCal.get(java.util.Calendar.HOUR_OF_DAY),
+            batteryPercent = pct,
+            isCharging = charging,
+            batteryTempCelsius = tempTenths / 10f,
+            isLiveVoiceConnected = liveClient.isConnected(),
+            isUserSpeaking = (now - lastConfirmedInputTranscriptAtMs) < 2_500L,
+            isModelSpeaking = (now - lastModelAudioAtMs) < 2_000L,
+            foregroundAppLabel = appLabel
+        )
+    }
+
+    private fun startAdvanceBrainMonitor() {
+        advanceBrainMonitorJob?.cancel()
+        advanceBrainMonitorJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val (engine, store) = com.venomai.free.brain.advance.AdvanceBrainRuntime.ensure(appContext)
+            engine.resetSession()
+            while (liveClient.isConnected()) {
+                val cfg = store.loadConfig()
+                engine.updateConfig(cfg)
+                if (cfg.enabled && !companionSleeping && !companionPrivacyStopped && !_uiState.value.isMuted) {
+                    val now = System.currentTimeMillis()
+                    if (lastConfirmedInputTranscriptAtMs > 0L) engine.recordUserActivity(lastConfirmedInputTranscriptAtMs)
+                    if (lastModelAudioAtMs > 0L) engine.recordModelActivity(lastModelAudioAtMs)
+                    val directive = engine.evaluateSilenceTrigger(
+                        nowMs = now,
+                        ctx = buildAdvanceBrainContext(),
+                        persona = currentAdvanceBrainPersona(),
+                        memory = store.current()
+                    )
+                    if (directive != null && liveClient.isConnected()) {
+                        addLog("ADV_BRAIN", "Autonomous trigger: ${directive.reason} (${directive.signalSummary})")
+                        liveClient.sendGuaranteedSpokenDirective(directive.promptText)
+                    }
+                }
+                kotlinx.coroutines.delay(2_500L)
+            }
+        }
+    }
+
     private fun notifyInstantLiveSettingChange(changeSummary: String) {
         if (changeSummary.isBlank()) return
         if (!liveClient.isConnected()) return
+        val (engine, store) = com.venomai.free.brain.advance.AdvanceBrainRuntime.ensure(appContext)
+        val cfg = store.loadConfig()
+        engine.updateConfig(cfg)
+        if (cfg.enabled && cfg.reactToSettingChanges) {
+            val parts = changeSummary.split("->", limit = 2)
+            val label = parts.getOrNull(0)?.trim().orEmpty().ifBlank { "Setting" }
+            val value = parts.getOrNull(1)?.trim().orEmpty().ifBlank { changeSummary }
+            val brainDirective = engine.onSettingChanged(
+                nowMs = System.currentTimeMillis(),
+                settingLabel = label,
+                newValueLabel = value,
+                ctx = buildAdvanceBrainContext(),
+                persona = currentAdvanceBrainPersona(),
+                memory = store.current()
+            )
+            if (brainDirective != null) {
+                addLog("ADV_BRAIN", "Setting reaction: ${brainDirective.signalSummary}")
+                liveClient.sendGuaranteedSpokenDirective(brainDirective.promptText)
+                return
+            }
+        }
         val directive = com.venomai.free.brain.LiveSettingsReactionEngine.buildInstantReactionPrompt(changeSummary)
         addLog("LIVE_REACT", "Instant setting reaction: $changeSummary")
         liveClient.sendGuaranteedSpokenDirective(directive)
@@ -8314,6 +8399,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         liveScreenVisionJob = null
         proactiveHomeMonitorJob?.cancel()
         proactiveHomeMonitorJob = null
+        advanceBrainMonitorJob?.cancel()
+        advanceBrainMonitorJob = null
         com.venomai.free.automation.ScreenVisionPrivacyGuard.userManualOffLock = false
         com.venomai.free.automation.ScreenVisionPrivacyGuard.userScreenVisionEnabled = false
         com.venomai.free.automation.ScreenVisionPrivacyGuard.pausedSensitiveApp = null
@@ -8630,6 +8717,23 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                             lastSignature = sig
                             unchangedFrameStreak = 0
                             liveClient.sendLiveScreenFrame(jpeg)
+                            val (advEngine, advStore) = com.venomai.free.brain.advance.AdvanceBrainRuntime.ensure(appContext)
+                            val advCfg = advStore.loadConfig()
+                            advEngine.updateConfig(advCfg)
+                            if (advCfg.enabled && advCfg.reactToVisualChanges && !companionPrivacyStopped && sensitiveAppLabel == null) {
+                                val visualDir = advEngine.onVisualSceneSample(
+                                    nowMs = System.currentTimeMillis(),
+                                    frameSignature = (sig and 0x7FFFFFFFL).toInt(),
+                                    foregroundAppLabel = currentApp,
+                                    ctx = buildAdvanceBrainContext(appLabel = currentApp),
+                                    persona = currentAdvanceBrainPersona(),
+                                    memory = advStore.current()
+                                )
+                                if (visualDir != null && liveClient.isConnected()) {
+                                    addLog("ADV_BRAIN", "Visual reaction: ${visualDir.signalSummary}")
+                                    liveClient.sendGuaranteedSpokenDirective(visualDir.promptText)
+                                }
+                            }
                             // Pair crisp HD visual frame with full UI text/element map so zero screen details are skipped
                             val fullUiMap = runCatching {
                                 com.venomai.free.data.tools.VenomAccessibilityService.captureScreenSummary(maxElements = 55)
