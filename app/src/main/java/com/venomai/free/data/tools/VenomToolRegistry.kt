@@ -117,25 +117,36 @@ class VenomToolRegistry(context: Context) {
             val bmp = runCatching {
                 android.graphics.BitmapFactory.decodeByteArray(jpegBytes, 0, jpegBytes.size)
             }.getOrNull() ?: return@withTimeoutOrNull ""
+            val recognizer = com.google.mlkit.vision.text.TextRecognition.getClient(
+                com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS
+            )
+            val closed = java.util.concurrent.atomic.AtomicBoolean(false)
+            fun closeOnce() {
+                if (closed.compareAndSet(false, true)) {
+                    runCatching { recognizer.close() }
+                }
+            }
             try {
                 val deferred = kotlinx.coroutines.CompletableDeferred<String>()
-                val recognizer = com.google.mlkit.vision.text.TextRecognition.getClient(
-                    com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS
-                )
                 val input = com.google.mlkit.vision.common.InputImage.fromBitmap(bmp, 0)
                 recognizer.process(input)
                     .addOnSuccessListener { result ->
                         deferred.complete(result.text.trim())
-                        runCatching { recognizer.close() }
+                        closeOnce()
                     }
                     .addOnFailureListener {
                         deferred.complete("")
-                        runCatching { recognizer.close() }
+                        closeOnce()
+                    }
+                    .addOnCanceledListener {
+                        deferred.complete("")
+                        closeOnce()
                     }
                 deferred.await()
             } catch (_: Throwable) {
                 ""
             } finally {
+                closeOnce()
                 runCatching { bmp.recycle() }
             }
         }.orEmpty()
