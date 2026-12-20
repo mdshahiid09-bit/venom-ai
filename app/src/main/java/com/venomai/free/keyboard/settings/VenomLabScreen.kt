@@ -69,6 +69,7 @@ fun VenomLabPremiumBadge(label: String = "PREMIUM") {
 fun VenomLabScreen(
     isPaidPlan: Boolean,
     onOpenKeyboardStudio: () -> Unit,
+    onOpenSkillsStudio: () -> Unit,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -186,6 +187,75 @@ fun VenomLabScreen(
                     Spacer(modifier = Modifier.height(3.dp))
                     Text(
                         text = "Gboard-style keyboard with real live neon AI typing, speed presets & privacy lock",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VenomColors.TextSecondary
+                    )
+                }
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_chevron_right),
+                    contentDescription = "Open",
+                    tint = VenomColors.TextSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+
+        // Flagship Module: Venom Skills + Custom Skills Studio
+        val skillStore = androidx.compose.runtime.remember { com.venomai.free.skills.SkillRuntime.store(context) }
+        val activeSkillCount = skillStore.listAll().count { it.enabled }
+        GlassCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onOpenSkillsStudio() },
+            borderAccent = VenomColors.EmeraldAccent.copy(alpha = 0.65f)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(VenomColors.EmeraldAccent.copy(alpha = 0.16f))
+                        .border(1.dp, VenomColors.EmeraldAccent.copy(alpha = 0.5f), RoundedCornerShape(14.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_layers),
+                        contentDescription = null,
+                        tint = VenomColors.EmeraldAccent,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "Venom Skills Studio",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = VenomColors.TextPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(VenomColors.EmeraldAccent.copy(alpha = 0.18f))
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "$activeSkillCount ACTIVE",
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = VenomColors.EmeraldAccent,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = "Built-in & custom SKILL.md library, .md/.zip import/export, secret scanner & permission guard",
                         style = MaterialTheme.typography.bodySmall,
                         color = VenomColors.TextSecondary
                     )
