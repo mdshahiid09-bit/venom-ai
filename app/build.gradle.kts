@@ -19,8 +19,8 @@ android {
         applicationId = "com.venomai.free"
         minSdk = 26
         targetSdk = 35
-        versionCode = 327
-        versionName = "1.0.326"
+        versionCode = 328
+        versionName = "1.0.327"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

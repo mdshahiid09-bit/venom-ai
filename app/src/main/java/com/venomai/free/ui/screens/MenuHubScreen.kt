@@ -1,8 +1,11 @@
 package com.venomai.free.ui.screens
 
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import com.venomai.free.ui.components.VenomSectionHeroBanner
-import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
 import com.venomai.free.BuildConfig
 import com.venomai.free.R
@@ -69,7 +72,7 @@ fun MenuHubScreen(
             accent = VenomColors.VioletAccent,
             title = "Customization",
             subtitle = "Choose from ${OrbStyle.entries.size} live ORB styles (${OrbStyle.freeOrbs.size} Free + ${OrbStyle.premiumOrbs.size} PRO) (${OrbStyle.fromId(uiState.settings.orbStyleId).displayName} active).",
-            badge = "ORB",
+            badge = "30 ORBS",
             onClick = { onNavigateSection(AppScreen.CustomizationSection) }
         )
 
@@ -176,7 +179,7 @@ fun MenuHubScreen(
             accent = androidx.compose.ui.graphics.Color(0xFFFFD54F),
             title = "Venom Lab",
             subtitle = "Advance power tools & studios — includes Venom Keyboard Studio (PRO / MAX).",
-            badge = "GOLDEN PREMIUM",
+            badge = "PREMIUM",
             onClick = { onNavigateSection(AppScreen.VenomLabSection) }
         )
 
@@ -196,7 +199,7 @@ fun MenuHubScreen(
             accent = VenomColors.CyanAccent,
             title = "Identity & Language Studio",
             subtitle = "User Gender (${uiState.userProfile.gender.ifBlank { "Set" }}) • Venom (${activeVenomGender.label}) • ${activeLang.name} & 108+ languages.",
-            badge = "108 LANG • FREE",
+            badge = "108 LANG",
             onClick = { onNavigateSection(AppScreen.IdentityLanguageStudioSection) }
         )
 
@@ -205,7 +208,7 @@ fun MenuHubScreen(
             accent = VenomColors.CyanAccent,
             title = "Cinematic Experience",
             subtitle = "Replay movie-style boot intro, switch AI voice persona & verify live setup.",
-            badge = "REPLAY • INTRO",
+            badge = "REPLAY",
             onClick = { com.venomai.free.ui.onboarding.cinematic.CinematicReplayController.triggerReplay() }
         )
 
@@ -214,7 +217,7 @@ fun MenuHubScreen(
             accent = VenomColors.EmeraldAccent,
             title = "Backup & Restore",
             subtitle = "Export/Share safe .json (${uiState.memories.size} memories • ${uiState.transcripts.size} chats • ${uiState.favoriteContacts.size} contacts) & merge-only restore.",
-            badge = "JSON • FREE",
+            badge = "JSON",
             onClick = { onNavigateSection(AppScreen.BackupRestoreSection) }
         )
 
@@ -223,7 +226,7 @@ fun MenuHubScreen(
             accent = VenomColors.CyanAccent,
             title = "Mode & Voices",
             subtitle = "Venom Swift / Soul / Deep Brain, Advanced Agentic & tap-to-preview Voices.",
-            badge = "BRAIN • VOICES",
+            badge = "BRAIN",
             onClick = { onNavigateSection(AppScreen.ModeVoicesSection) }
         )
 
@@ -250,7 +253,7 @@ fun MenuHubScreen(
             accent = VenomColors.CyanAccent,
             title = "Comms & Social Studio",
             subtitle = "Direct TLS Email SMTP, silence-only Message Alerts & 9:16 Daily Story Scheduler.",
-            badge = "EMAIL • SOCIAL",
+            badge = "EMAIL",
             onClick = { onNavigateSection(AppScreen.CommsSocialStudioSection) }
         )
 
@@ -287,7 +290,7 @@ fun MenuHubScreen(
                 accent = androidx.compose.ui.graphics.Color(0xFFF59E0B),
                 title = "Admin Command Center",
                 subtitle = "Creator Master Dashboard • Health Score, Plan Preview, Experimental Lab, Logs & Roadmap.",
-                badge = "CREATOR ADMIN",
+                badge = "ADMIN",
                 onClick = { onNavigateSection(AppScreen.AdminCommandCenterSection) }
             )
         }
@@ -312,7 +315,7 @@ fun MenuHubScreen(
             subtitle = if (uiState.ownerVoiceConfig.isEffectivelyLocked(uiState.enrolledOwners.size)) {
                 "Active (${uiState.enrolledOwners.size} owner) • Ignores non-owners, TV & ambient noise."
             } else {
-                "Biometric speaker lock & 10-sentence voiceprint enrollment."
+                "Biometric speaker lock & 5-sample voiceprint enrollment."
             },
             badge = if (!uiState.currentEntitlements().ownerVoiceIdAllowed) "PRO"
             else if (uiState.ownerVoiceConfig.isEffectivelyLocked(uiState.enrolledOwners.size)) "LOCKED"
@@ -431,5 +434,7 @@ fun MenuHubScreen(
             badge = "v${BuildConfig.VERSION_NAME}",
             onClick = { onNavigateSection(AppScreen.UpdatesSection) }
         )
+
+        Spacer(modifier = Modifier.height(116.dp))
     }
 }

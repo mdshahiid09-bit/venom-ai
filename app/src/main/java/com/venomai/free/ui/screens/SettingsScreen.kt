@@ -99,7 +99,7 @@ fun SettingsScreen(
             iconRes = R.drawable.ic_spark,
             accent = if (visionCfg.hasApiKey()) VenomColors.CyanAccent else VenomColors.AmberAccent,
             title = "Chat Image Vision AI",
-            subtitle = "Dedicated image analyzer (${visionCfg.provider.displayName} • ${visionCfg.effectiveModel()}).",
+            subtitle = "Dedicated image analyzer (${visionCfg.provider.displayName}).",
             badge = if (visionCfg.hasApiKey()) "VISION" else "SETUP",
             onClick = { onNavigateSection(AppScreen.ChatVisionSection) }
         )
@@ -184,7 +184,7 @@ fun SettingsScreen(
             accent = VenomColors.CyanAccent,
             title = "Identity & Language Studio",
             subtitle = "User Gender (${uiState.userProfile.gender.ifBlank { "Set" }}) • Venom (${activeVenomGender.label}) • ${activeLang.name} + 108+ languages.",
-            badge = "108 LANG • FREE",
+            badge = "108 LANG",
             onClick = { onNavigateSection(AppScreen.IdentityLanguageStudioSection) }
         )
 
@@ -193,7 +193,7 @@ fun SettingsScreen(
             accent = VenomColors.EmeraldAccent,
             title = "Backup & Restore",
             subtitle = "Safe .json export (${uiState.memories.size} memories • ${uiState.transcripts.size} chats • ${uiState.favoriteContacts.size} contacts) & merge-only restore.",
-            badge = "JSON • FREE",
+            badge = "JSON",
             onClick = { onNavigateSection(AppScreen.BackupRestoreSection) }
         )
 
@@ -202,8 +202,8 @@ fun SettingsScreen(
             iconRes = R.drawable.ic_spark,
             accent = VenomColors.VioletAccent,
             title = "Customization",
-            subtitle = "Live ORB style gallery — active: ${OrbStyle.fromId(uiState.settings.orbStyleId).displayName}.",
-            badge = "8 ORBS",
+            subtitle = "${OrbStyle.entries.size} live ORB styles (${OrbStyle.freeOrbs.size} Free + ${OrbStyle.premiumOrbs.size} PRO) — active: ${OrbStyle.fromId(uiState.settings.orbStyleId).displayName}.",
+            badge = "30 ORBS",
             onClick = { onNavigateSection(AppScreen.CustomizationSection) }
         )
 
@@ -213,7 +213,7 @@ fun SettingsScreen(
             accent = VenomColors.CyanAccent,
             title = "Voice Studio",
             subtitle = "Verified Male & Female Gemini Live voices — active: ${uiState.settings.voiceName}.",
-            badge = "STUDIO",
+            badge = "8 VOICES",
             onClick = { onNavigateSection(AppScreen.VoiceStudioSection) }
         )
 
@@ -479,7 +479,7 @@ fun SettingsScreen(
             accent = VenomColors.AmberAccent,
             title = "Thermal & Cooling Guard",
             subtitle = "Live °C sensor, ${uiState.settings.thermalWarningCelsius}°C/${uiState.settings.thermalAutoCoolCelsius}°C thresholds, auto-cool & Gemini alerts.",
-            badge = if (uiState.settings.thermalGuardEnabled) "${uiState.settings.thermalAutoCoolCelsius}°C GUARD" else "OFF",
+            badge = if (uiState.settings.thermalGuardEnabled) "${uiState.settings.thermalAutoCoolCelsius}°C" else "OFF",
             onClick = { onNavigateSection(AppScreen.ThermalCoolingSection) }
         )
 

@@ -166,7 +166,10 @@ fun VenomLabScreen(
                             text = "Venom Keyboard Studio",
                             style = MaterialTheme.typography.titleSmall,
                             color = VenomColors.TextPrimary,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Box(
@@ -180,7 +183,8 @@ fun VenomLabScreen(
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = statusColor,
-                                maxLines = 1
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -235,7 +239,10 @@ fun VenomLabScreen(
                             text = "Venom Skills Studio",
                             style = MaterialTheme.typography.titleSmall,
                             color = VenomColors.TextPrimary,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Box(
@@ -249,7 +256,8 @@ fun VenomLabScreen(
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = VenomColors.EmeraldAccent,
-                                maxLines = 1
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
