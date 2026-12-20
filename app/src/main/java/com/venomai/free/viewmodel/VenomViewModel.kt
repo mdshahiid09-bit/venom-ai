@@ -6818,6 +6818,9 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         if (state != LiveConnectionState.IDLE && state != LiveConnectionState.ERROR) {
             stopLiveSession()
         }
+        runCatching {
+            com.venomai.free.data.wakeword.WakeWordForegroundService.pauseForLive(getApplication())
+        }
     }
 
     private var batteryReceiver: android.content.BroadcastReceiver? = null
@@ -7687,15 +7690,40 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         _voiceGuardianUiState.update { it.copy(strictness = level) }
     }
 
+    fun verifyVoiceGuardianModels() {
+        viewModelScope.launch {
+            voiceGuardianAssetManager.verifyOnnxSessionsLoad()
+        }
+    }
+
+    suspend fun testVoiceGuardianSample(pcmBytes: ByteArray): com.venomai.free.voiceguardian.VerificationResult {
+        return voiceGuardianEngine.verifyPcm16Bytes(
+            pcmBytes = pcmBytes,
+            sampleRateHz = 16000,
+            minSpeechDurationMs = com.venomai.free.voiceguardian.VoiceGuardianMath.MIN_RUNTIME_IDLE_SPEECH_MS
+        )
+    }
+
     suspend fun processVoiceGuardianEnrollmentSample(
-        pcmBytes: ByteArray
+        pcmBytes: ByteArray,
+        expectedNeuralMode: Boolean? = null
     ): Pair<com.venomai.free.voiceguardian.EnrollmentQualityCheck, Pair<FloatArray?, Boolean>> {
-        return voiceGuardianEngine.evaluateEnrollmentPcm16Bytes(pcmBytes)
+        return voiceGuardianEngine.evaluateEnrollmentPcm16Bytes(
+            pcmBytes = pcmBytes,
+            expectedNeuralMode = expectedNeuralMode
+        )
     }
 
     fun saveVoiceGuardianEnrollment(samples: List<FloatArray>, usedNeuralOnnx: Boolean) {
+        if (!com.venomai.free.voiceguardian.VoiceGuardianMath.validateEnrollmentConsistency(samples)) {
+            return
+        }
         val centroid = com.venomai.free.voiceguardian.VoiceGuardianMath.computeCentroidEmbedding(samples) ?: return
-        voiceGuardianStore.saveOwnerEmbedding(centroid, usedNeuralOnnx = usedNeuralOnnx)
+        voiceGuardianStore.saveOwnerEmbedding(
+            embedding = centroid,
+            usedNeuralOnnx = usedNeuralOnnx,
+            sampleEmbeddings = samples
+        )
         voiceGuardianStore.setGuardianEnabled(true)
         _voiceGuardianUiState.update {
             it.copy(

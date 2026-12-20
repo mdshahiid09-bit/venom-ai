@@ -90,10 +90,14 @@ fun OwnerVoiceIdScreen(
     onOpenPlansLicense: () -> Unit,
     voiceGuardianState: com.venomai.free.voiceguardian.VoiceGuardianUiState = com.venomai.free.voiceguardian.VoiceGuardianUiState(),
     onDownloadVoiceGuardianModels: () -> Unit = {},
+    onVerifyVoiceGuardianModels: () -> Unit = {},
     onToggleVoiceGuardian: (Boolean) -> Unit = {},
     onChangeVoiceGuardianStrictness: (com.venomai.free.voiceguardian.GuardianStrictness) -> Unit = {},
-    onProcessVoiceGuardianSample: suspend (ByteArray) -> Pair<com.venomai.free.voiceguardian.EnrollmentQualityCheck, Pair<FloatArray?, Boolean>> = {
+    onProcessVoiceGuardianSample: suspend (ByteArray, Boolean?) -> Pair<com.venomai.free.voiceguardian.EnrollmentQualityCheck, Pair<FloatArray?, Boolean>> = { _, _ ->
         com.venomai.free.voiceguardian.EnrollmentQualityCheck(false, 0L, 0f, "Unavailable") to (null to false)
+    },
+    onTestVoiceGuardianSample: suspend (ByteArray) -> com.venomai.free.voiceguardian.VerificationResult = {
+        com.venomai.free.voiceguardian.VerificationResult(false, 0f, 0L, false, "Unavailable")
     },
     onSaveVoiceGuardianEnrollment: (List<FloatArray>, Boolean) -> Unit = { _, _ -> },
     onDeleteVoiceGuardianProfile: () -> Unit = {}
@@ -104,7 +108,7 @@ fun OwnerVoiceIdScreen(
     var reEnrollOwnerId by remember { mutableStateOf<String?>(null) }
     var wizardOwnerName by remember { mutableStateOf("") }
     var wizardLanguage by remember { mutableStateOf(EnrollmentLanguage.HINGLISH) }
-    var wizardStepIndex by remember { mutableIntStateOf(-1) } // -1 = Setup + Room Calibration, 0..9 = 10 sentences
+    var wizardStepIndex by remember { mutableIntStateOf(-1) } // -1 = Setup + Room Calibration, 0..4 = 5 sentences
     var roomNoiseFloor by remember { mutableFloatStateOf(0.005f) }
     var isCalibratingNoise by remember { mutableStateOf(false) }
     var isRecordingStep by remember { mutableStateOf(false) }
@@ -164,9 +168,11 @@ fun OwnerVoiceIdScreen(
             recorder = recorder,
             onPauseLiveMic = onPauseLiveMic,
             onDownloadModels = onDownloadVoiceGuardianModels,
+            onVerifyModels = onVerifyVoiceGuardianModels,
             onToggleEnabled = onToggleVoiceGuardian,
             onChangeStrictness = onChangeVoiceGuardianStrictness,
             onProcessEnrollmentSample = onProcessVoiceGuardianSample,
+            onTestVoiceSample = onTestVoiceGuardianSample,
             onSaveEnrollment = onSaveVoiceGuardianEnrollment,
             onDeleteVoiceprint = onDeleteVoiceGuardianProfile
         )
@@ -211,7 +217,7 @@ fun OwnerVoiceIdScreen(
                     }
 
                     Text(
-                        text = "Unlock Owner-Only Voice Lock, 10-sentence multilingual voiceprint enrollment, Anti-TV / Anti-Cough rejection, and zero-delay speaker verification with Venom AI PRO or MAX.",
+                        text = "Unlock Owner-Only Voice Lock, 5-sentence multilingual voiceprint enrollment, Anti-TV / Anti-Cough rejection, and zero-delay speaker verification with Venom AI PRO or MAX.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = VenomColors.TextSecondary
                     )
@@ -241,7 +247,7 @@ fun OwnerVoiceIdScreen(
 
         if (showWizard) {
             val sentences = remember(wizardLanguage) {
-                OwnerVoiceEnrollmentSentences.sentencesFor(wizardLanguage)
+                OwnerVoiceEnrollmentSentences.sentencesFor(wizardLanguage).take(5)
             }
 
             GlassCard(
@@ -256,13 +262,13 @@ fun OwnerVoiceIdScreen(
                     ) {
                         Column {
                             Text(
-                                text = if (reEnrollOwnerId != null) "Re-enroll Owner Voice" else "10-Step Voice Enrollment",
+                                text = if (reEnrollOwnerId != null) "Re-enroll Owner Voice" else "5-Step Voice Enrollment",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = VenomColors.TextPrimary
                             )
                             Text(
-                                text = if (wizardStepIndex < 0) "Step 0: Setup & Room Calibration" else "Sentence ${wizardStepIndex + 1} of 10",
+                                text = if (wizardStepIndex < 0) "Step 0: Setup & Room Calibration" else "Sentence ${wizardStepIndex + 1} of 5",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = ClayColors.AccentBlue
                             )
@@ -282,7 +288,7 @@ fun OwnerVoiceIdScreen(
 
                     if (wizardStepIndex >= 0) {
                         LinearProgressIndicator(
-                            progress = { (wizardStepIndex + 1) / 10f },
+                            progress = { (wizardStepIndex + 1) / 5f },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(6.dp)
@@ -369,7 +375,7 @@ fun OwnerVoiceIdScreen(
                             colors = ButtonDefaults.buttonColors(containerColor = ClayColors.AccentBlue)
                         ) {
                             Text(
-                                text = if (isCalibratingNoise) "Calibrating Room Noise..." else "Calibrate & Start (10 Sentences)",
+                                text = if (isCalibratingNoise) "Calibrating Room Noise..." else "Calibrate & Start (5 Sentences)",
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
@@ -426,7 +432,11 @@ fun OwnerVoiceIdScreen(
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(
                                         text = if (fb.passed) {
-                                            "Verified (${fb.clarityScore}% clarity • ${fb.snrDb.toInt()} dB SNR • ${fb.wordMatchPercent}% match)"
+                                            if (fb.wordMatchPercent >= 0) {
+                                                "Verified (${fb.clarityScore}% clarity • ${fb.snrDb.toInt()} dB SNR • ${fb.wordMatchPercent}% match)"
+                                            } else {
+                                                "Audio Verified (${fb.clarityScore}% clarity • ${fb.snrDb.toInt()} dB SNR • Offline word check N/A)"
+                                            }
                                         } else {
                                             fb.rejectionReason ?: "Rejected — please try again."
                                         },
@@ -464,8 +474,8 @@ fun OwnerVoiceIdScreen(
                                 } else {
                                     isRecordingStep = false
                                     isVerifyingStep = true
-                                    val pcm = recorder.stopCaptureAndGetPcm()
                                     scope.launch {
+                                        val pcm = recorder.awaitStopCaptureAndGetPcm()
                                         val result = recorder.verifyEnrollmentRecording(
                                             pcm16Le = pcm,
                                             expectedSentence = prompt.sentence,
@@ -480,7 +490,7 @@ fun OwnerVoiceIdScreen(
                                             if (result.pitchHz > 0f) collectedPitches.add(result.pitchHz)
                                             collectedSnrs.add(result.snrDb)
 
-                                            if (wizardStepIndex >= 9) {
+                                            if (wizardStepIndex >= sentences.lastIndex) {
                                                 val merged = SpeakerEmbeddingEngine.mergeEmbeddings(collectedEmbeddings.toList())
                                                 val avgQuality = if (collectedClarities.isNotEmpty()) collectedClarities.average().toInt() else 85
                                                 val avgPitch = if (collectedPitches.isNotEmpty()) collectedPitches.average().toFloat() else 0f
@@ -505,7 +515,6 @@ fun OwnerVoiceIdScreen(
                                                 showWizard = false
                                             } else {
                                                 wizardStepIndex++
-                                                stepFeedback = null
                                             }
                                         }
                                     }
@@ -708,7 +717,7 @@ fun OwnerVoiceIdScreen(
 
                 if (enrolledOwners.isEmpty()) {
                     Text(
-                        text = "No voices enrolled yet. Tap '+ Add Owner' to complete the 10-sentence voiceprint setup.",
+                        text = "No voices enrolled yet. Tap '+ Add Owner' to complete the 5-sentence voiceprint setup.",
                         style = MaterialTheme.typography.bodySmall,
                         color = VenomColors.TextSecondary
                     )
@@ -848,15 +857,17 @@ fun OwnerVoiceIdScreen(
                                 }
                             } else {
                                 isTestingVoice = false
-                                val pcm = recorder.stopCaptureAndGetPcm()
-                                val decision = SpeakerEmbeddingEngine.verifyRecordedSampleThroughGate(
-                                    pcm16Le = pcm,
-                                    enrolledOwners = enrolledOwners,
-                                    config = config,
-                                    isBluetoothMic = false,
-                                    ambientNoiseFloor = roomNoiseFloor
-                                )
-                                lastTestDecision = decision
+                                scope.launch {
+                                    val pcm = recorder.awaitStopCaptureAndGetPcm()
+                                    val decision = SpeakerEmbeddingEngine.verifyRecordedSampleThroughGate(
+                                        pcm16Le = pcm,
+                                        enrolledOwners = enrolledOwners,
+                                        config = config,
+                                        isBluetoothMic = false,
+                                        ambientNoiseFloor = roomNoiseFloor
+                                    )
+                                    lastTestDecision = decision
+                                }
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),

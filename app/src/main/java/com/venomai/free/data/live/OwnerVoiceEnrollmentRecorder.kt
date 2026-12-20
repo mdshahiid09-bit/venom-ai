@@ -37,6 +37,7 @@ class OwnerVoiceEnrollmentRecorder(context: Context) {
 
     private val appContext = context.applicationContext
     private val isRecordingFlag = AtomicBoolean(false)
+    private val isCaptureLoopRunning = AtomicBoolean(false)
     private val recordedBuffer = ByteArrayOutputStream()
 
     @SuppressLint("MissingPermission")
@@ -93,6 +94,7 @@ class OwnerVoiceEnrollmentRecorder(context: Context) {
         onError: (String) -> Unit
     ) = withContext(Dispatchers.IO) {
         if (!isRecordingFlag.compareAndSet(false, true)) return@withContext
+        isCaptureLoopRunning.set(true)
         synchronized(recordedBuffer) {
             recordedBuffer.reset()
         }
@@ -112,6 +114,7 @@ class OwnerVoiceEnrollmentRecorder(context: Context) {
                 minBuf
             )
         } catch (e: Exception) {
+            isCaptureLoopRunning.set(false)
             isRecordingFlag.set(false)
             onError(e.localizedMessage ?: "Microphone unavailable.")
             return@withContext
@@ -119,6 +122,7 @@ class OwnerVoiceEnrollmentRecorder(context: Context) {
 
         if (record.state != AudioRecord.STATE_INITIALIZED) {
             record.release()
+            isCaptureLoopRunning.set(false)
             isRecordingFlag.set(false)
             onError("Microphone failed to initialize for enrollment.")
             return@withContext
@@ -148,10 +152,22 @@ class OwnerVoiceEnrollmentRecorder(context: Context) {
             onError(e.localizedMessage ?: "Recording interrupted.")
         } finally {
             isRecordingFlag.set(false)
+            isCaptureLoopRunning.set(false)
             onAmplitude(0f)
             try { ns?.release() } catch (_: Exception) {}
             try { record.stop() } catch (_: Exception) {}
             try { record.release() } catch (_: Exception) {}
+        }
+    }
+
+    suspend fun awaitStopCaptureAndGetPcm(): ByteArray = withContext(Dispatchers.IO) {
+        isRecordingFlag.set(false)
+        val deadline = System.currentTimeMillis() + 380L
+        while (isCaptureLoopRunning.get() && System.currentTimeMillis() < deadline) {
+            kotlinx.coroutines.delay(15L)
+        }
+        synchronized(recordedBuffer) {
+            recordedBuffer.toByteArray()
         }
     }
 
@@ -246,15 +262,15 @@ class OwnerVoiceEnrollmentRecorder(context: Context) {
             )
         }
 
-        // Offline / pre-API-33 fallback: DSP clarity + syllable cadence verified
+        // Offline / pre-API-33 fallback: HONEST reporting (never fake 100% word match)
         EnrollmentStepCheckResult(
             passed = true,
             clarityScore = quality.clarityScorePercent,
             snrDb = quality.snrDb,
             voicedRatio = quality.voicedRatio,
             clippingRatio = quality.clippingRatio,
-            wordMatchPercent = 100,
-            recognizedText = "DSP Clarity Verified",
+            wordMatchPercent = -1,
+            recognizedText = "Audio Quality Verified (Offline — Word Check Unavailable)",
             rejectionReason = null,
             embedding = quality.embedding,
             pitchHz = quality.avgPitchHz

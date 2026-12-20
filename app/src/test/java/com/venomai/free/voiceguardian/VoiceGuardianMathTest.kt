@@ -92,4 +92,62 @@ class VoiceGuardianMathTest {
         assertTrue(speechCheck.passed)
         assertTrue(speechCheck.speechDurationMs >= VoiceGuardianMath.MIN_SPEECH_DURATION_MS)
     }
+
+    @Test
+    fun evaluateScore_runtimeStreamingWindowAllowsOwnerAndBlocksNonOwner() {
+        // 480ms live idle window must pass matching owner with MIN_RUNTIME_IDLE_SPEECH_MS (280ms)
+        val idlePass = VoiceGuardianMath.evaluateScore(
+            similarity = 0.62f,
+            strictness = GuardianStrictness.MEDIUM,
+            speechDurationMs = 420L,
+            usedNeuralOnnx = true,
+            minSpeechDurationMs = VoiceGuardianMath.MIN_RUNTIME_IDLE_SPEECH_MS
+        )
+        assertTrue(idlePass.isOwner)
+        assertTrue(idlePass.reason.contains("Owner verified"))
+
+        // Non-owner must be strictly blocked with honest similarity score
+        val idleReject = VoiceGuardianMath.evaluateScore(
+            similarity = 0.41f,
+            strictness = GuardianStrictness.MEDIUM,
+            speechDurationMs = 420L,
+            usedNeuralOnnx = true,
+            minSpeechDurationMs = VoiceGuardianMath.MIN_RUNTIME_IDLE_SPEECH_MS
+        )
+        assertFalse(idleReject.isOwner)
+        assertTrue(idleReject.reason.contains("Non-owner blocked"))
+
+        // 200ms barge-in window must work with MIN_RUNTIME_BARGE_IN_SPEECH_MS (140ms)
+        val bargePass = VoiceGuardianMath.evaluateScore(
+            similarity = 0.68f,
+            strictness = GuardianStrictness.HIGH,
+            speechDurationMs = 180L,
+            usedNeuralOnnx = true,
+            minSpeechDurationMs = VoiceGuardianMath.MIN_RUNTIME_BARGE_IN_SPEECH_MS
+        )
+        assertTrue(bargePass.isOwner)
+    }
+
+    @Test
+    fun validateEnrollmentConsistency_rejectsMixedNeuralAndMfccDimensions() {
+        val neuralVec = FloatArray(192) { 0.1f }
+        val mfccVec = FloatArray(56) { 0.1f }
+        assertTrue(VoiceGuardianMath.validateEnrollmentConsistency(List(5) { neuralVec }))
+        assertFalse(VoiceGuardianMath.validateEnrollmentConsistency(listOf(neuralVec, mfccVec)))
+        assertFalse(VoiceGuardianMath.validateEnrollmentConsistency(emptyList()))
+    }
+
+    @Test
+    fun computeBestMatchSimilarity_blendsCentroidAndBestEnrolledSample() {
+        val s1 = floatArrayOf(1f, 0f, 0f)
+        val s2 = floatArrayOf(0.8f, 0.6f, 0f)
+        val centroid = VoiceGuardianMath.computeCentroidEmbedding(listOf(s1, s2))!!
+        val ownerCandidate = floatArrayOf(1f, 0f, 0f)
+        val impostorCandidate = floatArrayOf(0f, 0f, 1f)
+
+        val ownerScore = VoiceGuardianMath.computeBestMatchSimilarity(ownerCandidate, centroid, listOf(s1, s2))
+        val impostorScore = VoiceGuardianMath.computeBestMatchSimilarity(impostorCandidate, centroid, listOf(s1, s2))
+        assertTrue(ownerScore > 0.9f)
+        assertEquals(0.0f, impostorScore, 1e-4f)
+    }
 }

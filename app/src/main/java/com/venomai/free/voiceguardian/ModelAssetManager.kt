@@ -49,6 +49,7 @@ class ModelAssetManager(context: Context) {
     @Volatile private var ortEnv: OrtEnvironment? = null
     @Volatile private var vadSession: OrtSession? = null
     @Volatile private var speakerSession: OrtSession? = null
+    @Volatile private var lastLoadError: String? = null
     private val sessionLock = Any()
 
     init {
@@ -59,26 +60,50 @@ class ModelAssetManager(context: Context) {
     fun speakerModelFile(): File = File(modelsDir, SPEAKER_MODEL_FILENAME)
 
     fun refreshStatus(): VoiceGuardianModelStatus {
-        copyBundledAssetIfPresent(SILERO_VAD_FILENAME, vadModelFile())
-        copyBundledAssetIfPresent(SPEAKER_MODEL_FILENAME, speakerModelFile())
+        copyBundledAssetIfPresent(SILERO_VAD_FILENAME, vadModelFile(), MIN_VAD_BYTES)
+        copyBundledAssetIfPresent(SPEAKER_MODEL_FILENAME, speakerModelFile(), MIN_SPEAKER_BYTES)
 
         val vadOk = vadModelFile().let { it.exists() && it.length() > MIN_VAD_BYTES }
         val spkOk = speakerModelFile().let { it.exists() && it.length() > MIN_SPEAKER_BYTES }
+        val vadLoaded = vadSession != null
+        val spkLoaded = speakerSession != null
         val next = VoiceGuardianModelStatus(
             sileroVadReady = vadOk,
             speakerModelReady = spkOk,
             isDownloading = false,
             downloadProgress = if (vadOk && spkOk) 1f else 0f,
             statusText = when {
-                vadOk && spkOk -> "Neural ONNX Ready (Silero VAD + TitaNet-Small)"
+                vadLoaded && spkLoaded -> "Neural ONNX Loaded & Verified (Silero VAD + TitaNet-Small)"
+                vadOk && spkOk -> "ONNX files downloaded — session will verify on first run"
                 vadOk -> "Silero VAD ready — TitaNet-Small download pending"
                 spkOk -> "TitaNet-Small ready — Silero VAD download pending"
-                else -> "Neural ONNX not downloaded yet (safe MFCC fallback active)"
+                else -> "Neural ONNX not downloaded (Offline MFCC active)"
             },
-            errorMessage = null
+            errorMessage = lastLoadError
         )
         _status.value = next
         return next
+    }
+
+    suspend fun verifyOnnxSessionsLoad(): VoiceGuardianModelStatus = withContext(Dispatchers.IO) {
+        refreshStatus()
+        val vadFile = vadModelFile()
+        val spkFile = speakerModelFile()
+        val vadLoaded = if (vadFile.exists() && vadFile.length() > MIN_VAD_BYTES) getOrCreateVadSession() != null else false
+        val spkLoaded = if (spkFile.exists() && spkFile.length() > MIN_SPEAKER_BYTES) getOrCreateSpeakerSession() != null else false
+        val next = _status.value.copy(
+            sileroVadReady = vadFile.exists() && vadFile.length() > MIN_VAD_BYTES && vadLoaded,
+            speakerModelReady = spkFile.exists() && spkFile.length() > MIN_SPEAKER_BYTES && spkLoaded,
+            statusText = when {
+                vadLoaded && spkLoaded -> "Neural ONNX Loaded & Verified (Silero VAD + TitaNet-Small)"
+                lastLoadError != null -> "ONNX Load Failed — Offline MFCC Fallback Active"
+                !vadFile.exists() && !spkFile.exists() -> "Neural ONNX not downloaded (Offline MFCC active)"
+                else -> "Partial ONNX ready (VAD=${if (vadLoaded) "OK" else "NO"}, TitaNet=${if (spkLoaded) "OK" else "NO"})"
+            },
+            errorMessage = lastLoadError
+        )
+        _status.value = next
+        next
     }
 
     suspend fun downloadMissingModels(): Result<Unit> = withContext(Dispatchers.IO) {
@@ -118,6 +143,7 @@ class ModelAssetManager(context: Context) {
 
             refreshStatus()
             if (_status.value.allModelsReady) {
+                verifyOnnxSessionsLoad()
                 Result.success(Unit)
             } else {
                 val msg = "Downloaded ONNX files failed size verification."
@@ -135,10 +161,13 @@ class ModelAssetManager(context: Context) {
         }
     }
 
+    fun getLastLoadError(): String? = lastLoadError
+
     fun getOrCreateEnvironment(): OrtEnvironment? = synchronized(sessionLock) {
         try {
             ortEnv ?: OrtEnvironment.getEnvironment().also { ortEnv = it }
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            lastLoadError = "ORT init error: ${t.javaClass.simpleName}: ${t.localizedMessage ?: "unknown"}"
             null
         }
     }
@@ -152,8 +181,12 @@ class ModelAssetManager(context: Context) {
             val opts = OrtSession.SessionOptions().apply {
                 setIntraOpNumThreads(1)
             }
-            env.createSession(file.absolutePath, opts).also { vadSession = it }
-        } catch (_: Throwable) {
+            env.createSession(file.absolutePath, opts).also {
+                vadSession = it
+                lastLoadError = null
+            }
+        } catch (t: Throwable) {
+            lastLoadError = "Silero VAD load failed: ${t.javaClass.simpleName}: ${t.localizedMessage ?: "corrupt model"}"
             null
         }
     }
@@ -167,8 +200,12 @@ class ModelAssetManager(context: Context) {
             val opts = OrtSession.SessionOptions().apply {
                 setIntraOpNumThreads(2)
             }
-            env.createSession(file.absolutePath, opts).also { speakerSession = it }
-        } catch (_: Throwable) {
+            env.createSession(file.absolutePath, opts).also {
+                speakerSession = it
+                lastLoadError = null
+            }
+        } catch (t: Throwable) {
+            lastLoadError = "TitaNet load failed: ${t.javaClass.simpleName}: ${t.localizedMessage ?: "corrupt model"}"
             null
         }
     }
@@ -180,8 +217,8 @@ class ModelAssetManager(context: Context) {
         speakerSession = null
     }
 
-    private fun copyBundledAssetIfPresent(assetName: String, target: File) {
-        if (target.exists() && target.length() > MIN_VAD_BYTES) return
+    private fun copyBundledAssetIfPresent(assetName: String, target: File, minBytes: Long) {
+        if (target.exists() && target.length() > minBytes) return
         try {
             appContext.assets.open(assetName).use { input ->
                 val tmp = File(target.parentFile, "${target.name}.tmp")

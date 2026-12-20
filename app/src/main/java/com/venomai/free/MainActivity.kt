@@ -1136,9 +1136,13 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                         onOpenPlansLicense = { viewModel.navigateTo(AppScreen.PlansLicenseSection) },
                         voiceGuardianState = voiceGuardianState,
                         onDownloadVoiceGuardianModels = { viewModel.downloadVoiceGuardianModels() },
+                        onVerifyVoiceGuardianModels = { viewModel.verifyVoiceGuardianModels() },
                         onToggleVoiceGuardian = { viewModel.setVoiceGuardianEnabled(it) },
                         onChangeVoiceGuardianStrictness = { viewModel.setVoiceGuardianStrictness(it) },
-                        onProcessVoiceGuardianSample = { viewModel.processVoiceGuardianEnrollmentSample(it) },
+                        onProcessVoiceGuardianSample = { pcm, expectedNeural ->
+                            viewModel.processVoiceGuardianEnrollmentSample(pcm, expectedNeural)
+                        },
+                        onTestVoiceGuardianSample = { pcm -> viewModel.testVoiceGuardianSample(pcm) },
                         onSaveVoiceGuardianEnrollment = { samples, neural ->
                             viewModel.saveVoiceGuardianEnrollment(samples, neural)
                         },

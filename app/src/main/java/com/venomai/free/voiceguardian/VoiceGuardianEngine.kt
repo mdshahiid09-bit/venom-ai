@@ -23,13 +23,17 @@ class VoiceGuardianEngine(
     private val profileStore: VoiceProfileStore
 ) {
 
+    @Volatile var lastRuntimeError: String? = null
+        private set
+
     fun isGateActive(): Boolean = profileStore.isGuardianEnabled() && profileStore.hasEnrolledVoice()
 
     fun currentThreshold(): Float = profileStore.getStrictnessLevel().threshold
 
     fun evaluateEnrollmentPcm16Bytes(
         pcmBytes: ByteArray,
-        sampleRateHz: Int = VoiceGuardianMath.TARGET_SAMPLE_RATE_HZ
+        sampleRateHz: Int = VoiceGuardianMath.TARGET_SAMPLE_RATE_HZ,
+        expectedNeuralMode: Boolean? = null
     ): Pair<EnrollmentQualityCheck, Pair<FloatArray?, Boolean>> {
         val rawFloat = VoiceGuardianMath.pcm16BytesToNormalizedFloat(pcmBytes)
         val audio16k = VoiceGuardianMath.resampleTo16kHz(rawFloat, sampleRateHz)
@@ -38,13 +42,26 @@ class VoiceGuardianEngine(
         if (!quality.passed) {
             return quality to (null to false)
         }
-        val neural = extractNeuralEmbedding(speech)
-        if (neural != null) {
-            return quality to (neural to true)
+        val tryNeural = expectedNeuralMode ?: true
+        if (tryNeural) {
+            val neural = extractNeuralEmbedding(speech)
+            if (neural != null && neural.isNotEmpty()) {
+                return quality to (VoiceGuardianMath.l2Normalize(neural) to true)
+            }
+            if (expectedNeuralMode == true) {
+                return EnrollmentQualityCheck(
+                    passed = false,
+                    speechDurationMs = quality.speechDurationMs,
+                    rmsEnergy = quality.rmsEnergy,
+                    reason = "TitaNet ONNX failed on this sample (${lastRuntimeError ?: "runtime error"}). Please retry so all 5 samples match."
+                ) to (null to false)
+            }
         }
-        val mfcc = SpeakerEmbeddingEngine.extractEmbedding(pcmBytes, pcmBytes.size)
-        if (mfcc != null) {
-            return quality to (VoiceGuardianMath.l2Normalize(mfcc) to false)
+        if (expectedNeuralMode == false || expectedNeuralMode == null) {
+            val mfcc = SpeakerEmbeddingEngine.extractEmbedding(pcmBytes, pcmBytes.size)
+            if (mfcc != null) {
+                return quality to (VoiceGuardianMath.l2Normalize(mfcc) to false)
+            }
         }
         return EnrollmentQualityCheck(
             passed = false,
@@ -73,7 +90,8 @@ class VoiceGuardianEngine(
 
     fun verifyPcm16(
         pcm: ShortArray,
-        sampleRateHz: Int = VoiceGuardianMath.TARGET_SAMPLE_RATE_HZ
+        sampleRateHz: Int = VoiceGuardianMath.TARGET_SAMPLE_RATE_HZ,
+        minSpeechDurationMs: Long = VoiceGuardianMath.MIN_SPEECH_DURATION_MS
     ): VerificationResult {
         val ownerEmbedding = profileStore.getOwnerEmbedding()
             ?: return VerificationResult(
@@ -84,12 +102,13 @@ class VoiceGuardianEngine(
                 reason = "No owner voice enrolled (pass-through)"
             )
         val rawFloat = VoiceGuardianMath.pcm16ToNormalizedFloat(pcm)
-        return verifyNormalizedFloat(rawFloat, sampleRateHz, ownerEmbedding)
+        return verifyNormalizedFloat(rawFloat, sampleRateHz, ownerEmbedding, minSpeechDurationMs)
     }
 
     fun verifyPcm16Bytes(
         pcmBytes: ByteArray,
-        sampleRateHz: Int = VoiceGuardianMath.TARGET_SAMPLE_RATE_HZ
+        sampleRateHz: Int = VoiceGuardianMath.TARGET_SAMPLE_RATE_HZ,
+        minSpeechDurationMs: Long = VoiceGuardianMath.MIN_SPEECH_DURATION_MS
     ): VerificationResult {
         val ownerEmbedding = profileStore.getOwnerEmbedding()
             ?: return VerificationResult(
@@ -100,25 +119,27 @@ class VoiceGuardianEngine(
                 reason = "No owner voice enrolled (pass-through)"
             )
         val rawFloat = VoiceGuardianMath.pcm16BytesToNormalizedFloat(pcmBytes)
-        return verifyNormalizedFloat(rawFloat, sampleRateHz, ownerEmbedding)
+        return verifyNormalizedFloat(rawFloat, sampleRateHz, ownerEmbedding, minSpeechDurationMs)
     }
 
     private fun verifyNormalizedFloat(
         rawFloat: FloatArray,
         sampleRateHz: Int,
-        ownerEmbedding: FloatArray
+        ownerEmbedding: FloatArray,
+        minSpeechDurationMs: Long
     ): VerificationResult {
         val audio16k = VoiceGuardianMath.resampleTo16kHz(rawFloat, sampleRateHz)
         val speech = isolateSpeech(audio16k)
         val speechDurationMs = (speech.size * 1000L) / VoiceGuardianMath.TARGET_SAMPLE_RATE_HZ
         val strictness = profileStore.getStrictnessLevel()
 
-        if (speechDurationMs < VoiceGuardianMath.MIN_SPEECH_DURATION_MS) {
+        if (speechDurationMs < minSpeechDurationMs) {
             return VoiceGuardianMath.evaluateScore(
                 similarity = 0f,
                 strictness = strictness,
                 speechDurationMs = speechDurationMs,
-                usedNeuralOnnx = profileStore.isNeuralEmbedding()
+                usedNeuralOnnx = profileStore.isNeuralEmbedding(),
+                minSpeechDurationMs = minSpeechDurationMs
             )
         }
 
@@ -132,13 +153,14 @@ class VoiceGuardianEngine(
                 candidate = VoiceGuardianMath.l2Normalize(neural)
                 usedNeural = true
             } else {
-                // Safe fallback: if neural session unavailable at runtime, never crash
+                // STRICT FAIL-CLOSED: When Owner Mode is ON, never allow unverified audio through on ONNX failure
+                val err = lastRuntimeError ?: assetManager.getLastLoadError() ?: "ONNX session unavailable"
                 return VerificationResult(
-                    isOwner = true,
-                    score = 1f,
+                    isOwner = false,
+                    score = 0f,
                     speechDurationMs = speechDurationMs,
                     usedNeuralOnnx = false,
-                    reason = "Neural ONNX runtime unavailable — safe pass-through"
+                    reason = "Blocked (Owner Mode fail-safe: $err)"
                 )
             }
         } else {
@@ -154,16 +176,22 @@ class VoiceGuardianEngine(
                 score = 0f,
                 speechDurationMs = speechDurationMs,
                 usedNeuralOnnx = usedNeural,
-                reason = "Could not extract valid speaker embedding"
+                reason = "Blocked (could not extract valid speaker embedding)"
             )
         }
 
-        val similarity = VoiceGuardianMath.cosineSimilarity(candidate, ownerEmbedding)
+        val enrolledSamples = profileStore.getOwnerSampleEmbeddings()
+        val similarity = VoiceGuardianMath.computeBestMatchSimilarity(
+            candidate = candidate,
+            ownerCentroid = ownerEmbedding,
+            ownerSamples = enrolledSamples
+        )
         return VoiceGuardianMath.evaluateScore(
             similarity = similarity,
             strictness = strictness,
             speechDurationMs = speechDurationMs,
-            usedNeuralOnnx = usedNeural
+            usedNeuralOnnx = usedNeural,
+            minSpeechDurationMs = minSpeechDurationMs
         )
     }
 
@@ -230,7 +258,8 @@ class VoiceGuardianEngine(
                 }
                 out
             }
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            lastRuntimeError = "Silero VAD fallback: ${t.javaClass.simpleName}"
             VoiceGuardianMath.isolateSpeechByEnergy(audio16k)
         }
     }
@@ -238,7 +267,7 @@ class VoiceGuardianEngine(
     private fun extractNeuralEmbedding(speech16k: FloatArray): FloatArray? {
         val env = assetManager.getOrCreateEnvironment() ?: return null
         val session = assetManager.getOrCreateSpeakerSession() ?: return null
-        if (speech16k.size < 4000) return null
+        if (speech16k.size < 2240) return null // ~140ms min for short streaming windows
 
         return try {
             // Cap to 12 seconds max to stay fast & well within TitaNet frame bounds
@@ -281,12 +310,13 @@ class VoiceGuardianEngine(
                         }
                     }
                     best ?: flattenFloatTensor(res[max(0, res.size() - 1)].value)
-                }
+                }?.also { lastRuntimeError = null }
             } finally {
                 featTensor.close()
                 lenTensor.close()
             }
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            lastRuntimeError = "TitaNet error: ${t.javaClass.simpleName}: ${t.localizedMessage ?: "inference failed"}"
             null
         }
     }

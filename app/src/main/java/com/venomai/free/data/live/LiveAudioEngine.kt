@@ -349,9 +349,10 @@ class LiveAudioEngine(
                         continue
                     }
 
-                    val voiceGuardian = voiceGuardianEngineRef.get()
-                    val voiceGuardianActive = voiceGuardian?.isGateActive() == true
                     val ownerConfig = ownerVoiceConfigRef.get()
+                    val ownerTemporarilyPaused = ownerConfig.isTemporarilyPaused(now)
+                    val voiceGuardian = voiceGuardianEngineRef.get()
+                    val voiceGuardianActive = !ownerTemporarilyPaused && voiceGuardian?.isGateActive() == true
                     val enrolledOwners = enrolledOwnersRef.get()
                     val ownerGateActive = voiceGuardianActive || ownerConfig.isEffectivelyLocked(enrolledOwners.size, now)
 
@@ -477,9 +478,7 @@ class LiveAudioEngine(
                                             ambientFloor = analysis.noiseFloor
                                         )
                                         val bargeReqId = if (decision.allowed) "vt_" + UUID.randomUUID().toString().replace("-", "").take(8) else null
-                                        if (!(voiceGuardianActive && !decision.allowed)) {
-                                            onVoiceGateDecision(decision, analysis.noiseFloor, decision.allowed, bargeReqId)
-                                        }
+                                        onVoiceGateDecision(decision, analysis.noiseFloor, decision.allowed, bargeReqId)
                                         if (decision.allowed) {
                                             if (decision.matchedOwnerId != "voice_guardian_owner") {
                                                 maybeAutoAdaptOwner(bargePreBuffer, decision, ownerConfig)
@@ -635,7 +634,11 @@ class LiveAudioEngine(
                                 nowMs = now,
                                 verifyWindowFn = { combinedPcm ->
                                     if (voiceGuardianActive && voiceGuardian != null) {
-                                        val vg = voiceGuardian.verifyPcm16Bytes(combinedPcm, INPUT_SAMPLE_RATE)
+                                        val vg = voiceGuardian.verifyPcm16Bytes(
+                                            pcmBytes = combinedPcm,
+                                            sampleRateHz = INPUT_SAMPLE_RATE,
+                                            minSpeechDurationMs = com.venomai.free.voiceguardian.VoiceGuardianMath.MIN_RUNTIME_IDLE_SPEECH_MS
+                                        )
                                         VoiceVerificationDecision(
                                             allowed = vg.isOwner,
                                             similarity = vg.score,
@@ -652,7 +655,7 @@ class LiveAudioEngine(
                                             config = ownerConfig,
                                             isAiSpeaking = false,
                                             isBluetoothMic = bluetoothMicActiveFlag.get(),
-                                            ambientNoiseFloor = analysis.noiseFloor * (8000f / 32768f)
+                                            ambientNoiseFloor = analysis.noiseFloor
                                         )
                                     }
                                 }
@@ -693,9 +696,7 @@ class LiveAudioEngine(
                                 is VoiceGateStateMachine.FrameOutcome.DropSilence -> {
                                     talkConfirmStreak = 0
                                     outcome.decision?.let { d ->
-                                        if (!(voiceGuardianActive && !d.allowed)) {
-                                            onVoiceGateDecision(d, analysis.noiseFloor, false, null)
-                                        }
+                                        onVoiceGateDecision(d, analysis.noiseFloor, false, null)
                                     }
                                     onSpeechConfidenceFrame(false, analysis.speechConfidence)
                                     onInputAmplitude(0f)
@@ -904,7 +905,12 @@ class LiveAudioEngine(
         val pcm = out.toByteArray()
         val guardian = voiceGuardianEngineRef.get()
         if (guardian != null && guardian.isGateActive()) {
-            val vg = guardian.verifyPcm16Bytes(pcm, INPUT_SAMPLE_RATE)
+            val minMs = if (isAiSpeaking) {
+                com.venomai.free.voiceguardian.VoiceGuardianMath.MIN_RUNTIME_BARGE_IN_SPEECH_MS
+            } else {
+                com.venomai.free.voiceguardian.VoiceGuardianMath.MIN_RUNTIME_IDLE_SPEECH_MS
+            }
+            val vg = guardian.verifyPcm16Bytes(pcm, INPUT_SAMPLE_RATE, minSpeechDurationMs = minMs)
             return VoiceVerificationDecision(
                 allowed = vg.isOwner,
                 similarity = vg.score,
@@ -921,7 +927,7 @@ class LiveAudioEngine(
             config = config,
             isAiSpeaking = isAiSpeaking,
             isBluetoothMic = isBluetoothMic,
-            ambientNoiseFloor = ambientFloor * (8000f / 32768f)
+            ambientNoiseFloor = ambientFloor
         )
     }
 
