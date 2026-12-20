@@ -59,6 +59,101 @@ object VenomKeyboardBridge {
      * Strips accidental leading meta labels (e.g. "Here is your message:", "Reply:", "Translated:")
      * and balanced outer quotes without altering legitimate message words or contractions.
      */
+
+    private val MARKDOWN_STRUCTURED_REGEX = Regex("(?m)(?:^#{1,6}\\s+|\\*\\*|__|^\\s*[-*+]\\s+|`)")
+    private val GLUED_HEADING_REGEX = Regex("(?<=[^\\n\\s#])(#{1,3}\\s+[A-Z])")
+    private val BOLD_REGEX = Regex("\\*\\*([^\\n*]+)\\*\\*|__([^\\n_]+)__")
+    private val INLINE_CODE_REGEX = Regex("`([^\\n`]+)`")
+    private val H1_REGEX = Regex("^#\\s+(.+)$")
+    private val H2_REGEX = Regex("^##\\s+(.+)$")
+    private val H3_REGEX = Regex("^#{3,6}\\s+(.+)$")
+    private val BULLET_REGEX = Regex("^\\s*[-*+•]\\s+(.+)$")
+    private val MULTI_BLANK_REGEX = Regex("\\n{3,}")
+
+    /**
+     * Converts raw Markdown AI notes/prompts into clean, executive, plain-text formatting
+     * with zero raw ** or ## symbols, flush-left bullets (defeating editor auto-indent staircases),
+     * and clean section spacing. Single-line casual messages pass through untouched.
+     */
+    fun beautifyStructuredText(raw: String): String {
+        val normalized = raw.replace("\r\n", "\n").replace("\r", "\n")
+        if (!normalized.contains("\n") && !MARKDOWN_STRUCTURED_REGEX.containsMatchIn(normalized)) {
+            return normalized
+        }
+
+        // If AI accidentally glued a restarted heading mid-line (e.g. "robust# Master Prompt:"), split it cleanly
+        var text = GLUED_HEADING_REGEX.replace(normalized) { m -> "\n\n${m.groupValues[1]}" }
+
+        // If AI restarted the exact same top-level document heading multiple times in one payload, keep the last complete copy
+        val docRestartMatches = Regex("(?m)^#\\s+(.+)$").findAll(text).toList()
+        if (docRestartMatches.size >= 2) {
+            val firstTitle = docRestartMatches.first().groupValues[1].trim().lowercase()
+            val lastSame = docRestartMatches.lastOrNull {
+                it.groupValues[1].trim().lowercase() == firstTitle ||
+                    it.groupValues[1].trim().lowercase().startsWith("master prompt")
+            }
+            if (lastSame != null && lastSame.range.first > 0) {
+                val tail = text.substring(lastSame.range.first).trim()
+                if (tail.length >= 80) {
+                    text = tail
+                }
+            }
+        }
+
+        val outLines = mutableListOf<String>()
+        val inLines = text.split("\n")
+        for (rawLine in inLines) {
+            var line = rawLine.trimEnd()
+            if (line.isBlank()) {
+                if (outLines.isNotEmpty() && outLines.last().isNotEmpty()) {
+                    outLines.add("")
+                }
+                continue
+            }
+
+            // Strip inline bold/underline/code markdown markers cleanly
+            line = BOLD_REGEX.replace(line) { m ->
+                m.groupValues[1].ifEmpty { m.groupValues[2] }
+            }
+            line = INLINE_CODE_REGEX.replace(line) { m -> m.groupValues[1] }
+            line = line.replace("**", "").replace("__", "")
+
+            val trimmed = line.trimStart()
+
+            val h1 = H1_REGEX.matchEntire(trimmed)
+            val h2 = H2_REGEX.matchEntire(trimmed)
+            val h3 = H3_REGEX.matchEntire(trimmed)
+            val bullet = BULLET_REGEX.matchEntire(trimmed)
+
+            when {
+                h1 != null -> {
+                    if (outLines.isNotEmpty() && outLines.last().isNotEmpty()) outLines.add("")
+                    val title = h1.groupValues[1].trim().uppercase()
+                    outLines.add(title)
+                    outLines.add("━━━━━━━━━━━━━━━━━━━━━━━━━━")
+                }
+                h2 != null -> {
+                    if (outLines.isNotEmpty() && outLines.last().isNotEmpty()) outLines.add("")
+                    outLines.add("▸ ${h2.groupValues[1].trim().uppercase()}")
+                }
+                h3 != null -> {
+                    if (outLines.isNotEmpty() && outLines.last().isNotEmpty()) outLines.add("")
+                    outLines.add("• ${h3.groupValues[1].trim()}")
+                }
+                bullet != null -> {
+                    // Flush-left bullet prevents code/note editor auto-indent staircases
+                    outLines.add("• ${bullet.groupValues[1].trim()}")
+                }
+                else -> {
+                    // Strip stray leading spaces so editors don't double-indent
+                    outLines.add(trimmed)
+                }
+            }
+        }
+
+        return MULTI_BLANK_REGEX.replace(outLines.joinToString("\n"), "\n\n").trim()
+    }
+
     fun sanitizeKeyboardPayload(rawText: String): String {
         var cleaned = rawText.trim()
         if (cleaned.isEmpty()) return ""
@@ -81,7 +176,7 @@ object VenomKeyboardBridge {
                 }
             }
         }
-        return cleaned.trim()
+        return beautifyStructuredText(cleaned.trim())
     }
 
     private val _liveState = MutableStateFlow(VenomKeyboardLiveState())
@@ -141,7 +236,7 @@ object VenomKeyboardBridge {
             "- When asked if you can use the keyboard, ALWAYS call venom_keyboard_status() FIRST! " +
             "If ready, confirm confidently and offer to live-type replies/notes (user manually taps Send). " +
             "Only refuse with the exact reason if status shows Free plan, toggle OFF, keyboard not enabled/selected, or Privacy Lock ON.\n" +
-            "- When asked to write/reply/translate/type on screen, call venom_keyboard_live_type or venom_keyboard_translate_type (NEVER auto-send)."
+            "- When asked to write/reply/translate/type on screen, call venom_keyboard_live_type or venom_keyboard_translate_type ONCE with complete clean text (NEVER auto-send, NO raw ** or ## markdown, NO duplicate restarts)."
     }
 
     internal fun setServiceBound(bound: Boolean) {
