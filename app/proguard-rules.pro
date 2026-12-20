@@ -144,6 +144,43 @@
     kotlinx.serialization.KSerializer serializer(...);
 }
 
+# Missing @Serializable package keep rules hardening (v1.0.336)
+-keep,includedescriptorclasses class com.venomai.free.callerid.**$$serializer { *; }
+-keepclassmembers class com.venomai.free.callerid.** { *** Companion; }
+-keepclasseswithmembers class com.venomai.free.callerid.** { kotlinx.serialization.KSerializer serializer(...); }
+
+-keep,includedescriptorclasses class com.venomai.free.data.backup.**$$serializer { *; }
+-keepclassmembers class com.venomai.free.data.backup.** { *** Companion; }
+-keepclasseswithmembers class com.venomai.free.data.backup.** { kotlinx.serialization.KSerializer serializer(...); }
+
+-keep,includedescriptorclasses class com.venomai.free.facelock.**$$serializer { *; }
+-keepclassmembers class com.venomai.free.facelock.** { *** Companion; }
+-keepclasseswithmembers class com.venomai.free.facelock.** { kotlinx.serialization.KSerializer serializer(...); }
+
+-keep,includedescriptorclasses class com.venomai.free.keyboard.**$$serializer { *; }
+-keepclassmembers class com.venomai.free.keyboard.** { *** Companion; }
+-keepclasseswithmembers class com.venomai.free.keyboard.** { kotlinx.serialization.KSerializer serializer(...); }
+
+-keep,includedescriptorclasses class com.venomai.free.mood.**$$serializer { *; }
+-keepclassmembers class com.venomai.free.mood.** { *** Companion; }
+-keepclasseswithmembers class com.venomai.free.mood.** { kotlinx.serialization.KSerializer serializer(...); }
+
+-keep,includedescriptorclasses class com.venomai.free.overlay.edge.**$$serializer { *; }
+-keepclassmembers class com.venomai.free.overlay.edge.** { *** Companion; }
+-keepclasseswithmembers class com.venomai.free.overlay.edge.** { kotlinx.serialization.KSerializer serializer(...); }
+
+-keep,includedescriptorclasses class com.venomai.free.telegram.**$$serializer { *; }
+-keepclassmembers class com.venomai.free.telegram.** { *** Companion; }
+-keepclasseswithmembers class com.venomai.free.telegram.** { kotlinx.serialization.KSerializer serializer(...); }
+
+-keep,includedescriptorclasses class com.venomai.free.ui.chat.**$$serializer { *; }
+-keepclassmembers class com.venomai.free.ui.chat.** { *** Companion; }
+-keepclasseswithmembers class com.venomai.free.ui.chat.** { kotlinx.serialization.KSerializer serializer(...); }
+
+-keep,includedescriptorclasses class com.venomai.free.youtube.**$$serializer { *; }
+-keepclassmembers class com.venomai.free.youtube.** { *** Companion; }
+-keepclasseswithmembers class com.venomai.free.youtube.** { kotlinx.serialization.KSerializer serializer(...); }
+
 # Venom Notes Studio Serialization (v1.0.331)
 -keep,includedescriptorclasses class com.venomai.free.notes.**$$serializer { *; }
 -keepclassmembers class com.venomai.free.notes.** {
