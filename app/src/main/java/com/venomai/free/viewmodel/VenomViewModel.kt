@@ -1782,6 +1782,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private val navBackStack = com.venomai.free.data.model.NavigationBackStack()
+
     fun navigateTo(screen: AppScreen) {
         val flags = _uiState.value.rtdbState.snapshot.featureFlags
         if (screen == AppScreen.GirlfriendModeSection && !flags.girlfriendModeEnabled) {
@@ -1819,51 +1821,21 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         _uiState.update { state ->
-            val parent = when (screen) {
-                AppScreen.SettingsHub, AppScreen.MenuHub, AppScreen.Main -> AppScreen.Main
-                else -> state.currentScreen
-            }
+            navBackStack.onNavigate(state.currentScreen, screen)
+            val parent = navBackStack.peek()
             state.copy(previousScreen = parent, currentScreen = screen)
         }
     }
 
     fun navigateBack() {
         _uiState.update { state ->
-            val target = when (state.currentScreen) {
-                AppScreen.SettingsHub, AppScreen.MenuHub -> AppScreen.Main
-                AppScreen.ApiKeySection,
-                AppScreen.ChatVisionSection,
-                AppScreen.ModelsSection,
-                AppScreen.VoiceAudioSection,
-                AppScreen.WakeWordDebugSection,
-                AppScreen.PersonaSection,
-                AppScreen.TelemetrySection,
-                AppScreen.UpdatesSection,
-                AppScreen.AppInstallMonitorSection,
-                AppScreen.ThermalCoolingSection,
-                AppScreen.ProductivitySection,
-                AppScreen.AboutSection,
-                AppScreen.CustomizationSection,
-                AppScreen.VoiceStudioSection,
-                AppScreen.PersonalInfoSection,
-                AppScreen.CustomInstructionsSection,
-                AppScreen.GirlfriendModeSection,
-                AppScreen.PlansLicenseSection,
-                AppScreen.AdminCommandCenterSection,
-                AppScreen.BuyPlanSection,
-                AppScreen.OwnerVoiceIdSection,
-                AppScreen.InterruptBargeInSection,
-                AppScreen.PermissionsSection,
-                AppScreen.MemoriesSection,
-                AppScreen.LogsSection,
-                AppScreen.VoicePersonalitySection -> state.previousScreen
-                else -> AppScreen.Main
-            }
-            state.copy(currentScreen = target, previousScreen = AppScreen.Main)
+            val target = navBackStack.pop(state.currentScreen)
+            state.copy(currentScreen = target, previousScreen = navBackStack.peek())
         }
     }
 
     fun selectTab(tab: MainTab) {
+        navBackStack.clear()
         _uiState.update { it.copy(currentScreen = AppScreen.Main, previousScreen = AppScreen.Main, activeTab = tab) }
     }
 

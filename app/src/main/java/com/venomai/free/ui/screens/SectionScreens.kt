@@ -70,20 +70,33 @@ import com.venomai.free.ui.components.GlassCard
 import com.venomai.free.ui.components.GlassIconButton
 import com.venomai.free.ui.theme.VenomColors
 
+private object SectionScrollRegistry {
+    private val positions = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    fun get(key: String): Int = positions[key] ?: 0
+    fun put(key: String, value: Int) { positions[key] = value.coerceAtLeast(0) }
+}
+
 @Composable
 fun SectionScaffold(
     title: String,
     subtitle: String,
     onBack: (() -> Unit)? = null,
     extraBottomPadding: androidx.compose.ui.unit.Dp = 16.dp,
+    scrollKey: String = title,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val scrollState = rememberScrollState(initial = SectionScrollRegistry.get(scrollKey))
+    DisposableEffect(scrollKey) {
+        onDispose {
+            SectionScrollRegistry.put(scrollKey, scrollState.value)
+        }
+    }
     Column(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
             .navigationBarsPadding()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
