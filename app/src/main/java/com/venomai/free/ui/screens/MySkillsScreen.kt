@@ -439,7 +439,7 @@ private fun SkillBadge(label: String, color: androidx.compose.ui.graphics.Color)
             .background(color.copy(alpha = 0.16f))
             .padding(horizontal = 6.dp, vertical = 2.dp)
     ) {
-        Text(label, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = color, maxLines = 1)
+        Text(label, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = color, maxLines = 1, softWrap = false)
     }
 }
 
