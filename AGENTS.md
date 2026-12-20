@@ -1,5 +1,11 @@
 # AGENTS.md — Venom Ai (`com.venomai.free`)
 
+> **Latest Source-Code Reconciliation (Synced for `v1.0.340`, Build `341`)**
+> - **RTDB Contract Rule (LOCKED):** Canonical schema lives in `docs/rtdb_contract.json` (`v1.1.1`, synced with `venom-ai-admin/docs/rtdb_contract.json`). Always read it first and update it in the same commit whenever any RTDB path/field changes.
+> - **Venom Lab Full-Screen Studios:** `Venom Keyboard Studio`, `Venom Skills Studio` (`v1.0.325`), `Admin GitHub Ops` (`v1.0.329`), `Venom Notes Studio` (`v1.0.331`–`v1.0.333`), `Diagnostics & Health Lab` (`v1.0.337`), and `Voice Macros Studio` (`v1.0.339`).
+> - **Recent Core Hardening:** Strict fail-closed 5-sample **Owner Voice ID / Voice Guardian** + fast `320ms` gate & UI/ViewModel **typed-chat lock** (`v1.0.326`, `v1.0.328`), UI/badge wrap polish (`v1.0.327`), **100% `@Serializable` ProGuard coverage** (`v1.0.336`), real bounded **multi-level `NavigationBackStack` + `SectionScaffold` scroll restoration** (`v1.0.338`), and safe ML Kit `TextRecognizer` close (`v1.0.339`).
+> - **Tools & Tests:** **85 declared AI tools** (`docs/TOOLS.md`), **77 unit test files / 378 `@Test` methods** verified on GitHub Actions CI (`testDebugUnitTest assembleDebug assembleRelease`).
+
 > **Current Source-Code Reconciliation (Synced for `v1.0.115`, Build `116` — Phase 2 Complete)**
 > - **Phase 2 Orbs (`OrbStyle.kt`, `PremiumOrbRenderers.kt`, `VenomOrb.kt`, `CustomizationScreen.kt`):** **30 total Orbs** (**8 Free** unlocked on all plans + **22 Paid-Only PRO** AGSL `RuntimeShader` API 33+ / 60fps Canvas Orbs with strict Free lock, Upgrade Plan dialog, voice switching via existing `change_orb` tool without duplicating tools, and auto-fallback to `neon_pulse` on expiry).
 > - **UI/UX Layout & Header Invariants (CRITICAL — DO NOT BREAK):**
