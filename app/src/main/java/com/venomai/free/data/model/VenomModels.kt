@@ -501,6 +501,7 @@ sealed interface AppScreen {
     data object MySkillsSection : AppScreen
     data object AdminGitHubOpsSection : AppScreen
     data object VenomNotesSection : AppScreen
+    data object DiagnosticsLabSection : AppScreen
     data object ScreenVisionControlSection : AppScreen
     data object VenomMoodSection : AppScreen
     data object TelegramAutomationSection : AppScreen

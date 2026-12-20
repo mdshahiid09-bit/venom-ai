@@ -757,8 +757,19 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onOpenSkillsStudio = { viewModel.navigateTo(AppScreen.MySkillsSection) },
                     onOpenAdminGitHubOps = { viewModel.navigateTo(AppScreen.AdminGitHubOpsSection) },
                     onOpenNotesStudio = { viewModel.navigateTo(AppScreen.VenomNotesSection) },
+                    onOpenDiagnosticsLab = { viewModel.navigateTo(AppScreen.DiagnosticsLabSection) },
                     onBack = { viewModel.navigateBack() }
                 )
+
+                AppScreen.DiagnosticsLabSection -> {
+                    val vgDiagState by viewModel.voiceGuardianUiState.collectAsStateWithLifecycle()
+                    com.venomai.free.diagnostics.DiagnosticsLabScreen(
+                        uiState = uiState,
+                        voiceGuardianState = vgDiagState,
+                        onShowMessage = { viewModel.showSnackbar(it) },
+                        onBack = { viewModel.navigateBack() }
+                    )
+                }
 
                 AppScreen.VenomNotesSection -> com.venomai.free.notes.VenomNotesScreen(
                     isPaidPlan = uiState.licenseState.isOwnerMasterBypass() ||
