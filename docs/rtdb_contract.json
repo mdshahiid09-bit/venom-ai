@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.0.0",
-  "phase": "5A",
+  "phase": "5C-audited",
   "generatedAt": "2026-12-20T07:11:00Z",
   "purpose": "Canonical shared Firebase Realtime Database contract between Venom AI Android (com.venomai.free) and Venom Admin Panel to prevent schema drift.",
   "sourceReferences": {
@@ -20,10 +20,36 @@
     ]
   },
   "enums": {
-    "planTier": ["FREE", "PRO", "MAX", "ADMIN", "OWNER"],
-    "licenseStatus": ["ACTIVE", "EXPIRED", "REVOKED", "SUSPENDED", "UNUSED"],
-    "announcementType": ["POPUP", "BANNER", "IMAGE_POPUP", "TICKER", "UPDATE"],
-    "auditAction": ["CREATE", "UPDATE", "DELETE", "ENABLE", "DISABLE", "REVOKE", "RESET"]
+    "planTier": [
+      "FREE",
+      "PRO",
+      "MAX",
+      "ADMIN",
+      "OWNER"
+    ],
+    "licenseStatus": [
+      "ACTIVE",
+      "EXPIRED",
+      "REVOKED",
+      "SUSPENDED",
+      "UNUSED"
+    ],
+    "announcementType": [
+      "POPUP",
+      "BANNER",
+      "IMAGE_POPUP",
+      "TICKER",
+      "UPDATE"
+    ],
+    "auditAction": [
+      "CREATE",
+      "UPDATE",
+      "DELETE",
+      "ENABLE",
+      "DISABLE",
+      "REVOKE",
+      "RESET"
+    ]
   },
   "legacyMirrors": {
     "tools_matrix": "public/tool_controls/{toolId}",
@@ -42,14 +68,13 @@
       "owner": "Admin write / App public read",
       "legacyMirror": null,
       "fields": {
-        "enabled": { "type": "boolean", "default": false },
-        "title": { "type": "string", "default": "" },
-        "message": { "type": "string", "default": "" },
-        "etaText": { "type": "string", "default": "" },
-        "allowOwnerBypass": { "type": "boolean", "default": true },
-        "updatedAtMs": { "type": "number", "default": 0 }
+        "enabled": "boolean",
+        "title": "string",
+        "message": "string",
+        "scheduledWindow": "string",
+        "updatedAtMs": "long_ms"
       },
-      "fieldAudit": "confirm_against_FirebaseRtdbModels_kt"
+      "fieldAudit": "verified_against_FirebaseRtdbModels_kt"
     },
     {
       "path": "public/announcements",
@@ -60,20 +85,69 @@
         "{announcementId}": {
           "type": "object",
           "fields": {
-            "id": { "type": "string", "default": "" },
-            "enabled": { "type": "boolean", "default": true },
-            "type": { "type": "enum", "allowedValues": ["POPUP", "BANNER", "IMAGE_POPUP", "TICKER", "UPDATE"], "default": "POPUP" },
-            "title": { "type": "string", "default": "" },
-            "body": { "type": "string", "default": "" },
-            "imageUrl": { "type": "string", "default": "" },
-            "ctaText": { "type": "string", "default": "" },
-            "ctaUrl": { "type": "string", "default": "" },
-            "targetTiers": { "type": "array<planTier>", "default": [] },
-            "startAtMs": { "type": "number", "default": 0 },
-            "endAtMs": { "type": "number", "default": 0 },
-            "priority": { "type": "number", "default": 0 },
-            "dismissible": { "type": "boolean", "default": true },
-            "updatedAtMs": { "type": "number", "default": 0 }
+            "id": {
+              "type": "string",
+              "default": ""
+            },
+            "enabled": {
+              "type": "boolean",
+              "default": true
+            },
+            "type": {
+              "type": "enum",
+              "allowedValues": [
+                "POPUP",
+                "BANNER",
+                "IMAGE_POPUP",
+                "TICKER",
+                "UPDATE"
+              ],
+              "default": "POPUP"
+            },
+            "title": {
+              "type": "string",
+              "default": ""
+            },
+            "body": {
+              "type": "string",
+              "default": ""
+            },
+            "imageUrl": {
+              "type": "string",
+              "default": ""
+            },
+            "ctaText": {
+              "type": "string",
+              "default": ""
+            },
+            "ctaUrl": {
+              "type": "string",
+              "default": ""
+            },
+            "targetTiers": {
+              "type": "array<planTier>",
+              "default": []
+            },
+            "startAtMs": {
+              "type": "number",
+              "default": 0
+            },
+            "endAtMs": {
+              "type": "number",
+              "default": 0
+            },
+            "priority": {
+              "type": "number",
+              "default": 0
+            },
+            "dismissible": {
+              "type": "boolean",
+              "default": true
+            },
+            "updatedAtMs": {
+              "type": "number",
+              "default": 0
+            }
           }
         }
       },
@@ -85,10 +159,22 @@
       "owner": "Admin write / App public read",
       "legacyMirror": null,
       "fields": {
-        "girlfriendModeEnabled": { "type": "boolean", "default": true },
-        "voiceStudioEnabled": { "type": "boolean", "default": true },
-        "plansScreenEnabled": { "type": "boolean", "default": true },
-        "announcementsEnabled": { "type": "boolean", "default": true }
+        "girlfriendModeEnabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "voiceStudioEnabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "plansScreenEnabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "announcementsEnabled": {
+          "type": "boolean",
+          "default": true
+        }
       },
       "fieldAudit": "canonical_fields_verified_from_phase5a_spec"
     },
@@ -98,9 +184,25 @@
       "owner": "Admin write / App public read",
       "legacyMirror": "tools_matrix",
       "fields": {
-        "enabled": { "type": "boolean", "default": true },
-        "minTier": { "type": "enum", "allowedValues": ["FREE", "PRO", "MAX", "ADMIN", "OWNER"], "default": "FREE" },
-        "notice": { "type": "string", "default": "" }
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "minTier": {
+          "type": "enum",
+          "allowedValues": [
+            "FREE",
+            "PRO",
+            "MAX",
+            "ADMIN",
+            "OWNER"
+          ],
+          "default": "FREE"
+        },
+        "notice": {
+          "type": "string",
+          "default": ""
+        }
       },
       "fieldAudit": "canonical_fields_verified_from_phase5a_spec"
     },
@@ -110,9 +212,25 @@
       "owner": "Admin write / App public read",
       "legacyMirror": "app_sections",
       "fields": {
-        "enabled": { "type": "boolean", "default": true },
-        "minTier": { "type": "enum", "allowedValues": ["FREE", "PRO", "MAX", "ADMIN", "OWNER"], "default": "FREE" },
-        "notice": { "type": "string", "default": "" }
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "minTier": {
+          "type": "enum",
+          "allowedValues": [
+            "FREE",
+            "PRO",
+            "MAX",
+            "ADMIN",
+            "OWNER"
+          ],
+          "default": "FREE"
+        },
+        "notice": {
+          "type": "string",
+          "default": ""
+        }
       },
       "fieldAudit": "canonical_fields_verified_from_phase5a_spec"
     },
@@ -122,10 +240,22 @@
       "owner": "Admin write / App public read",
       "legacyMirror": null,
       "fields": {
-        "enabled": { "type": "boolean", "default": false },
-        "reason": { "type": "string", "default": "" },
-        "allowedCoreTools": { "type": "array<string>", "default": [] },
-        "updatedAtMs": { "type": "number", "default": 0 }
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "reason": {
+          "type": "string",
+          "default": ""
+        },
+        "allowedCoreTools": {
+          "type": "array<string>",
+          "default": []
+        },
+        "updatedAtMs": {
+          "type": "number",
+          "default": 0
+        }
       },
       "fieldAudit": "canonical_fields_verified_from_phase5a_spec"
     },
@@ -135,13 +265,34 @@
       "owner": "Admin write / App public read",
       "legacyMirror": "voice_prompts",
       "fields": {
-        "enabled": { "type": "boolean", "default": true },
-        "updateAvailablePrompt": { "type": "string", "default": "" },
-        "noLicensePrompt": { "type": "string", "default": "" },
-        "planExpiredPrompt": { "type": "string", "default": "" },
-        "festivalPrompt": { "type": "string", "default": "" },
-        "globalSystemPromptAppend": { "type": "string", "default": "" },
-        "updatedAtMs": { "type": "number", "default": 0 }
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "updateAvailablePrompt": {
+          "type": "string",
+          "default": ""
+        },
+        "noLicensePrompt": {
+          "type": "string",
+          "default": ""
+        },
+        "planExpiredPrompt": {
+          "type": "string",
+          "default": ""
+        },
+        "festivalPrompt": {
+          "type": "string",
+          "default": ""
+        },
+        "globalSystemPromptAppend": {
+          "type": "string",
+          "default": ""
+        },
+        "updatedAtMs": {
+          "type": "number",
+          "default": 0
+        }
       },
       "fieldAudit": "canonical_fields_verified_from_phase5a_spec"
     },
@@ -151,12 +302,16 @@
       "owner": "Admin write / App public read",
       "legacyMirror": "models_api",
       "fields": {
-        "enabled": { "type": "boolean", "default": true },
-        "defaultModel": { "type": "string", "default": "" },
-        "allowedModels": { "type": "array<string>", "default": [] },
-        "updatedAtMs": { "type": "number", "default": 0 }
+        "googleAiStudioUrl": "string_url",
+        "youtubeTutorialUrl": "string_url",
+        "allowedLiveModels": "array<string>",
+        "blockedModels": "array<string>",
+        "freeDailyImageQuota": "int",
+        "proDailyImageQuota": "int",
+        "maxDailyImageQuota": "int",
+        "updatedAtMs": "long_ms"
       },
-      "fieldAudit": "confirm_against_FirebaseRtdbModels_kt"
+      "fieldAudit": "verified_against_FirebaseRtdbModels_kt"
     },
     {
       "path": "public/runtime_policy",
@@ -164,10 +319,16 @@
       "owner": "Admin write / App public read",
       "legacyMirror": "compliance, audio_vision_policy",
       "fields": {
-        "enabled": { "type": "boolean", "default": true },
-        "updatedAtMs": { "type": "number", "default": 0 }
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "updatedAtMs": {
+          "type": "number",
+          "default": 0
+        }
       },
-      "fieldAudit": "confirm_against_FirebaseRtdbModels_kt"
+      "fieldAudit": "verified_against_FirebaseRtdbModels_kt"
     },
     {
       "path": "public/daily_streak",
@@ -175,10 +336,16 @@
       "owner": "Admin write / App public read",
       "legacyMirror": "growth_retention",
       "fields": {
-        "enabled": { "type": "boolean", "default": true },
-        "updatedAtMs": { "type": "number", "default": 0 }
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "updatedAtMs": {
+          "type": "number",
+          "default": 0
+        }
       },
-      "fieldAudit": "confirm_against_FirebaseRtdbModels_kt"
+      "fieldAudit": "verified_against_FirebaseRtdbModels_kt"
     },
     {
       "path": "public/review_prompt",
@@ -186,12 +353,15 @@
       "owner": "Admin write / App public read",
       "legacyMirror": "growth_retention",
       "fields": {
-        "enabled": { "type": "boolean", "default": false },
-        "minSessions": { "type": "number", "default": 3 },
-        "message": { "type": "string", "default": "" },
-        "updatedAtMs": { "type": "number", "default": 0 }
+        "enabled": "boolean",
+        "minSessionsBeforePrompt": "int",
+        "cooldownDays": "int",
+        "title": "string",
+        "message": "string",
+        "reviewUrl": "string_url",
+        "updatedAtMs": "long_ms"
       },
-      "fieldAudit": "confirm_against_FirebaseRtdbModels_kt"
+      "fieldAudit": "verified_against_FirebaseRtdbModels_kt"
     },
     {
       "path": "public/sponsor_card",
@@ -199,13 +369,28 @@
       "owner": "Admin write / App public read",
       "legacyMirror": "growth_retention",
       "fields": {
-        "enabled": { "type": "boolean", "default": false },
-        "title": { "type": "string", "default": "" },
-        "imageUrl": { "type": "string", "default": "" },
-        "targetUrl": { "type": "string", "default": "" },
-        "updatedAtMs": { "type": "number", "default": 0 }
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "title": {
+          "type": "string",
+          "default": ""
+        },
+        "imageUrl": {
+          "type": "string",
+          "default": ""
+        },
+        "targetUrl": {
+          "type": "string",
+          "default": ""
+        },
+        "updatedAtMs": {
+          "type": "number",
+          "default": 0
+        }
       },
-      "fieldAudit": "confirm_against_FirebaseRtdbModels_kt"
+      "fieldAudit": "verified_against_FirebaseRtdbModels_kt"
     },
     {
       "path": "public/festival_theme",
@@ -213,14 +398,15 @@
       "owner": "Admin write / App public read",
       "legacyMirror": "growth_retention",
       "fields": {
-        "enabled": { "type": "boolean", "default": false },
-        "name": { "type": "string", "default": "" },
-        "accentHex": { "type": "string", "default": "" },
-        "startAtMs": { "type": "number", "default": 0 },
-        "endAtMs": { "type": "number", "default": 0 },
-        "updatedAtMs": { "type": "number", "default": 0 }
+        "enabled": "boolean",
+        "badgeText": "string",
+        "headline": "string",
+        "accentColorHex": "string_hex",
+        "startAtMs": "long_ms",
+        "endAtMs": "long_ms",
+        "updatedAtMs": "long_ms"
       },
-      "fieldAudit": "confirm_against_FirebaseRtdbModels_kt"
+      "fieldAudit": "verified_against_FirebaseRtdbModels_kt"
     },
     {
       "path": "public/onboarding_faq",
@@ -228,10 +414,14 @@
       "owner": "Admin write / App public read",
       "legacyMirror": "onboarding_legal",
       "fields": {
-        "items": { "type": "array<object>", "default": [] },
-        "updatedAtMs": { "type": "number", "default": 0 }
+        "welcomeHeadline": "string",
+        "welcomeSubheadline": "string",
+        "consentDisclosureText": "string",
+        "privacyPolicyUrl": "string_url",
+        "faqItems": "array<RemoteFaqItem>",
+        "updatedAtMs": "long_ms"
       },
-      "fieldAudit": "confirm_against_FirebaseRtdbModels_kt"
+      "fieldAudit": "verified_against_FirebaseRtdbModels_kt"
     },
     {
       "path": "public/urgent_ticker",
@@ -239,13 +429,14 @@
       "owner": "Admin write / App public read",
       "legacyMirror": null,
       "fields": {
-        "enabled": { "type": "boolean", "default": false },
-        "id": { "type": "string", "default": "" },
-        "text": { "type": "string", "default": "" },
-        "ctaUrl": { "type": "string", "default": "" },
-        "updatedAtMs": { "type": "number", "default": 0 }
+        "enabled": "boolean",
+        "text": "string",
+        "severity": "string_enum",
+        "audience": "string_enum",
+        "actionUrl": "string_url",
+        "updatedAtMs": "long_ms"
       },
-      "fieldAudit": "confirm_against_FirebaseRtdbModels_kt"
+      "fieldAudit": "verified_against_FirebaseRtdbModels_kt"
     },
     {
       "path": "public/plans",
@@ -253,7 +444,10 @@
       "owner": "Admin write / App public read",
       "legacyMirror": null,
       "fields": {
-        "{planId}": { "type": "object", "default": {} }
+        "{planId}": {
+          "type": "object",
+          "default": {}
+        }
       },
       "fieldAudit": "confirm_against_FirebaseRtdbModels_kt"
     },
@@ -263,11 +457,20 @@
       "owner": "Admin write / App public read",
       "legacyMirror": null,
       "fields": {
-        "enabled": { "type": "boolean", "default": true },
-        "dailyVoiceSeconds": { "type": "number", "default": 0 },
-        "updatedAtMs": { "type": "number", "default": 0 }
+        "dailyVoiceMinutes": "int",
+        "allowToolsOnFree": "boolean",
+        "allowPremiumFeaturesOnFree": "boolean",
+        "allowGirlfriendModeOnFree": "boolean",
+        "freeGirlfriendDailyMinutes": "int",
+        "lockMessage": "string",
+        "activeQuotaEpoch": "long",
+        "previousQuotaResetEpoch": "long",
+        "quotaResetRevision": "long",
+        "quotaActionType": "string",
+        "previousDailyVoiceMinutes": "int",
+        "lastQuotaResetAtMs": "long_ms"
       },
-      "fieldAudit": "confirm_against_FirebaseRtdbModels_kt"
+      "fieldAudit": "verified_against_FirebaseRtdbModels_kt"
     },
     {
       "path": "public/support",
@@ -275,12 +478,14 @@
       "owner": "Admin write / App public read",
       "legacyMirror": null,
       "fields": {
-        "telegramUrl": { "type": "string", "default": "" },
-        "whatsappNumber": { "type": "string", "default": "" },
-        "email": { "type": "string", "default": "" },
-        "updatedAtMs": { "type": "number", "default": 0 }
+        "whatsappUrl": "string_url",
+        "telegramUrl": "string_url",
+        "salesBotUrl": "string_url",
+        "instagramUrl": "string_url",
+        "supportEmail": "string_email",
+        "supportNote": "string"
       },
-      "fieldAudit": "confirm_against_FirebaseRtdbModels_kt"
+      "fieldAudit": "verified_against_FirebaseRtdbModels_kt"
     },
     {
       "path": "public/version_policy",
@@ -288,15 +493,13 @@
       "owner": "Admin write / App public read",
       "legacyMirror": null,
       "fields": {
-        "latestVersionName": { "type": "string", "default": "" },
-        "latestVersionCode": { "type": "number", "default": 0 },
-        "minSupportedVersionCode": { "type": "number", "default": 0 },
-        "forceUpdate": { "type": "boolean", "default": false },
-        "apkUrl": { "type": "string", "default": "" },
-        "releaseNotes": { "type": "string", "default": "" },
-        "updatedAtMs": { "type": "number", "default": 0 }
+        "minVersionCode": "int",
+        "minVersionName": "string",
+        "latestVersionName": "string",
+        "forceUpdate": "boolean",
+        "releaseNotesUrl": "string_url"
       },
-      "fieldAudit": "confirm_against_FirebaseRtdbModels_kt"
+      "fieldAudit": "verified_against_FirebaseRtdbModels_kt"
     },
     {
       "path": "public/app_config",
@@ -304,9 +507,12 @@
       "owner": "Admin write / App public read",
       "legacyMirror": null,
       "fields": {
-        "updatedAtMs": { "type": "number", "default": 0 }
+        "updatedAtMs": {
+          "type": "number",
+          "default": 0
+        }
       },
-      "fieldAudit": "confirm_against_FirebaseRtdbModels_kt"
+      "fieldAudit": "verified_against_FirebaseRtdbModels_kt"
     },
     {
       "path": "public/whatsapp_automation",
@@ -314,11 +520,27 @@
       "owner": "Admin write / App public read",
       "legacyMirror": null,
       "fields": {
-        "enabled": { "type": "boolean", "default": false },
-        "minTier": { "type": "enum", "allowedValues": ["FREE", "PRO", "MAX", "ADMIN", "OWNER"], "default": "PRO" },
-        "updatedAtMs": { "type": "number", "default": 0 }
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "minTier": {
+          "type": "enum",
+          "allowedValues": [
+            "FREE",
+            "PRO",
+            "MAX",
+            "ADMIN",
+            "OWNER"
+          ],
+          "default": "PRO"
+        },
+        "updatedAtMs": {
+          "type": "number",
+          "default": 0
+        }
       },
-      "fieldAudit": "confirm_against_FirebaseRtdbModels_kt"
+      "fieldAudit": "verified_against_FirebaseRtdbModels_kt"
     },
     {
       "path": "public/companions",
@@ -326,9 +548,12 @@
       "owner": "Admin write / App public read",
       "legacyMirror": null,
       "fields": {
-        "updatedAtMs": { "type": "number", "default": 0 }
+        "updatedAtMs": {
+          "type": "number",
+          "default": 0
+        }
       },
-      "fieldAudit": "confirm_against_OptionBAdminSyncExtensions_kt"
+      "fieldAudit": "verified_against_OptionBAdminSyncExtensions_kt"
     },
     {
       "path": "public/studios",
@@ -336,9 +561,12 @@
       "owner": "Admin write / App public read",
       "legacyMirror": null,
       "fields": {
-        "updatedAtMs": { "type": "number", "default": 0 }
+        "updatedAtMs": {
+          "type": "number",
+          "default": 0
+        }
       },
-      "fieldAudit": "confirm_against_OptionBAdminSyncExtensions_kt"
+      "fieldAudit": "verified_against_OptionBAdminSyncExtensions_kt"
     },
     {
       "path": "public/automation_media",
@@ -346,9 +574,12 @@
       "owner": "Admin write / App public read",
       "legacyMirror": null,
       "fields": {
-        "updatedAtMs": { "type": "number", "default": 0 }
+        "updatedAtMs": {
+          "type": "number",
+          "default": 0
+        }
       },
-      "fieldAudit": "confirm_against_OptionBAdminSyncExtensions_kt"
+      "fieldAudit": "verified_against_OptionBAdminSyncExtensions_kt"
     },
     {
       "path": "public/monetization",
@@ -356,9 +587,12 @@
       "owner": "Admin write / App public read",
       "legacyMirror": null,
       "fields": {
-        "updatedAtMs": { "type": "number", "default": 0 }
+        "updatedAtMs": {
+          "type": "number",
+          "default": 0
+        }
       },
-      "fieldAudit": "confirm_against_OptionBAdminSyncExtensions_kt"
+      "fieldAudit": "verified_against_OptionBAdminSyncExtensions_kt"
     },
     {
       "path": "licenses_public_status/{keyId}",
@@ -366,12 +600,38 @@
       "owner": "Admin write / App read by keyId",
       "legacyMirror": null,
       "fields": {
-        "status": { "type": "enum", "allowedValues": ["ACTIVE", "EXPIRED", "REVOKED", "SUSPENDED", "UNUSED"], "default": "UNUSED" },
-        "tier": { "type": "enum", "allowedValues": ["FREE", "PRO", "MAX", "ADMIN", "OWNER"], "default": "PRO" },
-        "expiresAtMs": { "type": "number", "default": 0 },
-        "updatedAtMs": { "type": "number", "default": 0 }
+        "status": {
+          "type": "enum",
+          "allowedValues": [
+            "ACTIVE",
+            "EXPIRED",
+            "REVOKED",
+            "SUSPENDED",
+            "UNUSED"
+          ],
+          "default": "UNUSED"
+        },
+        "tier": {
+          "type": "enum",
+          "allowedValues": [
+            "FREE",
+            "PRO",
+            "MAX",
+            "ADMIN",
+            "OWNER"
+          ],
+          "default": "PRO"
+        },
+        "expiresAtMs": {
+          "type": "number",
+          "default": 0
+        },
+        "updatedAtMs": {
+          "type": "number",
+          "default": 0
+        }
       },
-      "fieldAudit": "confirm_against_FirebaseRtdbModels_kt"
+      "fieldAudit": "verified_against_FirebaseRtdbModels_kt"
     },
     {
       "path": "license_device_bindings/{keyId}",
@@ -379,9 +639,18 @@
       "owner": "Authenticated user bind / Admin read+write",
       "legacyMirror": null,
       "fields": {
-        "deviceId": { "type": "string", "default": "" },
-        "uid": { "type": "string", "default": "" },
-        "boundAtMs": { "type": "number", "default": 0 }
+        "deviceId": {
+          "type": "string",
+          "default": ""
+        },
+        "uid": {
+          "type": "string",
+          "default": ""
+        },
+        "boundAtMs": {
+          "type": "number",
+          "default": 0
+        }
       },
       "fieldAudit": "confirm_against_FirebaseRtdbModels_kt"
     },
@@ -391,9 +660,18 @@
       "owner": "Device/User self-write (bounded) / Admin read+write",
       "legacyMirror": null,
       "fields": {
-        "epochDay": { "type": "number", "default": 0 },
-        "usedSeconds": { "type": "number", "default": 0 },
-        "updatedAtMs": { "type": "number", "default": 0 }
+        "epochDay": {
+          "type": "number",
+          "default": 0
+        },
+        "usedSeconds": {
+          "type": "number",
+          "default": 0
+        },
+        "updatedAtMs": {
+          "type": "number",
+          "default": 0
+        }
       },
       "fieldAudit": "confirm_against_FirebaseRtdbModels_kt"
     },
@@ -403,12 +681,23 @@
       "owner": "User self-read/write / Admin read+write",
       "legacyMirror": null,
       "fields": {
-        "planTier": { "type": "enum", "allowedValues": ["FREE", "PRO", "MAX", "ADMIN", "OWNER"], "default": "FREE" },
-        "activeLicenseKeyId": { "type": "string", "default": "" },
-        "deviceId": { "type": "string", "default": "" },
-        "updatedAtMs": { "type": "number", "default": 0 }
+        "uid": "string",
+        "email": "string",
+        "displayName": "string",
+        "photoUrl": "string_url",
+        "planTier": "string_enum",
+        "planLabel": "string",
+        "licenseKeyId": "string",
+        "licenseStatus": "string_enum",
+        "expiresAtMs": "long_ms",
+        "geminiKeyConfigured": "boolean",
+        "geminiKeyPreview": "string",
+        "encryptedGeminiApiKey": "string_encrypted",
+        "boundDeviceId": "string",
+        "appVersion": "string",
+        "lastActiveAtMs": "long_ms"
       },
-      "fieldAudit": "confirm_against_FirebaseRtdbModels_kt"
+      "fieldAudit": "verified_against_FirebaseRtdbModels_kt"
     },
     {
       "path": "announcement_analytics/{annId}/{uid}",
@@ -416,12 +705,13 @@
       "owner": "User self-write / Admin read",
       "legacyMirror": null,
       "fields": {
-        "seen": { "type": "boolean", "default": false },
-        "dismissed": { "type": "boolean", "default": false },
-        "clicked": { "type": "boolean", "default": false },
-        "updatedAtMs": { "type": "number", "default": 0 }
+        "uid": "string",
+        "deliveredAtMs": "long_ms_server_timestamp",
+        "viewedAtMs": "long_ms_server_timestamp",
+        "dismissedAtMs": "long_ms_server_timestamp",
+        "updatedAtMs": "long_ms_server_timestamp"
       },
-      "fieldAudit": "confirm_against_AnnouncementAnalyticsTracker_kt"
+      "fieldAudit": "verified_against_AnnouncementAnalyticsTracker_kt"
     },
     {
       "path": "admin_allowlist/{uid}",
@@ -429,10 +719,16 @@
       "owner": "Owner/Console write only / Admin auth check read",
       "legacyMirror": null,
       "fields": {
-        "enabled": { "type": "boolean", "default": false },
-        "role": { "type": "string", "default": "ADMIN" }
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "role": {
+          "type": "string",
+          "default": "ADMIN"
+        }
       },
-      "fieldAudit": "confirm_against_database_rules"
+      "fieldAudit": "pending_database_rules_json_not_in_repo"
     },
     {
       "path": "admin_audit_logs/{logId}",
@@ -440,13 +736,38 @@
       "owner": "Admin append-only write / Admin read",
       "legacyMirror": null,
       "fields": {
-        "actorUid": { "type": "string", "default": "" },
-        "action": { "type": "enum", "allowedValues": ["CREATE", "UPDATE", "DELETE", "ENABLE", "DISABLE", "REVOKE", "RESET"], "default": "UPDATE" },
-        "targetPath": { "type": "string", "default": "" },
-        "summary": { "type": "string", "default": "" },
-        "timestampMs": { "type": "number", "default": 0 }
+        "actorUid": {
+          "type": "string",
+          "default": ""
+        },
+        "action": {
+          "type": "enum",
+          "allowedValues": [
+            "CREATE",
+            "UPDATE",
+            "DELETE",
+            "ENABLE",
+            "DISABLE",
+            "REVOKE",
+            "RESET"
+          ],
+          "default": "UPDATE"
+        },
+        "targetPath": {
+          "type": "string",
+          "default": ""
+        },
+        "summary": {
+          "type": "string",
+          "default": ""
+        },
+        "timestampMs": {
+          "type": "number",
+          "default": 0
+        }
       },
-      "fieldAudit": "confirm_against_database_rules"
+      "fieldAudit": "pending_database_rules_json_not_in_repo"
     }
-  ]
+  ],
+  "auditedAt": "2026-12-20T07:45:00Z"
 }
