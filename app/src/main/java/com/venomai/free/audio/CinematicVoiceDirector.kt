@@ -500,6 +500,16 @@ class CinematicVoiceDirector(context: Context) {
             }
         }
 
+        fun saveSelectedPersona(context: Context, persona: CinematicPersona) {
+            runCatching {
+                context.applicationContext
+                    .getSharedPreferences(CinematicPersona.PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .putString(CinematicPersona.KEY_SELECTED_PERSONA, persona.id)
+                    .commit()
+            }
+        }
+
         fun getSavedPersona(context: Context): CinematicPersona = runCatching {
             val id = context.applicationContext
                 .getSharedPreferences(CinematicPersona.PREFS_NAME, Context.MODE_PRIVATE)

@@ -202,8 +202,12 @@ class MainActivity : ComponentActivity() {
                         initialApiKey = rootState.settings.apiKey,
                         onSaveApiKey = { key -> viewModel.saveApiKey(key) },
                         onPersonaSelected = { persona ->
-                            viewModel.updateSettings("Voice set to ${persona.displayName}") {
-                                it.copy(voiceName = persona.recommendedGeminiVoiceId)
+                            com.venomai.free.audio.CinematicVoiceDirector.saveSelectedPersona(this@MainActivity, persona)
+                            viewModel.updateSettings("Character set to ${persona.displayName} (${persona.recommendedGeminiVoiceId})") {
+                                it.copy(
+                                    voiceName = persona.recommendedGeminiVoiceId,
+                                    systemInstruction = persona.defaultSystemInstruction
+                                )
                             }
                         }
                     ) {
@@ -645,7 +649,8 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                 AppScreen.PersonaSection -> PersonaSectionScreen(
                     uiState = uiState,
                     onBack = { viewModel.navigateBack() },
-                    onUpdateSettings = { msg, fn -> viewModel.updateSettings(msg, fn) }
+                    onUpdateSettings = { msg, fn -> viewModel.updateSettings(msg, fn) },
+                    onPreviewVoice = { voiceId -> viewModel.previewVoice(voiceId) }
                 )
 
                 AppScreen.TelemetrySection -> TelemetrySectionScreen(
