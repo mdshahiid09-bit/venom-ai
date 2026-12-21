@@ -96,7 +96,7 @@ class IdentityLanguageStudioTest {
             settings = VenomSettings(
                 venomGender = VenomGenderOption.FEMALE.id,
                 preferredLanguageId = "hinglish",
-                allowedLanguageIds = setOf("hinglish", "english"),
+                allowedLanguageIds = setOf("hinglish", "en_in"),
                 understandAllLanguages = false
             ),
             memories = emptyList(),
@@ -104,7 +104,7 @@ class IdentityLanguageStudioTest {
             userProfile = UserPersonalProfile(gender = "Boy")
         )
         assertTrue(multiLangPrompt.contains("STRICT MULTI-LANGUAGE WHITELIST"))
-        assertTrue(multiLangPrompt.contains("English"))
+        assertTrue(multiLangPrompt.contains("English (India)"))
         assertTrue(multiLangPrompt.contains("Hinglish"))
     }
 }
