@@ -68,7 +68,8 @@ data class WakeWordServiceSnapshot(
     val lastDetectedPhrase: String = "",
     val lastWakeAtMs: Long = 0L,
     val lastError: String = "",
-    val isManualMicPaused: Boolean = false
+    val isManualMicPaused: Boolean = false,
+    val isWakeLockHeld: Boolean = false
 )
 
 object WakeWordServiceBus {
@@ -116,6 +117,8 @@ class WakeWordForegroundService : Service() {
     private var deepScanNarrationJob: Job? = null
     private val deepScanNarrationCoalescer = com.venomai.free.guardian.DeepScanNarrationCoalescer()
     private var liveWakeLock: android.os.PowerManager.WakeLock? = null
+    private var persistentWakeLock: android.os.PowerManager.WakeLock? = null
+    private val isPersistentWakeLockHeld = AtomicBoolean(false)
     private val isSleepingTransition = AtomicBoolean(false)
     private val sleepGoodbyeAudioStarted = AtomicBoolean(false)
     private val sleepModelReplyStarted = AtomicBoolean(false)
@@ -278,6 +281,7 @@ class WakeWordForegroundService : Service() {
                 isOtherAppMicPaused = false
                 micCoexistenceResumeJob?.cancel()
                 cancelRestartAlarm(this)
+                setPersistentWakeLock(false, refreshNotif = false)
                 teardownLiveSession()
                 VenomOverlayController.dismiss("service_stop")
                 try {
@@ -316,6 +320,22 @@ class WakeWordForegroundService : Service() {
             ACTION_UNLOCK_HUD_TOUCH -> {
                 com.venomai.free.jarvishud.JarvisHudOverlayController.setGhostPassThrough(this, false)
                 WakeWordDebugTracker.log("HUD", "Unlocked HUD touch via notification action")
+                updateNotification(currentNotifText)
+                return START_STICKY
+            }
+
+            ACTION_TOGGLE_WAKELOCK -> {
+                setPersistentWakeLock(!isPersistentWakeLockHeld.get())
+                return START_STICKY
+            }
+
+            ACTION_ACQUIRE_WAKELOCK -> {
+                setPersistentWakeLock(true)
+                return START_STICKY
+            }
+
+            ACTION_RELEASE_WAKELOCK -> {
+                setPersistentWakeLock(false)
                 return START_STICKY
             }
 
@@ -1179,6 +1199,37 @@ class WakeWordForegroundService : Service() {
         }
     }
 
+    private fun setPersistentWakeLock(acquire: Boolean, refreshNotif: Boolean = true) {
+        try {
+            if (acquire) {
+                val pm = getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager ?: return
+                val wl = persistentWakeLock ?: pm.newWakeLock(
+                    android.os.PowerManager.PARTIAL_WAKE_LOCK,
+                    "VenomAI:TermuxStyleWakeLock"
+                ).apply {
+                    setReferenceCounted(false)
+                    persistentWakeLock = this
+                }
+                if (!wl.isHeld) {
+                    wl.acquire() // Explicit user-controlled persistent lock (like Termux)
+                }
+                isPersistentWakeLockHeld.set(true)
+                currentNotifText = "WakeLock held • Listening for Hey Venom"
+                WakeWordDebugTracker.log("WAKELOCK", "Persistent WakeLock acquired (Termux mode)")
+            } else {
+                persistentWakeLock?.let { if (it.isHeld) it.release() }
+                persistentWakeLock = null
+                isPersistentWakeLockHeld.set(false)
+                currentNotifText = "Listening for Hey Venom"
+                WakeWordDebugTracker.log("WAKELOCK", "Persistent WakeLock released")
+            }
+            WakeWordServiceBus.update { it.copy(isWakeLockHeld = isPersistentWakeLockHeld.get()) }
+            if (refreshNotif) updateNotification(currentNotifText)
+        } catch (err: Throwable) {
+            WakeWordDebugTracker.log("WAKELOCK", "WakeLock toggle error: ${err.message}", isError = true)
+        }
+    }
+
     private fun acquireBoundedLiveWakeLock() {
         try {
             val pm = getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager ?: return
@@ -1377,15 +1428,26 @@ class WakeWordForegroundService : Service() {
         val toggleIcon = if (isManuallyMicPaused) R.drawable.ic_mic else R.drawable.ic_mic_off
         val toggleLabel = if (isManuallyMicPaused) "Resume Mic" else "Pause Mic"
 
-        val unlockHudIntent = Intent(this, WakeWordForegroundService::class.java).apply {
-            action = ACTION_UNLOCK_HUD_TOUCH
+        val isGhostLocked = com.venomai.free.jarvishud.JarvisHudOverlayController.isGhostPassThroughEnabled()
+        val middleActionIntent = Intent(this, WakeWordForegroundService::class.java).apply {
+            action = if (isGhostLocked) ACTION_UNLOCK_HUD_TOUCH else ACTION_TOGGLE_WAKELOCK
         }
-        val unlockHudPending = PendingIntent.getService(
+        val middlePending = PendingIntent.getService(
             this,
             203,
-            unlockHudIntent,
+            middleActionIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        val middleIcon = when {
+            isGhostLocked -> R.drawable.ic_eye
+            isPersistentWakeLockHeld.get() -> R.drawable.ic_shield
+            else -> R.drawable.ic_bolt
+        }
+        val middleLabel = when {
+            isGhostLocked -> "Unlock HUD"
+            isPersistentWakeLockHeld.get() -> "Release Lock"
+            else -> "Wake Lock"
+        }
         return NotificationCompat.Builder(this, VenomApplication.CHANNEL_LIVE_VOICE)
             .setSmallIcon(R.drawable.ic_venom_notif)
             .setContentTitle("${DeveloperIdentity.APP_NAME} • Hey Venom")
@@ -1396,7 +1458,7 @@ class WakeWordForegroundService : Service() {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .addAction(toggleIcon, toggleLabel, toggleMicPending)
-            .addAction(R.drawable.ic_eye, "Unlock HUD Touch", unlockHudPending)
+            .addAction(middleIcon, middleLabel, middlePending)
             .addAction(R.drawable.ic_close, "Stop", stopPending)
             .build()
     }
@@ -1416,6 +1478,7 @@ class WakeWordForegroundService : Service() {
         if (!isExplicitStop && settings?.wakeWordEnabled == true && settings.wakeWordBackgroundEnabled) {
             scheduleRestartAlarm(this, delayMs = 900L)
         }
+        setPersistentWakeLock(false, refreshNotif = false)
         teardownLiveSession()
         VenomOverlayController.dismiss("service_destroy")
         VenomAssistantBridge.sessionActiveFlag.set(false)
@@ -1436,6 +1499,9 @@ class WakeWordForegroundService : Service() {
         const val ACTION_PAUSE_FOR_LIVE = "com.venomai.free.wakeword.ACTION_PAUSE_FOR_LIVE"
         const val ACTION_TOGGLE_MANUAL_MIC_PAUSE = "com.venomai.free.wakeword.ACTION_TOGGLE_MANUAL_MIC_PAUSE"
         const val ACTION_UNLOCK_HUD_TOUCH = "com.venomai.free.wakeword.ACTION_UNLOCK_HUD_TOUCH"
+        const val ACTION_TOGGLE_WAKELOCK = "com.venomai.free.wakeword.ACTION_TOGGLE_WAKELOCK"
+        const val ACTION_ACQUIRE_WAKELOCK = "com.venomai.free.wakeword.ACTION_ACQUIRE_WAKELOCK"
+        const val ACTION_RELEASE_WAKELOCK = "com.venomai.free.wakeword.ACTION_RELEASE_WAKELOCK"
         const val ACTION_RESUME_LISTENING = "com.venomai.free.wakeword.ACTION_RESUME"
         const val ACTION_STOP_WAKE_WORD = "com.venomai.free.wakeword.ACTION_STOP"
         const val ACTION_NOTIF_STOP = "com.venomai.free.wakeword.ACTION_NOTIF_STOP"

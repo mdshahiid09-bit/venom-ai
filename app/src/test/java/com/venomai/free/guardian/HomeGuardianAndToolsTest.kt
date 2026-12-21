@@ -330,4 +330,44 @@ class HomeGuardianAndToolsTest {
         assertEquals(6, stages.size)
         assertEquals(listOf(0, 1, 2, 3, 4, 5), stages.map { it.order })
     }
+
+    @Test
+    fun exactFileVault_fastDirectPathListMkdirCopyMoveAndConfirmDelete() {
+        val tempDir = Files.createTempDirectory("venom_vault_fast").toFile()
+        try {
+            val subDir = File(tempDir, "notes")
+            assertTrue(ExactFileVaultManager.createDirectory(subDir.absolutePath).isSuccess)
+            val src = File(subDir, "demo.txt").apply { writeText("hello venom") }
+
+            val direct = ExactFileVaultManager.matchFromExactPath(src.absolutePath)
+            assertNotNull(direct)
+            assertEquals("demo.txt", direct!!.name)
+            assertEquals(100, direct.matchScore)
+
+            val listed = ExactFileVaultManager.listDirectoryEntries(subDir.absolutePath).getOrNull()
+            assertNotNull(listed)
+            assertEquals(1, listed!!.size)
+
+            val copied = File(tempDir, "demo_copy.txt")
+            assertTrue(ExactFileVaultManager.copyFileSafe(src.absolutePath, copied.absolutePath).isSuccess)
+            assertTrue(copied.exists())
+
+            // Unconfirmed move must be rejected
+            assertTrue(ExactFileVaultManager.moveOrRenameSafe(copied.absolutePath, File(tempDir, "demo_moved.txt").absolutePath, confirmed = false).isFailure)
+            // Confirmed move succeeds
+            val moved = File(tempDir, "demo_moved.txt")
+            assertTrue(ExactFileVaultManager.moveOrRenameSafe(copied.absolutePath, moved.absolutePath, confirmed = true).isSuccess)
+            assertTrue(moved.exists() && !copied.exists())
+
+            // Unconfirmed delete blocked; confirmed delete removes immediately
+            val movedMatch = ExactFileVaultManager.matchFromExactPath(moved.absolutePath)!!
+            val needConfirm = ExactFileVaultManager.deleteFileConfirmed(movedMatch, userConfirmed = false)
+            assertTrue(needConfirm is VaultActionResult.ConfirmationRequired)
+            val deleted = ExactFileVaultManager.deleteFileConfirmed(movedMatch, userConfirmed = true)
+            assertTrue(deleted is VaultActionResult.Deleted)
+            assertFalse(moved.exists())
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
 }

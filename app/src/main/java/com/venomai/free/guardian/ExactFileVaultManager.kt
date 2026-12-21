@@ -2,14 +2,17 @@ package com.venomai.free.guardian
 
 import android.content.Context
 import android.content.Intent
+import android.media.MediaScannerConnection
 import android.os.Environment
 import android.provider.MediaStore
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
+import kotlin.coroutines.coroutineContext
 
 data class VaultFileMatch(
     val name: String,
@@ -37,7 +40,91 @@ sealed class VaultActionResult {
  */
 object ExactFileVaultManager {
 
-    private const val MAX_SEARCH_FILES = 30_000
+    private const val MAX_SEARCH_FILES = 15_000
+    private const val SEARCH_TIME_BUDGET_MS = 4_000L
+
+    fun matchFromExactPath(exactPath: String): VaultFileMatch? {
+        val clean = exactPath.trim()
+        if (clean.isBlank()) return null
+        val file = File(clean)
+        if (!file.exists() || !file.isFile) return null
+        val prot = HomeGuardianPolicy.isProtectedPath(file.absolutePath)
+        return VaultFileMatch(
+            name = file.name,
+            path = file.absolutePath,
+            sizeBytes = runCatching { file.length() }.getOrDefault(0L),
+            lastModifiedMs = runCatching { file.lastModified() }.getOrDefault(0L),
+            mimeType = detectMimeType(file),
+            isProtected = prot,
+            protectedReason = HomeGuardianPolicy.protectedZoneReason(file.absolutePath),
+            matchScore = 100
+        )
+    }
+
+    fun listDirectoryEntries(dirPath: String, maxEntries: Int = 40): Result<List<VaultFileMatch>> = runCatching {
+        val target = if (dirPath.isBlank()) Environment.getExternalStorageDirectory() else File(dirPath.trim())
+        if (!target.exists() || !target.isDirectory) error("Folder does not exist: ${target.absolutePath}")
+        val children = target.listFiles()?.toList().orEmpty()
+        children
+            .sortedWith(compareByDescending<File> { it.isDirectory }.thenBy { it.name.lowercase(Locale.ROOT) })
+            .take(maxEntries)
+            .map { f ->
+                VaultFileMatch(
+                    name = if (f.isDirectory) "${f.name}/" else f.name,
+                    path = f.absolutePath,
+                    sizeBytes = if (f.isFile) runCatching { f.length() }.getOrDefault(0L) else 0L,
+                    lastModifiedMs = runCatching { f.lastModified() }.getOrDefault(0L),
+                    mimeType = if (f.isDirectory) "inode/directory" else detectMimeType(f),
+                    isProtected = HomeGuardianPolicy.isProtectedPath(f.absolutePath),
+                    protectedReason = HomeGuardianPolicy.protectedZoneReason(f.absolutePath),
+                    matchScore = 100
+                )
+            }
+    }
+
+    fun createDirectory(dirPath: String): Result<File> = runCatching {
+        val target = File(dirPath.trim())
+        if (target.exists() && target.isDirectory) return@runCatching target
+        if (!target.mkdirs()) error("Could not create folder: ${target.absolutePath}")
+        target
+    }
+
+    fun copyFileSafe(srcPath: String, dstPath: String): Result<File> = runCatching {
+        val src = File(srcPath.trim())
+        val dst = File(dstPath.trim())
+        if (!src.isFile) error("Source file not found: ${src.absolutePath}")
+        dst.parentFile?.mkdirs()
+        src.inputStream().buffered().use { inp ->
+            dst.outputStream().buffered().use { out -> inp.copyTo(out) }
+        }
+        dst
+    }
+
+    fun moveOrRenameSafe(
+        srcPath: String,
+        dstPath: String,
+        confirmed: Boolean,
+        protectedDoubleConfirmed: Boolean = false
+    ): Result<String> = runCatching {
+        val src = File(srcPath.trim())
+        val dst = File(dstPath.trim())
+        if (!src.exists()) error("Source not found: ${src.absolutePath}")
+        val isProt = HomeGuardianPolicy.isProtectedPath(src.absolutePath)
+        if (!confirmed || (isProt && !protectedDoubleConfirmed)) {
+            error("CONFIRMATION_REQUIRED")
+        }
+        dst.parentFile?.mkdirs()
+        if (src.renameTo(dst)) return@runCatching "Moved to ${dst.absolutePath}"
+        // Cross-volume fallback: copy + delete
+        if (src.isFile) {
+            src.inputStream().buffered().use { inp ->
+                dst.outputStream().buffered().use { out -> inp.copyTo(out) }
+            }
+            if (!src.delete()) error("Copied to ${dst.absolutePath}, but Android blocked removing original.")
+            return@runCatching "Moved to ${dst.absolutePath}"
+        }
+        error("Could not move folder across volumes.")
+    }
 
     /**
      * Pure-Kotlin deterministic exact/normalized/partial matcher for JVM unit testing.
@@ -77,47 +164,15 @@ object ExactFileVaultManager {
         val query = rawQuery.trim()
         if (query.isBlank()) return@withContext emptyList()
 
-        val found = mutableListOf<VaultFileMatch>()
-        val seenPaths = HashSet<String>()
-        val allAccess = DeepPhoneScannerEngine.hasAllFilesAccess()
-
-        if (allAccess) {
-            val root = Environment.getExternalStorageDirectory()
-            val stack = ArrayDeque<File>()
-            stack.add(root)
-            var visited = 0
-            while (stack.isNotEmpty() && visited < MAX_SEARCH_FILES) {
-                val dir = stack.removeLast()
-                val norm = HomeGuardianPolicy.normalizePath(dir.absolutePath)
-                if (norm.endsWith("/android/data") || norm.endsWith("/android/obb")) continue
-                val children = runCatching { dir.listFiles() }.getOrNull() ?: continue
-                for (child in children) {
-                    if (child.isDirectory) {
-                        if (!child.name.startsWith(".thumbnails", ignoreCase = true)) {
-                            stack.add(child)
-                        }
-                    } else if (child.isFile) {
-                        visited++
-                        val score = scoreFileNameMatch(query, child.name)
-                        if (score > 0 && seenPaths.add(child.absolutePath)) {
-                            val prot = HomeGuardianPolicy.isProtectedPath(child.absolutePath)
-                            found += VaultFileMatch(
-                                name = child.name,
-                                path = child.absolutePath,
-                                sizeBytes = child.length(),
-                                lastModifiedMs = child.lastModified(),
-                                mimeType = detectMimeType(child),
-                                isProtected = prot,
-                                protectedReason = HomeGuardianPolicy.protectedZoneReason(child.absolutePath),
-                                matchScore = score
-                            )
-                        }
-                    }
-                }
-            }
+        // If caller passed an absolute file path directly, resolve in <1ms (zero disk walk!)
+        if (query.startsWith("/")) {
+            matchFromExactPath(query)?.let { return@withContext listOf(it) }
         }
 
-        // MediaStore fallback/supplement
+        val found = mutableListOf<VaultFileMatch>()
+        val seenPaths = HashSet<String>()
+
+        // 1) FAST INDEXED MediaStore query FIRST (~15ms with SQL LIKE filter!)
         runCatching {
             val uri = MediaStore.Files.getContentUri("external")
             val proj = arrayOf(
@@ -127,13 +182,17 @@ object ExactFileVaultManager {
                 MediaStore.MediaColumns.DATE_MODIFIED,
                 MediaStore.MediaColumns.MIME_TYPE
             )
-            context.contentResolver.query(uri, proj, null, null, null)?.use { c ->
+            val stem = query.substringBeforeLast('.').ifBlank { query }
+            val selection = "${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ? OR ${MediaStore.MediaColumns.DATA} LIKE ?"
+            val selArgs = arrayOf("%$stem%", "%$stem%")
+            context.contentResolver.query(uri, proj, selection, selArgs, "${MediaStore.MediaColumns.DATE_MODIFIED} DESC")?.use { c ->
                 val dataIdx = c.getColumnIndex(MediaStore.MediaColumns.DATA)
                 val nameIdx = c.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
                 val sizeIdx = c.getColumnIndex(MediaStore.MediaColumns.SIZE)
                 val modIdx = c.getColumnIndex(MediaStore.MediaColumns.DATE_MODIFIED)
                 val mimeIdx = c.getColumnIndex(MediaStore.MediaColumns.MIME_TYPE)
-                while (c.moveToNext()) {
+                while (c.moveToNext() && found.size < 40) {
+                    coroutineContext.ensureActive()
                     val path = if (dataIdx >= 0) c.getString(dataIdx) else null
                     val name = if (nameIdx >= 0) c.getString(nameIdx) else path?.substringAfterLast('/')
                     if (path.isNullOrBlank() || name.isNullOrBlank()) continue
@@ -153,6 +212,53 @@ object ExactFileVaultManager {
                             protectedReason = HomeGuardianPolicy.protectedZoneReason(path),
                             matchScore = score
                         )
+                    }
+                }
+            }
+        }
+
+        // Fast return if MediaStore already found exact match(es)
+        if (found.any { it.matchScore >= 92 }) {
+            return@withContext rankMatches(query, found, limit = 10)
+        }
+
+        // 2) Bounded 4-second DFS fallback ONLY if All Files Access is granted and MediaStore missed it
+        val allAccess = DeepPhoneScannerEngine.hasAllFilesAccess()
+        if (allAccess && found.size < 5) {
+            val deadlineMs = System.currentTimeMillis() + SEARCH_TIME_BUDGET_MS
+            val root = Environment.getExternalStorageDirectory()
+            val stack = ArrayDeque<File>()
+            stack.add(root)
+            var visited = 0
+            while (stack.isNotEmpty() && visited < MAX_SEARCH_FILES && System.currentTimeMillis() < deadlineMs) {
+                coroutineContext.ensureActive()
+                val dir = stack.removeLast()
+                val norm = HomeGuardianPolicy.normalizePath(dir.absolutePath)
+                if (norm.endsWith("/android/data") || norm.endsWith("/android/obb")) continue
+                val children = runCatching { dir.listFiles() }.getOrNull() ?: continue
+                for (child in children) {
+                    if (System.currentTimeMillis() >= deadlineMs || visited >= MAX_SEARCH_FILES) break
+                    if (child.isDirectory) {
+                        if (!child.name.startsWith(".thumbnails", ignoreCase = true)) {
+                            stack.add(child)
+                        }
+                    } else if (child.isFile) {
+                        visited++
+                        val score = scoreFileNameMatch(query, child.name)
+                        if (score > 0 && seenPaths.add(child.absolutePath)) {
+                            val prot = HomeGuardianPolicy.isProtectedPath(child.absolutePath)
+                            found += VaultFileMatch(
+                                name = child.name,
+                                path = child.absolutePath,
+                                sizeBytes = runCatching { child.length() }.getOrDefault(0L),
+                                lastModifiedMs = runCatching { child.lastModified() }.getOrDefault(0L),
+                                mimeType = detectMimeType(child),
+                                isProtected = prot,
+                                protectedReason = HomeGuardianPolicy.protectedZoneReason(child.absolutePath),
+                                matchScore = score
+                            )
+                            if (score == 100) return@withContext rankMatches(query, found, limit = 10)
+                        }
                     }
                 }
             }
@@ -186,7 +292,8 @@ object ExactFileVaultManager {
     fun deleteFileConfirmed(
         match: VaultFileMatch,
         userConfirmed: Boolean,
-        protectedZoneDoubleConfirmed: Boolean = false
+        protectedZoneDoubleConfirmed: Boolean = false,
+        context: Context? = null
     ): VaultActionResult {
         if (!userConfirmed) {
             return VaultActionResult.ConfirmationRequired(match, doubleWarning = match.isProtected)
@@ -198,11 +305,30 @@ object ExactFileVaultManager {
         if (!file.exists()) {
             return VaultActionResult.Error("File not found at ${match.path}")
         }
-        return if (file.delete()) {
-            VaultActionResult.Deleted(match)
-        } else {
-            VaultActionResult.Error("Android blocked deleting '${match.name}' at ${match.path}. Check All Files Access permission.")
+        // 1) Direct POSIX delete (instant with All Files Access)
+        val directDeleted = runCatching { file.delete() }.getOrDefault(false)
+        if (directDeleted) {
+            if (context != null) {
+                runCatching { MediaScannerConnection.scanFile(context.applicationContext, arrayOf(match.path), null, null) }
+            }
+            return VaultActionResult.Deleted(match)
         }
+        // 2) Scoped Storage MediaStore fallback delete
+        if (context != null) {
+            val rows = runCatching {
+                context.applicationContext.contentResolver.delete(
+                    MediaStore.Files.getContentUri("external"),
+                    "${MediaStore.MediaColumns.DATA} = ?",
+                    arrayOf(match.path)
+                )
+            }.getOrDefault(0)
+            if (rows > 0 && !file.exists()) {
+                return VaultActionResult.Deleted(match)
+            }
+        }
+        return VaultActionResult.Error(
+            "Android blocked deleting '${match.name}' at ${match.path}. Grant 'All Files Access' in Settings for full Termux-style file delete."
+        )
     }
 
     fun detectMimeType(file: File): String {

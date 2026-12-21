@@ -3286,26 +3286,93 @@ class DeviceToolsExecutor(
 
     private suspend fun executeFindManageFile(args: JsonObject): ToolExecutionResult {
         val query = args["file_name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val exactPath = args["exact_path"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val targetPath = args["target_path"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
         val action = args["action"]?.jsonPrimitive?.contentOrNull?.lowercase()?.trim().orEmpty().ifBlank { "search" }
         val confirmed = args["confirmed"]?.jsonPrimitive?.booleanOrNull ?: false
         val doubleConfirmed = args["protected_double_confirmed"]?.jsonPrimitive?.booleanOrNull ?: false
-        if (query.isBlank()) {
-            return ToolExecutionResult("Please tell me the exact file name to search.", "File name missing", isError = true)
+
+        // Instant Termux-style directory / folder / copy / move ops (zero full-disk walk!)
+        when (action) {
+            "list", "ls" -> {
+                val dir = exactPath.ifBlank { query }
+                return com.venomai.free.guardian.ExactFileVaultManager.listDirectoryEntries(dir).fold(
+                    onSuccess = { list ->
+                        if (list.isEmpty()) ToolExecutionResult("Folder is empty.", "Empty folder", isError = false)
+                        else {
+                            val summary = list.take(20).joinToString(" | ") { m ->
+                                val sz = if (m.name.endsWith("/")) "DIR" else "${"%.1f".format(java.util.Locale.US, m.sizeBytes / 1024.0)}KB"
+                                "${m.name} ($sz)"
+                            }
+                            ToolExecutionResult("Listed ${list.size} item(s): $summary", "${list.size} items", isError = false)
+                        }
+                    },
+                    onFailure = { ToolExecutionResult(it.message ?: "List failed", "List failed", isError = true) }
+                )
+            }
+            "mkdir" -> {
+                val dir = exactPath.ifBlank { query }
+                if (dir.isBlank()) return ToolExecutionResult("Provide folder path to create.", "Path missing", isError = true)
+                return com.venomai.free.guardian.ExactFileVaultManager.createDirectory(dir).fold(
+                    onSuccess = { ToolExecutionResult("Created folder: ${it.absolutePath}", "Folder created", isError = false) },
+                    onFailure = { ToolExecutionResult(it.message ?: "mkdir failed", "mkdir failed", isError = true) }
+                )
+            }
+            "copy" -> {
+                val src = exactPath.ifBlank { query }
+                if (src.isBlank() || targetPath.isBlank()) {
+                    return ToolExecutionResult("Provide exact_path/file_name and target_path for copy.", "Path missing", isError = true)
+                }
+                return com.venomai.free.guardian.ExactFileVaultManager.copyFileSafe(src, targetPath).fold(
+                    onSuccess = { ToolExecutionResult("Copied to ${it.absolutePath}", "File copied", isError = false) },
+                    onFailure = { ToolExecutionResult(it.message ?: "Copy failed", "Copy failed", isError = true) }
+                )
+            }
+            "move", "rename" -> {
+                val src = exactPath.ifBlank { query }
+                if (src.isBlank() || targetPath.isBlank()) {
+                    return ToolExecutionResult("Provide exact_path/file_name and target_path for $action.", "Path missing", isError = true)
+                }
+                return com.venomai.free.guardian.ExactFileVaultManager.moveOrRenameSafe(src, targetPath, confirmed, doubleConfirmed).fold(
+                    onSuccess = { ToolExecutionResult(it, "File moved", isError = false) },
+                    onFailure = {
+                        if (it.message == "CONFIRMATION_REQUIRED") {
+                            ToolExecutionResult("CONFIRMATION REQUIRED before moving/renaming '$src' to '$targetPath'. Ask user to confirm explicitly.", "Confirm move required", isError = false)
+                        } else {
+                            ToolExecutionResult(it.message ?: "Move failed", "Move failed", isError = true)
+                        }
+                    }
+                )
+            }
         }
-        val matches = com.venomai.free.guardian.ExactFileVaultManager.searchByExactName(appContext, query)
+
+        // INSTANT FAST-PATH: if exact_path is provided, skip 30,000-file walk completely (<1ms!)
+        val directMatch = if (exactPath.isNotBlank()) {
+            com.venomai.free.guardian.ExactFileVaultManager.matchFromExactPath(exactPath)
+        } else null
+
+        if (directMatch == null && query.isBlank()) {
+            return ToolExecutionResult("Please tell me the exact file name or exact_path.", "File name missing", isError = true)
+        }
+
+        val matches = if (directMatch != null) {
+            listOf(directMatch)
+        } else {
+            com.venomai.free.guardian.ExactFileVaultManager.searchByExactName(appContext, query)
+        }
         if (matches.isEmpty()) {
             val scope = if (com.venomai.free.guardian.DeepPhoneScannerEngine.hasAllFilesAccess()) {
                 "accessible storage (excluding Android/data & Android/obb)"
             } else {
-                "MediaStore index (grant All Files Access for full storage search)"
+                "MediaStore index (grant All Files Access for full Termux-style storage access)"
             }
             return ToolExecutionResult(
-                responseText = "No file matching '$query' found in $scope.",
+                responseText = "No file matching '${exactPath.ifBlank { query }}' found in $scope.",
                 chatNotice = "File not found",
                 isError = false
             )
         }
-        if (action == "search" || matches.size > 1 && !args.containsKey("exact_path")) {
+        if (action == "search" || (matches.size > 1 && exactPath.isBlank())) {
             val listText = matches.take(5).mapIndexed { i, m ->
                 val mb = "%.2f".format(java.util.Locale.US, m.sizeBytes / (1024.0 * 1024.0))
                 val protTag = if (m.isProtected) " [PROTECTED]" else ""
@@ -3317,8 +3384,7 @@ class DeviceToolsExecutor(
                 isError = false
             )
         }
-        val exactPath = args["exact_path"]?.jsonPrimitive?.contentOrNull?.trim()
-        val target = if (!exactPath.isNullOrBlank()) {
+        val target = directMatch ?: if (exactPath.isNotBlank()) {
             matches.firstOrNull { it.path == exactPath } ?: matches.first()
         } else {
             matches.first()
@@ -3337,7 +3403,8 @@ class DeviceToolsExecutor(
                 when (val res = com.venomai.free.guardian.ExactFileVaultManager.deleteFileConfirmed(
                     match = target,
                     userConfirmed = confirmed,
-                    protectedZoneDoubleConfirmed = doubleConfirmed
+                    protectedZoneDoubleConfirmed = doubleConfirmed,
+                    context = appContext
                 )) {
                     is com.venomai.free.guardian.VaultActionResult.ConfirmationRequired -> {
                         val mb = "%.2f".format(java.util.Locale.US, res.match.sizeBytes / (1024.0 * 1024.0))
@@ -3355,7 +3422,7 @@ class DeviceToolsExecutor(
                     else -> ToolExecutionResult("Delete blocked by Home Guardian policy.", "Delete blocked", isError = true)
                 }
             }
-            else -> ToolExecutionResult("Unknown action '$action'. Use search, open, or delete.", "Invalid file action", isError = true)
+            else -> ToolExecutionResult("Unknown action '$action'. Use search, open, delete, list, mkdir, copy, move, or rename.", "Invalid file action", isError = true)
         }
     }
 
