@@ -1499,14 +1499,15 @@ class GeminiLiveClient(
             },
             buildJsonObject {
                 put("name", "find_manage_file")
-                put("description", "Search exact filename across phone storage first, open safely via FileProvider, or confirm-gated delete respecting Protected Zones. Never deletes without explicit user confirmation.")
+                put("description", "Fast Termux-style file manager: search, open, list, mkdir, copy, move/rename, or confirm-gated delete. Pass exact_path for instant zero-scan ops. Never deletes without explicit user confirmation.")
                 put("parameters", buildJsonObject {
                     put("type", "OBJECT")
                     put("properties", buildJsonObject {
-                        put("file_name", buildJsonObject { put("type", "STRING"); put("description", "Exact or partial file name to find") })
-                        put("action", buildJsonObject { put("type", "STRING"); put("description", "search (default), open, or delete") })
-                        put("exact_path", buildJsonObject { put("type", "STRING"); put("description", "Exact path when disambiguating multiple matches") })
-                        put("confirmed", buildJsonObject { put("type", "BOOLEAN"); put("description", "Must be true ONLY after user explicitly confirms delete") })
+                        put("file_name", buildJsonObject { put("type", "STRING"); put("description", "File name or folder path") })
+                        put("action", buildJsonObject { put("type", "STRING"); put("description", "search, open, delete, list, mkdir, copy, move, or rename") })
+                        put("exact_path", buildJsonObject { put("type", "STRING"); put("description", "Exact file/folder path for instant execution") })
+                        put("target_path", buildJsonObject { put("type", "STRING"); put("description", "Destination path for copy, move, or rename") })
+                        put("confirmed", buildJsonObject { put("type", "BOOLEAN"); put("description", "Must be true ONLY after user explicitly confirms delete/move") })
                         put("protected_double_confirmed", buildJsonObject { put("type", "BOOLEAN"); put("description", "Extra confirmation required for Protected Zones") })
                     })
                     put("required", buildJsonArray { add("file_name") })
