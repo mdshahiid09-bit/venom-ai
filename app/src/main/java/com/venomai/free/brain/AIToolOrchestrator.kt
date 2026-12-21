@@ -243,7 +243,9 @@ class AIToolOrchestrator(
                 "play_youtube" -> {
                     val action = str("action").lowercase().ifBlank { "play" }
                     when (action) {
-                        "pause", "resume", "next", "previous", "stop" -> null
+                        "pause", "resume", "next", "previous", "stop",
+                        "play_random_hindi", "subscribe_channel", "subscribe",
+                        "unsubscribe_channel", "unsubscribe" -> null
                         "play" -> if (str("query").isEmpty()) "song or video 'query' is required to play on YouTube" else null
                         else -> "unsupported play_youtube action '$action'"
                     }

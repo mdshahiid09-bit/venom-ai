@@ -709,7 +709,6 @@ class FirebaseRtdbRepository(
         if (clean.isEmpty()) return
         if (trackedLicenseKeyId == clean && licenseListener != null) return
         detachLicenseListener()
-        detachUserGovernanceListener()
         val db = getDatabaseOrNull() ?: return
         val ref = db.getReference(FirebaseRtdbPaths.licenseStatusPath(clean))
         val listener = object : ValueEventListener {
@@ -783,6 +782,8 @@ class FirebaseRtdbRepository(
     }
 
     fun detachListeners() {
+        detachLicenseListener()
+        detachUserGovernanceListener()
         val pRef = publicRootRef
         val pListener = publicRootListener
         if (pRef != null && pListener != null) {

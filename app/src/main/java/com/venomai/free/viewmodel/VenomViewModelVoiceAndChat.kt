@@ -1159,6 +1159,49 @@ internal suspend fun VenomViewModel.executeApprovedAppTool(
         "venom_keyboard_translate_type" -> executeVenomKeyboardTranslateTypeTool(call)
         "venom_keyboard_ai_edit" -> executeVenomKeyboardAiEditTool(call)
         "venom_keyboard_undo" -> executeVenomKeyboardUndoTool()
+        "run_website" -> {
+            val action = call.args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty().ifBlank { "status" }
+            val bridgeState = com.venomai.free.terminal.VenomBridgeService.state.value
+            when (action) {
+                "status" -> ToolExecutionResult(
+                    responseText = "Local website preview server status: running=${bridgeState.serviceRunning}, mode=${bridgeState.mode}, port=${bridgeState.activePort}.",
+                    chatNotice = if (bridgeState.serviceRunning) "Server running" else "Server idle"
+                )
+                "start", "refresh", "open_chrome" -> {
+                    if (!bridgeState.serviceRunning) {
+                        ToolExecutionResult(
+                            responseText = "Built-In Linux Engine is not running right now. Start it from Tasks -> Console before launching the local website preview.",
+                            chatNotice = "Engine stopped",
+                            isError = true
+                        )
+                    } else {
+                        val url = "http://127.0.0.1:${bridgeState.activePort}"
+                        if (action == "open_chrome") {
+                            runCatching {
+                                val intent = android.content.Intent(
+                                    android.content.Intent.ACTION_VIEW,
+                                    android.net.Uri.parse(url)
+                                ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                appContext.startActivity(intent)
+                            }
+                        }
+                        ToolExecutionResult(
+                            responseText = "Local preview endpoint ready at $url (action=$action, engine running).",
+                            chatNotice = "Preview ready"
+                        )
+                    }
+                }
+                "stop" -> {
+                    if (bridgeState.serviceRunning) {
+                        com.venomai.free.terminal.VenomBridgeService.stop(appContext)
+                        ToolExecutionResult("Stopped the local preview engine.", "Server stopped")
+                    } else {
+                        ToolExecutionResult("Local preview engine is already stopped.", "Already stopped")
+                    }
+                }
+                else -> ToolExecutionResult("Unsupported run_website action '$action'.", "Invalid action", isError = true)
+            }
+        }
         else -> ToolExecutionResult(
             responseText = "Unknown app tool: ${call.name}",
             chatNotice = "unknown tool",
@@ -1724,7 +1767,11 @@ internal fun VenomViewModel.testChatVisionConnectionImpl(config: com.venomai.fre
 
 
 internal fun VenomViewModel.previewVoiceImpl(voiceId: String, girlfriendPreview: Boolean) {
-    val ent = PlanEntitlementEngine.resolve(_uiState.value.licenseState, _uiState.value.rtdbState.snapshot.freePlanPolicy)
+    val ent = PlanEntitlementEngine.resolve(
+        licenseState = _uiState.value.licenseState,
+        freePolicy = _uiState.value.rtdbState.snapshot.freePlanPolicy,
+        featureFlags = _uiState.value.rtdbState.snapshot.featureFlags
+    )
     if (!girlfriendPreview && !ent.isVoiceAllowed(voiceId)) {
         _uiState.update {
             it.copy(snackbarMessage = "Voice '$voiceId' requires PRO or MAX plan (Current: ${ent.effectivePlan.label}).")
@@ -1733,7 +1780,7 @@ internal fun VenomViewModel.previewVoiceImpl(voiceId: String, girlfriendPreview:
     }
     if (girlfriendPreview && !ent.girlfriendModeAllowed) {
         _uiState.update {
-            it.copy(snackbarMessage = "Girlfriend Mode voices require the MAX plan.")
+            it.copy(snackbarMessage = "Girlfriend Mode voices require an active PRO or MAX plan.")
         }
         return
     }
@@ -3118,9 +3165,15 @@ internal fun VenomViewModel.executeProactiveScreenCompanionTool(call: LiveFuncti
 
 internal fun VenomViewModel.syncScreenVisionGlowOverlay(shouldShow: Boolean) {
     val glowSyncEnabled = _uiState.value.settings.screenVisionNeonGlowSync
-    if (shouldShow && glowSyncEnabled) {
-        com.venomai.free.overlay.edge.EdgeVisionOverlayController.showPersistentForScreenVision(appContext)
-    } else {
+    val targetVisible = shouldShow && glowSyncEnabled
+    val currentlyShowing = com.venomai.free.overlay.edge.EdgeVisionOverlayController.isShowing()
+    if (com.venomai.free.overlay.edge.EdgeGlowStateGuard.shouldCallShow(targetVisible, currentlyShowing)) {
+        val ok = com.venomai.free.overlay.edge.EdgeVisionOverlayController.showPersistentForScreenVision(appContext)
+        if (!ok) {
+            val err = com.venomai.free.overlay.edge.EdgeVisionOverlayController.lastError ?: "Overlay permission missing"
+            addLog("EDGE_GLOW", "4-side neon glow could not start: $err", isError = true)
+        }
+    } else if (com.venomai.free.overlay.edge.EdgeGlowStateGuard.shouldCallHide(targetVisible, currentlyShowing)) {
         com.venomai.free.overlay.edge.EdgeVisionOverlayController.hide()
     }
 }
@@ -3134,6 +3187,7 @@ internal fun VenomViewModel.toggleLiveScreenVisionImpl() {
         com.venomai.free.automation.ScreenVisionPrivacyGuard.userManualOffLock = false
         com.venomai.free.automation.ScreenVisionPrivacyGuard.userScreenVisionEnabled = true
         com.venomai.free.automation.ScreenVisionPrivacyGuard.pausedSensitiveApp = null
+        com.venomai.free.automation.ThermalCoolingEngine.screenVisionThermalPaused = false
         _uiState.update { it.copy(isScreenVisionActive = true, screenVisionPausedSensitiveApp = null) }
         val glowSync = _uiState.value.settings.screenVisionNeonGlowSync
         val hasOverlay = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
@@ -3234,6 +3288,19 @@ internal fun VenomViewModel.startContinuousLiveScreenVision(respectAutoStartSett
                 com.venomai.free.data.tools.ToolExecutionResult(stepPolicy.reason, stepPolicy.reason, isError = true)
             } else if (phaseToolRegistry.handles(stepToolName)) {
                 phaseToolRegistry.execute(stepToolName, stepArgs)
+            } else if (
+                com.venomai.free.brain.tools.AppToolRegistry.isApprovedAppTool(stepToolName) ||
+                stepToolName in setOf(
+                    "run_website", "auto_update_app", "proactive_screen_companion",
+                    "set_mood", "get_mood", "telegram_automation_gateway", "youtube_automation_gateway",
+                    "venom_keyboard_status", "venom_keyboard_read_current_input", "venom_keyboard_live_type",
+                    "venom_keyboard_translate_type", "venom_keyboard_ai_edit", "venom_keyboard_undo"
+                )
+            ) {
+                executeApprovedAppTool(
+                    LiveFunctionCall(id = "chain_${System.currentTimeMillis()}", name = stepToolName, args = stepArgs),
+                    isLiveSession = liveClient.isConnected()
+                )
             } else {
                 toolsExecutor.execute(stepToolName, stepArgs)
             }

@@ -107,8 +107,11 @@ class AppLockStore(context: Context) {
     fun setRealPin(pin: String): Boolean {
         val clean = pin.trim()
         if (clean.length !in 4..6 || !clean.all { it.isDigit() }) return false
+        val decoyHash = prefs.getString(KEY_DECOY_PIN_HASH, null)
+        val realHash = AppLockCrypto.hashPin(clean)
+        if (!decoyHash.isNullOrBlank() && realHash == decoyHash) return false
         prefs.edit()
-            .putString(KEY_REAL_PIN_HASH, AppLockCrypto.hashPin(clean))
+            .putString(KEY_REAL_PIN_HASH, realHash)
             .putBoolean(KEY_ENABLED, true)
             .putInt(KEY_FAILED, 0)
             .putLong(KEY_LOCKOUT_UNTIL, 0L)

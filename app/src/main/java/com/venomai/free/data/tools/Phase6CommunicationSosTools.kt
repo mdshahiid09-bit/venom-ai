@@ -159,13 +159,16 @@ object Phase6CommunicationSosTools {
 
         val arr = JSONArray()
         filtered.forEach { n ->
+            val safeTitle = if (n.isSensitiveRedacted) "[Sensitive content redacted]" else n.title
+            val safeText = if (n.isSensitiveRedacted) "[Hidden for privacy/OTP safety]" else n.text
             arr.put(
                 JSONObject()
                     .put("key", n.key)
                     .put("app", n.appName)
-                    .put("title", n.title)
-                    .put("text", n.text)
+                    .put("title", safeTitle)
+                    .put("text", safeText)
                     .put("is_messaging", n.isMessagingApp)
+                    .put("redacted", n.isSensitiveRedacted)
             )
         }
         return JSONObject()

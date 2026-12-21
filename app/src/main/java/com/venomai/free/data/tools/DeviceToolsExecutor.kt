@@ -1266,7 +1266,9 @@ class DeviceToolsExecutor(
     }
 
     private fun executeSetTorch(args: JsonObject): ToolExecutionResult {
-        val turnOn = args["on"]?.jsonPrimitive?.booleanOrNull ?: true
+        val turnOn = args["on"]?.jsonPrimitive?.booleanOrNull
+            ?: args["enabled"]?.jsonPrimitive?.booleanOrNull
+            ?: true
         return try {
             val cameraManager = appContext.getSystemService(Context.CAMERA_SERVICE) as CameraManager
             val rearFlashCameraId = cameraManager.cameraIdList.firstOrNull { id ->

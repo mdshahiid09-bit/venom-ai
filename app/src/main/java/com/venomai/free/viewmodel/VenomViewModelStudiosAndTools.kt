@@ -2184,9 +2184,10 @@ internal fun VenomViewModel.applyVenomModeConfigImpl(config: com.venomai.free.mo
         config.normalPreset.targetLiveModel
     }
     val currentSettings = _uiState.value.settings
+    val safeVoice = PlanEntitlementEngine.sanitizeVoiceForPlan(config.selectedVoiceId, currentEnt)
     val updatedSettings = currentSettings.copy(
         modelId = targetModel,
-        voiceName = config.selectedVoiceId
+        voiceName = safeVoice
     )
     storage.saveSettings(updatedSettings)
     _uiState.update { it.copy(settings = updatedSettings) }
@@ -2578,7 +2579,6 @@ internal fun VenomViewModel.stopContinuousLiveScreenVisionAndHomeMonitor() {
     proactiveHomeMonitorJob = null
     advanceBrainMonitorJob?.cancel()
     advanceBrainMonitorJob = null
-    com.venomai.free.automation.ScreenVisionPrivacyGuard.userManualOffLock = false
     com.venomai.free.automation.ScreenVisionPrivacyGuard.userScreenVisionEnabled = false
     com.venomai.free.automation.ScreenVisionPrivacyGuard.pausedSensitiveApp = null
     _uiState.update { it.copy(isScreenVisionActive = false, screenVisionPausedSensitiveApp = null) }
@@ -2838,11 +2838,12 @@ internal fun VenomViewModel.buildCombinedAiContext(state: VenomUiState, extra: S
     )
     val favSummary = favoriteContactsRepo.buildAiContextSummary()
     val base = if (state.licenseState.isAdminLicense()) AdminSystemAdvisor.buildDiagnostics(state) else ""
+    val activeEnt = state.currentEntitlements()
     val isProOrMax = state.licenseState.isAdminLicense() ||
-        state.licenseState.planTier == com.venomai.free.data.model.PlanTier.PRO ||
-        state.licenseState.planTier == com.venomai.free.data.model.PlanTier.MAX
+        activeEnt.effectivePlan == com.venomai.free.data.model.PlanTier.PRO ||
+        activeEnt.effectivePlan == com.venomai.free.data.model.PlanTier.MAX
     val secretCfg = _secretGfConfig.value
-    val secretBlock = if (secretCfg.enabled) {
+    val secretBlock = if (secretCfg.enabled && isProOrMax) {
         val mood = com.venomai.free.secret.HumanEmotionEngine.computeMood(
             latestUserText = latestUserMoodText,
             lastChatAtMs = secretCfg.lastChatAtMs

@@ -851,17 +851,26 @@ object RtdbPayloadMapper {
 
     fun parseUserGovernanceMap(uid: String, raw: Any?): RemoteUserGovernanceState {
         val m = raw as? Map<*, *> ?: return RemoteUserGovernanceState(uid = uid)
+        val nestedPush = m["directPush"] as? Map<*, *>
+        val warningMsg = asString(m["warningMessage"]).ifBlank { asString(m["warningNotice"]) }
+        val warningUpdatedAt = asLong(m["updatedAtMs"])
+        val resolvedWarningId = asString(m["warningId"]).ifBlank {
+            if (warningMsg.isNotBlank()) "warn_${warningMsg.hashCode()}" else ""
+        }
+        val pushTitle = asString(m["directPushTitle"]).ifBlank { asString(nestedPush?.get("title")) }
+        val pushMessage = asString(m["directPushMessage"]).ifBlank { asString(nestedPush?.get("message")) }
+        val pushId = asString(m["directPushId"]).ifBlank { asString(nestedPush?.get("id")) }
         return RemoteUserGovernanceState(
             uid = asString(m["uid"]).ifBlank { uid },
             banned = asBoolean(m["banned"], false),
             banReason = asString(m["banReason"]),
-            supportUrl = asString(m["supportUrl"]),
-            warningMessage = asString(m["warningMessage"]),
-            warningId = asString(m["warningId"]),
-            directPushTitle = asString(m["directPushTitle"]),
-            directPushMessage = asString(m["directPushMessage"]),
-            directPushId = asString(m["directPushId"]),
-            updatedAtMs = asLong(m["updatedAtMs"])
+            supportUrl = asString(m["supportUrl"]).ifBlank { asString(m["banSupportUrl"]) },
+            warningMessage = warningMsg,
+            warningId = resolvedWarningId,
+            directPushTitle = pushTitle,
+            directPushMessage = pushMessage,
+            directPushId = pushId,
+            updatedAtMs = if (warningUpdatedAt > 0L) warningUpdatedAt else asLong(nestedPush?.get("sentAtMs"))
         )
     }
 
