@@ -2042,11 +2042,41 @@ class GeminiLiveClient(
                     val dObj = dEl.jsonObject
                     val name = dObj["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
                     if (name in essentialNames) {
-                        val desc = dObj["description"]?.jsonPrimitive?.contentOrNull.orEmpty().take(90)
+                        val desc = dObj["description"]?.jsonPrimitive?.contentOrNull.orEmpty().take(78)
+                        val slimParams = dObj["parameters"]?.jsonObject?.let { pObj ->
+                            val rawProps = pObj["properties"]?.jsonObject
+                            buildJsonObject {
+                                pObj.forEach { (pk, pv) ->
+                                    if (pk == "properties" && rawProps != null) {
+                                        put("properties", buildJsonObject {
+                                            rawProps.forEach { (propName, propVal) ->
+                                                val po = propVal as? JsonObject
+                                                if (po != null) {
+                                                    put(propName, buildJsonObject {
+                                                        po.forEach { (fk, fv) ->
+                                                            if (fk == "description") {
+                                                                val shortDesc = fv.jsonPrimitive.contentOrNull.orEmpty().take(36)
+                                                                if (shortDesc.isNotBlank()) put(fk, shortDesc)
+                                                            } else {
+                                                                put(fk, fv)
+                                                            }
+                                                        }
+                                                    })
+                                                } else {
+                                                    put(propName, propVal)
+                                                }
+                                            }
+                                        })
+                                    } else {
+                                        put(pk, pv)
+                                    }
+                                }
+                            }
+                        }
                         slimDecls += buildJsonObject {
                             put("name", name)
                             put("description", desc)
-                            dObj["parameters"]?.let { put("parameters", it) }
+                            slimParams?.let { put("parameters", it) }
                             dObj["behavior"]?.let { put("behavior", it) }
                         }
                     }
