@@ -824,7 +824,24 @@ fun VenomNotesScreen(
                             .navigationBarsPadding()
                     )
                 } else {
+                    val initialNotesScroll = remember {
+                        com.venomai.free.ui.screens.SectionScrollRegistry.getLazyState("venom_notes_list")
+                    }
+                    val notesListState = androidx.compose.foundation.lazy.rememberLazyListState(
+                        initialFirstVisibleItemIndex = initialNotesScroll.first,
+                        initialFirstVisibleItemScrollOffset = initialNotesScroll.second
+                    )
+                    androidx.compose.runtime.DisposableEffect(Unit) {
+                        onDispose {
+                            com.venomai.free.ui.screens.SectionScrollRegistry.putLazyState(
+                                "venom_notes_list",
+                                notesListState.firstVisibleItemIndex,
+                                notesListState.firstVisibleItemScrollOffset
+                            )
+                        }
+                    }
                     LazyColumn(
+                        state = notesListState,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()

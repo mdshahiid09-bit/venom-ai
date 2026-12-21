@@ -70,10 +70,21 @@ import com.venomai.free.ui.components.GlassCard
 import com.venomai.free.ui.components.GlassIconButton
 import com.venomai.free.ui.theme.VenomColors
 
-private object SectionScrollRegistry {
+internal object SectionScrollRegistry {
     private val positions = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private val lazyPositions = java.util.concurrent.ConcurrentHashMap<String, Pair<Int, Int>>()
+    private val tabIndices = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
     fun get(key: String): Int = positions[key] ?: 0
     fun put(key: String, value: Int) { positions[key] = value.coerceAtLeast(0) }
+
+    fun getLazyState(key: String): Pair<Int, Int> = lazyPositions[key] ?: (0 to 0)
+    fun putLazyState(key: String, firstVisibleItemIndex: Int, firstVisibleItemScrollOffset: Int) {
+        lazyPositions[key] = firstVisibleItemIndex.coerceAtLeast(0) to firstVisibleItemScrollOffset.coerceAtLeast(0)
+    }
+
+    fun getTab(key: String, default: Int = 0): Int = tabIndices[key] ?: default
+    fun putTab(key: String, tab: Int) { tabIndices[key] = tab.coerceAtLeast(0) }
 }
 
 @Composable
