@@ -334,6 +334,23 @@ object ExactFileVaultManager {
     fun detectMimeType(file: File): String {
         val ext = file.extension.lowercase(Locale.ROOT)
         if (ext.isBlank()) return "application/octet-stream"
-        return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
+        val androidMime = runCatching {
+            MimeTypeMap.getSingleton()?.getMimeTypeFromExtension(ext)
+        }.getOrNull()
+        if (!androidMime.isNullOrBlank()) return androidMime
+        return when (ext) {
+            "txt", "log", "md", "csv" -> "text/plain"
+            "json" -> "application/json"
+            "pdf" -> "application/pdf"
+            "jpg", "jpeg" -> "image/jpeg"
+            "png" -> "image/png"
+            "webp" -> "image/webp"
+            "mp4" -> "video/mp4"
+            "mp3" -> "audio/mpeg"
+            "wav" -> "audio/wav"
+            "zip" -> "application/zip"
+            "apk" -> "application/vnd.android.package-archive"
+            else -> "application/octet-stream"
+        }
     }
 }
