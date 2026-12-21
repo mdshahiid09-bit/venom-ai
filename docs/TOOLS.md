@@ -98,3 +98,7 @@
 | 84 | `get_mood` | `GeminiLiveClient.kt`, `VenomViewModel.kt`, `mood/VenomMoodEngine.kt` | None | Free | Say 'Venom abhi kaunsa mood hai?' |
 | 85 | `telegram_automation_gateway` | `GeminiLiveClient.kt`, `VenomViewModel.kt`, `telegram/*` | Internet, Notification Access (for Hybrid DM Quick-Reply) | Paid (PRO/MAX/Admin) | Say 'Venom, Telegram par Dev Group mein bhej do build pass ho gaya' |
 | 93 | `get_exact_location` | Location & Travel | `ExactLocationResolver.kt, ExactLocationCard.kt, DeviceToolsExecutor.kt, GeminiLiveClient.kt` | ACCESS_FINE_LOCATION / ACCESS_COARSE_LOCATION + Internet (Nominatim) | PAID (PRO/MAX/Admin) | Unit: ExactLocationResolverTest + Voice: "main abhi kis jagah par hu" |
+
+| 94 | `deep_phone_scan` | Phone Guardian | `guardian/DeepPhoneScannerEngine.kt, guardian/HomeGuardianPolicy.kt, DeviceToolsExecutor.kt, GeminiLiveClient.kt` | All Files Access (MediaStore fallback) | Free (All Plans) | Unit: HomeGuardianAndDeepScanTest + Voice: "mera phone deep check karo" |
+| 95 | `find_manage_file` | Phone Guardian | `guardian/ExactFileVaultManager.kt, res/xml/file_paths.xml, DeviceToolsExecutor.kt, GeminiLiveClient.kt` | All Files Access (MediaStore fallback) + FileProvider | Free (All Plans) | Unit: ExactFileVaultManagerTest + Voice: "exact file kholo / delete karo" |
+| 96 | `game_mode_vision` | Smart Game Coach | `guardian/GameCoachVisionEngine.kt, DeviceToolsExecutor.kt, GeminiLiveClient.kt` | MediaProjection (on-demand) | Free (All Plans) | Unit: GameCoachVisionEngineTest + Voice: "game dekho" / "stop watching" |

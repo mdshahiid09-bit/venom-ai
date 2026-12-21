@@ -99,6 +99,9 @@ class DeviceToolsExecutor(
             "open_system_settings_panel" -> executeOpenSystemSettingsPanel(args)
             "audio_routing_and_bt_info" -> executeAudioRoutingAndBtInfo(args)
             "smart_thermal_cooling_guard" -> executeSmartThermalCoolingGuard(args)
+            "deep_phone_scan" -> executeDeepPhoneScan(args)
+            "find_manage_file" -> executeFindManageFile(args)
+            "game_mode_vision" -> executeGameModeVision(args)
             "get_calendar_agenda" -> executeGetCalendarAgenda(args)
             "morning_daily_briefing" -> executeMorningDailyBriefing()
             "focus_pomodoro_coach" -> executeFocusPomodoroCoach(args)
@@ -3208,5 +3211,168 @@ class DeviceToolsExecutor(
             chatNotice = notice,
             isError = isErr
         )
+    }
+
+    private suspend fun executeDeepPhoneScan(args: JsonObject): ToolExecutionResult {
+        val action = args["action"]?.jsonPrimitive?.contentOrNull?.lowercase()?.trim().orEmpty().ifBlank { "scan" }
+        return when (action) {
+            "cancel" -> {
+                com.venomai.free.guardian.DeepPhoneScannerEngine.requestCancel()
+                ToolExecutionResult("Deep phone scan cancellation requested.", "Scan cancelling", isError = false)
+            }
+            "status" -> {
+                val p = com.venomai.free.guardian.DeepPhoneScannerEngine.progressFlow.value
+                val r = com.venomai.free.guardian.DeepPhoneScannerEngine.lastReportFlow.value
+                val text = when {
+                    p.isRunning -> "Deep scan running: ${p.progressPct}% (${p.currentStep}, ${p.filesScanned} files, ${p.duplicatesFound} duplicate groups)."
+                    r != null -> r.toCompactJsonSummary()
+                    else -> "No deep scan has been run yet. Call deep_phone_scan(action='scan') to start."
+                }
+                ToolExecutionResult(text, p.currentStep, isError = false)
+            }
+            else -> {
+                try {
+                    val report = com.venomai.free.guardian.DeepPhoneScannerEngine.runDeepScan(appContext)
+                    ToolExecutionResult(
+                        responseText = report.toCompactJsonSummary(),
+                        chatNotice = "Deep Scan: ${report.duplicateGroups.size} dupe groups",
+                        isError = false
+                    )
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    ToolExecutionResult("Deep phone scan was cancelled by the user.", "Scan cancelled", isError = false)
+                } catch (e: Throwable) {
+                    ToolExecutionResult(
+                        responseText = "Deep phone scan failed: ${e.message ?: "Unknown error"}. Check storage permissions.",
+                        chatNotice = "Deep scan failed",
+                        isError = true
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun executeFindManageFile(args: JsonObject): ToolExecutionResult {
+        val query = args["file_name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val action = args["action"]?.jsonPrimitive?.contentOrNull?.lowercase()?.trim().orEmpty().ifBlank { "search" }
+        val confirmed = args["confirmed"]?.jsonPrimitive?.booleanOrNull ?: false
+        val doubleConfirmed = args["protected_double_confirmed"]?.jsonPrimitive?.booleanOrNull ?: false
+        if (query.isBlank()) {
+            return ToolExecutionResult("Please tell me the exact file name to search.", "File name missing", isError = true)
+        }
+        val matches = com.venomai.free.guardian.ExactFileVaultManager.searchByExactName(appContext, query)
+        if (matches.isEmpty()) {
+            val scope = if (com.venomai.free.guardian.DeepPhoneScannerEngine.hasAllFilesAccess()) {
+                "accessible storage (excluding Android/data & Android/obb)"
+            } else {
+                "MediaStore index (grant All Files Access for full storage search)"
+            }
+            return ToolExecutionResult(
+                responseText = "No file matching '$query' found in $scope.",
+                chatNotice = "File not found",
+                isError = false
+            )
+        }
+        if (action == "search" || matches.size > 1 && !args.containsKey("exact_path")) {
+            val listText = matches.take(5).mapIndexed { i, m ->
+                val mb = "%.2f".format(java.util.Locale.US, m.sizeBytes / (1024.0 * 1024.0))
+                val protTag = if (m.isProtected) " [PROTECTED]" else ""
+                "${i + 1}. ${m.name} ($mb MB)$protTag — ${m.path}"
+            }.joinToString(" | ")
+            return ToolExecutionResult(
+                responseText = "Found ${matches.size} match(es) for '$query': $listText. Confirm exact path before opening or deleting.",
+                chatNotice = "${matches.size} file(s) found",
+                isError = false
+            )
+        }
+        val exactPath = args["exact_path"]?.jsonPrimitive?.contentOrNull?.trim()
+        val target = if (!exactPath.isNullOrBlank()) {
+            matches.firstOrNull { it.path == exactPath } ?: matches.first()
+        } else {
+            matches.first()
+        }
+        return when (action) {
+            "open" -> {
+                when (val res = com.venomai.free.guardian.ExactFileVaultManager.openFileSafely(appContext, target)) {
+                    is com.venomai.free.guardian.VaultActionResult.Opened ->
+                        ToolExecutionResult("Opened '${res.match.name}' from ${res.match.path}.", "Opened ${res.match.name}", isError = false)
+                    is com.venomai.free.guardian.VaultActionResult.Error ->
+                        ToolExecutionResult(res.message, "Open failed", isError = true)
+                    else -> ToolExecutionResult("Could not open '${target.name}'.", "Open failed", isError = true)
+                }
+            }
+            "delete" -> {
+                when (val res = com.venomai.free.guardian.ExactFileVaultManager.deleteFileConfirmed(
+                    match = target,
+                    userConfirmed = confirmed,
+                    protectedZoneDoubleConfirmed = doubleConfirmed
+                )) {
+                    is com.venomai.free.guardian.VaultActionResult.ConfirmationRequired -> {
+                        val mb = "%.2f".format(java.util.Locale.US, res.match.sizeBytes / (1024.0 * 1024.0))
+                        val warn = if (res.doubleWarning) " WARNING: PROTECTED ZONE (${res.match.protectedReason}). Double-confirmation required." else ""
+                        ToolExecutionResult(
+                            responseText = "CONFIRMATION REQUIRED before deleting '${res.match.name}' ($mb MB) at ${res.match.path}.$warn Ask user to confirm explicitly before calling delete again with confirmed=true.",
+                            chatNotice = "Confirm delete required",
+                            isError = false
+                        )
+                    }
+                    is com.venomai.free.guardian.VaultActionResult.Deleted ->
+                        ToolExecutionResult("Deleted '${res.match.name}' from ${res.match.path} after explicit confirmation.", "Deleted ${res.match.name}", isError = false)
+                    is com.venomai.free.guardian.VaultActionResult.Error ->
+                        ToolExecutionResult(res.message, "Delete failed", isError = true)
+                    else -> ToolExecutionResult("Delete blocked by Home Guardian policy.", "Delete blocked", isError = true)
+                }
+            }
+            else -> ToolExecutionResult("Unknown action '$action'. Use search, open, or delete.", "Invalid file action", isError = true)
+        }
+    }
+
+    private fun executeGameModeVision(args: JsonObject): ToolExecutionResult {
+        val action = args["action"]?.jsonPrimitive?.contentOrNull?.lowercase()?.trim().orEmpty().ifBlank { "status" }
+        val gameName = args["game_name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty().ifBlank { "Gameplay" }
+        val ghostTouch = args["ghost_touch"]?.jsonPrimitive?.booleanOrNull ?: true
+        val question = args["question"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val health = com.venomai.free.guardian.DeepPhoneScannerEngine.collectDeviceHealth(appContext)
+        return when (action) {
+            "start", "watch" -> {
+                val status = com.venomai.free.guardian.GameCoachVisionEngine.startWatching(
+                    gameName = gameName,
+                    enableGhostTouch = ghostTouch,
+                    currentTempC = health.batteryTempC
+                )
+                if (status.state == com.venomai.free.guardian.GameCoachState.PAUSED_THERMAL) {
+                    ToolExecutionResult(
+                        responseText = "Game Coach auto-paused: battery temp is ${"%.1f".format(java.util.Locale.US, health.batteryTempC)}°C (>= 42°C guard). Let phone cool before streaming.",
+                        chatNotice = "Thermal guard 42°C",
+                        isError = false
+                    )
+                } else {
+                    ToolExecutionResult(
+                        responseText = "Game Coach active for ${status.gameName} (~1.2 FPS adaptive, Ghost Touch=$ghostTouch, temp=${"%.1f".format(java.util.Locale.US, health.batteryTempC)}°C). ${com.venomai.free.guardian.GameCoachVisionEngine.buildTacticalPrompt(status.gameName, question)}",
+                        chatNotice = "Game Coach ON (${status.gameName})",
+                        isError = false
+                    )
+                }
+            }
+            "stop", "off" -> {
+                com.venomai.free.guardian.GameCoachVisionEngine.stopWatching("Stopped by voice command")
+                ToolExecutionResult("Game Coach stopped. Screen watching is OFF.", "Game Coach OFF", isError = false)
+            }
+            "ghost_on" -> {
+                com.venomai.free.guardian.GameCoachVisionEngine.setGhostPassThrough(true)
+                ToolExecutionResult("Ghost Pass-Through ON: overlay will not block game touches.", "Ghost Touch ON", isError = false)
+            }
+            "ghost_off" -> {
+                com.venomai.free.guardian.GameCoachVisionEngine.setGhostPassThrough(false)
+                ToolExecutionResult("Ghost Pass-Through OFF: overlay is interactive again.", "Ghost Touch OFF", isError = false)
+            }
+            else -> {
+                val s = com.venomai.free.guardian.GameCoachVisionEngine.statusFlow.value
+                ToolExecutionResult(
+                    responseText = "Game Coach state=${s.state.name}, game=${s.gameName.ifBlank { "none" }}, ghostTouch=${s.ghostPassThroughEnabled}, temp=${"%.1f".format(java.util.Locale.US, health.batteryTempC)}°C, frames=${s.framesSentCount}.",
+                    chatNotice = "Game Coach: ${s.state.name}",
+                    isError = false
+                )
+            }
+        }
     }
 }
