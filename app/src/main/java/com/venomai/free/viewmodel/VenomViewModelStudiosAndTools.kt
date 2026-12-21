@@ -1832,8 +1832,10 @@ internal fun VenomViewModel.onAppReopenedFromBackgroundImpl() {
         _uiState.update { it.copy(dismissedAnnouncementKeys = emptySet()) }
     }
     val lockCfg = _appLockConfig.value
+    val screenOffOccurred = appLockScreenOffRelockPending
+    appLockScreenOffRelockPending = false
     unlockedSectionsInSession.clear()
-    if (appLockStore.shouldRelock(appBackgroundedAtMs, lockCfg)) {
+    if (appLockStore.shouldRelock(appBackgroundedAtMs, lockCfg, screenOffOccurred = screenOffOccurred)) {
         _isDecoyModeActive.value = false
         _isAppLocked.value = true
     }
@@ -2476,7 +2478,27 @@ internal fun VenomViewModel.testFireEventTriggerRuleImpl(rule: com.venomai.free.
 }
 
 
+internal fun VenomViewModel.bindAppLockScreenOffObserver() {
+    if (appLockScreenOffReceiver != null) return
+    appLockScreenOffReceiver = com.venomai.free.applock.AppLockScreenOffMonitor.register(appContext) {
+        if (com.venomai.free.applock.AppLockTimeoutPolicy.shouldLockOnScreenOff(_appLockConfig.value)) {
+            appLockScreenOffRelockPending = true
+            unlockedSectionsInSession.clear()
+            _isDecoyModeActive.value = false
+            _isAppLocked.value = true
+        }
+    }
+}
+
+
 internal fun VenomViewModel.bindEventTriggersServiceBridge() {
+    com.venomai.free.callerid.CallerVoiceAnnouncer.registerLiveVoiceCallback { directive ->
+        if (liveClient.isConnected() && isLiveSessionActive(_uiState.value.connectionState)) {
+            liveClient.sendGuaranteedSpokenDirective(directive)
+        } else {
+            false
+        }
+    }
     com.venomai.free.triggers.EventTriggerRuntimeBus.activeLiveSpeaker = { prompt ->
         val active = isLiveSessionActive(_uiState.value.connectionState)
         if (active) {
@@ -2492,6 +2514,12 @@ internal fun VenomViewModel.bindEventTriggersServiceBridge() {
             true
         } else {
             false
+        }
+    }
+    viewModelScope.launch {
+        val key = _uiState.value.settings.apiKey.trim()
+        if (key.isNotBlank()) {
+            runCatching { com.venomai.free.data.live.GeminiLiveModelCatalog.fetchAvailableLiveModels(key) }
         }
     }
     viewModelScope.launch {

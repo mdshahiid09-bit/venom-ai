@@ -275,16 +275,16 @@ object VenomPresets {
             supportsThinkingLevel = true
         ),
         ModelOption(
-            id = "gemini-3.1-flash-live-preview",
-            label = "Gemini 3.1 Flash Live Preview",
-            subtitle = "Lightweight ultra-responsive flash voice model",
+            id = "gemini-live-1",
+            label = "Gemini Live 1 (Stable GA)",
+            subtitle = "Stable production native audio live model",
             supportsLanguageCode = false,
             supportsThinkingLevel = false
         ),
         ModelOption(
-            id = "gemini-2.5-flash-native-audio-preview-12-2025",
-            label = "Gemini 2.5 Flash Native Audio",
-            subtitle = "Stable native audio live compatibility model",
+            id = "gemini-live-duplex-1",
+            label = "Gemini Live Duplex 1",
+            subtitle = "Full-duplex real-time voice and 1 FPS vision model",
             supportsLanguageCode = false,
             supportsThinkingLevel = false
         )
@@ -375,8 +375,8 @@ object VenomPresets {
             "gemini-4-live" -> "Gemini 4 Live"
             "gemini-3.8-live" -> "Gemini 3.8 Live"
             "gemini-3.8-live-extended-thinking" -> "Gemini 3.8 Thinking"
-            "gemini-3.1-flash-live-preview" -> "Gemini 3.1 Flash"
-            "gemini-2.5-flash-native-audio-preview-12-2025" -> "Gemini 2.5 Native"
+            "gemini-live-1" -> "Gemini Live 1"
+            "gemini-live-duplex-1" -> "Gemini Live Duplex 1"
             "gemini-2.5-flash" -> "Gemini 2.5 Flash"
             "gemini-2.5-flash-lite" -> "Gemini 2.5 Lite"
             "gemini-3.5-flash-lite" -> "Gemini 3.5 Lite"

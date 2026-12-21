@@ -187,11 +187,6 @@ class VenomKeyboardService : InputMethodService() {
                     onToggleClipboardEnabled = { enabled ->
                         VenomKeyboardRepository.update(applicationContext) { it.copy(clipboardEnabled = enabled) }
                     },
-                    onToggleToolbar = {
-                        VenomKeyboardBridge.updateLiveState { it.copy(toolbarExpanded = !it.toolbarExpanded) }
-                    },
-                    onToggleLanguage = { toggleLanguageLayout() },
-                    onToggleOneHanded = { cycleOneHandedMode() },
                     onClearClipboard = { clearClipboard() },
                     onRefreshClipboard = { refreshClipboardSnapshot() },
                     onTranslateClipboard = { handleTranslate(explicitText = null) },

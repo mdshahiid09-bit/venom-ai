@@ -138,6 +138,11 @@ fun PermissionsSectionScreen(
             PackageManager.PERMISSION_GRANTED
     }
 
+    val phoneStateGranted = remember(refreshTick) {
+        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
     val smsGranted = remember(refreshTick) {
         ContextCompat.checkSelfPermission(context, Manifest.permission.SEND_SMS) ==
             PackageManager.PERMISSION_GRANTED
@@ -327,6 +332,17 @@ fun PermissionsSectionScreen(
             }
         ),
         PermissionItemStatus(
+            title = "Phone State (Call & Network Info)",
+            description = "Allows Venom Ai to read cellular network type, SIM status, and call state safely.",
+            iconRes = R.drawable.ic_shield,
+            isGranted = phoneStateGranted,
+            actionLabel = if (phoneStateGranted) "Manage" else "Grant",
+            onAction = {
+                if (phoneStateGranted) openAppDetails(context)
+                else singlePermissionLauncher.launch(Manifest.permission.READ_PHONE_STATE)
+            }
+        ),
+        PermissionItemStatus(
             title = "SMS Messaging & SOS Alerts",
             description = "Allows sending SMS messages and Emergency SOS GPS alerts directly when you command it.",
             iconRes = R.drawable.ic_chat,
@@ -501,6 +517,7 @@ fun PermissionsSectionScreen(
                             Manifest.permission.READ_CONTACTS,
                             Manifest.permission.WRITE_CONTACTS,
                             Manifest.permission.CALL_PHONE,
+                            Manifest.permission.READ_PHONE_STATE,
                             Manifest.permission.SEND_SMS,
                             Manifest.permission.READ_CALENDAR,
                             Manifest.permission.WRITE_CALENDAR

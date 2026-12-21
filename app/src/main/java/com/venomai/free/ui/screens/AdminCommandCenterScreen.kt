@@ -393,7 +393,7 @@ fun AdminCommandCenterScreen(
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 label = { Text("Custom Live Model Override (Optional)") },
-                placeholder = { Text("e.g. gemini-2.5-flash-native-audio-preview-12-2025") },
+                placeholder = { Text("e.g. gemini-live-1") },
                 shape = RoundedCornerShape(12.dp),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = VenomColors.CyanAccent,

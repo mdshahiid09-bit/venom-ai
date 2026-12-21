@@ -124,8 +124,11 @@ fun CallerIdShieldScreen(
             )
         )
         refreshLists()
-        CallerVoiceAnnouncer.announce(context, ann, config)
-        onFeedback("Announcing: $ann")
+        val spokenLive = CallerVoiceAnnouncer.announce(context, ann, config)
+        onFeedback(
+            if (spokenLive) "Announcing via Gemini Live: $ann"
+            else "Live Voice offline — posted high-priority alert notification: $ann"
+        )
     }
 
     SectionScaffold(

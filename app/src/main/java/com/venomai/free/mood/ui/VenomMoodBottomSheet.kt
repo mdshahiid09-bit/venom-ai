@@ -185,7 +185,7 @@ fun VenomMoodPickerBottomSheet(
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = { Text("Search mood (Happy, Sad, Khush, Study...)", fontSize = 13.sp) },
+                placeholder = { Text("Search mood (Happy, Sad, Focus, Study...)", fontSize = 13.sp) },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()

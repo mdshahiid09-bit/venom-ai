@@ -2181,7 +2181,8 @@ internal fun VenomViewModel.nextLiveFallbackModel(currentModelId: String, google
     return VenomViewModel.resolveNextLiveFallbackModel(
         currentModelId = currentModelId,
         googleSearchDisabled = googleSearchDisabled,
-        triedFallbackModels = triedSnapshot
+        triedFallbackModels = triedSnapshot,
+        dynamicLiveModels = com.venomai.free.data.live.GeminiLiveModelCatalog.cachedModels()
     )
 }
 

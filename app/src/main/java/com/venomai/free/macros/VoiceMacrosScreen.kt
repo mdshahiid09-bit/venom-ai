@@ -178,7 +178,7 @@ fun VoiceMacrosScreen(
                 OutlinedTextField(
                     value = newTrigger,
                     onValueChange = { newTrigger = it },
-                    label = { Text("Voice Trigger (e.g. gym mode chalu karo)") },
+                    label = { Text("Voice Trigger (e.g. start gym mode)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )

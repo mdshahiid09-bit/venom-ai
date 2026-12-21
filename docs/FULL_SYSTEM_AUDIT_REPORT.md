@@ -1,8 +1,8 @@
-# Venom AI — Full Real-Time System Audit Report (`v1.0.353`)
+# Venom AI — Full Real-Time System Audit Report (`v1.0.354`)
 
 Date: 2026-12-21  
-Baseline: `main` @ `3dc8f32` (`v1.0.352`, `versionCode = 353`)  
-Fix Branch: `fix/full-audit-critical-bugs-and-sync` (`v1.0.353`, `versionCode = 354`)  
+Baseline: `main` @ `a9efe46` (`v1.0.353`, `versionCode = 354`)  
+Fix Branch: `fix/audit-remaining-android-hardening` (`v1.0.354`, `versionCode = 355`)  
 Scope: Android repo (`com.venomai.free`), Web Admin Panel (`venom-ai-admin` read-only contract check), Live Firebase RTDB (`venom-ai-pro` read-only schema check). Locked `whatsapp/`, `whatsapp-bridge/`, and `admin-panel-whatsapp/` directories were NOT modified.
 
 ## 1. Full Audit Findings Table
@@ -34,11 +34,11 @@ Scope: Android repo (`com.venomai.free`), Web Admin Panel (`venom-ai-admin` read
 | **CRITICAL** | `database.rules.json` `users/{uid}` & `support_tickets` | `users/{uid}` allows self-write of `planTier`/`banned`/`expiresAtMs`; no rule exists for `support_tickets` (writes fail with `PERMISSION_DENIED`). | **NEEDS MANUAL ACTION** (deploy hardened rules in `venom-ai-admin`) |
 | **CRITICAL** | Admin Panel cleanup/backup whitelist | `REQUIRED_PUBLIC_ROOT_KEYS` / `ALLOWED_PUBLIC_SECTIONS` in `venom-ai-admin` omit 11 canonical Android nodes (`tool_controls`, `section_controls`, `safe_core_mode`, `voice_greetings`, `api_governance`, `runtime_policy`, `daily_streak`, `review_prompt`, `sponsor_card`, `festival_theme`, `onboarding_faq`). | **NEEDS MANUAL ACTION** (separate `venom-ai-admin` repo) |
 | **HIGH** | Admin `ALL_85_TOOLS` ID mismatch | 68 of 85 Admin tool IDs don't match Android's 92 declared tools. | **NEEDS MANUAL ACTION** (sync `venomCatalog.ts`) |
-| **CRITICAL** | Retired preview Live model IDs | `gemini-3.1-flash-live-preview` (retired) & `gemini-2.5-flash-native-audio-preview-12-2025` remain referenced in presets/fallbacks (`VenomModeModels.kt:42,50,58`, `VenomViewModel.kt:2355-2358`). | **NEEDS MANUAL ACTION** (verify active Live model IDs against your Google AI Studio key tier before replacing fallback chain) |
-| **HIGH** | Leftover Android `TextToSpeech` outside `modes/` | Active in `CallerIdShieldEngine.kt:353-415` & `TimedActionSchedulerEngine.kt:352-376`; unused instance in `EventTriggersEngine.kt:220-290`. | **NEEDS MANUAL ACTION** (refactor to Gemini Live audio if desired) |
-| **HIGH** | `AppLockEngine` `SCREEN_OFF` auto-lock | `AutoLockTimeout.SCREEN_OFF` always returns `false`; no `ACTION_SCREEN_OFF` receiver wired for AppLock. | **NEEDS MANUAL ACTION** |
-| **MEDIUM** | ML Kit / Location leaks & BAL in Phase 6/7/8 | `Phase7ProductivityMediaTools.kt:285-334` lacks client close/bitmap recycle; `Phase6/7/8` call `startActivity` directly without BAL opt-in; `READ_PHONE_STATE` missing in `PermissionsSectionScreen.kt`. | **NEEDS MANUAL ACTION** |
-| **MEDIUM** | Remaining minor Hinglish strings & UI gaps | `WakeWordForegroundService.kt` (17 strings), `AppLockScreen.kt` (10 strings), `VoiceMacrosScreen.kt:181`, `VenomMoodScreen.kt:352,519`; `VenomKeyboardView.kt:182-184` has 3 unused params. | **NEEDS MANUAL ACTION** |
+| **CRITICAL** | Retired preview Live model IDs | `gemini-3.1-flash-live-preview` & `gemini-2.5-flash-native-audio-preview-12-2025` removed from presets, modes, entitlements, WakeWord fallbacks, tool resolver, and UI placeholders; replaced with stable GA `gemini-live-1` & `gemini-live-duplex-1` + `GeminiLiveModelCatalog` dynamic `bidiGenerateContent` fetch priority (custom overrides preserved). | **FIXED** (`v1.0.354`) |
+| **HIGH** | Leftover Android `TextToSpeech` outside `modes/` | Removed unused `VenomSpokenAnnouncer` from `EventTriggersEngine.kt` & `VenomViewModel.kt`, removed local TTS from `CallerIdShieldEngine.kt` (now Gemini Live callback + `venom_caller_id_channel` notification fallback), and removed `fallbackTts` from `TimedActionSchedulerEngine.kt` (chime + high-priority notification fallback). Zero `android.speech.tts.TextToSpeech` references remain in `app/src/main`. | **FIXED** (`v1.0.354`) |
+| **HIGH** | `AppLockEngine` `SCREEN_OFF` auto-lock | Added `AppLockTimeoutPolicy` & lifecycle-safe `AppLockScreenOffMonitor` (`Intent.ACTION_SCREEN_OFF`, `RECEIVER_NOT_EXPORTED`), wired in `VenomViewModelStudiosAndTools.kt`, unregistered in `onCleared()`, with unit test `AppLockScreenOffTest.kt`. | **FIXED** (`v1.0.354`) |
+| **MEDIUM** | ML Kit / Bitmap leaks, BAL & `READ_PHONE_STATE` | `Phase7ProductivityMediaTools.kt` now closes Barcode/OCR clients and recycles bitmaps in `finally` blocks; added `BalSafeLauncher` for Android 14+ BAL-safe launching with actionable notification fallback across Phase 6/7/8 tools; added `READ_PHONE_STATE` to `PermissionsSectionScreen.kt` synced with `AndroidManifest.xml`. | **FIXED** (`v1.0.354`) |
+| **MEDIUM** | Remaining minor Hinglish strings & unused params | Cleaned all Hinglish UI strings in `WakeWordForegroundService.kt`, `AppLockScreen.kt`, `VoiceMacrosScreen.kt`, `VenomMoodScreen.kt`, and `VenomMoodBottomSheet.kt`; removed 3 unused parameters (`onToggleToolbar`, `onToggleLanguage`, `onToggleOneHanded`) from `VenomKeyboardView.kt` & `VenomKeyboardService.kt`. | **FIXED** (`v1.0.354`) |
 | **PASS** | ViewModel 3-File Split Integrity | All properties, `StateFlow`s, and `by lazy` delegates strictly above `init { }` (`L1327`). Zero duplicate functions/properties. Every file strictly `<= 4,000` lines. | **VERIFIED WORKING** |
 | **PASS** | Core tool registries & navigation/update | `AppToolRegistry` (8), `VenomToolRegistry` (10), `OverlayAiToolHandler` (9), `ForcedUpdateScreen`, `GitHubUpdateManager`, `NavigationBackStack`, `SectionScrollRegistry`. | **VERIFIED WORKING** |
 
@@ -53,4 +53,6 @@ Read-only live CLI check (no secrets/PII printed):
 ## 3. Unit Tests Added/Updated
 - Added `app/src/test/java/com/venomai/free/overlay/EdgeVisionOverlayGuardTest.kt` (edge-triggered show/hide, `isAttachedToWindow` reuse guard, `showToken` stability).
 - Added `app/src/test/java/com/venomai/free/data/remote/FirebaseRtdbGovernanceTest.kt` (dual nested/flat `users/{uid}` parsing).
+- Added `app/src/test/java/com/venomai/free/applock/AppLockScreenOffTest.kt` (`AutoLockTimeout.SCREEN_OFF`, `shouldLockOnScreenOff`, timeout regressions).
+- Updated `app/src/test/java/com/venomai/free/data/live/QuotaFallbackAndRedactionTest.kt` (stable `gemini-live-1` / `gemini-live-duplex-1` fallback chain, dynamic provider model priority, `bidiGenerateContent` catalog parser).
 - Updated `app/src/test/java/com/venomai/free/AllToolsBaselineRegistryTest.kt` comments (`92` / `34`).

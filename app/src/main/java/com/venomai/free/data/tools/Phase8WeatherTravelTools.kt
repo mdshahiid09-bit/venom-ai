@@ -172,11 +172,26 @@ object Phase8WeatherTravelTools {
             val intent = Intent(Intent.ACTION_VIEW, uri).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            context.startActivity(intent)
-            JSONObject()
-                .put("status", "success")
-                .put("query", cleanQuery)
-                .put("message", "Opened Maps to search for '$cleanQuery' nearby.")
+            when (
+                BalSafeLauncher.launchActivity(
+                    context = context,
+                    intent = intent,
+                    fallbackTitle = "Nearby Search: $cleanQuery",
+                    fallbackBody = "Tap to open Maps and view results for '$cleanQuery'."
+                )
+            ) {
+                BalLaunchResult.LAUNCHED -> JSONObject()
+                    .put("status", "success")
+                    .put("query", cleanQuery)
+                    .put("message", "Opened Maps to search for '$cleanQuery' nearby.")
+                BalLaunchResult.NOTIFICATION_FALLBACK -> JSONObject()
+                    .put("status", "notification_sent")
+                    .put("query", cleanQuery)
+                    .put("message", "Android blocked background launch. Tap the notification to open Maps for '$cleanQuery'.")
+                else -> JSONObject()
+                    .put("status", "error")
+                    .put("message", "No compatible Maps app found to search '$cleanQuery'.")
+            }
         }.getOrElse { e ->
             JSONObject().put("status", "error").put("message", "Could not open Maps: ${e.message}")
         }
@@ -212,21 +227,49 @@ object Phase8WeatherTravelTools {
                     .put("message", "No saved parking spot found yet.")
             val lat = spot.optDouble("latitude")
             val lon = spot.optDouble("longitude")
+            var mapsStatus = "not_opened"
             if (openMaps) {
                 val uri = Uri.parse("google.navigation:q=$lat,$lon&mode=w")
                 val intent = Intent(Intent.ACTION_VIEW, uri).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
-                runCatching { context.startActivity(intent) }.onFailure {
-                    val fallback = Intent(Intent.ACTION_VIEW, Uri.parse("https://maps.google.com/?q=$lat,$lon")).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                val primaryResult = BalSafeLauncher.launchActivity(
+                    context = context,
+                    intent = intent,
+                    fallbackTitle = "Navigate to Parking Spot",
+                    fallbackBody = "Tap for walking directions to ${spot.optString("label")}."
+                )
+                mapsStatus = when (primaryResult) {
+                    BalLaunchResult.LAUNCHED -> "opened_navigation"
+                    BalLaunchResult.NOTIFICATION_FALLBACK -> "notification_sent"
+                    BalLaunchResult.NOT_FOUND, BalLaunchResult.FAILED -> {
+                        val fallback = Intent(Intent.ACTION_VIEW, Uri.parse("https://maps.google.com/?q=$lat,$lon")).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        when (
+                            BalSafeLauncher.launchActivity(
+                                context = context,
+                                intent = fallback,
+                                fallbackTitle = "Navigate to Parking Spot",
+                                fallbackBody = "Tap to open ${spot.optString("label")} in Maps."
+                            )
+                        ) {
+                            BalLaunchResult.LAUNCHED -> "opened_browser_maps"
+                            BalLaunchResult.NOTIFICATION_FALLBACK -> "notification_sent"
+                            else -> "maps_unavailable"
+                        }
                     }
-                    context.startActivity(fallback)
                 }
             }
-            spot.put("status", "success")
+            val msg = when (mapsStatus) {
+                "notification_sent" -> "Found your saved parking spot (${spot.optString("label")}). Tap the notification for walking directions."
+                "maps_unavailable" -> "Found your saved parking spot (${spot.optString("label")}), but no Maps app could be opened."
+                else -> "Found your saved parking spot (${spot.optString("label")}). Walking directions opened in Maps."
+            }
+            spot.put("status", if (mapsStatus == "notification_sent") "notification_sent" else "success")
+                .put("maps_status", mapsStatus)
                 .put("maps_url", "https://maps.google.com/?q=$lat,$lon")
-                .put("message", "Found your saved parking spot (${spot.optString("label")}). Walking directions opened in Maps.")
+                .put("message", msg)
         }.getOrElse { e ->
             JSONObject().put("status", "error").put("message", "Failed to load parking spot: ${e.message}")
         }
