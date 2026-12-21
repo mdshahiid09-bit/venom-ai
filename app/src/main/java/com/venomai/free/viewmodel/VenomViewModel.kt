@@ -3370,8 +3370,10 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             else -> targetLabel
         }
 
+        val nextAllowed = (state.settings.effectiveAllowedLanguageIds() + targetLangId)
         val updatedSettings = state.settings.copy(
             preferredLanguageId = targetLangId,
+            allowedLanguageIds = nextAllowed,
             languageCode = targetCode
         )
         storage.saveSettings(updatedSettings)
@@ -3389,7 +3391,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 snackbarMessage = "Assistant language set to $targetLabel."
             )
         }
-        if (isLiveSession) {
+        if (isLiveSession && liveClient.isConnected()) {
+            liveClient.injectSilentContext("[LANGUAGE STUDIO UPDATED]: Active primary language is now $targetLabel ($targetCode). Selected whitelist: ${nextAllowed.joinToString(", ")}. Apply immediately.")
             pendingLiveReconnectAfterTurnReason = "Language switched to $targetLabel"
         }
         return ToolExecutionResult(
@@ -4937,12 +4940,17 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         venomGenderId: String,
         autoMatchVoice: Boolean,
         languageId: String,
-        understandAllLanguages: Boolean
+        understandAllLanguages: Boolean,
+        allowedLanguageIds: Set<String> = emptySet()
     ) {
         val current = _uiState.value
         val entitlements = current.currentEntitlements()
         val resolvedVenomGender = VenomGenderOption.fromId(venomGenderId)
         val resolvedLanguage = VenomLanguageCatalog.getOrDefault(languageId)
+        val resolvedAllowed = allowedLanguageIds
+            .map { VenomLanguageCatalog.getOrDefault(it).id }
+            .toSet()
+            .let { if (it.isEmpty()) setOf(resolvedLanguage.id) else (it + resolvedLanguage.id) }
 
         val updatedProfile = current.userProfile.copy(gender = userGender.trim()).sanitized()
         storage.saveUserProfile(updatedProfile)
@@ -4957,6 +4965,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             venomGender = resolvedVenomGender.id,
             autoMatchVoiceToVenomGender = autoMatchVoice,
             preferredLanguageId = resolvedLanguage.id,
+            allowedLanguageIds = resolvedAllowed,
             languageCode = resolvedLanguage.bcp47Code,
             understandAllLanguages = understandAllLanguages,
             voiceName = nextVoiceName

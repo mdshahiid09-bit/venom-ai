@@ -65,7 +65,15 @@ fun IdentityLanguageStudioScreen(
         autoMatchVoice: Boolean,
         languageId: String,
         understandAllLanguages: Boolean
-    ) -> Unit
+    ) -> Unit,
+    onApplyMultiLanguage: ((
+        userGender: String,
+        venomGenderId: String,
+        autoMatchVoice: Boolean,
+        languageId: String,
+        allowedLanguageIds: Set<String>,
+        understandAllLanguages: Boolean
+    ) -> Unit)? = null
 ) {
     var selectedUserGender by remember(uiState.userProfile.gender) {
         mutableStateOf(uiState.userProfile.gender)
@@ -78,6 +86,9 @@ fun IdentityLanguageStudioScreen(
     }
     var selectedLanguageId by remember(uiState.settings.preferredLanguageId) {
         mutableStateOf(VenomLanguageCatalog.getOrDefault(uiState.settings.preferredLanguageId).id)
+    }
+    var selectedLanguageIds by remember(uiState.settings.allowedLanguageIds, uiState.settings.preferredLanguageId) {
+        mutableStateOf(uiState.settings.effectiveAllowedLanguageIds())
     }
     var understandAll by remember(uiState.settings.understandAllLanguages) {
         mutableStateOf(uiState.settings.understandAllLanguages)
@@ -335,7 +346,7 @@ fun IdentityLanguageStudioScreen(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Default: Hinglish • Selected: ${selectedLangObj.name}",
+                        text = "Primary: ${selectedLangObj.name} • Selected: ${selectedLanguageIds.size} language${if (selectedLanguageIds.size > 1) "s" else ""}",
                         style = MaterialTheme.typography.bodySmall,
                         color = VenomColors.EmeraldAccent
                     )
@@ -350,13 +361,17 @@ fun IdentityLanguageStudioScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Understand & Auto-Reply in 100+ Languages",
+                        text = "Allow Unselected Languages (Auto-Switch)",
                         style = MaterialTheme.typography.bodyMedium,
                         color = VenomColors.TextPrimary,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "Venom understands any language you speak and replies naturally (default fallback: ${selectedLangObj.name}).",
+                        text = if (understandAll) {
+                            "ON: Venom may reply in any of the 108+ catalog languages."
+                        } else {
+                            "OFF (Strict Lock): Venom replies ONLY in your selected language(s)."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = VenomColors.TextSecondary
                     )
@@ -421,26 +436,40 @@ fun IdentityLanguageStudioScreen(
             Spacer(modifier = Modifier.height(10.dp))
             val displayed = filteredLanguages.take(36)
             displayed.forEach { lang ->
-                val isSel = selectedLanguageId == lang.id
+                val isPrimary = selectedLanguageId == lang.id
+                val isSel = selectedLanguageIds.contains(lang.id) || isPrimary
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 4.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(if (isSel) VenomColors.EmeraldAccent.copy(alpha = 0.16f) else VenomColors.GlassFill)
+                        .background(if (isSel) VenomColors.EmeraldAccent.copy(alpha = if (isPrimary) 0.22f else 0.12f) else VenomColors.GlassFill)
                         .border(
-                            1.dp,
+                            if (isPrimary) 1.5.dp else 1.dp,
                             if (isSel) VenomColors.EmeraldAccent else VenomColors.GlassBorderSubtle,
                             RoundedCornerShape(12.dp)
                         )
-                        .clickable { selectedLanguageId = lang.id }
+                        .clickable {
+                            if (isSel) {
+                                if (selectedLanguageIds.size > 1) {
+                                    val nextSet = selectedLanguageIds - lang.id
+                                    selectedLanguageIds = nextSet
+                                    if (isPrimary) {
+                                        selectedLanguageId = nextSet.first()
+                                    }
+                                }
+                            } else {
+                                selectedLanguageIds = selectedLanguageIds + lang.id
+                                selectedLanguageId = lang.id
+                            }
+                        }
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = lang.name,
+                            text = if (isPrimary) "${lang.name} • PRIMARY" else lang.name,
                             fontSize = 13.sp,
                             fontWeight = if (isSel) FontWeight.Bold else FontWeight.SemiBold,
                             color = VenomColors.TextPrimary
@@ -474,13 +503,25 @@ fun IdentityLanguageStudioScreen(
         // 4. Choose & Apply Action Button
         Button(
             onClick = {
-                onApply(
-                    selectedUserGender,
-                    selectedVenomGender,
-                    autoMatchVoice,
-                    selectedLanguageId,
-                    understandAll
-                )
+                val safeSet = if (selectedLanguageIds.isEmpty()) setOf(selectedLanguageId) else (selectedLanguageIds + selectedLanguageId)
+                if (onApplyMultiLanguage != null) {
+                    onApplyMultiLanguage(
+                        selectedUserGender,
+                        selectedVenomGender,
+                        autoMatchVoice,
+                        selectedLanguageId,
+                        safeSet,
+                        understandAll
+                    )
+                } else {
+                    onApply(
+                        selectedUserGender,
+                        selectedVenomGender,
+                        autoMatchVoice,
+                        selectedLanguageId,
+                        understandAll
+                    )
+                }
             },
             modifier = Modifier
                 .fillMaxWidth()

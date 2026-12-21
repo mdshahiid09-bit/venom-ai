@@ -148,7 +148,13 @@ class SecurePreferences(context: Context) {
             preferredLanguageId = VenomLanguageCatalog.getOrDefault(
                 configPrefs.getString(KEY_PREFERRED_LANGUAGE_ID, VenomLanguageCatalog.DEFAULT_LANGUAGE_ID)
             ).id,
-            understandAllLanguages = configPrefs.getBoolean(KEY_UNDERSTAND_ALL_LANGUAGES, true),
+            allowedLanguageIds = configPrefs.getString(KEY_ALLOWED_LANGUAGE_IDS, "")
+                .orEmpty()
+                .split(',')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .toSet(),
+            understandAllLanguages = configPrefs.getBoolean(KEY_UNDERSTAND_ALL_LANGUAGES, false),
             autoUpdateWithoutConfirmation = configPrefs.getBoolean(KEY_AUTO_UPDATE_NO_CONFIRM, false),
             autoInstallViaAccessibility = configPrefs.getBoolean(KEY_AUTO_INSTALL_ACCESSIBILITY, false),
             appInstallMonitorEnabled = configPrefs.getBoolean(KEY_APP_INSTALL_MONITOR_ENABLED, true),
@@ -279,6 +285,7 @@ class SecurePreferences(context: Context) {
             .putString(KEY_VENOM_GENDER, VenomGenderOption.fromId(settings.venomGender).id)
             .putBoolean(KEY_AUTO_MATCH_VOICE_GENDER, settings.autoMatchVoiceToVenomGender)
             .putString(KEY_PREFERRED_LANGUAGE_ID, VenomLanguageCatalog.getOrDefault(settings.preferredLanguageId).id)
+            .putString(KEY_ALLOWED_LANGUAGE_IDS, settings.effectiveAllowedLanguageIds().joinToString(","))
             .putBoolean(KEY_UNDERSTAND_ALL_LANGUAGES, settings.understandAllLanguages)
             .putBoolean(KEY_AUTO_UPDATE_NO_CONFIRM, settings.autoUpdateWithoutConfirmation)
             .putBoolean(KEY_AUTO_INSTALL_ACCESSIBILITY, settings.autoInstallViaAccessibility)
@@ -935,6 +942,7 @@ class SecurePreferences(context: Context) {
         private const val KEY_VENOM_GENDER = "venom_identity_gender"
         private const val KEY_AUTO_MATCH_VOICE_GENDER = "venom_auto_match_voice_gender"
         private const val KEY_PREFERRED_LANGUAGE_ID = "venom_preferred_language_id"
+        private const val KEY_ALLOWED_LANGUAGE_IDS = "venom_allowed_language_ids"
         private const val KEY_UNDERSTAND_ALL_LANGUAGES = "venom_understand_all_languages"
         private const val KEY_AUTO_UPDATE_NO_CONFIRM = "venom_auto_update_no_confirm"
         private const val KEY_AUTO_INSTALL_ACCESSIBILITY = "venom_auto_install_accessibility"
