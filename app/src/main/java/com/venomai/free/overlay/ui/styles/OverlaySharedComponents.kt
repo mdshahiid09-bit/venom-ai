@@ -35,6 +35,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -45,12 +49,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -85,6 +86,12 @@ internal fun rememberOverlayAnimPhase(speed: Float): Float {
     )
     return phase
 }
+
+/**
+ * Provided by VenomOverlayHost so all 11 overlay styles get a working Minimize
+ * button without modifying individual style files.
+ */
+internal val LocalOverlayMinimizeAction = compositionLocalOf<(() -> Unit)?> { null }
 
 @Composable
 internal fun OverlayDragHandle(color: Color = Color(0x66CBD5E1)) {
@@ -174,6 +181,29 @@ internal fun OverlayHeaderRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+        }
+
+        val minimizeAction = LocalOverlayMinimizeAction.current
+        if (minimizeAction != null) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(Color(0x22FFFFFF))
+                    .border(1.dp, Color(0x44FFFFFF), CircleShape)
+                    .clickable { minimizeAction() },
+                contentAlignment = Alignment.Center
+            ) {
+                Canvas(modifier = Modifier.size(14.dp)) {
+                    drawLine(
+                        color = titleColor,
+                        start = Offset(1.5f, size.height * 0.5f),
+                        end = Offset(size.width - 1.5f, size.height * 0.5f),
+                        strokeWidth = 2.2.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
         }
 
         Box(
@@ -557,21 +587,47 @@ internal fun OverlayBottomActionBar(
             )
         }
         if (cfg.showStopButton) {
+            val isPaused = params.isSessionPaused || params.state is OverlayState.Idle
+            val ringColors = if (isPaused) {
+                listOf(Color(0xFF10B981), Color(0xFF00E5FF))
+            } else {
+                listOf(primaryColor, secondaryColor)
+            }
             Box(
                 modifier = Modifier
                     .requiredSize(52.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFF0A1224))
-                    .border(2.2.dp, Brush.linearGradient(listOf(primaryColor, secondaryColor)), CircleShape)
-                    .clickable { params.callbacks.onStopSession() },
+                    .background(if (isPaused) Color(0xFF07221B) else Color(0xFF0A1224))
+                    .border(2.2.dp, Brush.linearGradient(ringColors), CircleShape)
+                    .clickable {
+                        if (isPaused) {
+                            params.callbacks.onResumeSession()
+                        } else {
+                            params.callbacks.onStopSession()
+                        }
+                    },
                 contentAlignment = Alignment.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .requiredSize(15.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(iconTint)
-                )
+                if (isPaused) {
+                    // Crisp vector Play triangle to resume session while overlay stays open
+                    Canvas(modifier = Modifier.requiredSize(18.dp)) {
+                        val path = Path().apply {
+                            moveTo(size.width * 0.25f, size.height * 0.14f)
+                            lineTo(size.width * 0.88f, size.height * 0.5f)
+                            lineTo(size.width * 0.25f, size.height * 0.86f)
+                            close()
+                        }
+                        drawPath(path = path, color = Color(0xFF34D399))
+                    }
+                } else {
+                    // Crisp Stop square (pauses session WITHOUT closing overlay)
+                    Box(
+                        modifier = Modifier
+                            .requiredSize(15.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(iconTint)
+                    )
+                }
             }
         }
         if (cfg.showSettingsButton) {

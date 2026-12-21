@@ -110,6 +110,12 @@ class WakeWordForegroundService : Service() {
     private var liveClient: GeminiLiveClient? = null
     private var liveAudioEngine: LiveAudioEngine? = null
     private var silenceCloseJob: Job? = null
+    private var smartGreetingJob: Job? = null
+    private var sleepTimeoutJob: Job? = null
+    private val isSleepingTransition = AtomicBoolean(false)
+    private val isPausedInOverlay = AtomicBoolean(false)
+    @Volatile private var isScreenLockedForVision = false
+    @Volatile private var activeOverlaySettings: com.venomai.free.data.model.VenomSettings? = null
     private var connectTimeoutJob: Job? = null
 
     @Volatile private var cachedModelDir: File? = null
@@ -126,14 +132,18 @@ class WakeWordForegroundService : Service() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
                 Intent.ACTION_SCREEN_OFF -> {
+                    isScreenLockedForVision = true
                     if (!sessionInProgress.get()) {
                         isScreenPaused = true
                         WakeWordDebugTracker.log("SCREEN", "Screen OFF -> pausing Vosk & releasing mic")
                         wakeWordEngine?.stopListeningSync(WakeWordListeningStatus.PAUSED_FOR_LIVE)
                         WakeWordDebugTracker.setEngineStatus("PAUSED_SCREEN_OFF")
+                    } else {
+                        WakeWordDebugTracker.log("SCREEN", "Screen OFF during awake session -> keeping voice-only alive (vision paused)")
                     }
                 }
                 Intent.ACTION_USER_PRESENT -> {
+                    isScreenLockedForVision = false
                     if (isScreenPaused) {
                         isScreenPaused = false
                         WakeWordDebugTracker.log("SCREEN", "User unlocked -> resuming Vosk wake word")
@@ -604,11 +614,30 @@ class WakeWordForegroundService : Service() {
             return
         }
 
+        activeOverlaySettings = settings
+        isSleepingTransition.set(false)
+        isPausedInOverlay.set(false)
+
         val overlayCallbacks = OverlayActionCallbacks(
             onDismiss = { reason -> VenomOverlayController.dismiss(reason) },
-            onStopSession = { VenomOverlayController.dismiss("stop_button") },
+            onStopSession = {
+                // Bug fix: Stopping session pauses Live WITHOUT dismissing the bottom overlay!
+                pauseActiveLiveSessionInOverlay()
+            },
+            onResumeSession = {
+                val latestSettings = try { SecurePreferences(this).loadSettings() } catch (_: Throwable) { activeOverlaySettings }
+                if (latestSettings != null && !latestSettings.apiKey.isBlank()) {
+                    isPausedInOverlay.set(false)
+                    isSleepingTransition.set(false)
+                    VenomOverlayController.setSessionPaused(false)
+                    VenomOverlayController.updateStage(OverlayStage.LISTENING, "Reconnecting...")
+                    startRealGeminiLiveOverlaySession(latestSettings)
+                }
+            },
+            onMinimize = {
+                VenomOverlayController.setMinimized(true)
+            },
             onToggleKeyboard = { enabled ->
-                if (enabled) silenceCloseJob?.cancel()
                 VenomOverlayController.setKeyboardMode(enabled)
             },
             onSubmitText = { typedText ->
@@ -702,18 +731,10 @@ class WakeWordForegroundService : Service() {
         val userTranscript = StringBuilder()
         val modelReply = StringBuilder()
 
-        fun scheduleSilenceAutoClose(delayMs: Long) {
+        fun scheduleSilenceAutoClose(@Suppress("UNUSED_PARAMETER") delayMs: Long) {
+            // Locked Full-Awake rule: Strictly NO auto-sleep!
+            // Stay awake continuously until explicit sleep command ("so jao") or Close (X).
             silenceCloseJob?.cancel()
-            val safeDelay = delayMs.coerceAtLeast(15_000L)
-            silenceCloseJob = serviceScope.launch {
-                delay(safeDelay)
-                if (!VenomOverlayController.isShowing()) return@launch
-                if (VenomOverlayController.isKeyboardMode() || liveAiSpeaking.get()) {
-                    scheduleSilenceAutoClose(safeDelay)
-                    return@launch
-                }
-                VenomOverlayController.dismiss("silence_timeout")
-            }
         }
 
         val audioEngine = LiveAudioEngine(
@@ -747,21 +768,41 @@ class WakeWordForegroundService : Service() {
             override fun onSetupComplete(sessionId: Long, handshakeLatencyMs: Long) {
                 connectTimeoutJob?.cancel()
                 liveSetupReady.set(true)
-                liveAiSpeaking.set(true)
+                liveAiSpeaking.set(false)
+                // Open mic immediately so direct commands ("Hey Venom, WhatsApp kholo") execute with zero delay!
+                liveAudioEngine?.setMuted(false)
+                VenomOverlayController.setSessionPaused(false)
+                VenomOverlayController.updateStage(
+                    stage = OverlayStage.LISTENING,
+                    statusText = "Listening..."
+                )
+                val visionNote = if (!isScreenLockedForVision) "screen_awareness=ON" else "voice_only_locked=ON"
                 WakeWordDebugTracker.updateStage(
                     "S9",
                     DebugStageState.OK,
-                    "Gemini Live connected (${handshakeLatencyMs}ms); greeting..."
+                    "Gemini Live connected (${handshakeLatencyMs}ms); full-awake ($visionNote)"
                 )
-                VenomOverlayController.updateStage(
-                    stage = OverlayStage.SPEAKING_GREETING,
-                    statusText = "Yes, how can I help?"
-                )
-                // Let Gemini speak the greeting in its real AI voice FIRST before unmuting user mic
-                liveClient?.sendTextMessage(
-                    "The user just woke you with 'Hey Venom'. Reply immediately with a short warm greeting in the user's selected language and wait for their command."
-                )
-                scheduleSilenceAutoClose(14_000L)
+                // Smart greeting: only greet if user stays silent for 750ms after wake word
+                smartGreetingJob?.cancel()
+                smartGreetingJob = serviceScope.launch {
+                    delay(750L)
+                    val userSpoke = synchronized(userTranscript) { userTranscript.isNotEmpty() }
+                    if (!userSpoke && !isSleepingTransition.get() && !isPausedInOverlay.get() && liveSetupReady.get() && VenomOverlayController.isShowing()) {
+                        liveAiSpeaking.set(true)
+                        VenomOverlayController.updateStage(
+                            stage = OverlayStage.SPEAKING_GREETING,
+                            statusText = "Haan bolo..."
+                        )
+                        val visionHint = if (!isScreenLockedForVision) {
+                            " Accessibility screen awareness is active (you can read the screen when asked, or use screen vision tools if the user asks to see their screen)."
+                        } else {
+                            " The phone screen is currently locked, so stay voice-only until unlocked."
+                        }
+                        liveClient?.sendTextMessage(
+                            "The user just called you with 'Hey Venom' and paused. Give a very short natural greeting (e.g. 'Haan bolo' or 'Listening') in the user's active language and stay ready.$visionHint"
+                        )
+                    }
+                }
             }
 
             override fun onAudioChunkReceived(
@@ -793,11 +834,9 @@ class WakeWordForegroundService : Service() {
                 )
                 scheduleSilenceAutoClose((settings.wakePopupSilenceTimeoutSec.coerceIn(5, 20) + 5) * 1000L)
 
-                if (WakeWordMatcher.isVoiceCloseCommand(fullUser)) {
-                    serviceScope.launch {
-                        delay(300L)
-                        VenomOverlayController.dismiss("voice_close_command")
-                    }
+                smartGreetingJob?.cancel()
+                if (WakeWordMatcher.isVoiceCloseCommand(fullUser) && isSleepingTransition.compareAndSet(false, true)) {
+                    initiateGracefulSleep(settings)
                 }
             }
 
@@ -891,27 +930,29 @@ class WakeWordForegroundService : Service() {
             override fun onTurnComplete(sessionId: Long, responseId: String?) {
                 val turn = liveTurnCount.incrementAndGet()
                 liveAiSpeaking.set(false)
-                if (turn == 1) {
-                    // Initial greeting finished — clear greeting text from reply box and unmute user mic!
-                    synchronized(modelReply) { modelReply.clear() }
+
+                // If user asked Venom to sleep, wait until goodbye finishes playing, then sleep cleanly!
+                if (isSleepingTransition.get()) {
+                    sleepTimeoutJob?.cancel()
+                    sleepTimeoutJob = null
                     serviceScope.launch {
-                        delay(350L)
-                        liveAudioEngine?.setMuted(false)
-                        WakeWordDebugTracker.updateStage("S10", DebugStageState.ACTIVE, "Mic unmuted — listening to user")
-                        VenomOverlayController.updateStage(
-                            stage = OverlayStage.LISTENING,
-                            statusText = "Listening...",
-                            replyText = ""
-                        )
-                        scheduleSilenceAutoClose(settings.wakePopupSilenceTimeoutSec.coerceIn(5, 20) * 1000L)
+                        delay(320L)
+                        if (settings.wakeActivationSoundEnabled) {
+                            playActivationBeep()
+                        }
+                        VenomOverlayController.dismiss("voice_sleep_command")
                     }
-                } else {
-                    // Real Gemini AI reply completed
-                    WakeWordDebugTracker.updateStage("S12", DebugStageState.OK, "Gemini AI reply spoken (turn $turn)")
-                    synchronized(userTranscript) { userTranscript.clear() }
-                    val autoDismissMs = (OverlaySettingsRepository.activeStyleConfig().autoDismissSeconds.coerceIn(3, 30)) * 1000L
-                    val continuous = OverlaySettingsRepository.settingsFlow.value.continuousVoiceMode
-                    scheduleSilenceAutoClose(if (continuous) maxOf(autoDismissMs, 8000L) else autoDismissMs)
+                    return
+                }
+
+                synchronized(userTranscript) { userTranscript.clear() }
+                if (!isPausedInOverlay.get()) {
+                    liveAudioEngine?.setMuted(false)
+                    WakeWordDebugTracker.updateStage("S10", DebugStageState.ACTIVE, "Awake & listening (turn $turn)")
+                    VenomOverlayController.updateStage(
+                        stage = OverlayStage.LISTENING,
+                        statusText = "Listening..."
+                    )
                 }
             }
 
@@ -975,13 +1016,13 @@ class WakeWordForegroundService : Service() {
         })
         liveClient = client
 
-        // Mute mic during initial connection & greeting so Venom speaks first without echo
+        // Start mic immediately for full-awake low-latency command capture
         audioEngine.start(
             loudspeakerEnabled = settings.loudspeakerEnabled,
             micGainBoostEnabled = settings.micGainBoostEnabled,
             bargeInEnabled = settings.bargeInEnabled
         )
-        audioEngine.setMuted(true)
+        audioEngine.setMuted(false)
 
         // Safety timeout if WebSocket setup hangs (show Retry instead of closing sheet)
         connectTimeoutJob = serviceScope.launch {
@@ -1016,11 +1057,78 @@ class WakeWordForegroundService : Service() {
         }
     }
 
+    private fun pauseActiveLiveSessionInOverlay() {
+        isPausedInOverlay.set(true)
+        isSleepingTransition.set(false)
+        smartGreetingJob?.cancel()
+        smartGreetingJob = null
+        sleepTimeoutJob?.cancel()
+        sleepTimeoutJob = null
+        teardownLiveSession()
+        VenomOverlayController.setSessionPaused(true)
+        VenomOverlayController.setOverlayState(OverlayState.Idle)
+        WakeWordDebugTracker.log("OVERLAY", "Session paused in overlay (kept visible in Standby)")
+    }
+
+    private fun initiateGracefulSleep(settings: com.venomai.free.data.model.VenomSettings) {
+        smartGreetingJob?.cancel()
+        smartGreetingJob = null
+        liveAudioEngine?.setMuted(true)
+        liveAiSpeaking.set(true)
+
+        val isEnglish = settings.languageCode.startsWith("en", ignoreCase = true) &&
+            !settings.languageCode.equals("en-IN", ignoreCase = true)
+        val isFemale = try {
+            val gf = SecurePreferences(this).loadGirlfriendMode()
+            gf.enabled || settings.voiceName.lowercase() in setOf(
+                "aoede", "kore", "leda", "zephyr", "autonoe", "callirrhoe", "despina",
+                "erinome", "laomedeia", "pulcherrima", "sulafat", "vindemiatrix"
+            )
+        } catch (_: Throwable) {
+            true
+        }
+        val goodbyeLine = WakeWordMatcher.buildNaturalSleepGoodbye(
+            isFemaleVoice = isFemale,
+            isEnglishMode = isEnglish
+        )
+
+        VenomOverlayController.updateStage(
+            stage = OverlayStage.REPLYING,
+            statusText = "Going to sleep...",
+            replyText = goodbyeLine
+        )
+        WakeWordDebugTracker.log("SLEEP", "Graceful sleep requested -> speaking: '$goodbyeLine'")
+
+        val client = liveClient
+        if (client != null && liveSetupReady.get()) {
+            client.sendTextMessage(
+                "The user just told you to go to sleep. Immediately speak ONLY this exact short natural line warmly and politely, with nothing extra: \"$goodbyeLine\""
+            )
+            // Safety fallback so sleep never hangs if onTurnComplete doesn't arrive
+            sleepTimeoutJob?.cancel()
+            sleepTimeoutJob = serviceScope.launch {
+                delay(5_500L)
+                if (isSleepingTransition.get()) {
+                    if (settings.wakeActivationSoundEnabled) {
+                        playActivationBeep()
+                    }
+                    VenomOverlayController.dismiss("voice_sleep_timeout")
+                }
+            }
+        } else {
+            VenomOverlayController.dismiss("voice_sleep_command")
+        }
+    }
+
     private fun teardownLiveSession() {
         connectTimeoutJob?.cancel()
         connectTimeoutJob = null
         silenceCloseJob?.cancel()
         silenceCloseJob = null
+        smartGreetingJob?.cancel()
+        smartGreetingJob = null
+        sleepTimeoutJob?.cancel()
+        sleepTimeoutJob = null
         liveSetupReady.set(false)
         liveAiSpeaking.set(false)
         try { liveClient?.disconnect() } catch (_: Throwable) {}

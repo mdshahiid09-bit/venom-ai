@@ -65,6 +65,8 @@ data class OverlaySettings(
 data class OverlayActionCallbacks(
     val onDismiss: (reason: String) -> Unit = {},
     val onStopSession: () -> Unit = {},
+    val onResumeSession: () -> Unit = {},
+    val onMinimize: () -> Unit = {},
     val onToggleKeyboard: (enabled: Boolean) -> Unit = {},
     val onSubmitText: (String) -> Unit = {},
     val onOpenSettings: () -> Unit = {},
@@ -79,6 +81,7 @@ data class OverlayRenderParams(
     val isKeyboardMode: Boolean,
     val isContinuousVoiceMode: Boolean,
     val isDemoMode: Boolean,
+    val isSessionPaused: Boolean = false,
     val callbacks: OverlayActionCallbacks
 )
 
