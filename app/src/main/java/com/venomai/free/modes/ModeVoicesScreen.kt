@@ -20,11 +20,11 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,7 +33,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -46,13 +45,22 @@ import com.venomai.free.ui.theme.VenomColors
 @Composable
 fun ModeVoicesScreen(
     config: VenomModeConfig,
+    isPaidAgenticAllowed: Boolean = false,
+    activeLiveModelId: String = "",
     onBack: () -> Unit,
+    onPreviewVoice: (String) -> Unit = {},
+    onOpenBuyPlan: () -> Unit = {},
     onApplyConfig: (VenomModeConfig) -> Unit
 ) {
-    val context = LocalContext.current
-    val previewPlayer = remember { VoicePreviewPlayer(context) }
-
-    var draftExecutionMode by remember(config) { mutableStateOf(config.executionMode) }
+    var draftExecutionMode by remember(config, isPaidAgenticAllowed) {
+        mutableStateOf(
+            if (config.executionMode == VenomExecutionMode.ADVANCED_AGENTIC && !isPaidAgenticAllowed) {
+                VenomExecutionMode.NORMAL
+            } else {
+                config.executionMode
+            }
+        )
+    }
     var draftPreset by remember(config) { mutableStateOf(config.normalPreset) }
     var draftSmartConfirm by remember(config) { mutableStateOf(config.smartConfirmSensitiveActions) }
     var draftShowStepPill by remember(config) { mutableStateOf(config.showHomeStepPill) }
@@ -60,15 +68,9 @@ fun ModeVoicesScreen(
     var playingVoiceId by remember { mutableStateOf<String?>(null) }
     var appliedBanner by remember { mutableStateOf<String?>(null) }
 
-    DisposableEffect(Unit) {
-        onDispose {
-            previewPlayer.release()
-        }
-    }
-
     SectionScaffold(
         title = "Mode & Voices",
-        subtitle = "Normal presets, Advanced Agentic brain & tap-to-preview voices",
+        subtitle = "Normal presets (FREE), Advanced Agentic (PRO/MAX) & Gemini Live voice previews",
         onBack = onBack
     ) {
         // Execution Mode Switcher: Normal vs Advanced Agentic
@@ -89,6 +91,7 @@ fun ModeVoicesScreen(
                 ) {
                     VenomExecutionMode.entries.forEach { mode ->
                         val selected = draftExecutionMode == mode
+                        val isLocked = mode == VenomExecutionMode.ADVANCED_AGENTIC && !isPaidAgenticAllowed
                         val accent = if (mode == VenomExecutionMode.ADVANCED_AGENTIC) VenomColors.VioletAccent else VenomColors.CyanAccent
                         Box(
                             modifier = Modifier
@@ -96,15 +99,17 @@ fun ModeVoicesScreen(
                                 .clip(RoundedCornerShape(16.dp))
                                 .background(if (selected) accent.copy(alpha = 0.18f) else VenomColors.GlassFill)
                                 .border(1.dp, if (selected) accent else VenomColors.GlassBorderSubtle, RoundedCornerShape(16.dp))
-                                .clickable { draftExecutionMode = mode }
+                                .clickable {
+                                    draftExecutionMode = mode
+                                }
                                 .padding(12.dp)
                         ) {
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(
-                                    text = mode.label,
+                                    text = if (isLocked) "${mode.label} • PRO/MAX" else if (mode == VenomExecutionMode.NORMAL) "${mode.label} • FREE" else mode.label,
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (selected) accent else VenomColors.TextPrimary
+                                    color = if (isLocked) VenomColors.AmberAccent else if (selected) accent else VenomColors.TextPrimary
                                 )
                                 Text(
                                     text = mode.subtitle,
@@ -211,10 +216,25 @@ fun ModeVoicesScreen(
                         color = VenomColors.VioletAccent
                     )
                     Text(
-                        text = "Multi-step planning + automatic tool chaining using Venom's Deep Reasoning model (gemini-3.8-live-extended-thinking).",
+                        text = "Multi-step planning + automatic tool chaining using your active supported Gemini Live model${if (activeLiveModelId.isNotBlank()) " ($activeLiveModelId)" else ""}.",
                         style = MaterialTheme.typography.bodySmall,
                         color = VenomColors.TextSecondary
                     )
+                    if (!isPaidAgenticAllowed) {
+                        OutlinedButton(
+                            onClick = onOpenBuyPlan,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, VenomColors.AmberAccent)
+                        ) {
+                            Text(
+                                text = "Advanced Agentic requires PRO or MAX — Upgrade Plan",
+                                color = VenomColors.AmberAccent,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -228,7 +248,7 @@ fun ModeVoicesScreen(
                                 color = VenomColors.TextPrimary
                             )
                             Text(
-                                text = "WhatsApp, Call, Email ya Delete se pehle brief confirm lo",
+                                text = "Require confirmation before WhatsApp send, Phone Calls, Email send, or Delete actions",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = VenomColors.TextSecondary
                             )
@@ -255,7 +275,7 @@ fun ModeVoicesScreen(
                                 color = VenomColors.TextPrimary
                             )
                             Text(
-                                text = "Multi-step execution ke dauran Home screen par live step progress dikhao",
+                                text = "Show live multi-step execution progress on the Home screen",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = VenomColors.TextSecondary
                             )
@@ -280,13 +300,13 @@ fun ModeVoicesScreen(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Voices (Tap karke suno, phir chuno)",
+                    text = "Voices (Tap to Preview via Gemini Live)",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = VenomColors.TextPrimary
                 )
                 Text(
-                    text = "Kisi bhi voice card par tap karo — real spoken sample play hoga aur select ho jayega.",
+                    text = "Tap any voice card to stream a real Gemini Live voice preview and select it (no Android local TTS).",
                     style = MaterialTheme.typography.labelSmall,
                     color = VenomColors.TextSecondary
                 )
@@ -306,7 +326,7 @@ fun ModeVoicesScreen(
                             .clickable {
                                 draftVoiceId = voice.id
                                 playingVoiceId = voice.id
-                                previewPlayer.preview(voice)
+                                onPreviewVoice(voice.id)
                             }
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -364,9 +384,14 @@ fun ModeVoicesScreen(
         // Apply Button
         Button(
             onClick = {
-                previewPlayer.stop()
+                val effectiveMode = if (draftExecutionMode == VenomExecutionMode.ADVANCED_AGENTIC && !isPaidAgenticAllowed) {
+                    onOpenBuyPlan()
+                    return@Button
+                } else {
+                    draftExecutionMode
+                }
                 val updated = VenomModeConfig(
-                    executionMode = draftExecutionMode,
+                    executionMode = effectiveMode,
                     normalPreset = draftPreset,
                     smartConfirmSensitiveActions = draftSmartConfirm,
                     showHomeStepPill = draftShowStepPill,

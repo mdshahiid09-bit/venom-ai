@@ -2639,7 +2639,13 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             upsertAgentCardMessage(activeTracker, plannedState)
         }
         val modeCfg = _venomModeConfig.value
-        val trackAgentic = modeCfg.executionMode == com.venomai.free.modes.VenomExecutionMode.ADVANCED_AGENTIC &&
+        val curEnt = _uiState.value.currentEntitlements()
+        val effectiveMode = com.venomai.free.modes.VenomModePolicy.resolveEffectiveMode(
+            requested = modeCfg.executionMode,
+            planTier = curEnt.effectivePlan,
+            isAdmin = _uiState.value.licenseState.isAdminLicense()
+        )
+        val trackAgentic = effectiveMode == com.venomai.free.modes.VenomExecutionMode.ADVANCED_AGENTIC &&
             modeCfg.showHomeStepPill && calls.isNotEmpty()
         if (trackAgentic) {
             _agenticProgress.value = com.venomai.free.modes.AgenticProgressState(
@@ -7831,6 +7837,19 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
     // --- v1.0.167 Modular Actions ---
     fun applyVenomModeConfig(config: com.venomai.free.modes.VenomModeConfig) {
+        val currentEnt = _uiState.value.currentEntitlements()
+        val isAdmin = _uiState.value.licenseState.isAdminLicense()
+        val paidAllowed = com.venomai.free.modes.VenomModePolicy.isAdvancedAgenticAllowed(
+            planTier = currentEnt.effectivePlan,
+            isAdmin = isAdmin
+        )
+        if (config.executionMode == com.venomai.free.modes.VenomExecutionMode.ADVANCED_AGENTIC && !paidAllowed) {
+            val safeConfig = config.copy(executionMode = com.venomai.free.modes.VenomExecutionMode.NORMAL)
+            venomModeStore.save(safeConfig)
+            _venomModeConfig.value = safeConfig
+            showSnackbar("Advanced Agentic Mode requires an active PRO or MAX plan. Switched to Normal Mode.")
+            return
+        }
         venomModeStore.save(config)
         _venomModeConfig.value = config
         val targetModel = if (config.executionMode == com.venomai.free.modes.VenomExecutionMode.ADVANCED_AGENTIC) {
