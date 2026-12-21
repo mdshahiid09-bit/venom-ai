@@ -85,7 +85,9 @@ fun BuyPlanScreen(
     val support = rtdb.supportLinks
     val plans = rtdb.plans
     val isLiveSynced = uiState.rtdbState.connectionState == RtdbConnectionState.ONLINE_SYNCED
-    val activeTier = uiState.licenseState.planTier
+    val activeEnt = uiState.currentEntitlements()
+    val activeTier = activeEnt.effectivePlan
+    val isAdminUnlimited = activeEnt.isAdminUnlimited || uiState.licenseState.isAdminLicense()
 
     var billingTab by remember { mutableStateOf("PRO") } // "PRO" (Monthly) or "MAX" (Yearly)
 
@@ -476,8 +478,8 @@ fun BuyPlanScreen(
                     strikePriceText = if (proDisc > 0 && proBaseInr > proEffInr) "₹$proBaseInr / $proCycle" else null,
                     cycleText = proCycle,
                     savingsPillText = if (proDisc > 0) "Save $proDisc% Today" else "Instant Bot Activation",
-                    isCurrentPlan = activeTier == PlanTier.PRO,
-                    ctaLabel = if (activeTier == PlanTier.PRO) "✓ Current Plan" else "🚀 Upgrade Now",
+                    isCurrentPlan = !isAdminUnlimited && activeTier == PlanTier.PRO,
+                    ctaLabel = if (isAdminUnlimited) "Included (Admin)" else if (activeTier == PlanTier.PRO) "✓ Current Plan" else "🚀 Upgrade Now",
                     ctaGradient = listOf(Color(0xFF38BDF8), Color(0xFF8B5CF6)),
                     ctaTextColor = Color.White,
                     onCtaClick = { openTelegramSalesBot("PRO") }
@@ -506,8 +508,8 @@ fun BuyPlanScreen(
                         yearlySavingsPct > 0 -> "Save $yearlySavingsPct% vs Monthly"
                         else -> "1 Year Priority Access"
                     },
-                    isCurrentPlan = activeTier == PlanTier.MAX,
-                    ctaLabel = if (activeTier == PlanTier.MAX) "✓ Current Plan" else "👑 Buy Yearly Plan",
+                    isCurrentPlan = isAdminUnlimited || activeTier == PlanTier.MAX,
+                    ctaLabel = if (isAdminUnlimited) "✓ Admin Unlimited" else if (activeTier == PlanTier.MAX) "✓ Current Plan" else "👑 Buy Yearly Plan",
                     ctaGradient = listOf(Color(0xFFFDE047), Color(0xFFF59E0B)),
                     ctaTextColor = Color(0xFF0F172A),
                     onCtaClick = { openTelegramSalesBot("MAX") }

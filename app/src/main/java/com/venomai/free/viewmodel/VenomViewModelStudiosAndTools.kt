@@ -130,7 +130,7 @@ internal fun VenomViewModel.addManualMemoryImpl(text: String, category: String):
         _uiState.update { it.copy(snackbarMessage = "Memory content cannot be empty.") }
         return MemoryAddOutcome(entry = null)
     }
-    val activeMemCap = if (_uiState.value.licenseState.isAdminLicense()) MemoryStore.MAX_MEMORIES_ADMIN else MemoryStore.MAX_MEMORIES
+    val activeMemCap = if (hasAdminUnlimitedAccess()) MemoryStore.MAX_MEMORIES_ADMIN else MemoryStore.MAX_MEMORIES
     val outcome = memoryStore.add(cleaned, category, isManual = true, maxLimit = activeMemCap)
     if (outcome.limitReached) {
         addLog("MEMORY", "Manual memory blocked: ${MemoryStore.MAX_MEMORIES}/${MemoryStore.MAX_MEMORIES} limit reached", isError = true)
@@ -2166,7 +2166,7 @@ internal suspend fun VenomViewModel.executeMacroStepToolImpl(toolName: String, a
 
 internal fun VenomViewModel.applyVenomModeConfigImpl(config: com.venomai.free.modes.VenomModeConfig) {
     val currentEnt = _uiState.value.currentEntitlements()
-    val isAdmin = _uiState.value.licenseState.isAdminLicense()
+    val isAdmin = hasAdminUnlimitedAccess()
     val paidAllowed = com.venomai.free.modes.VenomModePolicy.isAdvancedAgenticAllowed(
         planTier = currentEnt.effectivePlan,
         isAdmin = isAdmin
@@ -2327,7 +2327,7 @@ internal fun VenomViewModel.deleteScheduledSocialPostImpl(id: String) {
 
 internal fun VenomViewModel.saveSecretGirlfriendConfigImpl(config: com.venomai.free.secret.SecretGirlfriendConfig) {
     val current = _uiState.value
-    val isPaid = current.licenseState.isAdminLicense() ||
+    val isPaid = hasAdminUnlimitedAccess() ||
         current.currentEntitlements().effectivePlan == com.venomai.free.data.model.PlanTier.PRO ||
         current.currentEntitlements().effectivePlan == com.venomai.free.data.model.PlanTier.MAX
     if (!isPaid) {
@@ -2865,9 +2865,9 @@ internal fun VenomViewModel.buildCombinedAiContext(state: VenomUiState, extra: S
         latestUserText = latestUserMoodText
     )
     val favSummary = favoriteContactsRepo.buildAiContextSummary()
-    val base = if (state.licenseState.isAdminLicense()) AdminSystemAdvisor.buildDiagnostics(state) else ""
+    val base = if (hasAdminUnlimitedAccess()) AdminSystemAdvisor.buildDiagnostics(state) else ""
     val activeEnt = state.currentEntitlements()
-    val isProOrMax = state.licenseState.isAdminLicense() ||
+    val isProOrMax = hasAdminUnlimitedAccess() ||
         activeEnt.effectivePlan == com.venomai.free.data.model.PlanTier.PRO ||
         activeEnt.effectivePlan == com.venomai.free.data.model.PlanTier.MAX
     val secretCfg = _secretGfConfig.value
@@ -2919,7 +2919,7 @@ internal fun VenomViewModel.buildCombinedAiContext(state: VenomUiState, extra: S
         context = appContext,
         isPaidPlan = isKeyboardPaidUnlocked()
     )
-    val githubOpsBlock = if (state.licenseState.isAdminLicense() || state.licenseState.isOwnerMasterBypass()) {
+    val githubOpsBlock = if (hasAdminUnlimitedAccess()) {
         com.venomai.free.githubops.GitHubOpsRuntime.buildLivePromptBlock()
     } else ""
     val notesBlock = com.venomai.free.notes.VenomNotesRuntime.buildAiContextBlock(appContext)

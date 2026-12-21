@@ -255,12 +255,17 @@ fun SettingsScreen(
             onClick = { onNavigateSection(AppScreen.GirlfriendModeSection) }
         )
 
+        val isAdminPlan = uiState.licenseState.isAdminLicense() || uiState.currentEntitlements().isAdminUnlimited
         SectionNavCard(
             iconRes = R.drawable.ic_key,
             accent = VenomColors.EmeraldAccent,
             title = "Plans & License",
-            subtitle = "Plan: ${uiState.licenseState.planTier.label} (${uiState.licenseState.status.name}) • Free/Pro/Max & support.",
-            badge = uiState.licenseState.planTier.name,
+            subtitle = if (isAdminPlan) {
+                "Plan: Admin Unlimited (Lifetime) • Full unrestricted owner access."
+            } else {
+                "Plan: ${uiState.licenseState.planTier.label} (${uiState.licenseState.status.name}) • Free/Pro/Max & support."
+            },
+            badge = if (isAdminPlan) "ADMIN" else uiState.licenseState.planTier.name,
             onClick = { onNavigateSection(AppScreen.PlansLicenseSection) }
         )
 

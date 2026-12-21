@@ -726,10 +726,10 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                 )
 
                 AppScreen.AdvanceBrainSection -> AdvanceBrainScreen(
-                    isAdmin = uiState.licenseState.isAdminLicense(),
+                    isAdmin = viewModel.hasAdminUnlimitedAccess(),
                     activePersonaLabel = when {
                         uiState.girlfriendMode.enabled -> "Girlfriend Mode"
-                        uiState.licenseState.isAdminLicense() -> "Master Admin Boss"
+                        viewModel.hasAdminUnlimitedAccess() -> "Master Admin Boss"
                         else -> "Friend"
                     },
                     onBack = { viewModel.navigateBack() }
@@ -759,9 +759,9 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                 )
 
                 AppScreen.VenomLabSection -> com.venomai.free.keyboard.settings.VenomLabScreen(
-                    isPaidPlan = uiState.licenseState.isOwnerMasterBypass() ||
+                    isPaidPlan = viewModel.hasAdminUnlimitedAccess() ||
                         com.venomai.free.telegram.TelegramAutomationEngine.isPaidUnlocked(uiState.currentEntitlements()),
-                    isAdmin = uiState.licenseState.isAdminLicense() || uiState.licenseState.isOwnerMasterBypass(),
+                    isAdmin = viewModel.hasAdminUnlimitedAccess(),
                     onOpenKeyboardStudio = { viewModel.navigateTo(AppScreen.VenomKeyboardStudioSection) },
                     onOpenSkillsStudio = { viewModel.navigateTo(AppScreen.MySkillsSection) },
                     onOpenAdminGitHubOps = { viewModel.navigateTo(AppScreen.AdminGitHubOpsSection) },
@@ -773,7 +773,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                 )
 
                 AppScreen.JarvisHudStudioSection -> com.venomai.free.jarvishud.JarvisHudStudioScreen(
-                    isPaidPlan = uiState.licenseState.isOwnerMasterBypass() ||
+                    isPaidPlan = viewModel.hasAdminUnlimitedAccess() ||
                         com.venomai.free.telegram.TelegramAutomationEngine.isPaidUnlocked(uiState.currentEntitlements()),
                     onShowMessage = { viewModel.showSnackbar(it) },
                     onOpenUpgrade = { viewModel.navigateTo(AppScreen.BuyPlanSection) },
@@ -797,27 +797,27 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                 }
 
                 AppScreen.VenomNotesSection -> com.venomai.free.notes.VenomNotesScreen(
-                    isPaidPlan = uiState.licenseState.isOwnerMasterBypass() ||
+                    isPaidPlan = viewModel.hasAdminUnlimitedAccess() ||
                         com.venomai.free.telegram.TelegramAutomationEngine.isPaidUnlocked(uiState.currentEntitlements()),
                     onShowMessage = { viewModel.showSnackbar(it) },
                     onBack = { viewModel.navigateBack() }
                 )
 
                 AppScreen.AdminGitHubOpsSection -> com.venomai.free.githubops.AdminGitHubOpsScreen(
-                    isAdmin = uiState.licenseState.isAdminLicense() || uiState.licenseState.isOwnerMasterBypass(),
+                    isAdmin = viewModel.hasAdminUnlimitedAccess(),
                     onSpeakSummary = { summary -> viewModel.speakGitHubOpsSummary(summary) },
                     onShowMessage = { viewModel.showSnackbar(it) },
                     onBack = { viewModel.navigateBack() }
                 )
 
                 AppScreen.MySkillsSection -> MySkillsScreen(
-                    isPaidPlan = uiState.licenseState.isOwnerMasterBypass() ||
+                    isPaidPlan = viewModel.hasAdminUnlimitedAccess() ||
                         com.venomai.free.telegram.TelegramAutomationEngine.isPaidUnlocked(uiState.currentEntitlements()),
                     onBack = { viewModel.navigateBack() }
                 )
 
                 AppScreen.VenomKeyboardStudioSection -> com.venomai.free.keyboard.settings.VenomKeyboardStudioScreen(
-                    isPaidPlan = uiState.licenseState.isOwnerMasterBypass() ||
+                    isPaidPlan = viewModel.hasAdminUnlimitedAccess() ||
                         com.venomai.free.telegram.TelegramAutomationEngine.isPaidUnlocked(uiState.currentEntitlements()),
                     onUpgradeClick = { viewModel.navigateTo(AppScreen.BuyPlanSection) },
                     onBack = { viewModel.navigateBack() },
@@ -885,7 +885,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     val modeCfg by viewModel.venomModeConfig.collectAsStateWithLifecycle()
                     val isPaidAgenticAllowed = com.venomai.free.modes.VenomModePolicy.isAdvancedAgenticAllowed(
                         planTier = uiState.currentEntitlements().effectivePlan,
-                        isAdmin = uiState.licenseState.isAdminLicense()
+                        isAdmin = viewModel.hasAdminUnlimitedAccess()
                     )
                     com.venomai.free.modes.ModeVoicesScreen(
                         config = modeCfg,
@@ -945,9 +945,9 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
 
                 AppScreen.SecretSettingsSection -> {
                     val secretCfg by viewModel.secretGfConfig.collectAsStateWithLifecycle()
-                    val isProOrMax = uiState.licenseState.isAdminLicense() ||
-                        uiState.licenseState.planTier == com.venomai.free.data.model.PlanTier.PRO ||
-                        uiState.licenseState.planTier == com.venomai.free.data.model.PlanTier.MAX
+                    val isProOrMax = viewModel.hasAdminUnlimitedAccess() ||
+                        uiState.currentEntitlements().effectivePlan == com.venomai.free.data.model.PlanTier.PRO ||
+                        uiState.currentEntitlements().effectivePlan == com.venomai.free.data.model.PlanTier.MAX
                     com.venomai.free.secret.SecretSettingsScreen(
                         config = secretCfg,
                         isProOrMaxPlan = isProOrMax,
@@ -1067,7 +1067,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                 )
 
                 AppScreen.WhatsAppAutomationSection -> WhatsAppAutomationScreen(
-                    planTierName = uiState.currentEntitlements().effectivePlan.name,
+                    planTierName = if (viewModel.hasAdminUnlimitedAccess()) "ADMIN" else uiState.currentEntitlements().effectivePlan.name,
                     remoteConfig = uiState.rtdbState.snapshot.whatsappAutomation,
                     onBack = { viewModel.navigateBack() },
                     onFeedback = { viewModel.showSnackbar(it) }

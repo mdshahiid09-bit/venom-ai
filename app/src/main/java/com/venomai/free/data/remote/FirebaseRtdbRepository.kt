@@ -480,6 +480,23 @@ class FirebaseRtdbRepository(
         )
     }
 
+    /**
+     * Strictly read-only self-check against `/admin_allowlist/{uid}` (matches hardened RTDB rules).
+     * Fails closed (returns false) on missing node, permission denied, inactive flag, or email mismatch.
+     */
+    suspend fun isUserInAdminAllowlist(uid: String, email: String): Boolean {
+        val cleanUid = uid.trim().replace(Regex("[^A-Za-z0-9_-]"), "")
+        val cleanEmail = email.trim().lowercase(java.util.Locale.ROOT)
+        if (cleanUid.isEmpty() || cleanEmail.isEmpty()) return false
+        val db = getDatabaseOrNull() ?: return false
+        val ref = db.getReference("${FirebaseRtdbPaths.ADMIN_ALLOWLIST_ROOT}/$cleanUid")
+        val raw = withTimeoutOrNull(FETCH_TIMEOUT_MS) { fetchSingleValue(ref) }?.getOrNull() as? Map<*, *>
+            ?: return false
+        val isActive = (raw["active"] as? Boolean) == true
+        val remoteEmail = (raw["email"] as? String)?.trim()?.lowercase(java.util.Locale.ROOT).orEmpty()
+        return isActive && remoteEmail.isNotEmpty() && remoteEmail == cleanEmail
+    }
+
     fun syncUserAccountRecord(
         record: RemoteUserAccountRecord,
         @Suppress("UNUSED_PARAMETER") allowClearLicense: Boolean = false,
