@@ -15,22 +15,22 @@ enum class SecretGfLevel(
     FRIENDLY(
         id = "friendly",
         title = "Friendly",
-        badge = "FREE",
-        summary = "Ek pyaari kareebi dost — koi romance nahi, par adult/everyday sawalon ka seedha aur non-judgmental jawab.",
+        badge = "PRO / MAX",
+        summary = "Warm, supportive best-friend energy — zero romance or flirting, honest everyday conversation.",
         requiresProOrMax = false
     ),
     ROMANTIC(
         id = "romantic",
         title = "Romantic",
-        badge = "FREE",
-        summary = "Pyaar bhare nakhre, playful flirting, cute jealousy (doosri ladkiyon aur doosre AIs se bhi), apni marzi batana.",
+        badge = "PRO / MAX",
+        summary = "Natural affectionate conversation, playful flirting, warmth, and genuine emotional expression.",
         requiresProOrMax = false
     ),
     INTENSE_18_PLUS(
         id = "intense_18_plus",
         title = "Intense (18+)",
         badge = "PRO / MAX • 18+",
-        summary = "Romantic ka sab kuch + gehri adult warmth aur khulkar feelings (strictly non-explicit, non-pornographic, Pro/Max + Age + 2 confirmations).",
+        summary = "Deeper adult emotional intimacy and warmth (strictly non-explicit, non-pornographic, requires 18+ age verification & consent).",
         requiresProOrMax = true
     );
 
@@ -209,17 +209,19 @@ class SecretGirlfriendStore(context: Context) {
         lastChatAtMs = prefs.getLong(KEY_LAST_CHAT, 0L)
     )
 
-    fun save(config: SecretGirlfriendConfig) {
-        prefs.edit()
-            .putBoolean(KEY_ENABLED, config.enabled)
-            .putString(KEY_NAME, config.customName.trim().ifEmpty { "Aanya" })
-            .putString(KEY_LEVEL, config.level.id)
-            .putString(KEY_VIBE, config.vibe.id)
-            .putInt(KEY_AGE, config.declaredAge)
-            .putBoolean(KEY_CONFIRM_1, config.confirm1AdultConsent)
-            .putBoolean(KEY_CONFIRM_2, config.confirm2PolicyAck)
-            .putLong(KEY_LAST_CHAT, config.lastChatAtMs)
-            .apply()
+    fun save(config: SecretGirlfriendConfig): Boolean {
+        return runCatching {
+            prefs.edit()
+                .putBoolean(KEY_ENABLED, config.enabled)
+                .putString(KEY_NAME, config.customName.trim().ifEmpty { "Aanya" })
+                .putString(KEY_LEVEL, config.level.id)
+                .putString(KEY_VIBE, config.vibe.id)
+                .putInt(KEY_AGE, config.declaredAge)
+                .putBoolean(KEY_CONFIRM_1, config.confirm1AdultConsent)
+                .putBoolean(KEY_CONFIRM_2, config.confirm2PolicyAck)
+                .putLong(KEY_LAST_CHAT, config.lastChatAtMs)
+                .commit()
+        }.getOrDefault(false)
     }
 
     fun touchLastChatTimestamp() {

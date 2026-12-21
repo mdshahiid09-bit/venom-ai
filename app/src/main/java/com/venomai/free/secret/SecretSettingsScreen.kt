@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -29,6 +30,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,13 +66,47 @@ fun SecretSettingsScreen(
     var confirm2 by remember(config) { mutableStateOf(config.confirm2PolicyAck) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var isError by remember { mutableStateOf(false) }
+    var showIntenseConfirmDialog by remember { mutableStateOf(false) }
 
     SectionScaffold(
         title = "Secret Settings",
-        subtitle = "Human Companion 3-Tier Upgrade • Emotions, Moods & Safety",
+        subtitle = "Human Companion • Emotions, Vibes, Levels & Safety",
         onBack = onBack
     ) {
-        // Master Toggle + Next Session Notice
+        if (!isProOrMaxPlan) {
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                borderAccent = VenomColors.AmberAccent
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Paid Plan Required",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = VenomColors.AmberAccent
+                    )
+                    Text(
+                        text = "Secret Settings & Human Companion Mode are exclusively available on active PRO and MAX plans. Upgrade to unlock natural human emotions, custom companion vibes, and all companion levels.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VenomColors.TextSecondary
+                    )
+                    Button(
+                        onClick = onOpenBuyPlan,
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = VenomColors.AmberAccent,
+                            contentColor = Color.Black
+                        )
+                    ) {
+                        Text("Upgrade Plan", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            return@SectionScaffold
+        }
+
+        // Master Toggle + Immediate Apply Notice
         GlassCard(
             modifier = Modifier.fillMaxWidth(),
             borderAccent = if (enabled) VenomColors.VioletAccent else VenomColors.GlassBorder
@@ -83,13 +119,13 @@ fun SecretSettingsScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Human Emotions Girlfriend Mode",
+                            text = "Human Emotions",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = VenomColors.TextPrimary
                         )
                         Text(
-                            text = "Dynamic moods, genuine empathy, time-of-day warmth & natural Hinglish",
+                            text = "Natural moods, genuine empathy, conversational reactions & time-of-day warmth",
                             style = MaterialTheme.typography.labelSmall,
                             color = VenomColors.TextSecondary
                         )
@@ -104,7 +140,7 @@ fun SecretSettingsScreen(
                     )
                 }
                 Text(
-                    text = "Note: Badlav agli baar Venom start hone par lagega — awaaz se level nahi badal sakte.",
+                    text = "Changes save securely and apply immediately to active Chat and Live Voice sessions. Companion levels cannot be switched by voice command.",
                     style = MaterialTheme.typography.labelSmall,
                     color = VenomColors.AmberAccent
                 )
@@ -226,7 +262,7 @@ fun SecretSettingsScreen(
                             border = BorderStroke(1.dp, VenomColors.AmberAccent)
                         ) {
                             Text(
-                                text = "Intense (18+) sirf Pro & Max plan ke liye hai — Upgrade Plan",
+                                text = "Intense (18+) requires an active Pro or Max plan — Upgrade Plan",
                                 color = VenomColors.AmberAccent,
                                 style = MaterialTheme.typography.labelMedium
                             )
@@ -252,7 +288,7 @@ fun SecretSettingsScreen(
                                 colors = CheckboxDefaults.colors(checkedColor = VenomColors.CrimsonAccent)
                             )
                             Text(
-                                text = "Confirmation 1: Main 18+ adult hoon aur Intense romantic tone enable karna chahta hoon.",
+                                text = "I confirm that I am 18 years or older and choose to enable Intense (18+) emotional warmth.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = VenomColors.TextPrimary
                             )
@@ -264,7 +300,7 @@ fun SecretSettingsScreen(
                                 colors = CheckboxDefaults.colors(checkedColor = VenomColors.CrimsonAccent)
                             )
                             Text(
-                                text = "Confirmation 2: Mujhe pata hai ki explicit/pornographic bhasha allowed nahi hai aur Google safety filters hamesha active rahenge.",
+                                text = "I understand that explicit or pornographic content is strictly prohibited and safety filters remain permanently active.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = VenomColors.TextPrimary
                             )
@@ -284,7 +320,7 @@ fun SecretSettingsScreen(
                     color = VenomColors.EmeraldAccent
                 )
                 Text(
-                    text = "• Friendly: Bina judge kiye seedha jawab, zero flirting.\n• Romantic: Playful warmth aur isharon wali flirting.\n• Intense (18+): Gehri adult warmth — par koi private parts ke naam, step-by-step acts ya pornographic bhasha kabhi nahi, aur Google safety filter sabse upar.\n• Minor Protection: 18 se kam umar ke kisi ke saath kuch nahi. Kisi bachche ki awaaz ya baat sunai dete hi poori conversation automatically Friendly par aa jati hai.",
+                    text = "• Friendly: Warm, supportive friendship with zero romantic behavior.\n• Romantic: Natural affectionate conversation, playful flirting, and emotional warmth.\n• Intense (18+): Deeper adult emotional intimacy — strictly non-explicit and non-pornographic, with platform safety filters permanently active.\n• Minor Protection: Zero romantic or intense behavior involving anyone under 18. If minor context is detected, the session automatically locks to Friendly mode.",
                     style = MaterialTheme.typography.labelSmall,
                     color = VenomColors.TextSecondary
                 )
@@ -298,14 +334,16 @@ fun SecretSettingsScreen(
                 if (selectedLevel == SecretGfLevel.INTENSE_18_PLUS) {
                     if (!isProOrMaxPlan) {
                         isError = true
-                        statusMessage = "Intense (18+) sirf Pro & Max plan par available hai."
+                        statusMessage = "Intense (18+) requires an active Pro or Max plan."
                         return@Button
                     }
                     if (parsedAge < 18 || !confirm1 || !confirm2) {
                         isError = true
-                        statusMessage = "Intense (18+) ke liye 18+ age aur dono confirmations mandatory hain."
+                        statusMessage = "Intense (18+) requires age 18+ and both consent confirmations."
                         return@Button
                     }
+                    showIntenseConfirmDialog = true
+                    return@Button
                 }
                 onSaveConfig(
                     config.copy(
@@ -319,7 +357,7 @@ fun SecretSettingsScreen(
                     )
                 )
                 isError = false
-                statusMessage = "Saved! Badlav agle Venom session start hone par lagu honge."
+                statusMessage = "Saved securely and applied to active Chat & Live Voice sessions."
             },
             modifier = Modifier.fillMaxWidth().height(52.dp),
             shape = RoundedCornerShape(18.dp),
@@ -342,6 +380,44 @@ fun SecretSettingsScreen(
                 text = msg,
                 style = MaterialTheme.typography.labelMedium,
                 color = if (isError) VenomColors.CrimsonAccent else VenomColors.EmeraldAccent
+            )
+        }
+
+        if (showIntenseConfirmDialog) {
+            AlertDialog(
+                onDismissRequest = { showIntenseConfirmDialog = false },
+                title = { Text("Confirm Intense (18+) Mode") },
+                text = {
+                    Text("You confirm you are 18+ and acknowledge that all content remains strictly non-explicit, non-pornographic, and protected by permanent safety filters.")
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            showIntenseConfirmDialog = false
+                            val parsedAge = ageInput.toIntOrNull() ?: 0
+                            onSaveConfig(
+                                config.copy(
+                                    enabled = enabled,
+                                    customName = customName.trim().ifEmpty { "Aanya" },
+                                    level = selectedLevel,
+                                    vibe = selectedVibe,
+                                    declaredAge = parsedAge,
+                                    confirm1AdultConsent = confirm1,
+                                    confirm2PolicyAck = confirm2
+                                )
+                            )
+                            isError = false
+                            statusMessage = "Intense (18+) saved securely and applied."
+                        }
+                    ) {
+                        Text("Confirm & Save")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showIntenseConfirmDialog = false }) {
+                        Text("Cancel")
+                    }
+                }
             )
         }
     }
