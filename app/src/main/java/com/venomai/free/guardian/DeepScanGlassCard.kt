@@ -181,15 +181,20 @@ object DeepScanSelectionHelper {
         if (toggledPath in currentSelected) {
             return (currentSelected - toggledPath) to null
         }
+        val cleanGroup = groupPaths.distinct()
+        val selectedInGroup = cleanGroup.filter { it in currentSelected }
+        if (cleanGroup.size <= 1 || selectedInGroup.size + 1 >= cleanGroup.size) {
+            return currentSelected to "Keep-1-Copy Lock: at least one copy must remain."
+        }
         val candidate = currentSelected + toggledPath
         val (allowedInGroup, blockedInGroup) = HomeGuardianPolicy.enforceKeepAtLeastOneCopy(
-            groupPaths = groupPaths,
+            groupPaths = cleanGroup,
             selectedToDelete = candidate
         )
         if (blockedInGroup.isNotEmpty() && toggledPath in blockedInGroup) {
             return currentSelected to "Keep-1-Copy Lock: at least one copy must remain."
         }
-        val outsideGroup = currentSelected - groupPaths.toSet()
+        val outsideGroup = currentSelected - cleanGroup.toSet()
         return (outsideGroup + allowedInGroup) to null
     }
 }
