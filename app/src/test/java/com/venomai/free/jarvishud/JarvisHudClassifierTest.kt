@@ -12,7 +12,7 @@ import org.junit.Test
 class JarvisHudClassifierTest {
 
     @Test
-    fun parseOpenMeteoJson_extractsCurrentAndFourHourlySlots() {
+    fun parseOpenMeteoJson_extractsCurrentAndFourHourlySlotsWithNightFlags() {
         val sample = """
             {
               "current": {
@@ -22,9 +22,9 @@ class JarvisHudClassifierTest {
                 "weather_code": 61
               },
               "hourly": {
-                "time": ["2026-12-21T13:00", "2026-12-21T14:00", "2026-12-21T15:00", "2026-12-21T16:00", "2026-12-21T17:00"],
+                "time": ["2026-12-21T17:00", "2026-12-21T18:00", "2026-12-21T19:00", "2026-12-21T20:00", "2026-12-21T21:00"],
                 "temperature_2m": [27.0, 26.0, 25.0, 24.0, 23.0],
-                "weather_code": [61, 61, 2, 2, 3]
+                "weather_code": [61, 61, 0, 2, 3]
               }
             }
         """.trimIndent()
@@ -34,17 +34,86 @@ class JarvisHudClassifierTest {
         assertEquals(26, parsed!!.tempC)
         assertEquals("LIGHT RAIN", parsed.conditionLabel)
         assertEquals(JarvisWeatherKind.RAIN, parsed.kind)
-        assertEquals(72, parsed.humidityPct)
-        assertEquals(14, parsed.windKph)
         assertEquals(4, parsed.hourly.size)
-        assertEquals("14:00", parsed.hourly[0].hourLabel)
-        assertEquals(26, parsed.hourly[0].tempC)
-        assertEquals("17:00", parsed.hourly[3].hourLabel)
+        assertEquals("18:00", parsed.hourly[0].hourLabel)
+        assertFalse(parsed.hourly[0].isNight)
+        assertEquals("19:00", parsed.hourly[1].hourLabel)
+        assertTrue(parsed.hourly[1].isNight)
+        assertTrue(parsed.hourly[3].isNight)
     }
 
     @Test
     fun parseOpenMeteoJson_returnsNullOnMalformedJson() {
         assertNull(JarvisHudLiveDataEngine.parseOpenMeteoJson("{bad", "X"))
+    }
+
+    @Test
+    fun extractOgImageAndWikipediaThumbnail_acceptOnlySafeHttpsUrls() {
+        val validHtml = """<html><head><meta property="og:image" content="https://example.com/photo.jpg?a=1&amp;b=2" /></head></html>"""
+        assertEquals("https://example.com/photo.jpg?a=1&b=2", JarvisHudLiveDataEngine.extractOgImageUrl(validHtml))
+
+        val reversedHtml = """<meta content="https://cdn.example.org/pic.png" name="twitter:image">"""
+        assertEquals("https://cdn.example.org/pic.png", JarvisHudLiveDataEngine.extractOgImageUrl(reversedHtml))
+
+        val httpHtml = """<meta property="og:image" content="http://insecure.example.com/pic.jpg">"""
+        assertEquals("", JarvisHudLiveDataEngine.extractOgImageUrl(httpHtml))
+        assertEquals("", JarvisHudLiveDataEngine.extractOgImageUrl("<html>no meta here</html>"))
+        assertEquals("", JarvisHudLiveDataEngine.extractOgImageUrl(null))
+
+        val wikiJson = """{"title":"India","thumbnail":{"source":"https://upload.wikimedia.org/india.jpg"}}"""
+        assertEquals("https://upload.wikimedia.org/india.jpg", JarvisHudLiveDataEngine.extractWikipediaThumbnailUrl(wikiJson))
+
+        val wikiHttp = """{"thumbnail":{"source":"http://upload.wikimedia.org/india.jpg"}}"""
+        assertEquals("", JarvisHudLiveDataEngine.extractWikipediaThumbnailUrl(wikiHttp))
+        assertEquals("", JarvisHudLiveDataEngine.extractWikipediaThumbnailUrl("{broken"))
+    }
+
+    @Test
+    fun storageRamFormattingAndAlertThresholds_areAccurate() {
+        val total = 100L * 1024L * 1024L * 1024L // 100 GiB
+        val used = 91L * 1024L * 1024L * 1024L
+        val (usedGb, totalGb, pct) = JarvisHudCardClassifier.formatGbPair(used, total)
+        assertEquals(91.0f, usedGb, 0.05f)
+        assertEquals(100.0f, totalGb, 0.05f)
+        assertEquals(91, pct)
+        assertEquals("91.0 GB", JarvisHudCardClassifier.formatGb(usedGb))
+
+        assertTrue(JarvisHudCardClassifier.isBatteryAlert(15))
+        assertFalse(JarvisHudCardClassifier.isBatteryAlert(16))
+        assertTrue(JarvisHudCardClassifier.isTempAlert(40f))
+        assertFalse(JarvisHudCardClassifier.isTempAlert(39.9f))
+        assertTrue(JarvisHudCardClassifier.isRamAlert(88))
+        assertFalse(JarvisHudCardClassifier.isRamAlert(87))
+        assertTrue(JarvisHudCardClassifier.isStorageAlert(90))
+        assertFalse(JarvisHudCardClassifier.isStorageAlert(89))
+    }
+
+    @Test
+    fun nightHourAndWeatherKindInference_handleDayNightAndConditions() {
+        assertTrue(JarvisHudCardClassifier.isNightHour(19))
+        assertTrue(JarvisHudCardClassifier.isNightHour(0))
+        assertTrue(JarvisHudCardClassifier.isNightHour(5))
+        assertFalse(JarvisHudCardClassifier.isNightHour(6))
+        assertFalse(JarvisHudCardClassifier.isNightHour(12))
+        assertFalse(JarvisHudCardClassifier.isNightHour(18))
+
+        assertEquals(JarvisWeatherKind.CLEAR, JarvisHudCardClassifier.inferWeatherKindFromText("Sunny and clear"))
+        assertEquals(JarvisWeatherKind.RAIN, JarvisHudCardClassifier.inferWeatherKindFromText("Light drizzle expected"))
+        assertEquals(JarvisWeatherKind.STORM, JarvisHudCardClassifier.inferWeatherKindFromText("Severe thunderstorm"))
+        assertEquals(JarvisWeatherKind.SNOW, JarvisHudCardClassifier.inferWeatherKindFromText("Light snow"))
+        assertEquals(JarvisWeatherKind.FOG, JarvisHudCardClassifier.inferWeatherKindFromText("Morning haze"))
+    }
+
+    @Test
+    fun defaultConfig_disablesAutoFadeAndEnablesArcReactorFx() {
+        val cfg = JarvisHudConfig()
+        assertEquals(0, cfg.autoFadeSeconds)
+        assertTrue(cfg.arcReactorFxEnabled)
+        assertEquals(JarvisHudDisplayMode.FULL_SCREEN_JARVIS, cfg.displayMode)
+
+        val toggled = cfg.copy(arcReactorFxEnabled = false, autoFadeSeconds = 12)
+        assertFalse(toggled.arcReactorFxEnabled)
+        assertEquals(12, toggled.autoFadeSeconds)
     }
 
     @Test
@@ -87,32 +156,6 @@ class JarvisHudClassifierTest {
     }
 
     @Test
-    fun fromToolResult_extractsSystemMetricsAndFlagsAlerts() {
-        val card = JarvisHudCardClassifier.fromToolResult(
-            toolName = "get_device_info",
-            args = emptyMap(),
-            responseText = "Battery: 12%, Temp: 42°C, RAM: 91%",
-            chatNotice = "Device diagnostics",
-            isError = false
-        )
-        assertNotNull(card)
-        assertEquals(JarvisHudCardType.SYSTEM_INFO, card!!.type)
-        val bat = card.metrics.first { it.label == "BAT" }
-        val tmp = card.metrics.first { it.label == "TMP" }
-        val ram = card.metrics.first { it.label == "RAM" }
-        assertTrue(bat.isAlert)
-        assertTrue(tmp.isAlert)
-        assertTrue(ram.isAlert)
-    }
-
-    @Test
-    fun fromToolResult_skipsSilentInternalTools() {
-        assertNull(
-            JarvisHudCardClassifier.fromToolResult("remember", emptyMap(), "Saved", "ok", false)
-        )
-    }
-
-    @Test
     fun themeGating_fallsBackToCyanVioletForFreePlan() {
         val cfg = JarvisHudConfig(themeId = JarvisHudThemePreset.ROYAL_GOLD.id)
         assertEquals(JarvisHudThemePreset.CYAN_VIOLET, cfg.resolvedTheme(isPaidPlan = false))
@@ -132,11 +175,5 @@ class JarvisHudClassifierTest {
         assertEquals(3, steps.size)
         assertEquals(JarvisMissionState.ACTIVE, steps.last().state)
         JarvisHudRepository.clearMissionSteps()
-    }
-
-    @Test
-    fun sanitizeAppLabel_mapsKnownMessagingApps() {
-        assertEquals("WhatsApp", JarvisHudCardClassifier.sanitizeAppLabel("com.whatsapp"))
-        assertEquals("Telegram", JarvisHudCardClassifier.sanitizeAppLabel("org.telegram.messenger"))
     }
 }

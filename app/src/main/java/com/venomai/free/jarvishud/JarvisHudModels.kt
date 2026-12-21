@@ -157,8 +157,16 @@ data class JarvisHudMetric(
 data class JarvisHourlyForecast(
     val hourLabel: String,
     val tempC: Int,
-    val kind: JarvisWeatherKind
-)
+    val kind: JarvisWeatherKind,
+    val hourOfDay24: Int = parseHour24(hourLabel)
+) {
+    val isNight: Boolean get() = JarvisHudCardClassifier.isNightHour(hourOfDay24)
+
+    companion object {
+        fun parseHour24(label: String): Int =
+            label.trim().substringBefore(':').toIntOrNull()?.coerceIn(0, 23) ?: 12
+    }
+}
 
 data class JarvisWeatherSnapshot(
     val tempC: Int? = null,
@@ -168,6 +176,7 @@ data class JarvisWeatherSnapshot(
     val windKph: Int? = null,
     val hourly: List<JarvisHourlyForecast> = emptyList(),
     val locationLabel: String = "",
+    val isNight: Boolean = false,
     val updatedAtMs: Long = 0L,
     val statusText: String = "Awaiting GPS"
 ) {
@@ -179,10 +188,24 @@ data class JarvisTelemetrySnapshot(
     val isCharging: Boolean = false,
     val tempC: Float? = null,
     val ramUsedPct: Int? = null,
+    val ramUsedGb: Float? = null,
+    val ramTotalGb: Float? = null,
+    val storageUsedPct: Int? = null,
+    val storageUsedGb: Float? = null,
+    val storageFreeGb: Float? = null,
+    val storageTotalGb: Float? = null,
+    val networkLabel: String = "Checking",
     val pingMs: Int? = null,
     val pingHistory: List<Int> = emptyList(),
+    val deviceModel: String = "",
+    val androidVersion: String = "",
     val updatedAtMs: Long = 0L
-)
+) {
+    val isBatteryAlert: Boolean get() = JarvisHudCardClassifier.isBatteryAlert(batteryPct)
+    val isTempAlert: Boolean get() = JarvisHudCardClassifier.isTempAlert(tempC)
+    val isRamAlert: Boolean get() = JarvisHudCardClassifier.isRamAlert(ramUsedPct)
+    val isStorageAlert: Boolean get() = JarvisHudCardClassifier.isStorageAlert(storageUsedPct)
+}
 
 data class JarvisCommSnapshot(
     val senderName: String = "",
@@ -211,9 +234,9 @@ data class JarvisHudConfig(
     val showOverOtherApps: Boolean = true,
     val displayMode: JarvisHudDisplayMode = JarvisHudDisplayMode.FULL_SCREEN_JARVIS,
     val themeId: String = JarvisHudThemePreset.CYAN_VIOLET.id,
-    val glassOpacity: Float = 0.80f,
+    val glassOpacity: Float = 0.90f,
     val cardScale: Float = 1.0f,
-    val autoFadeSeconds: Int = 9,
+    val autoFadeSeconds: Int = 0, // 0 = stay open until explicit Close or voice sleep
     val arcReactorFxEnabled: Boolean = true,
     val particlesEnabled: Boolean = true,
     val scanlineAndBracketsEnabled: Boolean = true,
@@ -276,6 +299,41 @@ object JarvisHudCardClassifier {
     private val RAM_REGEX = Regex("""ram[:\s]*(\d{1,3})\s*%""", RegexOption.IGNORE_CASE)
     private val STORAGE_REGEX = Regex("""storage[:\s]*(\d{1,3})\s*%""", RegexOption.IGNORE_CASE)
     private val BATTERY_REGEX = Regex("""battery[:\s]*(\d{1,3})\s*%""", RegexOption.IGNORE_CASE)
+
+    fun isNightHour(hour24: Int): Boolean {
+        val h = ((hour24 % 24) + 24) % 24
+        return h >= 19 || h < 6
+    }
+
+    fun isBatteryAlert(pct: Int?): Boolean = pct != null && pct <= 15
+    fun isTempAlert(tempC: Float?): Boolean = tempC != null && tempC >= 40f
+    fun isRamAlert(pct: Int?): Boolean = pct != null && pct >= 88
+    fun isStorageAlert(pct: Int?): Boolean = pct != null && pct >= 90
+
+    fun bytesToGb(bytes: Long): Float = (bytes.coerceAtLeast(0L).toDouble() / (1024.0 * 1024.0 * 1024.0)).toFloat()
+
+    fun formatGbPair(usedBytes: Long, totalBytes: Long): Triple<Float, Float, Int> {
+        if (totalBytes <= 0L) return Triple(0f, 0f, 0)
+        val safeUsed = usedBytes.coerceIn(0L, totalBytes)
+        val pct = ((safeUsed * 100L) / totalBytes).toInt().coerceIn(0, 100)
+        return Triple(bytesToGb(safeUsed), bytesToGb(totalBytes), pct)
+    }
+
+    fun formatGb(value: Float): String = String.format(java.util.Locale.US, "%.1f GB", value.coerceAtLeast(0f))
+
+    fun inferWeatherKindFromText(text: String?): JarvisWeatherKind {
+        val low = text?.lowercase().orEmpty()
+        return when {
+            low.contains("thunder") || low.contains("storm") -> JarvisWeatherKind.STORM
+            low.contains("snow") || low.contains("sleet") -> JarvisWeatherKind.SNOW
+            low.contains("rain") || low.contains("drizzle") || low.contains("shower") -> JarvisWeatherKind.RAIN
+            low.contains("fog") || low.contains("mist") || low.contains("haze") -> JarvisWeatherKind.FOG
+            low.contains("partly") -> JarvisWeatherKind.PARTLY_CLOUDY
+            low.contains("cloud") || low.contains("overcast") -> JarvisWeatherKind.CLOUDY
+            low.contains("clear") || low.contains("sunny") -> JarvisWeatherKind.CLEAR
+            else -> JarvisWeatherKind.PARTLY_CLOUDY
+        }
+    }
 
     fun extractDomain(url: String): String {
         val trimmed = url.trim()
