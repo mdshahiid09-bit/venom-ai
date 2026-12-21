@@ -482,38 +482,19 @@ class FirebaseRtdbRepository(
 
     fun syncUserAccountRecord(
         record: RemoteUserAccountRecord,
-        allowClearLicense: Boolean = false,
+        @Suppress("UNUSED_PARAMETER") allowClearLicense: Boolean = false,
         allowClearApiKey: Boolean = false
     ) {
         val cleanUid = record.uid.trim().replace(Regex("[^A-Za-z0-9_-]"), "")
         if (cleanUid.isEmpty()) return
         val db = getDatabaseOrNull() ?: return
         val ref = db.getReference(FirebaseRtdbPaths.userProfilePath(cleanUid))
-        val payload = mutableMapOf<String, Any>(
-            "uid" to cleanUid,
-            "email" to record.email,
-            "displayName" to record.displayName,
-            "photoUrl" to record.photoUrl,
-            "boundDeviceId" to record.boundDeviceId,
-            "appVersion" to record.appVersion,
-            "lastActiveAtMs" to System.currentTimeMillis()
+        val payload = buildSafeUserSelfSyncPayload(
+            cleanUid = cleanUid,
+            record = record,
+            allowClearApiKey = allowClearApiKey,
+            nowMs = System.currentTimeMillis()
         )
-        // Guard: NEVER wipe a user's cloud-bound license key on a fresh reinstall/network race
-        if (allowClearLicense || record.licenseKeyId.isNotBlank() || record.planTier.uppercase() != "FREE") {
-            payload["planTier"] = record.planTier
-            payload["planLabel"] = record.planLabel
-            payload["licenseKeyId"] = record.licenseKeyId
-            payload["licenseStatus"] = record.licenseStatus
-            payload["expiresAtMs"] = record.expiresAtMs
-        }
-        // Guard: NEVER wipe a user's encrypted Gemini API key backup when local prefs are empty
-        if (allowClearApiKey || record.geminiKeyConfigured || record.encryptedGeminiApiKey.isNotBlank()) {
-            payload["geminiKeyConfigured"] = record.geminiKeyConfigured
-            payload["geminiKeyPreview"] = record.geminiKeyPreview
-            if (record.encryptedGeminiApiKey.isNotBlank() || allowClearApiKey) {
-                payload["encryptedGeminiApiKey"] = record.encryptedGeminiApiKey
-            }
-        }
         runCatching { ref.updateChildren(payload) }
     }
 
@@ -871,6 +852,40 @@ class FirebaseRtdbRepository(
             } else {
                 safeLocal
             }
+        }
+
+        /**
+         * Builds the hardened client self-sync payload for `users/{uid}` containing ONLY
+         * safe non-privileged profile/presence fields allowed by `database.rules.json`.
+         * Billing and governance fields (planTier, plan, planLabel, banned, banReason,
+         * banSupportUrl, supportUrl, expiresAtMs, warningNotice, warningMessage, warningId,
+         * directPush*, licenseKey, licenseKeyId, licenseStatus, isAdmin, updatedAtMs)
+         * are strictly Admin-only and NEVER written by the Android client.
+         */
+        fun buildSafeUserSelfSyncPayload(
+            cleanUid: String,
+            record: RemoteUserAccountRecord,
+            allowClearApiKey: Boolean = false,
+            nowMs: Long = System.currentTimeMillis()
+        ): Map<String, Any> {
+            val payload = mutableMapOf<String, Any>(
+                "uid" to cleanUid,
+                "email" to record.email,
+                "displayName" to record.displayName,
+                "photoUrl" to record.photoUrl,
+                "boundDeviceId" to record.boundDeviceId,
+                "appVersion" to record.appVersion,
+                "lastActiveAtMs" to nowMs
+            )
+            // Guard: NEVER wipe a user's encrypted Gemini API key backup when local prefs are empty
+            if (allowClearApiKey || record.geminiKeyConfigured || record.encryptedGeminiApiKey.isNotBlank()) {
+                payload["geminiKeyConfigured"] = record.geminiKeyConfigured
+                payload["geminiKeyPreview"] = record.geminiKeyPreview
+                if (record.encryptedGeminiApiKey.isNotBlank() || allowClearApiKey) {
+                    payload["encryptedGeminiApiKey"] = record.encryptedGeminiApiKey
+                }
+            }
+            return payload
         }
 
         private const val CACHE_PREFS_NAME = "venom_rtdb_cache"
