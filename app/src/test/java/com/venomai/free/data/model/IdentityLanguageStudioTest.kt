@@ -89,7 +89,22 @@ class IdentityLanguageStudioTest {
         assertTrue(malePrompt.contains("User Gender Profile: Girl"))
         assertTrue(malePrompt.contains("Venom A.I. Gender is MALE"))
         assertTrue(malePrompt.contains("main kar raha hoon"))
-        assertTrue(malePrompt.contains("STRICT PREFERRED LANGUAGE MODE"))
+        assertTrue(malePrompt.contains("STRICT SINGLE-LANGUAGE LOCK"))
         assertTrue(malePrompt.contains("Japanese"))
+
+        val multiLangPrompt = SystemPromptEngine().assemble(
+            settings = VenomSettings(
+                venomGender = VenomGenderOption.FEMALE.id,
+                preferredLanguageId = "hinglish",
+                allowedLanguageIds = setOf("hinglish", "english"),
+                understandAllLanguages = false
+            ),
+            memories = emptyList(),
+            recentContext = emptyList(),
+            userProfile = UserPersonalProfile(gender = "Boy")
+        )
+        assertTrue(multiLangPrompt.contains("STRICT MULTI-LANGUAGE WHITELIST"))
+        assertTrue(multiLangPrompt.contains("English"))
+        assertTrue(multiLangPrompt.contains("Hinglish"))
     }
 }
