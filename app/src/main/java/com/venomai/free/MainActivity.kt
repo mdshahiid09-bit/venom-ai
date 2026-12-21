@@ -768,6 +768,15 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onOpenNotesStudio = { viewModel.navigateTo(AppScreen.VenomNotesSection) },
                     onOpenDiagnosticsLab = { viewModel.navigateTo(AppScreen.DiagnosticsLabSection) },
                     onOpenVoiceMacros = { viewModel.navigateTo(AppScreen.VoiceMacrosSection) },
+                    onOpenJarvisHudStudio = { viewModel.navigateTo(AppScreen.JarvisHudStudioSection) },
+                    onBack = { viewModel.navigateBack() }
+                )
+
+                AppScreen.JarvisHudStudioSection -> com.venomai.free.jarvishud.JarvisHudStudioScreen(
+                    isPaidPlan = uiState.licenseState.isOwnerMasterBypass() ||
+                        com.venomai.free.telegram.TelegramAutomationEngine.isPaidUnlocked(uiState.currentEntitlements()),
+                    onShowMessage = { viewModel.showSnackbar(it) },
+                    onOpenUpgrade = { viewModel.navigateTo(AppScreen.BuyPlanSection) },
                     onBack = { viewModel.navigateBack() }
                 )
 

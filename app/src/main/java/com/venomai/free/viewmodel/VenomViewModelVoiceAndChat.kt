@@ -982,6 +982,7 @@ internal suspend fun VenomViewModel.executeUnifiedToolBatch(
                     chipId
                 }
                 addLog("TOOL", "Executing ${call.name}")
+                com.venomai.free.jarvishud.JarvisHudRepository.recordMissionStepStarted(stepKey, call.name)
                 stepKey
             },
             onToolFinished = { stepKey, call, res ->
@@ -1009,8 +1010,21 @@ internal suspend fun VenomViewModel.executeUnifiedToolBatch(
                             locationCard = card
                         )
                         _uiState.update { st -> st.copy(transcripts = (st.transcripts + locMsg).takeLast(40)) }
+                        com.venomai.free.jarvishud.JarvisHudOverlayController.showFromLocation(appContext, card)
                     }
+                } else {
+                    com.venomai.free.jarvishud.JarvisHudOverlayController.showFromToolResult(
+                        context = appContext,
+                        toolName = call.name,
+                        args = call.args.mapValues { (_, v) ->
+                            (v as? kotlinx.serialization.json.JsonPrimitive)?.content ?: v.toString()
+                        },
+                        responseText = res.responseText,
+                        chatNotice = res.chatNotice,
+                        isError = res.isError
+                    )
                 }
+                com.venomai.free.jarvishud.JarvisHudRepository.recordMissionStepFinished(stepKey, res.isError)
                 addLog("TOOL", "${call.name} -> ${res.chatNotice}", isError = res.isError)
             },
             customAppToolExecutor = { call ->
@@ -2677,12 +2691,27 @@ internal fun VenomViewModel.setupAssistantAndOverlayBridge() {
             dismissWakeOverlayAndSuppress(stopSession = true, reason = reason)
         }
     }
+    com.venomai.free.jarvishud.JarvisHudRepository.init(appContext)
+    com.venomai.free.jarvishud.JarvisHudOverlayController.setMicPortalCallback { toggleLiveSession() }
     viewModelScope.launch {
         var lastLabel = ""
         uiState.collect { st ->
             val active = isLiveSessionActive(st.connectionState)
             com.venomai.free.data.assistant.VenomAssistantBridge.sessionActiveFlag.set(
                 active || com.venomai.free.data.wakeword.VenomOverlayController.isShowing()
+            )
+            com.venomai.free.jarvishud.JarvisHudOverlayController.setPaidPlan(
+                st.licenseState.isOwnerMasterBypass() || st.currentEntitlements().effectivePlan != PlanTier.FREE
+            )
+            com.venomai.free.jarvishud.JarvisHudOverlayController.updatePhase(
+                when (st.connectionState) {
+                    LiveConnectionState.SPEAKING -> com.venomai.free.jarvishud.JarvisAssistantPhase.SPEAKING
+                    LiveConnectionState.THINKING -> com.venomai.free.jarvishud.JarvisAssistantPhase.THINKING
+                    LiveConnectionState.CONNECTING, LiveConnectionState.RECONNECTING -> com.venomai.free.jarvishud.JarvisAssistantPhase.PROCESSING
+                    LiveConnectionState.LISTENING, LiveConnectionState.INTERRUPTED -> com.venomai.free.jarvishud.JarvisAssistantPhase.LISTENING
+                    LiveConnectionState.ERROR -> com.venomai.free.jarvishud.JarvisAssistantPhase.ERROR
+                    else -> com.venomai.free.jarvishud.JarvisAssistantPhase.IDLE
+                }
             )
             val label = when (st.connectionState) {
                 LiveConnectionState.SPEAKING -> "Venom is speaking..."
@@ -2698,6 +2727,7 @@ internal fun VenomViewModel.setupAssistantAndOverlayBridge() {
             if (active) {
                 val level = maxOf(st.inputAmplitude, st.outputAmplitude)
                 com.venomai.free.data.wakeword.VenomOverlayController.updateAudioLevel(level)
+                com.venomai.free.jarvishud.JarvisHudOverlayController.updateVoiceLevel(level)
                 com.venomai.free.data.assistant.VenomAssistantBridge.notifyLevel(level)
             }
         }

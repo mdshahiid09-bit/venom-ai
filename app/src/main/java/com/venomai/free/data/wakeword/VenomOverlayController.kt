@@ -783,30 +783,48 @@ private fun VenomAnimatedBubble(
             }
         }
 
+        val hudCfg by com.venomai.free.jarvishud.JarvisHudRepository.configFlow.collectAsState()
         Box(
             modifier = Modifier
                 .size(56.dp)
-                .shadow(10.dp, CircleShape, ambientColor = ringColorA, spotColor = ringColorB)
+                .shadow(12.dp, CircleShape, ambientColor = ringColorA, spotColor = ringColorB)
                 .clip(CircleShape)
                 .background(
                     Brush.radialGradient(
-                        colors = listOf(Color(0xFF101C36), Color(0xFF060B18))
+                        colors = listOf(Color(0xFF0B1C34), Color(0xFF030610))
                     )
                 )
                 .border(
-                    width = 2.dp,
-                    brush = Brush.linearGradient(listOf(ringColorA, ringColorB)),
+                    width = 1.8.dp,
+                    brush = Brush.linearGradient(
+                        if (hudCfg.hudEnabled && !paused) listOf(Color(0xFF00E5FF), Color(0xFF9333FF))
+                        else listOf(ringColorA, ringColorB)
+                    ),
                     shape = CircleShape
                 ),
             contentAlignment = Alignment.Center
         ) {
-            Image(
-                painter = painterResource(id = R.drawable.venom_official_logo),
-                contentDescription = "Expand Venom AI",
-                contentScale = ContentScale.Fit,
-                alpha = if (paused) 0.55f else 1f,
-                modifier = Modifier.size(34.dp)
-            )
+            if (hudCfg.hudEnabled && !paused) {
+                com.venomai.free.jarvishud.ArcReactorVEmblemCore(
+                    size = 44.dp,
+                    primary = Color(0xFF00E5FF),
+                    secondary = Color(0xFF9333FF),
+                    accent = Color(0xFF7CEEFF),
+                    rotationAngleDeg = rotationDeg,
+                    pulse = pulse,
+                    showAzimuthDials = false,
+                    showParticles = false,
+                    voiceLevelProvider = voiceLevelProvider
+                )
+            } else {
+                Image(
+                    painter = painterResource(id = R.drawable.venom_official_logo),
+                    contentDescription = "Expand Venom AI",
+                    contentScale = ContentScale.Fit,
+                    alpha = if (paused) 0.55f else 1f,
+                    modifier = Modifier.size(34.dp)
+                )
+            }
         }
     }
 }
