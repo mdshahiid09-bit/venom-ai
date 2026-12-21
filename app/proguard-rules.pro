@@ -194,3 +194,8 @@
 -keepclasseswithmembers class com.venomai.free.notes.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
+
+# JARVIS Holographic HUD Serialization (v1.0.359)
+-keep,includedescriptorclasses class com.venomai.free.jarvishud.**$$serializer { *; }
+-keepclassmembers class com.venomai.free.jarvishud.** { *** Companion; }
+-keepclasseswithmembers class com.venomai.free.jarvishud.** { kotlinx.serialization.KSerializer serializer(...); }

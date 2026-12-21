@@ -80,12 +80,18 @@ fun VenomLabScreen(
     onOpenNotesStudio: () -> Unit = {},
     onOpenDiagnosticsLab: () -> Unit = {},
     onOpenVoiceMacros: () -> Unit = {},
+    onOpenJarvisHudStudio: () -> Unit = {},
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
-    LaunchedEffect(Unit) { VenomKeyboardRepository.init(context) }
+    LaunchedEffect(Unit) {
+        VenomKeyboardRepository.init(context)
+        com.venomai.free.jarvishud.JarvisHudRepository.init(context)
+    }
 
     val settings by VenomKeyboardRepository.settingsFlow.collectAsState()
+    val hudConfig by com.venomai.free.jarvishud.JarvisHudRepository.configFlow.collectAsState()
+    val hudCanOverlay = com.venomai.free.jarvishud.JarvisHudOverlayController.canDrawOverlay(context)
     val isEnabled = VenomKeyboardBridge.isKeyboardEnabledInSystem(context)
     val isDefault = VenomKeyboardBridge.isKeyboardSelectedAsDefault(context)
 
@@ -591,6 +597,85 @@ fun VenomLabScreen(
                         color = VenomColors.TextSecondary,
                         maxLines = 2,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    )
+                }
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_chevron_right),
+                    contentDescription = "Open",
+                    tint = VenomColors.TextSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+
+        // Flagship Module #7: JARVIS Holographic HUD Studio (Ref Images 1 & 2)
+        val hudCyan = Color(0xFF00E5FF)
+        val hudViolet = Color(0xFF9333FF)
+        val hudStatusText = when {
+            !hudConfig.hudEnabled -> "OFF"
+            !hudCanOverlay -> "SETUP"
+            else -> "ACTIVE"
+        }
+        val hudStatusColor = when (hudStatusText) {
+            "ACTIVE" -> VenomColors.EmeraldAccent
+            "OFF" -> VenomColors.TextSecondary
+            else -> VenomColors.AmberAccent
+        }
+        GlassCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onOpenJarvisHudStudio() },
+            borderAccent = hudCyan.copy(alpha = 0.72f)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Brush.linearGradient(listOf(hudCyan.copy(alpha = 0.18f), hudViolet.copy(alpha = 0.22f))))
+                        .border(1.dp, Brush.linearGradient(listOf(hudCyan, hudViolet)), RoundedCornerShape(14.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_layers),
+                        contentDescription = null,
+                        tint = hudCyan,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "JARVIS HUD Studio",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = VenomColors.TextPrimary,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        VenomLabPremiumBadge(label = hudStatusText)
+                    }
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = "3D cyan-violet holographic overlay, Arc Reactor core, live globe radar, weather & telemetry HUD",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VenomColors.TextSecondary,
+                        maxLines = 2,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = "Toggle: ${if (hudConfig.hudEnabled) "ON" else "OFF"} • ${hudConfig.displayMode.label}",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = hudStatusColor,
+                        maxLines = 1
                     )
                 }
                 Icon(

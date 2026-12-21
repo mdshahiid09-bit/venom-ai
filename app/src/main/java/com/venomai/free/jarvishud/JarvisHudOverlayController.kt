@@ -1,0 +1,590 @@
+package com.venomai.free.jarvishud
+
+import android.app.KeyguardManager
+import android.content.Context
+import android.content.Intent
+import android.graphics.PixelFormat
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.view.Gravity
+import android.view.WindowManager
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.scaleIn
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.lifecycle.setViewTreeViewModelStoreOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.venomai.free.data.model.ExactLocationCardState
+import com.venomai.free.data.model.SearchSourceLink
+import com.venomai.free.overlay.OverlayLifecycleOwner
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * Thread-safe WindowManager host for BOTH the full-screen Iron Man JARVIS Holographic HUD
+ * (Reference Image 1) and compact floating auto-display HUD cards over any Android app.
+ * Uses Android 12+ optical backdrop blur when available and strictly real live system data.
+ */
+object JarvisHudOverlayController {
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    private var windowManager: WindowManager? = null
+    private var activeView: ComposeView? = null
+    private var activeLifecycleOwner: OverlayLifecycleOwner? = null
+    private var activeParams: WindowManager.LayoutParams? = null
+    private var autoFadeJob: Job? = null
+    private var liveRefreshJob: Job? = null
+
+    private val sessionToken = AtomicLong(0L)
+    private val isPaidPlanFlow = MutableStateFlow(false)
+    private val isFullScreenOverlayFlow = MutableStateFlow(false)
+    private val _fadeProgressFlow = MutableStateFlow(1f)
+    val fadeProgressFlow: StateFlow<Float> = _fadeProgressFlow.asStateFlow()
+
+    @Volatile
+    private var currentVoiceLevel: Float = 0.16f
+
+    @Volatile
+    private var isThermalPaused: Boolean = false
+
+    @Volatile
+    private var lastAiPushMs: Long = 0L
+
+    @Volatile
+    private var onMicPortalAction: (() -> Unit)? = null
+
+    fun setMicPortalCallback(callback: (() -> Unit)?) {
+        onMicPortalAction = callback
+    }
+
+    fun canDrawOverlay(context: Context): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) Settings.canDrawOverlays(context) else true
+
+    private fun isDeviceLocked(context: Context): Boolean {
+        val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager ?: return false
+        return km.isKeyguardLocked
+    }
+
+    fun setPaidPlan(isPaid: Boolean) {
+        isPaidPlanFlow.value = isPaid
+    }
+
+    fun setThermalWarningActive(active: Boolean) {
+        isThermalPaused = active
+        if (active && JarvisHudRepository.configFlow.value.pauseOnThermalWarning) {
+            dismiss("thermal_pause")
+        }
+    }
+
+    fun updateVoiceLevel(level: Float) {
+        currentVoiceLevel = level.coerceIn(0.06f, 1f)
+    }
+
+    fun updatePhase(phase: JarvisAssistantPhase) {
+        JarvisHudRepository.setAssistantPhase(phase)
+    }
+
+    /**
+     * Triggers an on-demand real telemetry/GPS/weather/notification refresh on IO threads.
+     */
+    fun refreshLiveData(context: Context, includeLocationAndWeather: Boolean = true) {
+        val appCtx = context.applicationContext
+        JarvisHudRepository.init(appCtx)
+        scope.launch(Dispatchers.IO) {
+            val prevPingHist = JarvisHudRepository.telemetryFlow.value.pingHistory
+            val baseTel = JarvisHudLiveDataEngine.readSystemTelemetry(appCtx, prevPingHist)
+            JarvisHudRepository.setTelemetry(baseTel)
+            JarvisHudRepository.setComm(JarvisHudLiveDataEngine.readLatestSafeNotification(appCtx))
+
+            val ping = JarvisHudLiveDataEngine.measurePingMs()
+            JarvisHudRepository.setTelemetry(
+                JarvisHudLiveDataEngine.readSystemTelemetry(appCtx, prevPingHist, ping)
+            )
+
+            if (includeLocationAndWeather) {
+                val loc = JarvisHudRepository.locationFlow.value
+                    ?: JarvisHudLiveDataEngine.resolveLiveLocationIfPermitted(appCtx)?.also {
+                        JarvisHudRepository.setLocation(it)
+                    }
+                val lat = loc?.latitude
+                val lon = loc?.longitude
+                if (lat != null && lon != null) {
+                    val lastWeather = JarvisHudRepository.weatherFlow.value
+                    val stale = System.currentTimeMillis() - lastWeather.updatedAtMs > 10 * 60_000L
+                    if (!lastWeather.hasLiveData || stale) {
+                        val label = loc.city.ifBlank { loc.village }.ifBlank { loc.formattedLocation }
+                        JarvisHudLiveDataEngine.fetchLiveWeather(lat, lon, label)?.let { w ->
+                            JarvisHudRepository.setWeather(w)
+                        }
+                    }
+                } else {
+                    JarvisHudRepository.setWeather(
+                        JarvisHudRepository.weatherFlow.value.copy(
+                            statusText = if (JarvisHudLiveDataEngine.hasLocationPermission(appCtx)) "Awaiting GPS" else "Grant Location"
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * Launches the full-screen Reference Image 1 floating JARVIS HUD over the current screen.
+     */
+    fun launchFullScreenHud(context: Context) {
+        val appCtx = context.applicationContext
+        JarvisHudRepository.init(appCtx)
+        if (!canDrawOverlay(appCtx) || isDeviceLocked(appCtx)) return
+        isFullScreenOverlayFlow.value = true
+        val token = sessionToken.incrementAndGet()
+        autoFadeJob?.cancel()
+        _fadeProgressFlow.value = 1f
+        startLiveRefreshLoop(appCtx, token)
+        attachOrUpdateWindow(appCtx, token, fullScreen = true, mode = JarvisHudDisplayMode.FULL_SCREEN_JARVIS)
+    }
+
+    fun showFromAiResponse(
+        context: Context,
+        text: String,
+        isAppInForeground: Boolean = false,
+        forceImmediate: Boolean = false
+    ) {
+        val now = System.currentTimeMillis()
+        if (!forceImmediate && now - lastAiPushMs < 380L) return
+        val card = JarvisHudCardClassifier.fromAiResponse(text) ?: return
+        lastAiPushMs = now
+        showCard(context, card, isAppInForeground = isAppInForeground)
+    }
+
+    fun showFromWebGrounding(
+        context: Context,
+        searchQueries: List<String>,
+        sources: List<SearchSourceLink>,
+        summaryText: String = "",
+        isAppInForeground: Boolean = false
+    ) {
+        val card = JarvisHudCardClassifier.fromWebGrounding(searchQueries, sources, summaryText) ?: return
+        JarvisHudRepository.setWebIntel(card)
+        showCard(context, card, isAppInForeground = isAppInForeground)
+    }
+
+    fun showFromLocation(
+        context: Context,
+        location: ExactLocationCardState,
+        isAppInForeground: Boolean = false
+    ) {
+        JarvisHudRepository.setLocation(location)
+        val card = JarvisHudCardClassifier.fromLocationCard(location)
+        showCard(context, card, isAppInForeground = isAppInForeground)
+        // Fetch live Open-Meteo weather for the newly locked GPS coordinates
+        val lat = location.latitude
+        val lon = location.longitude
+        if (lat != null && lon != null) {
+            scope.launch(Dispatchers.IO) {
+                val label = location.city.ifBlank { location.village }.ifBlank { location.formattedLocation }
+                JarvisHudLiveDataEngine.fetchLiveWeather(lat, lon, label)?.let { w ->
+                    JarvisHudRepository.setWeather(w)
+                }
+            }
+        }
+    }
+
+    fun showFromToolResult(
+        context: Context,
+        toolName: String,
+        args: Map<String, String>,
+        responseText: String,
+        chatNotice: String,
+        isError: Boolean,
+        isAppInForeground: Boolean = false
+    ) {
+        val card = JarvisHudCardClassifier.fromToolResult(
+            toolName = toolName,
+            args = args,
+            responseText = responseText,
+            chatNotice = chatNotice,
+            isError = isError
+        ) ?: return
+        if (card.type == JarvisHudCardType.WEB_SEARCH) {
+            JarvisHudRepository.setWebIntel(card)
+        }
+        if (card.type == JarvisHudCardType.SYSTEM_INFO) {
+            scope.launch(Dispatchers.IO) {
+                val hist = JarvisHudRepository.telemetryFlow.value.pingHistory
+                val ping = JarvisHudLiveDataEngine.measurePingMs()
+                JarvisHudRepository.setTelemetry(JarvisHudLiveDataEngine.readSystemTelemetry(context.applicationContext, hist, ping))
+            }
+        }
+        showCard(context, card, isAppInForeground = isAppInForeground)
+    }
+
+    fun showCard(
+        context: Context,
+        card: JarvisHudCardData,
+        isAppInForeground: Boolean = false
+    ) {
+        val appCtx = context.applicationContext
+        JarvisHudRepository.init(appCtx)
+        val cfg = JarvisHudRepository.configFlow.value
+        if (!cfg.hudEnabled) return
+        if (!cfg.isCardTypeEnabled(card.type)) return
+        if (cfg.pauseOnThermalWarning && isThermalPaused) return
+        if (!cfg.showOverOtherApps && !isAppInForeground) return
+        if (!canDrawOverlay(appCtx) || isDeviceLocked(appCtx)) return
+
+        val cur = JarvisHudRepository.activeCardFlow.value
+        if (cur?.isPinned == true && card.type == JarvisHudCardType.AI_RESPONSE) return
+
+        JarvisHudRepository.setActiveCard(card)
+        val useFullScreen = cfg.displayMode == JarvisHudDisplayMode.FULL_SCREEN_JARVIS
+        isFullScreenOverlayFlow.value = useFullScreen
+
+        val token = sessionToken.incrementAndGet()
+        if (useFullScreen) {
+            autoFadeJob?.cancel()
+            _fadeProgressFlow.value = 1f
+            startLiveRefreshLoop(appCtx, token)
+        } else {
+            restartAutoFadeTimer(token, card, cfg)
+        }
+        attachOrUpdateWindow(appCtx, token, fullScreen = useFullScreen, mode = cfg.displayMode)
+    }
+
+    private fun attachOrUpdateWindow(
+        appCtx: Context,
+        token: Long,
+        fullScreen: Boolean,
+        mode: JarvisHudDisplayMode
+    ) {
+        mainHandler.post {
+            if (sessionToken.get() != token) return@post
+            val wm = appCtx.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return@post
+            val existing = activeView
+            val existingParams = activeParams
+            if (existing != null && existing.isAttachedToWindow && existingParams != null) {
+                configureLayoutParams(existingParams, fullScreen, mode, appCtx)
+                runCatching { wm.updateViewLayout(existing, existingParams) }
+                return@post
+            }
+
+            cleanupViewsOnMain()
+
+            val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            } else {
+                @Suppress("DEPRECATION")
+                WindowManager.LayoutParams.TYPE_PHONE
+            }
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                if (fullScreen) WindowManager.LayoutParams.MATCH_PARENT else WindowManager.LayoutParams.WRAP_CONTENT,
+                overlayType,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+            )
+            configureLayoutParams(params, fullScreen, mode, appCtx)
+
+            val owner = OverlayLifecycleOwner()
+            owner.attachCreate()
+            val composeView = ComposeView(appCtx).apply {
+                setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+                setViewTreeLifecycleOwner(owner)
+                setViewTreeViewModelStoreOwner(owner)
+                setViewTreeSavedStateRegistryOwner(owner)
+                setContent {
+                    JarvisHudOverlayHost(
+                        isPaidPlanFlow = isPaidPlanFlow,
+                        isFullScreenFlow = isFullScreenOverlayFlow,
+                        voiceLevelProvider = { currentVoiceLevel },
+                        fadeProgressFlow = fadeProgressFlow,
+                        onOpenUrl = { url -> openUrlSafe(appCtx, url) },
+                        onMicPortalClick = { onMicPortalAction?.invoke() },
+                        onMinimize = {
+                            JarvisHudRepository.updateConfig { it.copy(displayMode = JarvisHudDisplayMode.DYNAMIC_CAPSULE) }
+                            isFullScreenOverlayFlow.value = false
+                            val curCard = JarvisHudRepository.activeCardFlow.value
+                                ?: JarvisHudCardClassifier.fromAiResponse("Venom AI standing by in holographic capsule.")
+                            if (curCard != null) {
+                                JarvisHudRepository.setActiveCard(curCard)
+                                val tok = sessionToken.incrementAndGet()
+                                attachOrUpdateWindow(appCtx, tok, fullScreen = false, mode = JarvisHudDisplayMode.DYNAMIC_CAPSULE)
+                                restartAutoFadeTimer(tok, curCard, JarvisHudRepository.configFlow.value)
+                            }
+                        },
+                        onTogglePin = {
+                            JarvisHudRepository.togglePinActiveCard()
+                            val updated = JarvisHudRepository.activeCardFlow.value
+                            if (updated?.isPinned == true) {
+                                autoFadeJob?.cancel()
+                                _fadeProgressFlow.value = 1f
+                            } else if (updated != null) {
+                                restartAutoFadeTimer(sessionToken.get(), updated, JarvisHudRepository.configFlow.value)
+                            }
+                        },
+                        onDismiss = { dismiss("user_close") }
+                    )
+                }
+            }
+
+            runCatching {
+                wm.addView(composeView, params)
+                owner.startAndResume()
+                windowManager = wm
+                activeView = composeView
+                activeParams = params
+                activeLifecycleOwner = owner
+            }.onFailure {
+                owner.onDestroy()
+                cleanupViewsOnMain()
+            }
+        }
+    }
+
+    private fun configureLayoutParams(
+        params: WindowManager.LayoutParams,
+        fullScreen: Boolean,
+        mode: JarvisHudDisplayMode,
+        context: Context
+    ) {
+        val density = context.resources.displayMetrics.density
+        if (fullScreen) {
+            params.width = WindowManager.LayoutParams.MATCH_PARENT
+            params.height = WindowManager.LayoutParams.MATCH_PARENT
+            params.gravity = Gravity.TOP or Gravity.START
+            params.x = 0
+            params.y = 0
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                params.flags = params.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+                params.blurBehindRadius = 25
+            }
+        } else {
+            params.height = WindowManager.LayoutParams.WRAP_CONTENT
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                params.flags = params.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
+                params.blurBehindRadius = 0
+            }
+            when (mode) {
+                JarvisHudDisplayMode.CORNER_HUD -> {
+                    params.width = (292 * density).toInt()
+                        .coerceAtMost((context.resources.displayMetrics.widthPixels * 0.84f).toInt())
+                    params.gravity = Gravity.TOP or Gravity.END
+                    params.x = (10 * density).toInt()
+                    params.y = (64 * density).toInt()
+                }
+                JarvisHudDisplayMode.DYNAMIC_CAPSULE -> {
+                    params.width = WindowManager.LayoutParams.MATCH_PARENT
+                    params.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                    params.x = 0
+                    params.y = (38 * density).toInt()
+                }
+                else -> {
+                    params.width = WindowManager.LayoutParams.MATCH_PARENT
+                    params.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                    params.x = 0
+                    params.y = (56 * density).toInt()
+                }
+            }
+        }
+    }
+
+    private fun startLiveRefreshLoop(appCtx: Context, token: Long) {
+        liveRefreshJob?.cancel()
+        liveRefreshJob = scope.launch {
+            while (sessionToken.get() == token && isFullScreenOverlayFlow.value) {
+                refreshLiveData(appCtx, includeLocationAndWeather = true)
+                delay(15_000L)
+            }
+        }
+    }
+
+    private fun restartAutoFadeTimer(
+        token: Long,
+        card: JarvisHudCardData,
+        cfg: JarvisHudConfig
+    ) {
+        autoFadeJob?.cancel()
+        _fadeProgressFlow.value = 1f
+        if (card.isPinned || cfg.autoFadeSeconds <= 0) return
+
+        val totalMs = cfg.autoFadeSeconds * 1000L
+        autoFadeJob = scope.launch {
+            val startMs = System.currentTimeMillis()
+            while (true) {
+                val elapsed = System.currentTimeMillis() - startMs
+                _fadeProgressFlow.value = ((totalMs - elapsed).toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
+                if (elapsed >= totalMs) break
+                delay(50L)
+            }
+            if (sessionToken.get() == token && JarvisHudRepository.activeCardFlow.value?.isPinned != true) {
+                dismiss("auto_fade")
+            }
+        }
+    }
+
+    fun dismiss(reason: String = "programmatic") {
+        val token = sessionToken.incrementAndGet()
+        autoFadeJob?.cancel()
+        autoFadeJob = null
+        liveRefreshJob?.cancel()
+        liveRefreshJob = null
+        isFullScreenOverlayFlow.value = false
+        _fadeProgressFlow.value = 1f
+        JarvisHudRepository.setActiveCard(null)
+        mainHandler.post {
+            if (sessionToken.get() != token) return@post
+            cleanupViewsOnMain()
+        }
+    }
+
+    private fun cleanupViewsOnMain() {
+        val view = activeView
+        val owner = activeLifecycleOwner
+        val wm = windowManager
+        activeView = null
+        activeParams = null
+        activeLifecycleOwner = null
+        windowManager = null
+        if (view != null) {
+            runCatching { wm?.removeViewImmediate(view) }
+                .onFailure { runCatching { wm?.removeView(view) } }
+            owner?.onDestroy()
+        }
+    }
+
+    private fun openUrlSafe(context: Context, url: String) {
+        val clean = url.trim()
+        if (!clean.startsWith("http://", true) && !clean.startsWith("https://", true) && !clean.startsWith("geo:", true)) return
+        runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(clean)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }
+    }
+}
+
+@Composable
+private fun JarvisHudOverlayHost(
+    isPaidPlanFlow: StateFlow<Boolean>,
+    isFullScreenFlow: StateFlow<Boolean>,
+    voiceLevelProvider: () -> Float,
+    fadeProgressFlow: StateFlow<Float>,
+    onOpenUrl: (String) -> Unit,
+    onMicPortalClick: () -> Unit,
+    onMinimize: () -> Unit,
+    onTogglePin: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val config by JarvisHudRepository.configFlow.collectAsState()
+    val isPaid by isPaidPlanFlow.collectAsState()
+    val isFullScreen by isFullScreenFlow.collectAsState()
+    val card by JarvisHudRepository.activeCardFlow.collectAsState()
+    val webIntel by JarvisHudRepository.webIntelFlow.collectAsState()
+    val location by JarvisHudRepository.locationFlow.collectAsState()
+    val telemetry by JarvisHudRepository.telemetryFlow.collectAsState()
+    val weather by JarvisHudRepository.weatherFlow.collectAsState()
+    val phase by JarvisHudRepository.assistantPhaseFlow.collectAsState()
+    val fadeProgress by fadeProgressFlow.collectAsState()
+    val theme = config.resolvedTheme(isPaid)
+
+    if (isFullScreen) {
+        JarvisFullScreenOverlayContent(
+            config = config,
+            theme = theme,
+            phase = phase,
+            webIntel = webIntel,
+            activeCard = card,
+            location = location,
+            telemetry = telemetry,
+            weather = weather,
+            voiceLevelProvider = voiceLevelProvider,
+            onOpenUrl = onOpenUrl,
+            onMicPortalClick = onMicPortalClick,
+            onMinimize = onMinimize,
+            onDismiss = onDismiss,
+            modifier = Modifier.fillMaxSize()
+        )
+        return
+    }
+
+    val currentCard = card ?: return
+    var visible by remember(currentCard.id) { mutableStateOf(false) }
+    LaunchedEffect(currentCard.id) { visible = true }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(
+                horizontal = when (config.displayMode) {
+                    JarvisHudDisplayMode.DYNAMIC_CAPSULE -> 18.dp
+                    JarvisHudDisplayMode.CORNER_HUD -> 0.dp
+                    else -> 14.dp
+                },
+                vertical = 4.dp
+            ),
+        contentAlignment = if (config.displayMode == JarvisHudDisplayMode.CORNER_HUD) {
+            Alignment.TopEnd
+        } else {
+            Alignment.TopCenter
+        }
+    ) {
+        AnimatedVisibility(
+            visible = visible,
+            enter = fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+                scaleIn(initialScale = 0.92f, animationSpec = tween(250, easing = FastOutSlowInEasing))
+        ) {
+            val scaleVal = config.cardScale.coerceIn(0.85f, 1.15f)
+            JarvisHudCardSurface(
+                card = currentCard,
+                config = config,
+                theme = theme,
+                voiceLevelProvider = voiceLevelProvider,
+                fadeProgressProvider = { fadeProgress },
+                onOpenUrl = onOpenUrl,
+                onTogglePin = onTogglePin,
+                onDismiss = onDismiss,
+                modifier = Modifier
+                    .widthIn(max = 460.dp)
+                    .graphicsLayer {
+                        scaleX = scaleVal
+                        scaleY = scaleVal
+                    }
+            )
+        }
+    }
+}

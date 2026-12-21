@@ -726,6 +726,9 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 pendingModelTranscript.toString().trim()
             }
             _uiState.update { it.copy(liveOutputPreview = preview) }
+            if (preview.isNotBlank()) {
+                com.venomai.free.jarvishud.JarvisHudOverlayController.showFromAiResponse(appContext, preview)
+            }
         }
 
         override fun onModelTextPart(text: String) {
@@ -773,6 +776,12 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 state.copy(transcripts = list)
             }
+            com.venomai.free.jarvishud.JarvisHudOverlayController.showFromWebGrounding(
+                context = appContext,
+                searchQueries = searchQueries,
+                sources = sources,
+                summaryText = _uiState.value.liveOutputPreview
+            )
         }
 
         override fun onToolCalls(calls: List<LiveFunctionCall>) {
@@ -3178,7 +3187,9 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         val keepBgWake = _uiState.value.settings.wakeWordEnabled && _uiState.value.settings.wakeWordBackgroundEnabled
         if (!keepBgWake) {
             com.venomai.free.data.wakeword.VenomOverlayController.dismiss("viewmodel_cleared")
+            com.venomai.free.jarvishud.JarvisHudOverlayController.dismiss("viewmodel_cleared")
         }
+        com.venomai.free.jarvishud.JarvisHudOverlayController.setMicPortalCallback(null)
         com.venomai.free.data.assistant.VenomAssistantBridge.onStartAssistantSession = null
         com.venomai.free.data.assistant.VenomAssistantBridge.onStopAssistantSession = null
         com.venomai.free.data.assistant.VenomAssistantBridge.sessionActiveFlag.set(false)
