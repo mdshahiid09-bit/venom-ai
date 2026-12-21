@@ -95,6 +95,7 @@ fun HomeScreen(
     onResetMood: () -> Unit = {},
     onOpenMoodStudio: () -> Unit = {},
     onOpenUpgradePlan: () -> Unit = {},
+    suppressAnnouncementPopup: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -161,6 +162,7 @@ fun HomeScreen(
         )
     }
     val activeAnnouncement = announcementQueue.firstOrNull()
+    val displayedAnnouncement = if (suppressAnnouncementPopup) null else activeAnnouncement
     var announcementBatchTotal by remember { mutableStateOf(0) }
     LaunchedEffect(announcementQueue.size) {
         if (announcementQueue.isEmpty()) {
@@ -174,8 +176,8 @@ fun HomeScreen(
         (effectiveQueueTotal - announcementQueue.size + 1).coerceIn(1, effectiveQueueTotal)
     } else 1
 
-    LaunchedEffect(activeAnnouncement?.id) {
-        activeAnnouncement?.let(onAnnouncementViewed)
+    LaunchedEffect(displayedAnnouncement?.id) {
+        displayedAnnouncement?.let(onAnnouncementViewed)
     }
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -767,7 +769,7 @@ fun HomeScreen(
     }
 
     com.venomai.free.ui.components.AnnouncementPopupModal(
-        announcement = activeAnnouncement,
+        announcement = displayedAnnouncement,
         queuePosition = effectiveQueuePosition,
         queueTotal = effectiveQueueTotal,
         onDismiss = onDismissAnnouncement,
