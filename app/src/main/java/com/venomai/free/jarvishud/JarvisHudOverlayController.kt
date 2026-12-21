@@ -71,6 +71,25 @@ object JarvisHudOverlayController {
     private val sessionToken = AtomicLong(0L)
     private val isPaidPlanFlow = MutableStateFlow(false)
     private val isFullScreenOverlayFlow = MutableStateFlow(false)
+    private val isGhostPassThroughFlow = MutableStateFlow(false)
+
+    fun setGhostPassThrough(context: Context, enabled: Boolean) {
+        isGhostPassThroughFlow.value = enabled
+        com.venomai.free.guardian.GameCoachVisionEngine.setGhostPassThrough(enabled)
+        mainHandler.post {
+            val wm = context.applicationContext.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return@post
+            val view = activeView ?: return@post
+            val params = activeParams ?: return@post
+            if (enabled) {
+                params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            } else {
+                params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+            }
+            if (view.isAttachedToWindow) {
+                runCatching { wm.updateViewLayout(view, params) }
+            }
+        }
+    }
     private val isMinimizedCapsuleFlow = MutableStateFlow(false)
     private val _fadeProgressFlow = MutableStateFlow(1f)
     val fadeProgressFlow: StateFlow<Float> = _fadeProgressFlow.asStateFlow()

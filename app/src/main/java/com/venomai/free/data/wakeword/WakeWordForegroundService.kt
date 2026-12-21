@@ -113,6 +113,7 @@ class WakeWordForegroundService : Service() {
     private var smartGreetingJob: Job? = null
     private var sleepTimeoutJob: Job? = null
     private val isSleepingTransition = AtomicBoolean(false)
+    private val sleepGoodbyeAudioStarted = AtomicBoolean(false)
     private val isPausedInOverlay = AtomicBoolean(false)
     @Volatile private var isScreenLockedForVision = false
     @Volatile private var activeOverlaySettings: com.venomai.free.data.model.VenomSettings? = null
@@ -812,6 +813,9 @@ class WakeWordForegroundService : Service() {
                 pcmBytes: ByteArray
             ) {
                 liveAiSpeaking.set(true)
+                if (isSleepingTransition.get()) {
+                    sleepGoodbyeAudioStarted.set(true)
+                }
                 liveAudioEngine?.enqueueOutputPcm(pcmBytes)
                 scheduleSilenceAutoClose(20_000L)
             }
@@ -931,15 +935,21 @@ class WakeWordForegroundService : Service() {
                 val turn = liveTurnCount.incrementAndGet()
                 liveAiSpeaking.set(false)
 
-                // If user asked Venom to sleep, wait until goodbye finishes playing, then sleep cleanly!
+                // If user asked Venom to sleep, ignore any stale onTurnComplete arriving BEFORE goodbye audio starts!
                 if (isSleepingTransition.get()) {
+                    if (!sleepGoodbyeAudioStarted.get()) {
+                        WakeWordDebugTracker.log("SLEEP", "Ignoring stale onTurnComplete before goodbye audio started")
+                        return
+                    }
                     sleepTimeoutJob?.cancel()
                     sleepTimeoutJob = null
                     serviceScope.launch {
-                        delay(320L)
+                        // Allow PCM speaker buffer to drain so full goodbye line is heard clearly
+                        delay(650L)
                         if (settings.wakeActivationSoundEnabled) {
                             playActivationBeep()
                         }
+                        com.venomai.free.guardian.GameCoachVisionEngine.stopWatching("Stopped on sleep command")
                         VenomOverlayController.dismiss("voice_sleep_command")
                     }
                     return
@@ -1060,6 +1070,7 @@ class WakeWordForegroundService : Service() {
     private fun pauseActiveLiveSessionInOverlay() {
         isPausedInOverlay.set(true)
         isSleepingTransition.set(false)
+        sleepGoodbyeAudioStarted.set(false)
         smartGreetingJob?.cancel()
         smartGreetingJob = null
         sleepTimeoutJob?.cancel()
@@ -1073,6 +1084,7 @@ class WakeWordForegroundService : Service() {
     private fun initiateGracefulSleep(settings: com.venomai.free.data.model.VenomSettings) {
         smartGreetingJob?.cancel()
         smartGreetingJob = null
+        sleepGoodbyeAudioStarted.set(false)
         liveAudioEngine?.setMuted(true)
         liveAiSpeaking.set(true)
 
@@ -1107,11 +1119,12 @@ class WakeWordForegroundService : Service() {
             // Safety fallback so sleep never hangs if onTurnComplete doesn't arrive
             sleepTimeoutJob?.cancel()
             sleepTimeoutJob = serviceScope.launch {
-                delay(5_500L)
+                delay(7_500L)
                 if (isSleepingTransition.get()) {
                     if (settings.wakeActivationSoundEnabled) {
                         playActivationBeep()
                     }
+                    com.venomai.free.guardian.GameCoachVisionEngine.stopWatching("Stopped on sleep timeout")
                     VenomOverlayController.dismiss("voice_sleep_timeout")
                 }
             }

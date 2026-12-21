@@ -638,10 +638,30 @@ fun WebIntelSpotlightPanel(
     onOpenUrl: (String) -> Unit
 ) {
     var expanded by remember(card?.id) { mutableStateOf(false) }
-    var heroBitmap by remember(card?.imageUrl) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(card?.imageUrl) {
-        val url = card?.imageUrl.orEmpty()
-        heroBitmap = if (url.isNotBlank()) JarvisHudLiveDataEngine.loadThumbnail(url) else null
+    val galleryUrls = remember(card?.id, card?.imageUrl, card?.imageUrls) {
+        val combined = buildList {
+            if (card != null) {
+                if (card.imageUrls.isNotEmpty()) addAll(card.imageUrls)
+                if (card.imageUrl.isNotBlank()) add(card.imageUrl)
+            }
+        }
+        JarvisHudLiveDataEngine.dedupeHttpsImageUrls(combined, maxCount = 5)
+    }
+    var activeImageIndex by remember(card?.id) { mutableStateOf(0) }
+    val safeIndex = activeImageIndex.coerceIn(0, (galleryUrls.size - 1).coerceAtLeast(0))
+    val activeImageUrl = galleryUrls.getOrNull(safeIndex).orEmpty()
+    var heroBitmap by remember(activeImageUrl) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(activeImageUrl) {
+        heroBitmap = if (activeImageUrl.isNotBlank()) JarvisHudLiveDataEngine.loadThumbnail(activeImageUrl) else null
+    }
+    // Gentle auto-advance every 4.5s for multi-image carousels while collapsed
+    LaunchedEffect(galleryUrls.size, expanded, card?.id) {
+        if (galleryUrls.size > 1 && !expanded) {
+            while (true) {
+                kotlinx.coroutines.delay(4500L)
+                activeImageIndex = (activeImageIndex + 1) % galleryUrls.size
+            }
+        }
     }
 
     Column(
@@ -696,6 +716,7 @@ fun WebIntelSpotlightPanel(
                         bitmap = bmp.asImageBitmap(),
                         contentDescription = card?.title,
                         contentScale = ContentScale.Crop,
+                        alignment = Alignment.TopCenter,
                         modifier = Modifier.fillMaxSize()
                     )
                     // Subtle lower obsidian gradient for headline readability
@@ -708,6 +729,26 @@ fun WebIntelSpotlightPanel(
                                 )
                             )
                     )
+                    if (galleryUrls.size > 1) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(8.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Color(0xAA02060F))
+                                .border(0.8.dp, primary.copy(alpha = 0.6f), RoundedCornerShape(999.dp))
+                                .clickable { activeImageIndex = (safeIndex + 1) % galleryUrls.size }
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = "${safeIndex + 1} / ${galleryUrls.size}",
+                                color = accent,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+                    }
                 }
                 card?.isResolvingMedia == true -> {
                     val shift = if (sweep >= 0f) sweep else pulse
@@ -766,9 +807,10 @@ fun WebIntelSpotlightPanel(
                 maxLines = if (expanded) 4 else 2,
                 overflow = TextOverflow.Ellipsis
             )
-            if (card.body.isNotBlank()) {
+            val cleanBody = com.venomai.free.guardian.HomeGuardianPolicy.sanitizeDisplaySummary(card.body)
+            if (cleanBody.isNotBlank()) {
                 Text(
-                    text = card.body,
+                    text = cleanBody,
                     color = Color(0xFFD1E3F5),
                     fontSize = 12.5.sp,
                     lineHeight = 17.5.sp,
@@ -1109,14 +1151,21 @@ private fun ResponseSpotlightPanel(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         GridCardHeader(card?.tag ?: "HOLO // RESPONSE", R.drawable.ic_spark, primary, accent)
-        Text(
-            text = card?.title ?: "VENOM AI",
-            color = Color(0xFFF4F9FF),
-            fontSize = 16.sp,
-            fontWeight = FontWeight.ExtraBold
+        val displayTitle = card?.title?.trim().orEmpty()
+        if (displayTitle.isNotBlank() && !displayTitle.equals("VENOM AI", ignoreCase = true)) {
+            Text(
+                text = displayTitle,
+                color = Color(0xFFF4F9FF),
+                fontSize = 16.sp,
+                fontWeight = FontWeight.ExtraBold
+            )
+        }
+        val cleanResponse = com.venomai.free.guardian.HomeGuardianPolicy.sanitizeDisplaySummary(
+            card?.body?.ifBlank { card.subtitle }.orEmpty(),
+            fallback = "Standing by for live voice command."
         )
         Text(
-            text = card?.body?.ifBlank { card.subtitle } ?: "Standing by for live voice command.",
+            text = cleanResponse,
             color = Color(0xFFD5E7FA),
             fontSize = 13.5.sp,
             lineHeight = 19.sp

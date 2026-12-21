@@ -306,7 +306,7 @@ class GeminiLiveClient(
                     "NEVER pass conversational filler, greetings, or confirmations (like 'Haan main samajh gaya', 'Okay', 'Main likh raha hoon', 'Here is your message:') into the `text` parameter — put ONLY the exact clean message/note text inside `text`, and speak your short confirmation separately via voice audio."
                 put("systemInstruction", buildJsonObject {
                     put("parts", buildJsonArray {
-                        add(buildJsonObject { put("text", fullSystemPrompt + sessionClockAnchor + keyboardLiveRuleAnchor) })
+                        add(buildJsonObject { put("text", fullSystemPrompt + sessionClockAnchor + keyboardLiveRuleAnchor + com.venomai.free.guardian.HomeGuardianPolicy.SYSTEM_PROMPT_BLOCK) })
                     })
                 })
                 val requiresNonBlockingTools = cleanModelId.contains("extended-thinking", ignoreCase = true)
@@ -1488,6 +1488,44 @@ class GeminiLiveClient(
                 })
             },
             buildJsonObject {
+                put("name", "deep_phone_scan")
+                put("description", "Deep A-to-Z real phone scan: SHA-256 duplicate finder (wasted MB/GB), large files, leftover APKs, empty folders, storage breakdown, battery/temp/RAM/network ping, and installed apps. Zero auto-delete.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("action", buildJsonObject { put("type", "STRING"); put("description", "scan, status, or cancel") })
+                    })
+                })
+            },
+            buildJsonObject {
+                put("name", "find_manage_file")
+                put("description", "Search exact filename across phone storage first, open safely via FileProvider, or confirm-gated delete respecting Protected Zones. Never deletes without explicit user confirmation.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("file_name", buildJsonObject { put("type", "STRING"); put("description", "Exact or partial file name to find") })
+                        put("action", buildJsonObject { put("type", "STRING"); put("description", "search (default), open, or delete") })
+                        put("exact_path", buildJsonObject { put("type", "STRING"); put("description", "Exact path when disambiguating multiple matches") })
+                        put("confirmed", buildJsonObject { put("type", "BOOLEAN"); put("description", "Must be true ONLY after user explicitly confirms delete") })
+                        put("protected_double_confirmed", buildJsonObject { put("type", "BOOLEAN"); put("description", "Extra confirmation required for Protected Zones") })
+                    })
+                    put("required", buildJsonArray { add("file_name") })
+                })
+            },
+            buildJsonObject {
+                put("name", "game_mode_vision")
+                put("description", "On-demand Smart Game Coach (Free Fire, BGMI, COD Mobile): adaptive ~1.2 FPS screen watch, 42°C auto-pause thermal guard, Ghost Pass-Through touch lock, and ultra-short 1-line tactical callouts.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("action", buildJsonObject { put("type", "STRING"); put("description", "start, stop, status, ghost_on, or ghost_off") })
+                        put("game_name", buildJsonObject { put("type", "STRING"); put("description", "Game name e.g. Free Fire, BGMI, COD Mobile") })
+                        put("ghost_touch", buildJsonObject { put("type", "BOOLEAN"); put("description", "Enable Ghost Pass-Through overlay touch lock") })
+                        put("question", buildJsonObject { put("type", "STRING"); put("description", "Optional tactical question") })
+                    })
+                })
+            },
+            buildJsonObject {
                 put("name", "get_calendar_agenda")
                 put("description", "Read real Android Calendar events (today, tomorrow, week) OR create a new Android Calendar event directly (action='create').")
                 put("parameters", buildJsonObject {
@@ -2029,7 +2067,7 @@ class GeminiLiveClient(
                 "task_agent_gateway", "proactive_screen_companion", "youtube_automation_gateway", "set_mood", "get_mood",
                 "venom_keyboard_status", "venom_keyboard_read_current_input", "venom_keyboard_live_type",
                 "venom_keyboard_translate_type", "venom_keyboard_ai_edit", "venom_keyboard_undo", "get_exact_location",
-                "get_device_info", "get_storage_info", "smart_thermal_cooling_guard", "get_network_info"
+                "get_device_info", "get_storage_info", "smart_thermal_cooling_guard", "get_network_info", "deep_phone_scan", "find_manage_file", "game_mode_vision"
             )
             val fullArr = buildAllToolsJsonArray(
                 includeGoogleSearch = false,

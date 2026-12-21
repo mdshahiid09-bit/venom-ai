@@ -233,7 +233,7 @@ data class JarvisHudConfig(
     val configVersion: Int = CURRENT_CONFIG_VERSION,
     val hudEnabled: Boolean = true,
     val showOverOtherApps: Boolean = true,
-    val displayMode: JarvisHudDisplayMode = JarvisHudDisplayMode.FULL_SCREEN_JARVIS,
+    val displayMode: JarvisHudDisplayMode = JarvisHudDisplayMode.CORNER_HUD,
     val themeId: String = JarvisHudThemePreset.CYAN_VIOLET.id,
     val glassOpacity: Float = 0.90f,
     val cardScale: Float = 1.0f,
@@ -252,7 +252,7 @@ data class JarvisHudConfig(
     val showMissionCards: Boolean = true
 ) {
     companion object {
-        const val CURRENT_CONFIG_VERSION = 3
+        const val CURRENT_CONFIG_VERSION = 4
     }
     fun resolvedTheme(isPaidPlan: Boolean): JarvisHudThemePreset {
         val requested = JarvisHudThemePreset.fromId(themeId)
@@ -282,6 +282,7 @@ data class JarvisHudCardData(
     val subtitle: String = "",
     val body: String = "",
     val imageUrl: String = "",
+    val imageUrls: List<String> = emptyList(),
     val metrics: List<JarvisHudMetric> = emptyList(),
     val sources: List<SearchSourceLink> = emptyList(),
     val latitude: Double? = null,

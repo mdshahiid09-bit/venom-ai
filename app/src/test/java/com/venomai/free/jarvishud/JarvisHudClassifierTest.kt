@@ -109,12 +109,12 @@ class JarvisHudClassifierTest {
         val cfg = JarvisHudConfig()
         assertEquals(0, cfg.autoFadeSeconds)
         assertTrue(cfg.arcReactorFxEnabled)
-        assertEquals(JarvisHudDisplayMode.FULL_SCREEN_JARVIS, cfg.displayMode)
+        assertEquals(JarvisHudDisplayMode.CORNER_HUD, cfg.displayMode)
 
         val toggled = cfg.copy(arcReactorFxEnabled = false, autoFadeSeconds = 12)
         assertFalse(toggled.arcReactorFxEnabled)
         assertEquals(12, toggled.autoFadeSeconds)
-        assertEquals(3, cfg.configVersion)
+        assertEquals(4, cfg.configVersion)
     }
 
     @Test

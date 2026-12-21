@@ -27,4 +27,10 @@
     <cache-path
         name="backups"
         path="backups/" />
+    <external-path
+        name="external_storage"
+        path="." />
+    <external-files-path
+        name="external_files"
+        path="." />
 </paths>

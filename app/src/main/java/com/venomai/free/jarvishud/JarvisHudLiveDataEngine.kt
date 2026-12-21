@@ -349,12 +349,36 @@ object JarvisHudLiveDataEngine {
      * Returns "" on non-HTTPS, data:, or malformed tags.
      */
     fun extractOgImageUrl(html: String?, baseUrl: String = ""): String {
-        if (html.isNullOrBlank()) return ""
-        val raw = (OG_IMAGE_META_REGEX.find(html)
-            ?: OG_IMAGE_REV_REGEX.find(html)
-            ?: JSON_LD_IMAGE_REGEX.find(html))
-            ?.groupValues?.getOrNull(1)?.trim().orEmpty()
-        return resolveAndSanitizeHttpsUrl(raw, baseUrl)
+        return extractAllOgImageUrls(html, baseUrl).firstOrNull().orEmpty()
+    }
+
+    /**
+     * Pure HTTPS-only multi-image extractor & deduplicator for 3-5 image HUD carousel.
+     */
+    fun extractAllOgImageUrls(html: String?, baseUrl: String = "", maxCount: Int = 5): List<String> {
+        if (html.isNullOrBlank()) return emptyList()
+        val rawCandidates = mutableListOf<String>()
+        OG_IMAGE_META_REGEX.findAll(html).forEach { rawCandidates += it.groupValues[1] }
+        OG_IMAGE_REV_REGEX.findAll(html).forEach { rawCandidates += it.groupValues[1] }
+        JSON_LD_IMAGE_REGEX.findAll(html).forEach { rawCandidates += it.groupValues[1] }
+        return dedupeHttpsImageUrls(rawCandidates.map { resolveAndSanitizeHttpsUrl(it, baseUrl) }, maxCount)
+    }
+
+    fun dedupeHttpsImageUrls(candidates: List<String>, maxCount: Int = 5): List<String> {
+        val seen = LinkedHashSet<String>()
+        val result = mutableListOf<String>()
+        for (raw in candidates) {
+            val clean = sanitizeHttpsUrl(raw)
+            if (clean.isBlank()) continue
+            val lower = clean.lowercase()
+            if (lower.contains("1x1") || lower.contains("pixel") || lower.endsWith(".svg")) continue
+            val key = clean.substringBefore('?').lowercase()
+            if (seen.add(key)) {
+                result += clean
+                if (result.size >= maxCount) break
+            }
+        }
+        return result
     }
 
     /**
