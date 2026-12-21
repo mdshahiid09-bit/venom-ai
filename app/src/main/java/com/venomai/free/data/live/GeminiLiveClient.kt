@@ -1545,7 +1545,10 @@ class GeminiLiveClient(
         )
 
         fun getLiveDeclaredToolNames(): List<String> =
-            (buildDeviceAndMemoryDeclarations() + AppToolRegistry.buildFunctionDeclarationsList() + buildOverlayAndEdgeToolDeclarations())
+            (buildDeviceAndMemoryDeclarations() +
+                AppToolRegistry.buildFunctionDeclarationsList() +
+                buildOverlayAndEdgeToolDeclarations() +
+                buildTaskAgentAndTerminalToolDeclarations())
                 .mapNotNull { it["name"]?.jsonPrimitive?.contentOrNull?.trim() }
                 .filter { it.isNotEmpty() }
                 .distinct()
@@ -1676,7 +1679,7 @@ class GeminiLiveClient(
                         })
                         put("steps_json", buildJsonObject {
                             put("type", "STRING")
-                            put("description", "JSON array for action='run_command_chain', e.g. [{\"tool\":\"play_youtube\",\"args\":{\"action\":\"play_random_hindi\"},\"delay_seconds\":0,\"label\":\"Play Hindi song\"},{\"tool\":\"open_app\",\"args\":{\"name\":\"Instagram\"},\"delay_seconds\":4,\"label\":\"Open Instagram\"},{\"tool\":\"set_torch\",\"args\":{\"enabled\":true},\"delay_seconds\":10,\"label\":\"Flashlight ON\"},{\"tool\":\"set_torch\",\"args\":{\"enabled\":false},\"delay_seconds\":15,\"label\":\"Flashlight OFF\"}]")
+                            put("description", "JSON array for action='run_command_chain', e.g. [{\"tool\":\"play_youtube\",\"args\":{\"action\":\"play_random_hindi\"},\"delay_seconds\":0,\"label\":\"Play Hindi song\"},{\"tool\":\"open_app\",\"args\":{\"name\":\"Instagram\"},\"delay_seconds\":4,\"label\":\"Open Instagram\"},{\"tool\":\"set_torch\",\"args\":{\"on\":true},\"delay_seconds\":10,\"label\":\"Flashlight ON\"},{\"tool\":\"set_torch\",\"args\":{\"on\":false},\"delay_seconds\":15,\"label\":\"Flashlight OFF\"}]")
                         })
                     })
                     put("required", buildJsonArray { add("action") })

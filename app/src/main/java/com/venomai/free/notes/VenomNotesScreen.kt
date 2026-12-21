@@ -271,7 +271,7 @@ fun VenomNotesScreen(
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
-                putExtra(RecognizerIntent.EXTRA_PROMPT, "Boliye Boss — Notes Studio sun raha hai...")
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "Listening — Notes Studio is ready...")
             }
             speechLauncher.launch(intent)
         }.onFailure {
@@ -650,7 +650,16 @@ fun VenomNotesScreen(
                                     showListMenu = false
                                     pinInput = ""
                                     pinError = null
-                                    pinDialogMode = if (store.hasPin()) PinDialogMode.MANAGE_PIN else PinDialogMode.SET_PIN
+                                    pinDialogMode = if (store.hasPin()) {
+                                        pendingUnlockAction = {
+                                            pinInput = ""
+                                            pinError = null
+                                            pinDialogMode = PinDialogMode.MANAGE_PIN
+                                        }
+                                        PinDialogMode.UNLOCK_NOTE
+                                    } else {
+                                        PinDialogMode.SET_PIN
+                                    }
                                 }
                             )
                         }

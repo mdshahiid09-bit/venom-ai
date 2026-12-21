@@ -75,6 +75,10 @@ object AppInstallMonitorEngine {
         _recentEvents.value = next.take(10)
     }
 
+    fun clearLiveAnnouncer() {
+        onLiveAnnounceCallback = null
+    }
+
     fun register(context: Context, liveAnnouncer: ((String, Boolean) -> Boolean)? = null) {
         if (liveAnnouncer != null) {
             onLiveAnnounceCallback = liveAnnouncer

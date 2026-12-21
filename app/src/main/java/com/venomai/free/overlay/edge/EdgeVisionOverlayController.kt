@@ -85,8 +85,36 @@ private data class ScreenEdgeGeometry(
  * infinity-running multi-color beams, exact per-corner hardware fit, automatic notch
  * contour wrapping, and synchronized camera cutout halo glow.
  */
+/**
+ * Pure-Kotlin state decision guard for [EdgeVisionOverlayController] so show/hide
+ * sync stays edge-triggered, avoids showToken churn, and recovers from detached views.
+ */
+object EdgeGlowStateGuard {
+    fun shouldReuseAttachedOverlay(
+        hasExistingView: Boolean,
+        isAttachedToWindow: Boolean
+    ): Boolean = hasExistingView && isAttachedToWindow
+
+    fun shouldCallShow(
+        shouldShowGlowNow: Boolean,
+        isCurrentlyShowing: Boolean
+    ): Boolean = shouldShowGlowNow && !isCurrentlyShowing
+
+    fun shouldCallHide(
+        shouldShowGlowNow: Boolean,
+        isCurrentlyShowing: Boolean
+    ): Boolean = !shouldShowGlowNow && isCurrentlyShowing
+
+    fun shouldAdvanceShowToken(
+        alreadyShowingAttached: Boolean,
+        durationMs: Long,
+        overrideChanged: Boolean
+    ): Boolean = !alreadyShowingAttached || durationMs > 0L || overrideChanged
+}
+
 object EdgeVisionOverlayController {
 
+    private const val TAG = "EdgeVisionOverlay"
     private val mainHandler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val showToken = AtomicLong(0L)
@@ -99,8 +127,14 @@ object EdgeVisionOverlayController {
     private var autoHideJob: Job? = null
     private val screenGeometryFlow = MutableStateFlow(ScreenEdgeGeometry())
     private val previewOverrideStyleIdFlow = MutableStateFlow<String?>(null)
+    @Volatile
+    var lastError: String? = null
+        private set
 
-    fun isShowing(): Boolean = edgeView != null
+    fun isShowing(): Boolean {
+        val view = edgeView ?: return false
+        return view.isAttachedToWindow
+    }
 
     /**
      * Persistent 4-side neon edge glow synced strictly with active Screen Vision.
@@ -124,8 +158,19 @@ object EdgeVisionOverlayController {
             return false
         }
 
-        val myToken = showToken.incrementAndGet()
+        val existing = edgeView
+        val alreadyAttached = EdgeGlowStateGuard.shouldReuseAttachedOverlay(
+            hasExistingView = existing != null,
+            isAttachedToWindow = existing?.isAttachedToWindow == true
+        )
+        val overrideChanged = previewOverrideStyleIdFlow.value != overrideStyleId
         previewOverrideStyleIdFlow.value = overrideStyleId
+
+        if (!EdgeGlowStateGuard.shouldAdvanceShowToken(alreadyAttached, durationMs, overrideChanged)) {
+            return true
+        }
+
+        val myToken = showToken.incrementAndGet()
         autoHideJob?.cancel()
         if (durationMs > 0L) {
             autoHideJob = scope.launch {
@@ -139,11 +184,31 @@ object EdgeVisionOverlayController {
         mainHandler.post {
             // Anti-race lock: ignore stale queued show() calls after hide()
             if (showToken.get() != myToken) return@post
-            val wm = appCtx.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return@post
+            val wm = appCtx.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: run {
+                lastError = "WindowManager unavailable"
+                android.util.Log.e(TAG, lastError!!)
+                return@post
+            }
             screenGeometryFlow.value = detectScreenGeometry(wm, appCtx)
-            if (edgeView != null) return@post
+            val currentView = edgeView
+            if (currentView != null) {
+                if (currentView.isAttachedToWindow) {
+                    lifecycleOwner?.startAndResume()
+                    return@post
+                }
+                // Recover from externally detached/stale overlay view instead of deadlocking forever
+                runCatching { wm.removeViewImmediate(currentView) }
+                configCallbacks?.let { cb -> appContextRef?.let { ctx -> runCatching { ctx.unregisterComponentCallbacks(cb) } } }
+                lifecycleOwner?.onDestroy()
+                edgeView = null
+                edgeLayoutParams = null
+                lifecycleOwner = null
+                windowManager = null
+                configCallbacks = null
+                appContextRef = null
+            }
 
-            val owner = OverlayLifecycleOwner().apply { onCreate() }
+            val owner = OverlayLifecycleOwner().apply { attachCreate() }
             val composeView = ComposeView(appCtx).apply {
                 setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
                 setViewTreeLifecycleOwner(owner)
@@ -191,6 +256,8 @@ object EdgeVisionOverlayController {
 
             try {
                 wm.addView(composeView, params)
+                owner.startAndResume()
+                lastError = null
                 windowManager = wm
                 edgeView = composeView
                 edgeLayoutParams = params
@@ -238,10 +305,17 @@ object EdgeVisionOverlayController {
                 }
                 configCallbacks = callbacks
                 runCatching { appCtx.registerComponentCallbacks(callbacks) }
-            } catch (_: Throwable) {
+            } catch (t: Throwable) {
+                lastError = t.message ?: t.javaClass.simpleName
+                android.util.Log.e(TAG, "Failed to add/resume 4-side neon edge overlay", t)
+                runCatching { wm.removeViewImmediate(composeView) }
                 owner.onDestroy()
                 edgeView = null
+                edgeLayoutParams = null
                 lifecycleOwner = null
+                windowManager = null
+                configCallbacks = null
+                appContextRef = null
             }
         }
         return true
@@ -495,8 +569,8 @@ private fun EdgeNeonOverlayCanvas(
     overrideStyleId: String?,
     geometry: ScreenEdgeGeometry
 ) {
-    var visible by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { visible = true }
+    // Render immediately visible on frame 1 so overlays never stall at alpha=0 on OEM/reduced-motion devices.
+    val visible = true
 
     val style = EdgeStyleRegistry.getOrDefault(overrideStyleId ?: settings.activeStyleId)
     val baseColors = remember(

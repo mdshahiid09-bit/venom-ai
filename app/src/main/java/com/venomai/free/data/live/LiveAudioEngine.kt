@@ -880,6 +880,9 @@ class LiveAudioEngine(
 
     fun clearBargeInGate() {
         bargeInHoldUntilMs.set(0L)
+        synchronized(audioTrackLock) {
+            runCatching { audioTrack?.setVolume(1.0f) }
+        }
     }
 
     fun resetVadForNextTurn() {
@@ -1028,6 +1031,7 @@ class LiveAudioEngine(
                             track.pause()
                         }
                         track.flush()
+                        runCatching { track.setVolume(1.0f) }
                         track.play()
                     }
                 }
@@ -1070,13 +1074,15 @@ class LiveAudioEngine(
         try { audioRecord?.release() } catch (_: Exception) {}
         audioRecord = null
 
-        try {
-            audioTrack?.pause()
-            audioTrack?.flush()
-            audioTrack?.stop()
-        } catch (_: Exception) {}
-        try { audioTrack?.release() } catch (_: Exception) {}
-        audioTrack = null
+        synchronized(audioTrackLock) {
+            try {
+                audioTrack?.pause()
+                audioTrack?.flush()
+                audioTrack?.stop()
+            } catch (_: Exception) {}
+            try { audioTrack?.release() } catch (_: Exception) {}
+            audioTrack = null
+        }
     }
 
     private fun calculateNormalizedRms(bytes: ByteArray, length: Int): Float {

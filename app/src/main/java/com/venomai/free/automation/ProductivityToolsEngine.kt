@@ -74,6 +74,10 @@ object ProductivityToolsEngine {
         voiceCallback = cb
     }
 
+    fun clearVoiceCallback() {
+        voiceCallback = null
+    }
+
     fun updateConfig(
         focusMinutes: Int,
         breakMinutes: Int,

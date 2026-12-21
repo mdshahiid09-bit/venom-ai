@@ -1,7 +1,7 @@
 {
   "schemaVersion": "1.0.0",
   "project": "com.venomai.free",
-  "updatedForVersion": "1.0.352",
+  "updatedForVersion": "1.0.353",
   "modularizationTargetLines": {
     "min": 3000,
     "max": 4000,
@@ -10,7 +10,7 @@
   "coreFiles": [
     {
       "path": "app/src/main/java/com/venomai/free/viewmodel/VenomViewModel.kt",
-      "lines": 3921,
+      "lines": 3939,
       "role": "Core ViewModel, all properties/StateFlows/by-lazy above init{}, auth/RTDB/license/core lifecycle & thin public delegates",
       "ownedStateFlows": [
         "uiState",
@@ -28,13 +28,13 @@
     },
     {
       "path": "app/src/main/java/com/venomai/free/viewmodel/VenomViewModelVoiceAndChat.kt",
-      "lines": 3404,
+      "lines": 3471,
       "role": "Gemini Live Voice, audio/barge-in/wake-word/Vosk, Voice Guardian, screen vision, text chat & Agentic Mode domain extensions",
       "refactorCandidate": false
     },
     {
       "path": "app/src/main/java/com/venomai/free/viewmodel/VenomViewModelStudiosAndTools.kt",
-      "lines": 3611,
+      "lines": 3612,
       "role": "Personal info/memory/recall, Language/Persona/Secret Companion, Thermal Guard, Backup/Restore, OTA Updates & Studio coordinators",
       "refactorCandidate": false
     },

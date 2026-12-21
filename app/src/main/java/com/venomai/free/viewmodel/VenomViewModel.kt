@@ -874,6 +874,17 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (now - lastInterruptHandledMs < 280L) {
                 audioEngine.clearBargeInGate()
+                _uiState.update { state ->
+                    if (state.connectionState == LiveConnectionState.INTERRUPTED) {
+                        state.copy(
+                            connectionState = LiveConnectionState.LISTENING,
+                            statusMessage = "Listening",
+                            interruptTelemetry = audioEngine.currentInterruptTelemetry()
+                        )
+                    } else {
+                        state
+                    }
+                }
                 return
             }
             lastInterruptHandledMs = now
@@ -1345,7 +1356,11 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
         val loadedSettings = storage.loadSettings()
         syncMonitorConfigsFromSettings(loadedSettings)
-        com.venomai.free.automation.ThermalCoolingEngine.readSnapshot(appContext)
+        com.venomai.free.automation.ThermalCoolingEngine.readSnapshot(
+            context = appContext,
+            warningCelsius = loadedSettings.thermalWarningCelsius.toFloat(),
+            autoCoolCelsius = loadedSettings.thermalAutoCoolCelsius.toFloat()
+        )
         val loadedTranscripts = storage.loadTranscripts()
         val loadedMemories = memoryStore.all()
         val loadedFavContacts = favoriteContactsRepo.getContacts()
@@ -1464,7 +1479,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                             "Owner locked Girlfriend Mode on Free plan — switched to standard Venom AI."
                         } else {
                             val gfLimitTxt = PlanEntitlementEngine.formatMinutesShort(nextEnt.dailyGirlfriendSecondsLimit / 60)
-                            "Aaj ka $gfLimitTxt Free Girlfriend Mode limit poora ho gaya hai — standard Venom AI continue hai."
+                            "Daily $gfLimitTxt Free Girlfriend Mode limit reached — continuing in standard Venom AI."
                         }
                         disabled
                     } else {
@@ -3169,6 +3184,9 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         wakeWordEngine.shutdown()
         voiceGuardianEngine.release()
         com.venomai.free.comms.MessageAlertRuntimeBus.onNotificationReceived = null
+        com.venomai.free.automation.AppInstallMonitorEngine.clearLiveAnnouncer()
+        com.venomai.free.automation.ProductivityToolsEngine.clearVoiceCallback()
+        com.venomai.free.keyboard.VenomKeyboardBridge.onTranslateRequested = null
         com.venomai.free.triggers.EventTriggerRuntimeBus.activeLiveSpeaker = null
         com.venomai.free.triggers.EventTriggerRuntimeBus.customPromptRunner = null
         spokenAnnouncer.release()

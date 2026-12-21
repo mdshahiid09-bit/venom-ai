@@ -73,7 +73,7 @@ enum class SecretGfPersonalityVibe(
 }
 
 enum class HumanMoodState(val label: String, val guidance: String) {
-    HAPPY("Khush & Warm", "Cheerful, warm, light-hearted, genuinely happy to hear from the user."),
+    HAPPY("Happy & Warm", "Cheerful, warm, light-hearted, genuinely happy to hear from the user."),
     CARING("Deeply Caring", "User sounds stressed, tired, or sad — comfort them with real empathy first, never robotic lectures."),
     PLAYFUL_NAKHRA("Cute Nakhra", "Light playful teasing / cute mock-annoyance, softens quickly with warmth."),
     MISSING_YOU("Missing You", "It's been a while since the last chat — warmly express that you missed talking to them."),
