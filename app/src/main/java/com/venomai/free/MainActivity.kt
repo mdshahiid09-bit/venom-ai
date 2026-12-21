@@ -436,7 +436,8 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
             state = forcedUpdate,
             onStartDownload = { startUpdateWithNotificationPermission() },
             onInstallApk = { viewModel.installDownloadedUpdate() },
-            onSkip = { viewModel.skipUpdateForNow() }
+            onSkip = { viewModel.skipUpdateForNow() },
+            onDownloadInBackground = { viewModel.continueUpdateDownloadInBackground() }
         )
 
         if (uiState.showInstallPermissionDialog) {

@@ -5621,7 +5621,17 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             it.copy(
                 updateState = cur.copy(isBackgroundMode = true),
-                snackbarMessage = "Update skipped — aap baad mein Settings -> Updates se ya AI ko bolkar download kar sakte hain."
+                snackbarMessage = "Update postponed. You can download it later from Settings -> Updates."
+            )
+        }
+    }
+
+    fun continueUpdateDownloadInBackground() {
+        val cur = _uiState.value.updateState as? UpdateUiState.UpdateRequired ?: return
+        _uiState.update {
+            it.copy(
+                updateState = cur.copy(isBackgroundMode = true),
+                snackbarMessage = "Downloading update in the background. Check your notifications for live progress."
             )
         }
     }
