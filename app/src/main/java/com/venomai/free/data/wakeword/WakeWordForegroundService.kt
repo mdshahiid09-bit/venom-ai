@@ -1102,7 +1102,7 @@ class WakeWordForegroundService : Service() {
         val client = liveClient
         if (client != null && liveSetupReady.get()) {
             client.sendTextMessage(
-                "The user just told you to go to sleep. Immediately speak ONLY this exact short natural line warmly and politely, with nothing extra: "$goodbyeLine""
+                "The user just told you to go to sleep. Immediately speak ONLY this exact short natural line warmly and politely, with nothing extra: \"$goodbyeLine\""
             )
             // Safety fallback so sleep never hangs if onTurnComplete doesn't arrive
             sleepTimeoutJob?.cancel()
