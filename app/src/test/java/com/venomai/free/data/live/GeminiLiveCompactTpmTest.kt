@@ -14,13 +14,13 @@ class GeminiLiveCompactTpmTest {
         val full = GeminiLiveClient.buildAllToolsJsonArray(includeGoogleSearch = false)
         val fullDecls = full.first().jsonObject["functionDeclarations"]!!.jsonArray
         val fullCount = fullDecls.size
-        assertEquals(96, fullCount)
+        assertEquals(97, fullCount)
         val fullNames = fullDecls.mapNotNull { it.jsonObject["name"]?.toString()?.trim('"') }.toSet()
 
         val compact = GeminiLiveClient.buildCompactLiveToolsJsonArray(includeGoogleSearch = false)
         val compactDecls = compact.first().jsonObject["functionDeclarations"]!!.jsonArray
         val compactNames = compactDecls.mapNotNull { it.jsonObject["name"]?.toString()?.trim('"') }.toSet()
-        assertTrue("Compact tools should be between 10 and 42", compactDecls.size in 10..42)
+        assertTrue("Compact tools should be between 10 and 44", compactDecls.size in 10..44)
         assertTrue("Compact tools JSON should stay well under 16,000 chars", compact.toString().length < 16_000)
 
         val expectedKeyboardTools = listOf(

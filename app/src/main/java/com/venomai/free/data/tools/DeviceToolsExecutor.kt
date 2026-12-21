@@ -102,6 +102,7 @@ class DeviceToolsExecutor(
             "deep_phone_scan" -> executeDeepPhoneScan(args)
             "find_manage_file" -> executeFindManageFile(args)
             "game_mode_vision" -> executeGameModeVision(args)
+            "task_queue_gateway" -> executeTaskQueueGateway(args)
             "get_calendar_agenda" -> executeGetCalendarAgenda(args)
             "morning_daily_briefing" -> executeMorningDailyBriefing()
             "focus_pomodoro_coach" -> executeFocusPomodoroCoach(args)
@@ -3211,6 +3212,38 @@ class DeviceToolsExecutor(
             chatNotice = notice,
             isError = isErr
         )
+    }
+
+    private fun executeTaskQueueGateway(args: JsonObject): ToolExecutionResult {
+        val action = args["action"]?.jsonPrimitive?.contentOrNull?.lowercase()?.trim().orEmpty().ifBlank { "queue_status" }
+        return when (action) {
+            "queue_add", "add" -> {
+                val rawSteps = args["steps"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val stepList = rawSteps.split(",", ";", "\n").map { it.trim() }.filter { it.isNotEmpty() }
+                val (ok, msg) = com.venomai.free.data.queue.TaskQueueEngine.queueAdd(appContext, stepList)
+                ToolExecutionResult(msg, if (ok) "Queue updated" else "Queue limit", isError = !ok)
+            }
+            "queue_pause", "pause" -> {
+                val msg = com.venomai.free.data.queue.TaskQueueEngine.queuePause(appContext)
+                ToolExecutionResult(msg, "Queue paused", isError = false)
+            }
+            "queue_resume", "resume" -> {
+                val msg = com.venomai.free.data.queue.TaskQueueEngine.queueResume(appContext)
+                ToolExecutionResult(msg, "Queue resumed", isError = false)
+            }
+            "queue_skip", "skip" -> {
+                val msg = com.venomai.free.data.queue.TaskQueueEngine.queueSkip(appContext)
+                ToolExecutionResult(msg, "Step skipped", isError = false)
+            }
+            "queue_cancel", "cancel" -> {
+                val msg = com.venomai.free.data.queue.TaskQueueEngine.queueCancel(appContext)
+                ToolExecutionResult(msg, "Queue cancelled", isError = false)
+            }
+            else -> {
+                val msg = com.venomai.free.data.queue.TaskQueueEngine.queueStatus(appContext)
+                ToolExecutionResult(msg, "Queue status", isError = false)
+            }
+        }
     }
 
     private suspend fun executeDeepPhoneScan(args: JsonObject): ToolExecutionResult {
