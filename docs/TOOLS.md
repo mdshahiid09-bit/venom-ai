@@ -97,3 +97,4 @@
 | 83 | `set_mood` | `GeminiLiveClient.kt`, `VenomViewModel.kt`, `mood/VenomMoodEngine.kt` | None | Free (6 moods) / Paid (19 + Custom) | Say 'Venom mood Happy kar do' or 'reset mood' |
 | 84 | `get_mood` | `GeminiLiveClient.kt`, `VenomViewModel.kt`, `mood/VenomMoodEngine.kt` | None | Free | Say 'Venom abhi kaunsa mood hai?' |
 | 85 | `telegram_automation_gateway` | `GeminiLiveClient.kt`, `VenomViewModel.kt`, `telegram/*` | Internet, Notification Access (for Hybrid DM Quick-Reply) | Paid (PRO/MAX/Admin) | Say 'Venom, Telegram par Dev Group mein bhej do build pass ho gaya' |
+| 93 | `get_exact_location` | Location & Travel | `ExactLocationResolver.kt, ExactLocationCard.kt, DeviceToolsExecutor.kt, GeminiLiveClient.kt` | ACCESS_FINE_LOCATION / ACCESS_COARSE_LOCATION + Internet (Nominatim) | PAID (PRO/MAX/Admin) | Unit: ExactLocationResolverTest + Voice: "main abhi kis jagah par hu" |

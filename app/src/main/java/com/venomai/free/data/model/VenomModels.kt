@@ -56,7 +56,23 @@ data class TranscriptMessage(
     val searchQuery: String? = null,
     val searchSources: List<SearchSourceLink> = emptyList(),
     val attachments: List<TranscriptAttachmentRef> = emptyList(),
-    val agentProgress: AgentProgressCardState? = null
+    val agentProgress: AgentProgressCardState? = null,
+    val locationCard: ExactLocationCardState? = null
+)
+
+@Serializable
+data class ExactLocationCardState(
+    val status: String,
+    val formattedLocation: String = "",
+    val village: String = "",
+    val city: String = "",
+    val state: String = "",
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val accuracyMeters: Int? = null,
+    val provider: String = "",
+    val mapsUrl: String = "",
+    val message: String = ""
 )
 
 @Serializable

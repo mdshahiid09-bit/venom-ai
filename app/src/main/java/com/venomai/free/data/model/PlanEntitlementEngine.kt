@@ -141,7 +141,9 @@ data class PlanEntitlements(
             // Premium overlay mutation tools (3) — Screen Vision Edge Glow tools are 100% FREE on all plans
             "set_overlay_style",
             "update_overlay_setting",
-            "preview_overlay_style"
+            "preview_overlay_style",
+            // Tool #93: Exact Current Location Finder (PRO/MAX/Admin only)
+            "get_exact_location"
         )
     }
 }

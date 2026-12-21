@@ -22,7 +22,7 @@ class AllToolsBaselineRegistryTest {
     fun all82ToolsAreRegisteredWithZeroDuplicatesAndValidDescriptions() {
         val fullArr = GeminiLiveClient.buildAllToolsJsonArray(includeGoogleSearch = false)
         val decls = fullArr.first().jsonObject["functionDeclarations"]!!.jsonArray
-        assertEquals("Total registered tool count must remain 92", 92, decls.size)
+        assertEquals("Total registered tool count must remain 93", 93, decls.size)
 
         val seen = HashSet<String>()
         decls.forEach { el ->
@@ -42,7 +42,7 @@ class AllToolsBaselineRegistryTest {
         // Verify all 34 compact Live tools exist in the full 92-tool registry
         val compactArr = GeminiLiveClient.buildCompactLiveToolsJsonArray(includeGoogleSearch = false)
         val compactDecls = compactArr.first().jsonObject["functionDeclarations"]!!.jsonArray
-        assertEquals(34, compactDecls.size)
+        assertEquals(35, compactDecls.size)
         compactDecls.forEach { el ->
             val name = el.jsonObject["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
             assertTrue("Compact tool '$name' must exist in full 92-tool registry", name in seen)
@@ -57,6 +57,7 @@ class AllToolsBaselineRegistryTest {
         assertFalse("Free tier must NOT unlock all paid tools by default", freeEnt.allToolsAllowed)
         assertTrue("Core paid tools must be listed in ALL_LOCKED_TOOLS", "set_torch" in PlanEntitlements.ALL_LOCKED_TOOLS)
         assertTrue("read_screen_tool must be in ALL_LOCKED_TOOLS", "read_screen_tool" in PlanEntitlements.ALL_LOCKED_TOOLS)
+        assertTrue("get_exact_location must be in ALL_LOCKED_TOOLS (PAID only)", "get_exact_location" in PlanEntitlements.ALL_LOCKED_TOOLS)
         assertFalse("Screen Vision Edge Glow tools must stay 100% FREE", "set_edge_style" in PlanEntitlements.ALL_LOCKED_TOOLS)
 
         val now = System.currentTimeMillis()
