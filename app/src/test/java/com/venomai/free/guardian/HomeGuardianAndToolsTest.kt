@@ -183,4 +183,63 @@ class HomeGuardianAndToolsTest {
         assertEquals(GameCoachState.PAUSED_THERMAL, GameCoachVisionEngine.statusFlow.value.state)
         GameCoachVisionEngine.stopWatching("test done")
     }
+
+    @Test
+    fun deepScanUiModel_mapsAllStagesCleanly() {
+        val running5 = DeepScanSelectionHelper.mapProgressToUiModel(
+            DeepScanProgress(isRunning = true, progressPct = 5, currentStep = "Collecting device health..."),
+            null
+        )
+        assertEquals(DeepScanCardPhase.RUNNING, running5.phase)
+        assertEquals(5, running5.progressPct)
+
+        val running58 = DeepScanSelectionHelper.mapProgressToUiModel(
+            DeepScanProgress(isRunning = true, progressPct = 58, currentStep = "Checking file sizes...", filesScanned = 420),
+            null
+        )
+        assertEquals(DeepScanCardPhase.RUNNING, running58.phase)
+        assertEquals(58, running58.progressPct)
+        assertEquals(420, running58.filesCount)
+
+        val cancelled = DeepScanSelectionHelper.mapProgressToUiModel(
+            DeepScanProgress(isRunning = false, progressPct = 62, cancelled = true, currentStep = "Scan cancelled"),
+            null
+        )
+        assertEquals(DeepScanCardPhase.CANCELLED, cancelled.phase)
+
+        val errored = DeepScanSelectionHelper.mapProgressToUiModel(
+            DeepScanProgress(isRunning = false, progressPct = 40, error = "Permission denied", currentStep = "Scan failed"),
+            null
+        )
+        assertEquals(DeepScanCardPhase.ERROR, errored.phase)
+        assertEquals("Permission denied", errored.errorText)
+    }
+
+    @Test
+    fun wakeWordToolVisualRouting_mapsAllMajorToolsConsistently() {
+        assertEquals(WakeWordToolVisualRoute.DEEP_SCAN_CARD, routeToolToOverlayVisual("deep_phone_scan"))
+        assertEquals(WakeWordToolVisualRoute.FILE_VAULT_CARD, routeToolToOverlayVisual("find_manage_file"))
+        assertEquals(WakeWordToolVisualRoute.GAME_COACH_HUD, routeToolToOverlayVisual("game_mode_vision"))
+        assertEquals(WakeWordToolVisualRoute.WEB_INTEL_HUD, routeToolToOverlayVisual("web_search_tool"))
+        assertEquals(WakeWordToolVisualRoute.LOCATION_HUD, routeToolToOverlayVisual("get_exact_location"))
+        assertEquals(WakeWordToolVisualRoute.DEFAULT_OVERLAY, routeToolToOverlayVisual("set_torch"))
+    }
+
+    @Test
+    fun deepScanSelectionHelper_enforcesKeepAtLeastOneCopy() {
+        val group = listOf("/storage/emulated/0/Download/a.jpg", "/storage/emulated/0/Download/b.jpg")
+        val (sel1, msg1) = DeepScanSelectionHelper.toggleDuplicateSelection(group, emptySet(), group[0])
+        assertEquals(setOf(group[0]), sel1)
+        assertNull(msg1)
+
+        // Attempting to select the ONLY remaining copy must be blocked
+        val (sel2, msg2) = DeepScanSelectionHelper.toggleDuplicateSelection(group, sel1, group[1])
+        assertEquals(setOf(group[0]), sel2)
+        assertNotNull(msg2)
+
+        // Unchecking works freely
+        val (sel3, msg3) = DeepScanSelectionHelper.toggleDuplicateSelection(group, sel1, group[0])
+        assertTrue(sel3.isEmpty())
+        assertNull(msg3)
+    }
 }
