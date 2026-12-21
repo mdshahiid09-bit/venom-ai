@@ -114,7 +114,7 @@ class JarvisHudClassifierTest {
         val toggled = cfg.copy(arcReactorFxEnabled = false, autoFadeSeconds = 12)
         assertFalse(toggled.arcReactorFxEnabled)
         assertEquals(12, toggled.autoFadeSeconds)
-        assertEquals(4, cfg.configVersion)
+        assertEquals(5, cfg.configVersion)
     }
 
     @Test
@@ -230,5 +230,117 @@ class JarvisHudClassifierTest {
         assertEquals(3, steps.size)
         assertEquals(JarvisMissionState.ACTIVE, steps.last().state)
         JarvisHudRepository.clearMissionSteps()
+    }
+
+    @Test
+    fun floatingDefaultConfig_disablesFullScreenFlagsAndClampsBounds() {
+        val cfg = JarvisHudConfig()
+        assertEquals(JarvisHudDisplayMode.CORNER_HUD, cfg.displayMode)
+        assertEquals(JarvisHudDisplayMode.CORNER_HUD, JarvisHudDisplayMode.fromId("unknown_mode"))
+        assertFalse(JarvisHudFloatingLayoutHelper.shouldUseFullScreenFlags(JarvisHudDisplayMode.CORNER_HUD))
+        assertFalse(JarvisHudFloatingLayoutHelper.shouldUseFullScreenFlags(JarvisHudDisplayMode.HOLOGRAPHIC_PANEL))
+        assertFalse(JarvisHudFloatingLayoutHelper.shouldUseFullScreenFlags(JarvisHudDisplayMode.DYNAMIC_CAPSULE))
+        assertTrue(JarvisHudFloatingLayoutHelper.shouldUseFullScreenFlags(JarvisHudDisplayMode.FULL_SCREEN_JARVIS))
+
+        val sWidth = JarvisHudFloatingLayoutHelper.computeFloatingWidthPx(1080, JarvisHudCardSize.SMALL, maxWidthPx = 1200)
+        val mWidth = JarvisHudFloatingLayoutHelper.computeFloatingWidthPx(1080, JarvisHudCardSize.MEDIUM, maxWidthPx = 1200)
+        val lWidth = JarvisHudFloatingLayoutHelper.computeFloatingWidthPx(1080, JarvisHudCardSize.LARGE, maxWidthPx = 1200)
+        assertTrue(sWidth < mWidth && mWidth < lWidth && lWidth <= 1080)
+
+        val (cx, cy) = JarvisHudFloatingLayoutHelper.clampWindowPosition(
+            x = -200,
+            y = 5000,
+            viewWidthPx = 900,
+            viewHeightPx = 400,
+            screenWidthPx = 1080,
+            screenHeightPx = 2400,
+            marginPx = 16,
+            topInsetPx = 60
+        )
+        assertEquals(16, cx)
+        assertEquals(1984, cy)
+    }
+
+    @Test
+    fun dedupeHttpsImageUrls_filtersInvalidAndCapsAtEight() {
+        val candidates = listOf(
+            "http://insecure.example.com/a.jpg",
+            "https://example.com/icon.svg",
+            "https://example.com/tracking_1x1.png",
+            "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Banana.jpg/400px-Banana.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Banana.jpg/800px-Banana.jpg",
+            "https://example.com/photo2.jpg",
+            "https://example.com/photo2.jpg?size=lg",
+            "https://example.com/photo3.webp",
+            "https://example.com/photo4.png",
+            "https://example.com/photo5.jpg",
+            "https://example.com/photo6.jpg",
+            "https://example.com/photo7.jpg",
+            "https://example.com/photo8.jpg",
+            "https://example.com/photo9.jpg",
+            "https://commons.wikimedia.org/wiki/commons-logo.png"
+        )
+        val out = JarvisHudLiveDataEngine.dedupeHttpsImageUrls(candidates)
+        assertEquals(8, out.size)
+        assertTrue(out.all { it.startsWith("https://") })
+        assertTrue(out.none { it.endsWith(".svg") || it.contains("1x1") || it.contains("commons-logo") })
+        assertEquals(1, out.count { it.contains("Banana.jpg") })
+    }
+
+    @Test
+    fun extractWikimediaCommonsImages_filtersMimeAndMinDimensions() {
+        val payload = """
+            {
+              "query": {
+                "pages": {
+                  "1": {
+                    "index": 1,
+                    "imageinfo": [{
+                      "mime": "image/svg+xml",
+                      "width": 800,
+                      "height": 800,
+                      "url": "https://upload.wikimedia.org/logo.svg",
+                      "descriptionurl": "https://commons.wikimedia.org/wiki/File:Logo.svg"
+                    }]
+                  },
+                  "2": {
+                    "index": 2,
+                    "imageinfo": [{
+                      "mime": "image/png",
+                      "width": 64,
+                      "height": 64,
+                      "url": "https://upload.wikimedia.org/tiny.png",
+                      "descriptionurl": "https://commons.wikimedia.org/wiki/File:Tiny.png"
+                    }]
+                  },
+                  "3": {
+                    "index": 3,
+                    "imageinfo": [{
+                      "mime": "image/jpeg",
+                      "width": 1200,
+                      "height": 900,
+                      "thumburl": "https://upload.wikimedia.org/thumb_real_1.jpg",
+                      "url": "https://upload.wikimedia.org/real_1.jpg",
+                      "descriptionurl": "https://commons.wikimedia.org/wiki/File:Real1.jpg"
+                    }]
+                  }
+                }
+              }
+            }
+        """.trimIndent()
+        val pairs = JarvisHudLiveDataEngine.extractWikimediaCommonsImages(payload)
+        assertEquals(1, pairs.size)
+        assertEquals("https://upload.wikimedia.org/thumb_real_1.jpg", pairs[0].first)
+        assertEquals("https://commons.wikimedia.org/wiki/File:Real1.jpg", pairs[0].second)
+    }
+
+    @Test
+    fun dotIndicatorCount_hidesForZeroOrOneAndCapsAtEight() {
+        assertEquals(0, JarvisHudFloatingLayoutHelper.dotIndicatorCount(0))
+        assertEquals(0, JarvisHudFloatingLayoutHelper.dotIndicatorCount(1))
+        assertEquals(2, JarvisHudFloatingLayoutHelper.dotIndicatorCount(2))
+        assertEquals(5, JarvisHudFloatingLayoutHelper.dotIndicatorCount(5))
+        assertEquals(8, JarvisHudFloatingLayoutHelper.dotIndicatorCount(8))
+        assertEquals(8, JarvisHudFloatingLayoutHelper.dotIndicatorCount(14))
     }
 }
