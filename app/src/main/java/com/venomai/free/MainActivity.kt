@@ -468,7 +468,10 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
     }
 
     val activeGovSig = userGov.activeNoticeSignature()
-    if (activeGovSig.isNotBlank() && activeGovSig != uiState.dismissedUserNoticeSignature && uiState.currentScreen != AppScreen.Splash) {
+    val isGovernanceNoticeVisible = activeGovSig.isNotBlank() &&
+        activeGovSig != uiState.dismissedUserNoticeSignature &&
+        uiState.currentScreen != AppScreen.Splash
+    if (isGovernanceNoticeVisible) {
         com.venomai.free.ui.components.UserGovernanceNoticeDialog(
             governance = userGov,
             onDismiss = { viewModel.dismissUserGovernanceNotice() }
@@ -1294,7 +1297,8 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                                     onSelectMood = { viewModel.selectMoodFromUi(it) },
                                     onResetMood = { viewModel.resetMoodToNormal() },
                                     onOpenMoodStudio = { viewModel.navigateTo(AppScreen.VenomMoodSection) },
-                                    onOpenUpgradePlan = { viewModel.navigateTo(AppScreen.BuyPlanSection) }
+                                    onOpenUpgradePlan = { viewModel.navigateTo(AppScreen.BuyPlanSection) },
+                                    suppressAnnouncementPopup = isGovernanceNoticeVisible
                                 )
 
                                 MainTab.CHAT -> {
