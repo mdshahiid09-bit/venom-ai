@@ -113,6 +113,8 @@ class WakeWordForegroundService : Service() {
     private var smartGreetingJob: Job? = null
     private var sleepTimeoutJob: Job? = null
     private var sleepPromptFallbackJob: Job? = null
+    private var deepScanNarrationJob: Job? = null
+    private val deepScanNarrationCoalescer = com.venomai.free.guardian.DeepScanNarrationCoalescer()
     private var liveWakeLock: android.os.PowerManager.WakeLock? = null
     private val isSleepingTransition = AtomicBoolean(false)
     private val sleepGoodbyeAudioStarted = AtomicBoolean(false)
@@ -1035,6 +1037,17 @@ class WakeWordForegroundService : Service() {
                         stage = OverlayStage.LISTENING,
                         statusText = "Listening..."
                     )
+                    // Drain latest coalesced Deep Scan milestone narration if idle & unmuted
+                    val pendingStage = deepScanNarrationCoalescer.drainPendingIfIdle(
+                        isSpeaking = false,
+                        isMuted = com.venomai.free.guardian.DeepPhoneScannerEngine.progressFlow.value.narrationMuted
+                    )
+                    if (pendingStage != null && liveSetupReady.get()) {
+                        liveAiSpeaking.set(true)
+                        liveClient?.sendTextMessage(
+                            com.venomai.free.guardian.DeepScanNarrationCoalescer.buildDynamicNarrationPrompt(pendingStage)
+                        )
+                    }
                 }
             }
 
@@ -1120,6 +1133,7 @@ class WakeWordForegroundService : Service() {
 
         val prefs = try { SecurePreferences(this) } catch (_: Throwable) { null }
         acquireBoundedLiveWakeLock()
+        startDeepScanNarrationCollector()
         client.connect(
             settings = settings,
             memories = memories,
@@ -1255,7 +1269,30 @@ class WakeWordForegroundService : Service() {
         }
     }
 
+    private fun startDeepScanNarrationCollector() {
+        deepScanNarrationJob?.cancel()
+        deepScanNarrationCoalescer.clear()
+        deepScanNarrationJob = serviceScope.launch {
+            com.venomai.free.guardian.DeepPhoneScannerEngine.stageEvents.collect { event ->
+                val isMuted = com.venomai.free.guardian.DeepPhoneScannerEngine.progressFlow.value.narrationMuted
+                if (!liveSetupReady.get() || isSleepingTransition.get() || isPausedInOverlay.get()) return@collect
+                val toSpeak = deepScanNarrationCoalescer.submit(
+                    event = event,
+                    isSpeaking = liveAiSpeaking.get(),
+                    isMuted = isMuted
+                ) ?: return@collect
+                liveAiSpeaking.set(true)
+                liveClient?.sendTextMessage(
+                    com.venomai.free.guardian.DeepScanNarrationCoalescer.buildDynamicNarrationPrompt(toSpeak)
+                )
+            }
+        }
+    }
+
     private fun teardownLiveSession() {
+        deepScanNarrationJob?.cancel()
+        deepScanNarrationJob = null
+        deepScanNarrationCoalescer.clear()
         releaseLiveWakeLock()
         connectTimeoutJob?.cancel()
         connectTimeoutJob = null
