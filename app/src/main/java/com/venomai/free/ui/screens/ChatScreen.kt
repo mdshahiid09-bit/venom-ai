@@ -146,8 +146,22 @@ fun ChatScreen(
     onOpenAdminCenter: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    var selectedChatTab by remember { mutableStateOf(0) } // 0 = Live Transcript, 1 = Tasks
-    val listState = rememberLazyListState()
+    var selectedChatTab by remember { mutableStateOf(SectionScrollRegistry.getTab("chat_sub_tab")) } // 0 = Live Transcript, 1 = Tasks
+    val initialChatScroll = remember { SectionScrollRegistry.getLazyState("chat_transcript_list") }
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = initialChatScroll.first,
+        initialFirstVisibleItemScrollOffset = initialChatScroll.second
+    )
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose {
+            SectionScrollRegistry.putTab("chat_sub_tab", selectedChatTab)
+            SectionScrollRegistry.putLazyState(
+                "chat_transcript_list",
+                listState.firstVisibleItemIndex,
+                listState.firstVisibleItemScrollOffset
+            )
+        }
+    }
     var inputText by remember { mutableStateOf("") }
     var pendingAttachments by remember { mutableStateOf<List<ChatAttachment>>(emptyList()) }
     var showAttachMenu by remember { mutableStateOf(false) }

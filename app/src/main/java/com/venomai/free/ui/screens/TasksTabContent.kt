@@ -206,7 +206,20 @@ fun TasksTabBody(
     externalOverflowOpenRequest: Int = 0,
     modifier: Modifier = Modifier
 ) {
-    val listState = rememberLazyListState()
+    val initialTasksScroll = remember { SectionScrollRegistry.getLazyState("tasks_tab_list") }
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = initialTasksScroll.first,
+        initialFirstVisibleItemScrollOffset = initialTasksScroll.second
+    )
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose {
+            SectionScrollRegistry.putLazyState(
+                "tasks_tab_list",
+                listState.firstVisibleItemIndex,
+                listState.firstVisibleItemScrollOffset
+            )
+        }
+    }
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
