@@ -1565,10 +1565,17 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     if (prevSig != null && prevSig != policySig && (isLiveSessionActive(current.connectionState) || settingsChangedByPolicy || gfAutoDisabledReason != null)) {
                         addLog("RTDB", "Live plan/policy update detected; syncing session")
                         if (isLiveSessionActive(current.connectionState)) {
+                            val liveDevName = snapshot.appConfig.displayDeveloperName.trim()
+                                .ifBlank { com.venomai.free.config.DeveloperIdentity.DEVELOPER_NAME }
+                            val liveAppName = snapshot.appConfig.displayAppName.trim()
+                                .ifBlank { com.venomai.free.config.DeveloperIdentity.APP_NAME }
+                            liveClient.injectSilentContext(
+                                "[AUTHORITATIVE LIVE IDENTITY UPDATE]: App name is '$liveAppName' and official developer/creator is '$liveDevName'. Use '$liveDevName' whenever asked who created you."
+                            )
                             _uiState.update {
-                                it.copy(snackbarMessage = combinedNotice ?: "Plan policy updated by owner — syncing live session...")
+                                it.copy(snackbarMessage = combinedNotice ?: "App policy updated — syncing live session...")
                             }
-                            reconnectLiveWithCurrentState("Plan policy updated by owner")
+                            reconnectLiveWithCurrentState("App policy updated")
                         } else if (combinedNotice != null) {
                             _uiState.update { it.copy(snackbarMessage = combinedNotice) }
                         }
