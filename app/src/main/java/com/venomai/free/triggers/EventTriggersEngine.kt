@@ -8,7 +8,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.media.AudioAttributes
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
@@ -17,7 +16,6 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.BatteryManager
-import android.speech.tts.TextToSpeech
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -27,9 +25,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Calendar
-import java.util.Locale
 import java.util.UUID
-import java.util.concurrent.ConcurrentLinkedQueue
 
 enum class TriggerEventType(val id: String, val label: String) {
     CHARGER_CONNECTED("charger_connected", "Charger Connected"),
@@ -214,81 +210,9 @@ object EventTriggerTemplates {
 }
 
 /**
- * Legacy helper retained for binary compatibility; Event Triggers speak exclusively
- * via real Gemini Live native voice in [VenomEventTriggersService].
+ * Event Triggers speak exclusively via real Gemini Live native voice in
+ * [VenomEventTriggersService] with standard Android notification fallback.
  */
-class VenomSpokenAnnouncer(context: Context) {
-    private val appContext = context.applicationContext
-    @Volatile private var tts: TextToSpeech? = null
-    @Volatile private var ready: Boolean = false
-    private val pendingQueue = ConcurrentLinkedQueue<String>()
-
-    private fun ensureInit() {
-        if (tts != null) return
-        tts = TextToSpeech(appContext) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                val engine = tts
-                if (engine != null) {
-                    val attrs = AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ASSISTANT)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                        .build()
-                    engine.setAudioAttributes(attrs)
-                    val locales = listOf(Locale("hi", "IN"), Locale("en", "IN"), Locale.US, Locale.getDefault())
-                    for (loc in locales) {
-                        val res = engine.setLanguage(loc)
-                        if (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED) {
-                            break
-                        }
-                    }
-                    engine.setSpeechRate(1.02f)
-                    engine.setPitch(1.0f)
-                }
-                ready = true
-                while (true) {
-                    val next = pendingQueue.poll() ?: break
-                    speakInternal(next, flush = false)
-                }
-            }
-        }
-    }
-
-    fun speak(message: String, flush: Boolean = true) {
-        val clean = message.trim()
-        if (clean.isEmpty()) return
-        ensureInit()
-        if (!ready) {
-            if (flush) pendingQueue.clear()
-            pendingQueue.offer(clean)
-            return
-        }
-        speakInternal(clean, flush)
-    }
-
-    private fun speakInternal(text: String, flush: Boolean) {
-        val engine = tts ?: return
-        val mode = if (flush) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
-        runCatching {
-            engine.speak(text, mode, null, "venom_announce_${System.currentTimeMillis()}")
-        }
-    }
-
-    fun stop() {
-        pendingQueue.clear()
-        runCatching { tts?.stop() }
-    }
-
-    fun release() {
-        pendingQueue.clear()
-        runCatching {
-            tts?.stop()
-            tts?.shutdown()
-        }
-        tts = null
-        ready = false
-    }
-}
-
 object EventTriggerEvaluator {
     fun isInQuietHours(
         config: EventTriggersConfig,

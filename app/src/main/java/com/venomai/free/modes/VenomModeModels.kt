@@ -39,7 +39,7 @@ enum class VenomNormalPreset(
         title = "Venom Swift",
         tagline = "Fastest",
         description = "Ultra-low latency, crisp, instant replies for rapid commands.",
-        targetLiveModel = "gemini-3.1-flash-live-preview",
+        targetLiveModel = "gemini-live-duplex-1",
         systemPromptDirective = "MODE: VENOM SWIFT. Reply ultra-fast, concise, and direct in 1-2 punchy sentences with zero filler."
     ),
     SOUL(
@@ -47,7 +47,7 @@ enum class VenomNormalPreset(
         title = "Venom Soul",
         tagline = "Warm & Expressive",
         description = "Warm, expressive, human-like emotional pacing with native audio.",
-        targetLiveModel = "gemini-2.5-flash-native-audio-preview-12-2025",
+        targetLiveModel = "gemini-live-1",
         systemPromptDirective = "MODE: VENOM SOUL. Speak at a calm, unhurried, deeply empathetic pace with genuine human warmth, natural pauses, and real emotional presence."
     ),
     VENOM(
@@ -55,7 +55,7 @@ enum class VenomNormalPreset(
         title = "Venom",
         tagline = "Deep Reasoning",
         description = "Deep reasoning, sharper planning, and thorough analytical answers.",
-        targetLiveModel = "gemini-2.5-flash-native-audio-preview-12-2025",
+        targetLiveModel = "gemini-live-1",
         systemPromptDirective = "MODE: VENOM (DEEP REASONING). Think carefully before answering, break down complex problems clearly, and give high-precision, insightful answers."
     );
 

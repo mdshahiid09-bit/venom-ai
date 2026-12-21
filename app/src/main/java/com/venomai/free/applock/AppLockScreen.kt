@@ -92,7 +92,7 @@ fun AppLockPrivacyScreen(
                             color = VenomColors.TextPrimary
                         )
                         Text(
-                            text = if (config.hasRealPin) "PIN active (SHA-256 encrypted)" else "Pehle 4-6 digit PIN set karein",
+                            text = if (config.hasRealPin) "PIN active (SHA-256 encrypted)" else "Set a 4-6 digit PIN first",
                             style = MaterialTheme.typography.labelSmall,
                             color = VenomColors.TextSecondary
                         )
@@ -102,7 +102,7 @@ fun AppLockPrivacyScreen(
                         onCheckedChange = { wantOn ->
                             if (wantOn && !config.hasRealPin) {
                                 isError = true
-                                feedback = "Pehle neeche apna 4-6 digit PIN set karein."
+                                feedback = "Please set your 4-6 digit PIN below first."
                             } else {
                                 onSaveConfig(config.copy(enabled = wantOn))
                             }
@@ -142,7 +142,7 @@ fun AppLockPrivacyScreen(
                                 feedback = "Real PIN saved & AppLock enabled!"
                             } else {
                                 isError = true
-                                feedback = "4 se 6 digits ka valid numeric PIN daalein."
+                                feedback = "Enter a valid 4-6 digit numeric PIN (must differ from Decoy PIN)."
                             }
                         },
                         shape = RoundedCornerShape(14.dp),
@@ -180,10 +180,10 @@ fun AppLockPrivacyScreen(
                             if (onSetDecoyPin(decoyPinInput)) {
                                 decoyPinInput = ""
                                 isError = false
-                                feedback = "Fake Decoy PIN saved — isse daalne par blank safe screen khulegi."
+                                feedback = "Fake Decoy PIN saved — entering it opens a blank safe screen."
                             } else {
                                 isError = true
-                                feedback = "Decoy PIN 4-6 digits ka aur Real PIN se alag hona chahiye."
+                                feedback = "Decoy PIN must be 4-6 digits and different from your Real PIN."
                             }
                         },
                         shape = RoundedCornerShape(14.dp),
@@ -227,19 +227,19 @@ fun AppLockPrivacyScreen(
                 )
                 PrivacyToggleRow(
                     title = "Fingerprint & Face Unlock",
-                    subtitle = "Lock screen khulte hi device biometric auto-prompt dikhega",
+                    subtitle = "Automatically prompt device biometrics when the lock screen opens",
                     checked = config.biometricEnabled,
                     onCheckedChange = { onSaveConfig(config.copy(biometricEnabled = it)) }
                 )
                 PrivacyToggleRow(
                     title = "Voice Guardian Unlock",
-                    subtitle = if (hasVoiceGuardianEnrolled) "Apni enrolled owner awaaz se unlock karein" else "Pehle Owner Voice ID mein Voice Guardian enroll karein",
+                    subtitle = if (hasVoiceGuardianEnrolled) "Unlock with your enrolled owner voice" else "Enroll Voice Guardian in Owner Voice ID first",
                     checked = config.voiceUnlockEnabled && hasVoiceGuardianEnrolled,
                     onCheckedChange = { onSaveConfig(config.copy(voiceUnlockEnabled = it && hasVoiceGuardianEnrolled)) }
                 )
                 PrivacyToggleRow(
                     title = "FLAG_SECURE Privacy Shield",
-                    subtitle = "Screenshots aur Recent Apps preview ko block/blur karta hai",
+                    subtitle = "Blocks screenshots and blurs Recent Apps previews",
                     checked = config.flagSecureEnabled,
                     onCheckedChange = { onSaveConfig(config.copy(flagSecureEnabled = it)) }
                 )
@@ -283,7 +283,7 @@ fun AppLockPrivacyScreen(
                 }
 
                 Text(
-                    text = "Protected Sections (5 galat tries par 30s lockout)",
+                    text = "Protected Sections (30s lockout after 5 wrong attempts)",
                     style = MaterialTheme.typography.labelMedium,
                     color = VenomColors.TextSecondary
                 )
@@ -476,7 +476,7 @@ fun AppLockOverlay(
                             }
                             is PinVerifyResult.WrongPin -> {
                                 enteredPin = ""
-                                errorMsg = "Galat PIN (${res.attemptsRemaining} tries left)"
+                                errorMsg = "Incorrect PIN (${res.attemptsRemaining} attempts left)"
                             }
                             is PinVerifyResult.LockedOut -> {
                                 enteredPin = ""

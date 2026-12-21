@@ -82,11 +82,26 @@ object Phase6CommunicationSosTools {
                 if (email.isNotBlank()) putExtra(ContactsContract.Intents.Insert.EMAIL, email.trim())
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            context.startActivity(intent)
-            JSONObject()
-                .put("status", "opened_contacts")
-                .put("name", cleanName)
-                .put("message", "Opened Contacts with '$cleanName' pre-filled. Tap Save to confirm.")
+            when (
+                BalSafeLauncher.launchActivity(
+                    context = context,
+                    intent = intent,
+                    fallbackTitle = "Save Contact: $cleanName",
+                    fallbackBody = "Tap to open Contacts and save $cleanPhone."
+                )
+            ) {
+                BalLaunchResult.LAUNCHED -> JSONObject()
+                    .put("status", "opened_contacts")
+                    .put("name", cleanName)
+                    .put("message", "Opened Contacts with '$cleanName' pre-filled. Tap Save to confirm.")
+                BalLaunchResult.NOTIFICATION_FALLBACK -> JSONObject()
+                    .put("status", "notification_sent")
+                    .put("name", cleanName)
+                    .put("message", "Android blocked background launch. Tap the notification to open Contacts and save '$cleanName'.")
+                else -> JSONObject()
+                    .put("status", "error")
+                    .put("message", "No compatible Contacts app found to save '$cleanName'.")
+            }
         }.getOrElse { e ->
             JSONObject().put("status", "error").put("message", "Could not create contact: ${e.message}")
         }
@@ -234,11 +249,26 @@ object Phase6CommunicationSosTools {
                 putExtra("sms_body", cleanMsg)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            context.startActivity(intent)
-            JSONObject()
-                .put("status", "opened_sms")
-                .put("phone", cleanNumber)
-                .put("message", "Opened SMS composer to $cleanNumber with your message pre-filled.")
+            when (
+                BalSafeLauncher.launchActivity(
+                    context = context,
+                    intent = intent,
+                    fallbackTitle = "Send SMS to $cleanNumber",
+                    fallbackBody = "Tap to open your SMS composer with the drafted message."
+                )
+            ) {
+                BalLaunchResult.LAUNCHED -> JSONObject()
+                    .put("status", "opened_sms")
+                    .put("phone", cleanNumber)
+                    .put("message", "Opened SMS composer to $cleanNumber with your message pre-filled.")
+                BalLaunchResult.NOTIFICATION_FALLBACK -> JSONObject()
+                    .put("status", "notification_sent")
+                    .put("phone", cleanNumber)
+                    .put("message", "Android blocked background launch. Tap the notification to open the SMS composer for $cleanNumber.")
+                else -> JSONObject()
+                    .put("status", "error")
+                    .put("message", "Could not open SMS composer for $cleanNumber.")
+            }
         }.getOrElse { e ->
             JSONObject().put("status", "error").put("message", "SMS failed: ${e.message}")
         }
@@ -279,11 +309,22 @@ object Phase6CommunicationSosTools {
         val dialStatus = runCatching {
             val hasCall = ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
             val action = if (hasCall) Intent.ACTION_CALL else Intent.ACTION_DIAL
-            val intent = Intent(action, Uri.parse("tel:${Uri.encode(emergencyNumberToDial.ifBlank { "112" })}")).apply {
+            val targetNum = emergencyNumberToDial.ifBlank { "112" }
+            val intent = Intent(action, Uri.parse("tel:${Uri.encode(targetNum)}")).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            context.startActivity(intent)
-            if (hasCall) "calling" else "dialer_opened"
+            when (
+                BalSafeLauncher.launchActivity(
+                    context = context,
+                    intent = intent,
+                    fallbackTitle = "Emergency SOS: Call $targetNum",
+                    fallbackBody = "Tap immediately to dial $targetNum."
+                )
+            ) {
+                BalLaunchResult.LAUNCHED -> if (hasCall) "calling" else "dialer_opened"
+                BalLaunchResult.NOTIFICATION_FALLBACK -> "notification_sent"
+                else -> "call_failed"
+            }
         }.getOrElse { "call_failed" }
 
         return JSONObject()

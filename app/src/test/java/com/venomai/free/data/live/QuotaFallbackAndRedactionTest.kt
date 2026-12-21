@@ -40,22 +40,22 @@ class QuotaFallbackAndRedactionTest {
     fun liveFallbackResolver_advancesCleanlyWithoutInfiniteLoops() {
         val tried = mutableSetOf<String>()
 
-        // Primary model gemini-3.8-live -> first fallback (2.5-flash-native-audio)
+        // Primary model gemini-3.8-live -> first stable GA fallback (gemini-live-1)
         val step1 = VenomViewModel.resolveNextLiveFallbackModel(
             currentModelId = "gemini-3.8-live",
             googleSearchDisabled = false,
             triedFallbackModels = tried
         )
-        assertEquals("gemini-2.5-flash-native-audio-preview-12-2025", step1)
+        assertEquals("gemini-live-1", step1)
         tried.add(step1!!)
 
-        // Second fallback -> 3.1-flash-live-preview
+        // Second fallback -> gemini-live-duplex-1
         val step2 = VenomViewModel.resolveNextLiveFallbackModel(
             currentModelId = step1,
             googleSearchDisabled = true,
             triedFallbackModels = tried
         )
-        assertEquals("gemini-3.1-flash-live-preview", step2)
+        assertEquals("gemini-live-duplex-1", step2)
         tried.add(step2!!)
 
         // Exhausted -> null (stops auto-retry loop cleanly)
@@ -68,15 +68,76 @@ class QuotaFallbackAndRedactionTest {
     }
 
     @Test
-    fun liveFallbackResolver_startingOn31FlashRetriesWithoutSearchThenFallsBackTo25Flash() {
+    fun liveFallbackResolver_prioritizesDynamicProviderModelsAheadOfStaticChain() {
+        val tried = mutableSetOf<String>()
+        val dynamic = listOf("gemini-live-next-ga", "gemini-live-1")
+
+        val step1 = VenomViewModel.resolveNextLiveFallbackModel(
+            currentModelId = "gemini-3.8-live",
+            googleSearchDisabled = false,
+            triedFallbackModels = tried,
+            dynamicLiveModels = dynamic
+        )
+        assertEquals("gemini-live-next-ga", step1)
+        tried.add(step1!!)
+
+        val step2 = VenomViewModel.resolveNextLiveFallbackModel(
+            currentModelId = step1,
+            googleSearchDisabled = true,
+            triedFallbackModels = tried,
+            dynamicLiveModels = dynamic
+        )
+        assertEquals("gemini-live-1", step2)
+        tried.add(step2!!)
+
+        val step3 = VenomViewModel.resolveNextLiveFallbackModel(
+            currentModelId = step2,
+            googleSearchDisabled = true,
+            triedFallbackModels = tried,
+            dynamicLiveModels = dynamic
+        )
+        assertEquals("gemini-live-duplex-1", step3)
+        tried.add(step3!!)
+
+        assertNull(
+            VenomViewModel.resolveNextLiveFallbackModel(
+                currentModelId = step3!!,
+                googleSearchDisabled = true,
+                triedFallbackModels = tried,
+                dynamicLiveModels = dynamic
+            )
+        )
+    }
+
+    @Test
+    fun bidiModelCatalogParser_filtersAndRanksStableLiveModelsFirst() {
+        val payload = """
+            {
+              "models": [
+                {"name": "models/gemini-2.5-flash", "supportedGenerationMethods": ["generateContent"]},
+                {"name": "models/gemini-3.1-flash-live-preview", "supportedGenerationMethods": ["bidiGenerateContent"]},
+                {"name": "models/gemini-live-duplex-1", "supportedGenerationMethods": ["bidiGenerateContent"]},
+                {"name": "models/gemini-live-1", "supportedGenerationMethods": ["bidiGenerateContent"]}
+              ]
+            }
+        """.trimIndent()
+        val ranked = GeminiLiveModelCatalog.parseAndRankBidiModels(payload)
+        assertEquals(
+            listOf("gemini-live-1", "gemini-live-duplex-1", "gemini-3.1-flash-live-preview"),
+            ranked
+        )
+    }
+
+    @Test
+    fun liveFallbackResolver_startingOnDuplexRetriesWithoutSearchThenFallsBackToStableLive1() {
         val tried = mutableSetOf<String>()
 
         val step1 = VenomViewModel.resolveNextLiveFallbackModel(
-            currentModelId = "gemini-3.1-flash-live-preview",
+            currentModelId = "gemini-live-duplex-1",
             googleSearchDisabled = false,
             triedFallbackModels = tried
         )
-        assertEquals("gemini-3.1-flash-live-preview", step1)
+        assertEquals("gemini-live-duplex-1", step1)
         tried.add(step1!!)
 
         val step2 = VenomViewModel.resolveNextLiveFallbackModel(
@@ -84,7 +145,7 @@ class QuotaFallbackAndRedactionTest {
             googleSearchDisabled = true,
             triedFallbackModels = tried
         )
-        assertEquals("gemini-2.5-flash-native-audio-preview-12-2025", step2)
+        assertEquals("gemini-live-1", step2)
         tried.add(step2!!)
 
         val step3 = VenomViewModel.resolveNextLiveFallbackModel(
@@ -156,7 +217,9 @@ class QuotaFallbackAndRedactionTest {
         assertEquals("gemini-custom-live-2026", resolved.id)
         assertFalse(resolved.supportsLanguageCode)
 
-        // Next-gen native-VAD detection keeps gemini-3.8-live and gemini-4-live on clean native setup
+        // Next-gen native-VAD detection keeps gemini-live-*, gemini-3.8-live and gemini-4-live on clean native setup
+        assertTrue(GeminiLiveClient.isNextGenNativeVadModel("gemini-live-1"))
+        assertTrue(GeminiLiveClient.isNextGenNativeVadModel("gemini-live-duplex-1"))
         assertTrue(GeminiLiveClient.isNextGenNativeVadModel("gemini-3.8-live"))
         assertTrue(GeminiLiveClient.isNextGenNativeVadModel("gemini-4-live"))
         assertFalse(GeminiLiveClient.isNextGenNativeVadModel("gemini-2.5-flash-native-audio-preview-12-2025"))

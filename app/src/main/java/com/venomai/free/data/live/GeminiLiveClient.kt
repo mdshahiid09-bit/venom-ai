@@ -688,13 +688,15 @@ class GeminiLiveClient(
          * - gemini-3.8-live: null (thinkingConfig unsupported on 3.8 Live; omitting avoids 1007)
          */
         /**
-         * Returns true for Gemini 3.8 Live / Gemini 4 Live family models that use native calibrated
+         * Returns true for Gemini Live GA / 3.8 Live / Gemini 4 Live family models that use native calibrated
          * telephony VAD and default native-audio temperature (omitting legacy overrides prevents
          * 1007 setup errors and stuck ACTIVITY_START turns).
          */
         fun isNextGenNativeVadModel(modelId: String): Boolean {
             val normalized = modelId.removePrefix("models/").trim().lowercase()
-            return normalized.startsWith("gemini-3.8-live") || normalized.startsWith("gemini-4-live")
+            return normalized.startsWith("gemini-live-") ||
+                normalized.startsWith("gemini-3.8-live") ||
+                normalized.startsWith("gemini-4-live")
         }
 
         fun buildThinkingConfigForModel(modelId: String): JsonObject? {

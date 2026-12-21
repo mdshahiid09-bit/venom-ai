@@ -120,7 +120,7 @@ class WakeWordForegroundService : Service() {
     @Volatile private var isOtherAppMicPaused = false
     private var micCoexistenceResumeJob: Job? = null
     private var audioRecordingCallback: AudioManager.AudioRecordingCallback? = null
-    @Volatile private var currentNotifText = "Hey Venom sun raha hai"
+    @Volatile private var currentNotifText = "Listening for Hey Venom"
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -244,7 +244,7 @@ class WakeWordForegroundService : Service() {
                     WakeWordDebugTracker.log("MIC_GUARD", "External app released mic -> resuming Hey Venom wake word")
                     val settings = try { SecurePreferences(this@WakeWordForegroundService).loadSettings() } catch (_: Throwable) { null }
                     if (!isExplicitStop && !isScreenPaused && !isManuallyMicPaused && settings?.wakeWordEnabled == true && settings.wakeWordBackgroundEnabled && !sessionInProgress.get() && !VenomAssistantBridge.sessionActiveFlag.get()) {
-                        currentNotifText = "Hey Venom sun raha hai"
+                        currentNotifText = "Listening for Hey Venom"
                         updateNotification(currentNotifText)
                         ensureEngineAndStartListening()
                     }
@@ -301,7 +301,7 @@ class WakeWordForegroundService : Service() {
                 if (!isManuallyMicPaused) {
                     isManuallyMicPaused = true
                     wakeWordEngine?.stopListeningSync(WakeWordListeningStatus.PAUSED_FOR_LIVE)
-                    currentNotifText = "Mic free hai (Paused)"
+                    currentNotifText = "Mic released (Paused)"
                     WakeWordDebugTracker.log("MIC", "User paused Wake Word mic via 1-tap toggle (mic released)")
                     WakeWordDebugTracker.setEngineStatus("MANUAL_MIC_PAUSED")
                     WakeWordServiceBus.update {
@@ -314,7 +314,7 @@ class WakeWordForegroundService : Service() {
                     updateNotification(currentNotifText)
                 } else {
                     isManuallyMicPaused = false
-                    currentNotifText = "Hey Venom sun raha hai"
+                    currentNotifText = "Listening for Hey Venom"
                     WakeWordDebugTracker.log("MIC", "User resumed Wake Word mic via 1-tap toggle")
                     WakeWordServiceBus.update {
                         it.copy(isServiceRunning = true, isManualMicPaused = false)
@@ -416,7 +416,7 @@ class WakeWordForegroundService : Service() {
         currentNotifText = if (VenomAssistantBridge.sessionActiveFlag.get() || sessionInProgress.get()) {
             "Venom AI active..."
         } else {
-            "Hey Venom sun raha hai"
+            "Listening for Hey Venom"
         }
 
         val startedForeground = startForegroundSafely(buildNotification(currentNotifText))
@@ -507,12 +507,12 @@ class WakeWordForegroundService : Service() {
             onStatusChanged = { status ->
                 WakeWordServiceBus.update { it.copy(listeningStatus = status) }
                 val text = when (status) {
-                    WakeWordListeningStatus.LISTENING -> "Hey Venom sun raha hai"
+                    WakeWordListeningStatus.LISTENING -> "Listening for Hey Venom"
                     WakeWordListeningStatus.LOADING_MODEL -> "Loading offline Vosk model..."
                     WakeWordListeningStatus.PAUSED_FOR_MEDIA -> "Media playing — Wake word paused"
                     WakeWordListeningStatus.PAUSED_FOR_LIVE -> "Venom AI active"
                     WakeWordListeningStatus.ERROR -> "Wake word error"
-                    else -> "Hey Venom sun raha hai"
+                    else -> "Listening for Hey Venom"
                 }
                 if (text != currentNotifText) {
                     currentNotifText = text
@@ -666,7 +666,7 @@ class WakeWordForegroundService : Service() {
         }
 
         if (settings.apiKey.isBlank()) {
-            val errMsg = "Gemini API key missing — Settings mein API key daalein."
+            val errMsg = "Gemini API key missing — please add your API key in Settings."
             WakeWordDebugTracker.updateStage("S11", DebugStageState.FAIL, errMsg)
             VenomOverlayController.updateStage(OverlayStage.ERROR, errMsg)
             serviceScope.launch {
@@ -755,11 +755,11 @@ class WakeWordForegroundService : Service() {
                 )
                 VenomOverlayController.updateStage(
                     stage = OverlayStage.SPEAKING_GREETING,
-                    statusText = "Haan, boliye?"
+                    statusText = "Yes, how can I help?"
                 )
                 // Let Gemini speak the greeting in its real AI voice FIRST before unmuting user mic
                 liveClient?.sendTextMessage(
-                    "The user just woke you with 'Hey Venom'. Reply immediately with a short warm Hindi/Hinglish greeting like 'Haan, boliye?' and wait for their command."
+                    "The user just woke you with 'Hey Venom'. Reply immediately with a short warm greeting in the user's selected language and wait for their command."
                 )
                 scheduleSilenceAutoClose(14_000L)
             }
@@ -788,7 +788,7 @@ class WakeWordForegroundService : Service() {
                 WakeWordDebugTracker.updateStage("S10", DebugStageState.OK, "User: '${fullUser.take(60)}'")
                 VenomOverlayController.updateStage(
                     stage = OverlayStage.LISTENING,
-                    statusText = "Sun raha hu…",
+                    statusText = "Listening...",
                     transcriptText = fullUser
                 )
                 scheduleSilenceAutoClose((settings.wakePopupSilenceTimeoutSec.coerceIn(5, 20) + 5) * 1000L)
@@ -892,7 +892,7 @@ class WakeWordForegroundService : Service() {
                 val turn = liveTurnCount.incrementAndGet()
                 liveAiSpeaking.set(false)
                 if (turn == 1) {
-                    // Initial "Haan, boliye?" greeting finished — clear greeting text from reply box and unmute user mic!
+                    // Initial greeting finished — clear greeting text from reply box and unmute user mic!
                     synchronized(modelReply) { modelReply.clear() }
                     serviceScope.launch {
                         delay(350L)
@@ -900,7 +900,7 @@ class WakeWordForegroundService : Service() {
                         WakeWordDebugTracker.updateStage("S10", DebugStageState.ACTIVE, "Mic unmuted — listening to user")
                         VenomOverlayController.updateStage(
                             stage = OverlayStage.LISTENING,
-                            statusText = "Sun raha hu…",
+                            statusText = "Listening...",
                             replyText = ""
                         )
                         scheduleSilenceAutoClose(settings.wakePopupSilenceTimeoutSec.coerceIn(5, 20) * 1000L)
@@ -929,7 +929,8 @@ class WakeWordForegroundService : Service() {
                     serviceScope.launch {
                         delay(300L)
                         if (VenomOverlayController.isShowing() && sessionInProgress.get()) {
-                            val fallbackSettings = settings.copy(modelId = "gemini-2.5-flash-native-audio-preview-12-2025")
+                            val fallbackModel = com.venomai.free.data.live.GeminiLiveModelCatalog.preferredFallback(settings.modelId)
+                            val fallbackSettings = settings.copy(modelId = fallbackModel)
                             startRealGeminiLiveOverlaySession(fallbackSettings, isFallbackRetry = true)
                         }
                     }
@@ -939,7 +940,7 @@ class WakeWordForegroundService : Service() {
                 silenceCloseJob?.cancel()
                 VenomOverlayController.updateStage(
                     stage = OverlayStage.ERROR,
-                    statusText = "Connection lost — Retry dabayein",
+                    statusText = "Connection lost — tap Retry",
                     replyText = reason.ifBlank { "Gemini Live disconnected ($code)" }
                 )
             }
@@ -956,7 +957,8 @@ class WakeWordForegroundService : Service() {
                     serviceScope.launch {
                         delay(300L)
                         if (VenomOverlayController.isShowing() && sessionInProgress.get()) {
-                            val fallbackSettings = settings.copy(modelId = "gemini-2.5-flash-native-audio-preview-12-2025")
+                            val fallbackModel = com.venomai.free.data.live.GeminiLiveModelCatalog.preferredFallback(settings.modelId)
+                            val fallbackSettings = settings.copy(modelId = fallbackModel)
                             startRealGeminiLiveOverlaySession(fallbackSettings, isFallbackRetry = true)
                         }
                     }
@@ -966,7 +968,7 @@ class WakeWordForegroundService : Service() {
                 silenceCloseJob?.cancel()
                 VenomOverlayController.updateStage(
                     stage = OverlayStage.ERROR,
-                    statusText = "Network error, Retry dabayein",
+                    statusText = "Network error — tap Retry",
                     replyText = message
                 )
             }
@@ -988,7 +990,7 @@ class WakeWordForegroundService : Service() {
                 WakeWordDebugTracker.updateStage("S9", DebugStageState.FAIL, "Gemini Live setup timeout (12s)")
                 VenomOverlayController.updateStage(
                     stage = OverlayStage.ERROR,
-                    statusText = "Connection slow — Retry dabayein"
+                    statusText = "Connection timed out — tap Retry"
                 )
             }
         }
@@ -1044,7 +1046,7 @@ class WakeWordForegroundService : Service() {
                 !VenomAssistantBridge.sessionActiveFlag.get() &&
                 !sessionInProgress.get()
             ) {
-                currentNotifText = "Hey Venom sun raha hai"
+                currentNotifText = "Listening for Hey Venom"
                 updateNotification(currentNotifText)
                 ensureEngineAndStartListening()
                 WakeWordDebugTracker.updateStage("S12", DebugStageState.OK, "Session finished & wake engine restarted")
@@ -1102,7 +1104,7 @@ class WakeWordForegroundService : Service() {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .addAction(toggleIcon, toggleLabel, toggleMicPending)
-            .addAction(R.drawable.ic_close, "Band karo", stopPending)
+            .addAction(R.drawable.ic_close, "Stop", stopPending)
             .build()
     }
 

@@ -204,7 +204,7 @@ object AppToolRegistry {
                 ToolParameterSpec(
                     name = "model",
                     type = "STRING",
-                    description = "Target Gemini Live model ID or label when action='set' (e.g. gemini-3.8-live, gemini-4-live, gemini-3.8-live-extended-thinking, gemini-3.1-flash-live-preview, gemini-2.5-flash-native-audio-preview-12-2025).",
+                    description = "Target Gemini Live model ID or label when action='set' (e.g. gemini-live-1, gemini-live-duplex-1, gemini-3.8-live, gemini-4-live, gemini-3.8-live-extended-thinking, or any custom model ID).",
                     required = false
                 )
             )
@@ -517,10 +517,10 @@ object AppToolRegistry {
                 VenomPresets.models.firstOrNull { it.id == "gemini-3.8-live-extended-thinking" }
             cleaned.contains("3.8") || cleaned == "default" ->
                 VenomPresets.models.firstOrNull { it.id == "gemini-3.8-live" }
-            cleaned.contains("3.1") || cleaned.contains("flash live") ->
-                VenomPresets.models.firstOrNull { it.id == "gemini-3.1-flash-live-preview" }
-            cleaned.contains("2.5") || cleaned.contains("native audio") ->
-                VenomPresets.models.firstOrNull { it.id == "gemini-2.5-flash-native-audio-preview-12-2025" }
+            cleaned.contains("duplex") ->
+                VenomPresets.models.firstOrNull { it.id == "gemini-live-duplex-1" }
+            cleaned.contains("live-1") || cleaned.contains("live 1") || cleaned.contains("stable") ->
+                VenomPresets.models.firstOrNull { it.id == "gemini-live-1" }
             else -> null
         }
     }

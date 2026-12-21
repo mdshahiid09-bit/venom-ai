@@ -150,8 +150,8 @@ object PlanEntitlementEngine {
 
     private val FREE_MODELS = setOf(
         "gemini-3.8-live",
-        "gemini-3.1-flash-live-preview",
-        "gemini-2.5-flash-native-audio-preview-12-2025"
+        "gemini-live-1",
+        "gemini-live-duplex-1"
     )
     private val ALL_MODELS = FREE_MODELS + setOf(
         "gemini-4-live",

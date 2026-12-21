@@ -71,13 +71,31 @@ object Phase7ProductivityMediaTools {
                 putExtra(AlarmClock.EXTRA_SKIP_UI, false)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            context.startActivity(intent)
-            JSONObject()
-                .put("status", "success")
-                .put("action", "set_alarm")
-                .put("time", String.format(Locale.US, "%02d:%02d", h, m))
-                .put("label", label)
-                .put("message", "Alarm set for ${String.format(Locale.US, "%02d:%02d", h, m)} ($label).")
+            val timeLabel = String.format(Locale.US, "%02d:%02d", h, m)
+            when (
+                BalSafeLauncher.launchActivity(
+                    context = context,
+                    intent = intent,
+                    fallbackTitle = "Set Alarm ($timeLabel)",
+                    fallbackBody = "Tap to confirm your $label alarm in Clock."
+                )
+            ) {
+                BalLaunchResult.LAUNCHED -> JSONObject()
+                    .put("status", "success")
+                    .put("action", "set_alarm")
+                    .put("time", timeLabel)
+                    .put("label", label)
+                    .put("message", "Alarm set for $timeLabel ($label).")
+                BalLaunchResult.NOTIFICATION_FALLBACK -> JSONObject()
+                    .put("status", "notification_sent")
+                    .put("action", "set_alarm")
+                    .put("time", timeLabel)
+                    .put("label", label)
+                    .put("message", "Android blocked background launch. Tap the notification to set your $timeLabel alarm.")
+                else -> JSONObject()
+                    .put("status", "error")
+                    .put("message", "No compatible Clock app found to set alarm for $timeLabel.")
+            }
         }.getOrElse { e ->
             JSONObject().put("status", "error").put("message", "Could not set alarm: ${e.message}")
         }
@@ -92,12 +110,28 @@ object Phase7ProductivityMediaTools {
                 putExtra(AlarmClock.EXTRA_SKIP_UI, false)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            context.startActivity(intent)
-            JSONObject()
-                .put("status", "success")
-                .put("action", "set_timer")
-                .put("seconds", sec)
-                .put("message", "Timer started for $sec seconds ($label).")
+            when (
+                BalSafeLauncher.launchActivity(
+                    context = context,
+                    intent = intent,
+                    fallbackTitle = "Start Timer (${sec}s)",
+                    fallbackBody = "Tap to start $label in Clock."
+                )
+            ) {
+                BalLaunchResult.LAUNCHED -> JSONObject()
+                    .put("status", "success")
+                    .put("action", "set_timer")
+                    .put("seconds", sec)
+                    .put("message", "Timer started for $sec seconds ($label).")
+                BalLaunchResult.NOTIFICATION_FALLBACK -> JSONObject()
+                    .put("status", "notification_sent")
+                    .put("action", "set_timer")
+                    .put("seconds", sec)
+                    .put("message", "Android blocked background launch. Tap the notification to start the ${sec}s timer.")
+                else -> JSONObject()
+                    .put("status", "error")
+                    .put("message", "No compatible Clock app found to start timer.")
+            }
         }.getOrElse { e ->
             JSONObject().put("status", "error").put("message", "Could not set timer: ${e.message}")
         }
@@ -175,11 +209,26 @@ object Phase7ProductivityMediaTools {
                 putExtra(CalendarContract.EXTRA_EVENT_END_TIME, safeEnd)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            context.startActivity(intent)
-            JSONObject()
-                .put("status", "opened_calendar")
-                .put("title", title)
-                .put("message", "Opened Calendar with '$title' pre-filled. Tap Save to confirm.")
+            when (
+                BalSafeLauncher.launchActivity(
+                    context = context,
+                    intent = intent,
+                    fallbackTitle = "Add Calendar Event",
+                    fallbackBody = "Tap to save '$title' to your Calendar."
+                )
+            ) {
+                BalLaunchResult.LAUNCHED -> JSONObject()
+                    .put("status", "opened_calendar")
+                    .put("title", title)
+                    .put("message", "Opened Calendar with '$title' pre-filled. Tap Save to confirm.")
+                BalLaunchResult.NOTIFICATION_FALLBACK -> JSONObject()
+                    .put("status", "notification_sent")
+                    .put("title", title)
+                    .put("message", "Android blocked background launch. Tap the notification to save '$title' in Calendar.")
+                else -> JSONObject()
+                    .put("status", "error")
+                    .put("message", "No compatible Calendar app found for '$title'.")
+            }
         }.getOrElse { e ->
             JSONObject().put("status", "error").put("message", "Calendar error: ${e.message}")
         }
@@ -281,11 +330,14 @@ object Phase7ProductivityMediaTools {
                 .put("status", "camera_required")
                 .put("message", "Please turn on the Live Camera PiP first so I can scan the QR code or barcode.")
         }
-        return runCatching {
-            val bitmap = BitmapFactory.decodeByteArray(jpegBytes, 0, jpegBytes.size)
-                ?: return JSONObject().put("status", "error").put("message", "Could not decode camera frame.")
+        val bitmap = BitmapFactory.decodeByteArray(jpegBytes, 0, jpegBytes.size)
+            ?: return JSONObject().put("status", "error").put("message", "Could not decode camera frame.")
+        val scanner = runCatching { BarcodeScanning.getClient() }.getOrElse { e ->
+            if (!bitmap.isRecycled) bitmap.recycle()
+            return JSONObject().put("status", "error").put("message", "QR scanner unavailable: ${e.message}")
+        }
+        return try {
             val image = InputImage.fromBitmap(bitmap, 0)
-            val scanner = BarcodeScanning.getClient()
             val results = suspendCancellableCoroutine<JSONArray> { cont ->
                 scanner.process(image)
                     .addOnSuccessListener { barcodes ->
@@ -298,9 +350,11 @@ object Phase7ProductivityMediaTools {
                                     .put("format", b.format)
                             )
                         }
-                        cont.resume(arr)
+                        if (cont.isActive) cont.resume(arr)
                     }
-                    .addOnFailureListener { cont.resume(JSONArray()) }
+                    .addOnFailureListener {
+                        if (cont.isActive) cont.resume(JSONArray())
+                    }
             }
             JSONObject()
                 .put("status", if (results.length() > 0) "success" else "none_found")
@@ -311,8 +365,11 @@ object Phase7ProductivityMediaTools {
                     if (results.length() > 0) "Detected ${results.length()} QR/barcode(s)."
                     else "No QR code or barcode detected in the current camera frame."
                 )
-        }.getOrElse { e ->
+        } catch (e: Throwable) {
             JSONObject().put("status", "error").put("message", "QR scan failed: ${e.message}")
+        } finally {
+            runCatching { scanner.close() }
+            if (!bitmap.isRecycled) bitmap.recycle()
         }
     }
 
@@ -322,15 +379,22 @@ object Phase7ProductivityMediaTools {
                 .put("status", "camera_required")
                 .put("message", "Please turn on the Live Camera PiP first so I can read text from the document.")
         }
-        return runCatching {
-            val bitmap = BitmapFactory.decodeByteArray(jpegBytes, 0, jpegBytes.size)
-                ?: return JSONObject().put("status", "error").put("message", "Could not decode camera frame.")
+        val bitmap = BitmapFactory.decodeByteArray(jpegBytes, 0, jpegBytes.size)
+            ?: return JSONObject().put("status", "error").put("message", "Could not decode camera frame.")
+        val recognizer = runCatching { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }.getOrElse { e ->
+            if (!bitmap.isRecycled) bitmap.recycle()
+            return JSONObject().put("status", "error").put("message", "OCR recognizer unavailable: ${e.message}")
+        }
+        return try {
             val image = InputImage.fromBitmap(bitmap, 0)
-            val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
             val text = suspendCancellableCoroutine<String> { cont ->
                 recognizer.process(image)
-                    .addOnSuccessListener { visionText -> cont.resume(visionText.text ?: "") }
-                    .addOnFailureListener { cont.resume("") }
+                    .addOnSuccessListener { visionText ->
+                        if (cont.isActive) cont.resume(visionText.text ?: "")
+                    }
+                    .addOnFailureListener {
+                        if (cont.isActive) cont.resume("")
+                    }
             }
             JSONObject()
                 .put("status", if (text.isNotBlank()) "success" else "none_found")
@@ -340,8 +404,11 @@ object Phase7ProductivityMediaTools {
                     if (text.isNotBlank()) "Extracted text from camera frame."
                     else "No readable text detected in the current camera frame."
                 )
-        }.getOrElse { e ->
+        } catch (e: Throwable) {
             JSONObject().put("status", "error").put("message", "OCR scan failed: ${e.message}")
+        } finally {
+            runCatching { recognizer.close() }
+            if (!bitmap.isRecycled) bitmap.recycle()
         }
     }
 

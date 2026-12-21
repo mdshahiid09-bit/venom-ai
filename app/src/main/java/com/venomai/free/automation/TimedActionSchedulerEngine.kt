@@ -5,13 +5,9 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import android.os.PowerManager
-import android.speech.tts.TextToSpeech
 import androidx.core.app.NotificationCompat
 import com.venomai.free.MainActivity
 import com.venomai.free.R
@@ -32,7 +28,6 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -53,14 +48,13 @@ data class TimedChainStep(
  * - Precision second-level voice wake-up / countdown notify:
  *   * If Gemini Live session is active -> triggers guaranteed Live speech immediately.
  *   * If app is backgrounded or screen is OFF -> plays wake-up chime + high-priority
- *     notification + offline Hindi/Hinglish TTS speech while holding a bounded partial WakeLock.
+ *     notification while holding a bounded partial WakeLock (zero Android local TTS).
  */
 object TimedActionSchedulerEngine {
 
     private const val WAKEUP_CHANNEL_ID = "venom_timed_wakeup_channel"
     private val notifSeq = AtomicInteger(5200)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val mainHandler = Handler(Looper.getMainLooper())
     private val activeJobs = CopyOnWriteArrayList<Job>()
 
     @Volatile
@@ -68,12 +62,6 @@ object TimedActionSchedulerEngine {
 
     @Volatile
     private var stepToolExecutor: (suspend (String, JsonObject) -> ToolExecutionResult)? = null
-
-    @Volatile
-    private var fallbackTts: TextToSpeech? = null
-
-    @Volatile
-    private var fallbackTtsReady: Boolean = false
 
     fun registerCallbacks(
         onLiveAnnounce: (String) -> Boolean,
@@ -304,7 +292,6 @@ object TimedActionSchedulerEngine {
                 playWakeupChime(context)
             }
             postWakeupNotification(context, if (isWakeupAlert) "Venom AI Voice Alert" else "Venom Multi-Action Done", text)
-            speakFallbackTts(context, text)
         }
     }
 
@@ -346,32 +333,6 @@ object TimedActionSchedulerEngine {
                 .setContentIntent(openIntent)
                 .build()
             mgr.notify(notifSeq.incrementAndGet(), notif)
-        }
-    }
-
-    private fun speakFallbackTts(context: Context, text: String) {
-        val appCtx = context.applicationContext
-        mainHandler.post {
-            val engine = fallbackTts
-            if (engine != null && fallbackTtsReady) {
-                runCatching {
-                    engine.language = Locale("hi", "IN")
-                    engine.setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_ALARM)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                            .build()
-                    )
-                    engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "venom_timed_wakeup")
-                }
-            } else if (engine == null) {
-                fallbackTts = TextToSpeech(appCtx) { status ->
-                    fallbackTtsReady = status == TextToSpeech.SUCCESS
-                    if (fallbackTtsReady) {
-                        speakFallbackTts(appCtx, text)
-                    }
-                }
-            }
         }
     }
 

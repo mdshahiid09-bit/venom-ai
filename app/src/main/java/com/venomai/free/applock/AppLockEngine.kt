@@ -1,11 +1,15 @@
 package com.venomai.free.applock
 
 import android.annotation.SuppressLint
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
 import android.os.CancellationSignal
+import androidx.core.content.ContextCompat
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import java.security.MessageDigest
@@ -164,15 +168,18 @@ class AppLockStore(context: Context) {
         return PinVerifyResult.WrongPin(MAX_ATTEMPTS - fails)
     }
 
-    fun shouldRelock(lastBackgroundedAtMs: Long, config: AppLockConfig, nowMs: Long = System.currentTimeMillis()): Boolean {
-        if (!config.enabled || !config.hasRealPin) return false
-        if (AppLockSection.FULL_APP.id !in config.lockedSections) return false
-        if (lastBackgroundedAtMs <= 0L) return true
-        return when (config.autoLockTimeout) {
-            AutoLockTimeout.IMMEDIATE -> true
-            AutoLockTimeout.SCREEN_OFF -> false
-            else -> (nowMs - lastBackgroundedAtMs) >= config.autoLockTimeout.timeoutMs
-        }
+    fun shouldRelock(
+        lastBackgroundedAtMs: Long,
+        config: AppLockConfig,
+        nowMs: Long = System.currentTimeMillis(),
+        screenOffOccurred: Boolean = false
+    ): Boolean {
+        return AppLockTimeoutPolicy.shouldRelock(
+            lastBackgroundedAtMs = lastBackgroundedAtMs,
+            config = config,
+            nowMs = nowMs,
+            screenOffOccurred = screenOffOccurred
+        )
     }
 
     companion object {
@@ -189,6 +196,68 @@ class AppLockStore(context: Context) {
         private const val KEY_LOCKOUT_UNTIL = "lockout_until_ms"
         const val MAX_ATTEMPTS = 5
         const val LOCKOUT_DURATION_MS = 30_000L
+    }
+}
+
+/**
+ * Pure-Kotlin auto-lock policy evaluator so JVM unit tests can verify every timeout mode
+ * (including [AutoLockTimeout.SCREEN_OFF]) without Android keystore dependencies.
+ */
+object AppLockTimeoutPolicy {
+    fun shouldLockOnScreenOff(config: AppLockConfig): Boolean {
+        return config.enabled &&
+            config.hasRealPin &&
+            AppLockSection.FULL_APP.id in config.lockedSections &&
+            config.autoLockTimeout == AutoLockTimeout.SCREEN_OFF
+    }
+
+    fun shouldRelock(
+        lastBackgroundedAtMs: Long,
+        config: AppLockConfig,
+        nowMs: Long = System.currentTimeMillis(),
+        screenOffOccurred: Boolean = false
+    ): Boolean {
+        if (!config.enabled || !config.hasRealPin) return false
+        if (AppLockSection.FULL_APP.id !in config.lockedSections) return false
+        if (lastBackgroundedAtMs <= 0L) return true
+        return when (config.autoLockTimeout) {
+            AutoLockTimeout.IMMEDIATE -> true
+            AutoLockTimeout.SCREEN_OFF -> screenOffOccurred
+            else -> (nowMs - lastBackgroundedAtMs) >= config.autoLockTimeout.timeoutMs
+        }
+    }
+}
+
+/**
+ * Lifecycle-safe BroadcastReceiver monitor for [Intent.ACTION_SCREEN_OFF] so
+ * [AutoLockTimeout.SCREEN_OFF] genuinely locks Venom AI when the screen turns off.
+ */
+object AppLockScreenOffMonitor {
+    fun register(context: Context, onScreenOff: () -> Unit): BroadcastReceiver? {
+        val appCtx = context.applicationContext
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                if (intent?.action == Intent.ACTION_SCREEN_OFF) {
+                    onScreenOff()
+                }
+            }
+        }
+        return runCatching {
+            ContextCompat.registerReceiver(
+                appCtx,
+                receiver,
+                IntentFilter(Intent.ACTION_SCREEN_OFF),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+            receiver
+        }.getOrNull()
+    }
+
+    fun unregister(context: Context, receiver: BroadcastReceiver?) {
+        if (receiver == null) return
+        runCatching {
+            context.applicationContext.unregisterReceiver(receiver)
+        }
     }
 }
 

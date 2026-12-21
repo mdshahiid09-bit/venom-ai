@@ -603,7 +603,7 @@ fun ModelsSectionScreen(
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 label = { Text("Custom Model ID") },
-                placeholder = { Text("e.g. gemini-4-live or gemini-3.1-flash-live-preview") },
+                placeholder = { Text("e.g. gemini-live-1 or gemini-4-live") },
                 isError = customModelError != null,
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = VenomColors.CyanAccent,

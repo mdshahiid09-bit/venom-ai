@@ -188,6 +188,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     internal var pendingLockedScreen: AppScreen? = null
     internal val unlockedSectionsInSession = mutableSetOf<String>()
 
+    internal var appLockScreenOffReceiver: android.content.BroadcastReceiver? = null
+    @Volatile internal var appLockScreenOffRelockPending: Boolean = false
     internal val eventTriggersStore = com.venomai.free.triggers.EventTriggersStore(appContext)
     internal val _eventTriggersConfig = MutableStateFlow(eventTriggersStore.loadConfig())
     val eventTriggersConfig: StateFlow<com.venomai.free.triggers.EventTriggersConfig> = _eventTriggersConfig.asStateFlow()
@@ -196,7 +198,6 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     internal val _eventTriggerLogs = MutableStateFlow(eventTriggersStore.loadLogs())
     val eventTriggerLogs: StateFlow<List<com.venomai.free.triggers.TriggerLogEntry>> = _eventTriggerLogs.asStateFlow()
 
-    internal val spokenAnnouncer = com.venomai.free.triggers.VenomSpokenAnnouncer(appContext)
     internal val chatSessionStore = com.venomai.free.data.chat.ChatSessionHistoryStore(appContext)
     internal val googleAuthManager = com.venomai.free.auth.VenomGoogleAuthManager(appContext)
     internal val _authState = MutableStateFlow(com.venomai.free.auth.VenomAuthUiState(isChecking = true))
@@ -1338,6 +1339,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     init {
         runCatching { audioEngine.setVoiceGuardianEngine(voiceGuardianEngine) }
         runCatching { bindEventTriggersServiceBridge() }
+        runCatching { bindAppLockScreenOffObserver() }
         runCatching { initializeGoogleAuthSession() }
         com.venomai.free.comms.MessageAlertRuntimeBus.onNotificationReceived = { event ->
             handleIncomingMessageAlert(event)
@@ -2367,21 +2369,20 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     companion object {
         internal const val MAX_CONTEXT_MESSAGES = 80
         internal const val MAX_AUTO_RETRIES = 2
-        const val COMPAT_LIVE_FALLBACK_MODEL = "gemini-2.5-flash-native-audio-preview-12-2025"
-        val LIVE_FALLBACK_CHAIN = listOf(
-            "gemini-2.5-flash-native-audio-preview-12-2025",
-            "gemini-3.1-flash-live-preview"
-        )
+        const val COMPAT_LIVE_FALLBACK_MODEL = com.venomai.free.data.live.GeminiLiveModelCatalog.DEFAULT_STABLE_FALLBACK_MODEL
+        val LIVE_FALLBACK_CHAIN = com.venomai.free.data.live.GeminiLiveModelCatalog.STATIC_STABLE_FALLBACK_CHAIN
 
         fun resolveNextLiveFallbackModel(
             currentModelId: String,
             googleSearchDisabled: Boolean,
-            triedFallbackModels: Set<String>
+            triedFallbackModels: Set<String>,
+            dynamicLiveModels: List<String> = emptyList()
         ): String? {
-            if (!googleSearchDisabled && currentModelId in LIVE_FALLBACK_CHAIN && currentModelId !in triedFallbackModels) {
+            val effectiveChain = com.venomai.free.data.live.GeminiLiveModelCatalog.effectiveFallbackChain(dynamicLiveModels)
+            if (!googleSearchDisabled && currentModelId in effectiveChain && currentModelId !in triedFallbackModels) {
                 return currentModelId
             }
-            return LIVE_FALLBACK_CHAIN.firstOrNull { candidate ->
+            return effectiveChain.firstOrNull { candidate ->
                 candidate != currentModelId && candidate !in triedFallbackModels
             }
         }
@@ -3189,7 +3190,9 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         com.venomai.free.keyboard.VenomKeyboardBridge.onTranslateRequested = null
         com.venomai.free.triggers.EventTriggerRuntimeBus.activeLiveSpeaker = null
         com.venomai.free.triggers.EventTriggerRuntimeBus.customPromptRunner = null
-        spokenAnnouncer.release()
+        com.venomai.free.callerid.CallerVoiceAnnouncer.clearLiveVoiceCallback()
+        com.venomai.free.applock.AppLockScreenOffMonitor.unregister(appContext, appLockScreenOffReceiver)
+        appLockScreenOffReceiver = null
         stopUpdateVoiceAnnouncement()
         unregisterBatteryMonitorReceiver()
         pendingFallbackSwitchDeferred?.complete(false)

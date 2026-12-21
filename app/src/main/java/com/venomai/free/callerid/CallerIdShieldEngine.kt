@@ -1,20 +1,24 @@
 package com.venomai.free.callerid
 
 import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
-import android.media.AudioAttributes
 import android.net.Uri
-import android.os.Handler
-import android.os.Looper
+import android.os.Build
 import android.provider.ContactsContract
-import android.speech.tts.TextToSpeech
+import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import com.venomai.free.MainActivity
+import com.venomai.free.R
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 
 @Serializable
 enum class CallerRiskLevel(val label: String) {
@@ -350,66 +354,66 @@ object CallerIdShieldEvaluator {
     }
 }
 
+/**
+ * Announces incoming caller screening alerts via the active Gemini Live voice session,
+ * falling back cleanly to a high-priority Android notification when Live Voice is offline.
+ * Zero Android local TextToSpeech usage.
+ */
 object CallerVoiceAnnouncer {
-    private val mainHandler = Handler(Looper.getMainLooper())
-    @Volatile
-    private var tts: TextToSpeech? = null
-    @Volatile
-    private var isReady: Boolean = false
-    @Volatile
-    private var pendingText: String? = null
-    @Volatile
-    private var pendingConfig: CallerShieldConfig? = null
+    private const val CHANNEL_ID = "venom_caller_id_channel"
+    private val notifSeq = AtomicInteger(6100)
 
-    fun announce(context: Context, text: String, config: CallerShieldConfig) {
-        if (text.isBlank()) return
-        val appCtx = context.applicationContext
-        mainHandler.post {
-            val engine = tts
-            if (engine != null && isReady) {
-                speakNow(engine, text, config)
-            } else {
-                pendingText = text
-                pendingConfig = config
-                if (engine == null) {
-                    tts = TextToSpeech(appCtx) { status ->
-                        isReady = status == TextToSpeech.SUCCESS
-                        if (isReady) {
-                            val pText = pendingText
-                            val pCfg = pendingConfig
-                            pendingText = null
-                            pendingConfig = null
-                            if (!pText.isNullOrBlank() && pCfg != null) {
-                                tts?.let { speakNow(it, pText, pCfg) }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+    @Volatile
+    private var liveVoiceCallback: ((String) -> Boolean)? = null
+
+    fun registerLiveVoiceCallback(callback: ((String) -> Boolean)?) {
+        liveVoiceCallback = callback
     }
 
-    private fun speakNow(engine: TextToSpeech, text: String, config: CallerShieldConfig) {
+    fun clearLiveVoiceCallback() {
+        liveVoiceCallback = null
+    }
+
+    fun announce(context: Context, text: String, config: CallerShieldConfig): Boolean {
+        val clean = text.trim()
+        if (clean.isEmpty()) return false
+        val directive = "[CALLER ID ANNOUNCEMENT - ${config.announceLanguage}]: Speak aloud concisely: '$clean'"
+        val spokenByLive = runCatching { liveVoiceCallback?.invoke(directive) == true }.getOrDefault(false)
+        if (spokenByLive) return true
+        postFallbackNotification(context.applicationContext, clean)
+        return false
+    }
+
+    private fun postFallbackNotification(context: Context, text: String) {
         runCatching {
-            val locale = when (config.announceLanguage) {
-                "Hindi" -> Locale("hi", "IN")
-                "English" -> Locale("en", "IN")
-                else -> Locale("hi", "IN")
+            val mgr = context.getSystemService(NotificationManager::class.java) ?: return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val ch = NotificationChannel(
+                    CHANNEL_ID,
+                    "Caller ID & Scam Alerts",
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = "Incoming call screening alerts when Gemini Live voice is offline"
+                }
+                mgr.createNotificationChannel(ch)
             }
-            engine.language = locale
-            engine.setSpeechRate(config.speechRate.coerceIn(0.75f, 1.35f))
-            engine.setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .build()
+            val openIntent = PendingIntent.getActivity(
+                context,
+                notifSeq.get() and 0x7FFF,
+                Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            val repeats = config.repeatCount.coerceIn(1, 2)
-            engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "venom_caller_id_1")
-            if (repeats >= 2) {
-                engine.playSilentUtterance(700L, TextToSpeech.QUEUE_ADD, "venom_caller_id_pause")
-                engine.speak(text, TextToSpeech.QUEUE_ADD, null, "venom_caller_id_2")
-            }
+            val notif = NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_venom_notif)
+                .setContentTitle("Caller ID & Scam Shield")
+                .setContentText(text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_CALL)
+                .setAutoCancel(true)
+                .setContentIntent(openIntent)
+                .build()
+            mgr.notify(notifSeq.incrementAndGet(), notif)
         }
     }
 }

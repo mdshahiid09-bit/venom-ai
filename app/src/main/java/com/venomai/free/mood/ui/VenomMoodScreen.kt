@@ -349,7 +349,7 @@ fun VenomMoodScreen(
         OutlinedTextField(
             value = searchQuery,
             onValueChange = { searchQuery = it },
-            placeholder = { Text("Search built-in moods (Happy, Sad, Khush, Study...)", fontSize = 13.sp) },
+            placeholder = { Text("Search built-in moods (Happy, Sad, Focus, Study...)", fontSize = 13.sp) },
             singleLine = true,
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier.fillMaxWidth()
@@ -516,7 +516,7 @@ private fun CustomMoodEditorDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it.take(32) },
-                    label = { Text("Mood Name (e.g. Chill Bhai)") },
+                    label = { Text("Mood Name (e.g. Chill Mode)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
