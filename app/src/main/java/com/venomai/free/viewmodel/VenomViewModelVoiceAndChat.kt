@@ -1768,7 +1768,7 @@ internal fun VenomViewModel.testChatVisionConnectionImpl(config: com.venomai.fre
 
 internal fun VenomViewModel.previewVoiceImpl(voiceId: String, girlfriendPreview: Boolean) {
     val ent = PlanEntitlementEngine.resolve(
-        license = _uiState.value.licenseState,
+        licenseState = _uiState.value.licenseState,
         freePolicy = _uiState.value.rtdbState.snapshot.freePlanPolicy,
         featureFlags = _uiState.value.rtdbState.snapshot.featureFlags
     )
