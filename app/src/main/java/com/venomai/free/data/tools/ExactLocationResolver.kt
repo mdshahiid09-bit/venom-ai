@@ -19,7 +19,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import org.json.JSONObject
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
@@ -126,12 +128,13 @@ object ExactLocationResolver {
     fun parseNominatimReverseJson(jsonText: String): ReverseGeoResult? {
         if (jsonText.isBlank()) return null
         return try {
-            val root = JSONObject(jsonText)
-            val addr = root.optJSONObject("address") ?: return null
+            val root = Json.parseToJsonElement(jsonText).jsonObject
+            val addr = root["address"]?.jsonObject ?: return null
 
             fun firstOf(vararg keys: String): String {
                 for (k in keys) {
-                    val v = addr.optString(k, "").trim()
+                    val elem = addr[k] ?: continue
+                    val v = runCatching { elem.jsonPrimitive.content.trim() }.getOrDefault("")
                     if (v.isNotEmpty() && !v.equals("null", ignoreCase = true)) return v
                 }
                 return ""
@@ -143,7 +146,7 @@ object ExactLocationResolver {
             val district = firstOf("state_district", "district")
             val state = firstOf("state", "region")
             val country = firstOf("country")
-            val displayName = root.optString("display_name", "").trim()
+            val displayName = runCatching { root["display_name"]?.jsonPrimitive?.content?.trim().orEmpty() }.getOrDefault("")
 
             ReverseGeoResult(
                 village = village,
