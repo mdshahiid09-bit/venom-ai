@@ -52,8 +52,8 @@ import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Thread-safe WindowManager host for BOTH the full-screen Iron Man JARVIS Holographic HUD
- * (Reference Image 1) and compact floating auto-display HUD cards over any Android app.
+ * Thread-safe WindowManager host for BOTH the cinematic full-screen JARVIS Holographic HUD V3
+ * (with dynamic reactor docking & context-aware Spotlight panels) and compact floating HUD cards.
  * Uses Android 12+ optical backdrop blur when available and strictly real live system data.
  */
 object JarvisHudOverlayController {
@@ -170,12 +170,15 @@ object JarvisHudOverlayController {
     }
 
     /**
-     * Launches the full-screen Reference Image 1 floating JARVIS HUD over the current screen.
+     * Launches the full-screen cinematic JARVIS HUD V3 over the current screen.
      */
-    fun launchFullScreenHud(context: Context) {
+    fun launchFullScreenHud(context: Context, spotlight: JarvisHudCardType? = null) {
         val appCtx = context.applicationContext
         JarvisHudRepository.init(appCtx)
         if (!canDrawOverlay(appCtx) || isDeviceLocked(appCtx)) return
+        if (spotlight != null) {
+            JarvisHudRepository.setSpotlightOverride(spotlight)
+        }
         isFullScreenOverlayFlow.value = true
         isMinimizedCapsuleFlow.value = false
         val token = sessionToken.incrementAndGet()
@@ -183,6 +186,68 @@ object JarvisHudOverlayController {
         _fadeProgressFlow.value = 1f
         startLiveRefreshLoop(appCtx, token)
         attachOrUpdateWindow(appCtx, token, fullScreen = true, mode = JarvisHudDisplayMode.FULL_SCREEN_JARVIS)
+    }
+
+    /**
+     * Real live web-image search preview for JARVIS HUD Studio tester & Spotlight demo.
+     * Queries official Wikipedia MediaWiki search+pageimages API (zero fabricated data/URLs).
+     */
+    fun triggerLiveWebSearchPreview(
+        context: Context,
+        query: String,
+        launchFullOverlay: Boolean = false,
+        onResult: ((Boolean, String) -> Unit)? = null
+    ) {
+        val clean = query.trim()
+        if (clean.length < 2) {
+            onResult?.invoke(false, "Enter a search topic first.")
+            return
+        }
+        val appCtx = context.applicationContext
+        JarvisHudRepository.init(appCtx)
+        val placeholderId = "web_live_${System.currentTimeMillis()}"
+        val loadingCard = JarvisHudCardData(
+            id = placeholderId,
+            type = JarvisHudCardType.WEB_SEARCH,
+            title = clean,
+            subtitle = "RESOLVING LIVE SOURCE...",
+            body = "Fetching verified summary & real source image...",
+            isResolvingMedia = true,
+            isLiveIndicator = true
+        )
+        JarvisHudRepository.setWebIntel(loadingCard)
+        JarvisHudRepository.setActiveCard(loadingCard)
+        JarvisHudRepository.setSpotlightOverride(JarvisHudCardType.WEB_SEARCH)
+        if (launchFullOverlay && canDrawOverlay(appCtx) && !isDeviceLocked(appCtx)) {
+            launchFullScreenHud(appCtx, spotlight = JarvisHudCardType.WEB_SEARCH)
+        }
+        scope.launch(Dispatchers.IO) {
+            val resolved = JarvisHudLiveDataEngine.resolveLiveWebCard(clean)
+            if (resolved != null) {
+                JarvisHudRepository.setWebIntel(resolved)
+                if (JarvisHudRepository.activeCardFlow.value?.id == placeholderId) {
+                    JarvisHudRepository.setActiveCard(resolved)
+                }
+                mainHandler.post {
+                    val imgTag = if (resolved.imageUrl.isNotBlank()) "with real source image" else "text only (no image available)"
+                    onResult?.invoke(true, "Loaded \"${resolved.title}\" ($imgTag).")
+                }
+            } else {
+                val failed = loadingCard.copy(
+                    subtitle = "NO MATCH FOUND",
+                    body = "No live encyclopedia/image result found for \"$clean\". Try another topic.",
+                    isResolvingMedia = false,
+                    isError = true
+                )
+                JarvisHudRepository.setWebIntel(failed)
+                if (JarvisHudRepository.activeCardFlow.value?.id == placeholderId) {
+                    JarvisHudRepository.setActiveCard(failed)
+                }
+                mainHandler.post {
+                    onResult?.invoke(false, "No verified result found for \"$clean\".")
+                }
+            }
+        }
     }
 
     fun showFromAiResponse(
@@ -195,6 +260,15 @@ object JarvisHudOverlayController {
         if (!forceImmediate && now - lastAiPushMs < 380L) return
         val card = JarvisHudCardClassifier.fromAiResponse(text) ?: return
         lastAiPushMs = now
+        // Do not hijack a fresh WEB/LOCATION/SYSTEM/WEATHER spotlight with chatter text
+        val cur = JarvisHudRepository.activeCardFlow.value
+        val curIsRich = cur != null && cur.type in setOf(
+            JarvisHudCardType.WEB_SEARCH,
+            JarvisHudCardType.LOCATION,
+            JarvisHudCardType.SYSTEM_INFO,
+            JarvisHudCardType.WEATHER
+        ) && (now - cur.timestampMs) < 12_000L
+        if (curIsRich && !forceImmediate) return
         showCard(context, card, isAppInForeground = isAppInForeground)
     }
 
@@ -205,27 +279,70 @@ object JarvisHudOverlayController {
         summaryText: String = "",
         isAppInForeground: Boolean = false
     ) {
-        val card = JarvisHudCardClassifier.fromWebGrounding(searchQueries, sources, summaryText) ?: return
+        val baseCard = JarvisHudCardClassifier.fromWebGrounding(searchQueries, sources, summaryText) ?: return
+        val card = baseCard.copy(isResolvingMedia = true)
+        JarvisHudRepository.setSpotlightOverride(null)
         JarvisHudRepository.setWebIntel(card)
         showCard(context, card, isAppInForeground = isAppInForeground)
-        resolveAndAttachThumbnailAsync(card.id, card.title, sources)
+        resolveAndAttachMediaAsync(card.id, card.title, sources)
     }
 
-    private fun resolveAndAttachThumbnailAsync(
+    private fun resolveAndAttachMediaAsync(
         cardId: String,
         query: String,
         sources: List<SearchSourceLink>
     ) {
         scope.launch(Dispatchers.IO) {
-            val thumbUrl = JarvisHudLiveDataEngine.resolveRealThumbnailUrl(query, sources)
-            if (thumbUrl.isBlank()) return@launch
+            val media = JarvisHudLiveDataEngine.resolveWebIntelMedia(query, sources)
+
+            fun applyMedia(existing: JarvisHudCardData): JarvisHudCardData {
+                val upgradedSources = if (media.resolvedUrl.isNotBlank() && media.resolvedDomain.isNotBlank()) {
+                    val replaced = existing.sources.mapIndexed { idx, s ->
+                        if (idx == 0 && JarvisHudCardClassifier.extractDomain(s.url) == "vertexaisearch.cloud.google.com") {
+                            SearchSourceLink(title = media.resolvedDomain, url = media.resolvedUrl)
+                        } else {
+                            s
+                        }
+                    }
+                    if (replaced.isEmpty()) listOf(SearchSourceLink(media.resolvedDomain, media.resolvedUrl)) else replaced
+                } else {
+                    existing.sources
+                }
+                val upgradedPrimary = if (
+                    media.resolvedUrl.isNotBlank() &&
+                    (existing.primaryUrl.isBlank() || JarvisHudCardClassifier.extractDomain(existing.primaryUrl) == "vertexaisearch.cloud.google.com")
+                ) {
+                    media.resolvedUrl
+                } else {
+                    existing.primaryUrl
+                }
+                val upgradedSubtitle = if (media.resolvedDomain.isNotBlank()) {
+                    "SOURCE: ${media.resolvedDomain.uppercase()}"
+                } else {
+                    existing.subtitle
+                }
+                val upgradedBody = if (existing.body.length < 40 && media.resolvedSummary.isNotBlank()) {
+                    media.resolvedSummary.take(360)
+                } else {
+                    existing.body
+                }
+                return existing.copy(
+                    imageUrl = media.imageUrl.ifBlank { existing.imageUrl },
+                    sources = upgradedSources,
+                    primaryUrl = upgradedPrimary,
+                    subtitle = upgradedSubtitle,
+                    body = upgradedBody,
+                    isResolvingMedia = false
+                )
+            }
+
             val curWeb = JarvisHudRepository.webIntelFlow.value
-            if (curWeb?.id == cardId && curWeb.imageUrl.isBlank()) {
-                JarvisHudRepository.setWebIntel(curWeb.copy(imageUrl = thumbUrl))
+            if (curWeb?.id == cardId) {
+                JarvisHudRepository.setWebIntel(applyMedia(curWeb))
             }
             val curActive = JarvisHudRepository.activeCardFlow.value
-            if (curActive?.id == cardId && curActive.imageUrl.isBlank()) {
-                JarvisHudRepository.setActiveCard(curActive.copy(imageUrl = thumbUrl))
+            if (curActive?.id == cardId) {
+                JarvisHudRepository.setActiveCard(applyMedia(curActive))
             }
         }
     }
@@ -235,10 +352,10 @@ object JarvisHudOverlayController {
         location: ExactLocationCardState,
         isAppInForeground: Boolean = false
     ) {
+        JarvisHudRepository.setSpotlightOverride(null)
         JarvisHudRepository.setLocation(location)
         val card = JarvisHudCardClassifier.fromLocationCard(location)
         showCard(context, card, isAppInForeground = isAppInForeground)
-        // Fetch live Open-Meteo weather for the newly locked GPS coordinates
         val lat = location.latitude
         val lon = location.longitude
         if (lat != null && lon != null) {
@@ -260,22 +377,30 @@ object JarvisHudOverlayController {
         isError: Boolean,
         isAppInForeground: Boolean = false
     ) {
-        val card = JarvisHudCardClassifier.fromToolResult(
+        val baseCard = JarvisHudCardClassifier.fromToolResult(
             toolName = toolName,
             args = args,
             responseText = responseText,
             chatNotice = chatNotice,
             isError = isError
         ) ?: return
+        val card = if (baseCard.type == JarvisHudCardType.WEB_SEARCH) {
+            baseCard.copy(isResolvingMedia = true)
+        } else {
+            baseCard
+        }
+        JarvisHudRepository.setSpotlightOverride(null)
         if (card.type == JarvisHudCardType.WEB_SEARCH) {
             JarvisHudRepository.setWebIntel(card)
-            resolveAndAttachThumbnailAsync(card.id, card.title, card.sources)
+            resolveAndAttachMediaAsync(card.id, card.title, card.sources)
         }
         if (card.type == JarvisHudCardType.SYSTEM_INFO) {
             scope.launch(Dispatchers.IO) {
                 val hist = JarvisHudRepository.telemetryFlow.value.pingHistory
                 val ping = JarvisHudLiveDataEngine.measurePingMs()
-                JarvisHudRepository.setTelemetry(JarvisHudLiveDataEngine.readSystemTelemetry(context.applicationContext, hist, ping))
+                JarvisHudRepository.setTelemetry(
+                    JarvisHudLiveDataEngine.readSystemTelemetry(context.applicationContext, hist, ping)
+                )
             }
         }
         showCard(context, card, isAppInForeground = isAppInForeground)
@@ -366,7 +491,7 @@ object JarvisHudOverlayController {
                         onOpenUrl = { url -> openUrlSafe(appCtx, url) },
                         onMicPortalClick = { onMicPortalAction?.invoke() },
                         onMinimize = {
-                            // Runtime-only minimize: NEVER overwrite saved config.displayMode in SharedPreferences
+                            // Runtime-only minimize: NEVER overwrite saved config.displayMode
                             isMinimizedCapsuleFlow.value = true
                             isFullScreenOverlayFlow.value = false
                             autoFadeJob?.cancel()
@@ -434,7 +559,7 @@ object JarvisHudOverlayController {
             params.y = 0
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 params.flags = params.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-                params.blurBehindRadius = 60
+                params.blurBehindRadius = 64
             }
         } else {
             params.height = WindowManager.LayoutParams.WRAP_CONTENT
@@ -572,6 +697,7 @@ private fun JarvisHudOverlayHost(
     val telemetry by JarvisHudRepository.telemetryFlow.collectAsState()
     val weather by JarvisHudRepository.weatherFlow.collectAsState()
     val phase by JarvisHudRepository.assistantPhaseFlow.collectAsState()
+    val spotlightOverride by JarvisHudRepository.spotlightOverrideFlow.collectAsState()
     val fadeProgress by fadeProgressFlow.collectAsState()
     val theme = config.resolvedTheme(isPaid)
 
@@ -585,6 +711,8 @@ private fun JarvisHudOverlayHost(
             location = location,
             telemetry = telemetry,
             weather = weather,
+            spotlightOverride = spotlightOverride,
+            onSelectSpotlight = { JarvisHudRepository.setSpotlightOverride(it) },
             voiceLevelProvider = voiceLevelProvider,
             onOpenUrl = onOpenUrl,
             onMicPortalClick = onMicPortalClick,

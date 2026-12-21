@@ -3,8 +3,8 @@
 > **Single Source of Truth** for all **85 declared tools** in Venom AI (`com.venomai.free`).
 > Read this file before adding any new tool (`AGENTS.md` Section 1) to prevent name/trigger collisions and maintain Free/Paid entitlement parity.
 
-- **Total Declared Tools:** `85` (`77` in `GeminiLiveClient.kt` + `8` in `AppToolRegistry.kt`)
-- **Compact Live Set (Gemini 4 Live / 3.8 Live 65K-TPM):** `25` core tools (`GeminiLiveClient.buildCompactLiveToolsJsonArray`)
+- **Total Declared Tools:** `93` (`85` in `GeminiLiveClient.kt` + `8` in `AppToolRegistry.kt`)
+- **Compact Live Set (Gemini 4 Live / 3.8 Live 65K-TPM):** `39` core tools (`GeminiLiveClient.buildCompactLiveToolsJsonArray` — now includes `get_device_info`, `get_storage_info`, `smart_thermal_cooling_guard`, and `get_network_info`!)
 - **CI Test Gate:** `.github/workflows/build-release.yml` runs `gradle testDebugUnitTest assembleDebug assembleRelease` (test fail = build fail).
 - **Automated Baseline Suite:** `app/src/test/java/com/venomai/free/AllToolsBaselineRegistryTest.kt`
 
@@ -59,7 +59,7 @@
 | 45 | `productivity_media_gateway` | Smart Gateways & Coding | `VenomToolRegistry.kt, WhatsAppVoiceGateway.kt, ImageGenerateController.kt` | Gateway-dependent (Accessibility / Location / Storage) | Free (All Plans) | Voice gateway trigger + unit tests |
 | 46 | `weather_travel_gateway` | Smart Gateways & Coding | `VenomToolRegistry.kt, WhatsAppVoiceGateway.kt, ImageGenerateController.kt` | Gateway-dependent (Accessibility / Location / Storage) | Free (All Plans) | Voice gateway trigger + unit tests |
 | 47 | `get_device_info` | Phase 1-2 System & Thermal | `DeviceToolsExecutor.kt, ThermalCoolingEngine.kt` | WRITE_SETTINGS / BLUETOOTH / ACCESS_NETWORK_STATE | Free (All Plans) | Voice check + Settings Hub Thermal/Monitor screens |
-| 48 | `get_storage_info` | Phase 1-2 System & Thermal | `DeviceToolsExecutor.kt, ThermalCoolingEngine.kt` | WRITE_SETTINGS / BLUETOOTH / ACCESS_NETWORK_STATE | Free (All Plans) | Voice check + Settings Hub Thermal/Monitor screens |
+| 48 | `get_storage_info` | Phase 1-2 System & Thermal | `DeviceToolsExecutor.kt, DeviceDiagnosticsAnalyzer.kt` | StatFs (always); optional All Files Access for folder breakdown | Free (All Plans) | Voice: `storage analyze karo` / `get_storage_info(action='analyze')` + Compact Live Set |
 | 49 | `auto_update_app` | Phase 1-2 System & Thermal | `DeviceToolsExecutor.kt, ThermalCoolingEngine.kt` | WRITE_SETTINGS / BLUETOOTH / ACCESS_NETWORK_STATE | Free (All Plans) | Voice check + Settings Hub Thermal/Monitor screens |
 | 50 | `proactive_screen_companion` | Screen Vision & Automation | `VenomToolRegistry.kt, VenomAccessibilityService.kt, VenomViewModel.kt` | Accessibility Service + Overlay (when ON) | Free (All Plans) | Unit: ScreenVisionAndPronounFixTest + live SCREEN ON/OFF |
 | 51 | `get_network_info` | Phase 1-2 System & Thermal | `DeviceToolsExecutor.kt, ThermalCoolingEngine.kt` | WRITE_SETTINGS / BLUETOOTH / ACCESS_NETWORK_STATE | Free (All Plans) | Voice check + Settings Hub Thermal/Monitor screens |
@@ -67,7 +67,7 @@
 | 53 | `set_stream_volume` | Phase 1-2 System & Thermal | `DeviceToolsExecutor.kt, ThermalCoolingEngine.kt` | WRITE_SETTINGS / BLUETOOTH / ACCESS_NETWORK_STATE | Free (All Plans) | Voice check + Settings Hub Thermal/Monitor screens |
 | 54 | `open_system_settings_panel` | Phase 1-2 System & Thermal | `DeviceToolsExecutor.kt, ThermalCoolingEngine.kt` | WRITE_SETTINGS / BLUETOOTH / ACCESS_NETWORK_STATE | Free (All Plans) | Voice check + Settings Hub Thermal/Monitor screens |
 | 55 | `audio_routing_and_bt_info` | Phase 1-2 System & Thermal | `DeviceToolsExecutor.kt, ThermalCoolingEngine.kt` | WRITE_SETTINGS / BLUETOOTH / ACCESS_NETWORK_STATE | Free (All Plans) | Voice check + Settings Hub Thermal/Monitor screens |
-| 56 | `smart_thermal_cooling_guard` | Phase 1-2 System & Thermal | `DeviceToolsExecutor.kt, ThermalCoolingEngine.kt` | WRITE_SETTINGS / BLUETOOTH / ACCESS_NETWORK_STATE | Free (All Plans) | Voice check + Settings Hub Thermal/Monitor screens |
+| 56 | `smart_thermal_cooling_guard` | Phase 1-2 System & Thermal | `DeviceToolsExecutor.kt, ThermalCoolingEngine.kt, DeviceDiagnosticsAnalyzer.kt` | BatteryManager / PowerManager API 29-30+ (no extra perms) | Free (All Plans) | Voice: `phone temperature analyze karo` / `smart_thermal_cooling_guard(action='analyze')` + Compact Live Set |
 | 57 | `get_calendar_agenda` | Phase 3 Productivity | `ProductivityToolsEngine.kt, DeviceToolsExecutor.kt, MonitorControlScreens.kt` | READ/WRITE_CALENDAR (calendar), Storage (docs) | Free (All Plans) | Unit: Phase3ExpansionToolsTest + Productivity Hub |
 | 58 | `morning_daily_briefing` | Phase 3 Productivity | `ProductivityToolsEngine.kt, DeviceToolsExecutor.kt, MonitorControlScreens.kt` | READ/WRITE_CALENDAR (calendar), Storage (docs) | Free (All Plans) | Unit: Phase3ExpansionToolsTest + Productivity Hub |
 | 59 | `focus_pomodoro_coach` | Phase 3 Productivity | `ProductivityToolsEngine.kt, DeviceToolsExecutor.kt, MonitorControlScreens.kt` | READ/WRITE_CALENDAR (calendar), Storage (docs) | Free (All Plans) | Unit: Phase3ExpansionToolsTest + Productivity Hub |

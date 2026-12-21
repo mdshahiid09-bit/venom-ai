@@ -54,6 +54,14 @@ object JarvisHudRepository {
     private val _assistantPhaseFlow = MutableStateFlow(JarvisAssistantPhase.IDLE)
     val assistantPhaseFlow: StateFlow<JarvisAssistantPhase> = _assistantPhaseFlow.asStateFlow()
 
+    /** Active context spotlight panel inside FULL_SCREEN_JARVIS (null = auto-selected). */
+    private val _spotlightOverrideFlow = MutableStateFlow<JarvisHudCardType?>(null)
+    val spotlightOverrideFlow: StateFlow<JarvisHudCardType?> = _spotlightOverrideFlow.asStateFlow()
+
+    fun setSpotlightOverride(type: JarvisHudCardType?) {
+        _spotlightOverrideFlow.value = type
+    }
+
     fun init(context: Context) {
         if (prefs != null) return
         synchronized(this) {
@@ -63,7 +71,21 @@ object JarvisHudRepository {
             val raw = sp.getString(KEY_CONFIG_JSON, null)
             if (!raw.isNullOrBlank()) {
                 runCatching { json.decodeFromString<JarvisHudConfig>(raw) }
-                    .onSuccess { _configFlow.value = it }
+                    .onSuccess { decoded ->
+                        val migrated = if (decoded.configVersion < JarvisHudConfig.CURRENT_CONFIG_VERSION) {
+                            decoded.copy(
+                                configVersion = JarvisHudConfig.CURRENT_CONFIG_VERSION,
+                                displayMode = JarvisHudDisplayMode.FULL_SCREEN_JARVIS,
+                                autoFadeSeconds = 0,
+                                glassOpacity = decoded.glassOpacity.coerceAtLeast(0.88f)
+                            ).also { fixed ->
+                                runCatching { sp.edit().putString(KEY_CONFIG_JSON, json.encodeToString(fixed)).apply() }
+                            }
+                        } else {
+                            decoded
+                        }
+                        _configFlow.value = migrated
+                    }
             }
         }
     }
@@ -71,7 +93,8 @@ object JarvisHudRepository {
     fun updateConfig(transform: (JarvisHudConfig) -> JarvisHudConfig) {
         val next = transform(_configFlow.value).let { cfg ->
             cfg.copy(
-                glassOpacity = cfg.glassOpacity.coerceIn(0.55f, 0.96f),
+                configVersion = JarvisHudConfig.CURRENT_CONFIG_VERSION,
+                glassOpacity = cfg.glassOpacity.coerceIn(0.65f, 0.96f),
                 cardScale = cfg.cardScale.coerceIn(0.85f, 1.15f),
                 autoFadeSeconds = if (cfg.autoFadeSeconds <= 0) 0 else cfg.autoFadeSeconds.coerceIn(4, 25)
             )

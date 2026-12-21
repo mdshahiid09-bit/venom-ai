@@ -45,14 +45,27 @@ object JarvisHudLiveDataEngine {
 
     private val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .connectTimeout(6, TimeUnit.SECONDS)
-            .readTimeout(8, TimeUnit.SECONDS)
+            .connectTimeout(7, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
             .build()
     }
 
+    private const val BROWSER_USER_AGENT =
+        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+
     private val json = Json { ignoreUnknownKeys = true }
 
-    private val thumbnailCache = object : LruCache<String, Bitmap>(4) {}
+    private val thumbnailCache = object : LruCache<String, Bitmap>(8) {}
+
+    data class WebIntelMediaResult(
+        val imageUrl: String = "",
+        val resolvedTitle: String = "",
+        val resolvedSummary: String = "",
+        val resolvedUrl: String = "",
+        val resolvedDomain: String = ""
+    )
 
     /**
      * Reads real Battery %, Charging state, Battery Temperature (°C), and RAM usage (%) directly
@@ -319,22 +332,29 @@ object JarvisHudLiveDataEngine {
     }
 
     private val OG_IMAGE_META_REGEX = Regex(
-        """<meta[^>]+(?:property|name)\s*=\s*["'](?:og:image|twitter:image)["'][^>]+content\s*=\s*["']([^"']+)["']""",
+        """<meta[^>]+(?:property|name)\s*=\s*["'](?:og:image:secure_url|og:image|twitter:image:src|twitter:image)["'][^>]+content\s*=\s*["']([^"']+)["']""",
         setOf(RegexOption.IGNORE_CASE)
     )
     private val OG_IMAGE_REV_REGEX = Regex(
-        """<meta[^>]+content\s*=\s*["']([^"']+)["'][^>]+(?:property|name)\s*=\s*["'](?:og:image|twitter:image)["']""",
+        """<meta[^>]+content\s*=\s*["']([^"']+)["'][^>]+(?:property|name)\s*=\s*["'](?:og:image:secure_url|og:image|twitter:image:src|twitter:image)["']""",
+        setOf(RegexOption.IGNORE_CASE)
+    )
+    private val JSON_LD_IMAGE_REGEX = Regex(
+        """"image"\s*:\s*(?:\[\s*)?["'](https://[^"']+\.(?:jpg|jpeg|png|webp)[^"']*)["']""",
         setOf(RegexOption.IGNORE_CASE)
     )
 
     /**
-     * Pure HTTPS-only `og:image` / `twitter:image` extractor (returns "" on non-HTTPS or malformed tags).
+     * Pure HTTPS-only `og:image` / `twitter:image` / JSON-LD extractor with relative URL resolution.
+     * Returns "" on non-HTTPS, data:, or malformed tags.
      */
-    fun extractOgImageUrl(html: String?): String {
+    fun extractOgImageUrl(html: String?, baseUrl: String = ""): String {
         if (html.isNullOrBlank()) return ""
-        val raw = (OG_IMAGE_META_REGEX.find(html) ?: OG_IMAGE_REV_REGEX.find(html))
+        val raw = (OG_IMAGE_META_REGEX.find(html)
+            ?: OG_IMAGE_REV_REGEX.find(html)
+            ?: JSON_LD_IMAGE_REGEX.find(html))
             ?.groupValues?.getOrNull(1)?.trim().orEmpty()
-        return sanitizeHttpsUrl(raw)
+        return resolveAndSanitizeHttpsUrl(raw, baseUrl)
     }
 
     /**
@@ -350,6 +370,53 @@ object JarvisHudLiveDataEngine {
         return sanitizeHttpsUrl(raw)
     }
 
+    /**
+     * Pure parser for MediaWiki `generator=search&prop=pageimages|extracts` API response.
+     * Returns the best real HTTPS thumbnail + article extract + canonical URL (zero fabricated data).
+     */
+    fun extractWikipediaSearchResult(rawJson: String?): WebIntelMediaResult? {
+        if (rawJson.isNullOrBlank()) return null
+        return runCatching {
+            val root = json.parseToJsonElement(rawJson).jsonObject
+            val pages = root["query"]?.jsonObject?.get("pages")?.jsonObject ?: return@runCatching null
+            val sorted = pages.values
+                .mapNotNull { runCatching { it.jsonObject }.getOrNull() }
+                .sortedBy { it["index"]?.jsonPrimitive?.intOrNull ?: 99 }
+            val best = sorted.firstOrNull {
+                sanitizeHttpsUrl(it["thumbnail"]?.jsonObject?.get("source")?.jsonPrimitive?.content.orEmpty()).isNotBlank()
+            } ?: sorted.firstOrNull() ?: return@runCatching null
+
+            val title = best["title"]?.jsonPrimitive?.content.orEmpty().trim()
+            val extract = best["extract"]?.jsonPrimitive?.content.orEmpty().replace(Regex("\\s+"), " ").trim()
+            val thumb = sanitizeHttpsUrl(best["thumbnail"]?.jsonObject?.get("source")?.jsonPrimitive?.content.orEmpty())
+            val slug = runCatching { URLEncoder.encode(title.replace(' ', '_'), "UTF-8") }.getOrDefault("")
+            val articleUrl = if (slug.isNotBlank()) "https://en.wikipedia.org/wiki/$slug" else ""
+            if (title.isBlank() && thumb.isBlank()) return@runCatching null
+            WebIntelMediaResult(
+                imageUrl = thumb,
+                resolvedTitle = title,
+                resolvedSummary = extract,
+                resolvedUrl = articleUrl,
+                resolvedDomain = if (articleUrl.isNotBlank()) "en.wikipedia.org" else ""
+            )
+        }.getOrNull()
+    }
+
+    private fun resolveAndSanitizeHttpsUrl(raw: String, baseUrl: String): String {
+        val clean = raw.trim().replace("&amp;", "&")
+        if (clean.isBlank() || clean.startsWith("data:", true) || clean.startsWith("javascript:", true)) return ""
+        if (clean.startsWith("https://", true)) return sanitizeHttpsUrl(clean)
+        if (clean.startsWith("http://", true)) return "" // refuse insecure http images
+        if (clean.startsWith("//")) return sanitizeHttpsUrl("https:$clean")
+        if (clean.startsWith("/") && baseUrl.startsWith("https://", true)) {
+            return runCatching {
+                val uri = java.net.URI(baseUrl)
+                sanitizeHttpsUrl("https://${uri.host}$clean")
+            }.getOrDefault("")
+        }
+        return ""
+    }
+
     private fun sanitizeHttpsUrl(raw: String): String {
         val clean = raw.trim().replace("&amp;", "&")
         return if (clean.startsWith("https://", ignoreCase = true) && clean.length > 10 && !clean.contains(" ")) {
@@ -360,50 +427,113 @@ object JarvisHudLiveDataEngine {
     }
 
     /**
-     * Bounded IO-safe thumbnail URL resolver: tries real `og:image` from grounded source pages first,
-     * then falls back to Wikipedia REST summary thumbnail for entity queries. Never fabricates URLs.
+     * Resolves real source images (following Gemini `grounding-api-redirect` URLs cleanly) and falls
+     * back to Wikipedia MediaWiki Search + PageImages API for Hinglish/English entity queries.
+     * Never fabricates URLs or bypasses CAPTCHAs.
      */
-    suspend fun resolveRealThumbnailUrl(
+    suspend fun resolveWebIntelMedia(
         query: String,
         sources: List<SearchSourceLink>
-    ): String = withContext(Dispatchers.IO) {
-        sources.take(2).forEach { src ->
+    ): WebIntelMediaResult = withContext(Dispatchers.IO) {
+        var firstResolvedDomain = ""
+        var firstResolvedUrl = ""
+
+        // 1) Try grounded source URLs (follows Vertex grounding redirects to real publisher pages)
+        for (src in sources.take(3)) {
             val url = sanitizeHttpsUrl(src.url)
-            if (url.isNotBlank()) {
-                val found = runCatching {
-                    httpClient.newCall(
-                        Request.Builder().url(url).header("User-Agent", "VenomAI/1.0").get().build()
-                    ).execute().use { resp ->
-                        if (!resp.isSuccessful) return@use ""
-                        val ct = resp.header("Content-Type").orEmpty()
-                        if (!ct.contains("text/html", ignoreCase = true)) return@use ""
-                        val chars = resp.body?.source()?.let { src ->
-                            runCatching { src.request(98_304L) }
-                            val avail = minOf(src.buffer.size, 98_304L)
-                            if (avail > 0L) src.buffer.readUtf8(avail) else ""
-                        }.orEmpty()
-                        extractOgImageUrl(chars)
+            if (url.isBlank()) continue
+            val hit = runCatching {
+                httpClient.newCall(
+                    Request.Builder()
+                        .url(url)
+                        .header("User-Agent", BROWSER_USER_AGENT)
+                        .header("Accept", "text/html,application/xhtml+xml")
+                        .get()
+                        .build()
+                ).execute().use { resp ->
+                    val finalUrl = resp.request.url.toString()
+                    val finalHost = resp.request.url.host.removePrefix("www.").lowercase()
+                    if (firstResolvedUrl.isBlank() && finalHost != "vertexaisearch.cloud.google.com") {
+                        firstResolvedUrl = finalUrl
+                        firstResolvedDomain = finalHost
                     }
-                }.getOrDefault("")
-                if (found.isNotBlank()) return@withContext found
-            }
+                    if (!resp.isSuccessful) return@use null
+                    val ct = resp.header("Content-Type").orEmpty()
+                    if (!ct.contains("text/html", ignoreCase = true)) return@use null
+                    val html = resp.body?.source()?.let { s ->
+                        runCatching { s.request(262_144L) }
+                        val avail = minOf(s.buffer.size, 262_144L)
+                        if (avail > 0L) s.buffer.readUtf8(avail) else ""
+                    }.orEmpty()
+                    val ogImg = extractOgImageUrl(html, finalUrl)
+                    if (ogImg.isNotBlank()) {
+                        WebIntelMediaResult(
+                            imageUrl = ogImg,
+                            resolvedUrl = finalUrl,
+                            resolvedDomain = finalHost
+                        )
+                    } else null
+                }
+            }.getOrNull()
+            if (hit != null && hit.imageUrl.isNotBlank()) return@withContext hit
         }
 
-        val cleanQuery = query.trim()
-            .replace(Regex("(?i)\\b(kaun hai|kya hai|who is|what is|latest|news|about|tell me)\\b"), "")
-            .trim()
-            .take(80)
-        if (cleanQuery.length < 3) return@withContext ""
-        val encoded = runCatching { URLEncoder.encode(cleanQuery, "UTF-8").replace("+", "_") }.getOrDefault("")
-        if (encoded.isBlank()) return@withContext ""
-        val wikiUrl = "https://en.wikipedia.org/api/rest_v1/page/summary/$encoded"
+        // 2) Fallback: official Wikipedia MediaWiki Search + PageImages API (handles Hinglish/English queries!)
+        val normalized = JarvisHudCardClassifier.normalizeEntitySearchQuery(query)
+        val wikiHit = if (normalized.length >= 2) fetchWikipediaSearch(normalized) else null
+        if (wikiHit != null) {
+            return@withContext wikiHit.copy(
+                resolvedUrl = wikiHit.resolvedUrl.ifBlank { firstResolvedUrl },
+                resolvedDomain = wikiHit.resolvedDomain.ifBlank { firstResolvedDomain }
+            )
+        }
+
+        // 3) Return resolved real source domain/URL even if publisher has no og:image
+        WebIntelMediaResult(
+            resolvedUrl = firstResolvedUrl,
+            resolvedDomain = firstResolvedDomain
+        )
+    }
+
+    suspend fun fetchWikipediaSearch(cleanQuery: String): WebIntelMediaResult? = withContext(Dispatchers.IO) {
+        val encoded = runCatching { URLEncoder.encode(cleanQuery.trim(), "UTF-8") }.getOrDefault("")
+        if (encoded.isBlank()) return@withContext null
+        val wikiUrl = "https://en.wikipedia.org/w/api.php" +
+            "?action=query&generator=search&gsrsearch=$encoded&gsrlimit=4" +
+            "&prop=pageimages|extracts&piprop=thumbnail&pithumbsize=640" +
+            "&exintro=1&explaintext=1&exsentences=2&format=json"
         runCatching {
             httpClient.newCall(
-                Request.Builder().url(wikiUrl).header("User-Agent", "VenomAI/1.0").get().build()
+                Request.Builder()
+                    .url(wikiUrl)
+                    .header("User-Agent", "VenomAI-Android/1.0 (https://github.com/mdshahiid09-bit/venom-ai)")
+                    .get()
+                    .build()
             ).execute().use { resp ->
-                if (!resp.isSuccessful) "" else extractWikipediaThumbnailUrl(resp.body?.string())
+                if (!resp.isSuccessful) null else extractWikipediaSearchResult(resp.body?.string())
             }
-        }.getOrDefault("")
+        }.getOrNull()
+    }
+
+    suspend fun resolveLiveWebCard(query: String): JarvisHudCardData? = withContext(Dispatchers.IO) {
+        val clean = query.trim()
+        if (clean.length < 2) return@withContext null
+        val normalized = JarvisHudCardClassifier.normalizeEntitySearchQuery(clean)
+        val wiki = fetchWikipediaSearch(normalized) ?: return@withContext null
+        val sources = if (wiki.resolvedUrl.isNotBlank()) {
+            listOf(SearchSourceLink(title = wiki.resolvedDomain.ifBlank { "Wikipedia" }, url = wiki.resolvedUrl))
+        } else emptyList()
+        JarvisHudCardData(
+            id = "web_live_${System.currentTimeMillis()}",
+            type = JarvisHudCardType.WEB_SEARCH,
+            title = wiki.resolvedTitle.ifBlank { clean },
+            subtitle = if (wiki.resolvedDomain.isNotBlank()) "SOURCE: ${wiki.resolvedDomain.uppercase()}" else "LIVE WEB INTELLIGENCE",
+            body = wiki.resolvedSummary.ifBlank { "Verified source found for $clean." }.take(340),
+            imageUrl = wiki.imageUrl,
+            sources = sources,
+            primaryUrl = wiki.resolvedUrl,
+            isLiveIndicator = true
+        )
     }
 
     /**
@@ -416,10 +546,16 @@ object JarvisHudLiveDataEngine {
             thumbnailCache.get(clean)?.let { return@withContext it }
         }
         val bytes = runCatching {
-            httpClient.newCall(Request.Builder().url(clean).get().build()).execute().use { resp ->
+            httpClient.newCall(
+                Request.Builder()
+                    .url(clean)
+                    .header("User-Agent", BROWSER_USER_AGENT)
+                    .get()
+                    .build()
+            ).execute().use { resp ->
                 if (!resp.isSuccessful) return@use null
                 val len = resp.body?.contentLength() ?: 0L
-                if (len > 4_000_000L) return@use null
+                if (len > 5_000_000L) return@use null
                 resp.body?.bytes()
             }
         }.getOrNull() ?: return@withContext null
@@ -428,7 +564,7 @@ object JarvisHudLiveDataEngine {
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
         var sample = 1
-        while (maxDim / sample > 512) sample *= 2
+        while (maxDim / sample > 720) sample *= 2
 
         val decoded = runCatching {
             BitmapFactory.decodeByteArray(

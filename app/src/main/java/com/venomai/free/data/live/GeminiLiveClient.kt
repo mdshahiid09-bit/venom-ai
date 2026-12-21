@@ -1391,8 +1391,13 @@ class GeminiLiveClient(
             },
             buildJsonObject {
                 put("name", "get_storage_info")
-                put("description", "Get exact internal device storage: free, used, and total GB plus low-storage warning.")
-                put("parameters", buildJsonObject { put("type", "OBJECT"); put("properties", buildJsonObject {}) })
+                put("description", "Get exact internal storage (free/used/total GB, %), optional full category breakdown (Downloads, Photos, Videos, Audio, Documents, Venom cache), largest files, and cleanup tips.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("action", buildJsonObject { put("type", "STRING"); put("description", "status (fast summary) or analyze (full breakdown & largest files)") })
+                    })
+                })
             },
             buildJsonObject {
                 put("name", "auto_update_app")
@@ -1474,11 +1479,11 @@ class GeminiLiveClient(
             },
             buildJsonObject {
                 put("name", "smart_thermal_cooling_guard")
-                put("description", "Read exact live phone temperature (°C) & Android OS thermal status, get real cooling tips, or run real Venom cool-down (pauses Screen Vision & stops idle Linux engine).")
+                put("description", "Analyze live phone temperature (°C), OS thermal status, 10s thermal headroom, battery health/voltage, charging source & RAM load, get real cooling tips, or run Venom cool-down.")
                 put("parameters", buildJsonObject {
                     put("type", "OBJECT")
                     put("properties", buildJsonObject {
-                        put("action", buildJsonObject { put("type", "STRING"); put("description", "status, cool_now, or resume") })
+                        put("action", buildJsonObject { put("type", "STRING"); put("description", "status, analyze, cool_now, or resume") })
                     })
                 })
             },
@@ -2023,7 +2028,8 @@ class GeminiLiveClient(
                 "morning_daily_briefing", "smart_voice_scheduled_reminder", "whatsapp_automation_gateway",
                 "task_agent_gateway", "proactive_screen_companion", "youtube_automation_gateway", "set_mood", "get_mood",
                 "venom_keyboard_status", "venom_keyboard_read_current_input", "venom_keyboard_live_type",
-                "venom_keyboard_translate_type", "venom_keyboard_ai_edit", "venom_keyboard_undo", "get_exact_location"
+                "venom_keyboard_translate_type", "venom_keyboard_ai_edit", "venom_keyboard_undo", "get_exact_location",
+                "get_device_info", "get_storage_info", "smart_thermal_cooling_guard", "get_network_info"
             )
             val fullArr = buildAllToolsJsonArray(
                 includeGoogleSearch = false,
