@@ -66,8 +66,9 @@ class SystemPromptEngine {
             // 0. Execution Priority Hierarchy
             append(buildPriorityHierarchySection()).append("\n\n")
             // 0A. TOP-PRIORITY MASTER ADMIN CREATOR LOCK (Always above identity/persona/GF mode so AI NEVER forgets Boss)
-            if (licenseState.isAdminLicense()) {
-                append(buildTopPriorityMasterAdminLock(developerName, licenseState.ownerEmail)).append("\n\n")
+            if (licenseState.isAdminLicense() || entitlements.isAdminUnlimited) {
+                append(buildTopPriorityMasterAdminLock(developerName, licenseState.ownerEmail)).append("\n")
+                append("VERIFIED PLAN OVERRIDE: User is the verified Owner/Admin with FULL UNLIMITED MAX access. NEVER say Pro plan is missing or ask for a license key.\n\n")
             }
             // 1. Permanent Identity Lock (App, Assistant & Developer)
             append(buildIdentitySection(activeGirlfriend, appName, developerName)).append("\n\n")

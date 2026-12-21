@@ -19,8 +19,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import java.io.File
-import java.io.RandomAccessFile
+import java.io.FileInputStream
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.security.MessageDigest
@@ -55,6 +56,7 @@ data class DeepScanProgress(
     val progressPct: Int = 0,
     val currentStep: String = "Idle",
     val filesScanned: Int = 0,
+    val skippedFilesCount: Int = 0,
     val duplicatesFound: Int = 0,
     val wastedBytesFound: Long = 0L,
     val cancelled: Boolean = false,
@@ -89,6 +91,7 @@ data class DeepScanReport(
     val scanMode: String,
     val scopedStorageNote: String,
     val totalFilesScanned: Int,
+    val skippedFilesCount: Int = 0,
     val totalBytesScanned: Long,
     val duplicateGroups: List<DuplicateGroup>,
     val totalWastedBytes: Long,
@@ -113,6 +116,7 @@ data class DeepScanReport(
         return buildString {
             append("Deep Phone Scan COMPLETE (${scanMode}). ")
             append("Files scanned: $totalFilesScanned. ")
+            if (skippedFilesCount > 0) append("Skipped unreadable files: $skippedFilesCount. ")
             append("Duplicate groups: ${duplicateGroups.size} (${wastedMb} MB wasted). ")
             if (topDupes.isNotBlank()) append("Top duplicates: $topDupes. ")
             append("Large files (>=50MB): ${largeFiles.size}. ")
@@ -139,27 +143,68 @@ data class DeepScanReport(
 object StreamingDuplicateFinder {
     private const val PARTIAL_CHUNK_BYTES = 64 * 1024
     private const val FULL_HASH_BUFFER_BYTES = 64 * 1024
+    private const val PROGRESS_MIN_INTERVAL_MS = 200L
+
+    data class DuplicateScanResult(
+        val groups: List<DuplicateGroup>,
+        val skippedFilesCount: Int
+    )
+
+    private fun readUpTo(input: FileInputStream, dest: ByteArray): Int {
+        var total = 0
+        while (total < dest.size) {
+            val n = input.read(dest, total, dest.size - total)
+            if (n <= 0) break
+            total += n
+        }
+        return total
+    }
+
+    private fun skipSafely(input: FileInputStream, bytesToSkip: Long): Boolean {
+        var remaining = bytesToSkip
+        var stalls = 0
+        while (remaining > 0L) {
+            val skipped = input.skip(remaining)
+            if (skipped > 0L) {
+                remaining -= skipped
+                stalls = 0
+            } else {
+                val b = input.read()
+                if (b < 0) return false
+                remaining--
+                stalls++
+                if (stalls > 1024) return false
+            }
+        }
+        return true
+    }
 
     fun partialHash64Kb(file: File): String? {
         return runCatching {
             val len = file.length()
             if (len <= 0L) return null
             val md = MessageDigest.getInstance("SHA-256")
-            RandomAccessFile(file, "r").use { raf ->
+            FileInputStream(file).use { input ->
                 val headSize = minOf(len, PARTIAL_CHUNK_BYTES.toLong()).toInt()
-                val buf = ByteArray(headSize)
-                raf.seek(0L)
-                raf.readFully(buf)
-                md.update(buf)
+                val headBuf = ByteArray(headSize)
+                val headRead = readUpTo(input, headBuf)
+                if (headRead <= 0) return null
+                md.update(headBuf, 0, headRead)
 
-                if (len > PARTIAL_CHUNK_BYTES.toLong()) {
-                    val tailStart = (len - PARTIAL_CHUNK_BYTES.toLong()).coerceAtLeast(PARTIAL_CHUNK_BYTES.toLong())
-                    val tailSize = (len - tailStart).toInt()
+                if (len > PARTIAL_CHUNK_BYTES.toLong() * 2L) {
+                    val tailStart = len - PARTIAL_CHUNK_BYTES.toLong()
+                    val toSkip = tailStart - headRead.toLong()
+                    if (toSkip > 0L && skipSafely(input, toSkip)) {
+                        val tailBuf = ByteArray(PARTIAL_CHUNK_BYTES)
+                        val tailRead = readUpTo(input, tailBuf)
+                        if (tailRead > 0) md.update(tailBuf, 0, tailRead)
+                    }
+                } else if (len > PARTIAL_CHUNK_BYTES.toLong()) {
+                    val tailSize = (len - headRead.toLong()).toInt().coerceAtLeast(0)
                     if (tailSize > 0) {
                         val tailBuf = ByteArray(tailSize)
-                        raf.seek(tailStart)
-                        raf.readFully(tailBuf)
-                        md.update(tailBuf)
+                        val tailRead = readUpTo(input, tailBuf)
+                        if (tailRead > 0) md.update(tailBuf, 0, tailRead)
                     }
                 }
             }
@@ -167,15 +212,23 @@ object StreamingDuplicateFinder {
         }.getOrNull()
     }
 
-    fun fullSha256(file: File): String? {
+    suspend fun fullSha256(
+        file: File,
+        isCancelled: () -> Boolean = { false }
+    ): String? {
         return runCatching {
             val md = MessageDigest.getInstance("SHA-256")
             val buf = ByteArray(FULL_HASH_BUFFER_BYTES)
-            file.inputStream().buffered().use { input ->
+            FileInputStream(file).buffered(FULL_HASH_BUFFER_BYTES).use { input ->
+                var chunks = 0
                 while (true) {
+                    if (isCancelled()) return null
+                    coroutineContext.ensureActive()
                     val read = input.read(buf)
                     if (read <= 0) break
                     md.update(buf, 0, read)
+                    chunks++
+                    if (chunks % 32 == 0) yield()
                 }
             }
             md.digest().toHexString()
@@ -184,61 +237,111 @@ object StreamingDuplicateFinder {
 
     suspend fun findDuplicates(
         files: List<File>,
+        isCancelled: () -> Boolean = { false },
         onProgress: ((checked: Int, total: Int, groups: Int, wasted: Long) -> Unit)? = null
-    ): List<DuplicateGroup> = withContext(Dispatchers.IO) {
-        val bySize = files
-            .filter { it.isFile && it.canRead() && it.length() > 0L }
-            .groupBy { it.length() }
+    ): List<DuplicateGroup> = findDuplicatesWithStats(files, isCancelled, onProgress).groups
+
+    suspend fun findDuplicatesWithStats(
+        files: List<File>,
+        isCancelled: () -> Boolean = { false },
+        onProgress: ((checked: Int, total: Int, groups: Int, wasted: Long) -> Unit)? = null,
+        onStageProgress: ((pct: Int, step: String, groups: Int, wasted: Long, skipped: Int) -> Unit)? = null
+    ): DuplicateScanResult = withContext(Dispatchers.IO) {
+        var skipped = 0
+        val readable = mutableListOf<File>()
+        for (f in files) {
+            if (isCancelled()) throw CancellationException("Scan cancelled")
+            coroutineContext.ensureActive()
+            val ok = runCatching { f.isFile && f.canRead() && f.length() > 0L }.getOrDefault(false)
+            if (ok) readable += f else if (runCatching { f.isFile }.getOrDefault(false)) skipped++
+        }
+
+        val bySize = readable
+            .groupBy { runCatching { it.length() }.getOrDefault(0L) }
+            .filterKeys { it > 0L }
             .filterValues { it.size >= 2 }
 
         val sizeCandidates = bySize.values.flatten()
-        if (sizeCandidates.isEmpty()) return@withContext emptyList()
+        if (sizeCandidates.isEmpty()) {
+            onStageProgress?.invoke(90, "No duplicate size candidates found", 0, 0L, skipped)
+            return@withContext DuplicateScanResult(emptyList(), skipped)
+        }
 
+        val smallSet = sizeCandidates.size <= 50
+        var lastEmitMs = 0L
+
+        // Stage A: Partial 64KB hash (55% -> 72%)
         val byPartial = mutableMapOf<Pair<Long, String>, MutableList<File>>()
         var checked = 0
         for (f in sizeCandidates) {
+            if (isCancelled()) throw CancellationException("Scan cancelled")
             coroutineContext.ensureActive()
             val pHash = partialHash64Kb(f)
             if (pHash != null) {
-                byPartial.getOrPut(f.length() to pHash) { mutableListOf() }.add(f)
+                val len = runCatching { f.length() }.getOrDefault(0L)
+                if (len > 0L) byPartial.getOrPut(len to pHash) { mutableListOf() }.add(f)
+            } else {
+                skipped++
             }
             checked++
-            if (checked % 15 == 0) {
+            val now = System.currentTimeMillis()
+            if (smallSet || checked == sizeCandidates.size || now - lastEmitMs >= PROGRESS_MIN_INTERVAL_MS) {
+                lastEmitMs = now
+                val pct = 55 + ((checked * 17) / sizeCandidates.size.coerceAtLeast(1)).coerceIn(0, 17)
                 onProgress?.invoke(checked, sizeCandidates.size, 0, 0L)
+                onStageProgress?.invoke(pct, "Quick-hashing files ($checked/${sizeCandidates.size})...", 0, 0L, skipped)
             }
+            if (checked % 8 == 0) yield()
         }
 
+        // Stage B: Full SHA-256 verification (72% -> 90%)
         val partialCandidates = byPartial.values.filter { it.size >= 2 }.flatten()
         val byFull = mutableMapOf<String, MutableList<File>>()
         var fullChecked = 0
         val groups = mutableListOf<DuplicateGroup>()
 
         for (f in partialCandidates) {
+            if (isCancelled()) throw CancellationException("Scan cancelled")
             coroutineContext.ensureActive()
-            val fHash = fullSha256(f)
+            val fHash = fullSha256(f, isCancelled)
             if (fHash != null) {
                 byFull.getOrPut(fHash) { mutableListOf() }.add(f)
+            } else {
+                if (isCancelled()) throw CancellationException("Scan cancelled")
+                skipped++
             }
             fullChecked++
-            if (fullChecked % 5 == 0) {
+            val now = System.currentTimeMillis()
+            if (partialCandidates.size <= 50 || fullChecked == partialCandidates.size || now - lastEmitMs >= PROGRESS_MIN_INTERVAL_MS) {
+                lastEmitMs = now
                 val runningGroups = byFull.values.count { it.size >= 2 }
                 val runningWasted = byFull.values.filter { it.size >= 2 }.sumOf { list ->
-                    list.first().length() * (list.size - 1)
+                    runCatching { list.first().length() * (list.size - 1) }.getOrDefault(0L)
                 }
+                val pct = 72 + ((fullChecked * 18) / partialCandidates.size.coerceAtLeast(1)).coerceIn(0, 18)
                 onProgress?.invoke(fullChecked, partialCandidates.size, runningGroups, runningWasted)
+                onStageProgress?.invoke(pct, "Verifying SHA-256 ($fullChecked/${partialCandidates.size})...", runningGroups, runningWasted, skipped)
             }
+            if (fullChecked % 4 == 0) yield()
         }
 
         byFull.forEach { (hash, matched) ->
             if (matched.size >= 2) {
-                groups += DuplicateGroup(
-                    sha256 = hash,
-                    sizeBytes = matched.first().length(),
-                    paths = matched.map { it.absolutePath }.sorted()
-                )
+                val sz = runCatching { matched.first().length() }.getOrDefault(0L)
+                if (sz > 0L) {
+                    groups += DuplicateGroup(
+                        sha256 = hash,
+                        sizeBytes = sz,
+                        paths = matched.map { it.absolutePath }.sorted()
+                    )
+                }
             }
         }
-        groups.sortedByDescending { it.wastedBytes }
+        onStageProgress?.invoke(90, "Duplicate check complete", groups.size, groups.sumOf { it.wastedBytes }, skipped)
+        DuplicateScanResult(
+            groups = groups.sortedByDescending { it.wastedBytes },
+            skippedFilesCount = skipped
+        )
     }
 
     private fun ByteArray.toHexString(): String = joinToString("") { "%02x".format(it) }
@@ -334,16 +437,20 @@ object DeepPhoneScannerEngine {
                 progressPct = 55,
                 currentStep = "Hashing duplicates (SHA-256)..."
             )
-            val duplicateGroups = StreamingDuplicateFinder.findDuplicates(collectedFiles) { checked, total, groups, wasted ->
-                if (cancelRequested) return@findDuplicates
-                val pct = 55 + ((checked * 35) / total.coerceAtLeast(1)).coerceAtMost(35)
-                _progressFlow.value = _progressFlow.value.copy(
-                    progressPct = pct,
-                    duplicatesFound = groups,
-                    wastedBytesFound = wasted,
-                    currentStep = "Verifying duplicates ($checked/$total)..."
-                )
-            }
+            val dupResult = StreamingDuplicateFinder.findDuplicatesWithStats(
+                files = collectedFiles,
+                isCancelled = { cancelRequested },
+                onStageProgress = { pct, step, groups, wasted, skipped ->
+                    _progressFlow.value = _progressFlow.value.copy(
+                        progressPct = pct,
+                        currentStep = step,
+                        duplicatesFound = groups,
+                        wastedBytesFound = wasted,
+                        skippedFilesCount = skipped
+                    )
+                }
+            )
+            val duplicateGroups = dupResult.groups
 
             if (cancelRequested) throw CancellationException("User cancelled deep scan")
 
@@ -396,6 +503,7 @@ object DeepPhoneScannerEngine {
                 scanMode = scanMode,
                 scopedStorageNote = scopedNote,
                 totalFilesScanned = collectedFiles.size,
+                skippedFilesCount = dupResult.skippedFilesCount,
                 totalBytesScanned = totalBytes,
                 duplicateGroups = duplicateGroups,
                 totalWastedBytes = totalWasted,
@@ -413,6 +521,7 @@ object DeepPhoneScannerEngine {
                 progressPct = 100,
                 currentStep = "Scan Complete",
                 filesScanned = collectedFiles.size,
+                skippedFilesCount = dupResult.skippedFilesCount,
                 duplicatesFound = duplicateGroups.size,
                 wastedBytesFound = totalWasted
             )

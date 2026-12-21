@@ -173,14 +173,15 @@ object PlanEntitlementEngine {
     fun resolve(
         licenseState: CustomerLicenseState,
         freePolicy: RemoteFreePlanPolicy = RemoteFreePlanPolicy(),
-        featureFlags: RemoteFeatureFlags = RemoteFeatureFlags()
+        featureFlags: RemoteFeatureFlags = RemoteFeatureFlags(),
+        isVerifiedAdmin: Boolean = false
     ): PlanEntitlements {
         val effectiveTier = if (licenseState.hasActivePaidOrEvalAccess()) {
             licenseState.planTier
         } else {
             PlanTier.FREE
         }
-        if (licenseState.isAdminLicense()) {
+        if (isVerifiedAdmin || licenseState.isAdminLicense()) {
             return PlanEntitlements(
                 effectivePlan = PlanTier.MAX,
                 isEvaluation = false,

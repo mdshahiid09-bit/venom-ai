@@ -124,4 +124,63 @@ class HomeGuardianAndToolsTest {
         assertEquals(2, deduped.size)
         assertTrue(deduped.all { it.startsWith("https://") })
     }
+
+    @Test
+    fun streamingDuplicateFinder_progressesPast55AndHandlesCancellation() = runBlocking {
+        val tempDir = Files.createTempDirectory("venom_dup_progress").toFile()
+        try {
+            val payload = ByteArray(150_000) { idx -> (idx % 251).toByte() }
+            val a = File(tempDir, "copy_a.bin").apply { writeBytes(payload) }
+            val b = File(tempDir, "copy_b.bin").apply { writeBytes(payload) }
+            val stages = mutableListOf<Int>()
+            val result = StreamingDuplicateFinder.findDuplicatesWithStats(
+                files = listOf(a, b),
+                isCancelled = { false },
+                onStageProgress = { pct, _, _, _, _ -> stages += pct }
+            )
+            assertEquals(1, result.groups.size)
+            assertTrue("Expected progress > 55 and reaching 90, got $stages", stages.any { it > 55 } && stages.last() == 90)
+
+            var cancelled = false
+            try {
+                StreamingDuplicateFinder.findDuplicatesWithStats(
+                    files = listOf(a, b),
+                    isCancelled = { true }
+                )
+            } catch (_: kotlinx.coroutines.CancellationException) {
+                cancelled = true
+            }
+            assertTrue("Expected CancellationException when cancelled", cancelled)
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun adminEntitlement_resolvesUnlimitedEvenWithoutLicenseKey() {
+        val emptyLic = com.venomai.free.data.model.CustomerLicenseState()
+        val freeEnt = com.venomai.free.data.model.PlanEntitlementEngine.resolve(emptyLic, isVerifiedAdmin = false)
+        assertEquals(com.venomai.free.data.model.PlanTier.FREE, freeEnt.effectivePlan)
+        assertFalse(freeEnt.isAdminUnlimited)
+
+        val adminEnt = com.venomai.free.data.model.PlanEntitlementEngine.resolve(emptyLic, isVerifiedAdmin = true)
+        assertEquals(com.venomai.free.data.model.PlanTier.MAX, adminEnt.effectivePlan)
+        assertTrue(adminEnt.isAdminUnlimited)
+        assertTrue(adminEnt.allToolsAllowed)
+    }
+
+    @Test
+    fun gameCoach_frameDiffSkipsIdenticalConsecutiveFrames() {
+        GameCoachVisionEngine.stopWatching("reset")
+        GameCoachVisionEngine.startWatching("Free Fire", enableGhostTouch = true, currentTempC = 36f)
+        val frameA = ByteArray(2048) { (it % 199).toByte() }
+        val frameB = ByteArray(2048) { ((it + 37) % 199).toByte() }
+
+        assertTrue(GameCoachVisionEngine.shouldEncodeAndSendFrame(nowMs = 2_000L, currentTempC = 37f, frameBytes = frameA))
+        assertFalse(GameCoachVisionEngine.shouldEncodeAndSendFrame(nowMs = 4_000L, currentTempC = 37f, frameBytes = frameA))
+        assertTrue(GameCoachVisionEngine.shouldEncodeAndSendFrame(nowMs = 6_000L, currentTempC = 37f, frameBytes = frameB))
+        assertFalse(GameCoachVisionEngine.shouldEncodeAndSendFrame(nowMs = 8_000L, currentTempC = 42.1f, frameBytes = frameA))
+        assertEquals(GameCoachState.PAUSED_THERMAL, GameCoachVisionEngine.statusFlow.value.state)
+        GameCoachVisionEngine.stopWatching("test done")
+    }
 }
