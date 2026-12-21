@@ -21,6 +21,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,11 +32,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -49,6 +53,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,6 +68,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -76,6 +82,7 @@ import androidx.compose.ui.unit.sp
 import com.venomai.free.R
 import com.venomai.free.data.model.ExactLocationCardState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -637,40 +644,62 @@ fun WebIntelSpotlightPanel(
     sweep: Float,
     onOpenUrl: (String) -> Unit
 ) {
+    val context = LocalContext.current
+    val uiScope = rememberCoroutineScope()
     var expanded by remember(card?.id) { mutableStateOf(false) }
-    val galleryUrls = remember(card?.id, card?.imageUrl, card?.imageUrls) {
-        val combined = buildList {
+    var lightboxOpen by remember(card?.id) { mutableStateOf(false) }
+    var saveFeedback by remember(card?.id) { mutableStateOf("") }
+
+    val imagePairs = remember(card?.id, card?.imageUrl, card?.imageUrls, card?.imageSourceUrls) {
+        val rawPairs = buildList {
             if (card != null) {
-                if (card.imageUrls.isNotEmpty()) addAll(card.imageUrls)
-                if (card.imageUrl.isNotBlank()) add(card.imageUrl)
+                if (card.imageUrls.isNotEmpty()) {
+                    card.imageUrls.forEachIndexed { idx, url ->
+                        val src = card.imageSourceUrls.getOrElse(idx) { card.primaryUrl }
+                        add(url to src)
+                    }
+                }
+                if (card.imageUrl.isNotBlank()) {
+                    add(card.imageUrl to card.primaryUrl)
+                }
             }
         }
-        JarvisHudLiveDataEngine.dedupeHttpsImageUrls(combined, maxCount = 5)
+        JarvisHudLiveDataEngine.dedupeImagePairs(rawPairs, JarvisHudFloatingLayoutHelper.MAX_CAROUSEL_IMAGES)
     }
-    var activeImageIndex by remember(card?.id) { mutableStateOf(0) }
-    val safeIndex = activeImageIndex.coerceIn(0, (galleryUrls.size - 1).coerceAtLeast(0))
-    val activeImageUrl = galleryUrls.getOrNull(safeIndex).orEmpty()
-    var heroBitmap by remember(activeImageUrl) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(activeImageUrl) {
-        heroBitmap = if (activeImageUrl.isNotBlank()) JarvisHudLiveDataEngine.loadThumbnail(activeImageUrl) else null
-    }
-    // Gentle auto-advance every 4.5s for multi-image carousels while collapsed
-    LaunchedEffect(galleryUrls.size, expanded, card?.id) {
-        if (galleryUrls.size > 1 && !expanded) {
-            while (true) {
-                kotlinx.coroutines.delay(4500L)
-                activeImageIndex = (activeImageIndex + 1) % galleryUrls.size
+    val galleryUrls = remember(imagePairs) { imagePairs.map { it.first } }
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { galleryUrls.size.coerceAtLeast(1) })
+    val safeIndex = pagerState.currentPage.coerceIn(0, (galleryUrls.size - 1).coerceAtLeast(0))
+    val activeSourceUrl = imagePairs.getOrNull(safeIndex)?.second?.ifBlank { card?.primaryUrl.orEmpty() }
+        ?: card?.primaryUrl.orEmpty()
+    val dotCount = JarvisHudFloatingLayoutHelper.dotIndicatorCount(galleryUrls.size)
+
+    // Preload current + adjacent images into LRU bitmap map
+    var bitmapMap by remember(card?.id) { mutableStateOf<Map<String, Bitmap>>(emptyMap()) }
+    LaunchedEffect(galleryUrls, safeIndex) {
+        val toLoad = listOfNotNull(
+            galleryUrls.getOrNull(safeIndex),
+            galleryUrls.getOrNull(safeIndex + 1),
+            galleryUrls.getOrNull(safeIndex - 1)
+        ).distinct()
+        toLoad.forEach { url ->
+            if (!bitmapMap.containsKey(url)) {
+                val loaded = JarvisHudLiveDataEngine.loadThumbnail(url)
+                if (loaded != null) {
+                    bitmapMap = bitmapMap + (url to loaded)
+                }
             }
         }
     }
+
+    val activeBitmap = galleryUrls.getOrNull(safeIndex)?.let { bitmapMap[it] }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .jarvisGlassFrame(primary, secondary, accent, glassColor, glassOpacity, cutCornerDp = 16.dp, drawBrackets = true, scanSweep = sweep)
             .clickable { expanded = !expanded }
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(6.dp).clip(CircleShape).background(Color(0xFFFFB300)))
@@ -695,12 +724,11 @@ fun WebIntelSpotlightPanel(
             }
         }
 
-        // 16:9 REAL PHOTO HERO BANNER (with shimmer scan while loading; AI chip only if no real image exists)
-        val bmp = heroBitmap
+        // SWIPEABLE MULTI-IMAGE HERO CAROUSEL (max 8 real HTTPS photos, ZERO number badge, dot indicators below)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(176.dp)
+                .height(172.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .background(
                     Brush.linearGradient(
@@ -711,42 +739,48 @@ fun WebIntelSpotlightPanel(
             contentAlignment = Alignment.Center
         ) {
             when {
-                bmp != null -> {
-                    Image(
-                        bitmap = bmp.asImageBitmap(),
-                        contentDescription = card?.title,
-                        contentScale = ContentScale.Crop,
-                        alignment = Alignment.TopCenter,
+                galleryUrls.isNotEmpty() -> {
+                    HorizontalPager(
+                        state = pagerState,
                         modifier = Modifier.fillMaxSize()
-                    )
-                    // Subtle lower obsidian gradient for headline readability
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(Color.Transparent, Color.Transparent, Color(0xCC02060F))
-                                )
-                            )
-                    )
-                    if (galleryUrls.size > 1) {
+                    ) { page ->
+                        val pageUrl = galleryUrls[page]
+                        var pageBmp by remember(pageUrl) { mutableStateOf(bitmapMap[pageUrl]) }
+                        LaunchedEffect(pageUrl, bitmapMap[pageUrl]) {
+                            pageBmp = bitmapMap[pageUrl] ?: JarvisHudLiveDataEngine.loadThumbnail(pageUrl)?.also { loaded ->
+                                bitmapMap = bitmapMap + (pageUrl to loaded)
+                            }
+                        }
                         Box(
                             modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(8.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(Color(0xAA02060F))
-                                .border(0.8.dp, primary.copy(alpha = 0.6f), RoundedCornerShape(999.dp))
-                                .clickable { activeImageIndex = (safeIndex + 1) % galleryUrls.size }
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                                .fillMaxSize()
+                                .clickable(enabled = pageBmp != null) {
+                                    saveFeedback = ""
+                                    lightboxOpen = true
+                                },
+                            contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                text = "${safeIndex + 1} / ${galleryUrls.size}",
-                                color = accent,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace
-                            )
+                            val bmp = pageBmp
+                            if (bmp != null) {
+                                Image(
+                                    bitmap = bmp.asImageBitmap(),
+                                    contentDescription = card?.title,
+                                    contentScale = ContentScale.Crop,
+                                    alignment = Alignment.TopCenter,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            Brush.verticalGradient(
+                                                listOf(Color.Transparent, Color.Transparent, Color(0x9902060F))
+                                            )
+                                        )
+                                )
+                            } else {
+                                IsometricAiChip3D(52.dp, primary, secondary, accent, pulse)
+                            }
                         }
                     }
                 }
@@ -768,7 +802,7 @@ fun WebIntelSpotlightPanel(
                         contentAlignment = Alignment.Center
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            IsometricAiChip3D(64.dp, primary, secondary, accent, pulse)
+                            IsometricAiChip3D(58.dp, primary, secondary, accent, pulse)
                             Spacer(Modifier.height(6.dp))
                             Text(
                                 text = "RESOLVING VERIFIED MEDIA...",
@@ -783,7 +817,7 @@ fun WebIntelSpotlightPanel(
                 }
                 else -> {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        IsometricAiChip3D(72.dp, primary, secondary, accent, pulse)
+                        IsometricAiChip3D(64.dp, primary, secondary, accent, pulse)
                         Spacer(Modifier.height(6.dp))
                         Text(
                             text = if (card == null) "ASK VENOM TO SEARCH THE WEB" else "TEXT-ONLY SOURCE",
@@ -797,13 +831,141 @@ fun WebIntelSpotlightPanel(
             }
         }
 
+        // GLOWING DOT INDICATORS (hidden when <= 1 real image, NO number badges)
+        if (dotCount > 1) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                for (i in 0 until dotCount) {
+                    val isActive = i == safeIndex
+                    val dotWidth by animateDpAsState(
+                        targetValue = if (isActive) 18.dp else 6.dp,
+                        animationSpec = tween(220, easing = FastOutSlowInEasing),
+                        label = "carousel_dot_w"
+                    )
+                    Box(
+                        modifier = Modifier
+                            .padding(horizontal = 3.dp)
+                            .width(dotWidth)
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(
+                                if (isActive) {
+                                    Brush.horizontalGradient(listOf(primary, secondary))
+                                } else {
+                                    Brush.horizontalGradient(listOf(Color(0x55A7C2DE), Color(0x55A7C2DE)))
+                                }
+                            )
+                            .clickable {
+                                uiScope.launch { pagerState.animateScrollToPage(i) }
+                            }
+                    )
+                }
+            }
+        }
+
+        // IN-OVERLAY FULL-IMAGE PREVIEW LIGHTBOX (Save to Gallery / Open Source / Close)
+        if (lightboxOpen && activeBitmap != null) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xF0030A18))
+                    .border(1.dp, accent.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Image(
+                    bitmap = activeBitmap.asImageBitmap(),
+                    contentDescription = card?.title,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 160.dp, max = 260.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(primary.copy(alpha = 0.22f))
+                            .border(0.9.dp, primary.copy(alpha = 0.7f), RoundedCornerShape(999.dp))
+                            .clickable {
+                                uiScope.launch {
+                                    val res = JarvisHudLiveDataEngine.saveBitmapToGallery(
+                                        context = context,
+                                        bitmap = activeBitmap,
+                                        title = card?.title.orEmpty()
+                                    )
+                                    saveFeedback = res.fold(
+                                        onSuccess = { it },
+                                        onFailure = { "Save failed: ${it.localizedMessage ?: "unknown error"}" }
+                                    )
+                                }
+                            }
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(painterResource(R.drawable.ic_download), null, tint = accent, modifier = Modifier.size(12.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Save", color = Color(0xFFF4F9FF), fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                    if (activeSourceUrl.isNotBlank()) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(secondary.copy(alpha = 0.24f))
+                                .border(0.9.dp, secondary.copy(alpha = 0.7f), RoundedCornerShape(999.dp))
+                                .clickable { onOpenUrl(activeSourceUrl) }
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(painterResource(R.drawable.ic_external_link), null, tint = accent, modifier = Modifier.size(12.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Source", color = Color(0xFFF4F9FF), fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(Color(0x5522364F))
+                            .clickable { lightboxOpen = false },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(painterResource(R.drawable.ic_close), "Close preview", tint = Color(0xFFF4F9FF), modifier = Modifier.size(14.dp))
+                    }
+                }
+                if (saveFeedback.isNotBlank()) {
+                    Text(
+                        text = saveFeedback,
+                        color = if (saveFeedback.startsWith("Saved")) Color(0xFF10F5A0) else Color(0xFFFF8FA3),
+                        fontSize = 9.5.sp,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+
         if (card != null) {
             Text(
                 text = card.title,
                 color = Color(0xFFF4F9FF),
-                fontSize = 16.sp,
+                fontSize = 15.sp,
                 fontWeight = FontWeight.ExtraBold,
-                lineHeight = 20.sp,
+                lineHeight = 19.sp,
                 maxLines = if (expanded) 4 else 2,
                 overflow = TextOverflow.Ellipsis
             )
@@ -812,18 +974,28 @@ fun WebIntelSpotlightPanel(
                 Text(
                     text = cleanBody,
                     color = Color(0xFFD1E3F5),
-                    fontSize = 12.5.sp,
-                    lineHeight = 17.5.sp,
-                    maxLines = if (expanded) 14 else 4,
+                    fontSize = 12.sp,
+                    lineHeight = 16.5.sp,
+                    maxLines = if (expanded) 12 else 3,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            if (card.sources.isNotEmpty()) {
+            val displaySources = buildList {
+                if (activeSourceUrl.isNotBlank()) {
+                    val activeDom = JarvisHudCardClassifier.extractDomain(activeSourceUrl)
+                    if (activeDom.isNotBlank() && activeDom != "vertexaisearch.cloud.google.com") {
+                        add(com.venomai.free.data.model.SearchSourceLink(activeDom, activeSourceUrl))
+                    }
+                }
+                addAll(card.sources)
+            }.distinctBy { it.url.lowercase() }.take(4)
+
+            if (displaySources.isNotEmpty()) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    card.sources.take(4).forEach { src ->
+                    displaySources.forEach { src ->
                         val dom = JarvisHudCardClassifier.extractDomain(src.url)
                             .takeUnless { it == "vertexaisearch.cloud.google.com" }
                             ?: src.title.take(22)
@@ -845,13 +1017,349 @@ fun WebIntelSpotlightPanel(
             }
         } else {
             Text(
-                text = "Ask any live question by voice (e.g. \"India ka PM kaun hai\" or \"SpaceX Starship latest\") or test right inside JARVIS HUD Studio.",
+                text = "Ask any live question by voice (e.g. \"Banana\" or \"Narendra Modi\") or test right inside JARVIS HUD Studio.",
                 color = Color(0xFF9EB8D4),
                 fontSize = 12.sp,
                 lineHeight = 17.sp,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
             )
+        }
+    }
+}
+
+/**
+ * COMPACT CLICK-THROUGH FLOATING HUD CARD (DEFAULT OVERLAY MODE).
+ * - Zero MATCH_PARENT, zero dark full-screen dim backdrop, zero separate bottom tab bar.
+ * - Top capsule is a smooth drag handle; S/M/L chip resizes cleanly.
+ * - CORE / WEB / RADAR / SYS / WX chips are merged INSIDE the card.
+ * - Every tap outside the card passes straight through to YouTube, Instagram, WhatsApp, or Free Fire.
+ */
+@Composable
+fun JarvisFloatingHudCard(
+    config: JarvisHudConfig,
+    theme: JarvisHudThemePreset,
+    phase: JarvisAssistantPhase,
+    cardSize: JarvisHudCardSize,
+    isGhostPassThrough: Boolean,
+    webIntel: JarvisHudCardData?,
+    activeCard: JarvisHudCardData?,
+    location: ExactLocationCardState?,
+    telemetry: JarvisTelemetrySnapshot,
+    weather: JarvisWeatherSnapshot,
+    spotlightOverride: JarvisHudCardType? = null,
+    onSelectSpotlight: (JarvisHudCardType?) -> Unit = {},
+    voiceLevelProvider: () -> Float,
+    fadeProgressProvider: () -> Float = { 1f },
+    onDragBy: (Float, Float) -> Unit = { _, _ -> },
+    onCycleSize: () -> Unit = {},
+    onToggleGhost: () -> Unit = {},
+    onTogglePin: () -> Unit = {},
+    onOpenUrl: (String) -> Unit = {},
+    onDismiss: () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val primary = Color(theme.primaryHex)
+    val secondary = Color(theme.secondaryHex)
+    val accent = Color(theme.accentHex)
+    val glassColor = Color(theme.glassHex)
+    val reactorAngle = rememberDynamicReactorAngle(phase, voiceLevelProvider)
+    val (pulse, sweep) = rememberHudOscillation()
+    val wavePhase = sweep * 2f * PI.toFloat() * 3f
+
+    val activeSpotlight: JarvisHudCardType? = when {
+        spotlightOverride != null -> spotlightOverride
+        activeCard != null -> when (activeCard.type) {
+            JarvisHudCardType.WEB_SEARCH,
+            JarvisHudCardType.LOCATION,
+            JarvisHudCardType.SYSTEM_INFO,
+            JarvisHudCardType.WEATHER,
+            JarvisHudCardType.AI_RESPONSE,
+            JarvisHudCardType.GENERIC_TOOL,
+            JarvisHudCardType.MEDIA -> if (config.isCardTypeEnabled(activeCard.type)) activeCard.type else null
+            else -> null
+        }
+        else -> null
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .jarvisGlassFrame(
+                primary = primary,
+                secondary = secondary,
+                accent = accent,
+                glassColor = glassColor,
+                glassOpacity = config.glassOpacity.coerceAtLeast(0.88f),
+                cutCornerDp = 18.dp,
+                drawBrackets = config.scanlineAndBracketsEnabled,
+                scanSweep = if (config.scanlineAndBracketsEnabled) sweep else -1f,
+                ambientBoost = if (config.voiceSyncedGlowEnabled) voiceLevelProvider().coerceIn(0f, 1f) * 0.08f else 0f
+            )
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        // TOP DRAG HANDLE + STATUS + RESIZE + GHOST + PIN + CLOSE
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .pointerInput(Unit) {
+                    detectDragGestures { change, dragAmount ->
+                        change.consume()
+                        onDragBy(dragAmount.x, dragAmount.y)
+                    }
+                },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (config.arcReactorFxEnabled) {
+                ArcReactorVEmblemCore(
+                    size = 22.dp,
+                    primary = primary,
+                    secondary = secondary,
+                    accent = accent,
+                    rotationAngleDeg = reactorAngle * 0.9f,
+                    pulse = pulse,
+                    showAzimuthDials = false,
+                    showParticles = false,
+                    voiceLevelProvider = voiceLevelProvider
+                )
+            } else {
+                LightweightReactorDot(size = 18.dp, primary = primary, secondary = secondary, pulse = pulse)
+            }
+            Text(
+                text = phase.label,
+                color = accent,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.ExtraBold,
+                fontFamily = FontFamily.Monospace,
+                letterSpacing = 1.sp,
+                maxLines = 1,
+                modifier = Modifier.weight(1f)
+            )
+            // Subtle drag grip bars
+            Box(
+                modifier = Modifier
+                    .width(22.dp)
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(primary.copy(alpha = 0.45f))
+            )
+            // Compact S / M / L resize toggle
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color(0x660B1E35))
+                    .border(0.8.dp, primary.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
+                    .clickable { onCycleSize() }
+                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = cardSize.label,
+                    color = Color(0xFFF4F9FF),
+                    fontSize = 8.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontFamily = FontFamily.Monospace
+                )
+            }
+            // Ghost pass-through toggle icon
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(if (isGhostPassThrough) primary.copy(alpha = 0.28f) else Color.Transparent)
+                    .clickable { onToggleGhost() },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(if (isGhostPassThrough) R.drawable.ic_eye_off else R.drawable.ic_eye),
+                    contentDescription = "Ghost Pass-Through",
+                    tint = if (isGhostPassThrough) primary else Color(0xFFC5D8EC),
+                    modifier = Modifier.size(13.dp)
+                )
+            }
+            // Pin dot
+            val isPinned = activeCard?.isPinned == true
+            Box(
+                modifier = Modifier
+                    .size(20.dp)
+                    .clip(CircleShape)
+                    .clickable { onTogglePin() },
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .border(1.dp, if (isPinned) primary else Color(0x88B6CADF), CircleShape)
+                        .background(if (isPinned) primary else Color.Transparent)
+                )
+            }
+            // Close
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .clickable { onDismiss() },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(painterResource(R.drawable.ic_close), "Close HUD", tint = Color(0xFFC5D8EC), modifier = Modifier.size(13.dp))
+            }
+        }
+
+        // MERGED HORIZONTAL CHIP ROW (CORE / WEB / RADAR / SYS / WX) INSIDE CARD
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(999.dp))
+                .background(Color(0x66040D1C))
+                .border(0.7.dp, primary.copy(alpha = 0.26f), RoundedCornerShape(999.dp))
+                .padding(horizontal = 3.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val tabs = listOf(
+                null to "CORE",
+                JarvisHudCardType.WEB_SEARCH to "WEB",
+                JarvisHudCardType.LOCATION to "RADAR",
+                JarvisHudCardType.SYSTEM_INFO to "SYS",
+                JarvisHudCardType.WEATHER to "WX"
+            )
+            tabs.forEach { (typeKey, label) ->
+                val active = activeSpotlight == typeKey
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (active) primary.copy(alpha = 0.24f) else Color.Transparent)
+                        .border(
+                            width = if (active) 0.8.dp else 0.dp,
+                            color = if (active) accent.copy(alpha = 0.78f) else Color.Transparent,
+                            shape = RoundedCornerShape(999.dp)
+                        )
+                        .clickable { onSelectSpotlight(typeKey) }
+                        .padding(horizontal = 9.dp, vertical = 3.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        color = if (active) Color(0xFFF4F9FF) else Color(0xFF8AA8C7),
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontFamily = FontFamily.Monospace,
+                        letterSpacing = 0.8.sp,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+
+        // BOUNDED SCROLLABLE BODY (NO repeated VENOM AI title inside card body)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 390.dp)
+                .verticalScroll(rememberScrollState())
+        ) {
+            when (activeSpotlight) {
+                JarvisHudCardType.WEB_SEARCH -> {
+                    val webCard = activeCard?.takeIf { it.type == JarvisHudCardType.WEB_SEARCH } ?: webIntel
+                    WebIntelSpotlightPanel(
+                        card = webCard,
+                        primary = primary,
+                        secondary = secondary,
+                        accent = accent,
+                        glassColor = glassColor,
+                        glassOpacity = config.glassOpacity.coerceAtLeast(0.88f),
+                        pulse = pulse,
+                        sweep = if (config.scanlineAndBracketsEnabled) sweep else -1f,
+                        onOpenUrl = onOpenUrl
+                    )
+                }
+                JarvisHudCardType.LOCATION -> {
+                    LocationRadarSpotlightPanel(
+                        location = location,
+                        primary = primary,
+                        secondary = secondary,
+                        accent = accent,
+                        glassColor = glassColor,
+                        glassOpacity = config.glassOpacity.coerceAtLeast(0.88f),
+                        rotationDeg = reactorAngle * 0.48f,
+                        pulse = pulse,
+                        sweep = if (config.scanlineAndBracketsEnabled) sweep else -1f,
+                        onOpenUrl = onOpenUrl
+                    )
+                }
+                JarvisHudCardType.SYSTEM_INFO -> {
+                    SystemDiagnosticsSpotlightPanel(
+                        telemetry = telemetry,
+                        activeCard = activeCard?.takeIf { it.type == JarvisHudCardType.SYSTEM_INFO },
+                        primary = primary,
+                        secondary = secondary,
+                        accent = accent,
+                        glassColor = glassColor,
+                        glassOpacity = config.glassOpacity.coerceAtLeast(0.88f),
+                        sweep = if (config.scanlineAndBracketsEnabled) sweep else -1f
+                    )
+                }
+                JarvisHudCardType.WEATHER -> {
+                    WeatherSpotlightPanel(
+                        weather = weather,
+                        locationLabel = location?.city?.ifBlank { location.formattedLocation }.orEmpty(),
+                        primary = primary,
+                        secondary = secondary,
+                        accent = accent,
+                        glassColor = glassColor,
+                        glassOpacity = config.glassOpacity.coerceAtLeast(0.88f),
+                        wavePhase = wavePhase,
+                        sweep = if (config.scanlineAndBracketsEnabled) sweep else -1f
+                    )
+                }
+                null -> {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        val bat = telemetry.batteryPct?.let { "BAT $it%" } ?: "BAT --"
+                        val tmp = telemetry.tempC?.let { "${it.toInt()}°C" } ?: ""
+                        val ram = telemetry.ramUsedPct?.let { "RAM $it%" } ?: ""
+                        val info = listOf(bat, tmp, ram).filter { it.isNotBlank() }.joinToString(" • ")
+                        DualChannelVoiceWaveform(
+                            primary = primary,
+                            secondary = secondary,
+                            phase = wavePhase,
+                            barCount = 18,
+                            height = 20.dp,
+                            voiceLevelProvider = voiceLevelProvider,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = info,
+                            color = Color(0xFFD5E7FA),
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace,
+                            maxLines = 1
+                        )
+                    }
+                }
+                else -> {
+                    ResponseSpotlightPanel(
+                        card = activeCard,
+                        primary = primary,
+                        secondary = secondary,
+                        accent = accent,
+                        glassColor = glassColor,
+                        glassOpacity = config.glassOpacity.coerceAtLeast(0.88f),
+                        pulse = pulse,
+                        sweep = if (config.scanlineAndBracketsEnabled) sweep else -1f,
+                        onOpenUrl = onOpenUrl
+                    )
+                }
+            }
         }
     }
 }

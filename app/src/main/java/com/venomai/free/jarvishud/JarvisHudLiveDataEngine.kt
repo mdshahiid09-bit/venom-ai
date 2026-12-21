@@ -2,6 +2,7 @@ package com.venomai.free.jarvishud
 
 import android.Manifest
 import android.app.ActivityManager
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -14,6 +15,7 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.Environment
 import android.os.StatFs
+import android.provider.MediaStore
 import android.util.LruCache
 import androidx.core.content.ContextCompat
 import com.venomai.free.data.model.ExactLocationCardState
@@ -57,10 +59,12 @@ object JarvisHudLiveDataEngine {
 
     private val json = Json { ignoreUnknownKeys = true }
 
-    private val thumbnailCache = object : LruCache<String, Bitmap>(8) {}
+    private val thumbnailCache = object : LruCache<String, Bitmap>(16) {}
 
     data class WebIntelMediaResult(
         val imageUrl: String = "",
+        val imageUrls: List<String> = emptyList(),
+        val imageSourceUrls: List<String> = emptyList(),
         val resolvedTitle: String = "",
         val resolvedSummary: String = "",
         val resolvedUrl: String = "",
@@ -353,9 +357,13 @@ object JarvisHudLiveDataEngine {
     }
 
     /**
-     * Pure HTTPS-only multi-image extractor & deduplicator for 3-5 image HUD carousel.
+     * Pure HTTPS-only multi-image extractor & deduplicator for up to 8-image HUD carousel.
      */
-    fun extractAllOgImageUrls(html: String?, baseUrl: String = "", maxCount: Int = 5): List<String> {
+    fun extractAllOgImageUrls(
+        html: String?,
+        baseUrl: String = "",
+        maxCount: Int = JarvisHudFloatingLayoutHelper.MAX_CAROUSEL_IMAGES
+    ): List<String> {
         if (html.isNullOrBlank()) return emptyList()
         val rawCandidates = mutableListOf<String>()
         OG_IMAGE_META_REGEX.findAll(html).forEach { rawCandidates += it.groupValues[1] }
@@ -364,21 +372,106 @@ object JarvisHudLiveDataEngine {
         return dedupeHttpsImageUrls(rawCandidates.map { resolveAndSanitizeHttpsUrl(it, baseUrl) }, maxCount)
     }
 
-    fun dedupeHttpsImageUrls(candidates: List<String>, maxCount: Int = 5): List<String> {
+    private val BLOCKED_IMAGE_TOKENS = listOf(
+        "1x1", "pixel", "spacer", "blank.gif", "favicon", "sprite",
+        "wikimedia-button", "poweredby", "commons-logo", "wiktionary",
+        "icon_", "_icon", "logo_", "padlock", "disambig", "ambox",
+        "question_book", "edit-clear", "nuvola", "gnome-", "crystal_clear",
+        "symbol_", "wiki_letter", "text_document", "folder_hexagonal", "red_pencil",
+        "tracking", "beacon", "adservice"
+    )
+
+    private val ALLOWED_IMAGE_MIMES = setOf("image/jpeg", "image/jpg", "image/png", "image/webp")
+
+    private fun normalizeImageDedupKey(cleanHttpsUrl: String): String {
+        val noQuery = cleanHttpsUrl.substringBefore('?').substringBefore('#').lowercase()
+        // Dedupe Wikimedia thumbnail variants pointing to the same original file
+        val wikiThumbFile = Regex("""/thumb/.+/([^/]+)$""").find(noQuery)?.groupValues?.getOrNull(1)
+        if (!wikiThumbFile.isNullOrBlank()) {
+            return wikiThumbFile.replace(Regex("""^\d+px-"""), "")
+        }
+        return noQuery
+    }
+
+    fun isValidHudImageUrl(raw: String): Boolean {
+        val clean = sanitizeHttpsUrl(raw)
+        if (clean.isBlank()) return false
+        val lower = clean.lowercase()
+        val pathOnly = lower.substringBefore('?').substringBefore('#')
+        if (pathOnly.endsWith(".svg") || pathOnly.endsWith(".ico") || pathOnly.endsWith(".gif")) return false
+        if (BLOCKED_IMAGE_TOKENS.any { it in lower }) return false
+        return true
+    }
+
+    fun dedupeHttpsImageUrls(
+        candidates: List<String>,
+        maxCount: Int = JarvisHudFloatingLayoutHelper.MAX_CAROUSEL_IMAGES
+    ): List<String> {
         val seen = LinkedHashSet<String>()
         val result = mutableListOf<String>()
         for (raw in candidates) {
             val clean = sanitizeHttpsUrl(raw)
-            if (clean.isBlank()) continue
-            val lower = clean.lowercase()
-            if (lower.contains("1x1") || lower.contains("pixel") || lower.endsWith(".svg")) continue
-            val key = clean.substringBefore('?').lowercase()
+            if (!isValidHudImageUrl(clean)) continue
+            val key = normalizeImageDedupKey(clean)
             if (seen.add(key)) {
                 result += clean
                 if (result.size >= maxCount) break
             }
         }
         return result
+    }
+
+    fun dedupeImagePairs(
+        candidates: List<Pair<String, String>>,
+        maxCount: Int = JarvisHudFloatingLayoutHelper.MAX_CAROUSEL_IMAGES
+    ): List<Pair<String, String>> {
+        val seen = LinkedHashSet<String>()
+        val result = mutableListOf<Pair<String, String>>()
+        for ((rawUrl, rawSrc) in candidates) {
+            val cleanUrl = sanitizeHttpsUrl(rawUrl)
+            if (!isValidHudImageUrl(cleanUrl)) continue
+            val key = normalizeImageDedupKey(cleanUrl)
+            if (seen.add(key)) {
+                val cleanSrc = sanitizeHttpsUrl(rawSrc)
+                result += cleanUrl to cleanSrc
+                if (result.size >= maxCount) break
+            }
+        }
+        return result
+    }
+
+    /**
+     * Pure parser for Wikimedia Commons `generator=search&gsrnamespace=6&prop=imageinfo` API.
+     * Strictly keeps HTTPS JPEG/PNG/WebP photos >= 250x180 and skips SVGs, icons, and logos.
+     */
+    fun extractWikimediaCommonsImages(
+        rawJson: String?,
+        maxCount: Int = JarvisHudFloatingLayoutHelper.MAX_CAROUSEL_IMAGES
+    ): List<Pair<String, String>> {
+        if (rawJson.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val root = json.parseToJsonElement(rawJson).jsonObject
+            val pages = root["query"]?.jsonObject?.get("pages")?.jsonObject ?: return@runCatching emptyList()
+            val sorted = pages.values
+                .mapNotNull { runCatching { it.jsonObject }.getOrNull() }
+                .sortedBy { it["index"]?.jsonPrimitive?.intOrNull ?: 99 }
+            val pairs = mutableListOf<Pair<String, String>>()
+            for (page in sorted) {
+                val info = page["imageinfo"]?.jsonArray?.firstOrNull()?.jsonObject ?: continue
+                val mime = info["mime"]?.jsonPrimitive?.content.orEmpty().lowercase()
+                if (mime !in ALLOWED_IMAGE_MIMES) continue
+                val w = info["width"]?.jsonPrimitive?.intOrNull ?: 0
+                val h = info["height"]?.jsonPrimitive?.intOrNull ?: 0
+                if (w < 250 || h < 180) continue
+                val thumbUrl = sanitizeHttpsUrl(info["thumburl"]?.jsonPrimitive?.content.orEmpty())
+                val origUrl = sanitizeHttpsUrl(info["url"]?.jsonPrimitive?.content.orEmpty())
+                val chosen = thumbUrl.ifBlank { origUrl }
+                if (!isValidHudImageUrl(chosen)) continue
+                val descUrl = sanitizeHttpsUrl(info["descriptionurl"]?.jsonPrimitive?.content.orEmpty())
+                pairs += chosen to descUrl
+            }
+            dedupeImagePairs(pairs, maxCount)
+        }.getOrDefault(emptyList())
     }
 
     /**
@@ -415,9 +508,20 @@ object JarvisHudLiveDataEngine {
             val thumb = sanitizeHttpsUrl(best["thumbnail"]?.jsonObject?.get("source")?.jsonPrimitive?.content.orEmpty())
             val slug = runCatching { URLEncoder.encode(title.replace(' ', '_'), "UTF-8") }.getOrDefault("")
             val articleUrl = if (slug.isNotBlank()) "https://en.wikipedia.org/wiki/$slug" else ""
-            if (title.isBlank() && thumb.isBlank()) return@runCatching null
+            val allPairs = sorted.mapNotNull { page ->
+                val pTitle = page["title"]?.jsonPrimitive?.content.orEmpty().trim()
+                val pThumb = sanitizeHttpsUrl(page["thumbnail"]?.jsonObject?.get("source")?.jsonPrimitive?.content.orEmpty())
+                if (!isValidHudImageUrl(pThumb)) return@mapNotNull null
+                val pSlug = runCatching { URLEncoder.encode(pTitle.replace(' ', '_'), "UTF-8") }.getOrDefault("")
+                val pUrl = if (pSlug.isNotBlank()) "https://en.wikipedia.org/wiki/$pSlug" else articleUrl
+                pThumb to pUrl
+            }
+            val deduped = dedupeImagePairs(allPairs, JarvisHudFloatingLayoutHelper.MAX_CAROUSEL_IMAGES)
+            if (title.isBlank() && thumb.isBlank() && deduped.isEmpty()) return@runCatching null
             WebIntelMediaResult(
-                imageUrl = thumb,
+                imageUrl = deduped.firstOrNull()?.first ?: thumb,
+                imageUrls = deduped.map { it.first },
+                imageSourceUrls = deduped.map { it.second },
                 resolvedTitle = title,
                 resolvedSummary = extract,
                 resolvedUrl = articleUrl,
@@ -451,8 +555,8 @@ object JarvisHudLiveDataEngine {
     }
 
     /**
-     * Resolves real source images (following Gemini `grounding-api-redirect` URLs cleanly) and falls
-     * back to Wikipedia MediaWiki Search + PageImages API for Hinglish/English entity queries.
+     * Resolves up to 8 real, deduplicated HTTPS images from grounded publisher pages,
+     * Wikipedia MediaWiki search+pageimages, and Wikimedia Commons image search API.
      * Never fabricates URLs or bypasses CAPTCHAs.
      */
     suspend fun resolveWebIntelMedia(
@@ -461,12 +565,13 @@ object JarvisHudLiveDataEngine {
     ): WebIntelMediaResult = withContext(Dispatchers.IO) {
         var firstResolvedDomain = ""
         var firstResolvedUrl = ""
+        val collectedPairs = mutableListOf<Pair<String, String>>()
 
         // 1) Try grounded source URLs (follows Vertex grounding redirects to real publisher pages)
-        for (src in sources.take(3)) {
+        for (src in sources.take(4)) {
             val url = sanitizeHttpsUrl(src.url)
             if (url.isBlank()) continue
-            val hit = runCatching {
+            runCatching {
                 httpClient.newCall(
                     Request.Builder()
                         .url(url)
@@ -481,50 +586,83 @@ object JarvisHudLiveDataEngine {
                         firstResolvedUrl = finalUrl
                         firstResolvedDomain = finalHost
                     }
-                    if (!resp.isSuccessful) return@use null
+                    if (!resp.isSuccessful) return@use
                     val ct = resp.header("Content-Type").orEmpty()
-                    if (!ct.contains("text/html", ignoreCase = true)) return@use null
+                    if (!ct.contains("text/html", ignoreCase = true)) return@use
                     val html = resp.body?.source()?.let { s ->
                         runCatching { s.request(262_144L) }
                         val avail = minOf(s.buffer.size, 262_144L)
                         if (avail > 0L) s.buffer.readUtf8(avail) else ""
                     }.orEmpty()
-                    val ogImg = extractOgImageUrl(html, finalUrl)
-                    if (ogImg.isNotBlank()) {
-                        WebIntelMediaResult(
-                            imageUrl = ogImg,
-                            resolvedUrl = finalUrl,
-                            resolvedDomain = finalHost
-                        )
-                    } else null
+                    extractAllOgImageUrls(html, finalUrl, maxCount = 4).forEach { img ->
+                        collectedPairs += img to finalUrl
+                    }
                 }
-            }.getOrNull()
-            if (hit != null && hit.imageUrl.isNotBlank()) return@withContext hit
+            }
+            if (collectedPairs.size >= JarvisHudFloatingLayoutHelper.MAX_CAROUSEL_IMAGES) break
         }
 
-        // 2) Fallback: official Wikipedia MediaWiki Search + PageImages API (handles Hinglish/English queries!)
+        // 2) Official Wikipedia MediaWiki Search + PageImages API (handles Hinglish/English queries)
         val normalized = JarvisHudCardClassifier.normalizeEntitySearchQuery(query)
         val wikiHit = if (normalized.length >= 2) fetchWikipediaSearch(normalized) else null
         if (wikiHit != null) {
-            return@withContext wikiHit.copy(
-                resolvedUrl = wikiHit.resolvedUrl.ifBlank { firstResolvedUrl },
-                resolvedDomain = wikiHit.resolvedDomain.ifBlank { firstResolvedDomain }
-            )
+            if (wikiHit.imageUrls.isNotEmpty()) {
+                wikiHit.imageUrls.forEachIndexed { idx, img ->
+                    collectedPairs += img to wikiHit.imageSourceUrls.getOrElse(idx) { wikiHit.resolvedUrl }
+                }
+            } else if (wikiHit.imageUrl.isNotBlank()) {
+                collectedPairs += wikiHit.imageUrl to wikiHit.resolvedUrl
+            }
         }
 
-        // 3) Return resolved real source domain/URL even if publisher has no og:image
+        // 3) Wikimedia Commons image search API to fill up to 8 real unique HTTPS photos
+        val dedupedSoFar = dedupeImagePairs(collectedPairs, JarvisHudFloatingLayoutHelper.MAX_CAROUSEL_IMAGES)
+        val commonsPairs = if (dedupedSoFar.size < JarvisHudFloatingLayoutHelper.MAX_CAROUSEL_IMAGES && normalized.length >= 2) {
+            fetchWikimediaCommonsImages(normalized)
+        } else {
+            emptyList()
+        }
+        val finalPairs = dedupeImagePairs(collectedPairs + commonsPairs, JarvisHudFloatingLayoutHelper.MAX_CAROUSEL_IMAGES)
+
         WebIntelMediaResult(
-            resolvedUrl = firstResolvedUrl,
-            resolvedDomain = firstResolvedDomain
+            imageUrl = finalPairs.firstOrNull()?.first.orEmpty(),
+            imageUrls = finalPairs.map { it.first },
+            imageSourceUrls = finalPairs.map { it.second },
+            resolvedTitle = wikiHit?.resolvedTitle.orEmpty(),
+            resolvedSummary = wikiHit?.resolvedSummary.orEmpty(),
+            resolvedUrl = wikiHit?.resolvedUrl?.ifBlank { firstResolvedUrl } ?: firstResolvedUrl,
+            resolvedDomain = wikiHit?.resolvedDomain?.ifBlank { firstResolvedDomain } ?: firstResolvedDomain
         )
+    }
+
+    suspend fun fetchWikimediaCommonsImages(
+        cleanQuery: String,
+        limit: Int = JarvisHudFloatingLayoutHelper.MAX_CAROUSEL_IMAGES
+    ): List<Pair<String, String>> = withContext(Dispatchers.IO) {
+        val encoded = runCatching { URLEncoder.encode(cleanQuery.trim(), "UTF-8") }.getOrDefault("")
+        if (encoded.isBlank()) return@withContext emptyList()
+        val commonsUrl = "https://commons.wikimedia.org/w/api.php" +
+            "?action=query&generator=search&gsrnamespace=6&gsrsearch=$encoded&gsrlimit=12" +
+            "&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=960&format=json"
+        runCatching {
+            httpClient.newCall(
+                Request.Builder()
+                    .url(commonsUrl)
+                    .header("User-Agent", "VenomAI-Android/1.0 (https://github.com/mdshahiid09-bit/venom-ai)")
+                    .get()
+                    .build()
+            ).execute().use { resp ->
+                if (!resp.isSuccessful) emptyList() else extractWikimediaCommonsImages(resp.body?.string(), limit)
+            }
+        }.getOrDefault(emptyList())
     }
 
     suspend fun fetchWikipediaSearch(cleanQuery: String): WebIntelMediaResult? = withContext(Dispatchers.IO) {
         val encoded = runCatching { URLEncoder.encode(cleanQuery.trim(), "UTF-8") }.getOrDefault("")
         if (encoded.isBlank()) return@withContext null
         val wikiUrl = "https://en.wikipedia.org/w/api.php" +
-            "?action=query&generator=search&gsrsearch=$encoded&gsrlimit=4" +
-            "&prop=pageimages|extracts&piprop=thumbnail&pithumbsize=640" +
+            "?action=query&generator=search&gsrsearch=$encoded&gsrlimit=8" +
+            "&prop=pageimages|extracts&piprop=thumbnail&pithumbsize=800" +
             "&exintro=1&explaintext=1&exsentences=2&format=json"
         runCatching {
             httpClient.newCall(
@@ -543,21 +681,77 @@ object JarvisHudLiveDataEngine {
         val clean = query.trim()
         if (clean.length < 2) return@withContext null
         val normalized = JarvisHudCardClassifier.normalizeEntitySearchQuery(clean)
-        val wiki = fetchWikipediaSearch(normalized) ?: return@withContext null
-        val sources = if (wiki.resolvedUrl.isNotBlank()) {
-            listOf(SearchSourceLink(title = wiki.resolvedDomain.ifBlank { "Wikipedia" }, url = wiki.resolvedUrl))
+        val wiki = fetchWikipediaSearch(normalized)
+        val wikiPairs = if (wiki != null) {
+            if (wiki.imageUrls.isNotEmpty()) {
+                wiki.imageUrls.mapIndexed { idx, url -> url to wiki.imageSourceUrls.getOrElse(idx) { wiki.resolvedUrl } }
+            } else if (wiki.imageUrl.isNotBlank()) {
+                listOf(wiki.imageUrl to wiki.resolvedUrl)
+            } else emptyList()
+        } else emptyList()
+        val commonsPairs = if (wikiPairs.size < JarvisHudFloatingLayoutHelper.MAX_CAROUSEL_IMAGES && normalized.length >= 2) {
+            fetchWikimediaCommonsImages(normalized)
+        } else emptyList()
+        val finalPairs = dedupeImagePairs(wikiPairs + commonsPairs, JarvisHudFloatingLayoutHelper.MAX_CAROUSEL_IMAGES)
+        if (wiki == null && finalPairs.isEmpty()) return@withContext null
+
+        val primaryUrl = wiki?.resolvedUrl?.ifBlank { finalPairs.firstOrNull()?.second.orEmpty() }
+            ?: finalPairs.firstOrNull()?.second.orEmpty()
+        val domain = wiki?.resolvedDomain?.ifBlank { JarvisHudCardClassifier.extractDomain(primaryUrl) }
+            ?: JarvisHudCardClassifier.extractDomain(primaryUrl)
+        val sources = if (primaryUrl.isNotBlank()) {
+            listOf(SearchSourceLink(title = domain.ifBlank { "Wikipedia" }, url = primaryUrl))
         } else emptyList()
         JarvisHudCardData(
             id = "web_live_${System.currentTimeMillis()}",
             type = JarvisHudCardType.WEB_SEARCH,
-            title = wiki.resolvedTitle.ifBlank { clean },
-            subtitle = if (wiki.resolvedDomain.isNotBlank()) "SOURCE: ${wiki.resolvedDomain.uppercase()}" else "LIVE WEB INTELLIGENCE",
-            body = wiki.resolvedSummary.ifBlank { "Verified source found for $clean." }.take(340),
-            imageUrl = wiki.imageUrl,
+            title = wiki?.resolvedTitle?.ifBlank { clean } ?: clean,
+            subtitle = if (domain.isNotBlank()) "SOURCE: ${domain.uppercase()}" else "LIVE WEB INTELLIGENCE",
+            body = wiki?.resolvedSummary?.ifBlank { "Verified source found for $clean." }?.take(340)
+                ?: "Verified live media found for $clean.",
+            imageUrl = finalPairs.firstOrNull()?.first.orEmpty(),
+            imageUrls = finalPairs.map { it.first },
+            imageSourceUrls = finalPairs.map { it.second },
             sources = sources,
-            primaryUrl = wiki.resolvedUrl,
+            primaryUrl = primaryUrl,
             isLiveIndicator = true
         )
+    }
+
+    /**
+     * Real MediaStore save into Pictures/VenomAI with honest success/error feedback.
+     */
+    suspend fun saveBitmapToGallery(
+        context: Context,
+        bitmap: Bitmap,
+        title: String
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val safeName = title.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').take(32).ifBlank { "venom_intel" }
+            val fileName = "${safeName}_${System.currentTimeMillis()}.jpg"
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/VenomAI")
+                    put(MediaStore.Images.Media.IS_PENDING, 1)
+                }
+            }
+            val resolver = context.applicationContext.contentResolver
+            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                ?: error("Could not create MediaStore entry")
+            resolver.openOutputStream(uri)?.use { out ->
+                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 92, out)) {
+                    error("JPEG compression failed")
+                }
+            } ?: error("Could not open gallery output stream")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                values.clear()
+                values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+            }
+            "Saved to Pictures/VenomAI/$fileName"
+        }
     }
 
     /**

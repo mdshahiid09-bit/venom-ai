@@ -75,7 +75,7 @@ object JarvisHudRepository {
                         val migrated = if (decoded.configVersion < JarvisHudConfig.CURRENT_CONFIG_VERSION) {
                             decoded.copy(
                                 configVersion = JarvisHudConfig.CURRENT_CONFIG_VERSION,
-                                displayMode = JarvisHudDisplayMode.FULL_SCREEN_JARVIS,
+                                displayMode = JarvisHudDisplayMode.CORNER_HUD,
                                 autoFadeSeconds = 0,
                                 glassOpacity = decoded.glassOpacity.coerceAtLeast(0.88f)
                             ).also { fixed ->

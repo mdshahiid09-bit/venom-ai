@@ -34,7 +34,20 @@ enum class JarvisHudDisplayMode(val id: String, val label: String, val subtitle:
 
     companion object {
         fun fromId(raw: String?): JarvisHudDisplayMode =
-            entries.firstOrNull { it.id.equals(raw, ignoreCase = true) } ?: FULL_SCREEN_JARVIS
+            entries.firstOrNull { it.id.equals(raw, ignoreCase = true) } ?: CORNER_HUD
+    }
+}
+
+@Serializable
+enum class JarvisHudCardSize(val label: String, val widthFraction: Float) {
+    SMALL("S", 0.74f),
+    MEDIUM("M", 0.88f),
+    LARGE("L", 0.94f);
+
+    fun next(): JarvisHudCardSize = when (this) {
+        SMALL -> MEDIUM
+        MEDIUM -> LARGE
+        LARGE -> SMALL
     }
 }
 
@@ -252,7 +265,7 @@ data class JarvisHudConfig(
     val showMissionCards: Boolean = true
 ) {
     companion object {
-        const val CURRENT_CONFIG_VERSION = 4
+        const val CURRENT_CONFIG_VERSION = 5
     }
     fun resolvedTheme(isPaidPlan: Boolean): JarvisHudThemePreset {
         val requested = JarvisHudThemePreset.fromId(themeId)
@@ -283,6 +296,7 @@ data class JarvisHudCardData(
     val body: String = "",
     val imageUrl: String = "",
     val imageUrls: List<String> = emptyList(),
+    val imageSourceUrls: List<String> = emptyList(),
     val metrics: List<JarvisHudMetric> = emptyList(),
     val sources: List<SearchSourceLink> = emptyList(),
     val latitude: Double? = null,
@@ -654,4 +668,42 @@ object JarvisHudCardClassifier {
         "set_torch" to "Torch Emitter",
         "get_time" to "Chronometer"
     )
+}
+
+/**
+ * Pure-JVM helpers for click-through floating HUD window layout & 8-image dot carousel invariants.
+ */
+object JarvisHudFloatingLayoutHelper {
+    const val MAX_CAROUSEL_IMAGES = 8
+
+    fun dotIndicatorCount(imageCount: Int): Int =
+        if (imageCount <= 1) 0 else imageCount.coerceAtMost(MAX_CAROUSEL_IMAGES)
+
+    fun shouldUseFullScreenFlags(mode: JarvisHudDisplayMode): Boolean =
+        mode == JarvisHudDisplayMode.FULL_SCREEN_JARVIS
+
+    fun computeFloatingWidthPx(
+        screenWidthPx: Int,
+        size: JarvisHudCardSize,
+        maxWidthPx: Int = Int.MAX_VALUE
+    ): Int {
+        val safeScreen = screenWidthPx.coerceAtLeast(1)
+        val raw = (safeScreen * size.widthFraction).toInt()
+        return raw.coerceIn(minOf(240, safeScreen), minOf(safeScreen, maxWidthPx.coerceAtLeast(1)))
+    }
+
+    fun clampWindowPosition(
+        x: Int,
+        y: Int,
+        viewWidthPx: Int,
+        viewHeightPx: Int,
+        screenWidthPx: Int,
+        screenHeightPx: Int,
+        marginPx: Int = 0,
+        topInsetPx: Int = 0
+    ): Pair<Int, Int> {
+        val maxX = (screenWidthPx - viewWidthPx - marginPx).coerceAtLeast(marginPx)
+        val maxY = (screenHeightPx - viewHeightPx - marginPx).coerceAtLeast(topInsetPx)
+        return x.coerceIn(marginPx, maxX) to y.coerceIn(topInsetPx, maxY)
+    }
 }

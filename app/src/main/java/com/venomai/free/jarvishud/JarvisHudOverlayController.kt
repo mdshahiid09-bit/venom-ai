@@ -72,6 +72,55 @@ object JarvisHudOverlayController {
     private val isPaidPlanFlow = MutableStateFlow(false)
     private val isFullScreenOverlayFlow = MutableStateFlow(false)
     private val isGhostPassThroughFlow = MutableStateFlow(false)
+    private val floatingSizeFlow = MutableStateFlow(JarvisHudCardSize.MEDIUM)
+    private var floatingPosX: Int = Int.MIN_VALUE
+    private var floatingPosY: Int = Int.MIN_VALUE
+
+    fun cycleFloatingSize(context: Context) {
+        val appCtx = context.applicationContext
+        floatingSizeFlow.value = floatingSizeFlow.value.next()
+        mainHandler.post {
+            val wm = windowManager ?: appCtx.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return@post
+            val view = activeView ?: return@post
+            val params = activeParams ?: return@post
+            if (isFullScreenOverlayFlow.value) return@post
+            val mode = if (isMinimizedCapsuleFlow.value) JarvisHudDisplayMode.DYNAMIC_CAPSULE else JarvisHudRepository.configFlow.value.displayMode
+            configureLayoutParams(params, fullScreen = false, mode = mode, context = appCtx)
+            if (view.isAttachedToWindow) {
+                runCatching { wm.updateViewLayout(view, params) }
+            }
+        }
+    }
+
+    fun dragFloatingBy(context: Context, dx: Float, dy: Float) {
+        val appCtx = context.applicationContext
+        mainHandler.post {
+            val wm = windowManager ?: appCtx.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return@post
+            val view = activeView ?: return@post
+            val params = activeParams ?: return@post
+            if (isFullScreenOverlayFlow.value || !view.isAttachedToWindow) return@post
+            val dm = appCtx.resources.displayMetrics
+            val marginPx = (6 * dm.density).toInt()
+            val topInsetPx = (24 * dm.density).toInt()
+            val viewW = if (view.width > 0) view.width else params.width
+            val viewH = if (view.height > 0) view.height else (160 * dm.density).toInt()
+            val (clampedX, clampedY) = JarvisHudFloatingLayoutHelper.clampWindowPosition(
+                x = params.x + dx.toInt(),
+                y = params.y + dy.toInt(),
+                viewWidthPx = viewW,
+                viewHeightPx = viewH,
+                screenWidthPx = dm.widthPixels,
+                screenHeightPx = dm.heightPixels,
+                marginPx = marginPx,
+                topInsetPx = topInsetPx
+            )
+            params.x = clampedX
+            params.y = clampedY
+            floatingPosX = clampedX
+            floatingPosY = clampedY
+            runCatching { wm.updateViewLayout(view, params) }
+        }
+    }
 
     fun setGhostPassThrough(context: Context, enabled: Boolean) {
         isGhostPassThroughFlow.value = enabled
@@ -238,7 +287,11 @@ object JarvisHudOverlayController {
         JarvisHudRepository.setActiveCard(loadingCard)
         JarvisHudRepository.setSpotlightOverride(JarvisHudCardType.WEB_SEARCH)
         if (launchFullOverlay && canDrawOverlay(appCtx) && !isDeviceLocked(appCtx)) {
-            launchFullScreenHud(appCtx, spotlight = JarvisHudCardType.WEB_SEARCH)
+            if (JarvisHudRepository.configFlow.value.displayMode == JarvisHudDisplayMode.FULL_SCREEN_JARVIS) {
+                launchFullScreenHud(appCtx, spotlight = JarvisHudCardType.WEB_SEARCH)
+            } else {
+                showCard(appCtx, loadingCard, isAppInForeground = true)
+            }
         }
         scope.launch(Dispatchers.IO) {
             val resolved = JarvisHudLiveDataEngine.resolveLiveWebCard(clean)
@@ -345,8 +398,16 @@ object JarvisHudOverlayController {
                 } else {
                     existing.body
                 }
+                val mergedImages = if (media.imageUrls.isNotEmpty()) media.imageUrls else listOfNotNull(media.imageUrl.takeIf { it.isNotBlank() })
+                val mergedImgSources = if (media.imageSourceUrls.size == mergedImages.size) {
+                    media.imageSourceUrls
+                } else {
+                    List(mergedImages.size) { upgradedPrimary }
+                }
                 return existing.copy(
-                    imageUrl = media.imageUrl.ifBlank { existing.imageUrl },
+                    imageUrl = mergedImages.firstOrNull() ?: media.imageUrl.ifBlank { existing.imageUrl },
+                    imageUrls = mergedImages.ifEmpty { existing.imageUrls },
+                    imageSourceUrls = mergedImgSources.ifEmpty { existing.imageSourceUrls },
                     sources = upgradedSources,
                     primaryUrl = upgradedPrimary,
                     subtitle = upgradedSubtitle,
@@ -483,8 +544,18 @@ object JarvisHudOverlayController {
                 @Suppress("DEPRECATION")
                 WindowManager.LayoutParams.TYPE_PHONE
             }
+            val dm = appCtx.resources.displayMetrics
+            val initialWidth = if (fullScreen) {
+                WindowManager.LayoutParams.MATCH_PARENT
+            } else {
+                JarvisHudFloatingLayoutHelper.computeFloatingWidthPx(
+                    screenWidthPx = dm.widthPixels,
+                    size = floatingSizeFlow.value,
+                    maxWidthPx = (480 * dm.density).toInt()
+                )
+            }
             val params = WindowManager.LayoutParams(
-                WindowManager.LayoutParams.MATCH_PARENT,
+                initialWidth,
                 if (fullScreen) WindowManager.LayoutParams.MATCH_PARENT else WindowManager.LayoutParams.WRAP_CONTENT,
                 overlayType,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -505,10 +576,15 @@ object JarvisHudOverlayController {
                     JarvisHudOverlayHost(
                         isPaidPlanFlow = isPaidPlanFlow,
                         isFullScreenFlow = isFullScreenOverlayFlow,
+                        isGhostFlow = isGhostPassThroughFlow,
+                        floatingSizeFlow = floatingSizeFlow,
                         voiceLevelProvider = { currentVoiceLevel },
                         fadeProgressFlow = fadeProgressFlow,
                         onOpenUrl = { url -> openUrlSafe(appCtx, url) },
                         onMicPortalClick = { onMicPortalAction?.invoke() },
+                        onDragBy = { dx, dy -> dragFloatingBy(appCtx, dx, dy) },
+                        onCycleSize = { cycleFloatingSize(appCtx) },
+                        onToggleGhost = { setGhostPassThrough(appCtx, !isGhostPassThroughFlow.value) },
                         onMinimize = {
                             // Runtime-only minimize: NEVER overwrite saved config.displayMode
                             isMinimizedCapsuleFlow.value = true
@@ -569,8 +645,19 @@ object JarvisHudOverlayController {
         mode: JarvisHudDisplayMode,
         context: Context
     ) {
-        val density = context.resources.displayMetrics.density
-        if (fullScreen) {
+        val dm = context.resources.displayMetrics
+        val density = dm.density
+        // Always ensure outside touches pass straight through to underlying apps in floating mode
+        params.flags = params.flags or
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+        if (isGhostPassThroughFlow.value) {
+            params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        } else {
+            params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        }
+
+        if (fullScreen && JarvisHudFloatingLayoutHelper.shouldUseFullScreenFlags(mode)) {
             params.width = WindowManager.LayoutParams.MATCH_PARENT
             params.height = WindowManager.LayoutParams.MATCH_PARENT
             params.gravity = Gravity.TOP or Gravity.START
@@ -581,32 +668,46 @@ object JarvisHudOverlayController {
                 params.blurBehindRadius = 64
             }
         } else {
+            // Strict click-through floating card: ZERO MATCH_PARENT, ZERO FLAG_BLUR_BEHIND, WRAP_CONTENT height
             params.height = WindowManager.LayoutParams.WRAP_CONTENT
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 params.flags = params.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
                 params.blurBehindRadius = 0
             }
-            when (mode) {
-                JarvisHudDisplayMode.CORNER_HUD -> {
-                    params.width = (292 * density).toInt()
-                        .coerceAtMost((context.resources.displayMetrics.widthPixels * 0.84f).toInt())
-                    params.gravity = Gravity.TOP or Gravity.END
-                    params.x = (10 * density).toInt()
-                    params.y = (64 * density).toInt()
-                }
-                JarvisHudDisplayMode.DYNAMIC_CAPSULE -> {
-                    params.width = WindowManager.LayoutParams.MATCH_PARENT
-                    params.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-                    params.x = 0
-                    params.y = (38 * density).toInt()
-                }
-                else -> {
-                    params.width = WindowManager.LayoutParams.MATCH_PARENT
-                    params.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-                    params.x = 0
-                    params.y = (56 * density).toInt()
-                }
+            val effectiveSize = if (mode == JarvisHudDisplayMode.DYNAMIC_CAPSULE) {
+                JarvisHudCardSize.SMALL
+            } else {
+                floatingSizeFlow.value
             }
+            val widthPx = JarvisHudFloatingLayoutHelper.computeFloatingWidthPx(
+                screenWidthPx = dm.widthPixels,
+                size = effectiveSize,
+                maxWidthPx = (480 * density).toInt()
+            )
+            params.width = widthPx
+            params.gravity = Gravity.TOP or Gravity.START
+            val defaultX = ((dm.widthPixels - widthPx) / 2).coerceAtLeast((8 * density).toInt())
+            val defaultY = if (mode == JarvisHudDisplayMode.DYNAMIC_CAPSULE) {
+                (38 * density).toInt()
+            } else {
+                (54 * density).toInt()
+            }
+            val targetX = if (floatingPosX == Int.MIN_VALUE) defaultX else floatingPosX
+            val targetY = if (floatingPosY == Int.MIN_VALUE) defaultY else floatingPosY
+            val (clampedX, clampedY) = JarvisHudFloatingLayoutHelper.clampWindowPosition(
+                x = targetX,
+                y = targetY,
+                viewWidthPx = widthPx,
+                viewHeightPx = (140 * density).toInt(),
+                screenWidthPx = dm.widthPixels,
+                screenHeightPx = dm.heightPixels,
+                marginPx = (6 * density).toInt(),
+                topInsetPx = (24 * density).toInt()
+            )
+            params.x = clampedX
+            params.y = clampedY
+            floatingPosX = clampedX
+            floatingPosY = clampedY
         }
     }
 
@@ -698,10 +799,15 @@ object JarvisHudOverlayController {
 private fun JarvisHudOverlayHost(
     isPaidPlanFlow: StateFlow<Boolean>,
     isFullScreenFlow: StateFlow<Boolean>,
+    isGhostFlow: StateFlow<Boolean>,
+    floatingSizeFlow: StateFlow<JarvisHudCardSize>,
     voiceLevelProvider: () -> Float,
     fadeProgressFlow: StateFlow<Float>,
     onOpenUrl: (String) -> Unit,
     onMicPortalClick: () -> Unit,
+    onDragBy: (Float, Float) -> Unit,
+    onCycleSize: () -> Unit,
+    onToggleGhost: () -> Unit,
     onMinimize: () -> Unit,
     onRestoreFullScreen: () -> Unit,
     onTogglePin: () -> Unit,
@@ -710,6 +816,8 @@ private fun JarvisHudOverlayHost(
     val config by JarvisHudRepository.configFlow.collectAsState()
     val isPaid by isPaidPlanFlow.collectAsState()
     val isFullScreen by isFullScreenFlow.collectAsState()
+    val isGhost by isGhostFlow.collectAsState()
+    val floatingSize by floatingSizeFlow.collectAsState()
     val card by JarvisHudRepository.activeCardFlow.collectAsState()
     val webIntel by JarvisHudRepository.webIntelFlow.collectAsState()
     val location by JarvisHudRepository.locationFlow.collectAsState()
@@ -742,50 +850,37 @@ private fun JarvisHudOverlayHost(
         return
     }
 
-    val currentCard = card ?: return
+    val currentCard = card ?: webIntel ?: return
     var visible by remember(currentCard.id) { mutableStateOf(false) }
     LaunchedEffect(currentCard.id) { visible = true }
 
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(
-                horizontal = when (config.displayMode) {
-                    JarvisHudDisplayMode.DYNAMIC_CAPSULE -> 18.dp
-                    JarvisHudDisplayMode.CORNER_HUD -> 0.dp
-                    else -> 14.dp
-                },
-                vertical = 4.dp
-            ),
-        contentAlignment = if (config.displayMode == JarvisHudDisplayMode.CORNER_HUD) {
-            Alignment.TopEnd
-        } else {
-            Alignment.TopCenter
-        }
-    ) {
+    Box(modifier = Modifier.fillMaxWidth()) {
         AnimatedVisibility(
             visible = visible,
-            enter = fadeIn(tween(220, easing = FastOutSlowInEasing)) +
-                scaleIn(initialScale = 0.92f, animationSpec = tween(250, easing = FastOutSlowInEasing))
+            enter = fadeIn(tween(200, easing = FastOutSlowInEasing)) +
+                scaleIn(initialScale = 0.94f, animationSpec = tween(220, easing = FastOutSlowInEasing))
         ) {
-            val scaleVal = config.cardScale.coerceIn(0.85f, 1.15f)
-            JarvisHudCardSurface(
-                card = currentCard,
+            JarvisFloatingHudCard(
                 config = config,
                 theme = theme,
-                weatherSnapshot = weather,
+                phase = phase,
+                cardSize = floatingSize,
+                isGhostPassThrough = isGhost,
+                webIntel = webIntel,
+                activeCard = currentCard,
+                location = location,
+                telemetry = telemetry,
+                weather = weather,
+                spotlightOverride = spotlightOverride,
+                onSelectSpotlight = { JarvisHudRepository.setSpotlightOverride(it) },
                 voiceLevelProvider = voiceLevelProvider,
                 fadeProgressProvider = { fadeProgress },
-                onOpenUrl = onOpenUrl,
-                onRestoreFromCapsule = onRestoreFullScreen,
+                onDragBy = onDragBy,
+                onCycleSize = onCycleSize,
+                onToggleGhost = onToggleGhost,
                 onTogglePin = onTogglePin,
-                onDismiss = onDismiss,
-                modifier = Modifier
-                    .widthIn(max = 460.dp)
-                    .graphicsLayer {
-                        scaleX = scaleVal
-                        scaleY = scaleVal
-                    }
+                onOpenUrl = onOpenUrl,
+                onDismiss = onDismiss
             )
         }
     }
