@@ -1,11 +1,8 @@
 package com.venomai.free.modes
 
 import android.content.Context
-import android.speech.tts.TextToSpeech
-import com.venomai.free.data.model.GeminiVoiceProfile
+import com.venomai.free.data.model.PlanTier
 import com.venomai.free.data.model.VoiceCatalog
-import com.venomai.free.data.model.VoiceGender
-import java.util.Locale
 
 enum class VenomExecutionMode(
     val id: String,
@@ -40,7 +37,7 @@ enum class VenomNormalPreset(
     SWIFT(
         id = "venom_swift",
         title = "Venom Swift",
-        tagline = "Sabse tez",
+        tagline = "Fastest",
         description = "Ultra-low latency, crisp, instant replies for rapid commands.",
         targetLiveModel = "gemini-3.1-flash-live-preview",
         systemPromptDirective = "MODE: VENOM SWIFT. Reply ultra-fast, concise, and direct in 1-2 punchy sentences with zero filler."
@@ -48,7 +45,7 @@ enum class VenomNormalPreset(
     SOUL(
         id = "venom_soul",
         title = "Venom Soul",
-        tagline = "Thoda dheema • Asli emotions",
+        tagline = "Warm & Expressive",
         description = "Warm, expressive, human-like emotional pacing with native audio.",
         targetLiveModel = "gemini-2.5-flash-native-audio-preview-12-2025",
         systemPromptDirective = "MODE: VENOM SOUL. Speak at a calm, unhurried, deeply empathetic pace with genuine human warmth, natural pauses, and real emotional presence."
@@ -56,7 +53,7 @@ enum class VenomNormalPreset(
     VENOM(
         id = "venom_deep",
         title = "Venom",
-        tagline = "Tez dimaag",
+        tagline = "Deep Reasoning",
         description = "Deep reasoning, sharper planning, and thorough analytical answers.",
         targetLiveModel = "gemini-2.5-flash-native-audio-preview-12-2025",
         systemPromptDirective = "MODE: VENOM (DEEP REASONING). Think carefully before answering, break down complex problems clearly, and give high-precision, insightful answers."
@@ -139,85 +136,41 @@ class VenomModeStore(context: Context) {
 }
 
 /**
- * Real on-device spoken voice preview using Android TextToSpeech,
- * tuned distinctly per GeminiVoiceProfile gender & tone tag so tapping any
- * voice in the list lets the user hear a live sample immediately.
+ * Pure-Kotlin entitlement & safety policy for Normal (FREE) vs Advanced Agentic (PAID) modes.
+ * Zero Android Local TTS: voice previews always stream through Gemini Live API.
  */
-class VoicePreviewPlayer(context: Context) {
-    private val appContext = context.applicationContext
-    @Volatile private var tts: TextToSpeech? = null
-    @Volatile private var ready: Boolean = false
-    @Volatile private var pendingProfile: GeminiVoiceProfile? = null
+object VenomModePolicy {
 
-    private fun ensureInit() {
-        if (tts != null) return
-        tts = TextToSpeech(appContext) { status ->
-            ready = (status == TextToSpeech.SUCCESS)
-            if (ready) {
-                val engine = tts
-                if (engine != null) {
-                    val attrs = android.media.AudioAttributes.Builder()
-                        .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
-                        .build()
-                    engine.setAudioAttributes(attrs)
-                    val locales = listOf(Locale("en", "IN"), Locale("hi", "IN"), Locale.US, Locale.getDefault())
-                    for (loc in locales) {
-                        val res = engine.setLanguage(loc)
-                        if (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED) break
-                    }
-                }
-                pendingProfile?.let { profile ->
-                    pendingProfile = null
-                    speakProfile(profile)
-                }
-            }
+    private val SENSITIVE_ACTION_KEYWORDS = listOf(
+        "whatsapp_send",
+        "send_whatsapp",
+        "send_email",
+        "email_send",
+        "make_call",
+        "phone_call",
+        "place_call",
+        "delete_",
+        "remove_file",
+        "clear_all"
+    )
+
+    fun isAdvancedAgenticAllowed(planTier: PlanTier, isAdmin: Boolean): Boolean =
+        isAdmin || planTier == PlanTier.PRO || planTier == PlanTier.MAX
+
+    fun resolveEffectiveMode(
+        requested: VenomExecutionMode,
+        planTier: PlanTier,
+        isAdmin: Boolean
+    ): VenomExecutionMode {
+        return if (requested == VenomExecutionMode.ADVANCED_AGENTIC && !isAdvancedAgenticAllowed(planTier, isAdmin)) {
+            VenomExecutionMode.NORMAL
+        } else {
+            requested
         }
     }
 
-    fun preview(profile: GeminiVoiceProfile) {
-        ensureInit()
-        if (!ready) {
-            pendingProfile = profile
-            return
-        }
-        speakProfile(profile)
-    }
-
-    private fun speakProfile(profile: GeminiVoiceProfile) {
-        val engine = tts ?: return
-        val (pitch, rate) = when (profile.id) {
-            "Fenrir" -> 0.92f to 1.06f
-            "Charon" -> 0.84f to 0.94f
-            "Puck" -> 1.04f to 1.10f
-            "Orus" -> 0.88f to 0.98f
-            "Aoede" -> 1.18f to 1.00f
-            "Kore" -> 1.14f to 0.96f
-            "Leda" -> 1.22f to 0.94f
-            "Zephyr" -> 1.16f to 1.05f
-            "Achernar", "Despina", "Sulafat" -> 1.15f to 0.98f
-            "Autonoe", "Callirrhoe", "Laomedeia" -> 1.20f to 1.04f
-            "Erinome", "Gacrux", "Vindemiatrix" -> 1.12f to 0.95f
-            "Pulcherrima" -> 1.18f to 1.02f
-            "Algenib", "Alnilam", "Enceladus", "Schedar" -> 0.85f to 0.95f
-            "Achird", "Algieba", "Sadachbia", "Sadaltager" -> 0.96f to 1.04f
-            "Iapetus", "Rasalgethi", "Umbriel", "Zubenelgenubi" -> 0.89f to 0.97f
-            else -> if (profile.gender == VoiceGender.FEMALE) 1.16f to 1.0f else 0.92f to 1.0f
-        }
-        engine.setPitch(pitch)
-        engine.setSpeechRate(rate)
-        val sample = "Hi, main ${profile.displayName} hoon — Venom AI voice preview. ${profile.description}."
-        engine.speak(sample, TextToSpeech.QUEUE_FLUSH, null, "venom_preview_${profile.id}")
-    }
-
-    fun stop() {
-        tts?.stop()
-    }
-
-    fun release() {
-        tts?.stop()
-        tts?.shutdown()
-        tts = null
-        ready = false
+    fun isSensitiveAgenticAction(toolName: String): Boolean {
+        val norm = toolName.trim().lowercase()
+        return SENSITIVE_ACTION_KEYWORDS.any { norm.contains(it) }
     }
 }

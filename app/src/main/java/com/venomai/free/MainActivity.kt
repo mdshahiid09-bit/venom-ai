@@ -870,9 +870,17 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
 
                 AppScreen.ModeVoicesSection -> {
                     val modeCfg by viewModel.venomModeConfig.collectAsStateWithLifecycle()
+                    val isPaidAgenticAllowed = com.venomai.free.modes.VenomModePolicy.isAdvancedAgenticAllowed(
+                        planTier = uiState.currentEntitlements().effectivePlan,
+                        isAdmin = uiState.licenseState.isAdminLicense()
+                    )
                     com.venomai.free.modes.ModeVoicesScreen(
                         config = modeCfg,
+                        isPaidAgenticAllowed = isPaidAgenticAllowed,
+                        activeLiveModelId = uiState.activeLiveModelId.ifBlank { uiState.settings.modelId },
                         onBack = { viewModel.navigateBack() },
+                        onPreviewVoice = { voiceId -> viewModel.previewVoice(voiceId) },
+                        onOpenBuyPlan = { viewModel.navigateTo(AppScreen.BuyPlanSection) },
                         onApplyConfig = { viewModel.applyVenomModeConfig(it) }
                     )
                 }
