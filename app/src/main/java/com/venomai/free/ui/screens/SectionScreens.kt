@@ -1761,8 +1761,11 @@ fun MemoriesSectionScreen(
     onToggleMemoryPaused: (Boolean) -> Unit,
     onToggleAutoMemory: (Boolean) -> Unit = {},
     onToggleCrossSessionRecall: (Boolean) -> Unit = {},
+    accountUid: String? = null,
+    isAdminUnlimited: Boolean = false,
     extraBottomPadding: androidx.compose.ui.unit.Dp = 16.dp
 ) {
+    var activeMemoryTab by remember { mutableStateOf(0) } // 0 = Saved Facts, 1 = Session History
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("All") }
     var showAddDialog by remember { mutableStateOf(false) }
@@ -1787,6 +1790,49 @@ fun MemoriesSectionScreen(
         onBack = onBack,
         extraBottomPadding = extraBottomPadding
     ) {
+        // Sleek Smoked Obsidian Tab Switcher: Saved Facts | Session History
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(androidx.compose.ui.graphics.Color(0xEB070C17))
+                .border(1.dp, androidx.compose.ui.graphics.Color(0xFF00E5FF).copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            listOf("Saved Facts", "Session History").forEachIndexed { idx, label ->
+                val selected = activeMemoryTab == idx
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(
+                            if (selected) androidx.compose.ui.graphics.Color(0xFF00E5FF).copy(alpha = 0.22f)
+                            else androidx.compose.ui.graphics.Color.Transparent
+                        )
+                        .clickable { activeMemoryTab = idx }
+                        .padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (selected) androidx.compose.ui.graphics.Color(0xFF00E5FF) else androidx.compose.ui.graphics.Color(0xFF9FB2CC)
+                    )
+                }
+            }
+        }
+
+        if (activeMemoryTab == 1) {
+            com.venomai.free.ui.components.SessionMemoryViewerSection(
+                accountUid = accountUid,
+                planTier = uiState.currentEntitlements().effectivePlan,
+                isAdminUnlimited = isAdminUnlimited
+            )
+            return@SectionScaffold
+        }
+
         // Primary Add Memory Action Card
         GlassCard(
             modifier = Modifier.fillMaxWidth(),
