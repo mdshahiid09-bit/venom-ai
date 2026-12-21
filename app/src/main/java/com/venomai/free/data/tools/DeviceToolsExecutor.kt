@@ -131,6 +131,7 @@ class DeviceToolsExecutor(
             "call_contact" -> executeCallContact(args)
             "get_recent_notifications" -> executeGetRecentNotifications(args)
             "manage_favorite_contacts" -> executeManageFavoriteContacts(args)
+            ExactLocationResolver.TOOL_NAME -> executeGetExactLocation()
             else -> ToolExecutionResult(
                 responseText = "Unknown tool: $name",
                 chatNotice = "Unknown tool",
@@ -3171,5 +3172,33 @@ class DeviceToolsExecutor(
             }
             else -> ToolExecutionResult("Unsupported favorite contacts action '$action'. Use list, search, add, update, or delete.", "invalid action", isError = true)
         }
+    }
+
+    @Volatile
+    private var lastExactLocationCard: com.venomai.free.data.model.ExactLocationCardState? = null
+
+    fun consumeLastExactLocationCard(): com.venomai.free.data.model.ExactLocationCardState? {
+        val card = lastExactLocationCard
+        lastExactLocationCard = null
+        return card
+    }
+
+    private suspend fun executeGetExactLocation(): ToolExecutionResult {
+        val data = ExactLocationResolver.resolveCurrentLocation(appContext)
+        lastExactLocationCard = data.toCardState()
+        val voiceText = ExactLocationResolver.buildVoiceToolResponse(data)
+        val isErr = data.status != ExactLocationResolver.STATUS_OK
+        val notice = when (data.status) {
+            ExactLocationResolver.STATUS_OK -> data.formattedShort.ifBlank { "Location locked" }
+            ExactLocationResolver.STATUS_GPS_OFF -> "GPS is off"
+            ExactLocationResolver.STATUS_PERMISSION_DENIED -> "Location permission off"
+            ExactLocationResolver.STATUS_TIMEOUT -> "GPS signal timeout"
+            else -> "Location unavailable"
+        }
+        return ToolExecutionResult(
+            responseText = voiceText,
+            chatNotice = notice,
+            isError = isErr
+        )
     }
 }

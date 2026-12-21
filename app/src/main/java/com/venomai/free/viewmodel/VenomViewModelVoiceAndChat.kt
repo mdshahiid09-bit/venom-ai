@@ -997,6 +997,20 @@ internal suspend fun VenomViewModel.executeUnifiedToolBatch(
                         status = if (res.isError) ToolChipStatus.ERROR else ToolChipStatus.SUCCESS
                     )
                 }
+                if (call.name == com.venomai.free.data.tools.ExactLocationResolver.TOOL_NAME) {
+                    toolsExecutor.consumeLastExactLocationCard()?.let { card ->
+                        val locMsg = TranscriptMessage(
+                            id = UUID.randomUUID().toString(),
+                            role = TranscriptRole.VENOM,
+                            text = "",
+                            timestampMs = System.currentTimeMillis(),
+                            isFinal = true,
+                            toolName = call.name,
+                            locationCard = card
+                        )
+                        _uiState.update { st -> st.copy(transcripts = (st.transcripts + locMsg).takeLast(40)) }
+                    }
+                }
                 addLog("TOOL", "${call.name} -> ${res.chatNotice}", isError = res.isError)
             },
             customAppToolExecutor = { call ->

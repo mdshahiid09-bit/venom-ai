@@ -59,6 +59,7 @@ import androidx.core.content.FileProvider
 import com.venomai.free.data.chat.ChatAttachment
 import com.venomai.free.data.model.TranscriptAttachmentRef
 import com.venomai.free.ui.chat.AgentProgressCard
+import com.venomai.free.ui.chat.ExactLocationCard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -723,6 +724,8 @@ fun ChatScreen(
                                 result = msg.text,
                                 status = msg.toolStatus ?: ToolChipStatus.SUCCESS
                             )
+                        } else if (msg.locationCard != null) {
+                            ExactLocationCard(state = msg.locationCard)
                         } else if (msg.agentProgress != null) {
                             Column(
                                 modifier = Modifier.fillMaxWidth(),

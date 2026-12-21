@@ -1543,6 +1543,14 @@ class GeminiLiveClient(
                         put("id", buildJsonObject { put("type", "STRING"); put("description", "Reminder ID when cancelling") })
                     })
                 })
+            },
+            buildJsonObject {
+                put("name", "get_exact_location")
+                put("description", "Get the user's exact fresh current GPS location including village/locality, city, and state. Trigger on phrases like 'main abhi kis jagah par hu', 'mera exact location batao', 'where am I right now', 'konse gaon mein hu', 'my current village'. Never use stale/cached coordinates; if GPS or permission is off, honestly report it.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {})
+                })
             }
         )
 
@@ -2015,7 +2023,7 @@ class GeminiLiveClient(
                 "morning_daily_briefing", "smart_voice_scheduled_reminder", "whatsapp_automation_gateway",
                 "task_agent_gateway", "proactive_screen_companion", "youtube_automation_gateway", "set_mood", "get_mood",
                 "venom_keyboard_status", "venom_keyboard_read_current_input", "venom_keyboard_live_type",
-                "venom_keyboard_translate_type", "venom_keyboard_ai_edit", "venom_keyboard_undo"
+                "venom_keyboard_translate_type", "venom_keyboard_ai_edit", "venom_keyboard_undo", "get_exact_location"
             )
             val fullArr = buildAllToolsJsonArray(
                 includeGoogleSearch = false,

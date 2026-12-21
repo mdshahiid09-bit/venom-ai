@@ -164,6 +164,7 @@ object ExactLocationResolver {
         if (geocoder == null) return nominatim!!
         if (nominatim == null) return geocoder
 
+        // Prefer Nominatim for rural village/hamlet precision, fall back to Geocoder
         val village = nominatim.village.ifBlank { geocoder.village }
         val locality = nominatim.locality.ifBlank { geocoder.locality }
         val city = nominatim.city.ifBlank { geocoder.city }
@@ -243,6 +244,7 @@ object ExactLocationResolver {
             )
         }
 
+        // Fresh single-fix ONLY — strictly zero getLastKnownLocation() fallback!
         val freshLocation: Location? = when {
             hasFine && gpsEnabled -> {
                 requestFreshLocation(lm, LocationManager.GPS_PROVIDER, GPS_FIX_TIMEOUT_MS)
@@ -391,7 +393,7 @@ object ExactLocationResolver {
             val addr = addresses?.firstOrNull() ?: return null
             ReverseGeoResult(
                 village = addr.subLocality.orEmpty().trim(),
-                locality = addr.featureName.orEmpty().trim().takeIf { !it.matches(Regex("^\\d+.*")) }.orEmpty(),
+                locality = addr.featureName.orEmpty().trim().takeIf { !it.matches(Regex("^\d+.*")) }.orEmpty(),
                 city = addr.locality.orEmpty().trim(),
                 district = addr.subAdminArea.orEmpty().trim(),
                 state = addr.adminArea.orEmpty().trim(),
