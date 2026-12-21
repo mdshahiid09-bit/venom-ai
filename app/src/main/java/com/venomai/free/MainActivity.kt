@@ -877,7 +877,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     com.venomai.free.modes.ModeVoicesScreen(
                         config = modeCfg,
                         isPaidAgenticAllowed = isPaidAgenticAllowed,
-                        activeLiveModelId = uiState.activeLiveModelId.ifBlank { uiState.settings.modelId },
+                        activeLiveModelId = uiState.activeLiveModelId?.takeIf { it.isNotBlank() } ?: uiState.settings.modelId,
                         onBack = { viewModel.navigateBack() },
                         onPreviewVoice = { voiceId -> viewModel.previewVoice(voiceId) },
                         onOpenBuyPlan = { viewModel.navigateTo(AppScreen.BuyPlanSection) },
