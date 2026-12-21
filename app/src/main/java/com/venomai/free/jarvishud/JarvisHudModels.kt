@@ -671,10 +671,80 @@ object JarvisHudCardClassifier {
 }
 
 /**
- * Pure-JVM helpers for click-through floating HUD window layout & 8-image dot carousel invariants.
+ * Pure-JVM state snapshot for the Two-Layer Ghost Pass-Through architecture.
+ * Invariant: when Ghost Mode is enabled, the main card is non-touchable while the
+ * separate mini unlock pill stays visible and touchable so the user is NEVER locked out.
+ */
+data class JarvisHudGhostState(
+    val isGhostEnabled: Boolean = false,
+    val mainCardTouchable: Boolean = true,
+    val unlockPillVisible: Boolean = false,
+    val unlockPillTouchable: Boolean = false
+)
+
+/**
+ * Pure-JVM helpers for click-through floating HUD window layout, Ghost unlock,
+ * source chip deduplication & 8-image dot carousel invariants.
  */
 object JarvisHudFloatingLayoutHelper {
     const val MAX_CAROUSEL_IMAGES = 8
+    const val MAX_SOURCE_CHIPS = 3
+    const val MIN_FLOATING_GLASS_OPACITY = 0.88f
+    const val IMAGE_STAGE_OPAQUE_HEX = 0xFF04070EL
+
+    fun resolveGhostState(ghostEnabled: Boolean): JarvisHudGhostState =
+        if (ghostEnabled) {
+            JarvisHudGhostState(
+                isGhostEnabled = true,
+                mainCardTouchable = false,
+                unlockPillVisible = true,
+                unlockPillTouchable = true
+            )
+        } else {
+            JarvisHudGhostState(
+                isGhostEnabled = false,
+                mainCardTouchable = true,
+                unlockPillVisible = false,
+                unlockPillTouchable = false
+            )
+        }
+
+    fun isGhostUnlockVoiceCommand(raw: String?): Boolean {
+        val clean = raw?.trim()?.lowercase()?.replace(Regex("[^a-z0-9 ]+"), " ")
+            ?.replace(Regex("\\s+"), " ")?.trim().orEmpty()
+        if (clean.isEmpty()) return false
+        return listOf(
+            "ghost off",
+            "ghost mode off",
+            "hud unlock",
+            "unlock hud",
+            "unlock overlay",
+            "disable ghost",
+            "turn off ghost"
+        ).any { clean.contains(it) }
+    }
+
+    fun effectiveFloatingGlassOpacity(requested: Float): Float =
+        requested.coerceIn(MIN_FLOATING_GLASS_OPACITY, 0.96f)
+
+    fun dedupeSourceChips(
+        sources: List<SearchSourceLink>,
+        maxCount: Int = MAX_SOURCE_CHIPS
+    ): List<SearchSourceLink> {
+        val seenDomains = LinkedHashSet<String>()
+        val result = mutableListOf<SearchSourceLink>()
+        for (src in sources) {
+            val cleanUrl = src.url.trim()
+            if (!cleanUrl.startsWith("https://", ignoreCase = true) && !cleanUrl.startsWith("http://", ignoreCase = true)) continue
+            val dom = JarvisHudCardClassifier.extractDomain(cleanUrl).lowercase()
+            if (dom.isBlank() || dom == "vertexaisearch.cloud.google.com") continue
+            if (seenDomains.add(dom)) {
+                result += src.copy(title = dom, url = cleanUrl)
+                if (result.size >= maxCount) break
+            }
+        }
+        return result
+    }
 
     fun dotIndicatorCount(imageCount: Int): Int =
         if (imageCount <= 1) 0 else imageCount.coerceAtMost(MAX_CAROUSEL_IMAGES)

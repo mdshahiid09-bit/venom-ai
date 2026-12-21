@@ -642,7 +642,8 @@ fun WebIntelSpotlightPanel(
     glassOpacity: Float,
     pulse: Float,
     sweep: Float,
-    onOpenUrl: (String) -> Unit
+    onOpenUrl: (String) -> Unit,
+    embedInsideCard: Boolean = false
 ) {
     val context = LocalContext.current
     val uiScope = rememberCoroutineScope()
@@ -696,9 +697,25 @@ fun WebIntelSpotlightPanel(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .jarvisGlassFrame(primary, secondary, accent, glassColor, glassOpacity, cutCornerDp = 16.dp, drawBrackets = true, scanSweep = sweep)
+            .then(
+                if (embedInsideCard) {
+                    Modifier
+                } else {
+                    Modifier.jarvisGlassFrame(
+                        primary = primary,
+                        secondary = secondary,
+                        accent = accent,
+                        glassColor = glassColor,
+                        glassOpacity = JarvisHudFloatingLayoutHelper.effectiveFloatingGlassOpacity(glassOpacity),
+                        cutCornerDp = 16.dp,
+                        drawBrackets = false,
+                        scanSweep = -1f,
+                        smokedObsidian = true
+                    )
+                }
+            )
             .clickable { expanded = !expanded }
-            .padding(12.dp),
+            .padding(horizontal = if (embedInsideCard) 4.dp else 12.dp, vertical = if (embedInsideCard) 4.dp else 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -724,18 +741,14 @@ fun WebIntelSpotlightPanel(
             }
         }
 
-        // SWIPEABLE MULTI-IMAGE HERO CAROUSEL (max 8 real HTTPS photos, ZERO number badge, dot indicators below)
+        // SWIPEABLE MULTI-IMAGE HERO CAROUSEL (100% opaque #04070E backing so zero icons bleed through)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(172.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(
-                    Brush.linearGradient(
-                        listOf(Color(0xFF041022), Color(0xFF0B1F3A), Color(0xFF061124))
-                    )
-                )
-                .border(1.dp, primary.copy(alpha = 0.45f), RoundedCornerShape(12.dp)),
+                .height(176.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(JarvisHudFloatingLayoutHelper.IMAGE_STAGE_OPAQUE_HEX))
+                .border(0.9.dp, Color(0x5500E5FF), RoundedCornerShape(14.dp)),
             contentAlignment = Alignment.Center
         ) {
             when {
@@ -829,39 +842,44 @@ fun WebIntelSpotlightPanel(
                     }
                 }
             }
-        }
 
-        // GLOWING DOT INDICATORS (hidden when <= 1 real image, NO number badges)
-        if (dotCount > 1) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                for (i in 0 until dotCount) {
-                    val isActive = i == safeIndex
-                    val dotWidth by animateDpAsState(
-                        targetValue = if (isActive) 18.dp else 6.dp,
-                        animationSpec = tween(220, easing = FastOutSlowInEasing),
-                        label = "carousel_dot_w"
-                    )
-                    Box(
-                        modifier = Modifier
-                            .padding(horizontal = 3.dp)
-                            .width(dotWidth)
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(
-                                if (isActive) {
-                                    Brush.horizontalGradient(listOf(primary, secondary))
-                                } else {
-                                    Brush.horizontalGradient(listOf(Color(0x55A7C2DE), Color(0x55A7C2DE)))
+            // GLOWING DOT INDICATORS centered neatly on a subtle dark pill scrim at bottom of image frame
+            if (dotCount > 1) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 8.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color(0xB804070E))
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    for (i in 0 until dotCount) {
+                        val isActive = i == safeIndex
+                        val dotWidth by animateDpAsState(
+                            targetValue = if (isActive) 18.dp else 6.dp,
+                            animationSpec = tween(220, easing = FastOutSlowInEasing),
+                            label = "carousel_dot_w"
+                        )
+                        Box(
+                            modifier = Modifier
+                                .padding(horizontal = 2.5.dp)
+                                .width(dotWidth)
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(
+                                    if (isActive) {
+                                        Brush.horizontalGradient(listOf(Color(0xFF00E5FF), Color(0xFF9333FF)))
+                                    } else {
+                                        Brush.horizontalGradient(listOf(Color(0x66C8D8EE), Color(0x66C8D8EE)))
+                                    }
+                                )
+                                .clickable {
+                                    uiScope.launch { pagerState.animateScrollToPage(i) }
                                 }
-                            )
-                            .clickable {
-                                uiScope.launch { pagerState.animateScrollToPage(i) }
-                            }
-                    )
+                        )
+                    }
                 }
             }
         }
@@ -962,10 +980,10 @@ fun WebIntelSpotlightPanel(
         if (card != null) {
             Text(
                 text = card.title,
-                color = Color(0xFFF4F9FF),
-                fontSize = 15.sp,
+                color = Color(0xFFF5F9FF),
+                fontSize = 15.5.sp,
                 fontWeight = FontWeight.ExtraBold,
-                lineHeight = 19.sp,
+                lineHeight = 20.sp,
                 maxLines = if (expanded) 4 else 2,
                 overflow = TextOverflow.Ellipsis
             )
@@ -973,22 +991,23 @@ fun WebIntelSpotlightPanel(
             if (cleanBody.isNotBlank()) {
                 Text(
                     text = cleanBody,
-                    color = Color(0xFFD1E3F5),
+                    color = Color(0xFFC8D8EE),
                     fontSize = 12.sp,
-                    lineHeight = 16.5.sp,
+                    lineHeight = 17.sp,
                     maxLines = if (expanded) 12 else 3,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            val displaySources = buildList {
+            val rawSources = buildList {
                 if (activeSourceUrl.isNotBlank()) {
-                    val activeDom = JarvisHudCardClassifier.extractDomain(activeSourceUrl)
-                    if (activeDom.isNotBlank() && activeDom != "vertexaisearch.cloud.google.com") {
-                        add(com.venomai.free.data.model.SearchSourceLink(activeDom, activeSourceUrl))
-                    }
+                    add(com.venomai.free.data.model.SearchSourceLink("", activeSourceUrl))
                 }
                 addAll(card.sources)
-            }.distinctBy { it.url.lowercase() }.take(4)
+            }
+            val displaySources = JarvisHudFloatingLayoutHelper.dedupeSourceChips(
+                sources = rawSources,
+                maxCount = JarvisHudFloatingLayoutHelper.MAX_SOURCE_CHIPS
+            )
 
             if (displaySources.isNotEmpty()) {
                 FlowRow(
@@ -1054,6 +1073,7 @@ fun JarvisFloatingHudCard(
     onDragBy: (Float, Float) -> Unit = { _, _ -> },
     onCycleSize: () -> Unit = {},
     onToggleGhost: () -> Unit = {},
+    onMinimize: () -> Unit = {},
     onTogglePin: () -> Unit = {},
     onOpenUrl: (String) -> Unit = {},
     onDismiss: () -> Unit = {},
@@ -1084,6 +1104,7 @@ fun JarvisFloatingHudCard(
 
     val isThermalElevated = (telemetry.tempC ?: 0f) >= 40.0f
     val allowHeavyFx = !isThermalElevated && config.scanlineAndBracketsEnabled
+    val statusDisplayLabel = if (isGhostPassThrough) "LOCKED" else phase.label
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -1092,16 +1113,17 @@ fun JarvisFloatingHudCard(
                 secondary = secondary,
                 accent = accent,
                 glassColor = glassColor,
-                glassOpacity = config.glassOpacity.coerceAtLeast(0.88f),
+                glassOpacity = JarvisHudFloatingLayoutHelper.effectiveFloatingGlassOpacity(config.glassOpacity),
                 cutCornerDp = 18.dp,
                 drawBrackets = allowHeavyFx,
-                scanSweep = if (allowHeavyFx) sweep else -1f,
-                ambientBoost = if (!isThermalElevated && config.voiceSyncedGlowEnabled) voiceLevelProvider().coerceIn(0f, 1f) * 0.08f else 0f
+                scanSweep = -1f, // zero noisy scanlines in Smoked Obsidian VisionOS mode
+                ambientBoost = if (!isThermalElevated && config.voiceSyncedGlowEnabled) voiceLevelProvider().coerceIn(0f, 1f) * 0.06f else 0f,
+                smokedObsidian = true
             )
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // TOP DRAG HANDLE + STATUS + RESIZE + GHOST + PIN + CLOSE
+        // PREMIUM HEADER BAR (Orb + State | Drag Grip Pill | S/M/L + Ghost + Minimize + Close)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1112,12 +1134,12 @@ fun JarvisFloatingHudCard(
                     }
                 },
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             if (config.arcReactorFxEnabled) {
                 ArcReactorVEmblemCore(
                     size = 22.dp,
-                    primary = primary,
+                    primary = if (isGhostPassThrough) Color(0xFFFFB300) else primary,
                     secondary = secondary,
                     accent = accent,
                     rotationAngleDeg = reactorAngle * 0.9f,
@@ -1129,84 +1151,94 @@ fun JarvisFloatingHudCard(
             } else {
                 LightweightReactorDot(size = 18.dp, primary = primary, secondary = secondary, pulse = pulse)
             }
+            Spacer(Modifier.width(2.dp))
             Text(
-                text = phase.label,
-                color = accent,
+                text = statusDisplayLabel,
+                color = if (isGhostPassThrough) Color(0xFFFFB300) else accent,
                 fontSize = 9.sp,
                 fontWeight = FontWeight.ExtraBold,
                 fontFamily = FontFamily.Monospace,
-                letterSpacing = 1.sp,
+                letterSpacing = 0.9.sp,
                 maxLines = 1,
-                modifier = Modifier.weight(1f)
+                overflow = TextOverflow.Ellipsis
             )
-            // Subtle drag grip bars
+            Spacer(Modifier.weight(1f))
+            // Subtle rounded drag-grip pill signaling drag & move anywhere
             Box(
                 modifier = Modifier
-                    .width(22.dp)
-                    .height(3.dp)
+                    .width(32.dp)
+                    .height(4.dp)
                     .clip(RoundedCornerShape(999.dp))
-                    .background(primary.copy(alpha = 0.45f))
+                    .background(Color(0x66C8D8EE))
             )
-            // Compact S / M / L resize toggle
+            Spacer(Modifier.weight(1f))
+            // Width cycle pill (S / M / L) with 32dp touch height
             Box(
                 modifier = Modifier
+                    .height(32.dp)
                     .clip(RoundedCornerShape(999.dp))
-                    .background(Color(0x660B1E35))
-                    .border(0.8.dp, primary.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
+                    .background(Color(0x880B182E))
+                    .border(0.9.dp, primary.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
                     .clickable { onCycleSize() }
-                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                    .padding(horizontal = 9.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = cardSize.label,
-                    color = Color(0xFFF4F9FF),
-                    fontSize = 8.5.sp,
+                    color = Color(0xFFF5F9FF),
+                    fontSize = 9.5.sp,
                     fontWeight = FontWeight.ExtraBold,
                     fontFamily = FontFamily.Monospace
                 )
             }
-            // Ghost pass-through toggle icon
+            // Ghost Pass-Through toggle (32dp touch target — amber/cyan glow when active)
             Box(
                 modifier = Modifier
-                    .size(22.dp)
+                    .size(32.dp)
                     .clip(CircleShape)
-                    .background(if (isGhostPassThrough) primary.copy(alpha = 0.28f) else Color.Transparent)
+                    .background(if (isGhostPassThrough) Color(0x44FFB300) else Color.Transparent)
+                    .border(
+                        width = if (isGhostPassThrough) 1.dp else 0.dp,
+                        color = if (isGhostPassThrough) Color(0xCCFFB300) else Color.Transparent,
+                        shape = CircleShape
+                    )
                     .clickable { onToggleGhost() },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     painter = painterResource(if (isGhostPassThrough) R.drawable.ic_eye_off else R.drawable.ic_eye),
                     contentDescription = "Ghost Pass-Through",
-                    tint = if (isGhostPassThrough) primary else Color(0xFFC5D8EC),
-                    modifier = Modifier.size(13.dp)
+                    tint = if (isGhostPassThrough) Color(0xFFFFB300) else Color(0xFFC8D8EE),
+                    modifier = Modifier.size(16.dp)
                 )
             }
-            // Pin dot
-            val isPinned = activeCard?.isPinned == true
+            // Minimize (—)
             Box(
                 modifier = Modifier
-                    .size(20.dp)
+                    .size(32.dp)
                     .clip(CircleShape)
-                    .clickable { onTogglePin() },
+                    .clickable { onMinimize() },
                 contentAlignment = Alignment.Center
             ) {
-                Box(
-                    Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .border(1.dp, if (isPinned) primary else Color(0x88B6CADF), CircleShape)
-                        .background(if (isPinned) primary else Color.Transparent)
-                )
+                Canvas(modifier = Modifier.size(11.dp)) {
+                    drawLine(
+                        color = Color(0xFFC8D8EE),
+                        start = Offset(0f, size.height / 2f),
+                        end = Offset(size.width, size.height / 2f),
+                        strokeWidth = 2.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                }
             }
-            // Close
+            // Close (X)
             Box(
                 modifier = Modifier
-                    .size(22.dp)
+                    .size(32.dp)
                     .clip(CircleShape)
                     .clickable { onDismiss() },
                 contentAlignment = Alignment.Center
             ) {
-                Icon(painterResource(R.drawable.ic_close), "Close HUD", tint = Color(0xFFC5D8EC), modifier = Modifier.size(13.dp))
+                Icon(painterResource(R.drawable.ic_close), "Close HUD", tint = Color(0xFFF5F9FF), modifier = Modifier.size(15.dp))
             }
         }
 
@@ -1275,7 +1307,8 @@ fun JarvisFloatingHudCard(
                         glassOpacity = config.glassOpacity.coerceAtLeast(0.88f),
                         pulse = pulse,
                         sweep = if (allowHeavyFx) sweep else -1f,
-                        onOpenUrl = onOpenUrl
+                        onOpenUrl = onOpenUrl,
+                        embedInsideCard = true
                     )
                 }
                 JarvisHudCardType.LOCATION -> {

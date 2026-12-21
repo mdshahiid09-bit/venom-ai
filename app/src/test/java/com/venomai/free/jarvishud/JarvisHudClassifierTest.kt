@@ -328,7 +328,7 @@ class JarvisHudClassifierTest {
               }
             }
         """.trimIndent()
-        val pairs = JarvisHudLiveDataEngine.extractWikimediaCommonsImages(payload)
+        val pairs = JarvisHudLiveDataEngine.extractWikimediaCommonsImages(payload, query = "Real")
         assertEquals(1, pairs.size)
         assertEquals("https://upload.wikimedia.org/thumb_real_1.jpg", pairs[0].first)
         assertEquals("https://commons.wikimedia.org/wiki/File:Real1.jpg", pairs[0].second)
@@ -342,5 +342,69 @@ class JarvisHudClassifierTest {
         assertEquals(5, JarvisHudFloatingLayoutHelper.dotIndicatorCount(5))
         assertEquals(8, JarvisHudFloatingLayoutHelper.dotIndicatorCount(8))
         assertEquals(8, JarvisHudFloatingLayoutHelper.dotIndicatorCount(14))
+    }
+
+    @Test
+    fun ghostPassThrough_twoLayerStateAndVoiceUnlock() {
+        val locked = JarvisHudFloatingLayoutHelper.resolveGhostState(ghostEnabled = true)
+        assertTrue(locked.isGhostEnabled)
+        assertFalse(locked.mainCardTouchable)
+        assertTrue(locked.unlockPillVisible)
+        assertTrue(locked.unlockPillTouchable)
+
+        val unlocked = JarvisHudFloatingLayoutHelper.resolveGhostState(ghostEnabled = false)
+        assertFalse(unlocked.isGhostEnabled)
+        assertTrue(unlocked.mainCardTouchable)
+        assertFalse(unlocked.unlockPillVisible)
+        assertFalse(unlocked.unlockPillTouchable)
+
+        assertTrue(JarvisHudFloatingLayoutHelper.isGhostUnlockVoiceCommand("Hey Venom ghost off"))
+        assertTrue(JarvisHudFloatingLayoutHelper.isGhostUnlockVoiceCommand("HUD unlock please"))
+        assertTrue(JarvisHudFloatingLayoutHelper.isGhostUnlockVoiceCommand("unlock overlay"))
+        assertFalse(JarvisHudFloatingLayoutHelper.isGhostUnlockVoiceCommand("open youtube"))
+    }
+
+    @Test
+    fun sourceChipDeduplication_collapsesDuplicateDomainsToOne() {
+        val chips = JarvisHudFloatingLayoutHelper.dedupeSourceChips(
+            listOf(
+                SearchSourceLink("en.wikipedia.org", "https://en.wikipedia.org/wiki/Narendra_Modi"),
+                SearchSourceLink("en.wikipedia.org", "https://en.wikipedia.org/wiki/Prime_Minister_of_India"),
+                SearchSourceLink("Reuters", "https://www.reuters.com/world/india/news"),
+                SearchSourceLink("Vertex", "https://vertexaisearch.cloud.google.com/redirect"),
+                SearchSourceLink("BBC", "https://bbc.com/news/india"),
+                SearchSourceLink("Extra", "https://apnews.com/india")
+            )
+        )
+        assertEquals(3, chips.size)
+        assertEquals(listOf("en.wikipedia.org", "reuters.com", "bbc.com"), chips.map { it.title })
+    }
+
+    @Test
+    fun rankAndFilterGalleryImages_locksLeadImageAndFiltersUnrelated() {
+        val ranked = JarvisHudLiveDataEngine.rankAndFilterGalleryImages(
+            leadPair = "https://upload.wikimedia.org/modi_official.jpg" to "https://en.wikipedia.org/wiki/Narendra_Modi",
+            extraCandidates = listOf(
+                Triple("https://upload.wikimedia.org/unrelated_sketch.jpg", "https://commons.wikimedia.org/wiki/File:Old_woman.jpg", "Old woman sketch portrait"),
+                Triple("https://upload.wikimedia.org/modi_sketch.jpg", "https://commons.wikimedia.org/wiki/File:Modi_sketch.jpg", "Narendra Modi sketch"),
+                Triple("https://upload.wikimedia.org/modi_flag_of_india.png", "https://commons.wikimedia.org/wiki/File:Flag_of_India.png", "Narendra Modi Flag_of_India"),
+                Triple("https://upload.wikimedia.org/modi_summit.jpg", "https://commons.wikimedia.org/wiki/File:Narendra_Modi_summit.jpg", "Narendra Modi at summit"),
+                Triple("https://upload.wikimedia.org/modi_official.jpg?width=640", "https://en.wikipedia.org/wiki/Narendra_Modi", "Narendra Modi duplicate"),
+                Triple("https://upload.wikimedia.org/narendra_logo.png", "https://commons.wikimedia.org/wiki/File:Logo.png", "Narendra Modi logo")
+            ),
+            query = "Narendra Modi",
+            maxCount = 8
+        )
+        assertEquals(2, ranked.size)
+        assertEquals("https://upload.wikimedia.org/modi_official.jpg", ranked[0].first)
+        assertEquals("https://upload.wikimedia.org/modi_summit.jpg", ranked[1].first)
+    }
+
+    @Test
+    fun floatingGlassOpacityFloor_andOpaqueImageBacking() {
+        assertTrue(JarvisHudFloatingLayoutHelper.effectiveFloatingGlassOpacity(0.20f) >= 0.88f)
+        assertTrue(JarvisHudFloatingLayoutHelper.effectiveFloatingGlassOpacity(0.99f) <= 0.96f)
+        // Alpha byte of IMAGE_STAGE_OPAQUE_HEX must be 0xFF (100% opaque)
+        assertEquals(0xFFL, (JarvisHudFloatingLayoutHelper.IMAGE_STAGE_OPAQUE_HEX ushr 24) and 0xFFL)
     }
 }

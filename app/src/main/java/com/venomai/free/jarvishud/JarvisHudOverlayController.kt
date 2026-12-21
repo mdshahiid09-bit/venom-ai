@@ -16,11 +16,18 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.scaleIn
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -30,13 +37,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.venomai.free.R
 import com.venomai.free.data.model.ExactLocationCardState
 import com.venomai.free.data.model.SearchSourceLink
 import com.venomai.free.overlay.OverlayLifecycleOwner
@@ -65,6 +78,9 @@ object JarvisHudOverlayController {
     private var activeView: ComposeView? = null
     private var activeLifecycleOwner: OverlayLifecycleOwner? = null
     private var activeParams: WindowManager.LayoutParams? = null
+    private var unlockPillView: ComposeView? = null
+    private var unlockPillLifecycleOwner: OverlayLifecycleOwner? = null
+    private var unlockPillParams: WindowManager.LayoutParams? = null
     private var autoFadeJob: Job? = null
     private var liveRefreshJob: Job? = null
 
@@ -75,6 +91,10 @@ object JarvisHudOverlayController {
     private val floatingSizeFlow = MutableStateFlow(JarvisHudCardSize.MEDIUM)
     private var floatingPosX: Int = Int.MIN_VALUE
     private var floatingPosY: Int = Int.MIN_VALUE
+    private var unlockPillPosX: Int = Int.MIN_VALUE
+    private var unlockPillPosY: Int = Int.MIN_VALUE
+
+    fun isGhostPassThroughEnabled(): Boolean = isGhostPassThroughFlow.value
 
     fun cycleFloatingSize(context: Context) {
         val appCtx = context.applicationContext
@@ -123,20 +143,168 @@ object JarvisHudOverlayController {
     }
 
     fun setGhostPassThrough(context: Context, enabled: Boolean) {
-        isGhostPassThroughFlow.value = enabled
-        com.venomai.free.guardian.GameCoachVisionEngine.setGhostPassThrough(enabled)
+        val appCtx = context.applicationContext
+        val ghostState = JarvisHudFloatingLayoutHelper.resolveGhostState(enabled)
+        isGhostPassThroughFlow.value = ghostState.isGhostEnabled
+        com.venomai.free.guardian.GameCoachVisionEngine.setGhostPassThrough(ghostState.isGhostEnabled)
         mainHandler.post {
-            val wm = context.applicationContext.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return@post
-            val view = activeView ?: return@post
-            val params = activeParams ?: return@post
-            if (enabled) {
-                params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            val wm = windowManager ?: appCtx.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return@post
+            val view = activeView
+            val params = activeParams
+            if (view != null && params != null) {
+                if (!ghostState.mainCardTouchable) {
+                    params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                } else {
+                    params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+                }
+                if (view.isAttachedToWindow) {
+                    runCatching { wm.updateViewLayout(view, params) }
+                }
+            }
+            if (ghostState.unlockPillVisible && activeView != null) {
+                attachUnlockPillOnMain(appCtx, wm)
             } else {
-                params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+                removeUnlockPillOnMain()
             }
-            if (view.isAttachedToWindow) {
-                runCatching { wm.updateViewLayout(view, params) }
+        }
+    }
+
+    private fun attachUnlockPillOnMain(appCtx: Context, wm: WindowManager) {
+        if (unlockPillView != null) return
+        val dm = appCtx.resources.displayMetrics
+        val density = dm.density
+        val pillSizePx = (40 * density).toInt()
+        val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+        // ALWAYS touchable (NO FLAG_NOT_TOUCHABLE!) so user can NEVER be locked out
+        val params = WindowManager.LayoutParams(
+            pillSizePx,
+            pillSizePx,
+            overlayType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            val cardParams = activeParams
+            val defaultX = if (cardParams != null) {
+                (cardParams.x + cardParams.width - pillSizePx - (4 * density).toInt())
+            } else {
+                (dm.widthPixels - pillSizePx - (14 * density).toInt())
             }
+            val defaultY = if (cardParams != null) {
+                (cardParams.y - (8 * density).toInt())
+            } else {
+                (52 * density).toInt()
+            }
+            val (cx, cy) = JarvisHudFloatingLayoutHelper.clampWindowPosition(
+                x = if (unlockPillPosX == Int.MIN_VALUE) defaultX else unlockPillPosX,
+                y = if (unlockPillPosY == Int.MIN_VALUE) defaultY else unlockPillPosY,
+                viewWidthPx = pillSizePx,
+                viewHeightPx = pillSizePx,
+                screenWidthPx = dm.widthPixels,
+                screenHeightPx = dm.heightPixels,
+                marginPx = (6 * density).toInt(),
+                topInsetPx = (24 * density).toInt()
+            )
+            x = cx
+            y = cy
+            unlockPillPosX = cx
+            unlockPillPosY = cy
+        }
+
+        val owner = OverlayLifecycleOwner()
+        owner.attachCreate()
+        val pillView = ComposeView(appCtx).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+            setViewTreeLifecycleOwner(owner)
+            setViewTreeViewModelStoreOwner(owner)
+            setViewTreeSavedStateRegistryOwner(owner)
+            setContent {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.linearGradient(
+                                listOf(Color(0xF0081326), Color(0xF01B1136))
+                            )
+                        )
+                        .border(
+                            width = 1.4.dp,
+                            brush = Brush.linearGradient(listOf(Color(0xFF00E5FF), Color(0xFF9333FF))),
+                            shape = CircleShape
+                        )
+                        .pointerInput(Unit) {
+                            detectDragGestures { change, dragAmount ->
+                                change.consume()
+                                dragUnlockPillBy(appCtx, dragAmount.x, dragAmount.y)
+                            }
+                        }
+                        .clickable { setGhostPassThrough(appCtx, false) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_eye_off),
+                        contentDescription = "Unlock HUD Touch",
+                        tint = Color(0xFF00E5FF),
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+        runCatching {
+            wm.addView(pillView, params)
+            owner.startAndResume()
+            unlockPillView = pillView
+            unlockPillParams = params
+            unlockPillLifecycleOwner = owner
+        }.onFailure {
+            owner.onDestroy()
+        }
+    }
+
+    private fun dragUnlockPillBy(appCtx: Context, dx: Float, dy: Float) {
+        mainHandler.post {
+            val wm = windowManager ?: return@post
+            val view = unlockPillView ?: return@post
+            val params = unlockPillParams ?: return@post
+            if (!view.isAttachedToWindow) return@post
+            val dm = appCtx.resources.displayMetrics
+            val (cx, cy) = JarvisHudFloatingLayoutHelper.clampWindowPosition(
+                x = params.x + dx.toInt(),
+                y = params.y + dy.toInt(),
+                viewWidthPx = params.width,
+                viewHeightPx = params.height,
+                screenWidthPx = dm.widthPixels,
+                screenHeightPx = dm.heightPixels,
+                marginPx = (6 * dm.density).toInt(),
+                topInsetPx = (24 * dm.density).toInt()
+            )
+            params.x = cx
+            params.y = cy
+            unlockPillPosX = cx
+            unlockPillPosY = cy
+            runCatching { wm.updateViewLayout(view, params) }
+        }
+    }
+
+    private fun removeUnlockPillOnMain() {
+        val view = unlockPillView
+        val owner = unlockPillLifecycleOwner
+        val wm = windowManager
+        unlockPillView = null
+        unlockPillParams = null
+        unlockPillLifecycleOwner = null
+        if (view != null) {
+            runCatching { wm?.removeViewImmediate(view) }
+                .onFailure { runCatching { wm?.removeView(view) } }
+            owner?.onDestroy()
         }
     }
     private val isMinimizedCapsuleFlow = MutableStateFlow(false)
@@ -769,6 +937,7 @@ object JarvisHudOverlayController {
     }
 
     private fun cleanupViewsOnMain() {
+        removeUnlockPillOnMain()
         val view = activeView
         val owner = activeLifecycleOwner
         val wm = windowManager
@@ -878,6 +1047,7 @@ private fun JarvisHudOverlayHost(
                 onDragBy = onDragBy,
                 onCycleSize = onCycleSize,
                 onToggleGhost = onToggleGhost,
+                onMinimize = onMinimize,
                 onTogglePin = onTogglePin,
                 onOpenUrl = onOpenUrl,
                 onDismiss = onDismiss
