@@ -8,10 +8,16 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.BatteryManager
+import android.os.Build
+import android.os.Environment
+import android.os.StatFs
 import android.util.LruCache
 import androidx.core.content.ContextCompat
 import com.venomai.free.data.model.ExactLocationCardState
+import com.venomai.free.data.model.SearchSourceLink
 import com.venomai.free.data.tools.ExactLocationResolver
 import com.venomai.free.data.tools.VenomNotificationListenerService
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +32,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.URLEncoder
+import java.util.Calendar
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 
@@ -77,16 +85,48 @@ object JarvisHudLiveDataEngine {
             if (tenths > 0) tempC = tenths / 10f
         }
 
-        val ramUsedPct = runCatching {
-            val am = appCtx.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return@runCatching null
+        var ramUsedPct: Int? = null
+        var ramUsedGb: Float? = null
+        var ramTotalGb: Float? = null
+        runCatching {
+            val am = appCtx.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return@runCatching
             val mi = ActivityManager.MemoryInfo()
             am.getMemoryInfo(mi)
             if (mi.totalMem > 0L) {
-                (((mi.totalMem - mi.availMem) * 100L) / mi.totalMem).toInt().coerceIn(0, 100)
-            } else {
-                null
+                val (uGb, tGb, pct) = JarvisHudCardClassifier.formatGbPair(mi.totalMem - mi.availMem, mi.totalMem)
+                ramUsedGb = uGb
+                ramTotalGb = tGb
+                ramUsedPct = pct
             }
-        }.getOrNull()
+        }
+
+        var storageUsedPct: Int? = null
+        var storageUsedGb: Float? = null
+        var storageFreeGb: Float? = null
+        var storageTotalGb: Float? = null
+        runCatching {
+            val stat = StatFs(Environment.getDataDirectory().path)
+            val total = stat.totalBytes
+            val free = stat.availableBytes
+            if (total > 0L) {
+                val used = (total - free).coerceAtLeast(0L)
+                val (uGb, tGb, pct) = JarvisHudCardClassifier.formatGbPair(used, total)
+                storageUsedGb = uGb
+                storageFreeGb = JarvisHudCardClassifier.bytesToGb(free)
+                storageTotalGb = tGb
+                storageUsedPct = pct
+            }
+        }
+
+        val networkLabel = readNetworkLabel(appCtx)
+        val manufacturer = Build.MANUFACTURER.orEmpty().trim()
+        val modelRaw = Build.MODEL.orEmpty().trim()
+        val deviceModel = if (manufacturer.isNotBlank() && !modelRaw.startsWith(manufacturer, ignoreCase = true)) {
+            "${manufacturer.replaceFirstChar { it.uppercase() }} $modelRaw"
+        } else {
+            modelRaw.ifBlank { "Android Device" }
+        }
+        val androidVersion = "Android ${Build.VERSION.RELEASE.orEmpty().ifBlank { Build.VERSION.SDK_INT.toString() }}"
 
         val newHistory = if (measuredPingMs != null && measuredPingMs >= 0) {
             (previousHistory + measuredPingMs).takeLast(16)
@@ -99,11 +139,35 @@ object JarvisHudLiveDataEngine {
             isCharging = isCharging,
             tempC = tempC,
             ramUsedPct = ramUsedPct,
+            ramUsedGb = ramUsedGb,
+            ramTotalGb = ramTotalGb,
+            storageUsedPct = storageUsedPct,
+            storageUsedGb = storageUsedGb,
+            storageFreeGb = storageFreeGb,
+            storageTotalGb = storageTotalGb,
+            networkLabel = networkLabel,
             pingMs = measuredPingMs ?: newHistory.lastOrNull(),
             pingHistory = newHistory,
+            deviceModel = deviceModel,
+            androidVersion = androidVersion,
             updatedAtMs = System.currentTimeMillis()
         )
     }
+
+    private fun readNetworkLabel(context: Context): String = runCatching {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return@runCatching "Offline"
+        val network = cm.activeNetwork ?: return@runCatching "Offline"
+        val caps = cm.getNetworkCapabilities(network) ?: return@runCatching "Offline"
+        val validated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        if (!validated) return@runCatching "No Internet"
+        when {
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Cellular"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> "VPN"
+            else -> "Online"
+        }
+    }.getOrDefault("Offline")
 
     /**
      * Measures real TCP round-trip latency (ms) off the main thread. Returns null if offline.
@@ -223,13 +287,22 @@ object JarvisHudLiveDataEngine {
                         if (size >= 4) break
                         val rawTime = times[i].jsonPrimitive.content
                         val hhMm = rawTime.substringAfter('T', rawTime).take(5)
+                        val hour24 = JarvisHourlyForecast.parseHour24(hhMm)
                         val tVal = temps[i].jsonPrimitive.doubleOrNull?.roundToInt() ?: continue
                         val cVal = codes?.getOrNull(i)?.jsonPrimitive?.intOrNull ?: wmoCode
-                        add(JarvisHourlyForecast(hhMm, tVal, JarvisHudCardClassifier.mapWmoWeatherCode(cVal).second))
+                        add(
+                            JarvisHourlyForecast(
+                                hourLabel = hhMm,
+                                tempC = tVal,
+                                kind = JarvisHudCardClassifier.mapWmoWeatherCode(cVal).second,
+                                hourOfDay24 = hour24
+                            )
+                        )
                     }
                 }
             }
 
+            val localHour24 = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
             JarvisWeatherSnapshot(
                 tempC = tempC,
                 conditionLabel = condLabel,
@@ -238,20 +311,107 @@ object JarvisHudLiveDataEngine {
                 windKph = wind,
                 hourly = forecast,
                 locationLabel = locationLabel,
+                isNight = JarvisHudCardClassifier.isNightHour(localHour24),
                 updatedAtMs = System.currentTimeMillis(),
                 statusText = "Live"
             )
         }.getOrNull()
     }
 
+    private val OG_IMAGE_META_REGEX = Regex(
+        """<meta[^>]+(?:property|name)\s*=\s*["'](?:og:image|twitter:image)["'][^>]+content\s*=\s*["']([^"']+)["']""",
+        setOf(RegexOption.IGNORE_CASE)
+    )
+    private val OG_IMAGE_REV_REGEX = Regex(
+        """<meta[^>]+content\s*=\s*["']([^"']+)["'][^>]+(?:property|name)\s*=\s*["'](?:og:image|twitter:image)["']""",
+        setOf(RegexOption.IGNORE_CASE)
+    )
+
     /**
-     * Bounded OkHttp + LRU in-memory bitmap loader for live article thumbnails (zero OOM risk).
+     * Pure HTTPS-only `og:image` / `twitter:image` extractor (returns "" on non-HTTPS or malformed tags).
+     */
+    fun extractOgImageUrl(html: String?): String {
+        if (html.isNullOrBlank()) return ""
+        val raw = (OG_IMAGE_META_REGEX.find(html) ?: OG_IMAGE_REV_REGEX.find(html))
+            ?.groupValues?.getOrNull(1)?.trim().orEmpty()
+        return sanitizeHttpsUrl(raw)
+    }
+
+    /**
+     * Pure HTTPS-only Wikipedia REST summary JSON thumbnail extractor.
+     */
+    fun extractWikipediaThumbnailUrl(rawJson: String?): String {
+        if (rawJson.isNullOrBlank()) return ""
+        val raw = runCatching {
+            val root = json.parseToJsonElement(rawJson).jsonObject
+            root["thumbnail"]?.jsonObject?.get("source")?.jsonPrimitive?.content
+                ?: root["originalimage"]?.jsonObject?.get("source")?.jsonPrimitive?.content
+        }.getOrNull().orEmpty()
+        return sanitizeHttpsUrl(raw)
+    }
+
+    private fun sanitizeHttpsUrl(raw: String): String {
+        val clean = raw.trim().replace("&amp;", "&")
+        return if (clean.startsWith("https://", ignoreCase = true) && clean.length > 10 && !clean.contains(" ")) {
+            clean
+        } else {
+            ""
+        }
+    }
+
+    /**
+     * Bounded IO-safe thumbnail URL resolver: tries real `og:image` from grounded source pages first,
+     * then falls back to Wikipedia REST summary thumbnail for entity queries. Never fabricates URLs.
+     */
+    suspend fun resolveRealThumbnailUrl(
+        query: String,
+        sources: List<SearchSourceLink>
+    ): String = withContext(Dispatchers.IO) {
+        sources.take(2).forEach { src ->
+            val url = sanitizeHttpsUrl(src.url)
+            if (url.isNotBlank()) {
+                val found = runCatching {
+                    httpClient.newCall(
+                        Request.Builder().url(url).header("User-Agent", "VenomAI/1.0").get().build()
+                    ).execute().use { resp ->
+                        if (!resp.isSuccessful) return@use ""
+                        val ct = resp.header("Content-Type").orEmpty()
+                        if (!ct.contains("text/html", ignoreCase = true)) return@use ""
+                        val chars = resp.body?.source()?.let { src ->
+                            runCatching { src.request(98_304L) }
+                            val avail = minOf(src.buffer.size, 98_304L)
+                            if (avail > 0L) src.buffer.readUtf8(avail) else ""
+                        }.orEmpty()
+                        extractOgImageUrl(chars)
+                    }
+                }.getOrDefault("")
+                if (found.isNotBlank()) return@withContext found
+            }
+        }
+
+        val cleanQuery = query.trim()
+            .replace(Regex("(?i)\\b(kaun hai|kya hai|who is|what is|latest|news|about|tell me)\\b"), "")
+            .trim()
+            .take(80)
+        if (cleanQuery.length < 3) return@withContext ""
+        val encoded = runCatching { URLEncoder.encode(cleanQuery, "UTF-8").replace("+", "_") }.getOrDefault("")
+        if (encoded.isBlank()) return@withContext ""
+        val wikiUrl = "https://en.wikipedia.org/api/rest_v1/page/summary/$encoded"
+        runCatching {
+            httpClient.newCall(
+                Request.Builder().url(wikiUrl).header("User-Agent", "VenomAI/1.0").get().build()
+            ).execute().use { resp ->
+                if (!resp.isSuccessful) "" else extractWikipediaThumbnailUrl(resp.body?.string())
+            }
+        }.getOrDefault("")
+    }
+
+    /**
+     * Bounded OkHttp + LRU in-memory bitmap loader for live article thumbnails (HTTPS only, zero OOM risk).
      */
     suspend fun loadThumbnail(url: String): Bitmap? = withContext(Dispatchers.IO) {
-        val clean = url.trim()
-        if (!clean.startsWith("https://", ignoreCase = true) && !clean.startsWith("http://", ignoreCase = true)) {
-            return@withContext null
-        }
+        val clean = sanitizeHttpsUrl(url)
+        if (clean.isBlank()) return@withContext null
         synchronized(thumbnailCache) {
             thumbnailCache.get(clean)?.let { return@withContext it }
         }

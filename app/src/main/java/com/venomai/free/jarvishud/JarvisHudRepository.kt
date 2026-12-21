@@ -71,7 +71,7 @@ object JarvisHudRepository {
     fun updateConfig(transform: (JarvisHudConfig) -> JarvisHudConfig) {
         val next = transform(_configFlow.value).let { cfg ->
             cfg.copy(
-                glassOpacity = cfg.glassOpacity.coerceIn(0.55f, 0.95f),
+                glassOpacity = cfg.glassOpacity.coerceIn(0.55f, 0.96f),
                 cardScale = cfg.cardScale.coerceIn(0.85f, 1.15f),
                 autoFadeSeconds = if (cfg.autoFadeSeconds <= 0) 0 else cfg.autoFadeSeconds.coerceIn(4, 25)
             )

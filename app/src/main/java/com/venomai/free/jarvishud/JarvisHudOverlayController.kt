@@ -71,11 +71,14 @@ object JarvisHudOverlayController {
     private val sessionToken = AtomicLong(0L)
     private val isPaidPlanFlow = MutableStateFlow(false)
     private val isFullScreenOverlayFlow = MutableStateFlow(false)
+    private val isMinimizedCapsuleFlow = MutableStateFlow(false)
     private val _fadeProgressFlow = MutableStateFlow(1f)
     val fadeProgressFlow: StateFlow<Float> = _fadeProgressFlow.asStateFlow()
 
     @Volatile
     private var currentVoiceLevel: Float = 0.16f
+
+    fun getCurrentVoiceLevel(): Float = currentVoiceLevel
 
     @Volatile
     private var isThermalPaused: Boolean = false
@@ -115,6 +118,11 @@ object JarvisHudOverlayController {
 
     fun updatePhase(phase: JarvisAssistantPhase) {
         JarvisHudRepository.setAssistantPhase(phase)
+        if (phase != JarvisAssistantPhase.IDLE && phase != JarvisAssistantPhase.ERROR) {
+            // Never auto-dismiss mid-conversation
+            autoFadeJob?.cancel()
+            _fadeProgressFlow.value = 1f
+        }
     }
 
     /**
@@ -169,6 +177,7 @@ object JarvisHudOverlayController {
         JarvisHudRepository.init(appCtx)
         if (!canDrawOverlay(appCtx) || isDeviceLocked(appCtx)) return
         isFullScreenOverlayFlow.value = true
+        isMinimizedCapsuleFlow.value = false
         val token = sessionToken.incrementAndGet()
         autoFadeJob?.cancel()
         _fadeProgressFlow.value = 1f
@@ -199,6 +208,26 @@ object JarvisHudOverlayController {
         val card = JarvisHudCardClassifier.fromWebGrounding(searchQueries, sources, summaryText) ?: return
         JarvisHudRepository.setWebIntel(card)
         showCard(context, card, isAppInForeground = isAppInForeground)
+        resolveAndAttachThumbnailAsync(card.id, card.title, sources)
+    }
+
+    private fun resolveAndAttachThumbnailAsync(
+        cardId: String,
+        query: String,
+        sources: List<SearchSourceLink>
+    ) {
+        scope.launch(Dispatchers.IO) {
+            val thumbUrl = JarvisHudLiveDataEngine.resolveRealThumbnailUrl(query, sources)
+            if (thumbUrl.isBlank()) return@launch
+            val curWeb = JarvisHudRepository.webIntelFlow.value
+            if (curWeb?.id == cardId && curWeb.imageUrl.isBlank()) {
+                JarvisHudRepository.setWebIntel(curWeb.copy(imageUrl = thumbUrl))
+            }
+            val curActive = JarvisHudRepository.activeCardFlow.value
+            if (curActive?.id == cardId && curActive.imageUrl.isBlank()) {
+                JarvisHudRepository.setActiveCard(curActive.copy(imageUrl = thumbUrl))
+            }
+        }
     }
 
     fun showFromLocation(
@@ -240,6 +269,7 @@ object JarvisHudOverlayController {
         ) ?: return
         if (card.type == JarvisHudCardType.WEB_SEARCH) {
             JarvisHudRepository.setWebIntel(card)
+            resolveAndAttachThumbnailAsync(card.id, card.title, card.sources)
         }
         if (card.type == JarvisHudCardType.SYSTEM_INFO) {
             scope.launch(Dispatchers.IO) {
@@ -269,7 +299,7 @@ object JarvisHudOverlayController {
         if (cur?.isPinned == true && card.type == JarvisHudCardType.AI_RESPONSE) return
 
         JarvisHudRepository.setActiveCard(card)
-        val useFullScreen = cfg.displayMode == JarvisHudDisplayMode.FULL_SCREEN_JARVIS
+        val useFullScreen = cfg.displayMode == JarvisHudDisplayMode.FULL_SCREEN_JARVIS && !isMinimizedCapsuleFlow.value
         isFullScreenOverlayFlow.value = useFullScreen
 
         val token = sessionToken.incrementAndGet()
@@ -280,7 +310,8 @@ object JarvisHudOverlayController {
         } else {
             restartAutoFadeTimer(token, card, cfg)
         }
-        attachOrUpdateWindow(appCtx, token, fullScreen = useFullScreen, mode = cfg.displayMode)
+        val effectiveMode = if (isMinimizedCapsuleFlow.value) JarvisHudDisplayMode.DYNAMIC_CAPSULE else cfg.displayMode
+        attachOrUpdateWindow(appCtx, token, fullScreen = useFullScreen, mode = effectiveMode)
     }
 
     private fun attachOrUpdateWindow(
@@ -335,15 +366,28 @@ object JarvisHudOverlayController {
                         onOpenUrl = { url -> openUrlSafe(appCtx, url) },
                         onMicPortalClick = { onMicPortalAction?.invoke() },
                         onMinimize = {
-                            JarvisHudRepository.updateConfig { it.copy(displayMode = JarvisHudDisplayMode.DYNAMIC_CAPSULE) }
+                            // Runtime-only minimize: NEVER overwrite saved config.displayMode in SharedPreferences
+                            isMinimizedCapsuleFlow.value = true
                             isFullScreenOverlayFlow.value = false
+                            autoFadeJob?.cancel()
+                            _fadeProgressFlow.value = 1f
                             val curCard = JarvisHudRepository.activeCardFlow.value
-                                ?: JarvisHudCardClassifier.fromAiResponse("Venom AI standing by in holographic capsule.")
+                                ?: JarvisHudCardClassifier.fromAiResponse("Venom AI HUD minimized — tap to expand.")
                             if (curCard != null) {
                                 JarvisHudRepository.setActiveCard(curCard)
                                 val tok = sessionToken.incrementAndGet()
                                 attachOrUpdateWindow(appCtx, tok, fullScreen = false, mode = JarvisHudDisplayMode.DYNAMIC_CAPSULE)
-                                restartAutoFadeTimer(tok, curCard, JarvisHudRepository.configFlow.value)
+                            }
+                        },
+                        onRestoreFullScreen = {
+                            isMinimizedCapsuleFlow.value = false
+                            if (JarvisHudRepository.configFlow.value.displayMode == JarvisHudDisplayMode.FULL_SCREEN_JARVIS) {
+                                isFullScreenOverlayFlow.value = true
+                                val tok = sessionToken.incrementAndGet()
+                                autoFadeJob?.cancel()
+                                _fadeProgressFlow.value = 1f
+                                startLiveRefreshLoop(appCtx, tok)
+                                attachOrUpdateWindow(appCtx, tok, fullScreen = true, mode = JarvisHudDisplayMode.FULL_SCREEN_JARVIS)
                             }
                         },
                         onTogglePin = {
@@ -390,7 +434,7 @@ object JarvisHudOverlayController {
             params.y = 0
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 params.flags = params.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-                params.blurBehindRadius = 25
+                params.blurBehindRadius = 60
             }
         } else {
             params.height = WindowManager.LayoutParams.WRAP_CONTENT
@@ -440,11 +484,18 @@ object JarvisHudOverlayController {
         autoFadeJob?.cancel()
         _fadeProgressFlow.value = 1f
         if (card.isPinned || cfg.autoFadeSeconds <= 0) return
+        val phase = JarvisHudRepository.assistantPhaseFlow.value
+        if (phase != JarvisAssistantPhase.IDLE && phase != JarvisAssistantPhase.ERROR) return
 
         val totalMs = cfg.autoFadeSeconds * 1000L
         autoFadeJob = scope.launch {
             val startMs = System.currentTimeMillis()
             while (true) {
+                val livePhase = JarvisHudRepository.assistantPhaseFlow.value
+                if (livePhase != JarvisAssistantPhase.IDLE && livePhase != JarvisAssistantPhase.ERROR) {
+                    _fadeProgressFlow.value = 1f
+                    return@launch
+                }
                 val elapsed = System.currentTimeMillis() - startMs
                 _fadeProgressFlow.value = ((totalMs - elapsed).toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
                 if (elapsed >= totalMs) break
@@ -463,6 +514,7 @@ object JarvisHudOverlayController {
         liveRefreshJob?.cancel()
         liveRefreshJob = null
         isFullScreenOverlayFlow.value = false
+        isMinimizedCapsuleFlow.value = false
         _fadeProgressFlow.value = 1f
         JarvisHudRepository.setActiveCard(null)
         mainHandler.post {
@@ -507,6 +559,7 @@ private fun JarvisHudOverlayHost(
     onOpenUrl: (String) -> Unit,
     onMicPortalClick: () -> Unit,
     onMinimize: () -> Unit,
+    onRestoreFullScreen: () -> Unit,
     onTogglePin: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -573,9 +626,11 @@ private fun JarvisHudOverlayHost(
                 card = currentCard,
                 config = config,
                 theme = theme,
+                weatherSnapshot = weather,
                 voiceLevelProvider = voiceLevelProvider,
                 fadeProgressProvider = { fadeProgress },
                 onOpenUrl = onOpenUrl,
+                onRestoreFromCapsule = onRestoreFullScreen,
                 onTogglePin = onTogglePin,
                 onDismiss = onDismiss,
                 modifier = Modifier

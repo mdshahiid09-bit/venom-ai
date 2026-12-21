@@ -85,6 +85,7 @@ fun JarvisHudStudioScreen(
     val telemetry by JarvisHudRepository.telemetryFlow.collectAsState()
     val comm by JarvisHudRepository.commFlow.collectAsState()
     val missionSteps by JarvisHudRepository.missionStepsFlow.collectAsState()
+    val phase by JarvisHudRepository.assistantPhaseFlow.collectAsState()
     val theme = config.resolvedTheme(isPaidPlan)
     val primary = Color(theme.primaryHex)
     val secondary = Color(theme.secondaryHex)
@@ -268,7 +269,13 @@ fun JarvisHudStudioScreen(
                 telemetry = telemetry,
                 comm = comm,
                 missionSteps = missionSteps,
-                voiceLevelProvider = { 0.34f },
+                voiceLevelProvider = {
+                    val live = JarvisHudOverlayController.getCurrentVoiceLevel()
+                    if (phase != JarvisAssistantPhase.IDLE) live else {
+                        val t = (System.currentTimeMillis() % 2400L) / 2400.0
+                        (0.20f + 0.14f * kotlin.math.abs(kotlin.math.sin(t * Math.PI * 2.0)).toFloat())
+                    }
+                },
                 onOpenUrl = { url ->
                     runCatching {
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -424,7 +431,7 @@ fun JarvisHudStudioScreen(
                         colors = SliderDefaults.colors(thumbColor = secondary, activeTrackColor = secondary)
                     )
                     Text(
-                        text = if (config.autoFadeSeconds <= 0) "Auto-Fade: Manual Dismiss" else "Auto-Fade Delay: ${config.autoFadeSeconds}s",
+                        text = if (config.autoFadeSeconds <= 0) "Auto-Fade: Stay Open (Manual Close)" else "Auto-Fade Delay: ${config.autoFadeSeconds}s",
                         color = VenomColors.TextSecondary,
                         fontSize = 11.5.sp
                     )

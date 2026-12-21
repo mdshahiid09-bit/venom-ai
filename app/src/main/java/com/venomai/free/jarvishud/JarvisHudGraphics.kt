@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
@@ -188,7 +189,16 @@ fun ArcReactorVEmblemCore(
     voiceLevelProvider: () -> Float = { 0.2f },
     modifier: Modifier = Modifier
 ) {
-    val textMeasurer = rememberTextMeasurer()
+        // Pre-remember TextStyle to avoid per-frame allocations inside Canvas
+        val labelStyle = remember(accent) {
+            TextStyle(
+                color = accent.copy(alpha = 0.72f),
+                fontSize = 7.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Medium
+            )
+        }
+        val textMeasurer = rememberTextMeasurer()
     Canvas(modifier = modifier.size(size)) {
         val c = Offset(this.size.width / 2f, this.size.height / 2f)
         val r = this.size.minDimension * 0.46f
@@ -248,12 +258,6 @@ fun ArcReactorVEmblemCore(
                 -35.0 to "10", 0.0 to "15", 35.0 to "25"
             )
             val labelR = r * 1.04f
-            val labelStyle = TextStyle(
-                color = accent.copy(alpha = 0.72f),
-                fontSize = 7.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Medium
-            )
             labels.forEach { (deg, txt) ->
                 val rad = deg * PI / 180.0
                 val tx = c.x + (cos(rad) * labelR).toFloat() - 5.dp.toPx()
@@ -487,27 +491,41 @@ fun HolographicEarthGlobe3D(
             return Offset(c.x + (x * r).toFloat(), c.y - (y * r).toFloat()) to z
         }
 
-        // Latitude rings
-        for (lat in listOf(-60.0, -30.0, 0.0, 30.0, 60.0)) {
+        // Smooth horizon-faded dot-matrix spherical shell + latitude/longitude wireframe
+        for (lat in -60..60 step 15) {
+            var lon = -180
+            while (lon < 180) {
+                val (pt, z) = project(lat.toDouble(), lon.toDouble())
+                if (z > 0.05) {
+                    val horizonAlpha = (z * z * 0.42).toFloat().coerceIn(0.06f, 0.45f)
+                    drawCircle(
+                        color = primary.copy(alpha = horizonAlpha),
+                        radius = (0.75f + z.toFloat() * 0.55f).dp.toPx(),
+                        center = pt
+                    )
+                }
+                lon += 12
+            }
+        }
+        for (lat in listOf(-30.0, 0.0, 30.0)) {
             var prev: Offset? = null
             var lon = -180.0
             while (lon <= 180.0) {
                 val (pt, z) = project(lat, lon)
                 if (z >= 0.0 && prev != null) {
-                    drawLine(primary.copy(alpha = 0.20f + (z * 0.16).toFloat()), prev, pt, 0.75.dp.toPx())
+                    drawLine(primary.copy(alpha = 0.14f + (z * 0.14).toFloat()), prev, pt, 0.7.dp.toPx())
                 }
                 prev = if (z >= 0.0) pt else null
                 lon += 12.0
             }
         }
-        // Longitude meridians
-        for (m in -150..180 step 30) {
+        for (m in -120..180 step 60) {
             var prev: Offset? = null
-            var lat = -84.0
-            while (lat <= 84.0) {
+            var lat = -80.0
+            while (lat <= 80.0) {
                 val (pt, z) = project(lat, m.toDouble())
                 if (z >= 0.0 && prev != null) {
-                    drawLine(primary.copy(alpha = 0.18f + (z * 0.15).toFloat()), prev, pt, 0.75.dp.toPx())
+                    drawLine(primary.copy(alpha = 0.12f + (z * 0.12).toFloat()), prev, pt, 0.7.dp.toPx())
                 }
                 prev = if (z >= 0.0) pt else null
                 lat += 10.0
@@ -681,6 +699,7 @@ fun HolographicWeatherRainGlyph(
     primary: Color,
     secondary: Color,
     phase: Float,
+    isNight: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     Canvas(modifier = modifier.size(size)) {
@@ -688,13 +707,29 @@ fun HolographicWeatherRainGlyph(
         val h = this.size.height
 
         if (kind == JarvisWeatherKind.CLEAR || kind == JarvisWeatherKind.PARTLY_CLOUDY) {
-            val sunCenter = Offset(w * 0.58f, h * 0.34f)
-            drawCircle(
-                Brush.radialGradient(listOf(Color(0xFFFFE57F).copy(alpha = 0.72f), primary.copy(alpha = 0.20f), Color.Transparent), sunCenter, w * 0.30f),
-                w * 0.30f,
-                sunCenter
-            )
-            drawCircle(Color(0xFFFFF3C4), w * 0.14f, sunCenter)
+            if (isNight) {
+                // Glowing crescent moon + subtle stars for 19:00–05:59 local time
+                val moonC = Offset(w * 0.58f, h * 0.34f)
+                val moonR = w * 0.18f
+                drawCircle(
+                    Brush.radialGradient(listOf(Color(0xFF9CE8FF).copy(alpha = 0.50f), secondary.copy(alpha = 0.18f), Color.Transparent), moonC, w * 0.34f),
+                    w * 0.34f,
+                    moonC
+                )
+                drawCircle(Color(0xFFEAF7FF), moonR, moonC)
+                drawCircle(Color(0xFF071426), moonR * 0.84f, Offset(moonC.x + moonR * 0.42f, moonC.y - moonR * 0.18f))
+                drawCircle(Color.White.copy(alpha = 0.85f), 1.3.dp.toPx(), Offset(w * 0.24f, h * 0.22f))
+                drawCircle(primary.copy(alpha = 0.78f), 1.1.dp.toPx(), Offset(w * 0.78f, h * 0.18f))
+                drawCircle(secondary.copy(alpha = 0.72f), 1.0.dp.toPx(), Offset(w * 0.34f, h * 0.16f))
+            } else {
+                val sunCenter = Offset(w * 0.58f, h * 0.34f)
+                drawCircle(
+                    Brush.radialGradient(listOf(Color(0xFFFFE57F).copy(alpha = 0.72f), primary.copy(alpha = 0.20f), Color.Transparent), sunCenter, w * 0.30f),
+                    w * 0.30f,
+                    sunCenter
+                )
+                drawCircle(Color(0xFFFFF3C4), w * 0.14f, sunCenter)
+            }
         }
 
         if (kind != JarvisWeatherKind.CLEAR) {
@@ -880,5 +915,87 @@ fun HolographicCircularGauge(
         )
         drawText(lblResult, topLeft = Offset(c.x - lblResult.size.width / 2f, c.y - lblResult.size.height - 1.dp.toPx()))
         drawText(valResult, topLeft = Offset(c.x - valResult.size.width / 2f, c.y - 1.dp.toPx()))
+    }
+}
+
+/**
+ * Seamless full-width glow-halo mirror-symmetrical audio waveform (NO circular mic button).
+ * Dense rounded bars with cyan -> crisp white core -> violet bloom reacting live to voice amplitude.
+ */
+@Composable
+fun MirrorGlowVoiceWaveform(
+    primary: Color,
+    secondary: Color,
+    phase: Float,
+    barCount: Int = 44,
+    height: Dp = 54.dp,
+    voiceLevelProvider: () -> Float,
+    modifier: Modifier = Modifier
+) {
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+    ) {
+        val w = size.width
+        val h = size.height
+        val cy = h / 2f
+        val amp = voiceLevelProvider().coerceIn(0.08f, 1f)
+
+        // Subtle horizontal plasma center halo line
+        drawLine(
+            brush = Brush.horizontalGradient(
+                listOf(Color.Transparent, primary.copy(alpha = 0.45f), Color.White.copy(alpha = 0.55f), secondary.copy(alpha = 0.45f), Color.Transparent)
+            ),
+            start = Offset(0f, cy),
+            end = Offset(w, cy),
+            strokeWidth = (1.6f + amp * 2.4f).dp.toPx(),
+            cap = StrokeCap.Round
+        )
+
+        // Soft glowing center ellipse bloom
+        drawOval(
+            brush = Brush.radialGradient(
+                listOf(primary.copy(alpha = 0.24f + amp * 0.16f), secondary.copy(alpha = 0.14f), Color.Transparent),
+                center = Offset(w / 2f, cy),
+                radius = w * 0.44f
+            ),
+            topLeft = Offset(w * 0.06f, 0f),
+            size = Size(w * 0.88f, h)
+        )
+
+        val gap = w / barCount
+        val half = (barCount - 1) / 2f
+        for (i in 0 until barCount) {
+            val norm = abs((i - half) / half.coerceAtLeast(1f))
+            val env = (1f - norm * norm * 0.88f).coerceIn(0.08f, 1f)
+            val wave1 = abs(sin(phase * 1.6f + i * 0.36f))
+            val wave2 = abs(cos(phase * 0.9f - i * 0.22f))
+            val bh = (h * (0.10f + 0.82f * amp * env * (0.35f + 0.40f * wave1 + 0.25f * wave2)))
+                .coerceAtLeast(2.5.dp.toPx())
+            val x = i * gap + gap * 0.5f
+            val blend = i.toFloat() / (barCount - 1).coerceAtLeast(1)
+            val barCol = if (norm < 0.22f) {
+                lerp(Color.White, lerp(primary, secondary, blend), norm / 0.22f)
+            } else {
+                lerp(primary, secondary, blend)
+            }
+            // Outer bloom stroke
+            drawLine(
+                color = barCol.copy(alpha = 0.24f * env),
+                start = Offset(x, cy - bh * 0.58f),
+                end = Offset(x, cy + bh * 0.58f),
+                strokeWidth = 4.5.dp.toPx(),
+                cap = StrokeCap.Round
+            )
+            // Crisp mirror bar core
+            drawLine(
+                color = barCol.copy(alpha = (0.45f + 0.52f * env).coerceIn(0.25f, 0.98f)),
+                start = Offset(x, cy - bh / 2f),
+                end = Offset(x, cy + bh / 2f),
+                strokeWidth = 2.dp.toPx(),
+                cap = StrokeCap.Round
+            )
+        }
     }
 }
