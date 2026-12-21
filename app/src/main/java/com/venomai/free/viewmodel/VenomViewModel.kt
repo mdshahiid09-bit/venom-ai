@@ -1737,12 +1737,14 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         updateSettings(if (enabled) "Smart Auto-Memory enabled." else "Smart Auto-Memory disabled.") {
             it.copy(autoMemoryEnabled = enabled)
         }
+        refreshLiveSessionAfterMemoryChange("Smart Auto-Memory toggled")
     }
 
     fun toggleCrossSessionRecallEnabled(enabled: Boolean) {
         updateSettings(if (enabled) "Cross-Session Recall enabled." else "Cross-Session Recall disabled.") {
             it.copy(crossSessionRecallEnabled = enabled)
         }
+        refreshLiveSessionAfterMemoryChange("Cross-Session Recall toggled")
     }
 
     fun deleteMemory(id: String) {
@@ -1953,7 +1955,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             plans = _uiState.value.rtdbState.snapshot.plans,
             featureFlags = _uiState.value.rtdbState.snapshot.featureFlags,
             appName = _uiState.value.effectiveAppName(),
-            developerName = _uiState.value.effectiveDeveloperName()
+            developerName = _uiState.value.effectiveDeveloperName(),
+            pastSessionsDigest = buildCrossSessionDigestIfEnabled()
         )
     }
 
@@ -4284,6 +4287,10 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             if (addedCount > 0) {
                 reloadMemories()
                 addLog("AUTO_MEMORY", "Auto-learned $addedCount new memory insight(s) from session")
+                if (liveClient.isConnected()) {
+                    val learnedSummary = result.memories.joinToString("; ") { "[${it.category}] ${it.fact}" }
+                    liveClient.injectSilentContext("[NEWLY LEARNED USER MEMORIES]: $learnedSummary")
+                }
             }
         }
     }
@@ -4683,7 +4690,14 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
     fun saveUserProfile(profile: UserPersonalProfile) {
         val clean = profile.sanitized()
-        storage.saveUserProfile(clean)
+        val persisted = storage.saveUserProfile(clean)
+        if (!persisted) {
+            addLog("PROFILE", "Failed to persist personal profile in encrypted storage", isError = true)
+            _uiState.update {
+                it.copy(snackbarMessage = "Could not save personal profile securely. Please try again.")
+            }
+            return
+        }
         addLog("PROFILE", "Saved local personal profile (${clean.savedFieldCount()} fields)")
         val current = _uiState.value
         val isLive = current.connectionState == LiveConnectionState.LISTENING ||
@@ -6284,9 +6298,12 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             rtdbRepository.detachLicenseListener()
             val resetLicense = CustomerLicenseState()
             storage.saveCustomerLicenseState(resetLicense)
+            storage.setActiveProfileAccountScope(null)
+            val localPrivateProfile = storage.loadUserProfile()
             _uiState.update {
                 it.copy(
                     licenseState = resetLicense,
+                    userProfile = localPrivateProfile,
                     snackbarMessage = "Signed out. Please sign in with Google."
                 )
             }
@@ -6302,8 +6319,14 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun onUserAuthenticated(user: com.venomai.free.auth.VenomAuthUser) {
         viewModelScope.launch {
-            // 0. Auto-fill empty local personal profile from Google Display Name (100% local on-device only)
-            val currentProfile = _uiState.value.userProfile
+            // 0. Switch encrypted profile slot to this Google account (strict account isolation, local-only)
+            val scopeId = user.uid.ifBlank { user.email }
+            storage.setActiveProfileAccountScope(scopeId)
+            val scopedProfile = storage.loadUserProfile()
+            _uiState.update { it.copy(userProfile = scopedProfile) }
+
+            // Auto-fill empty local personal profile from Google Display Name (100% local on-device only)
+            val currentProfile = scopedProfile
             val googleName = user.displayName.trim().take(UserPersonalProfile.MAX_NAME_LENGTH)
             if (currentProfile.name.isBlank() && googleName.isNotBlank()) {
                 val autoNickname = if (currentProfile.nickname.isBlank()) {
