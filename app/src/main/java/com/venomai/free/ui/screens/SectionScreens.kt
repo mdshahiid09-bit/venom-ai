@@ -1850,14 +1850,14 @@ fun MemoriesSectionScreen(
             Spacer(modifier = Modifier.height(10.dp))
             ToggleRow(
                 title = "Smart Auto-Memory",
-                subtitle = "AI khud aapka nature, pasand-napasand, habits, goals aur important baatein seekh kar save kare.",
+                subtitle = "Automatically extracts and saves your preferences, habits, goals, and key facts locally.",
                 checked = uiState.settings.autoMemoryEnabled && !uiState.settings.memoryPaused,
                 onCheckedChange = { enabled -> onToggleAutoMemory(enabled) }
             )
             Spacer(modifier = Modifier.height(10.dp))
             ToggleRow(
                 title = "Cross-Session Recall",
-                subtitle = "AI pichhle sabhi Text Chat aur Live Voice sessions ki baatein yaad rakhe aur search kar sake.",
+                subtitle = "Remembers and references context from past Text Chat and Live Voice sessions.",
                 checked = uiState.settings.crossSessionRecallEnabled,
                 onCheckedChange = { enabled -> onToggleCrossSessionRecall(enabled) }
             )

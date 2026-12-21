@@ -1,0 +1,101 @@
+{
+  "schemaVersion": "1.0.0",
+  "project": "com.venomai.free",
+  "updatedForVersion": "1.0.351",
+  "modularizationTargetLines": {
+    "min": 3000,
+    "max": 4000,
+    "policy": "Keep cohesive domain controllers within 3,000-4,000 lines max and preserve existing VenomViewModel public APIs via internal delegation."
+  },
+  "coreFiles": [
+    {
+      "path": "app/src/main/java/com/venomai/free/viewmodel/VenomViewModel.kt",
+      "lines": 10313,
+      "role": "Primary app state coordinator & ViewModel",
+      "ownedStateFlows": [
+        "uiState",
+        "authState",
+        "taskAgentState",
+        "venomModeConfig",
+        "agenticProgress",
+        "secretGfConfig",
+        "voiceGuardianUiState",
+        "venomRules",
+        "appLockConfig",
+        "chatSessions"
+      ],
+      "refactorCandidate": true
+    },
+    {
+      "path": "app/src/main/java/com/venomai/free/ui/screens/TasksTabContent.kt",
+      "lines": 4587,
+      "role": "Tasks tab, Agy CLI workspace, artifact previews & overflow menu",
+      "refactorCandidate": true
+    },
+    {
+      "path": "app/src/main/java/com/venomai/free/data/tools/DeviceToolsExecutor.kt",
+      "lines": 3173,
+      "role": "On-device tool execution layer",
+      "refactorCandidate": false
+    },
+    {
+      "path": "app/src/main/java/com/venomai/free/taskagent/TaskAgentOrchestrator.kt",
+      "lines": 2703,
+      "role": "Multi-step task agent & provider orchestration",
+      "refactorCandidate": false
+    },
+    {
+      "path": "app/src/main/java/com/venomai/free/keyboard/ui/VenomKeyboardView.kt",
+      "lines": 2582,
+      "role": "Gboard-style Compose IME keyboard UI (toolbar, emoji, GIF drawer, clipboard)",
+      "refactorCandidate": false
+    },
+    {
+      "path": "app/src/main/java/com/venomai/free/ui/screens/SectionScreens.kt",
+      "lines": 2542,
+      "role": "Shared SectionScaffold, SectionScrollRegistry, Persona Studio & Memories UI",
+      "refactorCandidate": false
+    },
+    {
+      "path": "app/src/main/java/com/venomai/free/notes/VenomNotesScreen.kt",
+      "lines": 2245,
+      "role": "Venom Notes Studio V2 full-screen UI",
+      "refactorCandidate": false
+    },
+    {
+      "path": "app/src/main/java/com/venomai/free/data/live/GeminiLiveClient.kt",
+      "lines": 2114,
+      "role": "Gemini Live WebSocket bidirectional audio & tool-calling client",
+      "refactorCandidate": false
+    },
+    {
+      "path": "app/src/main/java/com/venomai/free/MainActivity.kt",
+      "lines": 1485,
+      "role": "Compose root navigation host, backstack dispatch & permission launchers",
+      "refactorCandidate": false
+    }
+  ],
+  "featurePackages": {
+    "applock": "app/src/main/java/com/venomai/free/applock",
+    "audio": "app/src/main/java/com/venomai/free/audio",
+    "automation": "app/src/main/java/com/venomai/free/automation",
+    "brain": "app/src/main/java/com/venomai/free/brain",
+    "callerid": "app/src/main/java/com/venomai/free/callerid",
+    "diagnostics": "app/src/main/java/com/venomai/free/diagnostics",
+    "githubops": "app/src/main/java/com/venomai/free/githubops",
+    "keyboard": "app/src/main/java/com/venomai/free/keyboard",
+    "macros": "app/src/main/java/com/venomai/free/macros",
+    "modes": "app/src/main/java/com/venomai/free/modes",
+    "mood": "app/src/main/java/com/venomai/free/mood",
+    "notes": "app/src/main/java/com/venomai/free/notes",
+    "secret": "app/src/main/java/com/venomai/free/secret",
+    "skills": "app/src/main/java/com/venomai/free/skills",
+    "taskagent": "app/src/main/java/com/venomai/free/taskagent",
+    "terminal": "app/src/main/java/com/venomai/free/terminal",
+    "voiceguardian": "app/src/main/java/com/venomai/free/voiceguardian"
+  },
+  "contracts": {
+    "rtdbContract": "docs/rtdb_contract.json",
+    "toolsDoc": "docs/TOOLS.md"
+  }
+}
