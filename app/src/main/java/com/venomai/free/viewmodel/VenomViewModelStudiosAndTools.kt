@@ -1814,6 +1814,12 @@ internal fun VenomViewModel.installDownloadedUpdateImpl() {
 
 internal fun VenomViewModel.onAppBackgroundedImpl() {
     appBackgroundedAtMs = System.currentTimeMillis()
+    val bgMode = if (isLiveSessionActive(_uiState.value.connectionState)) {
+        com.venomai.free.data.memory.SessionMode.LIVE_VOICE
+    } else {
+        com.venomai.free.data.memory.SessionMode.CHAT
+    }
+    finalizePersistentSession(_activeChatSessionId.value, bgMode)
     if (isLiveSessionActive(_uiState.value.connectionState)) {
         val activeModel = liveFallbackModelOverride ?: _uiState.value.settings.modelId
         LiveSessionService.start(

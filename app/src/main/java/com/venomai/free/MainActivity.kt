@@ -675,7 +675,9 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onEditMemory = { id, txt, cat -> viewModel.editMemory(id, txt, cat) },
                     onToggleMemoryPaused = { viewModel.toggleMemoryPaused(it) },
                     onToggleAutoMemory = { viewModel.toggleAutoMemoryEnabled(it) },
-                    onToggleCrossSessionRecall = { viewModel.toggleCrossSessionRecallEnabled(it) }
+                    onToggleCrossSessionRecall = { viewModel.toggleCrossSessionRecallEnabled(it) },
+                    accountUid = authState.user?.uid,
+                    isAdminUnlimited = viewModel.hasAdminUnlimitedAccess()
                 )
 
                 AppScreen.VoicePersonalitySection -> VoicePersonalitySectionScreen(
@@ -1358,6 +1360,8 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                                     onToggleMemoryPaused = { viewModel.toggleMemoryPaused(it) },
                                     onToggleAutoMemory = { viewModel.toggleAutoMemoryEnabled(it) },
                                     onToggleCrossSessionRecall = { viewModel.toggleCrossSessionRecallEnabled(it) },
+                                    accountUid = authState.user?.uid,
+                                    isAdminUnlimited = viewModel.hasAdminUnlimitedAccess(),
                                     extraBottomPadding = 112.dp
                                 )
 

@@ -1237,13 +1237,42 @@ class DeviceToolsExecutor(
                 chatNotice = "Cross-Session Recall is OFF"
             )
         }
-        val store = chatSessionStore ?: return ToolExecutionResult(
-            responseText = "Local session history store is unavailable.",
-            chatNotice = "Session history unavailable",
-            isError = true
-        )
         val query = args["query"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
         val limit = args["limit"]?.jsonPrimitive?.intOrNull?.coerceIn(1, 12) ?: 5
+
+        // Primary: Per-account encrypted SessionMemoryStore v2 (redacted, supports summaries/facts/transcripts)
+        val encryptedResult = runCatching {
+            val uid = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid
+            val accountKey = com.venomai.free.data.memory.SessionMemoryStore.resolveAccountKey(uid)
+            val store = com.venomai.free.data.memory.SessionMemoryStore.getInstance(context)
+            val hits = store.searchPastSessions(accountKey = accountKey, query = query, maxMatches = limit)
+            if (hits.isNotEmpty()) {
+                com.venomai.free.data.memory.SessionMemoryPolicy.formatSearchHitsForTool(query, hits)
+            } else {
+                ""
+            }
+        }.getOrDefault("")
+
+        if (encryptedResult.isNotBlank()) {
+            return ToolExecutionResult(
+                responseText = encryptedResult,
+                chatNotice = if (query.isBlank() || query.equals("recent", ignoreCase = true)) {
+                    "Checked recent past sessions"
+                } else {
+                    "Searched past sessions for '$query'"
+                }
+            )
+        }
+
+        // Legacy fallback for pre-v2 chat history continuity
+        val store = chatSessionStore ?: return ToolExecutionResult(
+            responseText = if (query.isBlank()) {
+                "No saved sessions found for this account yet."
+            } else {
+                "No saved session matched '${com.venomai.free.data.memory.SessionSecretRedactor.redact(query)}'."
+            },
+            chatNotice = "No matching past sessions"
+        )
         val result = store.searchPastSessions(query = query, maxMatches = limit)
         return ToolExecutionResult(
             responseText = result,

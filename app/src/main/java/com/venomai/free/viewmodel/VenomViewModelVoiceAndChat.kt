@@ -275,6 +275,7 @@ internal fun VenomViewModel.stopLiveSessionImpl() {
         triggerSessionInsightExtraction(_activeChatSessionId.value, finishedMessages, immediate = true)
         recordCompletedSessionAndCheckReviewPrompt()
     }
+    finalizePersistentSession(_activeChatSessionId.value, com.venomai.free.data.memory.SessionMode.LIVE_VOICE)
     freeVoiceTimerJob?.cancel()
     freeVoiceTimerJob = null
     val used = storage.loadDailyVoiceSecondsUsed()
@@ -910,6 +911,16 @@ internal fun VenomViewModel.finalizeAgentCardMessage(
             messages = savedList
         )
         if (cleanedText.isNotEmpty()) {
+            recordPersistentSessionTurn(
+                sessionId = activeSid,
+                mode = if (isLiveSessionActive(_uiState.value.connectionState)) {
+                    com.venomai.free.data.memory.SessionMode.LIVE_VOICE
+                } else {
+                    com.venomai.free.data.memory.SessionMode.CHAT
+                },
+                role = "VENOM",
+                rawText = cleanedText
+            )
             turnsSinceLastInsightExtraction++
             if (turnsSinceLastInsightExtraction >= 3) {
                 turnsSinceLastInsightExtraction = 0
@@ -1547,12 +1558,142 @@ internal fun VenomViewModel.seedConversationContextFromTranscripts(messages: Lis
 }
 
 
+internal fun VenomViewModel.resolveSessionMemoryAccountKey(): String {
+    val uid = _authState.value.user?.uid
+        ?: runCatching { com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid }.getOrNull()
+    return com.venomai.free.data.memory.SessionMemoryStore.resolveAccountKey(uid)
+}
+
+internal fun VenomViewModel.resolveSessionMemoryTierAndAdmin(): Pair<PlanTier, Boolean> {
+    val isAdmin = hasAdminUnlimitedAccess()
+    val tier = _uiState.value.currentEntitlements().effectivePlan
+    return tier to isAdmin
+}
+
+internal fun VenomViewModel.recordPersistentSessionTurn(
+    sessionId: String,
+    mode: com.venomai.free.data.memory.SessionMode,
+    role: String,
+    rawText: String
+) {
+    if (rawText.isBlank()) return
+    val accountKey = resolveSessionMemoryAccountKey()
+    val store = com.venomai.free.data.memory.SessionMemoryStore.getInstance(appContext)
+    val (tier, isAdmin) = resolveSessionMemoryTierAndAdmin()
+    val apiKey = _uiState.value.settings.apiKey.trim()
+    viewModelScope.launch(Dispatchers.IO) {
+        val updated = store.recordTurn(
+            sessionId = sessionId,
+            accountKey = accountKey,
+            mode = mode,
+            role = role,
+            rawText = rawText
+        ) ?: return@launch
+        if (store.shouldTriggerRollingSummary(sessionId, accountKey)) {
+            val (summary, facts) = com.venomai.free.data.memory.SessionSummaryEngine.summarizeWithFallback(
+                turns = updated.turns,
+                previousSummary = updated.rollingSummary,
+                existingFacts = updated.keyFacts,
+                remoteSummarizer = if (apiKey.isNotEmpty()) {
+                    { turns ->
+                        val msgs = turns.mapIndexed { idx, t ->
+                            TranscriptMessage(
+                                id = "rs_$idx",
+                                role = if (t.role == "USER") TranscriptRole.USER else TranscriptRole.VENOM,
+                                text = t.text,
+                                timestampMs = t.timestampMs,
+                                isFinal = true
+                            )
+                        }
+                        val insight = sessionMemoryExtractor.extractInsights(
+                            apiKey = apiKey,
+                            messages = msgs,
+                            existingMemories = memoryStore.all(),
+                            extractMemories = _uiState.value.settings.autoMemoryEnabled && !_uiState.value.settings.memoryPaused,
+                            extractSummary = true
+                        )
+                        insight?.let { it.sessionSummary to it.memories.map { m -> m.fact } }
+                    }
+                } else null
+            )
+            store.updateSummaryAndFacts(
+                sessionId = sessionId,
+                accountKey = accountKey,
+                summary = summary,
+                keyFacts = facts,
+                tier = tier,
+                isAdminUnlimited = isAdmin
+            )
+        }
+    }
+}
+
+internal fun VenomViewModel.finalizePersistentSession(
+    sessionId: String,
+    mode: com.venomai.free.data.memory.SessionMode
+) {
+    val accountKey = resolveSessionMemoryAccountKey()
+    val store = com.venomai.free.data.memory.SessionMemoryStore.getInstance(appContext)
+    if (!store.claimFinalization(sessionId, accountKey)) return
+    val (tier, isAdmin) = resolveSessionMemoryTierAndAdmin()
+    val apiKey = _uiState.value.settings.apiKey.trim()
+    viewModelScope.launch(Dispatchers.IO) {
+        val existing = store.getSession(sessionId, accountKey) ?: return@launch
+        if (existing.turns.isEmpty()) return@launch
+        val (summary, facts) = com.venomai.free.data.memory.SessionSummaryEngine.summarizeWithFallback(
+            turns = existing.turns,
+            previousSummary = existing.rollingSummary,
+            existingFacts = existing.keyFacts,
+            remoteSummarizer = if (apiKey.isNotEmpty() && existing.turns.size >= 2) {
+                { turns ->
+                    val msgs = turns.mapIndexed { idx, t ->
+                        TranscriptMessage(
+                            id = "fs_$idx",
+                            role = if (t.role == "USER") TranscriptRole.USER else TranscriptRole.VENOM,
+                            text = t.text,
+                            timestampMs = t.timestampMs,
+                            isFinal = true
+                        )
+                    }
+                    val insight = sessionMemoryExtractor.extractInsights(
+                        apiKey = apiKey,
+                        messages = msgs,
+                        existingMemories = memoryStore.all(),
+                        extractMemories = _uiState.value.settings.autoMemoryEnabled && !_uiState.value.settings.memoryPaused,
+                        extractSummary = true
+                    )
+                    insight?.let { it.sessionSummary to it.memories.map { m -> m.fact } }
+                }
+            } else null
+        )
+        store.updateSummaryAndFacts(
+            sessionId = sessionId,
+            accountKey = accountKey,
+            summary = summary,
+            keyFacts = facts,
+            endedAtMs = System.currentTimeMillis(),
+            tier = tier,
+            isAdminUnlimited = isAdmin
+        )
+    }
+}
+
 internal fun VenomViewModel.buildCrossSessionDigestIfEnabled(): String {
     if (!_uiState.value.settings.crossSessionRecallEnabled) return ""
+    val accountKey = resolveSessionMemoryAccountKey()
+    val store = com.venomai.free.data.memory.SessionMemoryStore.getInstance(appContext)
+    val activeSid = _activeChatSessionId.value
+    val activeSummary = store.getSession(activeSid, accountKey)?.rollingSummary.orEmpty()
+    val compactRecall = store.buildCompactRecallContext(
+        accountKey = accountKey,
+        activeSessionId = activeSid,
+        activeSessionSummary = activeSummary
+    )
+    if (compactRecall.isNotBlank()) return compactRecall
     return chatSessionStore.buildCrossSessionDigest(
-        activeSessionId = _activeChatSessionId.value,
-        maxSessions = 18,
-        maxChars = 4500
+        activeSessionId = activeSid,
+        maxSessions = 6,
+        maxChars = com.venomai.free.data.memory.SessionMemoryPolicy.RECALL_CONTEXT_MAX_CHARS
     )
 }
 
@@ -1700,6 +1841,18 @@ internal fun VenomViewModel.appendTranscriptMessage(
             sessionId = activeSid,
             messages = savedList
         )
+        if (role == TranscriptRole.USER || role == TranscriptRole.VENOM) {
+            recordPersistentSessionTurn(
+                sessionId = activeSid,
+                mode = if (isLiveSessionActive(_uiState.value.connectionState)) {
+                    com.venomai.free.data.memory.SessionMode.LIVE_VOICE
+                } else {
+                    com.venomai.free.data.memory.SessionMode.CHAT
+                },
+                role = if (role == TranscriptRole.USER) "USER" else "VENOM",
+                rawText = text
+            )
+        }
         if (role == TranscriptRole.VENOM) {
             turnsSinceLastInsightExtraction++
             if (turnsSinceLastInsightExtraction >= 3) {
@@ -2071,6 +2224,7 @@ internal fun VenomViewModel.startNewChatSessionImpl() {
             messages = currentMessages
         )
         triggerSessionInsightExtraction(finishingSessionId, currentMessages, immediate = true)
+        finalizePersistentSession(finishingSessionId, com.venomai.free.data.memory.SessionMode.CHAT)
     }
     val newId = UUID.randomUUID().toString()
     chatSessionStore.setActiveSessionId(newId)

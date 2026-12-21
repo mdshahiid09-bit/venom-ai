@@ -125,6 +125,8 @@ class WakeWordForegroundService : Service() {
     private val isPausedInOverlay = AtomicBoolean(false)
     @Volatile private var isScreenLockedForVision = false
     @Volatile private var activeOverlaySettings: com.venomai.free.data.model.VenomSettings? = null
+    @Volatile private var activeWakeSessionId: String = ""
+    @Volatile private var wakeLastRecordedUserTurn: String = ""
     private var connectTimeoutJob: Job? = null
 
     @Volatile private var cachedModelDir: File? = null
@@ -748,6 +750,10 @@ class WakeWordForegroundService : Service() {
         liveSetupReady.set(false)
         liveAiSpeaking.set(false)
         liveTurnCount.set(0)
+        val wakeSessionId = "wake_${java.util.UUID.randomUUID().toString().take(12)}"
+        activeWakeSessionId = wakeSessionId
+        val wakeAccountKey = resolveWakeSessionAccountKey()
+        val wakeMemoryStore = com.venomai.free.data.memory.SessionMemoryStore.getInstance(this)
         var triedFallback = isFallbackRetry
 
         val memoryStore = MemoryStore(this)
@@ -864,6 +870,7 @@ class WakeWordForegroundService : Service() {
                     userTranscript.append(cleaned)
                 }
                 val fullUser = synchronized(userTranscript) { userTranscript.toString().trim() }
+                wakeLastRecordedUserTurn = fullUser
                 WakeWordDebugTracker.updateStage("S10", DebugStageState.OK, "User: '${fullUser.take(60)}'")
                 VenomOverlayController.updateStage(
                     stage = OverlayStage.LISTENING,
@@ -1050,6 +1057,19 @@ class WakeWordForegroundService : Service() {
                 }
 
                 synchronized(userTranscript) { userTranscript.clear() }
+                val completedUserText = wakeLastRecordedUserTurn
+                if (completedUserText.isNotBlank()) {
+                    recordWakeTurn(wakeSessionId, wakeAccountKey, "USER", completedUserText, settings.apiKey)
+                    wakeLastRecordedUserTurn = ""
+                }
+                val completedModelText = synchronized(modelReply) {
+                    val t = modelReply.toString().trim()
+                    modelReply.clear()
+                    t
+                }
+                if (completedModelText.isNotBlank()) {
+                    recordWakeTurn(wakeSessionId, wakeAccountKey, "VENOM", completedModelText, settings.apiKey)
+                }
                 if (!isPausedInOverlay.get()) {
                     liveAudioEngine?.setMuted(false)
                     WakeWordDebugTracker.updateStage("S10", DebugStageState.ACTIVE, "Awake & listening (turn $turn)")
@@ -1154,6 +1174,12 @@ class WakeWordForegroundService : Service() {
         val prefs = try { SecurePreferences(this) } catch (_: Throwable) { null }
         acquireBoundedLiveWakeLock()
         startDeepScanNarrationCollector()
+        val compactRecall = if (settings.crossSessionRecallEnabled) {
+            wakeMemoryStore.buildCompactRecallContext(
+                accountKey = wakeAccountKey,
+                activeSessionId = wakeSessionId
+            )
+        } else ""
         client.connect(
             settings = settings,
             memories = memories,
@@ -1161,7 +1187,8 @@ class WakeWordForegroundService : Service() {
             customInstructions = prefs?.loadCustomInstructions() ?: com.venomai.free.data.model.GlobalCustomInstructionsConfig(),
             girlfriendMode = prefs?.loadGirlfriendMode() ?: com.venomai.free.data.model.GirlfriendModeConfig(),
             licenseState = resolveEffectiveLicenseState(prefs),
-            includeGoogleSearch = false
+            includeGoogleSearch = false,
+            pastSessionsDigest = compactRecall
         )
     }
 
@@ -1288,6 +1315,12 @@ class WakeWordForegroundService : Service() {
             stage = OverlayStage.REPLYING,
             statusText = "Going to sleep..."
         )
+        val wakeSid = activeWakeSessionId
+        val sleepUserTurn = wakeLastRecordedUserTurn
+        if (wakeSid.isNotBlank() && sleepUserTurn.isNotBlank()) {
+            recordWakeTurn(wakeSid, resolveWakeSessionAccountKey(), "USER", sleepUserTurn, settings.apiKey)
+            wakeLastRecordedUserTurn = ""
+        }
         WakeWordDebugTracker.log("SLEEP", "Graceful sleep requested (mic muted, letting Gemini Live finish naturally)")
 
         val client = liveClient
@@ -1340,7 +1373,77 @@ class WakeWordForegroundService : Service() {
         }
     }
 
+    private fun resolveWakeSessionAccountKey(): String {
+        val uid = runCatching { com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid }.getOrNull()
+        return com.venomai.free.data.memory.SessionMemoryStore.resolveAccountKey(uid)
+    }
+
+    private fun recordWakeTurn(sessionId: String, accountKey: String, role: String, text: String, @Suppress("UNUSED_PARAMETER") apiKey: String) {
+        if (sessionId.isBlank() || text.isBlank()) return
+        val store = com.venomai.free.data.memory.SessionMemoryStore.getInstance(this)
+        val isAdmin = isVerifiedSignedInAdmin()
+        val tier = try {
+            PlanEntitlementEngine.resolve(resolveEffectiveLicenseState(SecurePreferences(this)), isVerifiedAdmin = isAdmin).effectivePlan
+        } catch (_: Throwable) { PlanTier.FREE }
+        serviceScope.launch(Dispatchers.IO) {
+            val updated = store.recordTurn(
+                sessionId = sessionId,
+                accountKey = accountKey,
+                mode = com.venomai.free.data.memory.SessionMode.WAKE_WORD,
+                role = role,
+                rawText = text
+            ) ?: return@launch
+            if (store.shouldTriggerRollingSummary(sessionId, accountKey)) {
+                val (summary, facts) = com.venomai.free.data.memory.SessionSummaryEngine.summarizeWithFallback(
+                    turns = updated.turns,
+                    previousSummary = updated.rollingSummary,
+                    existingFacts = updated.keyFacts
+                )
+                store.updateSummaryAndFacts(
+                    sessionId = sessionId,
+                    accountKey = accountKey,
+                    summary = summary,
+                    keyFacts = facts,
+                    tier = tier,
+                    isAdminUnlimited = isAdmin
+                )
+            }
+        }
+    }
+
+    private fun finalizeWakeSession(sessionId: String, accountKey: String) {
+        val store = com.venomai.free.data.memory.SessionMemoryStore.getInstance(this)
+        if (!store.claimFinalization(sessionId, accountKey)) return
+        val isAdmin = isVerifiedSignedInAdmin()
+        val tier = try {
+            PlanEntitlementEngine.resolve(resolveEffectiveLicenseState(SecurePreferences(this)), isVerifiedAdmin = isAdmin).effectivePlan
+        } catch (_: Throwable) { PlanTier.FREE }
+        serviceScope.launch(Dispatchers.IO) {
+            val existing = store.getSession(sessionId, accountKey) ?: return@launch
+            if (existing.turns.isEmpty()) return@launch
+            val (summary, facts) = com.venomai.free.data.memory.SessionSummaryEngine.summarizeWithFallback(
+                turns = existing.turns,
+                previousSummary = existing.rollingSummary,
+                existingFacts = existing.keyFacts
+            )
+            store.updateSummaryAndFacts(
+                sessionId = sessionId,
+                accountKey = accountKey,
+                summary = summary,
+                keyFacts = facts,
+                endedAtMs = System.currentTimeMillis(),
+                tier = tier,
+                isAdminUnlimited = isAdmin
+            )
+        }
+    }
+
     private fun teardownLiveSession() {
+        val finishingWakeId = activeWakeSessionId
+        activeWakeSessionId = ""
+        if (finishingWakeId.isNotBlank()) {
+            finalizeWakeSession(finishingWakeId, resolveWakeSessionAccountKey())
+        }
         deepScanNarrationJob?.cancel()
         deepScanNarrationJob = null
         deepScanNarrationCoalescer.clear()
