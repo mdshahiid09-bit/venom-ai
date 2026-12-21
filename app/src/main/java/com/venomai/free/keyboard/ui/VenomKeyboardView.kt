@@ -200,7 +200,9 @@ fun VenomKeyboardView(
     var capsLock by remember { mutableStateOf(false) }
     var lastShiftTapMs by remember { mutableLongStateOf(0L) }
     var showClipboardDrawer by remember { mutableStateOf(false) }
+    var showGifDrawer by remember { mutableStateOf(false) }
     var selectedEmojiCatIdx by remember { mutableIntStateOf(0) }
+    val keyboardContext = androidx.compose.ui.platform.LocalContext.current
 
     // User touch popup preview state
     var touchPopupKeyId by remember { mutableStateOf<String?>(null) }
@@ -221,14 +223,15 @@ fun VenomKeyboardView(
             .fillMaxWidth()
             .background(BG_GBOARD_DARK)
             .navigationBarsPadding()
-            .padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 8.dp)
+            .padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 10.dp)
     ) {
-        // Row 1 — Top Gboard Icon Toolbar (42dp, 7 evenly spaced working icons)
+        // Row 1 — Top Gboard Icon Toolbar (42dp, 8 evenly spaced working icons, zero clipping)
         GboardIconToolbar(
             glowPrimary = glowTheme.primary,
             isTyping = liveState.isTyping,
             isQuickAiOpen = liveState.quickAiBarOpen,
             isEmojiOpen = layer == KeyboardLayer.EMOJI,
+            isGifOpen = showGifDrawer,
             isTranslatorActive = liveState.translatorModeActive,
             isClipboardOpen = showClipboardDrawer,
             isPrivacyLocked = liveState.isPrivacyLocked,
@@ -238,18 +241,27 @@ fun VenomKeyboardView(
                     onStopTyping()
                 } else {
                     showClipboardDrawer = false
+                    showGifDrawer = false
                     onToggleQuickAiBar()
                 }
             },
             onEmojiClick = {
                 showClipboardDrawer = false
+                showGifDrawer = false
                 layer = if (layer == KeyboardLayer.EMOJI) KeyboardLayer.ALPHA else KeyboardLayer.EMOJI
+            },
+            onGifClick = {
+                showClipboardDrawer = false
+                if (layer == KeyboardLayer.EMOJI) layer = KeyboardLayer.ALPHA
+                showGifDrawer = !showGifDrawer
             },
             onTranslateClick = {
                 showClipboardDrawer = false
+                showGifDrawer = false
                 onTranslateClipboard()
             },
             onClipboardClick = {
+                showGifDrawer = false
                 onRefreshClipboard()
                 if (!liveState.isPrivacyLocked) {
                     showClipboardDrawer = !showClipboardDrawer
@@ -260,6 +272,32 @@ fun VenomKeyboardView(
             onMicClick = onMicClick,
             onMicLongPress = onMicLongPress
         )
+
+        // Inline Gboard-style GIF Search & Kaomoji Reactions Panel
+        AnimatedVisibility(
+            visible = showGifDrawer && !liveState.isPrivacyLocked,
+            enter = fadeIn(tween(130)),
+            exit = fadeOut(tween(130))
+        ) {
+            GboardGifDrawerPanel(
+                accentColor = glowTheme.primary,
+                onSearchGifsOnline = {
+                    runCatching {
+                        val intent = android.content.Intent(
+                            android.content.Intent.ACTION_VIEW,
+                            android.net.Uri.parse("https://tenor.com/search/trending-gifs")
+                        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        keyboardContext.startActivity(intent)
+                    }
+                    showGifDrawer = false
+                },
+                onInsertReaction = { kaomoji ->
+                    onCommitText(kaomoji, "GIF_REACTION")
+                    showGifDrawer = false
+                },
+                onClose = { showGifDrawer = false }
+            )
+        }
 
         // Row 2 — 3-Column Gboard Suggestion / Quick AI / Context Strip (38dp)
         GboardSuggestionStrip(
@@ -879,12 +917,14 @@ private fun GboardIconToolbar(
     isTyping: Boolean,
     isQuickAiOpen: Boolean,
     isEmojiOpen: Boolean,
+    isGifOpen: Boolean,
     isTranslatorActive: Boolean,
     isClipboardOpen: Boolean,
     isPrivacyLocked: Boolean,
     isListeningVoice: Boolean,
     onSparkOrStopClick: () -> Unit,
     onEmojiClick: () -> Unit,
+    onGifClick: () -> Unit,
     onTranslateClick: () -> Unit,
     onClipboardClick: () -> Unit,
     onSettingsClick: () -> Unit,
@@ -896,7 +936,7 @@ private fun GboardIconToolbar(
         modifier = Modifier
             .fillMaxWidth()
             .height(42.dp)
-            .padding(horizontal = 4.dp),
+            .padding(horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceEvenly
     ) {
@@ -924,7 +964,30 @@ private fun GboardIconToolbar(
         ) {
             EmojiVectorIcon(
                 tint = if (isEmojiOpen) glowPrimary else KEY_TEXT.copy(alpha = 0.85f),
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(19.dp)
+            )
+        }
+
+        // 3. GIF & reactions drawer toggle
+        ToolbarIconButton(
+            active = isGifOpen,
+            activeBg = glowPrimary.copy(alpha = 0.18f),
+            onClick = onGifClick
+        ) {
+            Text(
+                text = "GIF",
+                fontSize = 10.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                softWrap = false,
+                color = if (isGifOpen) glowPrimary else KEY_TEXT.copy(alpha = 0.88f),
+                modifier = Modifier
+                    .border(
+                        width = 1.dp,
+                        color = if (isGifOpen) glowPrimary else KEY_TEXT.copy(alpha = 0.45f),
+                        shape = RoundedCornerShape(4.dp)
+                    )
+                    .padding(horizontal = 3.dp, vertical = 1.dp)
             )
         }
 
@@ -992,6 +1055,102 @@ private fun GboardIconToolbar(
             onTap = onMicClick,
             onLongPress = onMicLongPress
         )
+    }
+}
+
+@Composable
+private fun GboardGifDrawerPanel(
+    accentColor: Color,
+    onSearchGifsOnline: () -> Unit,
+    onInsertReaction: (String) -> Unit,
+    onClose: () -> Unit
+) {
+    val reactions = remember {
+        listOf(
+            "(＾▽＾)",
+            "¯\\_(ツ)_/¯",
+            "(•̀ᴗ•́)و",
+            "(つ≧▽≦)つ",
+            "ಠ_ಠ",
+            "(¬‿¬)",
+            "(╥﹏╥)",
+            "(づ｡◕‿‿◕｡)づ"
+        )
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xFF1F222A))
+            .border(1.dp, accentColor.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "GIFs & Reactions",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = KEY_TEXT
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(accentColor.copy(alpha = 0.22f))
+                        .clickable { onSearchGifsOnline() }
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = "Browse Tenor GIFs",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = accentColor,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_close),
+                    contentDescription = "Close GIF panel",
+                    tint = KEY_MUTED,
+                    modifier = Modifier
+                        .size(18.dp)
+                        .clickable { onClose() }
+                )
+            }
+        }
+        reactions.chunked(4).forEach { rowItems ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                rowItems.forEach { reaction ->
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFF2B2F3A))
+                            .clickable { onInsertReaction(reaction) }
+                            .padding(vertical = 8.dp, horizontal = 4.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = reaction,
+                            fontSize = 11.sp,
+                            color = KEY_TEXT,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
