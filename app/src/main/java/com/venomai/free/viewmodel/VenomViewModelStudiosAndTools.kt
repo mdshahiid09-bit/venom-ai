@@ -780,7 +780,7 @@ internal suspend fun VenomViewModel.executeManagePersonaStudioTool(
 internal fun VenomViewModel.pushConversationContext(line: String) {
     val cleaned = line.trim().take(600)
     if (cleaned.isEmpty()) return
-    if (conversationContext.size >= MAX_CONTEXT_MESSAGES) {
+    if (conversationContext.size >= VenomViewModel.MAX_CONTEXT_MESSAGES) {
         conversationContext.removeFirst()
     }
     conversationContext.addLast(cleaned)

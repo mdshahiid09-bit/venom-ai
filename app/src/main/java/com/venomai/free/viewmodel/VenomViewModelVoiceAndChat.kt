@@ -208,7 +208,7 @@ internal fun VenomViewModel.startLiveSessionImpl() {
     val planSanitizedModel = PlanEntitlementEngine.sanitizeModelForPlan(rawSettings.modelId, ent)
     val governedStartModel = com.venomai.free.data.remote.AdminPhaseBPolicyEvaluator.resolveGovernedLiveModel(
         requestedModelId = planSanitizedModel,
-        fallbackDefaultModelId = COMPAT_LIVE_FALLBACK_MODEL,
+        fallbackDefaultModelId = VenomViewModel.COMPAT_LIVE_FALLBACK_MODEL,
         governance = _uiState.value.rtdbState.snapshot.apiGovernance
     )
     if (governedStartModel.wasOverridden) {
@@ -1464,7 +1464,7 @@ internal fun VenomViewModel.commitPendingModelTurnIfNeeded() {
 
 internal fun VenomViewModel.seedConversationContextFromTranscripts(messages: List<TranscriptMessage>) {
     conversationContext.clear()
-    messages.takeLast(MAX_CONTEXT_MESSAGES).forEach { m ->
+    messages.takeLast(VenomViewModel.MAX_CONTEXT_MESSAGES).forEach { m ->
         when (m.role) {
             TranscriptRole.USER -> if (m.text.isNotBlank()) pushConversationContext("User: ${m.text.trim()}")
             TranscriptRole.VENOM -> if (m.text.isNotBlank()) pushConversationContext("Assistant: ${m.text.trim()}")
@@ -1908,7 +1908,7 @@ internal fun VenomViewModel.connectLiveWithState(
     val baseSettings = if (adminLiveOverride.isNotEmpty()) settings.copy(modelId = adminLiveOverride) else settings
     val governedReconnectModel = com.venomai.free.data.remote.AdminPhaseBPolicyEvaluator.resolveGovernedLiveModel(
         requestedModelId = liveFallbackModelOverride ?: baseSettings.modelId,
-        fallbackDefaultModelId = COMPAT_LIVE_FALLBACK_MODEL,
+        fallbackDefaultModelId = VenomViewModel.COMPAT_LIVE_FALLBACK_MODEL,
         governance = current.rtdbState.snapshot.apiGovernance
     )
     val rawEffectiveSettings = baseSettings.copy(modelId = governedReconnectModel.effectiveModelId)
@@ -2036,7 +2036,7 @@ internal fun VenomViewModel.openChatSessionImpl(sessionId: String) {
     _activeChatSessionId.value = target.id
     storage.saveTranscripts(target.messages)
     conversationContext.clear()
-    target.messages.takeLast(MAX_CONTEXT_MESSAGES).forEach { m ->
+    target.messages.takeLast(VenomViewModel.MAX_CONTEXT_MESSAGES).forEach { m ->
         when (m.role) {
             TranscriptRole.USER -> if (m.text.isNotBlank()) pushConversationContext("User: ${m.text.trim()}")
             TranscriptRole.VENOM -> if (m.text.isNotBlank()) pushConversationContext("Assistant: ${m.text.trim()}")
@@ -2131,7 +2131,7 @@ internal fun VenomViewModel.stopAudioAndService() {
 
 internal fun VenomViewModel.nextLiveFallbackModel(currentModelId: String, googleSearchDisabled: Boolean): String? {
     val triedSnapshot = synchronized(triedLiveFallbackModels) { triedLiveFallbackModels.toSet() }
-    return resolveNextLiveFallbackModel(
+    return VenomViewModel.resolveNextLiveFallbackModel(
         currentModelId = currentModelId,
         googleSearchDisabled = googleSearchDisabled,
         triedFallbackModels = triedSnapshot
