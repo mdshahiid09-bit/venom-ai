@@ -69,7 +69,8 @@ fun ForcedUpdateScreen(
     state: UpdateUiState.UpdateRequired,
     onStartDownload: () -> Unit,
     onInstallApk: () -> Unit,
-    onSkip: () -> Unit = {}
+    onSkip: () -> Unit = {},
+    onDownloadInBackground: () -> Unit = onSkip
 ) {
     val effectiveTotalBytes = state.totalBytes.takeIf { it > 0L } ?: state.release.apkSizeBytes
     val hasKnownSize = effectiveTotalBytes > 0L
@@ -405,20 +406,24 @@ fun ForcedUpdateScreen(
                     .height(56.dp)
                     .claySurface(
                         color = when {
-                            state.isDownloading -> ClayColors.SurfaceSoft
+                            state.isDownloading -> ClayColors.AccentCyan
                             isReadyToInstall -> ClayColors.ChipSuccessGreen
                             else -> ClayColors.AccentCyan
                         },
                         cornerRadius = 28.dp,
                         depth = 9.dp,
-                        isPressed = !state.isDownloading && btnPressed
+                        isPressed = btnPressed
                     )
                     .clickable(
-                        enabled = !state.isDownloading,
+                        enabled = true,
                         interactionSource = btnInteraction,
                         indication = null
                     ) {
-                        if (isReadyToInstall) onInstallApk() else onStartDownload()
+                        when {
+                            state.isDownloading -> onDownloadInBackground()
+                            isReadyToInstall -> onInstallApk()
+                            else -> onStartDownload()
+                        }
                     },
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
@@ -434,8 +439,7 @@ fun ForcedUpdateScreen(
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
                     text = when {
-                        state.isDownloading && hasKnownSize -> "Downloading Update ($displayPercent%)..."
-                        state.isDownloading -> "Downloading Update..."
+                        state.isDownloading -> "Download in Background"
                         isReadyToInstall -> "Install ${DeveloperIdentity.APP_NAME} v${state.release.versionName}"
                         hasKnownSize -> "Confirm & Auto-Download ($preDownloadSizeText)"
                         else -> "Download & Update Now"
@@ -463,7 +467,7 @@ fun ForcedUpdateScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "Download Later (Baad Mein)",
+                        text = "Download Later",
                         style = MaterialTheme.typography.titleSmall,
                         color = ClayColors.TextMuted,
                         fontWeight = FontWeight.SemiBold
