@@ -898,13 +898,23 @@ class WakeWordForegroundService : Service() {
                 serviceScope.launch {
                     val isAdmin = isVerifiedSignedInAdmin()
                     val isPaid = isAdmin || isPaidUserPlan()
-                    VenomOverlayController.setOverlayState(
-                        OverlayState.Executing(
-                            actionLabel = "Running ${calls.first().name}...",
-                            statusText = "Executing..."
+                    val firstCall = calls.first()
+                    val firstRoute = com.venomai.free.guardian.routeToolToOverlayVisual(firstCall.name)
+                    if (firstRoute == com.venomai.free.guardian.WakeWordToolVisualRoute.DEEP_SCAN_CARD) {
+                        VenomOverlayController.setDeepScanCardVisible(true)
+                    } else {
+                        VenomOverlayController.setOverlayState(
+                            OverlayState.Executing(
+                                actionLabel = "Running ${firstCall.name}...",
+                                statusText = "Executing..."
+                            )
                         )
-                    )
+                    }
                     val responses = calls.map { call ->
+                        val route = com.venomai.free.guardian.routeToolToOverlayVisual(call.name)
+                        if (route == com.venomai.free.guardian.WakeWordToolVisualRoute.DEEP_SCAN_CARD) {
+                            VenomOverlayController.setDeepScanCardVisible(true)
+                        }
                         val policyDecision = com.venomai.free.data.tools.ToolPolicyManager.checkToolAccessFromCache(
                             toolName = call.name,
                             overrideTier = if (isAdmin) PlanTier.MAX else null,
@@ -944,13 +954,47 @@ class WakeWordForegroundService : Service() {
                                 isError = true
                             )
                         }
+                        // Route rich visual results to floating HUD / Wake Word parity cards
+                        val argMap = call.args.mapValues { (_, v) -> v.toString().trim('"') }
+                        when (route) {
+                            com.venomai.free.guardian.WakeWordToolVisualRoute.GAME_COACH_HUD -> {
+                                val act = argMap["action"]?.lowercase().orEmpty()
+                                com.venomai.free.jarvishud.JarvisHudOverlayController.setGhostPassThrough(
+                                    this@WakeWordForegroundService,
+                                    enabled = act != "stop"
+                                )
+                            }
+                            com.venomai.free.guardian.WakeWordToolVisualRoute.WEB_INTEL_HUD,
+                            com.venomai.free.guardian.WakeWordToolVisualRoute.LOCATION_HUD,
+                            com.venomai.free.guardian.WakeWordToolVisualRoute.FILE_VAULT_CARD -> {
+                                com.venomai.free.jarvishud.JarvisHudOverlayController.showFromToolResult(
+                                    context = this@WakeWordForegroundService,
+                                    toolName = call.name,
+                                    args = argMap,
+                                    responseText = res.responseText,
+                                    chatNotice = res.chatNotice,
+                                    isError = res.isError,
+                                    isAppInForeground = false
+                                )
+                            }
+                            else -> Unit
+                        }
                         Triple(call.id, call.name, res.responseText)
                     }
                     liveClient?.sendToolResponses(responses)
                 }
             }
 
-            override fun onGroundingMetadata(searchQueries: List<String>, sources: List<SearchSourceLink>) {}
+            override fun onGroundingMetadata(searchQueries: List<String>, sources: List<SearchSourceLink>) {
+                val summary = synchronized(modelReply) { modelReply.toString().trim() }
+                com.venomai.free.jarvishud.JarvisHudOverlayController.showFromWebGrounding(
+                    context = this@WakeWordForegroundService,
+                    searchQueries = searchQueries,
+                    sources = sources,
+                    summaryText = summary,
+                    isAppInForeground = false
+                )
+            }
 
             override fun onInterrupted(sessionId: Long, responseId: String?) {
                 liveAiSpeaking.set(false)

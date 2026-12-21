@@ -129,7 +129,12 @@ object VenomOverlayController {
     private val isDemoModeFlow = MutableStateFlow(false)
     private val isMinimizedFlow = MutableStateFlow(false)
     private val isSessionPausedFlow = MutableStateFlow(false)
+    private val showDeepScanCardFlow = MutableStateFlow(false)
     private val overrideStyleIdFlow = MutableStateFlow<String?>(null)
+
+    fun setDeepScanCardVisible(visible: Boolean) {
+        showDeepScanCardFlow.value = visible
+    }
     private val activeCallbacksFlow = MutableStateFlow(OverlayActionCallbacks())
     private val isOverlayActive = AtomicBoolean(false)
     private val overlaySessionToken = AtomicLong(0L)
@@ -290,6 +295,7 @@ object VenomOverlayController {
                         isDemoModeFlow = isDemoModeFlow,
                         isMinimizedFlow = isMinimizedFlow,
                         isSessionPausedFlow = isSessionPausedFlow,
+                        showDeepScanCardFlow = showDeepScanCardFlow,
                         overrideStyleIdFlow = overrideStyleIdFlow,
                         callbacksFlow = activeCallbacksFlow,
                         voiceLevelProvider = { currentAudioLevel },
@@ -297,7 +303,12 @@ object VenomOverlayController {
                         onExpand = { setMinimized(false) },
                         onBubbleDrag = { dx, dy -> moveBubbleBy(dx, dy) },
                         onBubbleDragEnd = { snapBubbleToEdge(appCtx) },
-                        onSwipeMinimize = { setMinimized(true) }
+                        onSwipeMinimize = { setMinimized(true) },
+                        onDeepScanRescan = {
+                            controllerScope.launch(Dispatchers.IO) {
+                                runCatching { com.venomai.free.guardian.DeepPhoneScannerEngine.runDeepScan(appCtx) }
+                            }
+                        }
                     )
                 }
             }
@@ -520,6 +531,7 @@ object VenomOverlayController {
         isDemoModeFlow.value = false
         isMinimizedFlow.value = false
         isSessionPausedFlow.value = false
+        showDeepScanCardFlow.value = false
         overrideStyleIdFlow.value = null
         isKeyboardModeFlow.value = false
         mainHandler.post {
@@ -551,6 +563,7 @@ private fun VenomOverlayHost(
     isDemoModeFlow: StateFlow<Boolean>,
     isMinimizedFlow: StateFlow<Boolean>,
     isSessionPausedFlow: StateFlow<Boolean>,
+    showDeepScanCardFlow: StateFlow<Boolean>,
     overrideStyleIdFlow: StateFlow<String?>,
     callbacksFlow: StateFlow<OverlayActionCallbacks>,
     voiceLevelProvider: () -> Float,
@@ -558,13 +571,16 @@ private fun VenomOverlayHost(
     onExpand: () -> Unit,
     onBubbleDrag: (dx: Float, dy: Float) -> Unit,
     onBubbleDragEnd: () -> Unit,
-    onSwipeMinimize: () -> Unit
+    onSwipeMinimize: () -> Unit,
+    onDeepScanRescan: () -> Unit
 ) {
     val state by stateFlow.collectAsState()
     val isKeyboard by isKeyboardModeFlow.collectAsState()
     val isDemo by isDemoModeFlow.collectAsState()
     val isMinimized by isMinimizedFlow.collectAsState()
     val isSessionPaused by isSessionPausedFlow.collectAsState()
+    val showDeepScan by showDeepScanCardFlow.collectAsState()
+    val deepProgress by com.venomai.free.guardian.DeepPhoneScannerEngine.progressFlow.collectAsState()
     val overrideId by overrideStyleIdFlow.collectAsState()
     val callbacks by callbacksFlow.collectAsState()
     val settings by OverlaySettingsRepository.settingsFlow.collectAsState()
@@ -648,7 +664,14 @@ private fun VenomOverlayHost(
                     Box(
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        style.renderer(renderParams)
+                        if (showDeepScan || deepProgress.isRunning) {
+                            com.venomai.free.guardian.DeepScanGlassCard(
+                                onClose = { VenomOverlayController.setDeepScanCardVisible(false) },
+                                onRescan = onDeepScanRescan
+                            )
+                        } else {
+                            style.renderer(renderParams)
+                        }
                     }
                 }
             }
