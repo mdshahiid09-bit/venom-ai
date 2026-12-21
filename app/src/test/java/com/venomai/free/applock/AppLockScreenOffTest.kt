@@ -16,7 +16,7 @@ class AppLockScreenOffTest {
     @Test
     fun screenOffTimeout_onlyLocksWhenScreenActuallyTurnsOff() {
         val cfg = enabledFullAppConfig(AutoLockTimeout.SCREEN_OFF)
-        val now = 100_000L
+        val now = 1_000_000L
         assertTrue(AppLockTimeoutPolicy.shouldLockOnScreenOff(cfg))
         assertFalse(
             AppLockTimeoutPolicy.shouldRelock(
