@@ -1,7 +1,7 @@
 {
   "schemaVersion": "1.0.0",
   "project": "com.venomai.free",
-  "updatedForVersion": "1.0.351",
+  "updatedForVersion": "1.0.352",
   "modularizationTargetLines": {
     "min": 3000,
     "max": 4000,
@@ -10,8 +10,8 @@
   "coreFiles": [
     {
       "path": "app/src/main/java/com/venomai/free/viewmodel/VenomViewModel.kt",
-      "lines": 10313,
-      "role": "Primary app state coordinator & ViewModel",
+      "lines": 3921,
+      "role": "Core ViewModel, all properties/StateFlows/by-lazy above init{}, auth/RTDB/license/core lifecycle & thin public delegates",
       "ownedStateFlows": [
         "uiState",
         "authState",
@@ -24,7 +24,19 @@
         "appLockConfig",
         "chatSessions"
       ],
-      "refactorCandidate": true
+      "refactorCandidate": false
+    },
+    {
+      "path": "app/src/main/java/com/venomai/free/viewmodel/VenomViewModelVoiceAndChat.kt",
+      "lines": 3404,
+      "role": "Gemini Live Voice, audio/barge-in/wake-word/Vosk, Voice Guardian, screen vision, text chat & Agentic Mode domain extensions",
+      "refactorCandidate": false
+    },
+    {
+      "path": "app/src/main/java/com/venomai/free/viewmodel/VenomViewModelStudiosAndTools.kt",
+      "lines": 3611,
+      "role": "Personal info/memory/recall, Language/Persona/Secret Companion, Thermal Guard, Backup/Restore, OTA Updates & Studio coordinators",
+      "refactorCandidate": false
     },
     {
       "path": "app/src/main/java/com/venomai/free/ui/screens/TasksTabContent.kt",
