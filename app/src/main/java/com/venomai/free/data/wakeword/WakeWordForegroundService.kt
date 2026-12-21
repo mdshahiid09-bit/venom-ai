@@ -311,6 +311,12 @@ class WakeWordForegroundService : Service() {
                 return START_STICKY
             }
 
+            ACTION_UNLOCK_HUD_TOUCH -> {
+                com.venomai.free.jarvishud.JarvisHudOverlayController.setGhostPassThrough(this, false)
+                WakeWordDebugTracker.log("HUD", "Unlocked HUD touch via notification action")
+                return START_STICKY
+            }
+
             ACTION_TOGGLE_MANUAL_MIC_PAUSE -> {
                 if (!isManuallyMicPaused) {
                     isManuallyMicPaused = true
@@ -845,6 +851,12 @@ class WakeWordForegroundService : Service() {
                 scheduleSilenceAutoClose((settings.wakePopupSilenceTimeoutSec.coerceIn(5, 20) + 5) * 1000L)
 
                 smartGreetingJob?.cancel()
+                if (com.venomai.free.jarvishud.JarvisHudFloatingLayoutHelper.isGhostUnlockVoiceCommand(fullUser) &&
+                    com.venomai.free.jarvishud.JarvisHudOverlayController.isGhostPassThroughEnabled()
+                ) {
+                    com.venomai.free.jarvishud.JarvisHudOverlayController.setGhostPassThrough(this@WakeWordForegroundService, false)
+                    WakeWordDebugTracker.log("HUD", "Unlocked HUD touch via voice command")
+                }
                 if (WakeWordMatcher.isVoiceCloseCommand(fullUser) && isSleepingTransition.compareAndSet(false, true)) {
                     initiateGracefulSleep(settings)
                 }
@@ -1284,6 +1296,15 @@ class WakeWordForegroundService : Service() {
         val toggleIcon = if (isManuallyMicPaused) R.drawable.ic_mic else R.drawable.ic_mic_off
         val toggleLabel = if (isManuallyMicPaused) "Resume Mic" else "Pause Mic"
 
+        val unlockHudIntent = Intent(this, WakeWordForegroundService::class.java).apply {
+            action = ACTION_UNLOCK_HUD_TOUCH
+        }
+        val unlockHudPending = PendingIntent.getService(
+            this,
+            203,
+            unlockHudIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         return NotificationCompat.Builder(this, VenomApplication.CHANNEL_LIVE_VOICE)
             .setSmallIcon(R.drawable.ic_venom_notif)
             .setContentTitle("${DeveloperIdentity.APP_NAME} • Hey Venom")
@@ -1294,6 +1315,7 @@ class WakeWordForegroundService : Service() {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .addAction(toggleIcon, toggleLabel, toggleMicPending)
+            .addAction(R.drawable.ic_eye, "Unlock HUD Touch", unlockHudPending)
             .addAction(R.drawable.ic_close, "Stop", stopPending)
             .build()
     }
@@ -1332,6 +1354,7 @@ class WakeWordForegroundService : Service() {
         const val ACTION_START_WAKE_WORD = "com.venomai.free.wakeword.ACTION_START"
         const val ACTION_PAUSE_FOR_LIVE = "com.venomai.free.wakeword.ACTION_PAUSE_FOR_LIVE"
         const val ACTION_TOGGLE_MANUAL_MIC_PAUSE = "com.venomai.free.wakeword.ACTION_TOGGLE_MANUAL_MIC_PAUSE"
+        const val ACTION_UNLOCK_HUD_TOUCH = "com.venomai.free.wakeword.ACTION_UNLOCK_HUD_TOUCH"
         const val ACTION_RESUME_LISTENING = "com.venomai.free.wakeword.ACTION_RESUME"
         const val ACTION_STOP_WAKE_WORD = "com.venomai.free.wakeword.ACTION_STOP"
         const val ACTION_NOTIF_STOP = "com.venomai.free.wakeword.ACTION_NOTIF_STOP"

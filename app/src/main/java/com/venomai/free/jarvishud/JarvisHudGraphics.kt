@@ -47,7 +47,8 @@ fun Modifier.jarvisGlassFrame(
     cutCornerDp: Dp = 14.dp,
     drawBrackets: Boolean = true,
     scanSweep: Float = -1f,
-    ambientBoost: Float = 0f
+    ambientBoost: Float = 0f,
+    smokedObsidian: Boolean = false
 ): Modifier = this
     .drawBehind {
         val w = size.width
@@ -55,52 +56,65 @@ fun Modifier.jarvisGlassFrame(
         val cut = cutCornerDp.toPx().coerceAtMost(minOf(w, h) * 0.28f)
         val path = buildHudChamferPath(w, h, cut)
 
-        // Volumetric outer neon bloom
+        // Subtle outer neon halo (refined for VisionOS smoked obsidian clarity)
         drawPath(
             path = path,
             brush = Brush.linearGradient(
                 listOf(
-                    primary.copy(alpha = (0.18f + ambientBoost).coerceIn(0f, 0.45f)),
-                    secondary.copy(alpha = (0.16f + ambientBoost).coerceIn(0f, 0.42f))
+                    primary.copy(alpha = (if (smokedObsidian) 0.14f else 0.18f + ambientBoost).coerceIn(0f, 0.38f)),
+                    secondary.copy(alpha = (if (smokedObsidian) 0.12f else 0.16f + ambientBoost).coerceIn(0f, 0.35f))
                 )
             ),
-            style = Stroke(width = 6.dp.toPx())
+            style = Stroke(width = (if (smokedObsidian) 4.dp else 6.dp).toPx())
         )
 
-        // Translucent optical smoked glass fill
+        // High-contrast Smoked Obsidian glass fill so underlying icons never bleed through
+        val effectiveAlpha = if (smokedObsidian) {
+            JarvisHudFloatingLayoutHelper.effectiveFloatingGlassOpacity(glassOpacity)
+        } else {
+            glassOpacity.coerceIn(0.48f, 0.96f)
+        }
         drawPath(
             path = path,
             brush = Brush.verticalGradient(
-                listOf(
-                    Color(0xFF0E1D34).copy(alpha = (glassOpacity * 0.94f).coerceIn(0.45f, 0.95f)),
-                    glassColor.copy(alpha = glassOpacity.coerceIn(0.48f, 0.95f)),
-                    Color(0xFF030610).copy(alpha = (glassOpacity * 0.97f).coerceIn(0.55f, 0.96f))
-                )
+                if (smokedObsidian) {
+                    listOf(
+                        Color(0xF00A1120).copy(alpha = effectiveAlpha.coerceAtLeast(0.92f)),
+                        Color(0xEB070C17).copy(alpha = effectiveAlpha.coerceAtLeast(0.90f)),
+                        Color(0xE6060A14).copy(alpha = effectiveAlpha.coerceAtLeast(0.90f))
+                    )
+                } else {
+                    listOf(
+                        Color(0xFF0E1D34).copy(alpha = (effectiveAlpha * 0.94f).coerceIn(0.45f, 0.95f)),
+                        glassColor.copy(alpha = effectiveAlpha),
+                        Color(0xFF030610).copy(alpha = (effectiveAlpha * 0.97f).coerceIn(0.55f, 0.96f))
+                    )
+                }
             )
         )
 
-        // Subtle cyan-violet volumetric ambient pools inside glass
+        // Delicate cyan/violet top sheen
         drawCircle(
             brush = Brush.radialGradient(
-                listOf(primary.copy(alpha = 0.13f + ambientBoost * 0.4f), Color.Transparent),
-                center = Offset(w * 0.16f, h * 0.14f),
-                radius = w * 0.58f
+                listOf(primary.copy(alpha = (if (smokedObsidian) 0.08f else 0.13f) + ambientBoost * 0.3f), Color.Transparent),
+                center = Offset(w * 0.18f, h * 0.08f),
+                radius = w * 0.56f
             ),
-            center = Offset(w * 0.16f, h * 0.14f),
-            radius = w * 0.58f
+            center = Offset(w * 0.18f, h * 0.08f),
+            radius = w * 0.56f
         )
         drawCircle(
             brush = Brush.radialGradient(
-                listOf(secondary.copy(alpha = 0.14f), Color.Transparent),
-                center = Offset(w * 0.88f, h * 0.86f),
-                radius = w * 0.55f
+                listOf(secondary.copy(alpha = if (smokedObsidian) 0.09f else 0.14f), Color.Transparent),
+                center = Offset(w * 0.86f, h * 0.88f),
+                radius = w * 0.54f
             ),
-            center = Offset(w * 0.88f, h * 0.86f),
-            radius = w * 0.55f
+            center = Offset(w * 0.86f, h * 0.88f),
+            radius = w * 0.54f
         )
 
-        // Faint technical dot-grid overlay
-        if (drawBrackets && h > 90.dp.toPx()) {
+        // Faint technical dot-grid overlay (skipped on smoked obsidian for clean flagship look)
+        if (!smokedObsidian && drawBrackets && h > 90.dp.toPx()) {
             val step = 18.dp.toPx()
             var x = step
             while (x < w - step * 0.4f) {
@@ -113,15 +127,19 @@ fun Modifier.jarvisGlassFrame(
             }
         }
 
-        // Sharp 1.25dp gradient border
+        // Crisp 1dp gradient neon stroke (#00E5FF -> #7C3AED -> #00E5FF)
         drawPath(
             path = path,
             brush = Brush.linearGradient(
-                listOf(primary, accent, secondary),
+                if (smokedObsidian) {
+                    listOf(Color(0xCC00E5FF), Color(0xBB7C3AED), Color(0xCC00E5FF))
+                } else {
+                    listOf(primary, accent, secondary)
+                },
                 start = Offset.Zero,
                 end = Offset(w, h)
             ),
-            style = Stroke(width = 1.2.dp.toPx())
+            style = Stroke(width = (if (smokedObsidian) 1.dp else 1.2.dp).toPx())
         )
 
         // Bright top specular rim sheen
