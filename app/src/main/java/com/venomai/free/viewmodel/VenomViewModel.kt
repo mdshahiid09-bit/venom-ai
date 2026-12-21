@@ -1376,6 +1376,14 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         val loadedMemories = memoryStore.all()
         val loadedFavContacts = favoriteContactsRepo.getContacts()
         val loadedFavSettings = favoriteContactsRepo.getSettings()
+        val initialGoogleUser = googleAuthManager.getCurrentUser()
+        val initialLicense = if (com.venomai.free.auth.MasterAdminConfig.isVerifiedMasterAdmin(initialGoogleUser) && initialGoogleUser != null) {
+            com.venomai.free.auth.MasterAdminConfig.buildMasterAdminLicenseState(initialGoogleUser).also {
+                storage.saveCustomerLicenseState(it)
+            }
+        } else {
+            storage.loadCustomerLicenseState()
+        }
         _uiState.update {
             it.copy(
                 settings = loadedSettings,
@@ -1387,7 +1395,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 girlfriendMode = storage.loadGirlfriendMode(),
                 ownerVoiceConfig = ownerVoiceStore.loadConfig(),
                 enrolledOwners = ownerVoiceStore.loadOwners(),
-                licenseState = storage.loadCustomerLicenseState(),
+                licenseState = initialLicense,
                 appDarkMode = storage.loadAppDarkMode(),
                 readingModeEnabled = storage.loadReadingModeEnabled(),
                 ultraBatterySaver = storage.loadUltraBatterySaverConfig(),
@@ -1559,11 +1567,11 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
                 val quotaNotice = when (quotaOutcome.actionTaken) {
-                    "RESET" -> if (!current.licenseState.hasActivePaidOrEvalAccess()) {
+                    "RESET" -> if (!currentEnt.isAdminUnlimited && !current.licenseState.hasActivePaidOrEvalAccess()) {
                         val limitTxt = PlanEntitlementEngine.formatMinutesShort((currentEnt.dailyVoiceSecondsLimit / 60).coerceAtLeast(1))
                         "Admin ne sabhi Free users ka daily quota reset kar diya hai! Aapko naya $limitTxt limit mil gaya hai."
                     } else null
-                    "REWIND" -> if (!current.licenseState.hasActivePaidOrEvalAccess()) {
+                    "REWIND" -> if (!currentEnt.isAdminUnlimited && !current.licenseState.hasActivePaidOrEvalAccess()) {
                         val restoredTxt = PlanEntitlementEngine.formatSecondsShort(quotaOutcome.voiceSeconds)
                         "Admin ne pichhla quota reset undo/rewind kar diya hai ($restoredTxt used restored)."
                     } else null
@@ -1712,15 +1720,16 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
     fun navigateTo(screen: AppScreen) {
         val flags = _uiState.value.rtdbState.snapshot.featureFlags
-        if (screen == AppScreen.GirlfriendModeSection && !flags.girlfriendModeEnabled) {
+        val adminBypass = hasAdminUnlimitedAccess()
+        if (!adminBypass && screen == AppScreen.GirlfriendModeSection && !flags.girlfriendModeEnabled) {
             _uiState.update { it.copy(snackbarMessage = "Girlfriend Mode is currently disabled by owner config.") }
             return
         }
-        if (screen == AppScreen.VoiceStudioSection && !flags.voiceStudioEnabled) {
+        if (!adminBypass && screen == AppScreen.VoiceStudioSection && !flags.voiceStudioEnabled) {
             _uiState.update { it.copy(snackbarMessage = "Voice Studio is currently disabled by owner config.") }
             return
         }
-        if ((screen == AppScreen.PlansLicenseSection || screen == AppScreen.BuyPlanSection) && !flags.plansScreenEnabled) {
+        if (!adminBypass && (screen == AppScreen.PlansLicenseSection || screen == AppScreen.BuyPlanSection) && !flags.plansScreenEnabled) {
             _uiState.update { it.copy(snackbarMessage = "Plans & License screen is currently disabled by owner config.") }
             return
         }
@@ -1728,7 +1737,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             sectionName = screen.javaClass.simpleName,
             effectiveTier = _uiState.value.currentEntitlements().effectivePlan,
             snapshot = _uiState.value.rtdbState.snapshot,
-            isOwnerBypass = _uiState.value.licenseState.isOwnerMasterBypass()
+            isOwnerBypass = adminBypass
         )
         if (!secDecision.allowed) {
             _uiState.update { it.copy(snackbarMessage = secDecision.reason) }
@@ -2666,6 +2675,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     fun signOutGoogleAccount(context: android.content.Context) {
         viewModelScope.launch {
             _adminPlanPreviewMode.value = com.venomai.free.auth.AdminPlanPreviewMode.ADMIN
+            com.venomai.free.auth.MasterAdminConfig.clearVerifiedRtdbAdmins()
             googleAuthManager.signOut(context)
             rtdbRepository.detachLicenseListener()
             val resetLicense = CustomerLicenseState()
@@ -2715,8 +2725,13 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 addLog("PROFILE", "Auto-filled local profile name from Google Account (local-only)")
             }
 
-            // 1A. Verified Master Admin Auto-Unlock (Zero License Key Required + RTDB Sync)
-            if (com.venomai.free.auth.MasterAdminConfig.isVerifiedMasterAdmin(user)) {
+            // 1A. Verified Master Admin Auto-Unlock (built-in email OR read-only RTDB admin_allowlist/{uid})
+            val rtdbAllowlisted = if (!com.venomai.free.auth.MasterAdminConfig.isVerifiedMasterAdmin(user)) {
+                val allowed = runCatching { rtdbRepository.isUserInAdminAllowlist(user.uid, user.email) }.getOrDefault(false)
+                if (allowed) com.venomai.free.auth.MasterAdminConfig.registerVerifiedRtdbAdmin(user.uid, user.email, true)
+                allowed
+            } else true
+            if (rtdbAllowlisted && com.venomai.free.auth.MasterAdminConfig.isVerifiedMasterAdmin(user)) {
                 _adminPlanPreviewMode.value = com.venomai.free.auth.AdminPlanPreviewMode.ADMIN
                 val adminLicense = com.venomai.free.auth.MasterAdminConfig.buildMasterAdminLicenseState(user)
                 rtdbRepository.detachLicenseListener()
@@ -2817,6 +2832,13 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
 
     fun isVerifiedMasterAdmin(): Boolean =
         com.venomai.free.auth.MasterAdminConfig.isVerifiedMasterAdmin(_authState.value.user)
+
+    fun hasAdminUnlimitedAccess(): Boolean {
+        if (com.venomai.free.auth.MasterAdminConfig.isVerifiedAdminForPreview(_authState.value.user, _adminPlanPreviewMode.value)) {
+            return true
+        }
+        return _uiState.value.licenseState.isOwnerMasterBypass() || _uiState.value.currentEntitlements().isAdminUnlimited
+    }
 
     fun selectAdminPlanPreview(mode: com.venomai.free.auth.AdminPlanPreviewMode) {
         val user = _authState.value.user ?: return

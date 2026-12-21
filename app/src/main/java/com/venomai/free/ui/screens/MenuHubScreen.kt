@@ -86,17 +86,18 @@ fun MenuHubScreen(
         )
 
         val flags = uiState.rtdbState.snapshot.featureFlags
+        val isAdminUnlimited = uiState.licenseState.isAdminLicense() || uiState.currentEntitlements().isAdminUnlimited
 
         SectionNavCard(
             iconRes = R.drawable.ic_speaker,
             accent = VenomColors.CyanAccent,
             title = "Voice Studio",
-            subtitle = if (flags.voiceStudioEnabled) {
+            subtitle = if (isAdminUnlimited || flags.voiceStudioEnabled) {
                 "Verified Gemini Live Male & Female HD voices (${uiState.settings.voiceName} active)."
             } else {
                 "Currently disabled by owner config."
             },
-            badge = if (flags.voiceStudioEnabled) "8 VOICES" else "OFFLINE",
+            badge = if (isAdminUnlimited || flags.voiceStudioEnabled) "8 VOICES" else "OFFLINE",
             onClick = { onNavigateSection(AppScreen.VoiceStudioSection) }
         )
 
@@ -158,7 +159,7 @@ fun MenuHubScreen(
             iconRes = R.drawable.ic_spark,
             accent = if (uiState.girlfriendMode.enabled && gfEnt.girlfriendModeAllowed) VenomColors.CrimsonAccent else VenomColors.VioletAccent,
             title = "Girlfriend Mode",
-            subtitle = if (!flags.girlfriendModeEnabled) {
+            subtitle = if (!isAdminUnlimited && !flags.girlfriendModeEnabled) {
                 "Currently disabled globally by owner config."
             } else if (!gfEnt.girlfriendModeAllowed) {
                 "Locked on Free plan — enable via Admin toggle or upgrade to PRO/MAX."
@@ -170,7 +171,7 @@ fun MenuHubScreen(
             } else {
                 "Optional warm AI companion mode with verified female-only voices & Hinglish."
             },
-            badge = if (!flags.girlfriendModeEnabled) "OFFLINE" else if (!gfEnt.girlfriendModeAllowed) "LOCKED" else if (uiState.girlfriendMode.enabled) "ON" else "OFF",
+            badge = if (!isAdminUnlimited && !flags.girlfriendModeEnabled) "OFFLINE" else if (!gfEnt.girlfriendModeAllowed) "LOCKED" else if (uiState.girlfriendMode.enabled) "ON" else "OFF",
             onClick = { onNavigateSection(AppScreen.GirlfriendModeSection) }
         )
 
@@ -299,12 +300,12 @@ fun MenuHubScreen(
             iconRes = R.drawable.ic_key,
             accent = VenomColors.EmeraldAccent,
             title = "Plans & License",
-            subtitle = if (flags.plansScreenEnabled) {
+            subtitle = if (isAdminUnlimited || flags.plansScreenEnabled) {
                 "Current: ${uiState.licenseState.formattedPlanTitle()} (${uiState.licenseState.status.name}) • ${uiState.licenseState.formattedExpiry()}."
             } else {
                 "Currently disabled by owner config."
             },
-            badge = if (!flags.plansScreenEnabled) "OFFLINE" else if (uiState.licenseState.isAdminLicense()) "ADMIN" else uiState.licenseState.planTier.name,
+            badge = if (!isAdminUnlimited && !flags.plansScreenEnabled) "OFFLINE" else if (isAdminUnlimited) "ADMIN" else uiState.licenseState.planTier.name,
             onClick = { onNavigateSection(AppScreen.PlansLicenseSection) }
         )
 

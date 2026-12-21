@@ -186,6 +186,7 @@ class VenomEntitlementManager(
     override fun canUse(feature: PaidFeature): Boolean {
         val current = _entitlement.value
         val planEnt = current.resolvedPlanEntitlements
+        if (planEnt.isAdminUnlimited) return true
 
         return when (feature) {
             // Subscription-only studio & cosmetic unlocks (never unlocked by fake chat claims)
@@ -220,6 +221,7 @@ class VenomEntitlementManager(
         if (normalized.isEmpty()) return false
         val current = _entitlement.value
         val planEnt = current.resolvedPlanEntitlements
+        if (planEnt.isAdminUnlimited) return true
 
         // Read-only list/inspection overlay tools remain allowed so the user can browse free styles
         if (normalized in FREE_ALWAYS_ALLOWED_TOOLS) return true

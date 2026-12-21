@@ -936,7 +936,7 @@ internal suspend fun VenomViewModel.executeUnifiedToolBatch(
     val effectiveMode = com.venomai.free.modes.VenomModePolicy.resolveEffectiveMode(
         requested = modeCfg.executionMode,
         planTier = curEnt.effectivePlan,
-        isAdmin = _uiState.value.licenseState.isAdminLicense()
+        isAdmin = hasAdminUnlimitedAccess()
     )
     val trackAgentic = effectiveMode == com.venomai.free.modes.VenomExecutionMode.ADVANCED_AGENTIC &&
         modeCfg.showHomeStepPill && calls.isNotEmpty()
@@ -1040,7 +1040,9 @@ internal suspend fun VenomViewModel.executeUnifiedToolBatch(
                 } else when {
                     call.name == "set_ui_design_tool" -> executeSetUiDesignTool(call)
                     com.venomai.free.overlay.data.OverlayAiToolHandler.handles(call.name) -> {
-                        val isPaid = _uiState.value.currentEntitlements().effectivePlan != PlanTier.FREE
+                        val isPaid = hasAdminUnlimitedAccess() || _uiState.value.currentEntitlements().let {
+                            it.isAdminUnlimited || it.effectivePlan != PlanTier.FREE
+                        }
                         com.venomai.free.overlay.data.OverlayAiToolHandler.execute(
                             context = appContext,
                             toolName = call.name,
@@ -1608,7 +1610,7 @@ internal suspend fun VenomViewModel.runSessionInsightExtraction(
     if (extractMemories && result.memories.isNotEmpty() && !_uiState.value.settings.memoryPaused) {
         var addedCount = 0
         result.memories.forEach { item ->
-            val activeMemCap = if (_uiState.value.licenseState.isAdminLicense()) MemoryStore.MAX_MEMORIES_ADMIN else MemoryStore.MAX_MEMORIES
+            val activeMemCap = if (hasAdminUnlimitedAccess()) MemoryStore.MAX_MEMORIES_ADMIN else MemoryStore.MAX_MEMORIES
             val outcome = memoryStore.add(
                 text = item.fact,
                 category = item.category,

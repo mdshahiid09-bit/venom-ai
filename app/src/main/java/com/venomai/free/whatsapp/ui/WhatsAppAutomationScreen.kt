@@ -125,6 +125,7 @@ fun WhatsAppAutomationScreen(
     var testSendMessage by remember { mutableStateOf("Hello from Venom AI WhatsApp Automation!") }
 
     val planQuotaText = when (planTierName.uppercase()) {
+        "ADMIN" -> "ADMIN Unlimited: Unlimited WhatsApp Accounts"
         "MAX" -> "MAX Plan: Unlimited WhatsApp Accounts"
         "PRO" -> "PRO Plan: Up to 3 WhatsApp Accounts"
         else -> "FREE Plan: 1 WhatsApp Account"
