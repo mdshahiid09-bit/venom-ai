@@ -1271,17 +1271,157 @@ fun VoiceAudioSectionScreen(
 fun PersonaSectionScreen(
     uiState: VenomUiState,
     onBack: () -> Unit,
-    onUpdateSettings: (String, (VenomSettings) -> VenomSettings) -> Unit
+    onUpdateSettings: (String, (VenomSettings) -> VenomSettings) -> Unit,
+    onPreviewVoice: (String) -> Unit = {}
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var activeCharacter by remember {
+        mutableStateOf(com.venomai.free.audio.CinematicVoiceDirector.getSavedPersona(context))
+    }
     var draft by remember(uiState.settings.systemInstruction) {
         mutableStateOf(uiState.settings.systemInstruction)
     }
 
     SectionScaffold(
         title = "Persona Studio",
-        subtitle = "Behavior presets & system prompt",
+        subtitle = "5 onboarding characters, Gemini Live voices & custom prompts",
         onBack = onBack
     ) {
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            borderAccent = activeCharacter.primaryColor.copy(alpha = 0.55f)
+        ) {
+            Text(
+                text = "Core Characters (Two-Way Onboarding Sync)",
+                style = MaterialTheme.typography.titleLarge,
+                color = VenomColors.TextPrimary
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Selecting a character syncs its Gemini Live voice and default custom instruction across Chat & Live Voice.",
+                style = MaterialTheme.typography.bodySmall,
+                color = VenomColors.TextSecondary
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            com.venomai.free.audio.CinematicPersona.entries.forEach { persona ->
+                val isSelected = activeCharacter == persona
+                val accent = persona.primaryColor
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (isSelected) accent.copy(alpha = 0.16f) else VenomColors.GlassFillStrong)
+                        .border(
+                            width = if (isSelected) 1.5.dp else 1.dp,
+                            color = if (isSelected) accent else VenomColors.GlassBorderSubtle,
+                            shape = RoundedCornerShape(16.dp)
+                        )
+                        .clickable {
+                            activeCharacter = persona
+                            draft = persona.defaultSystemInstruction
+                            com.venomai.free.audio.CinematicVoiceDirector.saveSelectedPersona(context, persona)
+                            onUpdateSettings("Switched character to ${persona.displayName} (${persona.recommendedGeminiVoiceId}).") {
+                                it.copy(
+                                    voiceName = persona.recommendedGeminiVoiceId,
+                                    systemInstruction = persona.defaultSystemInstruction
+                                )
+                            }
+                        }
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(accent.copy(alpha = 0.20f))
+                            .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(12.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = persona.displayName.take(2),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = accent
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = persona.displayName,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = VenomColors.TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(accent.copy(alpha = 0.14f))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = persona.recommendedGeminiVoiceId,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = accent,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                        Text(
+                            text = "${persona.tagline} • ${persona.voiceStyle}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = VenomColors.TextSecondary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(VenomColors.GlassFill)
+                            .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(10.dp))
+                            .clickable { onPreviewVoice(persona.recommendedGeminiVoiceId) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_speaker),
+                            contentDescription = "Preview ${persona.displayName} voice",
+                            tint = accent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    if (isSelected) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(26.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(accent),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_check),
+                                contentDescription = "Active",
+                                tint = Color.Black,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+        }
+
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Text(
                 text = "Quick Behavior Presets",
@@ -1308,7 +1448,7 @@ fun PersonaSectionScreen(
 
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Text(
-                text = "Custom System Instruction",
+                text = "${activeCharacter.displayName} Custom Instruction",
                 style = MaterialTheme.typography.titleLarge,
                 color = VenomColors.TextPrimary
             )
@@ -1328,20 +1468,47 @@ fun PersonaSectionScreen(
                 )
             )
             Spacer(modifier = Modifier.height(12.dp))
-            Button(
-                onClick = {
-                    onUpdateSettings("Custom persona saved.") {
-                        it.copy(systemInstruction = draft.trim().ifEmpty { VenomSettings.DEFAULT_SYSTEM_INSTRUCTION })
-                    }
-                },
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = VenomColors.CyanAccent,
-                    contentColor = VenomColors.onAccent(VenomColors.VioletAccent)
-                ),
-                shape = RoundedCornerShape(14.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("Save Persona", fontWeight = FontWeight.Bold)
+                Button(
+                    onClick = {
+                        onUpdateSettings("Custom persona saved.") {
+                            it.copy(systemInstruction = draft.trim().ifEmpty { activeCharacter.defaultSystemInstruction })
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = VenomColors.CyanAccent,
+                        contentColor = VenomColors.onAccent(VenomColors.VioletAccent)
+                    ),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text("Save Persona", fontWeight = FontWeight.Bold)
+                }
+                OutlinedButton(
+                    onClick = {
+                        draft = activeCharacter.defaultSystemInstruction
+                        onUpdateSettings("Reset ${activeCharacter.displayName} to default instruction.") {
+                            it.copy(
+                                voiceName = activeCharacter.recommendedGeminiVoiceId,
+                                systemInstruction = activeCharacter.defaultSystemInstruction
+                            )
+                        }
+                    },
+                    border = BorderStroke(1.dp, VenomColors.GlassBorderSubtle),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_refresh),
+                        contentDescription = null,
+                        tint = VenomColors.TextPrimary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Reset", color = VenomColors.TextPrimary)
+                }
             }
         }
     }
