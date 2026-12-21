@@ -311,10 +311,20 @@ class LiveAudioEngine(
             var echoTailConfirmStreak = 0
             var wasStreamingUserSpeech = false
             var postSpeechSilenceFrames = 0
+            var consecutiveEmptyReads = 0
             voiceGate.reset()
 
             while (isActive && isRunning.get()) {
                 val read = record.read(chunkBuffer, 0, chunkBuffer.size)
+                if (read <= 0) {
+                    consecutiveEmptyReads++
+                    if (consecutiveEmptyReads == 20 || consecutiveEmptyReads % 120 == 0) {
+                        android.util.Log.w("LiveAudioEngine", "AudioRecord read stalled (code=$read, streak=$consecutiveEmptyReads)")
+                    }
+                    kotlinx.coroutines.delay(25L)
+                    continue
+                }
+                consecutiveEmptyReads = 0
                 if (read > 0) {
                     val data = if (read == chunkBuffer.size) {
                         chunkBuffer.copyOf()

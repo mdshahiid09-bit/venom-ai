@@ -112,8 +112,11 @@ class WakeWordForegroundService : Service() {
     private var silenceCloseJob: Job? = null
     private var smartGreetingJob: Job? = null
     private var sleepTimeoutJob: Job? = null
+    private var sleepPromptFallbackJob: Job? = null
+    private var liveWakeLock: android.os.PowerManager.WakeLock? = null
     private val isSleepingTransition = AtomicBoolean(false)
     private val sleepGoodbyeAudioStarted = AtomicBoolean(false)
+    private val sleepModelReplyStarted = AtomicBoolean(false)
     private val isPausedInOverlay = AtomicBoolean(false)
     @Volatile private var isScreenLockedForVision = false
     @Volatile private var activeOverlaySettings: com.venomai.free.data.model.VenomSettings? = null
@@ -814,7 +817,10 @@ class WakeWordForegroundService : Service() {
             ) {
                 liveAiSpeaking.set(true)
                 if (isSleepingTransition.get()) {
+                    sleepModelReplyStarted.set(true)
                     sleepGoodbyeAudioStarted.set(true)
+                    sleepPromptFallbackJob?.cancel()
+                    sleepPromptFallbackJob = null
                 }
                 liveAudioEngine?.enqueueOutputPcm(pcmBytes)
                 scheduleSilenceAutoClose(20_000L)
@@ -847,6 +853,11 @@ class WakeWordForegroundService : Service() {
             override fun onOutputTranscription(text: String) {
                 val cleaned = text.trim()
                 if (cleaned.isEmpty()) return
+                if (isSleepingTransition.get()) {
+                    sleepModelReplyStarted.set(true)
+                    sleepPromptFallbackJob?.cancel()
+                    sleepPromptFallbackJob = null
+                }
                 synchronized(modelReply) {
                     if (modelReply.isNotEmpty() && !modelReply.endsWith(" ")) {
                         modelReply.append(" ")
@@ -873,7 +884,8 @@ class WakeWordForegroundService : Service() {
             override fun onToolCalls(calls: List<LiveFunctionCall>) {
                 if (calls.isEmpty()) return
                 serviceScope.launch {
-                    val isPaid = isPaidUserPlan()
+                    val isAdmin = isVerifiedSignedInAdmin()
+                    val isPaid = isAdmin || isPaidUserPlan()
                     VenomOverlayController.setOverlayState(
                         OverlayState.Executing(
                             actionLabel = "Running ${calls.first().name}...",
@@ -882,7 +894,9 @@ class WakeWordForegroundService : Service() {
                     )
                     val responses = calls.map { call ->
                         val policyDecision = com.venomai.free.data.tools.ToolPolicyManager.checkToolAccessFromCache(
-                            toolName = call.name
+                            toolName = call.name,
+                            overrideTier = if (isAdmin) PlanTier.MAX else null,
+                            overrideOwnerBypass = if (isAdmin) true else null
                         )
                         val res = if (!policyDecision.allowed) {
                             com.venomai.free.data.tools.ToolExecutionResult(
@@ -935,12 +949,14 @@ class WakeWordForegroundService : Service() {
                 val turn = liveTurnCount.incrementAndGet()
                 liveAiSpeaking.set(false)
 
-                // If user asked Venom to sleep, ignore any stale onTurnComplete arriving BEFORE goodbye audio starts!
+                // If user asked Venom to sleep, ignore any stale onTurnComplete arriving BEFORE goodbye reply starts!
                 if (isSleepingTransition.get()) {
-                    if (!sleepGoodbyeAudioStarted.get()) {
-                        WakeWordDebugTracker.log("SLEEP", "Ignoring stale onTurnComplete before goodbye audio started")
+                    if (!sleepModelReplyStarted.get() && !sleepGoodbyeAudioStarted.get()) {
+                        WakeWordDebugTracker.log("SLEEP", "Ignoring stale onTurnComplete before goodbye reply started")
                         return
                     }
+                    sleepPromptFallbackJob?.cancel()
+                    sleepPromptFallbackJob = null
                     sleepTimeoutJob?.cancel()
                     sleepTimeoutJob = null
                     serviceScope.launch {
@@ -1047,23 +1063,76 @@ class WakeWordForegroundService : Service() {
         }
 
         val prefs = try { SecurePreferences(this) } catch (_: Throwable) { null }
+        acquireBoundedLiveWakeLock()
         client.connect(
             settings = settings,
             memories = memories,
             userProfile = prefs?.loadUserProfile() ?: com.venomai.free.data.model.UserPersonalProfile(),
             customInstructions = prefs?.loadCustomInstructions() ?: com.venomai.free.data.model.GlobalCustomInstructionsConfig(),
             girlfriendMode = prefs?.loadGirlfriendMode() ?: com.venomai.free.data.model.GirlfriendModeConfig(),
-            licenseState = prefs?.loadCustomerLicenseState() ?: com.venomai.free.data.model.CustomerLicenseState(),
+            licenseState = resolveEffectiveLicenseState(prefs),
             includeGoogleSearch = false
         )
     }
 
+    private fun currentVerifiedAdminUser(): com.venomai.free.auth.VenomAuthUser? {
+        return try {
+            val fbUser = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser ?: return null
+            val mapped = com.venomai.free.auth.VenomAuthUser(
+                uid = fbUser.uid,
+                email = fbUser.email.orEmpty(),
+                displayName = fbUser.displayName.orEmpty(),
+                photoUrl = fbUser.photoUrl?.toString().orEmpty()
+            )
+            if (com.venomai.free.auth.MasterAdminConfig.isVerifiedMasterAdmin(mapped)) mapped else null
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun isVerifiedSignedInAdmin(): Boolean = currentVerifiedAdminUser() != null
+
+    private fun resolveEffectiveLicenseState(prefs: SecurePreferences?): com.venomai.free.data.model.CustomerLicenseState {
+        val adminUser = currentVerifiedAdminUser()
+        if (adminUser != null) {
+            return com.venomai.free.auth.MasterAdminConfig.buildMasterAdminLicenseState(adminUser)
+        }
+        return prefs?.loadCustomerLicenseState() ?: com.venomai.free.data.model.CustomerLicenseState()
+    }
+
     private fun isPaidUserPlan(): Boolean {
         return try {
-            val lic = SecurePreferences(this).loadCustomerLicenseState()
-            PlanEntitlementEngine.resolve(lic).effectivePlan != PlanTier.FREE
+            val lic = resolveEffectiveLicenseState(SecurePreferences(this))
+            PlanEntitlementEngine.resolve(lic, isVerifiedAdmin = isVerifiedSignedInAdmin()).effectivePlan != PlanTier.FREE
         } catch (_: Throwable) {
-            false
+            isVerifiedSignedInAdmin()
+        }
+    }
+
+    private fun acquireBoundedLiveWakeLock() {
+        try {
+            val pm = getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager ?: return
+            val wl = liveWakeLock ?: pm.newWakeLock(
+                android.os.PowerManager.PARTIAL_WAKE_LOCK,
+                "VenomAI:LiveVoiceWakeLock"
+            ).apply {
+                setReferenceCounted(false)
+                liveWakeLock = this
+            }
+            if (!wl.isHeld) {
+                wl.acquire(10 * 60 * 1000L) // Safe bounded 10-minute max hold
+            }
+        } catch (_: Throwable) {
+            // Best-effort wake lock; never crash service
+        }
+    }
+
+    private fun releaseLiveWakeLock() {
+        try {
+            liveWakeLock?.let { if (it.isHeld) it.release() }
+        } catch (_: Throwable) {
+        } finally {
+            liveWakeLock = null
         }
     }
 
@@ -1071,8 +1140,11 @@ class WakeWordForegroundService : Service() {
         isPausedInOverlay.set(true)
         isSleepingTransition.set(false)
         sleepGoodbyeAudioStarted.set(false)
+        sleepModelReplyStarted.set(false)
         smartGreetingJob?.cancel()
         smartGreetingJob = null
+        sleepPromptFallbackJob?.cancel()
+        sleepPromptFallbackJob = null
         sleepTimeoutJob?.cancel()
         sleepTimeoutJob = null
         teardownLiveSession()
@@ -1084,38 +1156,31 @@ class WakeWordForegroundService : Service() {
     private fun initiateGracefulSleep(settings: com.venomai.free.data.model.VenomSettings) {
         smartGreetingJob?.cancel()
         smartGreetingJob = null
+        sleepPromptFallbackJob?.cancel()
+        sleepPromptFallbackJob = null
         sleepGoodbyeAudioStarted.set(false)
+        sleepModelReplyStarted.set(false)
         liveAudioEngine?.setMuted(true)
         liveAiSpeaking.set(true)
 
-        val isEnglish = settings.languageCode.startsWith("en", ignoreCase = true) &&
-            !settings.languageCode.equals("en-IN", ignoreCase = true)
-        val isFemale = try {
-            val gf = SecurePreferences(this).loadGirlfriendMode()
-            gf.enabled || settings.voiceName.lowercase() in setOf(
-                "aoede", "kore", "leda", "zephyr", "autonoe", "callirrhoe", "despina",
-                "erinome", "laomedeia", "pulcherrima", "sulafat", "vindemiatrix"
-            )
-        } catch (_: Throwable) {
-            true
-        }
-        val goodbyeLine = WakeWordMatcher.buildNaturalSleepGoodbye(
-            isFemaleVoice = isFemale,
-            isEnglishMode = isEnglish
-        )
-
         VenomOverlayController.updateStage(
             stage = OverlayStage.REPLYING,
-            statusText = "Going to sleep...",
-            replyText = goodbyeLine
+            statusText = "Going to sleep..."
         )
-        WakeWordDebugTracker.log("SLEEP", "Graceful sleep requested -> speaking: '$goodbyeLine'")
+        WakeWordDebugTracker.log("SLEEP", "Graceful sleep requested (mic muted, letting Gemini Live finish naturally)")
 
         val client = liveClient
         if (client != null && liveSetupReady.get()) {
-            client.sendTextMessage(
-                "The user just told you to go to sleep. Immediately speak ONLY this exact short natural line warmly and politely, with nothing extra: \"$goodbyeLine\""
-            )
+            // ONLY if NO model audio/output chunk arrives within 1,000ms, send ONE natural non-hardcoded prompt
+            sleepPromptFallbackJob = serviceScope.launch {
+                delay(1_000L)
+                if (isSleepingTransition.get() && !sleepModelReplyStarted.get() && !sleepGoodbyeAudioStarted.get()) {
+                    WakeWordDebugTracker.log("SLEEP", "No Live reply in 1s -> sending single natural sleep prompt")
+                    client.sendTextMessage(
+                        "The user asked you to go to sleep. Say a brief, warm, natural goodbye in one short line matching your active mood, voice, and memory about the user — vary your wording naturally."
+                    )
+                }
+            }
             // Safety fallback so sleep never hangs if onTurnComplete doesn't arrive
             sleepTimeoutJob?.cancel()
             sleepTimeoutJob = serviceScope.launch {
@@ -1129,17 +1194,21 @@ class WakeWordForegroundService : Service() {
                 }
             }
         } else {
+            com.venomai.free.guardian.GameCoachVisionEngine.stopWatching("Stopped on sleep command")
             VenomOverlayController.dismiss("voice_sleep_command")
         }
     }
 
     private fun teardownLiveSession() {
+        releaseLiveWakeLock()
         connectTimeoutJob?.cancel()
         connectTimeoutJob = null
         silenceCloseJob?.cancel()
         silenceCloseJob = null
         smartGreetingJob?.cancel()
         smartGreetingJob = null
+        sleepPromptFallbackJob?.cancel()
+        sleepPromptFallbackJob = null
         sleepTimeoutJob?.cancel()
         sleepTimeoutJob = null
         liveSetupReady.set(false)

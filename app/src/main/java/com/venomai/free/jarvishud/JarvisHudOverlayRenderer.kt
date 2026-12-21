@@ -1082,6 +1082,8 @@ fun JarvisFloatingHudCard(
         else -> null
     }
 
+    val isThermalElevated = (telemetry.tempC ?: 0f) >= 40.0f
+    val allowHeavyFx = !isThermalElevated && config.scanlineAndBracketsEnabled
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -1092,9 +1094,9 @@ fun JarvisFloatingHudCard(
                 glassColor = glassColor,
                 glassOpacity = config.glassOpacity.coerceAtLeast(0.88f),
                 cutCornerDp = 18.dp,
-                drawBrackets = config.scanlineAndBracketsEnabled,
-                scanSweep = if (config.scanlineAndBracketsEnabled) sweep else -1f,
-                ambientBoost = if (config.voiceSyncedGlowEnabled) voiceLevelProvider().coerceIn(0f, 1f) * 0.08f else 0f
+                drawBrackets = allowHeavyFx,
+                scanSweep = if (allowHeavyFx) sweep else -1f,
+                ambientBoost = if (!isThermalElevated && config.voiceSyncedGlowEnabled) voiceLevelProvider().coerceIn(0f, 1f) * 0.08f else 0f
             )
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -1272,7 +1274,7 @@ fun JarvisFloatingHudCard(
                         glassColor = glassColor,
                         glassOpacity = config.glassOpacity.coerceAtLeast(0.88f),
                         pulse = pulse,
-                        sweep = if (config.scanlineAndBracketsEnabled) sweep else -1f,
+                        sweep = if (allowHeavyFx) sweep else -1f,
                         onOpenUrl = onOpenUrl
                     )
                 }
@@ -1286,7 +1288,7 @@ fun JarvisFloatingHudCard(
                         glassOpacity = config.glassOpacity.coerceAtLeast(0.88f),
                         rotationDeg = reactorAngle * 0.48f,
                         pulse = pulse,
-                        sweep = if (config.scanlineAndBracketsEnabled) sweep else -1f,
+                        sweep = if (allowHeavyFx) sweep else -1f,
                         onOpenUrl = onOpenUrl
                     )
                 }
@@ -1299,7 +1301,7 @@ fun JarvisFloatingHudCard(
                         accent = accent,
                         glassColor = glassColor,
                         glassOpacity = config.glassOpacity.coerceAtLeast(0.88f),
-                        sweep = if (config.scanlineAndBracketsEnabled) sweep else -1f
+                        sweep = if (allowHeavyFx) sweep else -1f
                     )
                 }
                 JarvisHudCardType.WEATHER -> {
@@ -1312,7 +1314,7 @@ fun JarvisFloatingHudCard(
                         glassColor = glassColor,
                         glassOpacity = config.glassOpacity.coerceAtLeast(0.88f),
                         wavePhase = wavePhase,
-                        sweep = if (config.scanlineAndBracketsEnabled) sweep else -1f
+                        sweep = if (allowHeavyFx) sweep else -1f
                     )
                 }
                 null -> {
@@ -1355,7 +1357,7 @@ fun JarvisFloatingHudCard(
                         glassColor = glassColor,
                         glassOpacity = config.glassOpacity.coerceAtLeast(0.88f),
                         pulse = pulse,
-                        sweep = if (config.scanlineAndBracketsEnabled) sweep else -1f,
+                        sweep = if (allowHeavyFx) sweep else -1f,
                         onOpenUrl = onOpenUrl
                     )
                 }

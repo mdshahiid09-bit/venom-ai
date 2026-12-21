@@ -32,9 +32,12 @@ data class GameCoachStatus(
 object GameCoachVisionEngine {
     const val THERMAL_PAUSE_TEMP_C = 42.0f
     const val THERMAL_RESUME_TEMP_C = 39.5f
-    const val DEFAULT_FRAME_INTERVAL_MS = 850L // ~1.17 FPS adaptive smooth stream
+    const val DEFAULT_FRAME_INTERVAL_MS = 1_000L // ~1.0 FPS adaptive low-heat stream
     const val TARGET_MAX_DIMENSION_PX = 640
-    const val TARGET_JPEG_QUALITY = 55
+    const val TARGET_JPEG_QUALITY = 52
+
+    @Volatile
+    private var lastFrameSignature: Long = 0L
 
     private val _statusFlow = MutableStateFlow(GameCoachStatus())
     val statusFlow: StateFlow<GameCoachStatus> = _statusFlow.asStateFlow()
@@ -67,6 +70,7 @@ object GameCoachVisionEngine {
     }
 
     fun stopWatching(reason: String = "Stopped by user"): GameCoachStatus {
+        lastFrameSignature = 0L
         val stopped = _statusFlow.value.copy(
             state = GameCoachState.STOPPED,
             ghostPassThroughEnabled = false,
@@ -74,6 +78,40 @@ object GameCoachVisionEngine {
         )
         _statusFlow.value = stopped
         return stopped
+    }
+
+    /**
+     * Fast lightweight sampled hash/checksum on frame bytes for frame-diff skip.
+     * Avoids redundant JPEG uploads & WebSocket traffic when the screen hasn't meaningfully changed.
+     */
+    fun computeSampledFrameSignature(bytes: ByteArray): Long {
+        if (bytes.isEmpty()) return 0L
+        var hash = -3750763034362895579L // FNV-1a 64-bit offset basis
+        val step = (bytes.size / 256).coerceAtLeast(1)
+        var i = 0
+        while (i < bytes.size) {
+            hash = (hash xor (bytes[i].toLong() and 0xFFL)) * 1099511628211L
+            i += step
+        }
+        return hash xor bytes.size.toLong()
+    }
+
+    /**
+     * Combined thermal guard + frame interval + frame-diff skip check.
+     * Returns true ONLY when the frame is meaningfully new and device temp < 42°C.
+     */
+    fun shouldEncodeAndSendFrame(
+        nowMs: Long,
+        currentTempC: Float,
+        frameBytes: ByteArray
+    ): Boolean {
+        val sig = computeSampledFrameSignature(frameBytes)
+        if (sig != 0L && sig == lastFrameSignature) {
+            return false // Screen unchanged -> skip upload to save heat/battery/bandwidth
+        }
+        if (!shouldSendFrameNow(nowMs, currentTempC)) return false
+        lastFrameSignature = sig
+        return true
     }
 
     fun setGhostPassThrough(enabled: Boolean): GameCoachStatus {
