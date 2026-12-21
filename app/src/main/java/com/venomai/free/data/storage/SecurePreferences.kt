@@ -319,8 +319,31 @@ class SecurePreferences(context: Context) {
         configPrefs.getString(KEY_PREVIOUS_VOICE_PERSONALITY, null)?.takeIf { it.isNotBlank() }
 
 
+    @Volatile
+    private var activeProfileAccountScope: String = ""
+
+    fun setActiveProfileAccountScope(accountId: String?) {
+        val cleaned = accountId?.trim()?.lowercase()
+            ?.replace(Regex("[^a-z0-9_]"), "_")
+            ?.take(48)
+            .orEmpty()
+        activeProfileAccountScope = cleaned
+        if (cleaned.isNotEmpty()) {
+            val scopedKey = "${KEY_USER_PROFILE}_$cleaned"
+            if (!encryptedPrefs.contains(scopedKey) && encryptedPrefs.contains(KEY_USER_PROFILE)) {
+                val legacy = encryptedPrefs.getString(KEY_USER_PROFILE, null)
+                if (!legacy.isNullOrBlank()) {
+                    encryptedPrefs.edit().putString(scopedKey, legacy).commit()
+                }
+            }
+        }
+    }
+
+    private fun currentProfileStorageKey(): String =
+        if (activeProfileAccountScope.isNotEmpty()) "${KEY_USER_PROFILE}_$activeProfileAccountScope" else KEY_USER_PROFILE
+
     fun loadUserProfile(): UserPersonalProfile {
-        val raw = encryptedPrefs.getString(KEY_USER_PROFILE, null) ?: return UserPersonalProfile()
+        val raw = encryptedPrefs.getString(currentProfileStorageKey(), null) ?: return UserPersonalProfile()
         return try {
             json.decodeFromString<UserPersonalProfile>(raw).sanitized()
         } catch (_: Exception) {
@@ -328,19 +351,22 @@ class SecurePreferences(context: Context) {
         }
     }
 
-    fun saveUserProfile(profile: UserPersonalProfile) {
+    fun saveUserProfile(profile: UserPersonalProfile): Boolean {
         val clean = profile.sanitized()
         if (!clean.hasAnyData()) {
-            clearUserProfile()
-            return
+            return clearUserProfile()
         }
-        encryptedPrefs.edit()
-            .putString(KEY_USER_PROFILE, json.encodeToString(clean))
-            .apply()
+        return runCatching {
+            encryptedPrefs.edit()
+                .putString(currentProfileStorageKey(), json.encodeToString(clean))
+                .commit()
+        }.getOrDefault(false)
     }
 
-    fun clearUserProfile() {
-        encryptedPrefs.edit().remove(KEY_USER_PROFILE).apply()
+    fun clearUserProfile(): Boolean {
+        return runCatching {
+            encryptedPrefs.edit().remove(currentProfileStorageKey()).commit()
+        }.getOrDefault(false)
     }
 
 
