@@ -255,7 +255,7 @@ fun BackupRestoreScreen(
                         modifier = Modifier.size(22.dp)
                     )
                     Text(
-                        text = "Kya Backup Hota Hai (100% Real Data)",
+                        text = "What Gets Backed Up (100% Real Data)",
                         style = MaterialTheme.typography.titleMedium,
                         color = VenomColors.TextPrimary,
                         fontWeight = FontWeight.Bold
@@ -295,7 +295,7 @@ fun BackupRestoreScreen(
                         .padding(12.dp)
                 ) {
                     Text(
-                        text = "Privacy Guaranteed: API keys, License, aur Voice Print backup file mein kabhi include nahi hote. Ye .json file Google Drive ya WhatsApp par bhejna 100% safe hai.",
+                        text = "Privacy Guaranteed: API keys, license data, and voice prints are never included in backup files. It is safe to store or share this .json file via Google Drive.",
                         style = MaterialTheme.typography.bodySmall,
                         color = VenomColors.TextPrimary
                     )
@@ -315,7 +315,7 @@ fun BackupRestoreScreen(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Apne data ki ek safe .json copy phone mein save karein ya dusre phone par WhatsApp / Drive se bhejein.",
+                    text = "Save a safe .json copy of your data on your device or transfer it to another phone via Drive or sharing apps.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = VenomColors.TextSecondary
                 )
@@ -429,7 +429,7 @@ fun BackupRestoreScreen(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Dusre device se Venom AI ki .json backup file yahan import karein.",
+                    text = "Import a Venom AI .json backup file exported from another device.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = VenomColors.TextSecondary
                 )
@@ -443,7 +443,7 @@ fun BackupRestoreScreen(
                         .padding(10.dp)
                 ) {
                     Text(
-                        text = "Note: Restore is phone mein sirf naya data jodta hai — yahan jo pehle se hai wo delete nahi hota, aur same .json file do baar import karne se koi duplicate nahi banta.",
+                        text = "Note: Restore only merges new items — existing data on this phone is never deleted, and importing the same .json file twice creates zero duplicates.",
                         style = MaterialTheme.typography.bodySmall,
                         color = VenomColors.TextPrimary
                     )

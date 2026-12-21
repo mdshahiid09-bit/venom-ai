@@ -2313,11 +2313,24 @@ fun TasksTabBody(
                     }
                 }
                 HorizontalDivider(color = TasksUiTokens.BorderSubtle, modifier = Modifier.padding(vertical = 4.dp))
-                OverflowMenuRow(label = "Console") {
+                Text(
+                    text = "WORKSPACE",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, letterSpacing = 0.9.sp),
+                    color = TasksUiTokens.TextMuted,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 3.dp)
+                )
+                OverflowMenuRow(
+                    label = "Console",
+                    iconRes = R.drawable.ic_bolt
+                ) {
                     showOverflowMenu = false
                     showTerminalDrawer = true
                 }
-                OverflowMenuRow(label = "Folder") {
+                OverflowMenuRow(
+                    label = "Folder",
+                    iconRes = R.drawable.ic_document
+                ) {
                     showOverflowMenu = false
                     val rec = activeSessionRecRoot
                     if (rec != null) {
@@ -2325,23 +2338,45 @@ fun TasksTabBody(
                         folderDraftText = rec.workspaceDir
                     }
                 }
-                OverflowMenuRow(label = "Files (${workspaceSummary.totalFiles})") {
+                OverflowMenuRow(
+                    label = "Files",
+                    iconRes = R.drawable.ic_document,
+                    badgeText = "${workspaceSummary.totalFiles}"
+                ) {
                     showOverflowMenu = false
                     workspaceRefreshTick++
                     showBigWorkspaceModal = true
                 }
-                OverflowMenuRow(label = "Settings (Agy Studio)") {
+                HorizontalDivider(color = TasksUiTokens.BorderSubtle, modifier = Modifier.padding(vertical = 4.dp))
+                Text(
+                    text = "SETTINGS",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, letterSpacing = 0.9.sp),
+                    color = TasksUiTokens.TextMuted,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 3.dp)
+                )
+                OverflowMenuRow(
+                    label = "Settings (Agy Studio)",
+                    iconRes = R.drawable.ic_settings
+                ) {
                     showOverflowMenu = false
                     onOpenTaskSettings()
                 }
-                OverflowMenuRow(label = "Chat settings") {
+                OverflowMenuRow(
+                    label = "Chat settings",
+                    iconRes = R.drawable.ic_chat
+                ) {
                     showOverflowMenu = false
                     val rec = activeSessionRecRoot
                     if (rec != null) modelTargetSession = rec else onOpenTaskSettings()
                 }
                 if (taskState.messages.isNotEmpty()) {
                     HorizontalDivider(color = TasksUiTokens.BorderSubtle, modifier = Modifier.padding(vertical = 4.dp))
-                    OverflowMenuRow(label = "Clear chat", isDestructive = true) {
+                    OverflowMenuRow(
+                        label = "Clear chat",
+                        iconRes = R.drawable.ic_trash,
+                        isDestructive = true
+                    ) {
                         showOverflowMenu = false
                         onClearTaskChat()
                     }
@@ -4544,6 +4579,8 @@ private fun DrawerSessionRow(
 @Composable
 private fun OverflowMenuRow(
     label: String,
+    iconRes: Int? = null,
+    badgeText: String? = null,
     isDestructive: Boolean = false,
     onClick: () -> Unit
 ) {
@@ -4551,17 +4588,49 @@ private fun OverflowMenuRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodySmall,
-            color = if (isDestructive) TasksUiTokens.ErrorRed else TasksUiTokens.TextPrimary,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.weight(1f)
+        ) {
+            if (iconRes != null) {
+                Icon(
+                    painter = painterResource(id = iconRes),
+                    contentDescription = null,
+                    tint = if (isDestructive) TasksUiTokens.ErrorRed else TasksUiTokens.TextSecondary,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (isDestructive) TasksUiTokens.ErrorRed else TasksUiTokens.TextPrimary,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (!badgeText.isNullOrBlank()) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color(0x2238BDF8))
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = badgeText,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = Color(0xFF38BDF8),
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
     }
 }
 

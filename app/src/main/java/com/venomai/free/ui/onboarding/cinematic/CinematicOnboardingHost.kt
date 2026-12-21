@@ -83,9 +83,9 @@ fun CinematicOnboardingHost(
 private suspend fun verifyGeminiApiKeyLive(rawKey: String): Pair<Boolean, String?> =
     withContext(Dispatchers.IO) {
         val cleaned = rawKey.trim()
-        if (cleaned.isEmpty()) return@withContext false to "API key khali hai."
+        if (cleaned.isEmpty()) return@withContext false to "API key cannot be empty."
         if (cleaned.startsWith("VNM-", ignoreCase = true)) {
-            return@withContext false to "Yeh Venom License Key hai. Yahan Gemini API Key (AIza...) daalo."
+            return@withContext false to "That is a Venom License Key. Please enter your Gemini API Key (AIza...)."
         }
         var conn: HttpURLConnection? = null
         try {

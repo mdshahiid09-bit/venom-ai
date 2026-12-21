@@ -124,7 +124,7 @@ fun SplashScreen(
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = "GEMINI LIVE VOICE ASSISTANT",
+                text = "VENOM AI VOICE ASSISTANT",
                 style = MaterialTheme.typography.labelSmall,
                 color = Color(0xFF38BDF8),
                 fontWeight = FontWeight.SemiBold,

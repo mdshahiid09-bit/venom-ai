@@ -318,14 +318,36 @@ fun CallerIdShieldScreen(
                         style = MaterialTheme.typography.labelMedium,
                         color = VenomColors.TextSecondary
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         listOf(0.85f to "Slow", 1.0f to "Normal", 1.15f to "Fast").forEach { (rate, lbl) ->
-                            ShieldOptionChip(
-                                label = lbl,
-                                selected = kotlin.math.abs(config.speechRate - rate) < 0.05f,
-                                onClick = { updateConfig { it.copy(speechRate = rate) } }
-                            )
+                            val selected = kotlin.math.abs(config.speechRate - rate) < 0.05f
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(38.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (selected) VenomColors.CyanAccent.copy(alpha = 0.22f) else VenomColors.GlassFill)
+                                    .border(
+                                        1.dp,
+                                        if (selected) VenomColors.CyanAccent else VenomColors.GlassBorderSubtle,
+                                        RoundedCornerShape(10.dp)
+                                    )
+                                    .clickable { updateConfig { it.copy(speechRate = rate) } },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = lbl,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) VenomColors.CyanAccent else VenomColors.TextPrimary,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
                         }
                     }
                 }
@@ -347,31 +369,52 @@ fun CallerIdShieldScreen(
                     onClick = {
                         runTestCall("+91 9876543210", "Rahul", CallerRiskLevel.SAFE, 5, "Saved contact test")
                     },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).height(44.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp),
                     border = BorderStroke(1.dp, VenomColors.EmeraldAccent.copy(alpha = 0.6f)),
                     shape = RoundedCornerShape(12.dp)
                 ) {
-                    Text("Safe Test", color = VenomColors.EmeraldAccent, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = "Safe Test",
+                        color = VenomColors.EmeraldAccent,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
                 }
                 OutlinedButton(
                     onClick = {
                         runTestCall("1409123456", "Telemarketer", CallerRiskLevel.SPAM_TELEMARKETER, 74, "TRAI 140 spam test")
                     },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).height(44.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp),
                     border = BorderStroke(1.dp, VenomColors.AmberAccent.copy(alpha = 0.6f)),
                     shape = RoundedCornerShape(12.dp)
                 ) {
-                    Text("Spam Test", color = VenomColors.AmberAccent, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = "Spam Test",
+                        color = VenomColors.AmberAccent,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
                 }
                 OutlinedButton(
                     onClick = {
                         runTestCall("+234 809112233", "Fraud Alert", CallerRiskLevel.HIGH_RISK_SCAM, 96, "High-risk scam test")
                     },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).height(44.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp),
                     border = BorderStroke(1.dp, VenomColors.CrimsonAccent.copy(alpha = 0.6f)),
                     shape = RoundedCornerShape(12.dp)
                 ) {
-                    Text("Scam Test", color = VenomColors.CrimsonAccent, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = "Scam Test",
+                        color = VenomColors.CrimsonAccent,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
                 }
             }
         }
