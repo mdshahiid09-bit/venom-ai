@@ -1006,6 +1006,16 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                             languageId = languageId,
                             understandAllLanguages = understandAll
                         )
+                    },
+                    onApplyMultiLanguage = { userGender, venomGenderId, autoMatchVoice, languageId, allowedIds, understandAll ->
+                        viewModel.applyIdentityAndLanguageSettings(
+                            userGender = userGender,
+                            venomGenderId = venomGenderId,
+                            autoMatchVoice = autoMatchVoice,
+                            languageId = languageId,
+                            understandAllLanguages = understandAll,
+                            allowedLanguageIds = allowedIds
+                        )
                     }
                 )
 

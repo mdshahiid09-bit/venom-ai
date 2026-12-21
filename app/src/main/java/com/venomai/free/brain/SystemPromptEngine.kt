@@ -216,28 +216,39 @@ class SystemPromptEngine {
         }
 
         val preferredLang = VenomLanguageCatalog.getOrDefault(settings.preferredLanguageId)
+        val allowedLangs = settings.effectiveAllowedLanguageIds().map { VenomLanguageCatalog.getOrDefault(it) }
+        val allowedNamesSummary = allowedLangs.joinToString(", ") { "${it.name} (${it.nativeName}, ${it.bcp47Code})" }
         val multiLangRule = if (settings.understandAllLanguages) {
-            "100+ LANGUAGES AUTO-UNDERSTAND IS ENABLED (${VenomLanguageCatalog.allLanguages.size} supported languages across Indian, Asian, European, Middle Eastern, African & Global families): fluently understand and naturally reply in whichever language the user speaks or types, while defaulting to ${preferredLang.name} (${preferredLang.nativeName}) whenever the language is mixed or unspecified."
+            "100+ LANGUAGES AUTO-UNDERSTAND IS ENABLED (${VenomLanguageCatalog.allLanguages.size} supported languages): fluently understand and reply in whichever language the user speaks or types, defaulting to ${preferredLang.name} (${preferredLang.nativeName})."
+        } else if (allowedLangs.size > 1) {
+            "STRICT MULTI-LANGUAGE WHITELIST (${allowedLangs.size} SELECTED): You MUST reply ONLY in these selected languages: $allowedNamesSummary. Switch ONLY among these selected languages. NEVER reply in any unselected language even if the user speaks or types in one, unless they explicitly ask you to change your language setting via change_language."
         } else {
-            "STRICT PREFERRED LANGUAGE MODE: always reply in ${preferredLang.name} (${preferredLang.nativeName}, locale ${preferredLang.bcp47Code}) even if the user mixes another language, unless they explicitly ask for a translation."
+            "STRICT SINGLE-LANGUAGE LOCK (MANDATORY): You MUST speak and reply ONLY in ${preferredLang.name} (${preferredLang.nativeName}, locale ${preferredLang.bcp47Code}). NEVER auto-switch or reply in any other language even if the user speaks or types in another language, unless they explicitly ask you to change your language setting via change_language."
         }
 
         return "[1C. USER GENDER, VENOM GENDER & 108-LANGUAGE ENGINE]\n" +
             "- User Gender Profile: $userGenderLabel. $userGenderGuidance\n" +
             "- Venom A.I. Gender Profile: ${if (girlfriendModeActive) "Female (Girlfriend Mode — Strictly Locked)" else venomGender.label}. $venomGenderGuidance\n" +
-            "- Active Default Language: ${preferredLang.name} (${preferredLang.nativeName}, BCP-47: ${preferredLang.bcp47Code}). Default app language is Hinglish.\n" +
-            "- Multilingual Engine: $multiLangRule"
+            "- Active Primary Language: ${preferredLang.name} (${preferredLang.nativeName}, BCP-47: ${preferredLang.bcp47Code}).\n" +
+            "- Selected Language(s): $allowedNamesSummary\n" +
+            "- Multilingual Enforcement: $multiLangRule"
     }
 
     private fun buildLanguageSection(settings: VenomSettings): String {
         val preferredLang = VenomLanguageCatalog.getOrDefault(settings.preferredLanguageId)
+        val allowedLangs = settings.effectiveAllowedLanguageIds().map { VenomLanguageCatalog.getOrDefault(it) }
+        val allowedList = allowedLangs.joinToString(", ") { it.name }
         val polyglotClause = if (settings.understandAllLanguages) {
-            "You understand 100+ world and Indian languages (${VenomLanguageCatalog.allLanguages.size} cataloged languages including Hinglish, Hindi, English, Urdu, Bengali, Tamil, Telugu, Marathi, Gujarati, Punjabi, Arabic, Spanish, French, German, Japanese, Korean, Chinese, Russian, Swahili, and more). " +
-                "Always mirror the user's spoken or typed language naturally, and default to ${preferredLang.name} (default: Hinglish — Roman Hindi + English mixed naturally) whenever the user speaks Hinglish or doesn't specify another language. "
+            "You understand 100+ world and Indian languages (${VenomLanguageCatalog.allLanguages.size} cataloged languages). " +
+                "Always mirror the user's spoken or typed language naturally, and default to ${preferredLang.name} whenever unspecified. "
+        } else if (allowedLangs.size > 1) {
+            "STRICT LANGUAGE STUDIO ENFORCEMENT: Reply ONLY in the user's selected languages ($allowedList). Primary default: ${preferredLang.name}. " +
+                "You may switch ONLY among ($allowedList) — NEVER auto-switch to any unselected language even if the user speaks/types in it. "
         } else {
-            "Always respond in the user's selected preferred language: ${preferredLang.name} (${preferredLang.nativeName}). "
+            "STRICT LANGUAGE STUDIO ENFORCEMENT: Reply ONLY in ${preferredLang.name} (${preferredLang.nativeName}). " +
+                "NEVER auto-switch to any other language even if the user speaks or types in another language. If the user asks to switch to an unsupported language, tell them clearly without silently switching. "
         }
-        return "[3. MULTILINGUAL COMPREHENSION — 108+ LANGUAGES (DEFAULT: HINGLISH)]\n" +
+        return "[3. LANGUAGE STUDIO ENFORCEMENT — 108+ CATALOG]\n" +
             polyglotClause +
             "Listen carefully to the user's exact words, slang, and intent before answering. " +
             "If an utterance sounds cut off, noisy, or genuinely ambiguous, ask ONE short polite clarification instead of guessing an unrelated topic or repeating your self-introduction."

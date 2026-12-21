@@ -168,7 +168,8 @@ data class VenomSettings(
     val venomGender: String = VenomGenderOption.FEMALE.id,
     val autoMatchVoiceToVenomGender: Boolean = true,
     val preferredLanguageId: String = VenomLanguageCatalog.DEFAULT_LANGUAGE_ID,
-    val understandAllLanguages: Boolean = true,
+    val allowedLanguageIds: Set<String> = emptySet(),
+    val understandAllLanguages: Boolean = false,
     val autoUpdateWithoutConfirmation: Boolean = false,
     val autoInstallViaAccessibility: Boolean = false,
     val appInstallMonitorEnabled: Boolean = true,
@@ -195,6 +196,15 @@ data class VenomSettings(
 ) {
     val hasApiKey: Boolean
         get() = apiKey.isNotBlank()
+
+    fun effectiveAllowedLanguageIds(): Set<String> {
+        val primary = VenomLanguageCatalog.getOrDefault(preferredLanguageId).id
+        val valid = allowedLanguageIds
+            .map { VenomLanguageCatalog.getOrDefault(it).id }
+            .filter { it.isNotBlank() }
+            .toSet()
+        return if (valid.isEmpty()) setOf(primary) else (valid + primary)
+    }
 
     companion object {
         const val DEFAULT_SYSTEM_INSTRUCTION =
