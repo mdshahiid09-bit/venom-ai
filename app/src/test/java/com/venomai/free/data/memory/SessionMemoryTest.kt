@@ -138,15 +138,15 @@ class SessionMemoryTest {
     @Test
     fun accountIsolation_neverReturnsOtherUsersSessions() {
         val sessions = listOf(
-            PersistentSessionRecord("s1", "acct_a", SessionMode.CHAT, 1000L, 2000L, "Alpha Notes", turns = listOf(SessionTurn("USER", "alpha secret", 1500L))),
-            PersistentSessionRecord("s2", "acct_b", SessionMode.CHAT, 1000L, 2000L, "Beta Notes", turns = listOf(SessionTurn("USER", "beta secret", 1500L)))
+            PersistentSessionRecord("s1", "acct_a", SessionMode.CHAT, 1000L, 2000L, "Alpha Notes", turns = listOf(SessionTurn("USER", "alpha workspace plan", 1500L))),
+            PersistentSessionRecord("s2", "acct_b", SessionMode.CHAT, 1000L, 2000L, "Beta Notes", turns = listOf(SessionTurn("USER", "beta private note", 1500L)))
         )
 
         val forA = SessionMemoryPolicy.filterByAccount(sessions, "acct_a")
         assertEquals(1, forA.size)
         assertEquals("s1", forA.first().sessionId)
 
-        val searchBInA = SessionMemoryPolicy.searchSessions(sessions, "acct_a", "beta secret")
+        val searchBInA = SessionMemoryPolicy.searchSessions(sessions, "acct_a", "beta private note")
         assertTrue(searchBInA.isEmpty())
     }
 

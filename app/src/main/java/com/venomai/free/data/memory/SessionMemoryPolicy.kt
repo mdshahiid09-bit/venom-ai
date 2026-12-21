@@ -187,6 +187,14 @@ object SessionMemoryPolicy {
             .filter { it.length >= 2 }
             .distinct()
 
+        fun tokenMatches(haystack: String, tok: String): Boolean {
+            return if (tok.length <= 3) {
+                Regex("""(?<![\p{L}\p{N}])${Regex.escape(tok)}(?![\p{L}\p{N}])""").containsMatchIn(haystack)
+            } else {
+                haystack.contains(tok)
+            }
+        }
+
         return scoped.mapNotNull { s ->
             var score = 0
             val titleLower = s.title.lowercase(Locale.ENGLISH)
@@ -194,8 +202,8 @@ object SessionMemoryPolicy {
             if (titleLower.contains(qLower)) score += 12
             if (summaryLower.contains(qLower)) score += 10
             tokens.forEach { tok ->
-                if (titleLower.contains(tok)) score += 3
-                if (summaryLower.contains(tok)) score += 3
+                if (tokenMatches(titleLower, tok)) score += 3
+                if (tokenMatches(summaryLower, tok)) score += 3
             }
 
             var matchedSnippet = ""
@@ -205,7 +213,7 @@ object SessionMemoryPolicy {
                     score += 8
                     if (matchedSnippet.isBlank()) matchedSnippet = "Fact: $fact"
                 } else {
-                    val tokHits = tokens.count { fLower.contains(it) }
+                    val tokHits = tokens.count { tokenMatches(fLower, it) }
                     if (tokHits > 0) {
                         score += tokHits * 2
                         if (matchedSnippet.isBlank()) matchedSnippet = "Fact: $fact"
@@ -217,7 +225,7 @@ object SessionMemoryPolicy {
                 val tLower = turn.text.lowercase(Locale.ENGLISH)
                 var turnScore = 0
                 if (tLower.contains(qLower)) turnScore += 9
-                tokens.forEach { tok -> if (tLower.contains(tok)) turnScore += 2 }
+                tokens.forEach { tok -> if (tokenMatches(tLower, tok)) turnScore += 2 }
                 if (turnScore > 0) {
                     score += turnScore
                     if (matchedSnippet.isBlank()) {
