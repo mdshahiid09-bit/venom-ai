@@ -450,7 +450,7 @@ object JarvisHudLiveDataEngine {
         "flag_of", "flag-of", "coat_of_arms", "coat-of-arms", "signature", "seal_of",
         "emblem_of", "sketch", "cartoon", "caricature", "diagram", "map_of", "stamp_of",
         "coin_", "logo", "icon", "locator_map", "silhouette", "drawing_of", "engraving",
-        "wikimedia", "wiktionary", "commons-logo"
+        "wikimedia-button", "wiktionary", "commons-logo"
     )
 
     fun extractQueryKeywords(query: String): List<String> =
