@@ -1513,6 +1513,18 @@ class GeminiLiveClient(
                 })
             },
             buildJsonObject {
+                put("name", "task_queue_gateway")
+                put("description", "Manage ordered read-only task queue (queue_add, queue_status, queue_pause, queue_resume, queue_skip, queue_cancel). Free=2, Pro=10, Max=20 steps. Risky steps blocked pending confirm.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("action", buildJsonObject { put("type", "STRING"); put("description", "queue_add, queue_status, queue_pause, queue_resume, queue_skip, or queue_cancel") })
+                        put("steps", buildJsonObject { put("type", "STRING"); put("description", "Comma-separated step types: get_battery, get_device_info, get_storage_info, get_network_info, smart_thermal_cooling_guard") })
+                    })
+                    put("required", buildJsonArray { add("action") })
+                })
+            },
+            buildJsonObject {
                 put("name", "game_mode_vision")
                 put("description", "On-demand Smart Game Coach (Free Fire, BGMI, COD Mobile): adaptive ~1.2 FPS screen watch, 42°C auto-pause thermal guard, Ghost Pass-Through touch lock, and ultra-short 1-line tactical callouts.")
                 put("parameters", buildJsonObject {
@@ -2067,7 +2079,7 @@ class GeminiLiveClient(
                 "task_agent_gateway", "proactive_screen_companion", "youtube_automation_gateway", "set_mood", "get_mood",
                 "venom_keyboard_status", "venom_keyboard_read_current_input", "venom_keyboard_live_type",
                 "venom_keyboard_translate_type", "venom_keyboard_ai_edit", "venom_keyboard_undo", "get_exact_location",
-                "get_device_info", "get_storage_info", "smart_thermal_cooling_guard", "get_network_info", "deep_phone_scan", "find_manage_file", "game_mode_vision"
+                "get_device_info", "get_storage_info", "smart_thermal_cooling_guard", "get_network_info", "deep_phone_scan", "find_manage_file", "game_mode_vision", "task_queue_gateway"
             )
             val fullArr = buildAllToolsJsonArray(
                 includeGoogleSearch = false,

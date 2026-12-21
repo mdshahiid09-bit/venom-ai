@@ -174,4 +174,8 @@ object JarvisHudRepository {
         val cur = _activeCardFlow.value ?: return
         _activeCardFlow.value = cur.copy(isPinned = !cur.isPinned)
     }
+
+    /** Read-only mini list view of the active Task Queue for floating HUD display. */
+    val taskQueueSummaryFlow: StateFlow<com.venomai.free.data.queue.TaskQueueRecord?>
+        get() = com.venomai.free.data.queue.TaskQueueEngine.queueFlow
 }
