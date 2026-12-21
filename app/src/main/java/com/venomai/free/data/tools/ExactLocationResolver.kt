@@ -393,7 +393,7 @@ object ExactLocationResolver {
             val addr = addresses?.firstOrNull() ?: return null
             ReverseGeoResult(
                 village = addr.subLocality.orEmpty().trim(),
-                locality = addr.featureName.orEmpty().trim().takeIf { !it.matches(Regex("^\d+.*")) }.orEmpty(),
+                locality = addr.featureName.orEmpty().trim().takeIf { !it.matches(Regex("^\\d+.*")) }.orEmpty(),
                 city = addr.locality.orEmpty().trim(),
                 district = addr.subAdminArea.orEmpty().trim(),
                 state = addr.adminArea.orEmpty().trim(),
