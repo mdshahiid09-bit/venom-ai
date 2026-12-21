@@ -109,7 +109,7 @@ class HomeGuardianAndToolsTest {
     fun jarvisHudV4_defaultsToFloatingClickThroughAndDedupesHttpsImages() {
         val cfg = JarvisHudConfig()
         assertEquals(JarvisHudDisplayMode.CORNER_HUD, cfg.displayMode)
-        assertEquals(4, cfg.configVersion)
+        assertEquals(5, cfg.configVersion)
 
         val deduped = JarvisHudLiveDataEngine.dedupeHttpsImageUrls(
             listOf(
