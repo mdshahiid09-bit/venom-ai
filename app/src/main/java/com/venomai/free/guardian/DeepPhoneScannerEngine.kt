@@ -14,9 +14,13 @@ import android.os.StatFs
 import android.provider.MediaStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
@@ -51,10 +55,98 @@ data class StorageCategorySummary(
     val totalBytes: Long
 )
 
+enum class DeepScanStage(val order: Int, val label: String) {
+    HEALTH_CHECK(0, "Health Check"),
+    FILE_DISCOVERY(1, "File Scan"),
+    PARTIAL_HASH(2, "Partial Hash"),
+    FULL_SHA256(3, "SHA-256 Verify"),
+    JUNK_AND_BREAKDOWN(4, "APKs & Large"),
+    COMPLETED(5, "Final Score")
+}
+
+data class DeepScanStageEvent(
+    val stage: DeepScanStage,
+    val summary: String,
+    val progressPct: Int,
+    val metricsSnapshot: String,
+    val timestampMs: Long = System.currentTimeMillis()
+)
+
+enum class HealthGrade(val label: String) {
+    EXCELLENT("Excellent"),
+    GOOD("Good"),
+    NEEDS_ATTENTION("Needs Attention"),
+    CRITICAL("Critical")
+}
+
+data class PhoneHealthScoreBreakdown(
+    val score: Int,
+    val grade: HealthGrade,
+    val topFindings: List<String>
+)
+
+/**
+ * Pure-Kotlin non-overlapping voice narration coalescer for Gemini Live stage updates.
+ * Guarantees at most one pending milestone — never queues overlapping prompts while AI speaks.
+ */
+class DeepScanNarrationCoalescer {
+    @Volatile
+    private var pendingLatest: DeepScanStageEvent? = null
+
+    @Synchronized
+    fun submit(
+        event: DeepScanStageEvent,
+        isSpeaking: Boolean,
+        isMuted: Boolean
+    ): DeepScanStageEvent? {
+        if (isMuted) {
+            pendingLatest = null
+            return null
+        }
+        if (isSpeaking) {
+            pendingLatest = event
+            return null
+        }
+        pendingLatest = null
+        return event
+    }
+
+    @Synchronized
+    fun drainPendingIfIdle(
+        isSpeaking: Boolean,
+        isMuted: Boolean
+    ): DeepScanStageEvent? {
+        if (isMuted || isSpeaking) return null
+        val next = pendingLatest
+        pendingLatest = null
+        return next
+    }
+
+    @Synchronized
+    fun clear() {
+        pendingLatest = null
+    }
+
+    companion object {
+        fun buildDynamicNarrationPrompt(event: DeepScanStageEvent): String {
+            return "Live phone diagnostic milestone [${event.stage.label}, ${event.progressPct}%]: " +
+                "${event.summary}. Exact metrics: ${event.metricsSnapshot}. " +
+                "Give ONE brief, warm, natural status update matching the user's active language, mood, and persona — " +
+                "mention exact numbers naturally, vary your phrasing, max 1-2 short sentences."
+        }
+    }
+}
+
 data class DeepScanProgress(
     val isRunning: Boolean = false,
     val progressPct: Int = 0,
     val currentStep: String = "Idle",
+    val activeStage: DeepScanStage = DeepScanStage.HEALTH_CHECK,
+    val completedStages: Set<DeepScanStage> = emptySet(),
+    val activeFolderTicker: String = "",
+    val liveCategories: List<StorageCategorySummary> = emptyList(),
+    val batteryTempC: Float = 0f,
+    val narrationMuted: Boolean = false,
     val filesScanned: Int = 0,
     val skippedFilesCount: Int = 0,
     val duplicatesFound: Int = 0,
@@ -100,7 +192,8 @@ data class DeepScanReport(
     val emptyFolders: List<String>,
     val categoryBreakdown: List<StorageCategorySummary>,
     val health: DeviceHealthSnapshot,
-    val criticalAlert: CriticalAlert?
+    val criticalAlert: CriticalAlert?,
+    val healthScore: PhoneHealthScoreBreakdown? = null
 ) {
     fun toCompactJsonSummary(): String {
         val wastedMb = "%.2f".format(Locale.US, totalWastedBytes / (1024.0 * 1024.0))
@@ -130,6 +223,12 @@ data class DeepScanReport(
             append("Note: $scopedStorageNote. ")
             if (criticalAlert != null) {
                 append("ALERT [${criticalAlert.title}]: ${criticalAlert.message}. ")
+            }
+            if (healthScore != null) {
+                append("Health Score: ${healthScore.score}/100 (${healthScore.grade.label}). ")
+                if (healthScore.topFindings.isNotEmpty()) {
+                    append("Top findings: ${healthScore.topFindings.joinToString(" | ")}. ")
+                }
             }
             append("RULE: Do NOT auto-delete anything. Present findings honestly and wait for explicit user checkbox selection + confirmation.")
         }
@@ -379,11 +478,153 @@ object DeepPhoneScannerEngine {
     private val _lastReportFlow = MutableStateFlow<DeepScanReport?>(null)
     val lastReportFlow: StateFlow<DeepScanReport?> = _lastReportFlow.asStateFlow()
 
+    private val _stageEvents = MutableSharedFlow<DeepScanStageEvent>(
+        replay = 0,
+        extraBufferCapacity = 16,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST
+    )
+    val stageEvents: SharedFlow<DeepScanStageEvent> = _stageEvents.asSharedFlow()
+
     @Volatile
     private var cancelRequested = false
 
     fun requestCancel() {
         cancelRequested = true
+    }
+
+    fun setNarrationMuted(muted: Boolean) {
+        _progressFlow.value = _progressFlow.value.copy(narrationMuted = muted)
+    }
+
+    private fun emitStage(
+        stage: DeepScanStage,
+        summary: String,
+        progressPct: Int,
+        metricsSnapshot: String
+    ) {
+        _stageEvents.tryEmit(
+            DeepScanStageEvent(
+                stage = stage,
+                summary = summary,
+                progressPct = progressPct.coerceIn(0, 100),
+                metricsSnapshot = metricsSnapshot
+            )
+        )
+    }
+
+    /**
+     * Pure-Kotlin deterministic 0-100 Phone Health Score from real report metrics only.
+     * Zero fake/demo values; returns top 3 real actionable findings sorted by severity.
+     */
+    fun computeHealthScore(report: DeepScanReport): PhoneHealthScoreBreakdown {
+        var score = 100
+        val weightedFindings = mutableListOf<Pair<Int, String>>() // (severityPenalty, message)
+        val h = report.health
+
+        // 1. Storage free %
+        when {
+            h.storageFreePct < 5f -> {
+                score -= 35
+                weightedFindings += 35 to "Storage critically low (${String.format(Locale.US, "%.1f", h.storageFreePct)}% free)"
+            }
+            h.storageFreePct < 10f -> {
+                score -= 22
+                weightedFindings += 22 to "Storage running low (${String.format(Locale.US, "%.1f", h.storageFreePct)}% free)"
+            }
+            h.storageFreePct < 15f -> {
+                score -= 10
+                weightedFindings += 10 to "Storage getting tight (${String.format(Locale.US, "%.1f", h.storageFreePct)}% free)"
+            }
+        }
+
+        // 2. Thermal / battery temp °C
+        when {
+            h.batteryTempC >= 45f -> {
+                score -= 30
+                weightedFindings += 30 to "Battery temperature critical (${String.format(Locale.US, "%.1f", h.batteryTempC)}°C)"
+            }
+            h.batteryTempC >= 42f -> {
+                score -= 18
+                weightedFindings += 18 to "Phone running hot (${String.format(Locale.US, "%.1f", h.batteryTempC)}°C)"
+            }
+            h.batteryTempC >= 40f -> {
+                score -= 8
+                weightedFindings += 8 to "Battery slightly warm (${String.format(Locale.US, "%.1f", h.batteryTempC)}°C)"
+            }
+        }
+
+        // 3. Battery health state
+        when (h.batteryHealth) {
+            "Overheat", "Dead" -> {
+                score -= 20
+                weightedFindings += 20 to "Battery health warning: ${h.batteryHealth}"
+            }
+            "Over Voltage" -> {
+                score -= 12
+                weightedFindings += 12 to "Battery reported over-voltage"
+            }
+        }
+
+        // 4. RAM load %
+        when {
+            h.ramUsedPct >= 92 -> {
+                score -= 18
+                weightedFindings += 18 to "RAM load very high (${h.ramUsedPct}% used)"
+            }
+            h.ramUsedPct >= 85 -> {
+                score -= 10
+                weightedFindings += 10 to "RAM load elevated (${h.ramUsedPct}% used)"
+            }
+        }
+
+        // 5. Duplicate waste
+        val wastedMb = report.totalWastedBytes / (1024.0 * 1024.0)
+        when {
+            wastedMb >= 500.0 -> {
+                score -= 15
+                weightedFindings += 15 to "${report.duplicateGroups.size} duplicate groups wasting ${String.format(Locale.US, "%.0f", wastedMb)} MB"
+            }
+            wastedMb >= 100.0 -> {
+                score -= 8
+                weightedFindings += 8 to "${report.duplicateGroups.size} duplicate groups wasting ${String.format(Locale.US, "%.0f", wastedMb)} MB"
+            }
+            wastedMb >= 25.0 -> {
+                score -= 4
+                weightedFindings += 4 to "${report.duplicateGroups.size} duplicate groups wasting ${String.format(Locale.US, "%.0f", wastedMb)} MB"
+            }
+        }
+
+        // 6. Leftover APKs
+        when {
+            report.leftoverApks.size >= 5 -> {
+                score -= 8
+                weightedFindings += 8 to "${report.leftoverApks.size} leftover APK installer files found"
+            }
+            report.leftoverApks.size >= 2 -> {
+                score -= 4
+                weightedFindings += 4 to "${report.leftoverApks.size} leftover APK files can be reviewed"
+            }
+        }
+
+        val clamped = score.coerceIn(0, 100)
+        val grade = when {
+            clamped >= 85 -> HealthGrade.EXCELLENT
+            clamped >= 70 -> HealthGrade.GOOD
+            clamped >= 45 -> HealthGrade.NEEDS_ATTENTION
+            else -> HealthGrade.CRITICAL
+        }
+        val topFindings = weightedFindings
+            .sortedByDescending { it.first }
+            .map { it.second }
+            .take(3)
+            .ifEmpty {
+                listOf("Battery, storage, and RAM look healthy right now.")
+            }
+        return PhoneHealthScoreBreakdown(
+            score = clamped,
+            grade = grade,
+            topFindings = topFindings
+        )
     }
 
     fun hasAllFilesAccess(): Boolean {
@@ -409,22 +650,38 @@ object DeepPhoneScannerEngine {
         }
 
         try {
+            val mutedKeep = _progressFlow.value.narrationMuted
             _progressFlow.value = DeepScanProgress(
                 isRunning = true,
                 progressPct = 5,
-                currentStep = "Collecting device & network health..."
+                currentStep = "Collecting device & network health...",
+                activeStage = DeepScanStage.HEALTH_CHECK,
+                completedStages = emptySet(),
+                narrationMuted = mutedKeep
             )
             val health = collectDeviceHealth(context)
             coroutineContext.ensureActive()
             if (cancelRequested) throw CancellationException("User cancelled deep scan")
 
+            val doneHealth = setOf(DeepScanStage.HEALTH_CHECK)
+            emitStage(
+                stage = DeepScanStage.HEALTH_CHECK,
+                summary = "Hardware & network health collected",
+                progressPct = 15,
+                metricsSnapshot = "Battery ${health.batteryPct}% (${String.format(Locale.US, "%.1f", health.batteryTempC)}°C), RAM ${health.ramUsedPct}%, Free ${String.format(Locale.US, "%.1f", health.storageFreePct)}%, Net ${health.networkType}${health.tcpPingMs?.let { " ${it}ms" } ?: ""}"
+            )
+
             _progressFlow.value = _progressFlow.value.copy(
                 progressPct = 18,
-                currentStep = "Scanning accessible files..."
+                currentStep = "Scanning accessible files...",
+                activeStage = DeepScanStage.FILE_DISCOVERY,
+                completedStages = doneHealth,
+                batteryTempC = health.batteryTempC
             )
 
             val collectedFiles = mutableListOf<File>()
             val emptyFolders = mutableListOf<String>()
+            var lastFolderEmitMs = 0L
 
             if (allAccess) {
                 val root = Environment.getExternalStorageDirectory()
@@ -432,18 +689,27 @@ object DeepPhoneScannerEngine {
                     root = root,
                     collectedFiles = collectedFiles,
                     emptyFolders = emptyFolders,
-                    onFileCount = { count ->
-                        _progressFlow.value = _progressFlow.value.copy(
-                            filesScanned = count,
-                            progressPct = (18 + (count.coerceAtMost(10_000) * 32 / 10_000)).coerceAtMost(50),
-                            currentStep = "Scanning files ($count)..."
-                        )
+                    onFileCount = { count, activePath ->
+                        val now = System.currentTimeMillis()
+                        if (count < 200 || now - lastFolderEmitMs >= 180L) {
+                            lastFolderEmitMs = now
+                            val liveCats = if (count % 400 == 0 || count <= 100) categorizeFiles(collectedFiles) else _progressFlow.value.liveCategories
+                            _progressFlow.value = _progressFlow.value.copy(
+                                filesScanned = count,
+                                activeFolderTicker = activePath,
+                                liveCategories = liveCats,
+                                progressPct = (18 + (count.coerceAtMost(10_000) * 32 / 10_000)).coerceAtMost(50),
+                                currentStep = "Scanning files ($count)..."
+                            )
+                        }
                     }
                 )
             } else {
                 collectFromMediaStore(context, collectedFiles)
                 _progressFlow.value = _progressFlow.value.copy(
                     filesScanned = collectedFiles.size,
+                    activeFolderTicker = "MediaStore Index",
+                    liveCategories = categorizeFiles(collectedFiles),
                     progressPct = 45,
                     currentStep = "Indexed ${collectedFiles.size} media files..."
                 )
@@ -451,17 +717,60 @@ object DeepPhoneScannerEngine {
 
             if (cancelRequested) throw CancellationException("User cancelled deep scan")
 
+            val doneDiscovery = doneHealth + DeepScanStage.FILE_DISCOVERY
+            val discoveredCats = categorizeFiles(collectedFiles)
+            emitStage(
+                stage = DeepScanStage.FILE_DISCOVERY,
+                summary = "Indexed ${collectedFiles.size} accessible files",
+                progressPct = 52,
+                metricsSnapshot = "Files=${collectedFiles.size}, TopCategory=${discoveredCats.firstOrNull()?.category ?: "None"}, EmptyFolders=${emptyFolders.size}"
+            )
+
             _progressFlow.value = _progressFlow.value.copy(
                 progressPct = 55,
-                currentStep = "Checking file sizes (${collectedFiles.size})..."
+                currentStep = "Checking file sizes (${collectedFiles.size})...",
+                activeStage = DeepScanStage.PARTIAL_HASH,
+                completedStages = doneDiscovery,
+                liveCategories = discoveredCats
             )
+            var emittedPartialMilestone = false
+            var emittedFullMilestone = false
             val dupResult = StreamingDuplicateFinder.findDuplicatesWithStats(
                 files = collectedFiles,
                 isCancelled = { cancelRequested },
                 onStageProgress = { pct, step, groups, wasted, skipped ->
+                    val stageNow = when {
+                        pct < 75 -> DeepScanStage.PARTIAL_HASH
+                        else -> DeepScanStage.FULL_SHA256
+                    }
+                    val completedNow = if (stageNow == DeepScanStage.FULL_SHA256) {
+                        doneDiscovery + DeepScanStage.PARTIAL_HASH
+                    } else {
+                        doneDiscovery
+                    }
+                    if (!emittedPartialMilestone && pct >= 62) {
+                        emittedPartialMilestone = true
+                        emitStage(
+                            stage = DeepScanStage.PARTIAL_HASH,
+                            summary = "Comparing candidate duplicate signatures",
+                            progressPct = pct,
+                            metricsSnapshot = "Step=$step, Skipped=$skipped"
+                        )
+                    }
+                    if (!emittedFullMilestone && pct >= 76) {
+                        emittedFullMilestone = true
+                        emitStage(
+                            stage = DeepScanStage.FULL_SHA256,
+                            summary = "Confirming exact duplicate files with SHA-256",
+                            progressPct = pct,
+                            metricsSnapshot = "GroupsSoFar=$groups, Wasted=${DeepScanSelectionHelper.formatBytesHuman(wasted)}"
+                        )
+                    }
                     _progressFlow.value = _progressFlow.value.copy(
                         progressPct = pct,
                         currentStep = step,
+                        activeStage = stageNow,
+                        completedStages = completedNow,
                         duplicatesFound = groups,
                         wastedBytesFound = wasted,
                         skippedFilesCount = skipped
@@ -472,41 +781,44 @@ object DeepPhoneScannerEngine {
 
             if (cancelRequested) throw CancellationException("User cancelled deep scan")
 
+            val doneSha = doneDiscovery + DeepScanStage.PARTIAL_HASH + DeepScanStage.FULL_SHA256
             _progressFlow.value = _progressFlow.value.copy(
                 progressPct = 92,
-                currentStep = "Building report & storage breakdown..."
+                currentStep = "Building report & storage breakdown...",
+                activeStage = DeepScanStage.JUNK_AND_BREAKDOWN,
+                completedStages = doneSha
             )
 
-            val totalBytes = collectedFiles.sumOf { it.length() }
+            val totalBytes = collectedFiles.sumOf { runCatching { it.length() }.getOrDefault(0L) }
             val largeFiles = collectedFiles
-                .filter { it.length() >= LARGE_FILE_THRESHOLD_BYTES }
-                .sortedByDescending { it.length() }
+                .filter { runCatching { it.length() >= LARGE_FILE_THRESHOLD_BYTES }.getOrDefault(false) }
+                .sortedByDescending { runCatching { it.length() }.getOrDefault(0L) }
                 .take(40)
                 .map { f ->
                     ScannedFileEntry(
                         name = f.name,
                         path = f.absolutePath,
-                        sizeBytes = f.length(),
-                        lastModifiedMs = f.lastModified(),
+                        sizeBytes = runCatching { f.length() }.getOrDefault(0L),
+                        lastModifiedMs = runCatching { f.lastModified() }.getOrDefault(0L),
                         isProtected = HomeGuardianPolicy.isProtectedPath(f.absolutePath)
                     )
                 }
 
             val leftoverApks = collectedFiles
                 .filter { it.extension.equals("apk", ignoreCase = true) }
-                .sortedByDescending { it.length() }
+                .sortedByDescending { runCatching { it.length() }.getOrDefault(0L) }
                 .take(40)
                 .map { f ->
                     ScannedFileEntry(
                         name = f.name,
                         path = f.absolutePath,
-                        sizeBytes = f.length(),
-                        lastModifiedMs = f.lastModified(),
+                        sizeBytes = runCatching { f.length() }.getOrDefault(0L),
+                        lastModifiedMs = runCatching { f.lastModified() }.getOrDefault(0L),
                         isProtected = HomeGuardianPolicy.isProtectedPath(f.absolutePath)
                     )
                 }
 
-            val categories = categorizeFiles(collectedFiles)
+            val categories = discoveredCats
             val totalWasted = duplicateGroups.sumOf { it.wastedBytes }
             val criticalAlert = HomeGuardianPolicy.evaluateCriticalAlert(
                 tempC = health.batteryTempC,
@@ -515,7 +827,14 @@ object DeepPhoneScannerEngine {
                 isCharging = health.isCharging
             )
 
-            val report = DeepScanReport(
+            emitStage(
+                stage = DeepScanStage.JUNK_AND_BREAKDOWN,
+                summary = "Analyzed large files, APKs & storage categories",
+                progressPct = 95,
+                metricsSnapshot = "Large>=50MB=${largeFiles.size}, LeftoverAPKs=${leftoverApks.size}, EmptyFolders=${emptyFolders.size}, Dupes=${duplicateGroups.size}"
+            )
+
+            val baseReport = DeepScanReport(
                 timestampMs = System.currentTimeMillis(),
                 allFilesAccessGranted = allAccess,
                 scanMode = scanMode,
@@ -532,16 +851,29 @@ object DeepPhoneScannerEngine {
                 health = health,
                 criticalAlert = criticalAlert
             )
+            val scoreBreakdown = computeHealthScore(baseReport)
+            val report = baseReport.copy(healthScore = scoreBreakdown)
 
             _lastReportFlow.value = report
             _progressFlow.value = DeepScanProgress(
                 isRunning = false,
                 progressPct = 100,
-                currentStep = "Scan Complete",
+                currentStep = "Scan Complete — ${scoreBreakdown.score}/100 (${scoreBreakdown.grade.label})",
+                activeStage = DeepScanStage.COMPLETED,
+                completedStages = DeepScanStage.entries.toSet(),
+                liveCategories = categories,
+                batteryTempC = health.batteryTempC,
+                narrationMuted = mutedKeep,
                 filesScanned = collectedFiles.size,
                 skippedFilesCount = dupResult.skippedFilesCount,
                 duplicatesFound = duplicateGroups.size,
                 wastedBytesFound = totalWasted
+            )
+            emitStage(
+                stage = DeepScanStage.COMPLETED,
+                summary = "Phone scan finished with Health Score ${scoreBreakdown.score}/100 (${scoreBreakdown.grade.label})",
+                progressPct = 100,
+                metricsSnapshot = "Score=${scoreBreakdown.score}/100, TopFindings=${scoreBreakdown.topFindings.joinToString("; ")}"
             )
             report
         } catch (ce: CancellationException) {
@@ -565,15 +897,17 @@ object DeepPhoneScannerEngine {
         root: File,
         collectedFiles: MutableList<File>,
         emptyFolders: MutableList<String>,
-        onFileCount: (Int) -> Unit
+        onFileCount: (Int, String) -> Unit
     ) {
         val stack = ArrayDeque<File>()
         stack.add(root)
+        var lastDirLabel = root.name.ifBlank { "Storage" }
         while (stack.isNotEmpty() && collectedFiles.size < MAX_WALK_FILES && !cancelRequested) {
             val dir = stack.removeLast()
             val norm = HomeGuardianPolicy.normalizePath(dir.absolutePath)
             // Skip Android/data and Android/obb honestly (Scoped Storage restricted on Android 13/14+)
             if (norm.endsWith("/android/data") || norm.endsWith("/android/obb")) continue
+            lastDirLabel = dir.absolutePath.removePrefix(root.absolutePath).ifBlank { "/" }
 
             val children = try {
                 dir.listFiles()
@@ -594,13 +928,13 @@ object DeepPhoneScannerEngine {
                     }
                 } else if (child.isFile && child.canRead()) {
                     collectedFiles += child
-                    if (collectedFiles.size % 100 == 0) {
-                        onFileCount(collectedFiles.size)
+                    if (collectedFiles.size % 50 == 0) {
+                        onFileCount(collectedFiles.size, lastDirLabel)
                     }
                 }
             }
         }
-        onFileCount(collectedFiles.size)
+        onFileCount(collectedFiles.size, lastDirLabel)
     }
 
     private fun collectFromMediaStore(context: Context, out: MutableList<File>) {

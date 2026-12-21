@@ -242,4 +242,92 @@ class HomeGuardianAndToolsTest {
         assertTrue(sel3.isEmpty())
         assertNull(msg3)
     }
+
+    @Test
+    fun computeHealthScore_scoresHealthyHotLowStorageAndDuplicates() {
+        fun makeReport(tempC: Float, freePct: Float, ramPct: Int, wastedMb: Long, apks: Int): DeepScanReport {
+            val health = DeviceHealthSnapshot(
+                model = "Test",
+                androidVersion = "14",
+                sdkInt = 34,
+                batteryPct = 70,
+                batteryTempC = tempC,
+                batteryVoltageMv = 4000,
+                batteryHealth = if (tempC >= 45f) "Overheat" else "Good",
+                isCharging = false,
+                ramUsedMb = 4000,
+                ramTotalMb = 8000,
+                ramUsedPct = ramPct,
+                storageUsedBytes = 50_000_000_000L,
+                storageTotalBytes = 100_000_000_000L,
+                storageFreeBytes = 50_000_000_000L,
+                storageFreePct = freePct,
+                networkType = "Wi-Fi",
+                tcpPingMs = 24L,
+                userAppsCount = 40,
+                systemAppsCount = 120
+            )
+            val dupeGroups = if (wastedMb > 0L) {
+                listOf(DuplicateGroup("abc", wastedMb * 1024L * 1024L, listOf("/a", "/b")))
+            } else emptyList()
+            val apkList = List(apks) { ScannedFileEntry("app$it.apk", "/dl/app$it.apk", 5_000_000L, 0L, false) }
+            return DeepScanReport(
+                timestampMs = 1L,
+                allFilesAccessGranted = true,
+                scanMode = "Full",
+                scopedStorageNote = "",
+                totalFilesScanned = 100,
+                totalBytesScanned = 1_000_000L,
+                duplicateGroups = dupeGroups,
+                totalWastedBytes = wastedMb * 1024L * 1024L,
+                largeFiles = emptyList(),
+                leftoverApks = apkList,
+                emptyFolders = emptyList(),
+                categoryBreakdown = emptyList(),
+                health = health,
+                criticalAlert = null
+            )
+        }
+
+        val healthy = DeepPhoneScannerEngine.computeHealthScore(makeReport(33f, 40f, 50, 0, 0))
+        assertEquals(100, healthy.score)
+        assertEquals(HealthGrade.EXCELLENT, healthy.grade)
+
+        val hot = DeepPhoneScannerEngine.computeHealthScore(makeReport(46f, 40f, 50, 0, 0))
+        assertTrue(hot.score < healthy.score)
+        assertTrue(hot.topFindings.first().contains("critical", ignoreCase = true))
+
+        val severe = DeepPhoneScannerEngine.computeHealthScore(makeReport(46f, 3f, 94, 800, 6))
+        assertEquals(HealthGrade.CRITICAL, severe.grade)
+        assertEquals(3, severe.topFindings.size)
+        assertTrue(severe.score in 0..30)
+    }
+
+    @Test
+    fun narrationCoalescer_coalescesWhenSpeakingAndRespectsMute() {
+        val coalescer = DeepScanNarrationCoalescer()
+        val ev1 = DeepScanStageEvent(DeepScanStage.HEALTH_CHECK, "health", 15, "bat=80%")
+        val ev2 = DeepScanStageEvent(DeepScanStage.FILE_DISCOVERY, "files", 50, "files=500")
+        val ev3 = DeepScanStageEvent(DeepScanStage.PARTIAL_HASH, "hash", 65, "cand=40")
+
+        // When idle & unmuted -> emits immediately
+        assertEquals(ev1, coalescer.submit(ev1, isSpeaking = false, isMuted = false))
+        // While speaking -> coalesces to ONLY the latest milestone
+        assertNull(coalescer.submit(ev2, isSpeaking = true, isMuted = false))
+        assertNull(coalescer.submit(ev3, isSpeaking = true, isMuted = false))
+        // When idle again -> drains ONLY ev3 (ev2 coalesced away)
+        assertEquals(ev3, coalescer.drainPendingIfIdle(isSpeaking = false, isMuted = false))
+        assertNull(coalescer.drainPendingIfIdle(isSpeaking = false, isMuted = false))
+        // When muted -> drops pending and emits nothing
+        assertNull(coalescer.submit(ev2, isSpeaking = true, isMuted = false))
+        assertNull(coalescer.submit(ev3, isSpeaking = false, isMuted = true))
+        assertNull(coalescer.drainPendingIfIdle(isSpeaking = false, isMuted = false))
+    }
+
+    @Test
+    fun stageOrder_definesAllSixStrictMilestones() {
+        val stages = DeepScanStage.entries
+        assertEquals(6, stages.size)
+        assertEquals(listOf(0, 1, 2, 3, 4, 5), stages.map { it.order })
+    }
 }
