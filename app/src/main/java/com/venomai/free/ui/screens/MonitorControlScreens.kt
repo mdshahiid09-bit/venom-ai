@@ -273,20 +273,29 @@ fun ThermalCoolingSectionScreen(
 ) {
     val settings = uiState.settings
     val snap by ThermalCoolingEngine.snapshot.collectAsState()
+    val history by ThermalCoolingEngine.actionHistory.collectAsState()
 
     LaunchedEffect(Unit) {
         onRefreshSensor()
     }
 
-    val tempColor = when {
-        snap.tempCelsius >= settings.thermalAutoCoolCelsius -> VenomColors.CrimsonAccent
-        snap.tempCelsius >= settings.thermalWarningCelsius -> VenomColors.AmberAccent
-        else -> VenomColors.EmeraldAccent
+    val tempColor = when (snap.severity) {
+        com.venomai.free.automation.ThermalSeverity.CRITICAL -> VenomColors.CrimsonAccent
+        com.venomai.free.automation.ThermalSeverity.HOT -> VenomColors.CrimsonAccent
+        com.venomai.free.automation.ThermalSeverity.WARM -> VenomColors.AmberAccent
+        com.venomai.free.automation.ThermalSeverity.NORMAL -> VenomColors.EmeraldAccent
+    }
+    val updatedLabel = remember(snap.updatedAtMs) {
+        if (snap.updatedAtMs > 0L) {
+            SimpleDateFormat("HH:mm:ss", Locale.ENGLISH).format(Date(snap.updatedAtMs))
+        } else {
+            "Never"
+        }
     }
 
     SectionScaffold(
         title = "Thermal & Cooling Guard",
-        subtitle = "Real °C sensor, Gemini alerts & safe auto-cooling",
+        subtitle = "Real battery temp, Android thermal status & safe Venom throttling",
         onBack = onBack
     ) {
         GlassCard(
@@ -300,13 +309,13 @@ fun ThermalCoolingSectionScreen(
             ) {
                 Column {
                     Text(
-                        text = "LIVE DEVICE TEMPERATURE",
+                        text = "BATTERY TEMPERATURE (NOT CPU)",
                         style = MaterialTheme.typography.labelMedium,
                         color = VenomColors.TextMuted
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = if (snap.tempCelsius > 0f) String.format(Locale.ENGLISH, "%.1f°C", snap.tempCelsius) else "--°C",
+                        text = if (snap.tempCelsius > 0f) String.format(Locale.ENGLISH, "%.1f°C", snap.tempCelsius) else "Unavailable",
                         style = MaterialTheme.typography.headlineMedium,
                         color = tempColor,
                         fontWeight = FontWeight.Bold
@@ -314,7 +323,7 @@ fun ThermalCoolingSectionScreen(
                 }
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
-                        text = snap.thermalStatusLabel.uppercase(Locale.ENGLISH),
+                        text = snap.severity.label,
                         style = MaterialTheme.typography.labelMedium,
                         color = tempColor,
                         fontWeight = FontWeight.Bold,
@@ -324,7 +333,7 @@ fun ThermalCoolingSectionScreen(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = if (snap.isCharging) "Charging Active" else "On Battery",
+                        text = if (snap.isCharging) "Charging" else "On Battery",
                         style = MaterialTheme.typography.labelSmall,
                         color = VenomColors.TextSecondary
                     )
@@ -332,7 +341,18 @@ fun ThermalCoolingSectionScreen(
             }
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "Status: ${snap.lastActionSummary}",
+                text = "Android Thermal Status: ${snap.thermalStatusLabel}",
+                style = MaterialTheme.typography.bodySmall,
+                color = VenomColors.TextPrimary
+            )
+            Text(
+                text = "Thermal Headroom (10s, API 30+): ${com.venomai.free.automation.ThermalGuardEvaluator.formatHeadroom(snap.thermalHeadroom)} • Updated: $updatedLabel",
+                style = MaterialTheme.typography.labelSmall,
+                color = VenomColors.TextSecondary
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "Last action: ${snap.lastActionSummary}",
                 style = MaterialTheme.typography.bodySmall,
                 color = VenomColors.TextSecondary
             )
@@ -477,6 +497,26 @@ fun ThermalCoolingSectionScreen(
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Text("Test Thermal Gemini Alert", color = VenomColors.AmberAccent)
+            }
+        }
+
+        if (history.isNotEmpty()) {
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "RECENT COOLING ACTIONS",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = VenomColors.TextPrimary
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                val fmt = remember { SimpleDateFormat("HH:mm:ss", Locale.ENGLISH) }
+                history.take(6).forEach { log ->
+                    Text(
+                        text = "${fmt.format(Date(log.timestampMs))} — ${log.summary}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = VenomColors.TextSecondary,
+                        modifier = Modifier.padding(vertical = 2.dp)
+                    )
+                }
             }
         }
     }

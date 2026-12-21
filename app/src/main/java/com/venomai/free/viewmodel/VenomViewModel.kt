@@ -8704,33 +8704,65 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     private fun evaluateThermalGuardTick() {
         val s = _uiState.value.settings
         if (!s.thermalGuardEnabled) return
-        val snap = com.venomai.free.automation.ThermalCoolingEngine.readSnapshot(appContext)
-        if (snap.tempCelsius <= 0f) return
+        val snap = com.venomai.free.automation.ThermalCoolingEngine.readSnapshot(
+            context = appContext,
+            warningCelsius = s.thermalWarningCelsius.toFloat(),
+            autoCoolCelsius = s.thermalAutoCoolCelsius.toFloat()
+        )
+        if (snap.tempCelsius <= 0f && !snap.thermalStatusAvailable) return
         val now = System.currentTimeMillis()
-        if (snap.tempCelsius >= s.thermalAutoCoolCelsius) {
+        val transition = com.venomai.free.automation.ThermalCoolingEngine.consumeTransitionEvent(
+            snap = snap,
+            warningCelsius = s.thermalWarningCelsius.toFloat()
+        )
+        val tempStr = if (snap.tempCelsius > 0f) String.format(java.util.Locale.ENGLISH, "%.1f°C", snap.tempCelsius) else "Unavailable"
+        val tips = com.venomai.free.automation.ThermalCoolingEngine.buildContextualTips(snap)
+
+        if (transition == com.venomai.free.automation.ThermalEventType.RECOVERY) {
+            com.venomai.free.automation.ThermalCoolingEngine.postThermalNotification(
+                context = appContext,
+                title = "Temperature Back to Normal",
+                body = "Battery temperature recovered to $tempStr (Status: ${snap.thermalStatusLabel})."
+            )
+            return
+        }
+
+        if (snap.tempCelsius >= s.thermalAutoCoolCelsius || snap.severity == com.venomai.free.automation.ThermalSeverity.CRITICAL) {
             val summary = com.venomai.free.automation.ThermalCoolingEngine.executeRealCoolDown(
                 context = appContext,
                 pauseScreenVision = s.thermalPauseScreenVision,
-                stopIdleLinuxEngine = s.thermalStopIdleLinuxEngine
+                stopIdleLinuxEngine = s.thermalStopIdleLinuxEngine,
+                isActiveBuildRunning = taskAgentState.value.isRunning
             )
+            if (com.venomai.free.automation.ThermalCoolingEngine.shouldFireNotification(now)) {
+                com.venomai.free.automation.ThermalCoolingEngine.markNotificationSent(now)
+                com.venomai.free.automation.ThermalCoolingEngine.postThermalNotification(
+                    context = appContext,
+                    title = "Auto-Cool Guard Triggered ($tempStr)",
+                    body = "$summary. Tip: $tips",
+                    isCoolReport = true
+                )
+            }
             if (s.thermalVoiceAlertsEnabled && com.venomai.free.automation.ThermalCoolingEngine.shouldFireVoiceAlert(now)) {
                 com.venomai.free.automation.ThermalCoolingEngine.markVoiceAlertSpoken(now)
-                val tempStr = String.format(java.util.Locale.ENGLISH, "%.1f°C", snap.tempCelsius)
-                val tips = com.venomai.free.automation.ThermalCoolingEngine.buildContextualTips(snap)
-                val chargeNote = if (snap.isCharging) "phone abhi charging par hai" else "charging par nahi hai"
                 handleAppInstallMonitorDirective(
-                    "[AUTO THERMAL COOL-DOWN TRIGGERED]: Phone temperature $tempStr (${snap.thermalStatusLabel}, $chargeNote) pahunch gaya hai. Tumne automatically apply kiya: $summary. User ko clear aur helpful Hinglish mein 1-2 short sentences mein batao ki phone zyada garam ho raha hai ($tempStr), kya cool-down kiya gaya, aur ye tip do: $tips.",
+                    "[AUTO THERMAL COOL-DOWN TRIGGERED]: Battery temperature reached $tempStr (Android status: ${snap.thermalStatusLabel}). Venom applied: $summary. Briefly tell the user in 1-2 short sentences and share this practical tip: $tips.",
                     allowIdleVoice = true
                 )
             }
-        } else if (snap.tempCelsius >= s.thermalWarningCelsius) {
+        } else if (snap.tempCelsius >= s.thermalWarningCelsius || snap.severity == com.venomai.free.automation.ThermalSeverity.WARM) {
+            if (com.venomai.free.automation.ThermalCoolingEngine.shouldFireNotification(now)) {
+                com.venomai.free.automation.ThermalCoolingEngine.markNotificationSent(now)
+                com.venomai.free.automation.ThermalCoolingEngine.postThermalNotification(
+                    context = appContext,
+                    title = "Battery Temperature Warning ($tempStr)",
+                    body = "Android thermal status: ${snap.thermalStatusLabel}. Tip: $tips"
+                )
+            }
             if (s.thermalVoiceAlertsEnabled && com.venomai.free.automation.ThermalCoolingEngine.shouldFireVoiceAlert(now)) {
                 com.venomai.free.automation.ThermalCoolingEngine.markVoiceAlertSpoken(now)
-                val tempStr = String.format(java.util.Locale.ENGLISH, "%.1f°C", snap.tempCelsius)
-                val tips = com.venomai.free.automation.ThermalCoolingEngine.buildContextualTips(snap)
-                val chargeNote = if (snap.isCharging) "charging chal rahi hai" else "battery use par hai"
                 handleAppInstallMonitorDirective(
-                    "[MILD HEAT ALERT]: Phone thoda garam ho raha hai — abhi temperature $tempStr (${snap.thermalStatusLabel}, $chargeNote) hai. User ko pyaar se aur sahi detail ke saath 1-2 short Hinglish sentences mein batao (exact $tempStr bolo) aur ye practical tip do: $tips.",
+                    "[THERMAL WARNING]: Battery temperature is $tempStr (Android status: ${snap.thermalStatusLabel}). Briefly alert the user in 1-2 short sentences and share this tip: $tips.",
                     allowIdleVoice = true
                 )
             }
