@@ -2,13 +2,20 @@ package com.venomai.free.jarvishud
 
 import android.graphics.Bitmap
 import android.text.format.DateFormat
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -29,8 +36,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,23 +52,25 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.venomai.free.R
@@ -73,7 +84,7 @@ import kotlin.math.PI
 /**
  * Dynamic RPM rotation driver:
  * - IDLE: ~12 RPM
- * - PROCESSING / THINKING: ~52 RPM
+ * - PROCESSING / THINKING: ~54 RPM
  * - LISTENING / SPEAKING: modulated live by voice amplitude
  */
 @Composable
@@ -90,7 +101,7 @@ private fun rememberDynamicReactorAngle(
             lastNs = now
             val rpm = when (phase) {
                 JarvisAssistantPhase.IDLE -> 12f
-                JarvisAssistantPhase.PROCESSING, JarvisAssistantPhase.THINKING -> 52f
+                JarvisAssistantPhase.PROCESSING, JarvisAssistantPhase.THINKING -> 54f
                 JarvisAssistantPhase.LISTENING, JarvisAssistantPhase.SPEAKING -> 18f + voiceLevelProvider().coerceIn(0f, 1f) * 34f
                 JarvisAssistantPhase.ERROR -> 8f
             }
@@ -103,7 +114,7 @@ private fun rememberDynamicReactorAngle(
 
 @Composable
 private fun rememberHudOscillation(): Pair<Float, Float> {
-    val inf = rememberInfiniteTransition(label = "jarvis_osc_v2")
+    val inf = rememberInfiniteTransition(label = "jarvis_osc_v3")
     val pulse by inf.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
@@ -113,7 +124,7 @@ private fun rememberHudOscillation(): Pair<Float, Float> {
     val sweep by inf.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(3600, easing = LinearEasing), RepeatMode.Restart),
+        animationSpec = infiniteRepeatable(tween(3400, easing = LinearEasing), RepeatMode.Restart),
         label = "sweep"
     )
     return pulse to sweep
@@ -139,16 +150,15 @@ private fun rememberLiveClockPair(): Pair<String, String> {
 }
 
 /**
- * SCREEN 1 — FULL-SCREEN FLOATING JARVIS HUD V2.
- * - Deep smoked obsidian stage (#02060F, 0.88–0.95 alpha) preventing home-screen icon bleed.
- * - NO circular mic button — full-width glow-halo mirror-symmetrical audio waveform.
- * - Curved smoked-glass telemetry brackets with real Battery, Temp, RAM (GB+%), Storage (GB+%),
- *   Network + Ping, and Device/Android OS version.
- * - Realistic Web Intelligence with real `og:image`/Wikipedia thumbnails + clickable Sources.
- * - Smooth dot-matrix 3D Earth globe with angled glowing leader line to GPS coordinates.
- * - Night-aware Weather hologram + live local Digital Clock & Date.
+ * SCREEN 1 — CINEMATIC CONTEXT-AWARE JARVIS HOLOGRAPHIC HUD V3.
+ * - Boot-up reticle choreography (`0 -> 700ms`).
+ * - Deep smoked obsidian stage (#02060F, 0.90–0.96 alpha) — zero icon bleed.
+ * - Dynamic Reactor docking: massive 248dp V-Reactor in CORE mode smoothly shrinks & docks to 76dp
+ *   when a Spotlight panel activates (`WEB`, `RADAR`, `SYS`, `WX`, `AI_RESPONSE`).
+ * - 16:9 real web source photo hero with shimmer scan while resolving; zero fabricated URLs.
+ * - Thin monospace `CORE • WEB • RADAR • SYS • WX` context switch strip.
+ * - Seamless full-width glow-halo mirror waveform at bottom (NO circular mic button).
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun JarvisFullScreenOverlayContent(
     config: JarvisHudConfig,
@@ -159,9 +169,11 @@ fun JarvisFullScreenOverlayContent(
     location: ExactLocationCardState?,
     telemetry: JarvisTelemetrySnapshot,
     weather: JarvisWeatherSnapshot,
+    spotlightOverride: JarvisHudCardType? = null,
+    onSelectSpotlight: (JarvisHudCardType?) -> Unit = {},
     voiceLevelProvider: () -> Float,
     onOpenUrl: (String) -> Unit,
-    onMicPortalClick: () -> Unit, // kept for backward compatibility (unused — NO mic button in V2)
+    onMicPortalClick: () -> Unit, // preserved signature — NO mic button rendered in V3
     onMinimize: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
@@ -174,44 +186,78 @@ fun JarvisFullScreenOverlayContent(
     val (pulse, sweep) = rememberHudOscillation()
     val wavePhase = sweep * 2f * PI.toFloat() * 3f
     val (clockText, dateText) = rememberLiveClockPair()
-    var webExpanded by remember { mutableStateOf(false) }
 
-    val displayCard = activeCard?.takeIf {
-        it.type == JarvisHudCardType.WEB_SEARCH || it.type == JarvisHudCardType.AI_RESPONSE ||
-            it.type == JarvisHudCardType.GENERIC_TOOL || it.type == JarvisHudCardType.MEDIA
-    } ?: webIntel
+    var bootTriggered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { bootTriggered = true }
+    val bootAlpha by animateFloatAsState(
+        targetValue = if (bootTriggered) 1f else 0f,
+        animationSpec = tween(550, easing = FastOutSlowInEasing),
+        label = "boot_alpha"
+    )
 
-    var cachedThumb by remember(displayCard?.imageUrl) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(displayCard?.imageUrl) {
-        val url = displayCard?.imageUrl.orEmpty()
-        cachedThumb = if (url.isNotBlank()) JarvisHudLiveDataEngine.loadThumbnail(url) else null
+    // Decide what occupies center stage: null = pure majestic CORE V-Reactor
+    val activeSpotlight: JarvisHudCardType? = when {
+        spotlightOverride != null -> spotlightOverride
+        activeCard != null -> when (activeCard.type) {
+            JarvisHudCardType.WEB_SEARCH,
+            JarvisHudCardType.LOCATION,
+            JarvisHudCardType.SYSTEM_INFO,
+            JarvisHudCardType.WEATHER,
+            JarvisHudCardType.AI_RESPONSE,
+            JarvisHudCardType.GENERIC_TOOL,
+            JarvisHudCardType.MEDIA -> if (config.isCardTypeEnabled(activeCard.type)) activeCard.type else null
+            else -> null
+        }
+        else -> null
     }
 
-    val backdropTop = Color(0xFF02060F).copy(alpha = 0.94f)
-    val backdropMid = Color(0xFF050E1F).copy(alpha = 0.89f)
-    val backdropBot = Color(0xFF02060F).copy(alpha = 0.95f)
+    val isCoreHero = activeSpotlight == null
+    val reactorSize by animateDpAsState(
+        targetValue = when {
+            isCoreHero && config.arcReactorFxEnabled -> 244.dp
+            isCoreHero -> 132.dp
+            config.arcReactorFxEnabled -> 78.dp
+            else -> 44.dp
+        },
+        animationSpec = tween(420, easing = FastOutSlowInEasing),
+        label = "reactor_dock_size"
+    )
+
+    val backdropTop = Color(0xFF01040B).copy(alpha = 0.96f)
+    val backdropMid = Color(0xFF040C1B).copy(alpha = 0.91f)
+    val backdropBot = Color(0xFF01040A).copy(alpha = 0.96f)
 
     Box(
         modifier = modifier
             .fillMaxSize()
+            .alpha(bootAlpha)
             .background(Brush.verticalGradient(listOf(backdropTop, backdropMid, backdropBot)))
             .drawBehind {
-                // Subtle cyan & violet ambient radial depth pools on smoked obsidian stage
+                // Cinematic ambient cyan/violet radial depth pools
                 drawCircle(
-                    Brush.radialGradient(listOf(primary.copy(alpha = 0.14f), Color.Transparent)),
+                    Brush.radialGradient(listOf(primary.copy(alpha = if (isCoreHero) 0.19f else 0.12f), Color.Transparent)),
+                    radius = size.width * 0.78f,
+                    center = Offset(size.width * 0.50f, size.height * (if (isCoreHero) 0.42f else 0.18f))
+                )
+                drawCircle(
+                    Brush.radialGradient(listOf(secondary.copy(alpha = 0.15f), Color.Transparent)),
                     radius = size.width * 0.72f,
-                    center = Offset(size.width * 0.18f, size.height * 0.24f)
+                    center = Offset(size.width * 0.85f, size.height * 0.78f)
                 )
-                drawCircle(
-                    Brush.radialGradient(listOf(secondary.copy(alpha = 0.14f), Color.Transparent)),
-                    radius = size.width * 0.76f,
-                    center = Offset(size.width * 0.85f, size.height * 0.74f)
-                )
-                // Crisp outer hairline frame
-                drawRect(
-                    Brush.verticalGradient(listOf(primary.copy(alpha = 0.28f), secondary.copy(alpha = 0.22f), primary.copy(alpha = 0.24f))),
-                    style = Stroke(1.dp.toPx())
-                )
+                // Ultra-thin Stark viewport framing corners
+                val pad = 10.dp.toPx()
+                val arm = 22.dp.toPx()
+                val c = primary.copy(alpha = 0.52f)
+                val sw = 1.4.dp.toPx()
+                drawLine(c, Offset(pad, pad), Offset(pad + arm, pad), sw)
+                drawLine(c, Offset(pad, pad), Offset(pad, pad + arm), sw)
+                drawLine(c, Offset(size.width - pad, pad), Offset(size.width - pad - arm, pad), sw)
+                drawLine(c, Offset(size.width - pad, pad), Offset(size.width - pad, pad + arm), sw)
+                val c2 = secondary.copy(alpha = 0.48f)
+                drawLine(c2, Offset(pad, size.height - pad), Offset(pad + arm, size.height - pad), sw)
+                drawLine(c2, Offset(pad, size.height - pad), Offset(pad, size.height - pad - arm), sw)
+                drawLine(c2, Offset(size.width - pad, size.height - pad), Offset(size.width - pad - arm, size.height - pad), sw)
+                drawLine(c2, Offset(size.width - pad, size.height - pad), Offset(size.width - pad, size.height - pad - arm), sw)
             }
             .statusBarsPadding()
             .navigationBarsPadding()
@@ -219,533 +265,750 @@ fun JarvisFullScreenOverlayContent(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 14.dp, vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // A. TOP STATUS CAPSULE + minimal digital clock strip
-            Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .jarvisGlassFrame(
-                            primary = primary,
-                            secondary = secondary,
-                            accent = accent,
-                            glassColor = glassColor,
-                            glassOpacity = config.glassOpacity.coerceAtLeast(0.86f),
-                            cutCornerDp = 22.dp,
-                            drawBrackets = false
-                        )
-                        .padding(horizontal = 11.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically
+            // A. TOP MINIMALIST STATUS CAPSULE
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .jarvisGlassFrame(
+                        primary = primary,
+                        secondary = secondary,
+                        accent = accent,
+                        glassColor = glassColor,
+                        glassOpacity = config.glassOpacity.coerceAtLeast(0.88f),
+                        cutCornerDp = 20.dp,
+                        drawBrackets = false
+                    )
+                    .padding(horizontal = 11.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (config.arcReactorFxEnabled) {
+                    ArcReactorVEmblemCore(
+                        size = 30.dp,
+                        primary = primary,
+                        secondary = secondary,
+                        accent = accent,
+                        rotationAngleDeg = reactorAngle * 0.9f,
+                        pulse = pulse,
+                        showAzimuthDials = false,
+                        showParticles = false,
+                        voiceLevelProvider = if (config.voiceSyncedGlowEnabled) voiceLevelProvider else ({ 0.2f })
+                    )
+                } else {
+                    LightweightReactorDot(size = 26.dp, primary = primary, secondary = secondary, pulse = pulse)
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Column(modifier = Modifier.width(84.dp)) {
+                    Text(
+                        text = "VENOM AI",
+                        color = Color(0xFFF4F9FF),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = phase.label,
+                        color = accent,
+                        fontSize = 8.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
+                        letterSpacing = 1.sp,
+                        maxLines = 1
+                    )
+                }
+                DualChannelVoiceWaveform(
+                    primary = primary,
+                    secondary = secondary,
+                    phase = wavePhase,
+                    barCount = 20,
+                    height = 22.dp,
+                    voiceLevelProvider = if (config.voiceSyncedGlowEnabled) voiceLevelProvider else ({ 0.22f }),
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = clockText,
+                    color = accent.copy(alpha = 0.88f),
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    maxLines = 1
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Box(
+                    modifier = Modifier.size(28.dp).clip(CircleShape).clickable { onMinimize() },
+                    contentAlignment = Alignment.Center
                 ) {
+                    Canvas(modifier = Modifier.size(11.dp)) {
+                        drawLine(Color(0xFFC7DAEE), Offset(0f, size.height / 2f), Offset(size.width, size.height / 2f), 2.dp.toPx(), StrokeCap.Round)
+                    }
+                }
+                Box(
+                    modifier = Modifier.size(28.dp).clip(CircleShape).clickable { onDismiss() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(painterResource(R.drawable.ic_close), "Close HUD", tint = Color(0xFFC7DAEE), modifier = Modifier.size(14.dp))
+                }
+            }
+
+            // B. DYNAMIC CENTER STAGE (CORE HERO <-> DOCKED REACTOR + SPOTLIGHT)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = if (isCoreHero) Arrangement.Center else Arrangement.Top
+            ) {
+                if (!isCoreHero) Spacer(Modifier.height(10.dp))
+
+                // Smoothly docking 3D V-Reactor
+                Box(contentAlignment = Alignment.Center) {
                     if (config.arcReactorFxEnabled) {
                         ArcReactorVEmblemCore(
-                            size = 36.dp,
+                            size = reactorSize,
                             primary = primary,
                             secondary = secondary,
                             accent = accent,
-                            rotationAngleDeg = reactorAngle * 0.9f,
+                            rotationAngleDeg = reactorAngle,
                             pulse = pulse,
-                            showAzimuthDials = false,
-                            showParticles = false,
-                            voiceLevelProvider = if (config.voiceSyncedGlowEnabled) voiceLevelProvider else ({ 0.2f })
+                            showAzimuthDials = isCoreHero && config.scanlineAndBracketsEnabled,
+                            showParticles = isCoreHero && config.particlesEnabled,
+                            voiceLevelProvider = if (config.voiceSyncedGlowEnabled) voiceLevelProvider else ({ 0.22f })
                         )
                     } else {
-                        LightweightReactorDot(size = 32.dp, primary = primary, secondary = secondary, pulse = pulse)
+                        LightweightReactorDot(size = reactorSize, primary = primary, secondary = secondary, pulse = pulse)
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Column(modifier = Modifier.width(88.dp)) {
+                }
+
+                if (isCoreHero) {
+                    Spacer(Modifier.height(18.dp))
+                    Text(
+                        text = dateText,
+                        color = accent.copy(alpha = 0.72f),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
+                        letterSpacing = 2.sp
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    val heroStatus = buildString {
+                        telemetry.batteryPct?.let { append("BAT $it%") }
+                        telemetry.tempC?.let {
+                            if (isNotEmpty()) append("  •  ")
+                            append("${it.toInt()}°C")
+                        }
+                        telemetry.ramUsedPct?.let {
+                            if (isNotEmpty()) append("  •  ")
+                            append("RAM $it%")
+                        }
+                        telemetry.storageFreeGb?.let {
+                            if (isNotEmpty()) append("  •  ")
+                            append("${JarvisHudCardClassifier.formatGb(it)} FREE")
+                        }
+                    }.ifBlank { "TELEMETRY SYNCING..." }
+                    Text(
+                        text = heroStatus,
+                        color = Color(0xFFD5E7FA),
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = FontFamily.Monospace,
+                        letterSpacing = 0.8.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    val devLine = listOf(telemetry.deviceModel, telemetry.androidVersion, telemetry.networkLabel)
+                        .filter { it.isNotBlank() }
+                        .joinToString("  •  ")
+                    if (devLine.isNotBlank()) {
+                        Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "VENOM AI",
-                            color = Color(0xFFF4F9FF),
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.ExtraBold,
+                            text = devLine.uppercase(Locale.ENGLISH),
+                            color = Color(0xFF7B98B7),
+                            fontSize = 9.sp,
+                            fontFamily = FontFamily.Monospace,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                    }
+                    weather.tempC?.let { wt ->
+                        Spacer(Modifier.height(14.dp))
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Color(0x66061326))
+                                .border(0.8.dp, primary.copy(alpha = 0.35f), RoundedCornerShape(999.dp))
+                                .clickable { onSelectSpotlight(JarvisHudCardType.WEATHER) }
+                                .padding(horizontal = 12.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            HolographicWeatherRainGlyph(weather.kind, 18.dp, primary, secondary, wavePhase, isNight = weather.isNight)
+                            Text(
+                                text = "$wt°C • ${weather.conditionLabel}${location?.city?.takeIf { it.isNotBlank() }?.let { " • ${it.uppercase()}" } ?: ""}",
+                                color = Color(0xFFE7F3FF),
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                } else {
+                    // Glowing vertical power-conduit line from docked Reactor into Spotlight panel
+                    Box(
+                        modifier = Modifier
+                            .width(1.5.dp)
+                            .height(14.dp)
+                            .background(Brush.verticalGradient(listOf(primary.copy(alpha = 0.85f), secondary.copy(alpha = 0.35f))))
+                    )
+                    AnimatedContent(
+                        targetState = activeSpotlight,
+                        transitionSpec = {
+                            (fadeIn(tween(260)) + slideInVertically(tween(260)) { it / 14 }) togetherWith fadeOut(tween(180))
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        label = "jarvis_spotlight_content"
+                    ) { mode ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState()),
+                            contentAlignment = Alignment.TopCenter
+                        ) {
+                            when (mode) {
+                                JarvisHudCardType.WEB_SEARCH -> {
+                                    val webCard = activeCard?.takeIf { it.type == JarvisHudCardType.WEB_SEARCH } ?: webIntel
+                                    WebIntelSpotlightPanel(
+                                        card = webCard,
+                                        primary = primary,
+                                        secondary = secondary,
+                                        accent = accent,
+                                        glassColor = glassColor,
+                                        glassOpacity = config.glassOpacity.coerceAtLeast(0.88f),
+                                        pulse = pulse,
+                                        sweep = if (config.scanlineAndBracketsEnabled) sweep else -1f,
+                                        onOpenUrl = onOpenUrl
+                                    )
+                                }
+                                JarvisHudCardType.LOCATION -> {
+                                    LocationRadarSpotlightPanel(
+                                        location = location,
+                                        primary = primary,
+                                        secondary = secondary,
+                                        accent = accent,
+                                        glassColor = glassColor,
+                                        glassOpacity = config.glassOpacity.coerceAtLeast(0.88f),
+                                        rotationDeg = reactorAngle * 0.48f,
+                                        pulse = pulse,
+                                        sweep = if (config.scanlineAndBracketsEnabled) sweep else -1f,
+                                        onOpenUrl = onOpenUrl
+                                    )
+                                }
+                                JarvisHudCardType.SYSTEM_INFO -> {
+                                    SystemDiagnosticsSpotlightPanel(
+                                        telemetry = telemetry,
+                                        activeCard = activeCard?.takeIf { it.type == JarvisHudCardType.SYSTEM_INFO },
+                                        primary = primary,
+                                        secondary = secondary,
+                                        accent = accent,
+                                        glassColor = glassColor,
+                                        glassOpacity = config.glassOpacity.coerceAtLeast(0.88f),
+                                        sweep = if (config.scanlineAndBracketsEnabled) sweep else -1f
+                                    )
+                                }
+                                JarvisHudCardType.WEATHER -> {
+                                    WeatherSpotlightPanel(
+                                        weather = weather,
+                                        locationLabel = location?.city?.ifBlank { location.formattedLocation }.orEmpty(),
+                                        primary = primary,
+                                        secondary = secondary,
+                                        accent = accent,
+                                        glassColor = glassColor,
+                                        glassOpacity = config.glassOpacity.coerceAtLeast(0.88f),
+                                        wavePhase = wavePhase,
+                                        sweep = if (config.scanlineAndBracketsEnabled) sweep else -1f
+                                    )
+                                }
+                                else -> {
+                                    ResponseSpotlightPanel(
+                                        card = activeCard,
+                                        primary = primary,
+                                        secondary = secondary,
+                                        accent = accent,
+                                        glassColor = glassColor,
+                                        glassOpacity = config.glassOpacity.coerceAtLeast(0.88f),
+                                        pulse = pulse,
+                                        sweep = if (config.scanlineAndBracketsEnabled) sweep else -1f,
+                                        onOpenUrl = onOpenUrl
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+
+            // C. THIN MONOSPACE CONTEXT SWITCH STRIP (CORE • WEB • RADAR • SYS • WX)
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color(0x88040D1C))
+                    .border(0.8.dp, primary.copy(alpha = 0.28f), RoundedCornerShape(999.dp))
+                    .padding(horizontal = 4.dp, vertical = 3.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val tabs = listOf(
+                    null to "CORE",
+                    JarvisHudCardType.WEB_SEARCH to "WEB",
+                    JarvisHudCardType.LOCATION to "RADAR",
+                    JarvisHudCardType.SYSTEM_INFO to "SYS",
+                    JarvisHudCardType.WEATHER to "WX"
+                )
+                tabs.forEach { (typeKey, label) ->
+                    val active = activeSpotlight == typeKey
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (active) primary.copy(alpha = 0.22f) else Color.Transparent)
+                            .border(
+                                width = if (active) 0.9.dp else 0.dp,
+                                color = if (active) accent.copy(alpha = 0.78f) else Color.Transparent,
+                                shape = RoundedCornerShape(999.dp)
+                            )
+                            .clickable { onSelectSpotlight(typeKey) }
+                            .padding(horizontal = 11.dp, vertical = 4.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
                         Text(
-                            text = phase.label,
-                            color = accent,
-                            fontSize = 9.5.sp,
-                            fontWeight = FontWeight.Bold,
+                            text = label,
+                            color = if (active) Color(0xFFF4F9FF) else Color(0xFF7E9AB8),
+                            fontSize = 8.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
                             fontFamily = FontFamily.Monospace,
                             letterSpacing = 1.sp,
                             maxLines = 1
                         )
                     }
-                    Spacer(modifier = Modifier.width(4.dp))
-                    DualChannelVoiceWaveform(
-                        primary = primary,
-                        secondary = secondary,
-                        phase = wavePhase,
-                        barCount = 24,
-                        height = 26.dp,
-                        voiceLevelProvider = if (config.voiceSyncedGlowEnabled) voiceLevelProvider else ({ 0.22f }),
-                        modifier = Modifier.weight(1f)
+                }
+            }
+
+            Spacer(Modifier.height(6.dp))
+
+            // D. BOTTOM SEAMLESS FULL-WIDTH GLOW-HALO WAVEFORM (NO MIC BUTTON)
+            MirrorGlowVoiceWaveform(
+                primary = primary,
+                secondary = secondary,
+                phase = wavePhase,
+                barCount = 46,
+                height = 46.dp,
+                voiceLevelProvider = if (config.voiceSyncedGlowEnabled) voiceLevelProvider else ({ 0.20f })
+            )
+            Text(
+                text = phase.label,
+                color = accent,
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace,
+                letterSpacing = 2.4.sp
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun WebIntelSpotlightPanel(
+    card: JarvisHudCardData?,
+    primary: Color,
+    secondary: Color,
+    accent: Color,
+    glassColor: Color,
+    glassOpacity: Float,
+    pulse: Float,
+    sweep: Float,
+    onOpenUrl: (String) -> Unit
+) {
+    var expanded by remember(card?.id) { mutableStateOf(false) }
+    var heroBitmap by remember(card?.imageUrl) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(card?.imageUrl) {
+        val url = card?.imageUrl.orEmpty()
+        heroBitmap = if (url.isNotBlank()) JarvisHudLiveDataEngine.loadThumbnail(url) else null
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .jarvisGlassFrame(primary, secondary, accent, glassColor, glassOpacity, cutCornerDp = 16.dp, drawBrackets = true, scanSweep = sweep)
+            .clickable { expanded = !expanded }
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(6.dp).clip(CircleShape).background(Color(0xFFFFB300)))
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = if (card?.isResolvingMedia == true) "FETCHING LIVE SOURCE..." else "WEB INTELLIGENCE",
+                color = Color(0xFFFFB300),
+                fontSize = 9.sp,
+                fontWeight = FontWeight.ExtraBold,
+                fontFamily = FontFamily.Monospace,
+                letterSpacing = 1.sp,
+                modifier = Modifier.weight(1f)
+            )
+            if (card != null && card.sources.isNotEmpty()) {
+                Text(
+                    text = "${card.sources.size} SRC",
+                    color = accent,
+                    fontSize = 8.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace
+                )
+            }
+        }
+
+        // 16:9 REAL PHOTO HERO BANNER (with shimmer scan while loading; AI chip only if no real image exists)
+        val bmp = heroBitmap
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(176.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(
+                    Brush.linearGradient(
+                        listOf(Color(0xFF041022), Color(0xFF0B1F3A), Color(0xFF061124))
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
+                )
+                .border(1.dp, primary.copy(alpha = 0.45f), RoundedCornerShape(12.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            when {
+                bmp != null -> {
+                    Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = card?.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    // Subtle lower obsidian gradient for headline readability
                     Box(
                         modifier = Modifier
-                            .size(28.dp)
-                            .clip(CircleShape)
-                            .clickable { onMinimize() },
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color.Transparent, Color.Transparent, Color(0xCC02060F))
+                                )
+                            )
+                    )
+                }
+                card?.isResolvingMedia == true -> {
+                    val shift = if (sweep >= 0f) sweep else pulse
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        Color(0xFF041022),
+                                        primary.copy(alpha = 0.16f + shift * 0.10f),
+                                        secondary.copy(alpha = 0.12f),
+                                        Color(0xFF041022)
+                                    )
+                                )
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
-                        Canvas(modifier = Modifier.size(12.dp)) {
-                            drawLine(Color(0xFFC7DAEE), Offset(0f, size.height / 2f), Offset(size.width, size.height / 2f), 2.dp.toPx(), StrokeCap.Round)
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            IsometricAiChip3D(64.dp, primary, secondary, accent, pulse)
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = "RESOLVING VERIFIED MEDIA...",
+                                color = accent,
+                                fontSize = 8.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace,
+                                letterSpacing = 1.sp
+                            )
                         }
                     }
-                    Box(
-                        modifier = Modifier
-                            .size(28.dp)
-                            .clip(CircleShape)
-                            .clickable { onDismiss() },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_close),
-                            contentDescription = "Close HUD",
-                            tint = Color(0xFFC7DAEE),
-                            modifier = Modifier.size(14.dp)
-                        )
-                    }
                 }
-
-                // Minimal Live Local Clock + Date + Device Spec Tag (never crowds header icons)
-                Spacer(modifier = Modifier.height(5.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "$clockText  •  $dateText",
-                        color = accent.copy(alpha = 0.88f),
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace,
-                        maxLines = 1
-                    )
-                    val devLine = listOf(telemetry.deviceModel, telemetry.androidVersion)
-                        .filter { it.isNotBlank() }
-                        .joinToString(" • ")
-                    if (devLine.isNotBlank()) {
+                else -> {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        IsometricAiChip3D(72.dp, primary, secondary, accent, pulse)
+                        Spacer(Modifier.height(6.dp))
                         Text(
-                            text = devLine,
+                            text = if (card == null) "ASK VENOM TO SEARCH THE WEB" else "TEXT-ONLY SOURCE",
                             color = Color(0xFF8AA8C7),
                             fontSize = 8.5.sp,
                             fontFamily = FontFamily.Monospace,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(start = 8.dp)
+                            letterSpacing = 1.sp
                         )
                     }
                 }
             }
+        }
 
-            // B. CENTRAL 3D V-SHAPED ARC REACTOR (respects config.arcReactorFxEnabled — PR #36 Bug #2 fix!)
-            if (config.arcReactorFxEnabled) {
-                ArcReactorVEmblemCore(
-                    size = 186.dp,
-                    primary = primary,
-                    secondary = secondary,
-                    accent = accent,
-                    rotationAngleDeg = reactorAngle,
-                    pulse = pulse,
-                    showAzimuthDials = config.scanlineAndBracketsEnabled,
-                    showParticles = config.particlesEnabled,
-                    voiceLevelProvider = if (config.voiceSyncedGlowEnabled) voiceLevelProvider else ({ 0.22f })
-                )
-            } else {
-                LightweightReactorDot(
-                    size = 112.dp,
-                    primary = primary,
-                    secondary = secondary,
-                    pulse = pulse
+        if (card != null) {
+            Text(
+                text = card.title,
+                color = Color(0xFFF4F9FF),
+                fontSize = 16.sp,
+                fontWeight = FontWeight.ExtraBold,
+                lineHeight = 20.sp,
+                maxLines = if (expanded) 4 else 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (card.body.isNotBlank()) {
+                Text(
+                    text = card.body,
+                    color = Color(0xFFD1E3F5),
+                    fontSize = 12.5.sp,
+                    lineHeight = 17.5.sp,
+                    maxLines = if (expanded) 14 else 4,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-
-            // C. WEB INTELLIGENCE / RESPONSE CARD (Real thumbnail + full readable summary + clickable Sources)
-            if (displayCard != null && config.isCardTypeEnabled(displayCard.type)) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .jarvisGlassFrame(
-                            primary = primary,
-                            secondary = secondary,
-                            accent = accent,
-                            glassColor = glassColor,
-                            glassOpacity = config.glassOpacity.coerceAtLeast(0.88f),
-                            cutCornerDp = 16.dp,
-                            drawBrackets = config.scanlineAndBracketsEnabled,
-                            scanSweep = if (config.scanlineAndBracketsEnabled) sweep else -1f
-                        )
-                        .clickable { webExpanded = !webExpanded }
-                        .padding(12.dp)
+            if (card.sources.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        val thumb = cachedThumb
-                        if (thumb != null) {
-                            Image(
-                                bitmap = thumb.asImageBitmap(),
-                                contentDescription = displayCard.title,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(68.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .border(1.dp, primary.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
-                            )
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .size(58.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(Color(0x66061326))
-                                    .border(0.8.dp, primary.copy(alpha = 0.38f), RoundedCornerShape(10.dp)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                IsometricAiChip3D(48.dp, primary, secondary, accent, pulse)
-                            }
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = displayCard.title,
-                                color = Color(0xFFF4F9FF),
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = if (webExpanded) 3 else 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(modifier = Modifier.height(3.dp))
-                            if (displayCard.body.isNotBlank()) {
-                                Text(
-                                    text = displayCard.body,
-                                    color = Color(0xFFD1E2F4),
-                                    fontSize = 11.5.sp,
-                                    lineHeight = 15.sp,
-                                    maxLines = if (webExpanded) 10 else 4,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-
-                    // Clickable verified Source chips
-                    if (displayCard.sources.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                    card.sources.take(4).forEach { src ->
+                        val dom = JarvisHudCardClassifier.extractDomain(src.url)
+                            .takeUnless { it == "vertexaisearch.cloud.google.com" }
+                            ?: src.title.take(22)
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(secondary.copy(alpha = 0.22f))
+                                .border(0.9.dp, primary.copy(alpha = 0.58f), RoundedCornerShape(999.dp))
+                                .clickable { onOpenUrl(src.url) }
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            displayCard.sources.take(4).forEach { src ->
-                                val dom = JarvisHudCardClassifier.extractDomain(src.url).ifBlank { src.title.take(20) }
-                                Row(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .background(secondary.copy(alpha = 0.18f))
-                                        .border(0.8.dp, primary.copy(alpha = 0.50f), RoundedCornerShape(999.dp))
-                                        .clickable { onOpenUrl(src.url) }
-                                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(painterResource(R.drawable.ic_external_link), null, tint = accent, modifier = Modifier.size(10.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(dom, color = Color(0xFFF0F7FF), fontSize = 9.5.sp, maxLines = 1)
-                                }
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = displayCard.subtitle.ifBlank { displayCard.tag },
-                            color = Color(0xFF93ADC9),
-                            fontSize = 8.5.sp,
-                            fontFamily = FontFamily.Monospace,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (displayCard.isLiveIndicator) {
-                            Box(Modifier.size(5.dp).clip(CircleShape).background(Color(0xFFFFB300)))
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                text = "LIVE INTELLIGENCE",
-                                color = Color(0xFFFFB300),
-                                fontSize = 8.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace,
-                                maxLines = 1,
-                                softWrap = false
-                            )
+                            Icon(painterResource(R.drawable.ic_external_link), null, tint = accent, modifier = Modifier.size(11.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text(dom, color = Color(0xFFF4F9FF), fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                     }
                 }
             }
+        } else {
+            Text(
+                text = "Ask any live question by voice (e.g. \"India ka PM kaun hai\" or \"SpaceX Starship latest\") or test right inside JARVIS HUD Studio.",
+                color = Color(0xFF9EB8D4),
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
+            )
+        }
+    }
+}
 
-            // D & E. 3D DOT-MATRIX GLOBE + CURVED SMOKED-GLASS REAL SYSTEM DIAGNOSTICS BRACKETS
+@Composable
+private fun LocationRadarSpotlightPanel(
+    location: ExactLocationCardState?,
+    primary: Color,
+    secondary: Color,
+    accent: Color,
+    glassColor: Color,
+    glassOpacity: Float,
+    rotationDeg: Float,
+    pulse: Float,
+    sweep: Float,
+    onOpenUrl: (String) -> Unit
+) {
+    val lat = location?.latitude
+    val lon = location?.longitude
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .jarvisGlassFrame(primary, secondary, accent, glassColor, glassOpacity, cutCornerDp = 16.dp, drawBrackets = true, scanSweep = sweep)
+            .clickable(enabled = location?.mapsUrl?.isNotBlank() == true) { location?.mapsUrl?.let(onOpenUrl) }
+            .padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        GridCardHeader("LOCATION RADAR", R.drawable.ic_location_pin, primary, accent)
+        Box(contentAlignment = Alignment.Center) {
+            HolographicEarthGlobe3D(
+                size = 188.dp,
+                primary = primary,
+                secondary = secondary,
+                accent = accent,
+                rotationDeg = rotationDeg,
+                pulse = pulse,
+                targetLat = lat,
+                targetLon = lon,
+                showRadarSweep = true
+            )
+            Canvas(modifier = Modifier.size(188.dp)) {
+                val start = Offset(size.width * 0.50f, size.height * 0.48f)
+                val elbow = Offset(size.width * 0.72f, size.height * 0.84f)
+                val end = Offset(size.width * 0.96f, size.height * 0.84f)
+                drawLine(accent.copy(alpha = 0.78f), start, elbow, 1.2.dp.toPx(), StrokeCap.Round)
+                drawLine(primary.copy(alpha = 0.88f), elbow, end, 1.2.dp.toPx(), StrokeCap.Round)
+            }
+        }
+        val locTitle = when {
+            location != null && location.village.isNotBlank() && location.city.isNotBlank() && !location.village.equals(location.city, true) ->
+                "${location.village}, ${location.city}".uppercase()
+            location != null && location.city.isNotBlank() && location.state.isNotBlank() ->
+                "${location.city}, ${location.state}".uppercase()
+            location != null && location.formattedLocation.isNotBlank() -> location.formattedLocation.uppercase()
+            else -> "GPS STANDBY"
+        }
+        Text(locTitle, color = Color(0xFFF4F9FF), fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, fontFamily = FontFamily.Monospace, textAlign = TextAlign.Center)
+        Text(
+            text = if (lat != null && lon != null) JarvisHudCardClassifier.formatCoordinates(lat, lon) else "Grant Location & ask Venom where you are",
+            color = accent,
+            fontSize = 10.5.sp,
+            fontFamily = FontFamily.Monospace
+        )
+        location?.formattedLocation?.takeIf { it.isNotBlank() }?.let { fmtLoc ->
+            Text(
+                text = fmtLoc,
+                color = Color(0xFFC7DAED),
+                fontSize = 11.sp,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (location?.mapsUrl?.isNotBlank() == true) {
             Row(
                 modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(primary.copy(alpha = 0.18f))
+                    .border(0.9.dp, primary.copy(alpha = 0.65f), RoundedCornerShape(999.dp))
+                    .padding(horizontal = 12.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(painterResource(R.drawable.ic_external_link), null, tint = accent, modifier = Modifier.size(11.dp))
+                Spacer(Modifier.width(5.dp))
+                Text("OPEN IN MAPS", color = Color(0xFFF4F9FF), fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold, fontFamily = FontFamily.Monospace)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SystemDiagnosticsSpotlightPanel(
+    telemetry: JarvisTelemetrySnapshot,
+    activeCard: JarvisHudCardData?,
+    primary: Color,
+    secondary: Color,
+    accent: Color,
+    glassColor: Color,
+    glassOpacity: Float,
+    sweep: Float
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .jarvisGlassFrame(primary, secondary, accent, glassColor, glassOpacity, cutCornerDp = 16.dp, drawBrackets = true, scanSweep = sweep)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        GridCardHeader("SYSTEM & THERMAL DIAGNOSTICS", R.drawable.ic_layers, primary, accent)
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            HolographicCircularGauge(
+                label = if (telemetry.isCharging) "BAT⚡" else "BAT",
+                valueText = telemetry.batteryPct?.let { "$it%" } ?: "--",
+                fraction = (telemetry.batteryPct ?: 0) / 100f,
+                primary = primary,
+                secondary = secondary,
+                isAlert = telemetry.isBatteryAlert,
+                size = 76.dp
+            )
+            HolographicCircularGauge(
+                label = "TEMP",
+                valueText = telemetry.tempC?.let { "${String.format(Locale.US, "%.1f", it)}°C" } ?: "--",
+                fraction = telemetry.tempC?.let { ((it - 20f) / 40f).coerceIn(0.05f, 1f) } ?: 0f,
+                primary = primary,
+                secondary = secondary,
+                isAlert = telemetry.isTempAlert,
+                size = 76.dp
+            )
+            HolographicCircularGauge(
+                label = "RAM",
+                valueText = telemetry.ramUsedPct?.let { "$it%" } ?: "--",
+                fraction = (telemetry.ramUsedPct ?: 0) / 100f,
+                primary = primary,
+                secondary = secondary,
+                isAlert = telemetry.isRamAlert,
+                size = 76.dp
+            )
+            HolographicCircularGauge(
+                label = "DISK",
+                valueText = telemetry.storageUsedPct?.let { "$it%" } ?: "--",
+                fraction = (telemetry.storageUsedPct ?: 0) / 100f,
+                primary = primary,
+                secondary = secondary,
+                isAlert = telemetry.isStorageAlert,
+                size = 76.dp
+            )
+        }
+        DiagnosticBarMetric(
+            label = "MEMORY (RAM)",
+            valueText = if (telemetry.ramUsedGb != null && telemetry.ramTotalGb != null) {
+                "${String.format(Locale.US, "%.1f / %.1f GB", telemetry.ramUsedGb, telemetry.ramTotalGb)} (${telemetry.ramUsedPct ?: 0}%)"
+            } else "--",
+            fraction = (telemetry.ramUsedPct ?: 0) / 100f,
+            primary = if (telemetry.isRamAlert) Color(0xFFFFB300) else primary,
+            secondary = secondary
+        )
+        DiagnosticBarMetric(
+            label = "INTERNAL STORAGE",
+            valueText = if (telemetry.storageUsedGb != null && telemetry.storageTotalGb != null) {
+                "${JarvisHudCardClassifier.formatGb(telemetry.storageFreeGb ?: 0f)} FREE / ${JarvisHudCardClassifier.formatGb(telemetry.storageTotalGb)}"
+            } else "--",
+            fraction = (telemetry.storageUsedPct ?: 0) / 100f,
+            primary = if (telemetry.isStorageAlert) Color(0xFFFFB300) else accent,
+            secondary = secondary
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color(0x55061528))
+                .border(0.8.dp, primary.copy(alpha = 0.30f), RoundedCornerShape(10.dp))
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(0.9f)) {
+                Text("NETWORK • ${telemetry.networkLabel.uppercase(Locale.ENGLISH)}", color = Color(0xFFF4F9FF), fontSize = 9.5.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                Text("PING ${telemetry.pingMs?.let { "${it} ms" } ?: "--"}", color = accent, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+            }
+            PingSparklineCanvas(telemetry.pingHistory, primary, secondary, Modifier.weight(1f).height(24.dp))
+        }
+        val devLine = listOf(telemetry.deviceModel, telemetry.androidVersion).filter { it.isNotBlank() }.joinToString("  •  ")
+        if (devLine.isNotBlank()) {
+            Text(devLine, color = Color(0xFF93ADC9), fontSize = 9.5.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (activeCard != null && activeCard.body.isNotBlank()) {
+            Box(
+                modifier = Modifier
                     .fillMaxWidth()
-                    .height(178.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0x5507172C))
+                    .border(0.8.dp, secondary.copy(alpha = 0.42f), RoundedCornerShape(10.dp))
+                    .padding(10.dp)
             ) {
-                // Left smoked-glass curved bracket: Battery + Temp + Storage
-                Column(
-                    modifier = Modifier
-                        .weight(0.95f)
-                        .jarvisGlassFrame(
-                            primary = primary,
-                            secondary = secondary,
-                            accent = accent,
-                            glassColor = glassColor,
-                            glassOpacity = 0.88f,
-                            cutCornerDp = 12.dp,
-                            drawBrackets = false
-                        )
-                        .padding(horizontal = 8.dp, vertical = 9.dp),
-                    verticalArrangement = Arrangement.spacedBy(7.dp)
-                ) {
-                    DiagnosticBarMetric(
-                        label = if (telemetry.isCharging) "BAT ⚡" else "BATTERY",
-                        valueText = telemetry.batteryPct?.let { "$it%" } ?: "--",
-                        fraction = (telemetry.batteryPct ?: 0) / 100f,
-                        primary = if (telemetry.isBatteryAlert) Color(0xFFFFB300) else primary,
-                        secondary = secondary
-                    )
-                    DiagnosticBarMetric(
-                        label = "TEMP",
-                        valueText = telemetry.tempC?.let { "${it.toInt()}°C" } ?: "--",
-                        fraction = telemetry.tempC?.let { ((it - 20f) / 40f).coerceIn(0.05f, 1f) } ?: 0f,
-                        primary = if (telemetry.isTempAlert) Color(0xFFFFB300) else primary,
-                        secondary = secondary
-                    )
-                    DiagnosticBarMetric(
-                        label = "STORAGE",
-                        valueText = if (telemetry.storageUsedGb != null && telemetry.storageTotalGb != null) {
-                            "${telemetry.storageUsedPct ?: 0}% • ${JarvisHudCardClassifier.formatGb(telemetry.storageFreeGb ?: 0f)} free"
-                        } else "--",
-                        fraction = (telemetry.storageUsedPct ?: 0) / 100f,
-                        primary = if (telemetry.isStorageAlert) Color(0xFFFFB300) else accent,
-                        secondary = secondary
-                    )
-                }
-
-                // Center smooth dot-matrix 3D Earth Globe + angled glowing leader line to GPS readout
-                val loc = location
-                val locLat = loc?.latitude
-                val locLon = loc?.longitude
-                Column(
-                    modifier = Modifier
-                        .weight(1.18f)
-                        .clickable(enabled = loc?.mapsUrl?.isNotBlank() == true) {
-                            loc?.mapsUrl?.let(onOpenUrl)
-                        },
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        HolographicEarthGlobe3D(
-                            size = 136.dp,
-                            primary = primary,
-                            secondary = secondary,
-                            accent = accent,
-                            rotationDeg = reactorAngle * 0.42f,
-                            pulse = pulse,
-                            targetLat = locLat,
-                            targetLon = locLon,
-                            showRadarSweep = true
-                        )
-                        // Angled glowing leader tick indicating live GPS lock
-                        Canvas(modifier = Modifier.size(136.dp)) {
-                            val start = Offset(size.width * 0.50f, size.height * 0.48f)
-                            val elbow = Offset(size.width * 0.72f, size.height * 0.86f)
-                            val end = Offset(size.width * 0.96f, size.height * 0.86f)
-                            drawLine(accent.copy(alpha = 0.75f), start, elbow, 1.dp.toPx(), StrokeCap.Round)
-                            drawLine(primary.copy(alpha = 0.85f), elbow, end, 1.dp.toPx(), StrokeCap.Round)
-                        }
-                    }
-                    val locTitle = when {
-                        loc != null && loc.village.isNotBlank() && loc.city.isNotBlank() && !loc.village.equals(loc.city, true) ->
-                            "${loc.village}, ${loc.city}".uppercase()
-                        loc != null && loc.city.isNotBlank() && loc.state.isNotBlank() ->
-                            "${loc.city}, ${loc.state}".uppercase()
-                        loc != null && loc.formattedLocation.isNotBlank() -> loc.formattedLocation.uppercase()
-                        else -> "GPS STANDBY"
-                    }
-                    Text(
-                        text = locTitle,
-                        color = Color(0xFFF4F9FF),
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = if (locLat != null && locLon != null) {
-                            JarvisHudCardClassifier.formatCoordinates(locLat, locLon)
-                        } else "Awaiting GPS fix",
-                        color = accent.copy(alpha = 0.86f),
-                        fontSize = 8.sp,
-                        fontFamily = FontFamily.Monospace,
-                        maxLines = 1
-                    )
-                }
-
-                // Right smoked-glass curved bracket: RAM (GB + %) + Network + Ping sparkline
-                Column(
-                    modifier = Modifier
-                        .weight(0.95f)
-                        .jarvisGlassFrame(
-                            primary = primary,
-                            secondary = secondary,
-                            accent = accent,
-                            glassColor = glassColor,
-                            glassOpacity = 0.88f,
-                            cutCornerDp = 12.dp,
-                            drawBrackets = false
-                        )
-                        .padding(horizontal = 8.dp, vertical = 9.dp),
-                    verticalArrangement = Arrangement.spacedBy(7.dp)
-                ) {
-                    DiagnosticBarMetric(
-                        label = "RAM",
-                        valueText = if (telemetry.ramUsedGb != null && telemetry.ramTotalGb != null) {
-                            "${telemetry.ramUsedPct ?: 0}% (${String.format(Locale.US, "%.1f/%.1fG", telemetry.ramUsedGb, telemetry.ramTotalGb)})"
-                        } else telemetry.ramUsedPct?.let { "$it%" } ?: "--",
-                        fraction = (telemetry.ramUsedPct ?: 0) / 100f,
-                        primary = if (telemetry.isRamAlert) Color(0xFFFFB300) else primary,
-                        secondary = secondary
-                    )
-                    Column {
-                        Text(
-                            text = "NETWORK",
-                            color = Color(0xFF8FB0CE),
-                            fontSize = 8.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace
-                        )
-                        Text(
-                            text = telemetry.networkLabel.uppercase(Locale.ENGLISH),
-                            color = if (telemetry.networkLabel.equals("Offline", true)) Color(0xFFFF4D6D) else Color(0xFFF4F9FF),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontFamily = FontFamily.Monospace,
-                            maxLines = 1
-                        )
-                    }
-                    Column {
-                        Text(
-                            text = "PING ${telemetry.pingMs?.let { "${it}ms" } ?: "--"}",
-                            color = if ((telemetry.pingMs ?: 0) >= 180) Color(0xFFFFB300) else accent,
-                            fontSize = 8.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        PingSparklineCanvas(telemetry.pingHistory, primary, secondary, Modifier.fillMaxWidth().height(16.dp))
-                    }
-                }
-            }
-
-            // F. NIGHT-AWARE WEATHER HOLOGRAM CAPSULE (clean vertical divider before 4 hourly slots)
-            if (config.showWeatherCards) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .jarvisGlassFrame(
-                            primary = primary,
-                            secondary = secondary,
-                            accent = accent,
-                            glassColor = glassColor,
-                            glassOpacity = config.glassOpacity.coerceAtLeast(0.88f),
-                            cutCornerDp = 14.dp,
-                            drawBrackets = false
-                        )
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    HolographicWeatherRainGlyph(
-                        kind = weather.kind,
-                        size = 38.dp,
-                        primary = primary,
-                        secondary = secondary,
-                        phase = wavePhase,
-                        isNight = weather.isNight
-                    )
-                    Column(modifier = Modifier.width(78.dp)) {
-                        Text(
-                            text = weather.tempC?.let { "$it°C" } ?: "--°",
-                            color = Color(0xFFF4F9FF),
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontFamily = FontFamily.Monospace
-                        )
-                        Text(
-                            text = if (weather.hasLiveData) weather.conditionLabel else weather.statusText.uppercase(),
-                            color = Color(0xFF9EB8D4),
-                            fontSize = 8.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    // Clean vertical divider before hourly strip
-                    Box(
-                        modifier = Modifier
-                            .width(1.dp)
-                            .height(34.dp)
-                            .background(Brush.verticalGradient(listOf(Color.Transparent, primary.copy(alpha = 0.55f), Color.Transparent)))
-                    )
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        horizontalArrangement = Arrangement.SpaceEvenly
-                    ) {
-                        weather.hourly.take(4).forEach { slot ->
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(slot.hourLabel, color = Color(0xFF8EA7C2), fontSize = 8.sp, fontFamily = FontFamily.Monospace)
-                                Spacer(modifier = Modifier.height(1.dp))
-                                HolographicWeatherRainGlyph(slot.kind, 18.dp, primary, secondary, wavePhase, isNight = slot.isNight)
-                                Text("${slot.tempC}°", color = Color(0xFFF4F9FF), fontSize = 9.5.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-                            }
-                        }
-                    }
-                }
-            }
-
-            // G. BOTTOM SEAMLESS FULL-WIDTH GLOW-HALO WAVEFORM (NO MIC BUTTON!)
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                MirrorGlowVoiceWaveform(
-                    primary = primary,
-                    secondary = secondary,
-                    phase = wavePhase,
-                    barCount = 44,
-                    height = 50.dp,
-                    voiceLevelProvider = if (config.voiceSyncedGlowEnabled) voiceLevelProvider else ({ 0.20f })
-                )
-                Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = phase.label,
-                    color = accent,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace,
-                    letterSpacing = 2.sp
+                    text = activeCard.body,
+                    color = Color(0xFFDCECFB),
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp
                 )
             }
         }
@@ -753,8 +1016,141 @@ fun JarvisFullScreenOverlayContent(
 }
 
 @Composable
+private fun WeatherSpotlightPanel(
+    weather: JarvisWeatherSnapshot,
+    locationLabel: String,
+    primary: Color,
+    secondary: Color,
+    accent: Color,
+    glassColor: Color,
+    glassOpacity: Float,
+    wavePhase: Float,
+    sweep: Float
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .jarvisGlassFrame(primary, secondary, accent, glassColor, glassOpacity, cutCornerDp = 16.dp, drawBrackets = true, scanSweep = sweep)
+            .padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        GridCardHeader("ATMOSPHERIC TELEMETRY", R.drawable.ic_bolt, primary, accent)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            HolographicWeatherRainGlyph(weather.kind, 84.dp, primary, secondary, wavePhase, isNight = weather.isNight)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = weather.tempC?.let { "$it°C" } ?: "--°",
+                    color = Color(0xFFF4F9FF),
+                    fontSize = 36.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontFamily = FontFamily.Monospace
+                )
+                Text(
+                    text = if (weather.hasLiveData) weather.conditionLabel else weather.statusText.uppercase(),
+                    color = accent,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace
+                )
+                if (locationLabel.isNotBlank()) {
+                    Text(locationLabel.uppercase(), color = Color(0xFF9EB8D4), fontSize = 9.5.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            Text("HUMIDITY ${weather.humidityPct?.let { "$it%" } ?: "--"}", color = Color(0xFFCDE0F3), fontSize = 9.5.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+            Text("WIND ${weather.windKph?.let { "$it km/h" } ?: "--"}", color = Color(0xFFCDE0F3), fontSize = 9.5.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+        }
+        if (weather.hourly.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0x55061528))
+                    .border(0.8.dp, primary.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                    .padding(vertical = 10.dp, horizontal = 6.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                weather.hourly.take(4).forEach { slot ->
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(slot.hourLabel, color = Color(0xFF93ADC9), fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                        HolographicWeatherRainGlyph(slot.kind, 24.dp, primary, secondary, wavePhase, isNight = slot.isNight)
+                        Text("${slot.tempC}°C", color = Color(0xFFF4F9FF), fontSize = 10.5.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ResponseSpotlightPanel(
+    card: JarvisHudCardData?,
+    primary: Color,
+    secondary: Color,
+    accent: Color,
+    glassColor: Color,
+    glassOpacity: Float,
+    pulse: Float,
+    sweep: Float,
+    onOpenUrl: (String) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .jarvisGlassFrame(primary, secondary, accent, glassColor, glassOpacity, cutCornerDp = 16.dp, drawBrackets = true, scanSweep = sweep)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        GridCardHeader(card?.tag ?: "HOLO // RESPONSE", R.drawable.ic_spark, primary, accent)
+        Text(
+            text = card?.title ?: "VENOM AI",
+            color = Color(0xFFF4F9FF),
+            fontSize = 16.sp,
+            fontWeight = FontWeight.ExtraBold
+        )
+        Text(
+            text = card?.body?.ifBlank { card.subtitle } ?: "Standing by for live voice command.",
+            color = Color(0xFFD5E7FA),
+            fontSize = 13.5.sp,
+            lineHeight = 19.sp
+        )
+        if (card != null && card.sources.isNotEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                card.sources.take(4).forEach { src ->
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(secondary.copy(alpha = 0.2f))
+                            .border(0.8.dp, primary.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
+                            .clickable { onOpenUrl(src.url) }
+                            .padding(horizontal = 9.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(painterResource(R.drawable.ic_external_link), null, tint = accent, modifier = Modifier.size(10.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(JarvisHudCardClassifier.extractDomain(src.url), color = Color(0xFFF0F7FF), fontSize = 9.5.sp, maxLines = 1)
+                    }
+                }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(5.dp).clip(CircleShape).background(accent.copy(alpha = 0.55f + pulse * 0.45f)))
+            Spacer(Modifier.width(5.dp))
+            Text("LIVE INTELLIGENCE", color = accent, fontSize = 8.5.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+        }
+    }
+}
+
+@Composable
 private fun LightweightReactorDot(
-    size: androidx.compose.ui.unit.Dp,
+    size: Dp,
     primary: Color,
     secondary: Color,
     pulse: Float
@@ -777,35 +1173,22 @@ private fun DiagnosticBarMetric(
     secondary: Color
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = label,
-            color = Color(0xFF8FB0CE),
-            fontSize = 8.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace,
-            maxLines = 1
-        )
-        Text(
-            text = valueText,
-            color = Color(0xFFF4F9FF),
-            fontSize = 10.sp,
-            fontWeight = FontWeight.ExtraBold,
-            fontFamily = FontFamily.Monospace,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Spacer(modifier = Modifier.height(3.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(label, color = Color(0xFF8FB0CE), fontSize = 8.5.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+            Text(valueText, color = Color(0xFFF4F9FF), fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold, fontFamily = FontFamily.Monospace, maxLines = 1)
+        }
+        Spacer(modifier = Modifier.height(4.dp))
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(3.dp)
+                .height(4.dp)
                 .clip(RoundedCornerShape(999.dp))
                 .background(Color(0x33FFFFFF))
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth(fraction.coerceIn(0f, 1f))
-                    .height(3.dp)
+                    .height(4.dp)
                     .background(Brush.horizontalGradient(listOf(primary, secondary)))
             )
         }
@@ -828,7 +1211,7 @@ private fun PingSparklineCanvas(
                 val y = size.height * (1f - (v / maxP).coerceIn(0.05f, 0.95f))
                 if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
             }
-            drawPath(path, Brush.horizontalGradient(listOf(primary, secondary)), style = Stroke(1.4.dp.toPx(), cap = StrokeCap.Round))
+            drawPath(path, Brush.horizontalGradient(listOf(primary, secondary)), style = Stroke(1.5.dp.toPx(), cap = StrokeCap.Round))
         } else {
             drawLine(primary.copy(alpha = 0.28f), Offset(0f, size.height / 2f), Offset(size.width, size.height / 2f), 1.dp.toPx())
         }
@@ -875,44 +1258,56 @@ fun JarvisComponentGridContent(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .height(222.dp)
+                    .height(228.dp)
                     .jarvisGlassFrame(primary, secondary, accent, glassColor, glassOpacity, cutCornerDp = 12.dp, scanSweep = sweep)
                     .clickable(enabled = wi?.primaryUrl?.isNotBlank() == true) { wi?.primaryUrl?.let(onOpenUrl) }
                     .padding(10.dp)
             ) {
                 GridCardHeader("WEB INTELLIGENCE", R.drawable.ic_spark, primary, accent)
                 Spacer(modifier = Modifier.height(6.dp))
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val bmp = gridThumb
-                    if (bmp != null) {
-                        Image(
-                            bitmap = bmp.asImageBitmap(),
-                            contentDescription = wi?.title,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).border(0.8.dp, primary.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
-                        )
-                    } else {
-                        IsometricAiChip3D(44.dp, primary, secondary, accent, pulse)
+                val bmp = gridThumb
+                if (bmp != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(78.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .border(0.8.dp, primary.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                    ) {
+                        Image(bitmap = bmp.asImageBitmap(), contentDescription = wi?.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                     }
+                    Spacer(modifier = Modifier.height(5.dp))
                     Text(
-                        text = wi?.title?.uppercase() ?: "AWAITING SEARCH",
+                        text = wi?.title?.uppercase() ?: "",
                         color = Color(0xFFF4F9FF),
                         fontSize = 10.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        lineHeight = 12.sp,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        IsometricAiChip3D(44.dp, primary, secondary, accent, pulse)
+                        Text(
+                            text = if (wi?.isResolvingMedia == true) "RESOLVING..." else (wi?.title?.uppercase() ?: "AWAITING SEARCH"),
+                            color = Color(0xFFF4F9FF),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            lineHeight = 12.sp,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = wi?.body?.ifBlank { wi.subtitle }
-                        ?: "Ask Venom to search the web to stream live grounded headlines here.",
+                        ?: "Use the Web Image tester above or ask Venom by voice.",
                     color = Color(0xFFB5CCE4),
                     fontSize = 9.5.sp,
                     lineHeight = 12.5.sp,
-                    maxLines = 4,
+                    maxLines = if (bmp != null) 3 else 4,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
@@ -933,7 +1328,7 @@ fun JarvisComponentGridContent(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .height(222.dp)
+                    .height(228.dp)
                     .jarvisGlassFrame(primary, secondary, accent, glassColor, glassOpacity, cutCornerDp = 12.dp)
                     .padding(10.dp)
             ) {
@@ -986,7 +1381,7 @@ fun JarvisComponentGridContent(
             }
         }
 
-        // Row 2: LOCATION RADAR + SYSTEM TELEMETRY (2x2 Gauges + Storage/Ping)
+        // Row 2: LOCATION RADAR + SYSTEM TELEMETRY
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             val radarLoc = location
             val radarLat = radarLoc?.latitude
@@ -1227,8 +1622,6 @@ private fun GridCardHeader(
 
 /**
  * Compact floating holographic result card / minimized capsule over any Android app.
- * - PR #36 Bug #1 fix: uses real `weatherSnapshot.kind` & `weatherSnapshot.isNight` instead of hardcoded RAIN!
- * - Tapping the minimized capsule restores FULL_SCREEN_JARVIS without overwriting saved preferences!
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -1252,7 +1645,7 @@ fun JarvisHudCardSurface(
     val (pulse, sweep) = rememberHudOscillation()
     val angle = sweep * 360f
     val isCapsule = config.displayMode == JarvisHudDisplayMode.DYNAMIC_CAPSULE ||
-        config.displayMode == JarvisHudDisplayMode.FULL_SCREEN_JARVIS // minimized runtime capsule
+        config.displayMode == JarvisHudDisplayMode.FULL_SCREEN_JARVIS
 
     val resolvedWeatherKind = if (weatherSnapshot.hasLiveData) {
         weatherSnapshot.kind

@@ -114,6 +114,61 @@ class JarvisHudClassifierTest {
         val toggled = cfg.copy(arcReactorFxEnabled = false, autoFadeSeconds = 12)
         assertFalse(toggled.arcReactorFxEnabled)
         assertEquals(12, toggled.autoFadeSeconds)
+        assertEquals(3, cfg.configVersion)
+    }
+
+    @Test
+    fun normalizeEntitySearchQuery_stripsHinglishStopWordsAndPunctuation() {
+        assertEquals("India PM", JarvisHudCardClassifier.normalizeEntitySearchQuery("India ka PM kaun hai?"))
+        assertEquals("SpaceX Starship", JarvisHudCardClassifier.normalizeEntitySearchQuery("Hey Venom, SpaceX Starship latest news batao!"))
+        assertEquals("Taj Mahal", JarvisHudCardClassifier.normalizeEntitySearchQuery("Taj Mahal ke baare mein dikhao"))
+    }
+
+    @Test
+    fun extractOgImageUrl_handlesSecureRelativeProtocolAndJsonLd() {
+        val secureOg = """<meta property="og:image:secure_url" content="https://img.example.com/hero.webp">"""
+        assertEquals("https://img.example.com/hero.webp", JarvisHudLiveDataEngine.extractOgImageUrl(secureOg))
+
+        val twSrc = """<meta name="twitter:image:src" content="https://cdn.example.net/card.jpg">"""
+        assertEquals("https://cdn.example.net/card.jpg", JarvisHudLiveDataEngine.extractOgImageUrl(twSrc))
+
+        val relOg = """<meta property="og:image" content="/assets/cover.png">"""
+        assertEquals("https://example.org/assets/cover.png", JarvisHudLiveDataEngine.extractOgImageUrl(relOg, "https://example.org/news/1"))
+
+        val protoRel = """<meta property="og:image" content="//cdn.example.org/photo.jpg">"""
+        assertEquals("https://cdn.example.org/photo.jpg", JarvisHudLiveDataEngine.extractOgImageUrl(protoRel))
+
+        val jsonLd = """<script type="application/ld+json">{"@type":"NewsArticle","image":["https://media.example.com/story.jpg"]}</script>"""
+        assertEquals("https://media.example.com/story.jpg", JarvisHudLiveDataEngine.extractOgImageUrl(jsonLd))
+
+        val dataUri = """<meta property="og:image" content="data:image/png;base64,abc">"""
+        assertEquals("", JarvisHudLiveDataEngine.extractOgImageUrl(dataUri))
+    }
+
+    @Test
+    fun extractWikipediaSearchResult_prefersResultWithHttpsThumbnail() {
+        val payload = """
+            {
+              "query": {
+                "pages": {
+                  "1": { "index": 1, "title": "PM List", "extract": "List page without photo." },
+                  "2": {
+                    "index": 2,
+                    "title": "Narendra Modi",
+                    "extract": "Prime Minister of India since 2014.",
+                    "thumbnail": { "source": "https://upload.wikimedia.org/modi.jpg" }
+                  }
+                }
+              }
+            }
+        """.trimIndent()
+        val parsed = JarvisHudLiveDataEngine.extractWikipediaSearchResult(payload)
+        assertNotNull(parsed)
+        assertEquals("Narendra Modi", parsed!!.resolvedTitle)
+        assertEquals("https://upload.wikimedia.org/modi.jpg", parsed.imageUrl)
+        assertEquals("en.wikipedia.org", parsed.resolvedDomain)
+        assertEquals("https://en.wikipedia.org/wiki/Narendra_Modi", parsed.resolvedUrl)
+        assertNull(JarvisHudLiveDataEngine.extractWikipediaSearchResult("{malformed"))
     }
 
     @Test

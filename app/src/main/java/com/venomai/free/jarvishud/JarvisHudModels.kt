@@ -230,6 +230,7 @@ data class JarvisMissionStep(
 
 @Serializable
 data class JarvisHudConfig(
+    val configVersion: Int = CURRENT_CONFIG_VERSION,
     val hudEnabled: Boolean = true,
     val showOverOtherApps: Boolean = true,
     val displayMode: JarvisHudDisplayMode = JarvisHudDisplayMode.FULL_SCREEN_JARVIS,
@@ -250,6 +251,9 @@ data class JarvisHudConfig(
     val showCommCards: Boolean = true,
     val showMissionCards: Boolean = true
 ) {
+    companion object {
+        const val CURRENT_CONFIG_VERSION = 3
+    }
     fun resolvedTheme(isPaidPlan: Boolean): JarvisHudThemePreset {
         val requested = JarvisHudThemePreset.fromId(themeId)
         return if (requested.isPaid && !isPaidPlan) JarvisHudThemePreset.CYAN_VIOLET else requested
@@ -284,6 +288,7 @@ data class JarvisHudCardData(
     val longitude: Double? = null,
     val altitudeMeters: Double? = null,
     val primaryUrl: String = "",
+    val isResolvingMedia: Boolean = false,
     val isLiveIndicator: Boolean = false,
     val isPinned: Boolean = false,
     val isError: Boolean = false,
@@ -333,6 +338,30 @@ object JarvisHudCardClassifier {
             low.contains("clear") || low.contains("sunny") -> JarvisWeatherKind.CLEAR
             else -> JarvisWeatherKind.PARTLY_CLOUDY
         }
+    }
+
+    private val HINGLISH_STOP_WORDS = setOf(
+        "kaun", "kya", "kahan", "kaha", "kab", "kaise", "kyun", "hai", "hain", "tha", "thi",
+        "ka", "ki", "ke", "mein", "me", "par", "se", "ko", "batao", "bata", "dikhao", "dikha",
+        "baare", "bare", "mera", "mere", "abhi", "please", "pls", "venom", "hey", "jarvis",
+        "who", "what", "where", "when", "why", "how", "is", "are", "the", "of", "in", "on",
+        "for", "about", "tell", "show", "give", "find", "search", "google", "latest", "news",
+        "update", "today", "current", "aaj", "kiya", "karo", "kr", "do"
+    )
+
+    /**
+     * Normalizes English or Hinglish voice queries (e.g. "India ka PM kaun hai") into clean
+     * entity search keywords ("India PM") for real Wikipedia / web image lookup.
+     */
+    fun normalizeEntitySearchQuery(raw: String): String {
+        val cleaned = raw.replace(Regex("[^\\p{L}\\p{N}\\s'-]"), " ")
+            .trim()
+        val tokens = cleaned.split(Regex("\\s+"))
+            .filter { it.length >= 2 && it.lowercase(java.util.Locale.ROOT) !in HINGLISH_STOP_WORDS }
+        val result = (if (tokens.isNotEmpty()) tokens else cleaned.split(Regex("\\s+")).filter { it.isNotBlank() })
+            .take(5)
+            .joinToString(" ")
+        return result.trim().take(80)
     }
 
     fun extractDomain(url: String): String {

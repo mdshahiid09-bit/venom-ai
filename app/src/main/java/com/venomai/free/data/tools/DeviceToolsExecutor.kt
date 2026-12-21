@@ -92,7 +92,7 @@ class DeviceToolsExecutor(
             "get_time" -> executeGetTime()
             "get_battery" -> executeGetBattery()
             "get_device_info" -> executeGetDeviceInfo()
-            "get_storage_info" -> executeGetStorageInfo()
+            "get_storage_info" -> executeGetStorageInfo(args)
             "get_network_info" -> executeGetNetworkInfo()
             "set_screen_timeout" -> executeSetScreenTimeout(args)
             "set_stream_volume" -> executeSetStreamVolume(args)
@@ -1407,29 +1407,32 @@ class DeviceToolsExecutor(
         }
     }
 
-    private fun executeGetStorageInfo(): ToolExecutionResult {
+    private fun executeGetStorageInfo(args: JsonObject = JsonObject(emptyMap())): ToolExecutionResult {
         return runCatching {
+            val action = args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+            val runDeep = action in setOf("analyze", "analysis", "breakdown", "scan", "full", "deep")
+            if (runDeep) {
+                val report = DeviceDiagnosticsAnalyzer.analyzeDeviceStorage(appContext)
+                val msg = DeviceDiagnosticsAnalyzer.formatStorageReportText(report)
+                val notice = "${DeviceDiagnosticsAnalyzer.formatBytesHuman(report.freeBytes)} free (${report.usedPct}% used)"
+                return@runCatching ToolExecutionResult(responseText = msg, chatNotice = notice)
+            }
             val dataDir = android.os.Environment.getDataDirectory()
             val stat = android.os.StatFs(dataDir.path)
             val totalBytes = stat.totalBytes.coerceAtLeast(1L)
             val availBytes = stat.availableBytes.coerceAtLeast(0L)
             val usedBytes = (totalBytes - availBytes).coerceAtLeast(0L)
-
-            val gbDiv = 1024.0 * 1024.0 * 1024.0
-            val totalGb = totalBytes / gbDiv
-            val availGb = availBytes / gbDiv
-            val usedGb = usedBytes / gbDiv
             val freePct = ((availBytes * 100.0) / totalBytes).toInt().coerceIn(0, 100)
-            val lowFlag = if (freePct < 10 || availGb < 2.0) " [LOW STORAGE WARNING]" else ""
+            val usedPct = (100 - freePct).coerceIn(0, 100)
+            val lowFlag = if (freePct < 10 || (availBytes / (1024.0 * 1024.0 * 1024.0)) < 2.0) " [LOW STORAGE WARNING]" else ""
+            val cacheBytes = runCatching { appContext.cacheDir.walkTopDown().maxDepth(3).filter { it.isFile }.take(300).sumOf { it.length() } }.getOrDefault(0L)
 
-            val msg = String.format(
-                java.util.Locale.US,
-                "Internal Storage: %.2f GB free of %.2f GB (%.2f GB used, %d%% free)%s",
-                availGb, totalGb, usedGb, freePct, lowFlag
-            )
+            val msg = "Internal Storage: ${DeviceDiagnosticsAnalyzer.formatBytesHuman(availBytes)} free of ${DeviceDiagnosticsAnalyzer.formatBytesHuman(totalBytes)} " +
+                "(${DeviceDiagnosticsAnalyzer.formatBytesHuman(usedBytes)} used, $usedPct% used / $freePct% free)$lowFlag | " +
+                "Venom Cache: ${DeviceDiagnosticsAnalyzer.formatBytesHuman(cacheBytes)} (pass action='analyze' for full folder breakdown)"
             ToolExecutionResult(
                 responseText = msg,
-                chatNotice = String.format(java.util.Locale.US, "%.1f GB free (%d%%)", availGb, freePct)
+                chatNotice = "${DeviceDiagnosticsAnalyzer.formatBytesHuman(availBytes)} free ($freePct%)"
             )
         }.getOrElse { e ->
             ToolExecutionResult(
@@ -1930,10 +1933,9 @@ class DeviceToolsExecutor(
 
     private fun executeSmartThermalCoolingGuard(args: JsonObject): ToolExecutionResult {
         val action = args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty().ifBlank { "status" }
-        val snap = com.venomai.free.automation.ThermalCoolingEngine.readSnapshot(appContext)
+        val (snap, fullReport) = DeviceDiagnosticsAnalyzer.readThermalDetails(appContext)
         val tempStr = if (snap.tempCelsius > 0f) String.format(Locale.ENGLISH, "%.1f°C", snap.tempCelsius) else "unavailable"
         val tips = com.venomai.free.automation.ThermalCoolingEngine.buildContextualTips(snap)
-        val chargeStr = if (snap.isCharging) "Charging ON" else "Not charging"
 
         return when (action) {
             "cool_now", "cool", "cooldown", "cool_down" -> {
@@ -1943,21 +1945,27 @@ class DeviceToolsExecutor(
                     stopIdleLinuxEngine = true
                 )
                 ToolExecutionResult(
-                    responseText = "Phone temperature is $tempStr (${snap.thermalStatusLabel}, $chargeStr). Real cooling actions applied: $summary. Cooling tips: $tips.",
+                    responseText = "$fullReport | Actions Applied: $summary",
                     chatNotice = "Cooled ($tempStr)"
                 )
             }
             "resume", "normal" -> {
                 com.venomai.free.automation.ThermalCoolingEngine.resumeFromCoolDown(appContext)
                 ToolExecutionResult(
-                    responseText = "Thermal cool-down paused state cleared; Screen Vision resumed. Current phone temperature: $tempStr (${snap.thermalStatusLabel}).",
+                    responseText = "Thermal cool-down paused state cleared; Screen Vision resumed. Current phone temperature: $tempStr (${snap.thermalStatusLabel}, severity ${snap.severity.label}).",
                     chatNotice = "Thermal resumed ($tempStr)"
+                )
+            }
+            "analyze", "analysis", "report", "details", "full" -> {
+                ToolExecutionResult(
+                    responseText = fullReport,
+                    chatNotice = "$tempStr • ${snap.severity.label}"
                 )
             }
             else -> {
                 ToolExecutionResult(
-                    responseText = "Live phone temperature: $tempStr | OS Thermal Status: ${snap.thermalStatusLabel} | $chargeStr | Cool-Down Active: ${snap.coolDownActive}. Real tips: $tips.",
-                    chatNotice = "$tempStr • ${snap.thermalStatusLabel}"
+                    responseText = fullReport,
+                    chatNotice = "$tempStr • ${snap.thermalStatusLabel} • ${tips.substringBefore(';')}"
                 )
             }
         }

@@ -17,7 +17,7 @@ class HonestCommandExecutionTest {
         val decls = compact.first().jsonObject["functionDeclarations"]!!.jsonArray
         val names = decls.mapNotNull { it.jsonObject["name"]?.jsonPrimitive?.contentOrNull }.toSet()
 
-        assertEquals("All 35 compact essential tools must match real declared tools", 35, names.size)
+        assertEquals("All 39 compact essential tools must match real declared tools", 39, names.size)
         assertTrue("Compact payload must stay under 16,000 chars", compact.toString().length < 16_000)
 
         val requiredCore = listOf(
@@ -25,7 +25,8 @@ class HonestCommandExecutionTest {
             "send_whatsapp_message", "call_contact", "search_contact",
             "set_torch", "set_brightness", "set_volume", "set_wifi",
             "set_bluetooth", "set_dnd", "read_screen_tool", "screen_action_tool",
-            "remember", "list_memories", "web_search_tool"
+            "remember", "list_memories", "web_search_tool",
+            "get_device_info", "get_storage_info", "smart_thermal_cooling_guard", "get_network_info"
         )
         requiredCore.forEach { tool ->
             assertTrue("Compact Live tools must include '$tool'", tool in names)
