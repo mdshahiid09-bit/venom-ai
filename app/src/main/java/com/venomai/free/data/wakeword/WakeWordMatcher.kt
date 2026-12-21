@@ -117,22 +117,51 @@ object WakeWordMatcher {
 
     private val LATIN_CLOSE_PHRASES = setOf(
         "sleep",
+        "go to sleep",
+        "venom sleep",
+        "standby",
         "so jao",
+        "abhi so jao",
+        "so ja",
+        "so jati hoon",
+        "chup ho jao",
         "band ho jao",
+        "ab band ho jao",
         "sleep mode",
         "chale jao",
         "band karo",
+        "band kar do",
         "bye",
         "good night"
     )
 
     private val DEVANAGARI_CLOSE_PHRASES = setOf(
         "सो जाओ",
+        "अभी सो जाओ",
+        "सो जा",
+        "चुप हो जाओ",
+        "वेनम सो जाओ",
+        "स्टैंडबाय",
         "बंद हो जाओ",
         "चले जाओ",
         "बंद करो",
         "गुड नाइट"
     )
+
+    /**
+     * Returns a natural, polite spoken sleep acknowledgement matched to active
+     * persona voice gender and language preference.
+     */
+    fun buildNaturalSleepGoodbye(
+        isFemaleVoice: Boolean,
+        isEnglishMode: Boolean
+    ): String {
+        return when {
+            isEnglishMode -> "Okay, going to sleep."
+            isFemaleVoice -> "ठीक है, मैं सो जाती हूँ।"
+            else -> "ठीक है, मैं सो जाता हूँ।"
+        }
+    }
 
     /**
      * Matches explicit English, Hinglish, and Devanagari voice-close commands with

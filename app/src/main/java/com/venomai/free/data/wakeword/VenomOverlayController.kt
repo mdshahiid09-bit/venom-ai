@@ -16,7 +16,32 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import com.venomai.free.R
+import com.venomai.free.overlay.ui.styles.LocalOverlayMinimizeAction
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -102,13 +127,22 @@ object VenomOverlayController {
 
     private val isKeyboardModeFlow = MutableStateFlow(false)
     private val isDemoModeFlow = MutableStateFlow(false)
+    private val isMinimizedFlow = MutableStateFlow(false)
+    private val isSessionPausedFlow = MutableStateFlow(false)
     private val overrideStyleIdFlow = MutableStateFlow<String?>(null)
     private val activeCallbacksFlow = MutableStateFlow(OverlayActionCallbacks())
     private val isOverlayActive = AtomicBoolean(false)
     private val overlaySessionToken = AtomicLong(0L)
 
+    @Volatile
+    private var lastBubbleX: Int = 24
+    @Volatile
+    private var lastBubbleY: Int = 620
+
     fun isShowing(): Boolean = isOverlayActive.get() || activeComposeView != null
     fun isKeyboardMode(): Boolean = isKeyboardModeFlow.value
+    fun isMinimized(): Boolean = isMinimizedFlow.value
+    fun isSessionPaused(): Boolean = isSessionPausedFlow.value
 
     fun canShowOverlay(context: Context): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -198,6 +232,8 @@ object VenomOverlayController {
         demoWaveJob?.cancel()
         demoWaveJob = null
         isDemoModeFlow.value = false
+        isMinimizedFlow.value = false
+        isSessionPausedFlow.value = false
         overrideStyleIdFlow.value = null
         isKeyboardModeFlow.value = false
         currentAudioLevel = 0.14f
@@ -252,10 +288,16 @@ object VenomOverlayController {
                         stateFlow = _overlayStateFlow,
                         isKeyboardModeFlow = isKeyboardModeFlow,
                         isDemoModeFlow = isDemoModeFlow,
+                        isMinimizedFlow = isMinimizedFlow,
+                        isSessionPausedFlow = isSessionPausedFlow,
                         overrideStyleIdFlow = overrideStyleIdFlow,
                         callbacksFlow = activeCallbacksFlow,
                         voiceLevelProvider = { currentAudioLevel },
-                        onSwipeDismiss = { dismiss("swipe_down") }
+                        onMinimize = { setMinimized(true) },
+                        onExpand = { setMinimized(false) },
+                        onBubbleDrag = { dx, dy -> moveBubbleBy(dx, dy) },
+                        onBubbleDragEnd = { snapBubbleToEdge(appCtx) },
+                        onSwipeMinimize = { setMinimized(true) }
                     )
                 }
             }
@@ -307,15 +349,100 @@ object VenomOverlayController {
 
     fun setKeyboardMode(enabled: Boolean) {
         isKeyboardModeFlow.value = enabled
+        if (enabled && isMinimizedFlow.value) {
+            setMinimized(false)
+        }
         mainHandler.post {
             val view = activeComposeView ?: return@post
             val params = activeLayoutParams ?: return@post
             val wm = windowManager ?: return@post
-            params.flags = if (enabled) {
+            params.flags = if (enabled && !isMinimizedFlow.value) {
                 (params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv())
             } else {
                 (params.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
             }
+            runCatching { wm.updateViewLayout(view, params) }
+        }
+    }
+
+    fun setSessionPaused(paused: Boolean) {
+        isSessionPausedFlow.value = paused
+    }
+
+    fun setMinimized(minimized: Boolean) {
+        if (minimized) {
+            isKeyboardModeFlow.value = false
+        }
+        isMinimizedFlow.value = minimized
+        mainHandler.post {
+            val view = activeComposeView ?: return@post
+            val params = activeLayoutParams ?: return@post
+            val wm = windowManager ?: return@post
+            if (minimized) {
+                val dm = view.resources.displayMetrics
+                val bubbleSizePx = (80 * dm.density).roundToInt()
+                if (lastBubbleX <= 24) {
+                    lastBubbleX = (dm.widthPixels - bubbleSizePx - (12 * dm.density).roundToInt()).coerceAtLeast(0)
+                }
+                if (lastBubbleY <= 0 || lastBubbleY > dm.heightPixels - bubbleSizePx) {
+                    lastBubbleY = (dm.heightPixels * 0.62f).roundToInt()
+                }
+                params.width = WindowManager.LayoutParams.WRAP_CONTENT
+                params.height = WindowManager.LayoutParams.WRAP_CONTENT
+                params.gravity = Gravity.TOP or Gravity.START
+                params.x = lastBubbleX
+                params.y = lastBubbleY
+                params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+            } else {
+                params.width = WindowManager.LayoutParams.MATCH_PARENT
+                params.height = WindowManager.LayoutParams.WRAP_CONTENT
+                params.gravity = Gravity.BOTTOM
+                params.x = 0
+                params.y = 0
+                params.flags = if (isKeyboardModeFlow.value) {
+                    params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+                } else {
+                    params.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                }
+            }
+            runCatching { wm.updateViewLayout(view, params) }
+        }
+    }
+
+    private fun moveBubbleBy(dx: Float, dy: Float) {
+        if (!isMinimizedFlow.value) return
+        mainHandler.post {
+            val view = activeComposeView ?: return@post
+            val params = activeLayoutParams ?: return@post
+            val wm = windowManager ?: return@post
+            val dm = view.resources.displayMetrics
+            val maxX = (dm.widthPixels - view.width).coerceAtLeast(0)
+            val maxY = (dm.heightPixels - view.height).coerceAtLeast(0)
+            params.x = (params.x + dx.roundToInt()).coerceIn(0, maxX)
+            params.y = (params.y + dy.roundToInt()).coerceIn((36 * dm.density).roundToInt(), maxY)
+            lastBubbleX = params.x
+            lastBubbleY = params.y
+            runCatching { wm.updateViewLayout(view, params) }
+        }
+    }
+
+    private fun snapBubbleToEdge(context: Context) {
+        if (!isMinimizedFlow.value) return
+        mainHandler.post {
+            val view = activeComposeView ?: return@post
+            val params = activeLayoutParams ?: return@post
+            val wm = windowManager ?: return@post
+            val dm = context.resources.displayMetrics
+            val marginPx = (10 * dm.density).roundToInt()
+            val bubbleW = view.width.takeIf { it > 0 } ?: (80 * dm.density).roundToInt()
+            val centerX = params.x + bubbleW / 2
+            params.x = if (centerX < dm.widthPixels / 2) {
+                marginPx
+            } else {
+                (dm.widthPixels - bubbleW - marginPx).coerceAtLeast(marginPx)
+            }
+            lastBubbleX = params.x
+            lastBubbleY = params.y
             runCatching { wm.updateViewLayout(view, params) }
         }
     }
@@ -391,6 +518,8 @@ object VenomOverlayController {
         demoWaveJob?.cancel()
         demoWaveJob = null
         isDemoModeFlow.value = false
+        isMinimizedFlow.value = false
+        isSessionPausedFlow.value = false
         overrideStyleIdFlow.value = null
         isKeyboardModeFlow.value = false
         mainHandler.post {
@@ -420,14 +549,22 @@ private fun VenomOverlayHost(
     stateFlow: StateFlow<OverlayState>,
     isKeyboardModeFlow: StateFlow<Boolean>,
     isDemoModeFlow: StateFlow<Boolean>,
+    isMinimizedFlow: StateFlow<Boolean>,
+    isSessionPausedFlow: StateFlow<Boolean>,
     overrideStyleIdFlow: StateFlow<String?>,
     callbacksFlow: StateFlow<OverlayActionCallbacks>,
     voiceLevelProvider: () -> Float,
-    onSwipeDismiss: () -> Unit
+    onMinimize: () -> Unit,
+    onExpand: () -> Unit,
+    onBubbleDrag: (dx: Float, dy: Float) -> Unit,
+    onBubbleDragEnd: () -> Unit,
+    onSwipeMinimize: () -> Unit
 ) {
     val state by stateFlow.collectAsState()
     val isKeyboard by isKeyboardModeFlow.collectAsState()
     val isDemo by isDemoModeFlow.collectAsState()
+    val isMinimized by isMinimizedFlow.collectAsState()
+    val isSessionPaused by isSessionPausedFlow.collectAsState()
     val overrideId by overrideStyleIdFlow.collectAsState()
     val callbacks by callbacksFlow.collectAsState()
     val settings by OverlaySettingsRepository.settingsFlow.collectAsState()
@@ -435,68 +572,241 @@ private fun VenomOverlayHost(
     val style = OverlayStyleRegistry.getOrDefault(overrideId ?: settings.activeStyleId)
     val config = settings.configFor(style.id, style.defaultConfig)
 
+    if (isMinimized) {
+        VenomAnimatedBubble(
+            state = state,
+            isSessionPaused = isSessionPaused,
+            primaryColor = Color(config.primaryColorHex),
+            secondaryColor = Color(config.secondaryColorHex),
+            voiceLevelProvider = voiceLevelProvider,
+            onExpand = onExpand,
+            onDrag = onBubbleDrag,
+            onDragEnd = onBubbleDragEnd
+        )
+        return
+    }
+
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { visible = true }
 
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
-    val dismissThresholdPx = with(LocalDensity.current) { 120.dp.toPx() }
+    val minimizeThresholdPx = with(LocalDensity.current) { 100.dp.toPx() }
 
-    AnimatedVisibility(
-        visible = visible,
-        enter = slideInVertically(
-            initialOffsetY = { it },
-            animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
-        ) + fadeIn(animationSpec = tween(durationMillis = 200))
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(
-                    if (config.backgroundDimEnabled) {
-                        Modifier.background(Color(0x4D000000))
-                    } else {
-                        Modifier
-                    }
-                )
-                .navigationBarsPadding()
-                .imePadding()
-                .padding(horizontal = 10.dp, vertical = 10.dp)
-                .pointerInput(dismissThresholdPx) {
-                    detectVerticalDragGestures(
-                        onDragEnd = {
-                            if (dragOffsetY > dismissThresholdPx) {
-                                onSwipeDismiss()
-                            } else {
-                                dragOffsetY = 0f
-                            }
-                        },
-                        onDragCancel = { dragOffsetY = 0f },
-                        onVerticalDrag = { _, dragAmount ->
-                            dragOffsetY = (dragOffsetY + dragAmount).coerceAtLeast(0f)
-                        }
-                    )
-                }
+    CompositionLocalProvider(LocalOverlayMinimizeAction provides onMinimize) {
+        AnimatedVisibility(
+            visible = visible,
+            enter = slideInVertically(
+                initialOffsetY = { it },
+                animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
+            ) + fadeIn(animationSpec = tween(durationMillis = 200))
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .offset { IntOffset(0, dragOffsetY.roundToInt()) }
+                    .then(
+                        if (config.backgroundDimEnabled) {
+                            Modifier.background(Color(0x4D000000))
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(horizontal = 10.dp, vertical = 10.dp)
+                    .pointerInput(minimizeThresholdPx) {
+                        detectVerticalDragGestures(
+                            onDragEnd = {
+                                if (dragOffsetY > minimizeThresholdPx) {
+                                    dragOffsetY = 0f
+                                    onSwipeMinimize()
+                                } else {
+                                    dragOffsetY = 0f
+                                }
+                            },
+                            onDragCancel = { dragOffsetY = 0f },
+                            onVerticalDrag = { _, dragAmount ->
+                                dragOffsetY = (dragOffsetY + dragAmount).coerceAtLeast(0f)
+                            }
+                        )
+                    }
             ) {
-                val renderParams = OverlayRenderParams(
-                    state = state,
-                    config = config,
-                    voiceLevelProvider = voiceLevelProvider,
-                    isKeyboardMode = isKeyboard,
-                    isContinuousVoiceMode = settings.continuousVoiceMode,
-                    isDemoMode = isDemo,
-                    callbacks = callbacks
-                )
                 Box(
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .offset { IntOffset(0, dragOffsetY.roundToInt()) }
                 ) {
-                    style.renderer(renderParams)
+                    val renderParams = OverlayRenderParams(
+                        state = state,
+                        config = config,
+                        voiceLevelProvider = voiceLevelProvider,
+                        isKeyboardMode = isKeyboard,
+                        isContinuousVoiceMode = settings.continuousVoiceMode,
+                        isDemoMode = isDemo,
+                        isSessionPaused = isSessionPaused,
+                        callbacks = callbacks
+                    )
+                    Box(
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        style.renderer(renderParams)
+                    }
                 }
             }
+        }
+    }
+}
+
+/**
+ * Cool animated circular floating bubble shown when the bottom overlay is minimized.
+ * Supports smooth dragging with edge-snap and 60fps state-reactive neon rings:
+ * - Listening: gentle breathing glow halo
+ * - Speaking: multi-ring audio-reactive ripple wave
+ * - Processing/Thinking: rotating dual-tone shimmer arc
+ * - Paused/Idle: calm dim ring
+ * - Error: soft rose warning ring
+ */
+@Composable
+private fun VenomAnimatedBubble(
+    state: OverlayState,
+    isSessionPaused: Boolean,
+    primaryColor: Color,
+    secondaryColor: Color,
+    voiceLevelProvider: () -> Float,
+    onExpand: () -> Unit,
+    onDrag: (dx: Float, dy: Float) -> Unit,
+    onDragEnd: () -> Unit
+) {
+    val inf = rememberInfiniteTransition(label = "venom_bubble")
+    val rotationDeg by inf.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "bubble_rot"
+    )
+    val pulse by inf.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1500, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "bubble_pulse"
+    )
+
+    val paused = isSessionPaused || state is OverlayState.Idle
+    val ringColorA = when {
+        paused -> Color(0xFF64748B)
+        state is OverlayState.Error -> Color(0xFFFB7185)
+        state is OverlayState.Speaking -> Color(0xFF34D399)
+        state is OverlayState.Executing -> Color(0xFFF59E0B)
+        else -> primaryColor
+    }
+    val ringColorB = when {
+        paused -> Color(0xFF334155)
+        state is OverlayState.Error -> Color(0xFFF43F5E)
+        state is OverlayState.Speaking -> primaryColor
+        else -> secondaryColor
+    }
+
+    Box(
+        modifier = Modifier
+            .size(80.dp)
+            .pointerInput(Unit) {
+                detectDragGestures(
+                    onDragEnd = { onDragEnd() },
+                    onDragCancel = { onDragEnd() },
+                    onDrag = { change, dragAmount ->
+                        change.consume()
+                        onDrag(dragAmount.x, dragAmount.y)
+                    }
+                )
+            }
+            .clickable { onExpand() },
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.size(80.dp)) {
+            val center = Offset(size.width / 2f, size.height / 2f)
+            val baseRadius = size.minDimension * 0.36f
+            val amp = voiceLevelProvider().coerceIn(0.06f, 1f)
+
+            when {
+                paused -> {
+                    drawCircle(
+                        color = ringColorA.copy(alpha = 0.20f),
+                        radius = baseRadius + 4.dp.toPx(),
+                        center = center,
+                        style = Stroke(width = 1.5.dp.toPx())
+                    )
+                }
+                state is OverlayState.Speaking -> {
+                    val r1 = baseRadius + (5f + amp * 10f).dp.toPx()
+                    val r2 = baseRadius + (9f + pulse * 6f + amp * 6f).dp.toPx()
+                    drawCircle(
+                        color = ringColorA.copy(alpha = (0.45f * (1f - pulse * 0.35f)).coerceIn(0.15f, 0.55f)),
+                        radius = r1,
+                        center = center,
+                        style = Stroke(width = 2.4.dp.toPx())
+                    )
+                    drawCircle(
+                        color = ringColorB.copy(alpha = (0.28f * (1f - pulse * 0.4f)).coerceIn(0.08f, 0.35f)),
+                        radius = r2,
+                        center = center,
+                        style = Stroke(width = 1.8.dp.toPx())
+                    )
+                }
+                state is OverlayState.Processing || state is OverlayState.Executing -> {
+                    val arcSize = Size((baseRadius + 6.dp.toPx()) * 2f, (baseRadius + 6.dp.toPx()) * 2f)
+                    val topLeft = Offset(center.x - arcSize.width / 2f, center.y - arcSize.height / 2f)
+                    drawArc(
+                        brush = Brush.sweepGradient(listOf(Color.Transparent, ringColorA, ringColorB)),
+                        startAngle = rotationDeg,
+                        sweepAngle = 250f,
+                        useCenter = false,
+                        topLeft = topLeft,
+                        size = arcSize,
+                        style = Stroke(width = 3.2.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                }
+                else -> {
+                    // Listening / Error gentle breathing glow
+                    val glowR = baseRadius + (4f + pulse * 6f).dp.toPx()
+                    drawCircle(
+                        color = ringColorA.copy(alpha = 0.22f + pulse * 0.18f),
+                        radius = glowR,
+                        center = center,
+                        style = Stroke(width = 2.2.dp.toPx())
+                    )
+                }
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .size(56.dp)
+                .shadow(10.dp, CircleShape, ambientColor = ringColorA, spotColor = ringColorB)
+                .clip(CircleShape)
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(Color(0xFF101C36), Color(0xFF060B18))
+                    )
+                )
+                .border(
+                    width = 2.dp,
+                    brush = Brush.linearGradient(listOf(ringColorA, ringColorB)),
+                    shape = CircleShape
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Image(
+                painter = painterResource(id = R.drawable.venom_official_logo),
+                contentDescription = "Expand Venom AI",
+                contentScale = ContentScale.Fit,
+                alpha = if (paused) 0.55f else 1f,
+                modifier = Modifier.size(34.dp)
+            )
         }
     }
 }
