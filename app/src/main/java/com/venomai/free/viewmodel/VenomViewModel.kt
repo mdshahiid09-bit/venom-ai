@@ -8024,8 +8024,35 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun saveSecretGirlfriendConfig(config: com.venomai.free.secret.SecretGirlfriendConfig) {
-        secretGfStore.save(config)
+        val current = _uiState.value
+        val isPaid = current.licenseState.isAdminLicense() ||
+            current.currentEntitlements().effectivePlan == com.venomai.free.data.model.PlanTier.PRO ||
+            current.currentEntitlements().effectivePlan == com.venomai.free.data.model.PlanTier.MAX
+        if (!isPaid) {
+            val locked = config.copy(enabled = false)
+            secretGfStore.save(locked)
+            _secretGfConfig.value = locked
+            showSnackbar("Secret Settings require an active PRO or MAX plan.")
+            return
+        }
+        val persisted = secretGfStore.save(config)
+        if (!persisted) {
+            showSnackbar("Could not save Secret Settings securely. Please try again.")
+            return
+        }
         _secretGfConfig.value = config
+        if (liveClient.isConnected()) {
+            val promptBlock = com.venomai.free.secret.HumanEmotionEngine.buildSessionPrompt(
+                config = config,
+                isProOrMaxPlan = true,
+                sessionForcedFriendlyDueToMinor = false,
+                mood = com.venomai.free.secret.HumanEmotionEngine.computeMood("", config.lastChatAtMs)
+            )
+            if (promptBlock.isNotBlank()) {
+                liveClient.injectSilentContext(promptBlock)
+            }
+            reconnectLiveWithCurrentState("Secret Settings updated")
+        }
     }
 
     fun setAppLockRealPin(pin: String): Boolean {
