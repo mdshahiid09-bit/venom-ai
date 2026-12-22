@@ -312,7 +312,7 @@ object WhatsAppSecurityShield {
 
         val safeReply = when {
             isScam -> "Sorry, main aise unknown links ya offers par reply nahi karta. Please dobara spam mat bhejiye."
-            isOtpMoney -> "OTP, UPI ya paise ke len-den ke liye direct Shahid se call ya personal baat kar lijiye — main yeh details chat par share nahi kar sakta."
+            isOtpMoney -> "OTP, UPI ya paise ke len-den ke liye direct Shahid se call ya personal baat kar lijiye — main yeh details chat par share nahi kar sakti."
             else -> "Please tameez se baat kijiye. Aapka message owner ko note kara diya gaya hai."
         }
 
