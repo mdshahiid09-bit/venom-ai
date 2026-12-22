@@ -47,4 +47,14 @@ class NoiseTranscriptFilterTest {
         assertFalse(NoiseTranscriptFilter.isNoiseOrGhostTranscript("battery kitni hai"))
         assertFalse(NoiseTranscriptFilter.isNoiseOrGhostTranscript("रुको"))
     }
+
+    @Test
+    fun quotedNoiseAndSpanishHallucinationReply_areBlocked() {
+        assertTrue(NoiseTranscriptFilter.isNoiseOrGhostTranscript("\"qué\""))
+        assertTrue(NoiseTranscriptFilter.isNoiseOrGhostTranscript("'qué'"))
+        assertTrue(NoiseTranscriptFilter.isForeignNoiseReply("¿En qué puedo ayudarte?", "Hinglish"))
+        assertTrue(NoiseTranscriptFilter.isForeignNoiseReply("¿Cómo puedo ayudarte?", "English"))
+        assertFalse(NoiseTranscriptFilter.isForeignNoiseReply("Abhi 1 bajkar 25 minute ho rahe hain.", "Hinglish"))
+        assertFalse(NoiseTranscriptFilter.isForeignNoiseReply("¿En qué puedo ayudarte?", "Spanish"))
+    }
 }

@@ -84,6 +84,8 @@ class GeminiLiveClient(
     @Volatile private var activeResponseId: String? = null
     @Volatile private var activeChunkIndex: Int = 0
     @Volatile private var pendingLocalInterruptRotation: Boolean = false
+    @Volatile private var activeNoiseTurnSuppressed: Boolean = false
+    @Volatile private var activeSelectedLanguage: String = NoiseTranscriptFilter.DEFAULT_LANGUAGE
     @Volatile private var activeModelId: String = DEFAULT_STABLE_LIVE_MODEL
     @Volatile private var lastInteractionStatus: String? = null
     private val interruptGuard = LiveInterruptGuard()
@@ -234,6 +236,7 @@ class GeminiLiveClient(
         )
         val pinnedPriorityBlock = buildString {
             val langPref = NoiseTranscriptFilter.resolveEffectiveLanguage(settings.preferredLanguageId, settings.languageCode)
+            activeSelectedLanguage = langPref
             val effectiveVenomFemale = girlfriendMode.enabled ||
                 !settings.venomGender.equals("male", ignoreCase = true)
             val userGenderLower = userProfile.gender.trim().lowercase()
@@ -338,7 +341,16 @@ class GeminiLiveClient(
                     "NEVER pass conversational filler, greetings, or confirmations (like 'Haan main samajh gaya', 'Okay', 'Main likh raha hoon', 'Here is your message:') into the `text` parameter — put ONLY the exact clean message/note text inside `text`, and speak your short confirmation separately via voice audio."
                 put("systemInstruction", buildJsonObject {
                     put("parts", buildJsonArray {
-                        add(buildJsonObject { put("text", fullSystemPrompt + sessionClockAnchor + keyboardLiveRuleAnchor + com.venomai.free.guardian.HomeGuardianPolicy.SYSTEM_PROMPT_BLOCK) })
+                        val finalLanguageLockAnchor = "\n\n[MANDATORY FINAL LANGUAGE LOCK — 100% ENFORCED]: " +
+                            "Active selected language is ${activeSelectedLanguage}. " +
+                            "Reply ONLY in ${activeSelectedLanguage} on EVERY turn — even if the user speaks another language. " +
+                            (if (activeSelectedLanguage.equals("Hinglish", ignoreCase = true)) {
+                                "Example: if the user asks in English 'What is the time right now?', you MUST answer in natural Hinglish like 'Abhi 1 bajkar 25 minute ho rahe hain.' — NEVER answer in pure English! "
+                            } else {
+                                "NEVER switch away from ${activeSelectedLanguage} unless the user changes the language setting. "
+                            }) +
+                            "If you hear lone foreign/noise words like 'qué', 'aló', 'gracias', or room chatter, stay completely silent."
+                        add(buildJsonObject { put("text", fullSystemPrompt + sessionClockAnchor + keyboardLiveRuleAnchor + com.venomai.free.guardian.HomeGuardianPolicy.SYSTEM_PROMPT_BLOCK + finalLanguageLockAnchor) })
                     })
                 })
                 val requiresNonBlockingTools = LiveModelCapabilities.requiresNonBlockingTools(
@@ -536,6 +548,10 @@ class GeminiLiveClient(
     fun sendTextMessage(text: String): Boolean {
         val ws = webSocket ?: return false
         if (!isSetupCompleted.get()) return false
+        if (NoiseTranscriptFilter.isNoiseOrGhostTranscript(text)) {
+            Log.d("GeminiLiveClient", "NoiseTranscriptFilter skipped outgoing text: '$text'")
+            return true
+        }
         if (pendingLocalInterruptRotation) {
             activeResponseId = null
             activeChunkIndex = 0
@@ -709,6 +725,7 @@ class GeminiLiveClient(
                 val interruptedId = activeResponseId
                 activeResponseId = null
                 activeChunkIndex = 0
+                activeNoiseTurnSuppressed = false
                 currentTurnId.incrementAndGet()
                 val canceledTools = interruptGuard.onInterrupted(System.currentTimeMillis())
                 if (canceledTools.isNotEmpty()) {
@@ -725,7 +742,8 @@ class GeminiLiveClient(
                     if (NoiseTranscriptFilter.isNoiseOrGhostTranscript(txt) &&
                         NoiseTranscriptFilter.isNoiseOrGhostTranscript(combinedUtterance)
                     ) {
-                        Log.d("GeminiLiveClient", "NoiseTranscriptFilter silently skipped: '$txt'")
+                        activeNoiseTurnSuppressed = true
+                        Log.d("GeminiLiveClient", "NoiseTranscriptFilter silently suppressed noise turn: '$txt'")
                         return@let
                     }
                     val wasInterruptedTurn = pendingLocalInterruptRotation || interruptGuard.isWithinRecentInterruptWindow(nowMs)
@@ -750,12 +768,20 @@ class GeminiLiveClient(
             }
 
             serverContent["outputTranscription"]?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull?.let { txt ->
-                if (txt.isNotEmpty()) listener.onOutputTranscription(txt)
+                if (txt.isNotEmpty()) {
+                    if (NoiseTranscriptFilter.isForeignNoiseReply(txt, activeSelectedLanguage)) {
+                        activeNoiseTurnSuppressed = true
+                        Log.d("GeminiLiveClient", "NoiseTranscriptFilter suppressed foreign noise reply: '$txt'")
+                    }
+                    if (!activeNoiseTurnSuppressed) {
+                        listener.onOutputTranscription(txt)
+                    }
+                }
             }
 
             val modelTurn = serverContent["modelTurn"]?.jsonObject
             val parts: JsonArray? = modelTurn?.get("parts")?.jsonArray
-            if (parts != null && parts.isNotEmpty()) {
+            if (parts != null && parts.isNotEmpty() && !activeNoiseTurnSuppressed) {
                 interruptGuard.onModelOutputStarted()
                 val respId = activeResponseId ?: "s${sessionId}-r${responseSequence.incrementAndGet()}".also {
                     activeResponseId = it
@@ -790,6 +816,7 @@ class GeminiLiveClient(
                 val completedId = activeResponseId
                 activeResponseId = null
                 activeChunkIndex = 0
+                activeNoiseTurnSuppressed = false
                 currentTurnId.incrementAndGet()
                 val queuedDirectives = interruptGuard.onTurnComplete()
                 listener.onTurnComplete(sessionId, completedId)

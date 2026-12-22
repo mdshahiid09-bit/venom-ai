@@ -119,6 +119,44 @@ object NoiseTranscriptFilter {
         return false
     }
 
+    private val FOREIGN_REPLY_PHRASES = listOf(
+        "en que puedo ayudarte",
+        "en qué puedo ayudarte",
+        "como puedo ayudarte",
+        "cómo puedo ayudarte",
+        "puedo ayudarte",
+        "lo siento",
+        "no entiendo",
+        "que necesitas",
+        "qué necesitas",
+        "comment puis je",
+        "je peux vous aider",
+        "come posso aiutarti",
+        "wie kann ich dir helfen"
+    )
+
+    /**
+     * Detects when Gemini Live accidentally starts replying in Spanish/French/Italian/German
+     * (like "¿En qué puedo ayudarte?") in response to background noise while the user's
+     * selected language is Hinglish, Hindi, English, Urdu, or Punjabi.
+     */
+    fun isForeignNoiseReply(outputText: String?, selectedLanguage: String?): Boolean {
+        if (outputText.isNullOrBlank()) return false
+        val lang = selectedLanguage?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        if (lang in setOf("spanish", "espanol", "español", "french", "français", "italian", "german", "portuguese")) {
+            return false
+        }
+        val raw = outputText.trim()
+        val lower = raw.lowercase(Locale.ROOT)
+        // Inverted Spanish punctuation is never part of Hinglish/Hindi/English
+        if (raw.contains('¿') || raw.contains('¡')) return true
+        val normalized = normalizeToken(lower)
+        if (FOREIGN_REPLY_PHRASES.any { lower.contains(it) || normalized.contains(normalizeToken(it)) }) {
+            return true
+        }
+        return false
+    }
+
     private fun normalizeToken(input: String): String {
         val decomposed = Normalizer.normalize(input, Normalizer.Form.NFD)
             .replace(Regex("\\p{M}+"), "")
