@@ -513,6 +513,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             playbackController.beginSession(sessionId)
             audioEngine.setMuted(_uiState.value.isMuted)
             audioEngine.updateHybridVadConfig(currentSettings.vadSilenceMs)
+            audioEngine.setBargeInGateMode(currentSettings.bargeInGateMode)
             audioEngine.start(
                 loudspeakerEnabled = currentSettings.loudspeakerEnabled,
                 micGainBoostEnabled = currentSettings.micGainBoostEnabled,
@@ -3931,6 +3932,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleAntiSelfInterruptGuard(enabled: Boolean) = toggleAntiSelfInterruptGuardImpl(enabled)
     fun selectBargeInSensitivity(sensitivity: BargeInSensitivity) = selectBargeInSensitivityImpl(sensitivity)
     fun setBargeInCooldownMs(cooldownMs: Int) = setBargeInCooldownMsImpl(cooldownMs)
+    fun setBargeInGateMode(mode: com.venomai.free.data.live.BargeInGateMode) = setBargeInGateModeImpl(mode)
     fun manualInterruptCurrentSpeech() = manualInterruptCurrentSpeechImpl()
     fun resetInterruptTelemetry() = resetInterruptTelemetryImpl()
     fun refreshInterruptTelemetry() = refreshInterruptTelemetryImpl()

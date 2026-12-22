@@ -1,3 +1,9 @@
+## [1.0.375] - 2026-12-22 (`fix/dual-gate-smart-bargein`)
+### Added & Fixed
+- **Dual-Gate Smart Barge-In (`AdaptiveBargeInGate.kt` + `AdaptiveBargeInGateTest.kt`)**: Added pure-JVM rolling ambient noise floor (p60 RMS percentile + hysteresis) switching automatically between `Quiet Room` (fast onset 30% ducking before hard-stop) and `Noisy / Crowd Shield Active` (tightened SNR margin + sustained voiced frames + mandatory Owner Voiceprint verification when enrolled).
+- **Hardware FX Logging & Stale-Chunk Drop (`LiveAudioEngine.kt`, `ResponsePlaybackController.kt`)**: Added clear AEC/NS/AGC availability diagnostics and hardened local-interrupt cancellation so late chunks from an interrupted response are always dropped cleanly (even before chunk #1).
+- **Live Barge-In Dashboard (`InterruptBargeInScreen.kt`)**: Added live environment badge, ambient dBFS / SNR readout, Owner Voiceprint gate indicator, and `Dual-Gate Smart` / `Quiet Room Override` / `Crowd Shield Override` selector chips.
+
 ## [1.0.374] - 2026-12-22 (`fix/gemini-live-5model-native-upgrade`)
 ### Added & Fixed
 - **Pure-JVM 5-Model Live Capability Contract (`LiveModelCapabilities.kt` + `LiveModelCapabilitiesTest.kt`)**: Locked native API rules for `gemini-live-1` (new default production model, 70+ languages, `role: "user"` only), `gemini-4-live` (fast default omits thinkingLevel; deeper `LOW`/`MEDIUM`/`HIGH` forces `NON_BLOCKING` tools + `interactionStatus`, supports `proactiveVideo` & `contextUpdate`, rejects `thinkingBudget`/`XHIGH`), `gemini-live-duplex-1` (English + preset voices + 1 FPS vision note), `gemini-3.8-live` (omits `thinkingConfig`), and `gemini-3.8-live-extended-thinking` (`LOW`/`MEDIUM`/`HIGH` only, forces `NON_BLOCKING` on ALL tools, tracks `interactionStatus`). All 5 models omit `enable_affective_dialog` and keep native telephony VAD untouched unless an explicit advanced override is enabled.

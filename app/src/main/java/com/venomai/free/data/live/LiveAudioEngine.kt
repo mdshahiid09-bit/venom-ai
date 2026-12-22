@@ -65,6 +65,7 @@ class LiveAudioEngine(
     private var automaticGainControl: AutomaticGainControl? = null
 
     private val vad = AdvancedVoiceActivityDetector(vadConfig)
+    private val adaptiveBargeInGate = AdaptiveBargeInGate()
     private val voiceGate = VoiceGateStateMachine(
         verifyWindowFrames = 8,
         utteranceHangoverFrames = 20,
@@ -75,6 +76,7 @@ class LiveAudioEngine(
     private val isRunning = AtomicBoolean(false)
     private val isMutedFlag = AtomicBoolean(false)
     private val aecActiveFlag = AtomicBoolean(false)
+    private val nsActiveFlag = AtomicBoolean(false)
     private val agcActiveFlag = AtomicBoolean(false)
     private val bargeInEnabledFlag = AtomicBoolean(true)
     private val antiSelfInterruptGuardFlag = AtomicBoolean(true)
@@ -114,6 +116,7 @@ class LiveAudioEngine(
         lastUserSpeechAtMs.set(0L)
         bargeInHoldUntilMs.set(0L)
         vad.reset()
+        adaptiveBargeInGate.reset()
         voiceGate.reset()
 
         try {
@@ -155,8 +158,12 @@ class LiveAudioEngine(
                         setEnabled(true)
                         aecEnabled = this.enabled
                     }
+                    android.util.Log.i("LiveAudioEngine", "Hardware AcousticEchoCanceler active=$aecEnabled")
+                } else {
+                    android.util.Log.w("LiveAudioEngine", "Hardware AcousticEchoCanceler unavailable on this device — using software echo guard")
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                android.util.Log.w("LiveAudioEngine", "AcousticEchoCanceler init failed", e)
                 aecEnabled = false
             }
 
@@ -166,8 +173,12 @@ class LiveAudioEngine(
                         setEnabled(true)
                         nsEnabled = this.enabled
                     }
+                    android.util.Log.i("LiveAudioEngine", "Hardware NoiseSuppressor active=$nsEnabled")
+                } else {
+                    android.util.Log.w("LiveAudioEngine", "Hardware NoiseSuppressor unavailable on this device")
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                android.util.Log.w("LiveAudioEngine", "NoiseSuppressor init failed", e)
                 nsEnabled = false
             }
 
@@ -177,12 +188,17 @@ class LiveAudioEngine(
                         setEnabled(true)
                         agcEnabled = this.enabled
                     }
+                    android.util.Log.i("LiveAudioEngine", "Hardware AutomaticGainControl active=$agcEnabled")
+                } else if (micGainBoostEnabled) {
+                    android.util.Log.w("LiveAudioEngine", "Hardware AutomaticGainControl unavailable on this device — using soft mic gain")
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                android.util.Log.w("LiveAudioEngine", "AutomaticGainControl init failed", e)
                 agcEnabled = false
             }
 
             aecActiveFlag.set(aecEnabled)
+            nsActiveFlag.set(nsEnabled)
             agcActiveFlag.set(agcEnabled)
             onAudioEffectsStatus(aecEnabled, nsEnabled, agcEnabled, loudspeakerEnabled)
 
@@ -455,35 +471,50 @@ class LiveAudioEngine(
                                 speakerOutputRms = currentSpeakerRms,
                                 aecActive = aecActiveFlag.get()
                             )
-                            if (bargeInEnabledFlag.get() && now >= bargeInCooldownUntilMs.get() && strongUserSpeech) {
+                            val sensLevel = when (sensitivity) {
+                                BargeInSensitivity.LOW -> 0
+                                BargeInSensitivity.BALANCED -> 1
+                                BargeInSensitivity.HIGH -> 2
+                            }
+                            val dualGateEval = if (bargeInEnabledFlag.get() && now >= bargeInCooldownUntilMs.get()) {
+                                adaptiveBargeInGate.evaluatePlaybackFrame(
+                                    rms = analysis.rms,
+                                    isSpeechCandidate = analysis.isSpeechCandidate && (strongUserSpeech || adaptiveBargeInGate.effectiveEnvironment() == AmbientEnvironment.QUIET_ROOM),
+                                    isVoicedSpeech = analysis.isVoicedSpeech,
+                                    isTransientImpulse = analysis.isTransientImpulse,
+                                    speechConfidence = analysis.speechConfidence,
+                                    sensitivityLevel = sensLevel,
+                                    aecActive = aecActiveFlag.get(),
+                                    ownerEnrolled = voiceGuardianActive || enrolledOwners.isNotEmpty(),
+                                    strictOwnerLockEnabled = ownerGateActive,
+                                    ownerMatched = null
+                                )
+                            } else {
+                                null
+                            }
+
+                            if (dualGateEval != null && dualGateEval.action in setOf(
+                                    BargeInGateAction.DUCK_ONSET,
+                                    BargeInGateAction.VERIFY_OWNER_REQUIRED,
+                                    BargeInGateAction.TRIGGER_INTERRUPT
+                                )
+                            ) {
                                 bargeInMissStreak = 0
-                                bargeInConfirmFrames++
                                 // Smooth ChatGPT-grade 30% volume ducking on initial speech onset
                                 synchronized(audioTrackLock) {
-                                    runCatching { audioTrack?.setVolume(0.30f) }
-                                }
-                                if (analysis.isVoicedSpeech || analysis.speechConfidence >= 0.52f) {
-                                    bargeInVoicedFrames++
+                                    runCatching { audioTrack?.setVolume(dualGateEval.targetPlaybackVolume.coerceIn(0f, 1f)) }
                                 }
                                 if (bargePreBuffer.size >= MAX_PRE_BUFFER_FRAMES) {
                                     bargePreBuffer.removeFirst()
                                 }
                                 bargePreBuffer.addLast(data)
 
-                                val requiredConsecutive = when (sensitivity) {
-                                    BargeInSensitivity.HIGH -> 2
-                                    BargeInSensitivity.BALANCED -> 3
-                                    BargeInSensitivity.LOW -> 4
-                                }
-                                val requiredVoiced = when (sensitivity) {
-                                    BargeInSensitivity.HIGH -> 1
-                                    BargeInSensitivity.BALANCED -> 2
-                                    BargeInSensitivity.LOW -> 3
-                                }
-                                if (bargeInConfirmFrames >= requiredConsecutive &&
-                                    bargeInVoicedFrames >= requiredVoiced
-                                ) {
-                                    val gateAllowed = if (!ownerGateActive) {
+                                if (dualGateEval.action == BargeInGateAction.DUCK_ONSET) {
+                                    talkConfirmStreak = 0
+                                    onInputAmplitude(0f)
+                                    onPcmCaptured(if (read == CAPTURE_CHUNK_BYTES) silenceChunk else ByteArray(read))
+                                } else {
+                                    val gateAllowed = if (dualGateEval.action == BargeInGateAction.TRIGGER_INTERRUPT) {
                                         true
                                     } else {
                                         val decision = evaluateBufferedSpeaker(
@@ -492,18 +523,15 @@ class LiveAudioEngine(
                                             config = ownerConfig,
                                             isAiSpeaking = true,
                                             isBluetoothMic = bluetoothMicActiveFlag.get(),
-                                            ambientFloor = analysis.noiseFloor
+                                            ambientFloor = dualGateEval.ambientNoiseFloor,
+                                            forceVoiceprintCheck = dualGateEval.ownerGateRequired
                                         )
                                         val bargeReqId = if (decision.allowed) "vt_" + UUID.randomUUID().toString().replace("-", "").take(8) else null
-                                        onVoiceGateDecision(decision, analysis.noiseFloor, decision.allowed, bargeReqId)
-                                        if (decision.allowed) {
-                                            if (decision.matchedOwnerId != "voice_guardian_owner") {
-                                                maybeAutoAdaptOwner(bargePreBuffer, decision, ownerConfig)
-                                            }
-                                            true
-                                        } else {
-                                            false
+                                        onVoiceGateDecision(decision, dualGateEval.ambientNoiseFloor, decision.allowed, bargeReqId)
+                                        if (decision.allowed && decision.matchedOwnerId != "voice_guardian_owner") {
+                                            maybeAutoAdaptOwner(bargePreBuffer, decision, ownerConfig)
                                         }
+                                        decision.allowed
                                     }
 
                                     if (gateAllowed) {
@@ -514,8 +542,15 @@ class LiveAudioEngine(
                                         bargeInHoldUntilMs.set(now + BARGE_IN_DROP_HOLD_MS)
                                         bargeInCooldownUntilMs.set(now + bargeInCooldownMsRef.get())
                                         confirmedBargeInCount.incrementAndGet()
-                                        lastInterruptReasonRef.set("User Speech Barge-In")
+                                        lastInterruptReasonRef.set(
+                                            if (dualGateEval.environment == AmbientEnvironment.NOISY_CROWD) {
+                                                "Crowd Shield Owner Barge-In"
+                                            } else {
+                                                "Quiet Room Dual-Gate Barge-In"
+                                            }
+                                        )
                                         lastInterruptAtMsRef.set(now)
+                                        adaptiveBargeInGate.resetOnsetCounters()
                                         flushPlayback()
                                         onUserBargeIn()
                                         bargeInConfirmFrames = 0
@@ -525,31 +560,29 @@ class LiveAudioEngine(
                                             onPcmCaptured(bargePreBuffer.removeFirst())
                                         }
                                     } else {
-                                        // Non-owner / TV / noise: silently drop and restore full playback volume
+                                        // Non-owner / TV / crowd noise: silently drop, restore full volume, do NOT pollute audioStreamEnd
                                         bargeInConfirmFrames = 0
                                         bargeInVoicedFrames = 0
                                         talkConfirmStreak = 0
+                                        adaptiveBargeInGate.resetOnsetCounters()
                                         bargePreBuffer.clear()
+                                        suppressedEchoCount.incrementAndGet()
                                         synchronized(audioTrackLock) {
                                             runCatching { audioTrack?.setVolume(1.0f) }
                                         }
                                         onInputAmplitude(0f)
                                         onPcmCaptured(if (read == CAPTURE_CHUNK_BYTES) silenceChunk else ByteArray(read))
                                     }
-                                } else {
-                                    // Still confirming — do NOT interrupt playback on short cough/sneeze/noise
-                                    talkConfirmStreak = 0
-                                    onInputAmplitude(0f)
-                                    onPcmCaptured(if (read == CAPTURE_CHUNK_BYTES) silenceChunk else ByteArray(read))
                                 }
                             } else {
-                                if (analysis.isSpeechCandidate && !strongUserSpeech) {
+                                if (analysis.isSpeechCandidate && (!strongUserSpeech || dualGateEval?.action == BargeInGateAction.BLOCK_NOISE)) {
                                     suppressedEchoCount.incrementAndGet()
                                 }
                                 bargeInMissStreak++
                                 if (bargeInMissStreak > 1) {
                                     bargeInConfirmFrames = 0
                                     bargeInVoicedFrames = 0
+                                    adaptiveBargeInGate.resetOnsetCounters()
                                     bargePreBuffer.clear()
                                     synchronized(audioTrackLock) {
                                         runCatching { audioTrack?.setVolume(1.0f) }
@@ -619,6 +652,10 @@ class LiveAudioEngine(
                             bargePreBuffer.clear()
 
                             if (!ownerGateActive) {
+                                // Continuously update rolling ambient noise floor during non-speech idle frames
+                                if (!analysis.isSpeechCandidate && !sustainedTalkFrame) {
+                                    adaptiveBargeInGate.recordAmbientFrame(analysis.rms)
+                                }
                                 // Stream continuous, unchopped 16kHz PCM directly to Gemini Live neural ASR
                                 // so Hindi/Hinglish consonants and natural pauses are NEVER clipped,
                                 // while Hybrid VAD emits audioStreamEnd after adaptive silence hang time.
@@ -736,6 +773,9 @@ class LiveAudioEngine(
                                     }
                                 }
                                 is VoiceGateStateMachine.FrameOutcome.DropSilence -> {
+                                    if (!analysis.isSpeechCandidate) {
+                                        adaptiveBargeInGate.recordAmbientFrame(analysis.rms)
+                                    }
                                     talkConfirmStreak = 0
                                     outcome.decision?.let { d ->
                                         onVoiceGateDecision(d, analysis.noiseFloor, false, null)
@@ -950,7 +990,8 @@ class LiveAudioEngine(
         config: OwnerVoiceConfig,
         isAiSpeaking: Boolean,
         isBluetoothMic: Boolean,
-        ambientFloor: Float
+        ambientFloor: Float,
+        forceVoiceprintCheck: Boolean = false
     ): VoiceVerificationDecision {
         val out = ByteArrayOutputStream(frames.size * CAPTURE_CHUNK_BYTES)
         for (chunk in frames) {
@@ -958,7 +999,7 @@ class LiveAudioEngine(
         }
         val pcm = out.toByteArray()
         val guardian = voiceGuardianEngineRef.get()
-        if (guardian != null && guardian.isGateActive()) {
+        if (guardian != null && (guardian.isGateActive() || (forceVoiceprintCheck && owners.isEmpty()))) {
             val minMs = if (isAiSpeaking) {
                 com.venomai.free.voiceguardian.VoiceGuardianMath.MIN_RUNTIME_BARGE_IN_SPEECH_MS
             } else {
@@ -974,11 +1015,16 @@ class LiveAudioEngine(
                 usedThreshold = guardian.currentThreshold()
             )
         }
+        val effectiveConfig = if (forceVoiceprintCheck && owners.isNotEmpty()) {
+            config.copy(ownerLockEnabled = true, temporaryPauseUntilMs = 0L)
+        } else {
+            config
+        }
         return SpeakerEmbeddingEngine.verifyWindow(
             pcm16Le = pcm,
             length = pcm.size,
             enrolledOwners = owners,
-            config = config,
+            config = effectiveConfig,
             isAiSpeaking = isAiSpeaking,
             isBluetoothMic = isBluetoothMic,
             ambientNoiseFloor = ambientFloor
@@ -1029,6 +1075,10 @@ class LiveAudioEngine(
         bargeInCooldownMsRef.set(cooldownMs.coerceIn(400, 1500).toLong())
     }
 
+    fun setBargeInGateMode(mode: BargeInGateMode) {
+        adaptiveBargeInGate.setMode(mode)
+    }
+
     fun recordExternalInterrupt(reason: String, wasSuppressed: Boolean = false) {
         if (wasSuppressed) {
             suppressedEchoCount.incrementAndGet()
@@ -1046,12 +1096,21 @@ class LiveAudioEngine(
     }
 
     fun currentInterruptTelemetry(): InterruptGateTelemetry {
+        val snap = adaptiveBargeInGate.snapshot()
         return InterruptGateTelemetry(
             aecHardwareActive = aecActiveFlag.get(),
+            nsHardwareActive = nsActiveFlag.get(),
+            agcHardwareActive = agcActiveFlag.get(),
             confirmedBargeInCount = confirmedBargeInCount.get(),
             suppressedEchoInterruptCount = suppressedEchoCount.get(),
             lastInterruptReason = lastInterruptReasonRef.get(),
-            lastInterruptAtMs = lastInterruptAtMsRef.get()
+            lastInterruptAtMs = lastInterruptAtMsRef.get(),
+            ambientEnvironmentLabel = snap.environment.label,
+            isCrowdShieldActive = snap.environment == AmbientEnvironment.NOISY_CROWD,
+            ambientNoiseDbFs = snap.ambientNoiseDbFs,
+            lastSnrDb = snap.lastSnrDb,
+            ownerGateRequired = snap.ownerGateRequired,
+            bargeInGateModeId = snap.mode.id
         )
     }
 
@@ -1101,6 +1160,7 @@ class LiveAudioEngine(
         lastUserSpeechAtMs.set(0L)
         bargeInHoldUntilMs.set(0L)
         vad.reset()
+        adaptiveBargeInGate.reset()
         voiceGate.reset()
         onInputAmplitude(0f)
         onOutputAmplitude(0f)

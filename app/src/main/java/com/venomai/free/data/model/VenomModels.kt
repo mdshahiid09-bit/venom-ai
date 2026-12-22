@@ -146,10 +146,18 @@ enum class BargeInSensitivity(
 
 data class InterruptGateTelemetry(
     val aecHardwareActive: Boolean = false,
+    val nsHardwareActive: Boolean = false,
+    val agcHardwareActive: Boolean = false,
     val confirmedBargeInCount: Int = 0,
     val suppressedEchoInterruptCount: Int = 0,
     val lastInterruptReason: String = "None",
-    val lastInterruptAtMs: Long = 0L
+    val lastInterruptAtMs: Long = 0L,
+    val ambientEnvironmentLabel: String = "Quiet Room",
+    val isCrowdShieldActive: Boolean = false,
+    val ambientNoiseDbFs: Float = -42f,
+    val lastSnrDb: Float = 0f,
+    val ownerGateRequired: Boolean = false,
+    val bargeInGateModeId: String = "dual_gate_smart"
 )
 
 data class VenomSettings(
@@ -161,6 +169,7 @@ data class VenomSettings(
     val bargeInEnabled: Boolean = true,
     val antiSelfInterruptGuardEnabled: Boolean = true,
     val bargeInSensitivity: BargeInSensitivity = BargeInSensitivity.BALANCED,
+    val bargeInGateMode: com.venomai.free.data.live.BargeInGateMode = com.venomai.free.data.live.BargeInGateMode.DUAL_GATE_SMART,
     val bargeInCooldownMs: Int = 850,
     val loudspeakerEnabled: Boolean = true,
     val vadSilenceMs: Int = 400,

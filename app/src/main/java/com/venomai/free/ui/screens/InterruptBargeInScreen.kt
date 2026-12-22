@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.venomai.free.data.live.BargeInGateMode
 import com.venomai.free.data.model.BargeInSensitivity
 import com.venomai.free.data.model.VenomUiState
 import com.venomai.free.ui.components.GlassCard
@@ -35,6 +36,7 @@ fun InterruptBargeInScreen(
     onToggleAntiSelfInterrupt: (Boolean) -> Unit,
     onSelectSensitivity: (BargeInSensitivity) -> Unit,
     onSelectCooldownMs: (Int) -> Unit,
+    onSelectGateMode: (BargeInGateMode) -> Unit = {},
     onManualInterruptNow: () -> Unit,
     onRefreshTelemetry: () -> Unit,
     onResetTelemetry: () -> Unit
@@ -82,6 +84,33 @@ fun InterruptBargeInScreen(
             modifier = Modifier.fillMaxWidth(),
             borderAccent = VenomColors.VioletAccent.copy(alpha = 0.65f)
         ) {
+            Text(
+                text = "Dual-Gate Smart Mode (Default)",
+                style = MaterialTheme.typography.titleMedium,
+                color = VenomColors.TextPrimary,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Auto-adapts to room noise: responsive ducking in quiet rooms, strict SNR + Owner Voiceprint in loud crowds.",
+                style = MaterialTheme.typography.bodySmall,
+                color = VenomColors.TextSecondary
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                BargeInGateMode.entries.forEach { mode ->
+                    FilterChip(
+                        selected = s.bargeInGateMode == mode,
+                        onClick = { onSelectGateMode(mode) },
+                        label = { Text(mode.label) }
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
             Text(
                 text = "Speak-to-Interrupt Sensitivity",
                 style = MaterialTheme.typography.titleMedium,
@@ -142,7 +171,23 @@ fun InterruptBargeInScreen(
             Spacer(modifier = Modifier.height(8.dp))
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = "Hardware AEC: ${if (tel.aecHardwareActive) "Active" else "Software Guard Only"}",
+                    text = "Environment: ${tel.ambientEnvironmentLabel}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (tel.isCrowdShieldActive) VenomColors.AmberAccent else VenomColors.EmeraldAccent
+                )
+                Text(
+                    text = "Ambient Floor: ${tel.ambientNoiseDbFs.toInt()} dBFS • Last SNR: ${tel.lastSnrDb.toInt()} dB",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = VenomColors.TextSecondary
+                )
+                Text(
+                    text = "Owner Voiceprint Gate: ${if (tel.ownerGateRequired) "Required (Crowd / Owner Lock)" else "Optional in Quiet Room"}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (tel.ownerGateRequired) VenomColors.CyanAccent else VenomColors.TextSecondary
+                )
+                Text(
+                    text = "Hardware Audio FX: AEC ${if (tel.aecHardwareActive) "ON" else "OFF (Software Guard)"} • NS ${if (tel.nsHardwareActive) "ON" else "OFF"} • AGC ${if (tel.agcHardwareActive) "ON" else "OFF"}",
                     style = MaterialTheme.typography.bodyMedium,
                     color = VenomColors.TextPrimary
                 )
