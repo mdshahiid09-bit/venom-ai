@@ -174,13 +174,16 @@ object VenomMoodEngine {
         if (cleanName.isEmpty()) return CustomMoodMutationResult.InvalidInput("Mood name cannot be empty.")
         if (cleanPrompt.isEmpty()) return CustomMoodMutationResult.InvalidInput("Style instructions cannot be empty.")
 
-        val isEdit = !existingId.isNullOrBlank() && state.customMoods.any { it.id == existingId }
+        val matchedExistingId = existingId?.takeIf { id ->
+            id.isNotBlank() && state.customMoods.any { it.id == id }
+        }
+        val isEdit = matchedExistingId != null
         if (!isEdit && state.customMoods.size >= VenomMoodCatalog.MAX_CUSTOM_MOODS) {
             return CustomMoodMutationResult.LimitReached
         }
 
         val item = CustomMood(
-            id = if (isEdit) existingId!! else "custom_${UUID.randomUUID().toString().take(8)}",
+            id = matchedExistingId ?: "custom_${UUID.randomUUID().toString().take(8)}",
             name = cleanName.take(32),
             emoji = emoji.trim().ifBlank { "✨" }.take(6),
             stylePrompt = cleanPrompt.take(320),

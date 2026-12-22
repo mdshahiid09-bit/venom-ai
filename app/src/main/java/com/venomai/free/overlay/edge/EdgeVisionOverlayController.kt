@@ -185,8 +185,9 @@ object EdgeVisionOverlayController {
             // Anti-race lock: ignore stale queued show() calls after hide()
             if (showToken.get() != myToken) return@post
             val wm = appCtx.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: run {
-                lastError = "WindowManager unavailable"
-                android.util.Log.e(TAG, lastError!!)
+                val err = "WindowManager unavailable"
+                lastError = err
+                android.util.Log.e(TAG, err)
                 return@post
             }
             screenGeometryFlow.value = detectScreenGeometry(wm, appCtx)

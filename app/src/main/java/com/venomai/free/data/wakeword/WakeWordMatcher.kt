@@ -258,10 +258,12 @@ object WakeWordMatcher {
                         if (conf != null) wordConfs.add(conf)
                         val start = item["start"]?.jsonPrimitive?.doubleOrNull
                         val end = item["end"]?.jsonPrimitive?.doubleOrNull
-                        if (start != null && (firstStart == null || start < firstStart!!)) {
+                        val curStart = firstStart
+                        if (start != null && (curStart == null || start < curStart)) {
                             firstStart = start
                         }
-                        if (end != null && (lastEnd == null || end > lastEnd!!)) {
+                        val curEnd = lastEnd
+                        if (end != null && (curEnd == null || end > curEnd)) {
                             lastEnd = end
                         }
                     }
@@ -271,8 +273,10 @@ object WakeWordMatcher {
             unkCount = maxOf(unkCount, unkFromArray)
             val avgConf = if (wordConfs.isNotEmpty()) wordConfs.average().toFloat() else 0f
             val minConf = if (wordConfs.isNotEmpty()) wordConfs.min().toFloat() else 0f
-            val duration = if (firstStart != null && lastEnd != null && lastEnd!! >= firstStart!!) {
-                (lastEnd!! - firstStart!!).toFloat()
+            val finalStart = firstStart
+            val finalEnd = lastEnd
+            val duration = if (finalStart != null && finalEnd != null && finalEnd >= finalStart) {
+                (finalEnd - finalStart).toFloat()
             } else {
                 0f
             }

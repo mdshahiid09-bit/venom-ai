@@ -933,9 +933,9 @@ fun ChatScreen(
             }
         }
 
-        if (!attachNotice.isNullOrBlank()) {
+        attachNotice?.takeIf { it.isNotBlank() }?.let { msg ->
             Text(
-                text = attachNotice!!,
+                text = msg,
                 style = MaterialTheme.typography.labelSmall,
                 color = Color(0xFFEF4444),
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)

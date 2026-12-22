@@ -53,6 +53,25 @@ class VoskWakeWordTest {
     }
 
     @Test
+    fun voskWordStatsParserHandlesPartialAndOutOfOrderTimestampsSafely() {
+        val sample = """
+            {
+              "text": "hey venom",
+              "result": [
+                {"word": "hey", "conf": 0.9, "start": 0.5, "end": 0.8},
+                {"word": "[unk]", "conf": 0.1, "start": 0.8, "end": 0.9},
+                {"word": "venom", "conf": 0.95, "start": 0.4}
+              ]
+            }
+        """.trimIndent()
+        val parsed = WakeWordMatcher.parseVoskDetailedResult(sample)
+        assertEquals("hey venom", parsed.text)
+        assertEquals(1, parsed.unkCount)
+        assertEquals(0.4f, parsed.durationSec, 0.01f)
+        assertTrue(parsed.hasWordStats)
+    }
+
+    @Test
     fun voskModelManagerRejectsMissingAndEmptyFakeModelsAndAcceptsValidStructure() {
         val tempRoot = createTempDirectory("vosk_test").toFile()
         try {

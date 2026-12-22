@@ -1141,7 +1141,7 @@ fun VenomNotesScreen(
                                     onShowMessage(if (editArchived) "Moved to Archive" else "Unarchived")
                                 }
                             )
-                            if (editId != null) {
+                            editId?.let { targetNoteId ->
                                 DropdownMenuItem(
                                     text = { Text("Move to Trash", color = VenomColors.CrimsonAccent) },
                                     leadingIcon = {
@@ -1149,7 +1149,7 @@ fun VenomNotesScreen(
                                     },
                                     onClick = {
                                         showEditorMenu = false
-                                        store.moveToTrash(editId!!)
+                                        store.moveToTrash(targetNoteId)
                                         editorOpen = false
                                         onShowMessage("Moved to Trash")
                                     }

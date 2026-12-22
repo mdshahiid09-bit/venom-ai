@@ -1,6 +1,7 @@
 package com.venomai.free.data.storage
 
 import android.content.Context
+import android.util.Log
 import com.venomai.free.data.model.MemoryCategories
 import com.venomai.free.data.model.MemoryEntry
 import kotlinx.serialization.encodeToString
@@ -242,8 +243,8 @@ class MemoryStore internal constructor(
                 memoryFile.writeText(encoded, Charsets.UTF_8)
                 tempFile.delete()
             }
-        } catch (_: Exception) {
-            // Non-fatal
+        } catch (e: Exception) {
+            Log.w("MemoryStore", "persist memories failed", e)
         }
     }
 

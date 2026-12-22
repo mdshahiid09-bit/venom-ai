@@ -1,11 +1,11 @@
 package com.venomai.free.githubops
 
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.int
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.long
+import kotlinx.serialization.json.longOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.ByteArrayInputStream
@@ -142,9 +142,11 @@ class GitHubOpsApiClient(
             runCatching {
                 val o = el.jsonObject
                 val actor = o["actor"]?.jsonObject?.get("login")?.jsonPrimitive?.content.orEmpty()
+                val runId = o["id"]?.jsonPrimitive?.longOrNull ?: return@mapNotNull null
+                val runNumber = o["run_number"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
                 GitHubRunItem(
-                    id = o["id"]!!.jsonPrimitive.long,
-                    runNumber = o["run_number"]!!.jsonPrimitive.int,
+                    id = runId,
+                    runNumber = runNumber,
                     name = o["name"]?.jsonPrimitive?.content.orEmpty(),
                     displayTitle = o["display_title"]?.jsonPrimitive?.content ?: o["name"]?.jsonPrimitive?.content.orEmpty(),
                     headBranch = o["head_branch"]?.jsonPrimitive?.content.orEmpty(),
@@ -187,8 +189,9 @@ class GitHubOpsApiClient(
                         val sStart = s["started_at"]?.jsonPrimitive?.content?.takeIf { it != "null" }
                         val sEnd = s["completed_at"]?.jsonPrimitive?.content?.takeIf { it != "null" }
                         val sStatus = s["status"]?.jsonPrimitive?.content.orEmpty()
+                        val stepNumber = s["number"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
                         GitHubStepItem(
-                            number = s["number"]!!.jsonPrimitive.int,
+                            number = stepNumber,
                             name = s["name"]?.jsonPrimitive?.content.orEmpty(),
                             status = sStatus,
                             conclusion = s["conclusion"]?.jsonPrimitive?.content?.takeIf { it != "null" },
@@ -202,8 +205,9 @@ class GitHubOpsApiClient(
                     }.getOrNull()
                 }.orEmpty()
 
+                val jobId = o["id"]?.jsonPrimitive?.longOrNull ?: return@mapNotNull null
                 GitHubJobItem(
-                    id = o["id"]!!.jsonPrimitive.long,
+                    id = jobId,
                     name = o["name"]?.jsonPrimitive?.content.orEmpty(),
                     status = o["status"]?.jsonPrimitive?.content.orEmpty(),
                     conclusion = o["conclusion"]?.jsonPrimitive?.content?.takeIf { it != "null" },

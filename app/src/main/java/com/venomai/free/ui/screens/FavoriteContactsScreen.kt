@@ -222,7 +222,7 @@ fun FavoriteContactsScreen(
             }
         }
 
-        if (!pickerNotice.isNullOrBlank()) {
+        pickerNotice?.takeIf { it.isNotBlank() }?.let { notice ->
             Surface(
                 color = Color(0xFF2D1E14),
                 border = BorderStroke(1.dp, Color(0xFFFFB74D).copy(alpha = 0.5f)),
@@ -237,7 +237,7 @@ fun FavoriteContactsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = pickerNotice!!,
+                        text = notice,
                         style = MaterialTheme.typography.bodySmall,
                         color = Color(0xFFFFD180),
                         modifier = Modifier.weight(1f)

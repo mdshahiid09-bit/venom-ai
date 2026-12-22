@@ -44,6 +44,11 @@ class GirlfriendModeConfigTest {
         val unknown = GirlfriendModeConfig(enabled = true, femaleVoiceId = "FakeVoice123")
         assertTrue(unknown.validated().isFailure)
         assertTrue(unknown.resolveActiveVoice("Fenrir").isFailure)
+
+        // Invalid companion name returns a non-null failure message safely without !!
+        val badName = GirlfriendModeConfig(enabled = true, companionName = "", femaleVoiceId = "Aoede").validated()
+        assertTrue(badName.isFailure)
+        assertTrue(!badName.exceptionOrNull()?.message.isNullOrBlank())
     }
 
     @Test

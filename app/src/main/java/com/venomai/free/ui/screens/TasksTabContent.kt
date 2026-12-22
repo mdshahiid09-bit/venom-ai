@@ -308,8 +308,7 @@ fun TasksTabBody(
         }
     }
 
-    if (codePreviewPath != null) {
-        val targetPath = codePreviewPath!!
+    codePreviewPath?.let { targetPath ->
         LaunchedEffect(targetPath) {
             codePreviewLoading = true
             codePreviewTab = "CODE"
@@ -373,11 +372,12 @@ fun TasksTabBody(
                             .padding(10.dp)
                             .verticalScroll(rememberScrollState())
                     ) {
+                        val preview = codePreviewResult
                         val bodyText = when {
                             codePreviewLoading -> "Loading file..."
-                            codePreviewResult == null -> "Could not read file."
-                            codePreviewTab == "DIFF" -> codePreviewResult!!.diff.ifBlank { "No uncommitted git diff for this file." }
-                            else -> codePreviewResult!!.content.ifBlank { "(Empty file)" }
+                            preview == null -> "Could not read file."
+                            codePreviewTab == "DIFF" -> preview.diff.ifBlank { "No uncommitted git diff for this file." }
+                            else -> preview.content.ifBlank { "(Empty file)" }
                         }
                         Text(
                             text = bodyText,
@@ -535,8 +535,7 @@ fun TasksTabBody(
         )
     }
 
-    if (renameTargetSession != null) {
-        val target = renameTargetSession!!
+    renameTargetSession?.let { target ->
         AlertDialog(
             onDismissRequest = { renameTargetSession = null },
             containerColor = Color(0xFF090D16),
@@ -576,8 +575,7 @@ fun TasksTabBody(
         )
     }
 
-    if (folderTargetSession != null) {
-        val target = folderTargetSession!!
+    folderTargetSession?.let { target ->
         AlertDialog(
             onDismissRequest = { folderTargetSession = null },
             containerColor = Color(0xFF090D16),
@@ -641,8 +639,7 @@ fun TasksTabBody(
         )
     }
 
-    if (modelTargetSession != null) {
-        val target = modelTargetSession!!
+    modelTargetSession?.let { target ->
         val liveModels = taskState.agyBridgeStatus.models.ifEmpty {
             listOf("gemini-helium-high", "gemini-helium-xhigh", "gemini-4-neon-high", "gemini-4-carbon-high")
         }
@@ -719,8 +716,7 @@ fun TasksTabBody(
     }
 
     // V2: Left Slide-In Glass History Drawer is rendered as an overlay Box wrapping TasksTabBody content below.
-    if (pendingDeleteSession != null) {
-        val delTarget = pendingDeleteSession!!
+    pendingDeleteSession?.let { delTarget ->
         AlertDialog(
             onDismissRequest = { pendingDeleteSession = null },
             containerColor = Color(0xFF0E121A),
@@ -1798,8 +1794,8 @@ fun TasksTabBody(
         if (isProcessingAttachment) {
             Text("Preparing file...", style = MaterialTheme.typography.labelSmall, color = ClayColors.TextMuted, modifier = Modifier.padding(bottom = 4.dp))
         }
-        if (!attachNotice.isNullOrBlank()) {
-            Text(attachNotice!!, style = MaterialTheme.typography.labelSmall, color = Color(0xFFEF4444), modifier = Modifier.padding(bottom = 4.dp))
+        attachNotice?.takeIf { it.isNotBlank() }?.let { msg ->
+            Text(msg, style = MaterialTheme.typography.labelSmall, color = Color(0xFFEF4444), modifier = Modifier.padding(bottom = 4.dp))
         }
 
         // Pending Attachments Strip
@@ -3181,7 +3177,8 @@ private fun buildTaskAgentProgressState(
             ?: msg.text.lineSequence().firstOrNull()?.trim().orEmpty().ifBlank { "task_step" }
         val kind = AgentProgressUtils.classifyToolAction(rawTitle)
         val status = if (msg.isError) AgentStepStatus.FAILED else AgentStepStatus.DONE
-        val elapsed = if (prevTs != null && msg.timestampMs > prevTs!!) msg.timestampMs - prevTs!! else 0L
+        val previousTs = prevTs
+        val elapsed = if (previousTs != null && msg.timestampMs > previousTs) msg.timestampMs - previousTs else 0L
         prevTs = msg.timestampMs
         actions += AgentActionLog(
             id = "msg_${msg.id}",
@@ -3212,7 +3209,8 @@ private fun buildTaskAgentProgressState(
             isRunning && idx == liveWorkSteps.lastIndex -> AgentStepStatus.ACTIVE
             else -> AgentStepStatus.DONE
         }
-        val elapsed = if (prevTs != null && ls.timestampMs > prevTs!!) ls.timestampMs - prevTs!! else 0L
+        val previousTs = prevTs
+        val elapsed = if (previousTs != null && ls.timestampMs > previousTs) ls.timestampMs - previousTs else 0L
         prevTs = ls.timestampMs
         actions += AgentActionLog(
             id = "live_${ls.id}",
@@ -4323,8 +4321,8 @@ private fun BigWorkspaceExplorerDialog(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            if (inspectingFile != null) {
-                val f = inspectingFile!!
+            val f = inspectingFile
+            if (f != null) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -4451,8 +4449,7 @@ private fun BigWorkspaceExplorerDialog(
         )
     }
 
-    if (deleteTarget != null) {
-        val target = deleteTarget!!
+    deleteTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
             title = { Text("Delete ${target.name}?") },

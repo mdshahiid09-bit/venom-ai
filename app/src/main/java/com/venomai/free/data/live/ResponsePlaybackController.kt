@@ -101,8 +101,8 @@ class ResponsePlaybackController(
         }
 
         // New genuine response arriving while an older response was still open -> finalize the older one cleanly
-        if (activeResponseId != null && activeResponseId != responseId) {
-            val prevId = activeResponseId!!
+        val prevId = activeResponseId
+        if (prevId != null && prevId != responseId) {
             recordFinalized(prevId)
             onDiagnosticLog("Transitioned playback $prevId -> $responseId")
             activeResponseId = null

@@ -2005,8 +2005,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         val targetLangId = catalogMatch?.id ?: VenomLanguageCatalog.DEFAULT_LANGUAGE_ID
-        val targetCode = catalogMatch?.bcp47Code ?: legacySelection!!.locale.code
-        val targetLabel = catalogMatch?.name ?: legacySelection!!.displayLabel
+        val targetCode = catalogMatch?.bcp47Code ?: legacySelection?.locale?.code ?: "hi-IN"
+        val targetLabel = catalogMatch?.name ?: legacySelection?.displayLabel ?: "Hinglish (Default)"
         val companionLabel = when {
             targetLangId == "hinglish" -> "Hinglish"
             targetLangId == "hindi" -> "Hindi"

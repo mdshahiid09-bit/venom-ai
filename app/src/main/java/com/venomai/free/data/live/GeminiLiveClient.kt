@@ -1,6 +1,7 @@
 package com.venomai.free.data.live
 
 import android.util.Base64
+import android.util.Log
 import com.venomai.free.brain.PromptMode
 import com.venomai.free.brain.SystemPromptEngine
 import com.venomai.free.brain.tools.AppToolRegistry
@@ -642,8 +643,8 @@ class GeminiLiveClient(
                     listener.onGroundingMetadata(queries, sources)
                 }
             }
-        } catch (_: Exception) {
-            // Ignore keepalive frames
+        } catch (e: Exception) {
+            Log.w("GeminiLiveClient", "handleIncomingFrame parse failed", e)
         }
     }
 

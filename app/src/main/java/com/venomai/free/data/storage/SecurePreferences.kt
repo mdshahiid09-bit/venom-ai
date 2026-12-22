@@ -3,6 +3,7 @@ package com.venomai.free.data.storage
 import android.content.Context
 import android.provider.Settings
 import android.content.SharedPreferences
+import android.util.Log
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.venomai.free.BuildConfig
@@ -100,7 +101,9 @@ class SecurePreferences(context: Context) {
         val orbStyleId = OrbStyle.fromId(configPrefs.getString(KEY_ORB_STYLE, OrbStyle.DEFAULT.id)).id
         val uiDesignThemeId = UiDesignTheme.fromId(configPrefs.getString(KEY_UI_DESIGN_THEME, UiDesignTheme.DEFAULT.id)).id
         val rawGfVoice = configPrefs.getString(KEY_GIRLFRIEND_VOICE, VoiceCatalog.DEFAULT_GIRLFRIEND_VOICE_ID)
-        val girlfriendVoice = if (VoiceCatalog.isAllowedForGirlfriendMode(rawGfVoice)) rawGfVoice!! else VoiceCatalog.DEFAULT_GIRLFRIEND_VOICE_ID
+        val girlfriendVoice = rawGfVoice
+            ?.takeIf { VoiceCatalog.isAllowedForGirlfriendMode(it) }
+            ?: VoiceCatalog.DEFAULT_GIRLFRIEND_VOICE_ID
         val autoRunWebsite = configPrefs.getBoolean(KEY_AUTO_RUN_WEBSITE, false)
         val wakeWordEnabled = configPrefs.getBoolean(KEY_WAKE_WORD_ENABLED, false)
         val wakeWordBackgroundEnabled = configPrefs.getBoolean(KEY_WAKE_WORD_BG_ENABLED, true)
@@ -204,8 +207,8 @@ class SecurePreferences(context: Context) {
             encryptedPrefs.edit()
                 .putString(KEY_API_KEY_VERIFICATION_JSON, json.encodeToString(record))
                 .apply()
-        } catch (_: Exception) {
-            // Non-fatal
+        } catch (e: Exception) {
+            Log.w("SecurePreferences", "saveApiKeyVerificationRecord failed", e)
         }
     }
 
@@ -223,8 +226,8 @@ class SecurePreferences(context: Context) {
                     .putString(KEY_API_KEY_VERIFICATION_JSON, json.encodeToString(invalidated))
                     .apply()
             }
-        } catch (_: Exception) {
-            // Non-fatal
+        } catch (e: Exception) {
+            Log.w("SecurePreferences", "clearApiKeyVerificationRecord failed", e)
         }
     }
 
@@ -522,8 +525,8 @@ class SecurePreferences(context: Context) {
             } else if (clean.licenseKeyId.isBlank()) {
                 runCatching { licenseCryptoVault.clear() }
             }
-        } catch (_: Exception) {
-            // Non-fatal
+        } catch (e: Exception) {
+            Log.w("SecurePreferences", "saveCustomerLicenseState failed", e)
         }
     }
 
@@ -772,8 +775,8 @@ class SecurePreferences(context: Context) {
                 messages
             }
             transcriptFile.writeText(json.encodeToString(trimmed), Charsets.UTF_8)
-        } catch (_: Exception) {
-            // Non-fatal
+        } catch (e: Exception) {
+            Log.w("SecurePreferences", "saveTranscripts failed", e)
         }
     }
 
