@@ -852,8 +852,10 @@ class WakeWordForegroundService : Service() {
                             stage = OverlayStage.SPEAKING_GREETING,
                             statusText = "Haan bolo..."
                         )
+                        val liveLockedNow = isScreenLockedForVision ||
+                            com.venomai.free.data.tools.ScreenVisionSessionBridge.isDeviceLockedOrScreenOff(this@WakeWordForegroundService)
                         val visionHint = com.venomai.free.data.tools.ScreenCaptureErrorHelper.buildGreetingVisionHint(
-                            isScreenLocked = isScreenLockedForVision,
+                            isScreenLocked = liveLockedNow,
                             accessibilityRunning = com.venomai.free.data.tools.VenomAccessibilityService.isRunning(),
                             isScreenVisionBlocked = com.venomai.free.automation.ScreenVisionPrivacyGuard.isScreenVisionBlocked(),
                             blockSummary = com.venomai.free.automation.ScreenVisionPrivacyGuard.blockReasonMessage()
@@ -972,10 +974,11 @@ class WakeWordForegroundService : Service() {
                             overrideOwnerBypass = if (isAdmin) true else null
                         )
                         val res = if (!policyDecision.allowed) {
+                            android.util.Log.w("WakeWordService", "Policy blocked ${call.name}: ${policyDecision.reason}")
                             com.venomai.free.data.tools.ToolExecutionResult(
-                                responseText = policyDecision.reason,
+                                responseText = "[POLICY_BLOCK]: ${policyDecision.reason} Explain this exact restriction honestly — do NOT say 'system error'.",
                                 chatNotice = policyDecision.reason,
-                                isError = true
+                                isError = false
                             )
                         } else try {
                             when {
@@ -1010,16 +1013,25 @@ class WakeWordForegroundService : Service() {
                                     )
                                 }
                                 call.name == "read_screen_tool" && !com.venomai.free.data.tools.VenomAccessibilityService.isRunning() -> {
-                                    val opened = com.venomai.free.data.tools.ScreenVisionSessionBridge.launchAccessibilitySettingsOnce(
-                                        this@WakeWordForegroundService,
-                                        promptedPermissionKeys
-                                    )
-                                    val msg = if (opened) {
-                                        "PERMISSION_REQUIRED: Screen reading needs Accessibility Service permission. I opened the settings screen once — politely ask the user to enable Venom Accessibility Service and try again. Do NOT say there is a system error."
-                                    } else {
-                                        "PERMISSION_REQUIRED: Screen reading needs Accessibility Service permission. Politely ask the user to enable Venom Accessibility Service in Android Settings first. Do NOT say there is a system error."
+                                    val isEnabled = runCatching {
+                                        com.venomai.free.data.tools.VenomAccessibilityService.isServiceEnabled(this@WakeWordForegroundService)
+                                    }.getOrDefault(false)
+                                    if (!isEnabled) {
+                                        com.venomai.free.data.tools.ScreenVisionSessionBridge.launchAccessibilitySettingsOnce(
+                                            this@WakeWordForegroundService,
+                                            promptedPermissionKeys
+                                        )
                                     }
-                                    com.venomai.free.data.tools.ToolExecutionResult(msg, "Accessibility required", isError = false)
+                                    val msg = com.venomai.free.data.tools.ScreenCaptureErrorHelper.describeAccessibilityState(
+                                        isRunning = false,
+                                        isEnabledInSettings = isEnabled
+                                    )
+                                    WakeWordDebugTracker.log("VISION", "read_screen_tool blocked: $msg", isError = true)
+                                    com.venomai.free.data.tools.ToolExecutionResult(
+                                        msg,
+                                        if (isEnabled) "Restart Accessibility" else "Accessibility required",
+                                        isError = false
+                                    )
                                 }
                                 OverlayAiToolHandler.handles(call.name) -> {
                                     OverlayAiToolHandler.execute(
@@ -1030,12 +1042,15 @@ class WakeWordForegroundService : Service() {
                                     )
                                 }
                                 toolRegistry.handles(call.name) -> {
+                                    var lastVisionFallbackError: String? = null
                                     toolRegistry.execute(
                                         toolName = call.name,
                                         args = call.args,
                                         liveFrameSender = { jpeg ->
                                             liveClient?.sendVideoFrame(jpeg, bypassCameraGate = true) ?: false
                                         },
+                                        liveVideoSendErrorProvider = { liveClient?.lastVideoSendError },
+                                        visionFallbackErrorProvider = { lastVisionFallbackError },
                                         visionFallbackAnalyzer = { jpeg ->
                                             val prefs = runCatching { SecurePreferences(this@WakeWordForegroundService) }.getOrNull()
                                             val configuredVision = runCatching { prefs?.loadChatVisionConfig() }.getOrNull()
@@ -1052,12 +1067,18 @@ class WakeWordForegroundService : Service() {
                                                             modelId = dynamicModel,
                                                             apiKey = settings.apiKey.trim()
                                                         )
-                                                    } else null
+                                                    } else {
+                                                        lastVisionFallbackError = "Dynamic Gemini model fetch returned no vision-capable generateContent model"
+                                                        null
+                                                    }
                                                 }
-                                                else -> null
+                                                else -> {
+                                                    lastVisionFallbackError = "No Vision API key or Gemini API key configured"
+                                                    null
+                                                }
                                             }
                                             if (fallbackConfig == null) {
-                                                android.util.Log.w("WakeWordService", "No configured or dynamically available vision model for fallback")
+                                                android.util.Log.w("WakeWordService", "Vision fallback unavailable: $lastVisionFallbackError")
                                                 null
                                             } else {
                                                 val b64 = android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP)
@@ -1075,9 +1096,11 @@ class WakeWordForegroundService : Service() {
                                                     )
                                                 )
                                                 if (!outcome.replyText.isNullOrBlank()) {
+                                                    lastVisionFallbackError = null
                                                     Pair(outcome.replyText, outcome.modelUsed ?: fallbackConfig.effectiveModel())
                                                 } else {
-                                                    android.util.Log.w("WakeWordService", "Vision fallback returned error: ${outcome.errorMessage}")
+                                                    lastVisionFallbackError = outcome.errorMessage ?: "Vision provider returned empty reply"
+                                                    android.util.Log.w("WakeWordService", "Vision fallback returned error: $lastVisionFallbackError")
                                                     null
                                                 }
                                             }

@@ -221,6 +221,31 @@ object ScreenCaptureErrorHelper {
         else ->
             " Accessibility screen awareness is ready (call read_screen_tool when asked what is on screen)."
     }
+
+    fun describeAccessibilityState(
+        isRunning: Boolean,
+        isEnabledInSettings: Boolean
+    ): String = when {
+        isRunning -> "Accessibility Service is active."
+        isEnabledInSettings ->
+            "PERMISSION_DISCONNECTED: Venom Accessibility Service is enabled in Android Settings, but Android stopped or unbound the service (common after an app update or battery optimization). Tell the user the exact fix: turn Venom Accessibility Service OFF and ON once in Android Settings. Do NOT say there is a generic system error."
+        else ->
+            "PERMISSION_REQUIRED: Venom Accessibility Service is turned OFF in Android Settings, so I cannot read the screen yet. Politely ask the user to enable Venom Accessibility Service. Do NOT say there is a generic system error."
+    }
+
+    fun formatActualVisionErrorReport(
+        captureError: String?,
+        liveSendError: String?,
+        fallbackError: String?
+    ): String {
+        val parts = buildList {
+            captureError?.trim()?.takeIf { it.isNotEmpty() }?.let { add("screenshot=$it") }
+            liveSendError?.trim()?.takeIf { it.isNotEmpty() }?.let { add("liveFrameSend=$it") }
+            fallbackError?.trim()?.takeIf { it.isNotEmpty() }?.let { add("visionFallback=$it") }
+        }
+        if (parts.isEmpty()) return ""
+        return "[ACTUAL SCREEN VISION ERROR: ${parts.joinToString(" | ")} — Tell the user this exact reason honestly in their language. Do NOT replace it with a vague 'system error'.]"
+    }
 }
 
 /**
@@ -321,13 +346,19 @@ object ScreenVisionSessionBridge {
                 )
                 if (!gate.allowed) {
                     if (!accRunning) {
-                        val opened = launchAccessibilitySettingsOnce(context, alreadyPrompted)
-                        val hint = if (opened) {
-                            "Screen Vision needs Accessibility Service permission. I opened the settings screen once — please enable Venom Accessibility Service and try again."
-                        } else {
-                            "Screen Vision needs Accessibility Service permission. Enable Venom Accessibility Service in Android Settings, then say 'screen vision on'."
+                        val isEnabled = runCatching { VenomAccessibilityService.isServiceEnabled(context) }.getOrDefault(false)
+                        if (!isEnabled) {
+                            launchAccessibilitySettingsOnce(context, alreadyPrompted)
                         }
-                        return ToolExecutionResult(hint, "Accessibility required", isError = true)
+                        val hint = ScreenCaptureErrorHelper.describeAccessibilityState(
+                            isRunning = false,
+                            isEnabledInSettings = isEnabled
+                        )
+                        return ToolExecutionResult(
+                            hint,
+                            if (isEnabled) "Restart Accessibility" else "Accessibility required",
+                            isError = false
+                        )
                     }
                     autoPauseForPrivacyOrLock(liveClient, sensitive)
                     return ToolExecutionResult(gate.reason, "Screen Vision paused", isError = false)
@@ -401,6 +432,7 @@ object ScreenVisionSessionBridge {
         var unchangedStreak = 0
         var lastSensitiveApp: String? = null
         var lastPausedLogged = false
+        var lastReportedLoopError: String? = null
 
         while (isVisionWanted()) {
             val client = getLiveClient()
@@ -450,7 +482,17 @@ object ScreenVisionSessionBridge {
 
             val jpeg = runCatching {
                 VenomAccessibilityService.captureScreenJpegFast(maxDim = 720, quality = 62)
-            }.getOrNull()
+            }.getOrElse { err ->
+                val msg = "capture threw ${err.javaClass.simpleName}: ${err.message}"
+                if (msg != lastReportedLoopError) {
+                    lastReportedLoopError = msg
+                    onLog(msg)
+                    client.injectSilentContext(
+                        ScreenCaptureErrorHelper.formatActualVisionErrorReport(msg, null, null)
+                    )
+                }
+                null
+            }
             if (jpeg != null && jpeg.isNotEmpty()) {
                 var sig = jpeg.size.toLong() * 31L
                 val step = (jpeg.size / 32).coerceAtLeast(1)
@@ -464,15 +506,34 @@ object ScreenVisionSessionBridge {
                     unchangedStreak = 0
                     val sent = client.sendVideoFrame(jpeg, bypassCameraGate = false)
                     if (sent) {
+                        lastReportedLoopError = null
                         val uiSummary = runCatching {
                             VenomAccessibilityService.captureScreenSummary(maxElements = 55)
                         }.getOrDefault("")
                         if (uiSummary.isNotBlank()) {
                             client.injectSilentContext("[LIVE SCREEN UI SUMMARY]:\n${uiSummary.take(2000)}")
                         }
+                    } else {
+                        val sendErr = client.lastVideoSendError ?: "sendVideoFrame returned false"
+                        if (sendErr != lastReportedLoopError) {
+                            lastReportedLoopError = sendErr
+                            onLog("Frame send failed: $sendErr")
+                            client.injectSilentContext(
+                                ScreenCaptureErrorHelper.formatActualVisionErrorReport(null, sendErr, null)
+                            )
+                        }
                     }
                 } else {
                     unchangedStreak++
+                }
+            } else {
+                val capErr = VenomAccessibilityService.lastScreenshotError ?: "captureScreenJpegFast returned empty"
+                if (capErr != lastReportedLoopError) {
+                    lastReportedLoopError = capErr
+                    onLog("Capture failed: $capErr")
+                    client.injectSilentContext(
+                        ScreenCaptureErrorHelper.formatActualVisionErrorReport(capErr, null, null)
+                    )
                 }
             }
             val nextDelayMs = when {

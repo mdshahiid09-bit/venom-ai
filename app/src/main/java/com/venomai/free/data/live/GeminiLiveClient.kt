@@ -436,30 +436,40 @@ class GeminiLiveClient(
      */
     @Volatile
     var isVideoStreamingAllowed: Boolean = false
+    @Volatile
+    var lastVideoSendError: String? = null
+        private set
 
     fun sendVideoFrame(jpegBytes: ByteArray, bypassCameraGate: Boolean = false): Boolean {
         if (!bypassCameraGate && !isVideoStreamingAllowed) {
-            Log.w("GeminiLiveClient", "sendVideoFrame skipped: video streaming gate closed")
+            val err = "Video streaming gate is closed (Screen Vision/Camera OFF)"
+            lastVideoSendError = err
+            Log.w("GeminiLiveClient", "sendVideoFrame skipped: $err")
             return false
         }
         val ws = webSocket
         if (ws == null) {
-            Log.w("GeminiLiveClient", "sendVideoFrame skipped: WebSocket is null")
+            val err = "Gemini Live WebSocket is disconnected"
+            lastVideoSendError = err
+            Log.w("GeminiLiveClient", "sendVideoFrame skipped: $err")
             return false
         }
         if (!isSetupCompleted.get()) {
-            Log.w("GeminiLiveClient", "sendVideoFrame skipped: Live setup not completed")
+            val err = "Gemini Live setup is not complete yet"
+            lastVideoSendError = err
+            Log.w("GeminiLiveClient", "sendVideoFrame skipped: $err")
             return false
         }
         if (jpegBytes.isEmpty()) {
-            Log.w("GeminiLiveClient", "sendVideoFrame skipped: JPEG bytes empty")
+            val err = "Captured screenshot JPEG is empty (0 bytes)"
+            lastVideoSendError = err
+            Log.w("GeminiLiveClient", "sendVideoFrame skipped: $err")
             return false
         }
         if (jpegBytes.size > MAX_VIDEO_FRAME_BYTES) {
-            Log.w(
-                "GeminiLiveClient",
-                "sendVideoFrame rejected: JPEG too large (${jpegBytes.size} bytes > $MAX_VIDEO_FRAME_BYTES)"
-            )
+            val err = "Screenshot JPEG too large (${jpegBytes.size} bytes > $MAX_VIDEO_FRAME_BYTES limit)"
+            lastVideoSendError = err
+            Log.w("GeminiLiveClient", "sendVideoFrame rejected: $err")
             return false
         }
         val b64 = Base64.encodeToString(jpegBytes, Base64.NO_WRAP)
@@ -475,7 +485,11 @@ class GeminiLiveClient(
         }
         val ok = ws.send(payload.toString())
         if (!ok) {
-            Log.w("GeminiLiveClient", "sendVideoFrame failed: ws.send returned false (${jpegBytes.size} bytes)")
+            val err = "WebSocket rejected video frame (${jpegBytes.size} bytes)"
+            lastVideoSendError = err
+            Log.w("GeminiLiveClient", "sendVideoFrame failed: $err")
+        } else {
+            lastVideoSendError = null
         }
         return ok
     }

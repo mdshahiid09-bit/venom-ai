@@ -131,4 +131,33 @@ class ScreenVisionSessionBridgeTest {
         assertTrue(blockedHint.contains("paused/OFF"))
         assertTrue(blockedHint.contains("never call it a system error"))
     }
+
+    @Test
+    fun accessibilityStateAndActualErrorReportExposeExactCause() {
+        val disabled = ScreenCaptureErrorHelper.describeAccessibilityState(
+            isRunning = false,
+            isEnabledInSettings = false
+        )
+        assertTrue(disabled.contains("PERMISSION_REQUIRED"))
+        assertTrue(disabled.contains("turned OFF"))
+
+        val unbound = ScreenCaptureErrorHelper.describeAccessibilityState(
+            isRunning = false,
+            isEnabledInSettings = true
+        )
+        assertTrue(unbound.contains("PERMISSION_DISCONNECTED"))
+        assertTrue(unbound.contains("OFF and ON once"))
+
+        val report = ScreenCaptureErrorHelper.formatActualVisionErrorReport(
+            captureError = "FLAG_SECURE window (code 6)",
+            liveSendError = "WebSocket rejected video frame",
+            fallbackError = "HTTP 429 quota exceeded"
+        )
+        assertTrue(report.contains("screenshot=FLAG_SECURE window (code 6)"))
+        assertTrue(report.contains("liveFrameSend=WebSocket rejected video frame"))
+        assertTrue(report.contains("visionFallback=HTTP 429 quota exceeded"))
+        assertTrue(report.contains("Tell the user this exact reason"))
+
+        assertEquals("", ScreenCaptureErrorHelper.formatActualVisionErrorReport(null, "  ", null))
+    }
 }
