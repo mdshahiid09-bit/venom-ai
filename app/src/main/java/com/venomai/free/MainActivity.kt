@@ -1220,7 +1220,8 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                         onSaveVoiceGuardianEnrollment = { samples, neural ->
                             viewModel.saveVoiceGuardianEnrollment(samples, neural)
                         },
-                        onDeleteVoiceGuardianProfile = { viewModel.deleteVoiceGuardianProfile() }
+                        onDeleteVoiceGuardianProfile = { viewModel.deleteVoiceGuardianProfile() },
+                        geminiApiKey = uiState.settings.apiKey
                     )
                 }
 

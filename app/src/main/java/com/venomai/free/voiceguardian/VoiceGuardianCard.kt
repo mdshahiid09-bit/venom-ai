@@ -45,10 +45,17 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.venomai.free.R
+import com.venomai.free.data.live.EnrollmentStateMachine
+import com.venomai.free.data.live.EnrollmentStepState
+import com.venomai.free.data.live.OwnerVoiceEnrollmentLogic
 import com.venomai.free.data.live.OwnerVoiceEnrollmentRecorder
+import com.venomai.free.data.live.RecordedSampleMetrics
+import com.venomai.free.data.live.RoomNoiseAssessment
+import com.venomai.free.data.live.RoomNoiseLevel
 import com.venomai.free.ui.components.GlassCard
 import com.venomai.free.ui.theme.VenomColors
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -87,20 +94,38 @@ fun VoiceGuardianCard(
         VerificationResult(false, 0f, 0L, false, "Test unavailable")
     },
     onSaveEnrollment: (List<FloatArray>, Boolean) -> Unit,
-    onDeleteVoiceprint: () -> Unit
+    onDeleteVoiceprint: () -> Unit,
+    geminiApiKey: String = ""
 ) {
     val scope = rememberCoroutineScope()
+    val stateMachine = remember { EnrollmentStateMachine() }
     var showEnrollFlow by remember { mutableStateOf(false) }
     var currentStep by remember { mutableIntStateOf(0) }
-    var isRecording by remember { mutableStateOf(false) }
-    var isProcessing by remember { mutableStateOf(false) }
+    var stepState by remember { mutableStateOf(EnrollmentStepState.IDLE) }
+    var pendingPcm by remember { mutableStateOf<ByteArray?>(null) }
+    var pendingMetrics by remember { mutableStateOf<RecordedSampleMetrics?>(null) }
+    var isPlayingReview by remember { mutableStateOf(false) }
+    var roomNoise by remember { mutableStateOf<RoomNoiseAssessment?>(null) }
     var isTestingVoice by remember { mutableStateOf(false) }
+    var isProcessingTest by remember { mutableStateOf(false) }
     var lastTestResult by remember { mutableStateOf<VerificationResult?>(null) }
+    var lastTestTranscript by remember { mutableStateOf<String?>(null) }
     var liveAmp by remember { mutableFloatStateOf(0f) }
     var feedbackMessage by remember { mutableStateOf<String?>(null) }
     var feedbackIsError by remember { mutableStateOf(false) }
     val collectedVectors = remember { mutableStateListOf<FloatArray>() }
     var lockedNeuralMode by remember { mutableStateOf<Boolean?>(null) }
+
+    val isRecording = stepState == EnrollmentStepState.RECORDING
+    val isProcessing = stepState == EnrollmentStepState.VERIFYING || stepState == EnrollmentStepState.NOISE_CHECK
+
+    fun clearPendingSample() {
+        recorder.stopPlayback()
+        isPlayingReview = false
+        recorder.wipeRawPcm(pendingPcm)
+        pendingPcm = null
+        pendingMetrics = null
+    }
 
     androidx.compose.runtime.LaunchedEffect(state.modelStatus.sileroVadReady, state.modelStatus.speakerModelReady) {
         if (state.modelStatus.allModelsReady && !state.modelStatus.isDownloading) {
@@ -110,6 +135,7 @@ fun VoiceGuardianCard(
 
     DisposableEffect(Unit) {
         onDispose {
+            clearPendingSample()
             if (isRecording || isTestingVoice) {
                 recorder.cancelCapture()
             }
@@ -118,12 +144,16 @@ fun VoiceGuardianCard(
 
     fun startEnrollmentWizard() {
         onPauseLiveMic()
+        clearPendingSample()
         collectedVectors.clear()
         currentStep = 0
         lockedNeuralMode = null
         lastTestResult = null
+        lastTestTranscript = null
         feedbackMessage = null
         feedbackIsError = false
+        stateMachine.reset()
+        stepState = stateMachine.state
         showEnrollFlow = true
     }
 
@@ -426,11 +456,12 @@ fun VoiceGuardianCard(
                 if (state.hasEnrolledVoice) {
                     OutlinedButton(
                         onClick = {
-                            if (!isTestingVoice && !isProcessing) {
+                            if (!isTestingVoice && !isProcessingTest) {
                                 onPauseLiveMic()
                                 lastTestResult = null
+                                lastTestTranscript = null
                                 isTestingVoice = true
-                                scope.launch {
+                                val captureJob = scope.launch {
                                     recorder.startCapture(
                                         onAmplitude = { amp -> liveAmp = amp },
                                         onError = { err ->
@@ -439,20 +470,41 @@ fun VoiceGuardianCard(
                                         }
                                     )
                                 }
-                            } else if (isTestingVoice && !isProcessing) {
+                                // Real 3-second timed voice probe (user can also tap early to stop)
+                                scope.launch {
+                                    delay(3000L)
+                                    if (isTestingVoice && !isProcessingTest) {
+                                        isTestingVoice = false
+                                        isProcessingTest = true
+                                        val pcm = recorder.awaitStopCaptureAndGetPcm()
+                                        captureJob.cancel()
+                                        val res = withContext(Dispatchers.Default) {
+                                            onTestVoiceSample(pcm)
+                                        }
+                                        val transcript = recorder.transcribeProbeWithGemini(pcm, geminiApiKey)
+                                        recorder.wipeRawPcm(pcm)
+                                        isProcessingTest = false
+                                        lastTestResult = res
+                                        lastTestTranscript = transcript ?: "Gemini transcript unavailable offline"
+                                    }
+                                }
+                            } else if (isTestingVoice && !isProcessingTest) {
                                 isTestingVoice = false
-                                isProcessing = true
+                                isProcessingTest = true
                                 scope.launch {
                                     val pcm = recorder.awaitStopCaptureAndGetPcm()
                                     val res = withContext(Dispatchers.Default) {
                                         onTestVoiceSample(pcm)
                                     }
-                                    isProcessing = false
+                                    val transcript = recorder.transcribeProbeWithGemini(pcm, geminiApiKey)
+                                    recorder.wipeRawPcm(pcm)
+                                    isProcessingTest = false
                                     lastTestResult = res
+                                    lastTestTranscript = transcript ?: "Gemini transcript unavailable offline"
                                 }
                             }
                         },
-                        enabled = !isProcessing,
+                        enabled = !isProcessingTest,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(14.dp),
                         border = BorderStroke(1.dp, VenomColors.EmeraldAccent.copy(alpha = 0.6f))
@@ -466,9 +518,9 @@ fun VoiceGuardianCard(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = when {
-                                isProcessing -> "Checking Voice Guardian..."
-                                isTestingVoice -> "Stop & Verify My Voice"
-                                else -> "Test Voice Guardian (Live Check)"
+                                isProcessingTest -> "Verifying Score & Transcript..."
+                                isTestingVoice -> "Recording (3s) — Tap to Stop Early"
+                                else -> "Test My Voice (3s Live Check)"
                             },
                             style = MaterialTheme.typography.labelMedium,
                             color = VenomColors.EmeraldAccent
@@ -477,24 +529,40 @@ fun VoiceGuardianCard(
 
                     lastTestResult?.let { res ->
                         val color = if (res.isOwner) VenomColors.EmeraldAccent else VenomColors.CrimsonAccent
+                        val thresholdPct = (state.strictness.threshold * 100).toInt()
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(color.copy(alpha = 0.12f))
                                 .border(1.dp, color.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
                         ) {
-                            Text(
-                                text = "${if (res.isOwner) "OWNER MATCH" else "BLOCKED"} • Score ${(res.score * 100).toInt()}% • ${if (res.usedNeuralOnnx) "TitaNet ONNX" else "Offline MFCC"} • ${res.reason}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = color
-                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = "${if (res.isOwner) "Owner Matched" else "Not Matched"} • Score ${(res.score * 100).toInt()}% (Threshold $thresholdPct%) • ${if (res.usedNeuralOnnx) "TitaNet ONNX" else "Offline MFCC"}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = color
+                                )
+                                Text(
+                                    text = res.reason,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = VenomColors.TextSecondary
+                                )
+                                lastTestTranscript?.let { tr ->
+                                    Text(
+                                        text = "Heard: $tr",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = VenomColors.TextPrimary
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             } else {
-                // Interactive 3-sentence enrollment wizard
+                // Interactive 5-step enrollment wizard with noise check, playback review, Confirm/Re-record & Gemini verification
                 val totalSteps = GUARDIAN_ENROLLMENT_PROMPTS.size
                 val promptText = GUARDIAN_ENROLLMENT_PROMPTS[currentStep.coerceIn(0, totalSteps - 1)]
 
@@ -524,8 +592,9 @@ fun VoiceGuardianCard(
                                 color = VenomColors.TextSecondary,
                                 modifier = Modifier.clickable {
                                     recorder.cancelCapture()
-                                    isRecording = false
-                                    isProcessing = false
+                                    clearPendingSample()
+                                    stateMachine.reset()
+                                    stepState = stateMachine.state
                                     showEnrollFlow = false
                                 }
                             )
@@ -540,6 +609,68 @@ fun VoiceGuardianCard(
                             color = VenomColors.EmeraldAccent,
                             trackColor = VenomColors.GlassBorderSubtle
                         )
+
+                        // Placement coaching & real room noise meter
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(VenomColors.CyanAccent.copy(alpha = 0.08f))
+                                .border(1.dp, VenomColors.CyanAccent.copy(alpha = 0.30f), RoundedCornerShape(12.dp))
+                                .padding(10.dp)
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = OwnerVoiceEnrollmentLogic.PLACEMENT_COACHING_TEXT,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = VenomColors.TextPrimary
+                                )
+                                roomNoise?.let { rn ->
+                                    val noiseColor = when (rn.level) {
+                                        RoomNoiseLevel.QUIET -> VenomColors.EmeraldAccent
+                                        RoomNoiseLevel.MODERATE -> VenomColors.AmberAccent
+                                        RoomNoiseLevel.TOO_LOUD -> VenomColors.CrimsonAccent
+                                    }
+                                    LinearProgressIndicator(
+                                        progress = { rn.qualityProgress },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(5.dp)
+                                            .clip(RoundedCornerShape(4.dp)),
+                                        color = noiseColor,
+                                        trackColor = VenomColors.GlassBorderSubtle
+                                    )
+                                    Text(
+                                        text = "${rn.level.label} • ${rn.dbFs.toInt()} dBFS",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = noiseColor
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        if (stateMachine.startNoiseCheck()) {
+                                            stepState = stateMachine.state
+                                            onPauseLiveMic()
+                                            scope.launch {
+                                                roomNoise = recorder.measureRoomNoiseAssessment(1400L)
+                                                stateMachine.finishNoiseCheck()
+                                                stepState = stateMachine.state
+                                            }
+                                        }
+                                    },
+                                    enabled = !isRecording && !isProcessing && stepState != EnrollmentStepState.REVIEW_SAMPLE,
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, VenomColors.CyanAccent.copy(alpha = 0.5f))
+                                ) {
+                                    Text(
+                                        text = if (stepState == EnrollmentStepState.NOISE_CHECK) "Measuring Room Noise..." else "Check Room Noise (1.4s)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = VenomColors.CyanAccent
+                                    )
+                                }
+                            }
+                        }
 
                         Text(
                             text = "Speak clearly in your normal voice (at least 1.5 seconds):",
@@ -566,6 +697,149 @@ fun VoiceGuardianCard(
                             )
                         }
 
+                        // REVIEW_SAMPLE card: Play exact captured audio + measured metrics + Confirm / Re-record
+                        if (stepState == EnrollmentStepState.REVIEW_SAMPLE && pendingPcm != null && pendingMetrics != null) {
+                            val m = pendingMetrics!!
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(VenomColors.VioletAccent.copy(alpha = 0.10f))
+                                    .border(1.dp, VenomColors.VioletAccent.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                                    .padding(12.dp)
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        text = "Review Sample ${currentStep + 1} Before Adding",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = VenomColors.TextPrimary
+                                    )
+                                    Text(
+                                        text = "Duration: ${m.durationMs}ms • SNR: ${m.snrDb.toInt()} dB • Clipping: ${String.format(Locale.US, "%.1f", m.clippingPercent)}% • DSP: ${if (m.dspPassed) "Ready" else m.dspReason}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (m.dspPassed) VenomColors.EmeraldAccent else VenomColors.AmberAccent
+                                    )
+                                    OutlinedButton(
+                                        onClick = {
+                                            if (isPlayingReview) {
+                                                recorder.stopPlayback()
+                                                isPlayingReview = false
+                                            } else {
+                                                pendingPcm?.let { buf ->
+                                                    isPlayingReview = true
+                                                    scope.launch {
+                                                        recorder.playPcmPreview(buf) {
+                                                            isPlayingReview = false
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(12.dp),
+                                        border = BorderStroke(1.dp, VenomColors.CyanAccent.copy(alpha = 0.6f))
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(if (isPlayingReview) R.drawable.ic_close else R.drawable.ic_speaker),
+                                            contentDescription = null,
+                                            tint = VenomColors.CyanAccent,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = if (isPlayingReview) "Stop Playback" else "Play Recording",
+                                            color = VenomColors.CyanAccent,
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                clearPendingSample()
+                                                feedbackMessage = "Recording discarded. Tap to re-record Sample ${currentStep + 1}."
+                                                feedbackIsError = false
+                                                stateMachine.discardAndReRecord()
+                                                stepState = stateMachine.state
+                                            },
+                                            modifier = Modifier.weight(1f),
+                                            shape = RoundedCornerShape(12.dp),
+                                            border = BorderStroke(1.dp, VenomColors.GlassBorderSubtle)
+                                        ) {
+                                            Text("Re-record", color = VenomColors.TextPrimary, style = MaterialTheme.typography.labelMedium)
+                                        }
+                                        Button(
+                                            onClick = {
+                                                val buf = pendingPcm ?: return@Button
+                                                recorder.stopPlayback()
+                                                isPlayingReview = false
+                                                if (!stateMachine.beginVerification()) return@Button
+                                                stepState = stateMachine.state
+                                                feedbackMessage = null
+                                                scope.launch {
+                                                    val (quality, embPair) = withContext(Dispatchers.Default) {
+                                                        onProcessEnrollmentSample(buf, lockedNeuralMode)
+                                                    }
+                                                    val vec = embPair.first
+                                                    val usedNeural = embPair.second
+                                                    val geminiCheck = recorder.verifySampleWithGemini(buf, promptText, geminiApiKey)
+                                                    val (combinedOk, combinedReason) = OwnerVoiceEnrollmentLogic.evaluateCombinedSampleDecision(
+                                                        dspPassed = quality.passed && vec != null,
+                                                        dspRejectionReason = quality.reason,
+                                                        gemini = geminiCheck
+                                                    )
+                                                    // Wipe raw PCM bytes immediately after verification!
+                                                    recorder.wipeRawPcm(buf)
+                                                    pendingPcm = null
+                                                    pendingMetrics = null
+
+                                                    if (!combinedOk || vec == null) {
+                                                        stateMachine.markRejected()
+                                                        stepState = stateMachine.state
+                                                        feedbackIsError = true
+                                                        feedbackMessage = buildString {
+                                                            append(combinedReason)
+                                                            if (geminiCheck.available && geminiCheck.spokenTranscript.isNotBlank()) {
+                                                                append(" (Heard: \"")
+                                                                append(geminiCheck.spokenTranscript)
+                                                                append("\")")
+                                                            }
+                                                        }
+                                                    } else {
+                                                        stateMachine.markConfirmed()
+                                                        stepState = stateMachine.state
+                                                        if (lockedNeuralMode == null) lockedNeuralMode = usedNeural
+                                                        collectedVectors.add(vec)
+                                                        val engineLabel = if (usedNeural) "TitaNet ONNX" else "Offline MFCC"
+                                                        feedbackIsError = false
+                                                        feedbackMessage = "Sample ${currentStep + 1} added (${quality.speechDurationMs}ms • $engineLabel • $combinedReason)"
+                                                        if (currentStep + 1 >= totalSteps) {
+                                                            onSaveEnrollment(collectedVectors.toList(), lockedNeuralMode == true)
+                                                            showEnrollFlow = false
+                                                            stateMachine.reset()
+                                                            stepState = stateMachine.state
+                                                        } else {
+                                                            currentStep += 1
+                                                            stateMachine.reset()
+                                                            stepState = stateMachine.state
+                                                        }
+                                                    }
+                                                }
+                                            },
+                                            modifier = Modifier.weight(1f),
+                                            shape = RoundedCornerShape(12.dp),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = VenomColors.EmeraldAccent,
+                                                contentColor = Color.White
+                                            )
+                                        ) {
+                                            Text("Confirm & Add", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         feedbackMessage?.let { msg ->
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -587,77 +861,64 @@ fun VoiceGuardianCard(
                             }
                         }
 
-                        Button(
-                            onClick = {
-                                if (!isRecording && !isProcessing) {
-                                    feedbackMessage = null
-                                    feedbackIsError = false
-                                    isRecording = true
-                                    scope.launch {
-                                        recorder.startCapture(
-                                            onAmplitude = { amp -> liveAmp = amp },
-                                            onError = { err ->
-                                                isRecording = false
-                                                feedbackIsError = true
-                                                feedbackMessage = err
-                                            }
-                                        )
-                                    }
-                                } else if (isRecording && !isProcessing) {
-                                    isRecording = false
-                                    isProcessing = true
-                                    scope.launch {
-                                        val pcm = recorder.awaitStopCaptureAndGetPcm()
-                                        val (quality, embPair) = withContext(Dispatchers.Default) {
-                                            onProcessEnrollmentSample(pcm, lockedNeuralMode)
+                        if (stepState != EnrollmentStepState.REVIEW_SAMPLE) {
+                            Button(
+                                onClick = {
+                                    if (!isRecording && !isProcessing && stateMachine.startRecording()) {
+                                        clearPendingSample()
+                                        feedbackMessage = null
+                                        feedbackIsError = false
+                                        stepState = stateMachine.state
+                                        scope.launch {
+                                            recorder.startCapture(
+                                                onAmplitude = { amp -> liveAmp = amp },
+                                                onError = { err ->
+                                                    stateMachine.markRejected()
+                                                    stepState = stateMachine.state
+                                                    feedbackIsError = true
+                                                    feedbackMessage = err
+                                                }
+                                            )
                                         }
-                                        isProcessing = false
-                                        val vec = embPair.first
-                                        val usedNeural = embPair.second
-                                        if (!quality.passed || vec == null) {
-                                            feedbackIsError = true
-                                            feedbackMessage = quality.reason
-                                        } else {
-                                            if (lockedNeuralMode == null) {
-                                                lockedNeuralMode = usedNeural
+                                    } else if (isRecording) {
+                                        scope.launch {
+                                            val pcm = recorder.awaitStopCaptureAndGetPcm()
+                                            val noiseFloor = roomNoise?.rms ?: 0.005f
+                                            val metrics = withContext(Dispatchers.Default) {
+                                                recorder.inspectSampleMetrics(pcm, noiseFloor)
                                             }
-                                            collectedVectors.add(vec)
-                                            val engineLabel = if (usedNeural) "TitaNet ONNX" else "Offline MFCC"
-                                            feedbackIsError = false
-                                            feedbackMessage = "Sample ${currentStep + 1} verified (${quality.speechDurationMs}ms • $engineLabel)."
-                                            if (currentStep + 1 >= totalSteps) {
-                                                onSaveEnrollment(collectedVectors.toList(), lockedNeuralMode == true)
-                                                showEnrollFlow = false
-                                            } else {
-                                                currentStep += 1
-                                            }
+                                            pendingPcm = pcm
+                                            pendingMetrics = metrics
+                                            stateMachine.stopRecordingForReview()
+                                            stepState = stateMachine.state
                                         }
                                     }
-                                }
-                            },
-                            enabled = !isProcessing,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(16.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (isRecording) VenomColors.CrimsonAccent else VenomColors.EmeraldAccent,
-                                contentColor = Color.White
-                            )
-                        ) {
-                            Icon(
-                                painter = painterResource(if (isRecording) R.drawable.ic_mic_off else R.drawable.ic_mic),
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = when {
-                                    isProcessing -> "Analyzing Voiceprint..."
-                                    isRecording -> "Stop & Verify Sample ${currentStep + 1}"
-                                    else -> "Tap to Speak Sample ${currentStep + 1}"
                                 },
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold
-                            )
+                                enabled = !isProcessing,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(16.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (isRecording) VenomColors.CrimsonAccent else VenomColors.EmeraldAccent,
+                                    contentColor = Color.White
+                                )
+                            ) {
+                                Icon(
+                                    painter = painterResource(if (isRecording) R.drawable.ic_mic_off else R.drawable.ic_mic),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = when {
+                                        stepState == EnrollmentStepState.VERIFYING -> "Verifying Voiceprint & Words..."
+                                        stepState == EnrollmentStepState.NOISE_CHECK -> "Measuring Room Noise..."
+                                        isRecording -> "Stop & Review Sample ${currentStep + 1}"
+                                        else -> "Tap to Speak Sample ${currentStep + 1}"
+                                    },
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
                 }
