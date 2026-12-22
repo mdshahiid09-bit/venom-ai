@@ -80,12 +80,12 @@ class AdaptiveBargeInGateTest {
     }
 
     @Test
-    fun ownerSpeechInsideLoudCrowdPassesWhenVoiceprintMatches() {
+    fun ownerSpeechInsideLoudCrowdPassesWhenStrictOwnerLockMatches() {
         val gate = AdaptiveBargeInGate()
         repeat(12) { gate.recordAmbientFrame(0.04f) }
         assertEquals(AmbientEnvironment.NOISY_CROWD, gate.effectiveEnvironment())
 
-        // Strong close-mic owner speech (~14 dB SNR above 0.04 floor)
+        // Strong close-mic owner speech (~14 dB SNR above 0.04 floor) with strict owner lock ON
         repeat(4) {
             val ev = gate.evaluatePlaybackFrame(
                 rms = 0.22f,
@@ -96,7 +96,7 @@ class AdaptiveBargeInGateTest {
                 sensitivityLevel = 1,
                 aecActive = true,
                 ownerEnrolled = true,
-                strictOwnerLockEnabled = false,
+                strictOwnerLockEnabled = true,
                 ownerMatched = null
             )
             assertEquals(BargeInGateAction.DUCK_ONSET, ev.action)
@@ -111,7 +111,7 @@ class AdaptiveBargeInGateTest {
             sensitivityLevel = 1,
             aecActive = true,
             ownerEnrolled = true,
-            strictOwnerLockEnabled = false,
+            strictOwnerLockEnabled = true,
             ownerMatched = null
         )
         assertEquals(BargeInGateAction.VERIFY_OWNER_REQUIRED, verifyPrompt.action)
@@ -126,14 +126,14 @@ class AdaptiveBargeInGateTest {
             sensitivityLevel = 1,
             aecActive = true,
             ownerEnrolled = true,
-            strictOwnerLockEnabled = false,
+            strictOwnerLockEnabled = true,
             ownerMatched = true
         )
         assertEquals(BargeInGateAction.TRIGGER_INTERRUPT, ownerConfirmed.action)
     }
 
     @Test
-    fun nonOwnerSpeechInCrowdModeIsBlockedAndRestoresVolume() {
+    fun nonOwnerSpeechInCrowdModeIsBlockedWhenStrictOwnerLockIsOn() {
         val gate = AdaptiveBargeInGate()
         gate.setMode(BargeInGateMode.CROWD_SHIELD_OVERRIDE)
         repeat(10) { gate.recordAmbientFrame(0.04f) }
@@ -149,7 +149,7 @@ class AdaptiveBargeInGateTest {
                 sensitivityLevel = 1,
                 aecActive = true,
                 ownerEnrolled = true,
-                strictOwnerLockEnabled = false,
+                strictOwnerLockEnabled = true,
                 ownerMatched = null
             )
         }
@@ -163,10 +163,46 @@ class AdaptiveBargeInGateTest {
             sensitivityLevel = 1,
             aecActive = true,
             ownerEnrolled = true,
-            strictOwnerLockEnabled = false,
+            strictOwnerLockEnabled = true,
             ownerMatched = false
         )
         assertEquals(BargeInGateAction.BLOCK_NON_OWNER, blocked.action)
         assertEquals(1.0f, blocked.targetPlaybackVolume, 0.001f)
+    }
+
+    @Test
+    fun crowdModeDoesNotSilentlyForceOwnerLockWhenToggleIsOff() {
+        val gate = AdaptiveBargeInGate()
+        repeat(12) { gate.recordAmbientFrame(0.04f) }
+        assertEquals(AmbientEnvironment.NOISY_CROWD, gate.effectiveEnvironment())
+
+        repeat(4) {
+            gate.evaluatePlaybackFrame(
+                rms = 0.22f,
+                isSpeechCandidate = true,
+                isVoicedSpeech = true,
+                isTransientImpulse = false,
+                speechConfidence = 0.85f,
+                sensitivityLevel = 1,
+                aecActive = true,
+                ownerEnrolled = true,
+                strictOwnerLockEnabled = false,
+                ownerMatched = null
+            )
+        }
+        val triggered = gate.evaluatePlaybackFrame(
+            rms = 0.22f,
+            isSpeechCandidate = true,
+            isVoicedSpeech = true,
+            isTransientImpulse = false,
+            speechConfidence = 0.85f,
+            sensitivityLevel = 1,
+            aecActive = true,
+            ownerEnrolled = true,
+            strictOwnerLockEnabled = false,
+            ownerMatched = null
+        )
+        assertFalse(triggered.ownerGateRequired)
+        assertEquals(BargeInGateAction.TRIGGER_INTERRUPT, triggered.action)
     }
 }

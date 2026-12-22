@@ -24,6 +24,12 @@ class GeminiLiveCompactTpmTest {
         assertTrue("Compact tools JSON should stay well under 16,000 chars", compact.toString().length < 16_000)
 
         val expectedKeyboardTools = listOf(
+            "open_app",
+            "play_youtube",
+            "set_torch",
+            "get_battery",
+            "task_queue_gateway",
+            "task_agent_gateway",
             "venom_keyboard_status",
             "venom_keyboard_read_current_input",
             "venom_keyboard_live_type",
@@ -44,6 +50,7 @@ class GeminiLiveCompactTpmTest {
     @Test
     fun tightTpmModelDetectionMatchesPreviewModelsOnly() {
         assertTrue(GeminiLiveClient.isTightTpmLiveModel("gemini-3.8-live"))
+        assertTrue(GeminiLiveClient.isTightTpmLiveModel("gemini-live-1"))
         assertTrue(GeminiLiveClient.isTightTpmLiveModel("gemini-3.8-live-extended-thinking"))
         assertTrue(GeminiLiveClient.isTightTpmLiveModel("gemini-4-live"))
         assertTrue(GeminiLiveClient.isTightTpmLiveModel("gemini-3-flash-live"))

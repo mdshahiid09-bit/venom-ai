@@ -1127,7 +1127,11 @@ class WakeWordForegroundService : Service() {
                         }
                         Triple(call.id, call.name, res.responseText)
                     }
-                    liveClient?.sendToolResponses(responses)
+                    val sentOk = liveClient?.sendToolResponses(responses) ?: false
+                    if (!sentOk) {
+                        android.util.Log.w("WakeWordService", "sendToolResponses failed for ${responses.joinToString { it.second }}")
+                        WakeWordDebugTracker.log("TOOL", "sendToolResponses returned false for ${responses.size} call(s)", isError = true)
+                    }
                 }
             }
 
