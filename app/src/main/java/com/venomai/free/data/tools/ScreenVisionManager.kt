@@ -3,6 +3,7 @@ package com.venomai.free.data.tools
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
+import com.venomai.free.automation.GestureSpeedMode
 import android.graphics.Rect
 import android.os.Bundle
 import android.view.accessibility.AccessibilityNodeInfo
@@ -93,7 +94,9 @@ object ScreenVisionManager {
         return roots
     }
 
-    fun captureScreenSummary(service: AccessibilityService, maxElements: Int = 65): String {
+    fun getLastCapturedElementCount(): Int = lastCapturedElements.size
+
+    fun captureScreenSummary(service: AccessibilityService, maxElements: Int = 120): String {
         val root = resolveActiveTargetRoot(service)
             ?: return "Unable to read screen: no active window found. Ensure Venom Accessibility Service is enabled."
         val pkg = root.packageName?.toString().orEmpty().ifBlank { "unknown" }
@@ -131,38 +134,66 @@ object ScreenVisionManager {
         if (node.isVisibleToUser) {
             val text = node.text?.toString()?.trim().orEmpty()
             val desc = node.contentDescription?.toString()?.trim().orEmpty()
+            val hint = node.hintText?.toString()?.trim().orEmpty()
+            val tip = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                node.tooltipText?.toString()?.trim().orEmpty()
+            } else ""
+            val resId = node.viewIdResourceName
+                ?.substringAfterLast('/')
+                ?.replace('_', ' ')
+                ?.replace('-', ' ')
+                ?.trim()
+                .orEmpty()
+                .takeIf { it.length in 2..40 && !it.all { ch -> ch.isDigit() } }
+                .orEmpty()
+            val shortClass = node.className?.toString()?.substringAfterLast('.').orEmpty()
+            val isPasswordField = node.isPassword
+
+            val bounds = Rect()
+            node.getBoundsInScreen(bounds)
+            val onScreen = bounds.width() > 6 && bounds.height() > 6 &&
+                bounds.right > 0 && bounds.bottom > 0 &&
+                bounds.left < screenW && bounds.top < screenH
+
+            val isClickable = node.isClickable || hasClickableAncestor(node)
+            val isIconLike = (shortClass.contains("Image", ignoreCase = true) ||
+                shortClass.contains("Button", ignoreCase = true) ||
+                node.childCount == 0) &&
+                bounds.width() in 16..(screenW * 45 / 100) &&
+                bounds.height() in 16..(screenH * 20 / 100)
+
             val label = when {
+                isPasswordField -> "Sensitive Password Input"
                 text.isNotEmpty() && desc.isNotEmpty() && !text.equals(desc, ignoreCase = true) -> "$text ($desc)"
                 text.isNotEmpty() -> text
                 desc.isNotEmpty() -> desc
+                tip.isNotEmpty() -> tip
+                hint.isNotEmpty() -> "Input: $hint"
+                resId.isNotEmpty() && (isClickable || node.isEditable) -> resId
+                node.isEditable -> "Text Input"
+                node.isClickable && isIconLike -> "Icon ($shortClass)"
                 else -> ""
             }
-            if (label.isNotEmpty() || node.isEditable) {
-                val bounds = Rect()
-                node.getBoundsInScreen(bounds)
-                val onScreen = bounds.width() > 6 && bounds.height() > 6 &&
-                    bounds.right > 0 && bounds.bottom > 0 &&
-                    bounds.left < screenW && bounds.top < screenH
-                if (onScreen) {
-                    val cx = bounds.centerX().coerceIn(1, (screenW - 1).coerceAtLeast(1))
-                    val cy = bounds.centerY().coerceIn(1, (screenH - 1).coerceAtLeast(1))
-                    val dup = out.any {
-                        it.label.equals(label.ifBlank { "Text Input" }, ignoreCase = true) &&
-                            abs(it.centerX - cx) < 20 && abs(it.centerY - cy) < 20
-                    }
-                    if (!dup) {
-                        out.add(
-                            ScreenUiElement(
-                                index = out.size + 1,
-                                label = label.ifBlank { "Text Input" },
-                                className = node.className?.toString()?.substringAfterLast('.').orEmpty(),
-                                clickable = node.isClickable || hasClickableAncestor(node),
-                                editable = node.isEditable,
-                                centerX = cx,
-                                centerY = cy
-                            )
+
+            if (label.isNotEmpty() && onScreen) {
+                val cx = bounds.centerX().coerceIn(1, (screenW - 1).coerceAtLeast(1))
+                val cy = bounds.centerY().coerceAtLeast(1).coerceAtMost((screenH - 1).coerceAtLeast(1))
+                val dup = out.any {
+                    it.label.equals(label, ignoreCase = true) &&
+                        abs(it.centerX - cx) < 18 && abs(it.centerY - cy) < 18
+                }
+                if (!dup) {
+                    out.add(
+                        ScreenUiElement(
+                            index = out.size + 1,
+                            label = label,
+                            className = shortClass,
+                            clickable = isClickable,
+                            editable = node.isEditable,
+                            centerX = cx,
+                            centerY = cy
                         )
-                    }
+                    )
                 }
             }
         }
@@ -183,23 +214,35 @@ object ScreenVisionManager {
         return false
     }
 
-    fun tapByCoordinates(service: AccessibilityService, x: Int, y: Int, longPress: Boolean = false): Boolean {
+    fun tapByCoordinates(
+        service: AccessibilityService,
+        x: Int,
+        y: Int,
+        longPress: Boolean = false,
+        speedMode: GestureSpeedMode = GestureSpeedMode.BALANCED
+    ): Boolean {
         val dm = service.resources.displayMetrics
         val fx = x.coerceIn(1, (dm.widthPixels - 1).coerceAtLeast(1)).toFloat()
         val fy = y.coerceIn(1, (dm.heightPixels - 1).coerceAtLeast(1)).toFloat()
         val path = Path().apply { moveTo(fx, fy) }
-        val durationMs = if (longPress) 700L else 65L
+        val durationMs = if (longPress) speedMode.longPressMs else speedMode.tapMs
         val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs)
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
         return runCatching { service.dispatchGesture(gesture, null, null) }.getOrDefault(false)
     }
 
-    suspend fun tapByCoordinatesSuspend(service: AccessibilityService, x: Int, y: Int, longPress: Boolean = false): Boolean {
+    suspend fun tapByCoordinatesSuspend(
+        service: AccessibilityService,
+        x: Int,
+        y: Int,
+        longPress: Boolean = false,
+        speedMode: GestureSpeedMode = GestureSpeedMode.BALANCED
+    ): Boolean {
         val dm = service.resources.displayMetrics
         val fx = x.coerceIn(1, (dm.widthPixels - 1).coerceAtLeast(1)).toFloat()
         val fy = y.coerceIn(1, (dm.heightPixels - 1).coerceAtLeast(1)).toFloat()
         val path = Path().apply { moveTo(fx, fy) }
-        val durationMs = if (longPress) 700L else 65L
+        val durationMs = if (longPress) speedMode.longPressMs else speedMode.tapMs
         val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs)
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
         return dispatchGestureAwait(service, gesture, timeoutMs = durationMs + 1_200L)
@@ -383,8 +426,12 @@ object ScreenVisionManager {
         return node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
     }
 
-    fun scrollDirection(service: AccessibilityService, direction: String): Boolean {
-        val gesture = buildScrollGesture(service, direction)
+    fun scrollDirection(
+        service: AccessibilityService,
+        direction: String,
+        speedMode: GestureSpeedMode = GestureSpeedMode.BALANCED
+    ): Boolean {
+        val gesture = buildScrollGesture(service, direction, speedMode)
         val dispatched = runCatching { service.dispatchGesture(gesture, null, null) }.getOrDefault(false)
         if (dispatched) return true
         return fallbackNodeScroll(service, direction)
@@ -393,19 +440,20 @@ object ScreenVisionManager {
     suspend fun scrollDirectionSuspend(
         service: AccessibilityService,
         direction: String,
-        count: Int = 1
+        count: Int = 1,
+        speedMode: GestureSpeedMode = GestureSpeedMode.BALANCED
     ): ScreenActionOutcome {
         val safeCount = count.coerceIn(1, 10)
         val cleanDir = normalizeDirection(direction)
         var done = 0
         for (i in 0 until safeCount) {
-            val gesture = buildScrollGesture(service, cleanDir)
-            var ok = dispatchGestureAwait(service, gesture, timeoutMs = 1_500L)
+            val gesture = buildScrollGesture(service, cleanDir, speedMode)
+            var ok = dispatchGestureAwait(service, gesture, timeoutMs = speedMode.scrollDurationMs + 1_200L)
             if (!ok) {
                 ok = fallbackNodeScroll(service, cleanDir)
             }
             if (ok) done++
-            if (i + 1 < safeCount) delay(360L)
+            if (i + 1 < safeCount) delay(speedMode.scrollDelayMs)
         }
         return if (done > 0) {
             ScreenActionOutcome(
@@ -472,32 +520,38 @@ object ScreenVisionManager {
      * - "down" ("neeche scroll karo") -> finger swipes bottom-to-top (76% -> 24%) to reveal content below.
      * - "up" ("upar scroll karo") -> finger swipes top-to-bottom (24% -> 76%) to reveal content above.
      */
-    private fun buildScrollGesture(service: AccessibilityService, direction: String): GestureDescription {
+    private fun buildScrollGesture(
+        service: AccessibilityService,
+        direction: String,
+        speedMode: GestureSpeedMode = GestureSpeedMode.BALANCED
+    ): GestureDescription {
         val dm = service.resources.displayMetrics
         val w = dm.widthPixels.toFloat().coerceAtLeast(100f)
         val h = dm.heightPixels.toFloat().coerceAtLeast(100f)
         val cx = w * 0.50f
         val cy = h * 0.50f
+        val curveOffsetX = w * 0.025f
+        val curveOffsetY = h * 0.018f
         val path = Path()
         when (normalizeDirection(direction)) {
             "up" -> {
                 path.moveTo(cx, h * 0.24f)
-                path.lineTo(cx, h * 0.76f)
+                path.quadTo(cx + curveOffsetX, cy, cx, h * 0.76f)
             }
             "left" -> {
                 path.moveTo(w * 0.82f, cy)
-                path.lineTo(w * 0.18f, cy)
+                path.quadTo(cx, cy - curveOffsetY, w * 0.18f, cy)
             }
             "right" -> {
                 path.moveTo(w * 0.18f, cy)
-                path.lineTo(w * 0.82f, cy)
+                path.quadTo(cx, cy + curveOffsetY, w * 0.82f, cy)
             }
             else -> { // down
                 path.moveTo(cx, h * 0.76f)
-                path.lineTo(cx, h * 0.24f)
+                path.quadTo(cx - curveOffsetX, cy, cx, h * 0.24f)
             }
         }
-        val stroke = GestureDescription.StrokeDescription(path, 0L, 320L)
+        val stroke = GestureDescription.StrokeDescription(path, 0L, speedMode.scrollDurationMs)
         return GestureDescription.Builder().addStroke(stroke).build()
     }
 
@@ -611,11 +665,22 @@ object ScreenVisionManager {
                         b.right > 0 && b.bottom > 0 && b.left < sw && b.top < sh
                     if (onScreen) {
                         val display = t.ifBlank { d }.ifBlank { tip }.ifBlank { hint }.ifBlank { resId }.ifBlank { query }
-                        val clickableBonus = if (n.isClickable || hasClickableAncestor(n)) 200 else 0
+                        val clickableBonus = if (n.isClickable || hasClickableAncestor(n)) 220 else 0
+                        val areaRatio = (b.width().toLong() * b.height().toLong()).toDouble() / (sw.toLong() * sh.toLong()).coerceAtLeast(1L).toDouble()
+                        // Prefer crisp buttons & small icons over giant parent layout containers
+                        val compactnessBonus = when {
+                            areaRatio <= 0.02 -> 180
+                            areaRatio <= 0.08 -> 120
+                            areaRatio <= 0.20 -> 50
+                            else -> -60
+                        }
+                        val queryWords = q.split(Regex("\\s+")).filter { it.length >= 2 }
+                        val allWordsPresent = queryWords.isNotEmpty() && fields.any { f -> queryWords.all { w -> f.contains(w) } }
                         val matchScore = when {
-                            exact -> 1000 + clickableBonus
-                            starts -> 700 + clickableBonus
-                            else -> 400 + clickableBonus
+                            exact -> 1200 + clickableBonus + compactnessBonus
+                            starts -> 850 + clickableBonus + compactnessBonus
+                            allWordsPresent -> 650 + clickableBonus + compactnessBonus
+                            else -> 420 + clickableBonus + compactnessBonus
                         }
                         val dup = results.any {
                             abs(it.bounds.centerX() - b.centerX()) < 26 &&
@@ -647,6 +712,22 @@ object ScreenVisionManager {
                 variants.addAll(listOf("search", "find"))
             base in setOf("back", "peeche", "wapas") ->
                 variants.addAll(listOf("navigate up", "back", "up"))
+            base in setOf("play", "chalao", "chala do", "resume", "start") ->
+                variants.addAll(listOf("play", "resume", "play video", "start"))
+            base in setOf("pause", "roko", "rok do") ->
+                variants.addAll(listOf("pause", "pause video", "stop"))
+            base in setOf("like", "heart", "love") ->
+                variants.addAll(listOf("like", "heart", "favorite", "love"))
+            base in setOf("share", "bhejo share") ->
+                variants.addAll(listOf("share", "share video", "forward"))
+            base in setOf("settings", "setting", "gear") ->
+                variants.addAll(listOf("settings", "preferences", "options"))
+            base in setOf("add", "plus", "new", "create") ->
+                variants.addAll(listOf("add", "new", "create", "plus", "+"))
+            base in setOf("edit", "pencil", "rename") ->
+                variants.addAll(listOf("edit", "rename", "modify"))
+            base in setOf("delete", "trash", "dustbin", "remove", "hatao") ->
+                variants.addAll(listOf("delete", "remove", "trash", "clear"))
             base in setOf("close", "band", "band karo", "cut", "cross") ->
                 variants.addAll(listOf("close", "dismiss", "cancel"))
             base in setOf("allow", "haan", "permission do", "accept") ->
