@@ -1,3 +1,7 @@
+## [1.0.380] - 2026-12-22 (`fix/remove-hardcoded-vision-model`)
+### Changed
+- **Zero Hardcoded Fallback Model (`WakeWordForegroundService.kt`, `VenomToolRegistry.kt`, `ScreenVisionSessionBridge.kt`, `GeminiChatClient.kt`)**: Removed every hardcoded `gemini-2.5-flash` string added in `v1.0.379`. Voice-overlay vision fallback now uses the user's saved `ChatVisionConfig` first (when configured with an API key), or dynamically fetches the newest available `generateContent` Gemini model via `GeminiChatClient.fetchAvailableVisionModelId(...)` — returning `null` honestly if unavailable.
+
 ## [1.0.379] - 2026-12-22 (`fix/overlay-screen-vision-error`)
 ### Fixed
 - **Voice Overlay Screen Capture Diagnostics & Retry (`VenomAccessibilityService.kt`, `ScreenVisionSessionBridge.kt`)**: Stopped silently swallowing `AccessibilityService.takeScreenshot` failures/timeouts/exceptions — added `lastScreenshotError`, Android error-code descriptions (`FLAG_SECURE`, rate-limit, permission denied, invalid display/window), Logcat warnings, single `450ms` retry on `ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT`, and adaptive JPEG compression (`<= 220 KB`).

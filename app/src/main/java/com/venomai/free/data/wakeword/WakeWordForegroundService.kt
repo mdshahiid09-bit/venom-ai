@@ -1037,17 +1037,32 @@ class WakeWordForegroundService : Service() {
                                             liveClient?.sendVideoFrame(jpeg, bypassCameraGate = true) ?: false
                                         },
                                         visionFallbackAnalyzer = { jpeg ->
-                                            val fallbackKey = settings.apiKey.trim()
-                                            if (fallbackKey.isEmpty()) {
+                                            val prefs = runCatching { SecurePreferences(this@WakeWordForegroundService) }.getOrNull()
+                                            val configuredVision = runCatching { prefs?.loadChatVisionConfig() }.getOrNull()
+                                            val fallbackConfig = when {
+                                                configuredVision != null &&
+                                                    configuredVision.hasApiKey() &&
+                                                    configuredVision.effectiveModel().isNotBlank() -> configuredVision
+                                                settings.apiKey.isNotBlank() -> {
+                                                    val dynamicModel = com.venomai.free.data.chat.GeminiChatClient()
+                                                        .fetchAvailableVisionModelId(settings.apiKey)
+                                                    if (!dynamicModel.isNullOrBlank()) {
+                                                        com.venomai.free.data.chat.ChatVisionConfig(
+                                                            provider = com.venomai.free.data.chat.ChatVisionProviderType.GEMINI,
+                                                            modelId = dynamicModel,
+                                                            apiKey = settings.apiKey.trim()
+                                                        )
+                                                    } else null
+                                                }
+                                                else -> null
+                                            }
+                                            if (fallbackConfig == null) {
+                                                android.util.Log.w("WakeWordService", "No configured or dynamically available vision model for fallback")
                                                 null
                                             } else {
                                                 val b64 = android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP)
                                                 val outcome = com.venomai.free.data.chat.ChatVisionClient().analyzeImages(
-                                                    config = com.venomai.free.data.chat.ChatVisionConfig(
-                                                        provider = com.venomai.free.data.chat.ChatVisionProviderType.GEMINI,
-                                                        modelId = "gemini-2.5-flash",
-                                                        apiKey = fallbackKey
-                                                    ),
+                                                    config = fallbackConfig,
                                                     userText = "Briefly describe what is currently shown on this Android phone screen (app, visible headings, and key items). Keep it concise and factual.",
                                                     attachments = listOf(
                                                         com.venomai.free.data.chat.ChatAttachment(
@@ -1060,7 +1075,7 @@ class WakeWordForegroundService : Service() {
                                                     )
                                                 )
                                                 if (!outcome.replyText.isNullOrBlank()) {
-                                                    Pair(outcome.replyText, outcome.modelUsed ?: "gemini-2.5-flash")
+                                                    Pair(outcome.replyText, outcome.modelUsed ?: fallbackConfig.effectiveModel())
                                                 } else {
                                                     android.util.Log.w("WakeWordService", "Vision fallback returned error: ${outcome.errorMessage}")
                                                     null
