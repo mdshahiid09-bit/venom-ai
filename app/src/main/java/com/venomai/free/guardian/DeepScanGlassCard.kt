@@ -90,6 +90,9 @@ fun routeToolToOverlayVisual(toolName: String): WakeWordToolVisualRoute = when (
     else -> WakeWordToolVisualRoute.DEFAULT_OVERLAY
 }
 
+fun isStrictV5HudTriggerTool(toolName: String): Boolean =
+    com.venomai.free.jarvishud.JarvisHudV5Policy.isStrictV5Tool(toolName)
+
 enum class DeepScanCardPhase {
     IDLE,
     RUNNING,

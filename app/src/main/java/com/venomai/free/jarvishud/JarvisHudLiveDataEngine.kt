@@ -653,7 +653,7 @@ object JarvisHudLiveDataEngine {
         }
 
         // 2) Try grounded source URLs (follows Vertex grounding redirects to real publisher pages)
-        for (src in sources.take(4)) {
+        for (src in sources.take(6)) {
             val url = sanitizeHttpsUrl(src.url)
             if (url.isBlank()) continue
             runCatching {
@@ -700,12 +700,24 @@ object JarvisHudLiveDataEngine {
             maxCount = JarvisHudFloatingLayoutHelper.MAX_CAROUSEL_IMAGES
         )
 
+        val cleanGalleryUrls = JarvisHudV5Policy.normalizeHudGalleryUrls(
+            finalPairs.map { it.first },
+            maxCount = JarvisHudV5Policy.MAX_GALLERY_IMAGES
+        )
+        val cleanedSummary = JarvisHudV5Policy.cleanWebSummaryForHud(wikiHit?.resolvedSummary.orEmpty())
+        val finalSummaryText = buildString {
+            if (cleanedSummary.headline.isNotBlank()) append(cleanedSummary.headline)
+            cleanedSummary.bullets.forEach { b ->
+                if (isNotEmpty()) append("\n• ") else append("• ")
+                append(b)
+            }
+        }
         WebIntelMediaResult(
-            imageUrl = finalPairs.firstOrNull()?.first.orEmpty(),
-            imageUrls = finalPairs.map { it.first },
-            imageSourceUrls = finalPairs.map { it.second },
+            imageUrl = cleanGalleryUrls.firstOrNull().orEmpty(),
+            imageUrls = cleanGalleryUrls,
+            imageSourceUrls = finalPairs.filter { it.first in cleanGalleryUrls }.map { it.second },
             resolvedTitle = wikiHit?.resolvedTitle.orEmpty(),
-            resolvedSummary = wikiHit?.resolvedSummary.orEmpty(),
+            resolvedSummary = finalSummaryText,
             resolvedUrl = wikiHit?.resolvedUrl?.ifBlank { firstResolvedUrl } ?: firstResolvedUrl,
             resolvedDomain = wikiHit?.resolvedDomain?.ifBlank { firstResolvedDomain } ?: firstResolvedDomain
         )
