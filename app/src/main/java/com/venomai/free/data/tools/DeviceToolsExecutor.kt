@@ -1299,12 +1299,20 @@ class DeviceToolsExecutor(
         }
     }
 
-    private fun executeSetTorch(args: JsonObject): ToolExecutionResult {
+    private suspend fun executeSetTorch(args: JsonObject): ToolExecutionResult {
         val turnOn = args["on"]?.jsonPrimitive?.booleanOrNull
             ?: args["enabled"]?.jsonPrimitive?.booleanOrNull
             ?: true
+        // Belt-and-suspenders guard: never fire flashlight before a pending delayed multi-step wait expires
+        val waitedMs = com.venomai.free.automation.TimedActionSchedulerEngine.pendingDelayGuard.awaitIfPending(
+            toolName = "set_torch"
+        )
+        if (waitedMs > 0L) {
+            runCatching { android.util.Log.i("VenomTorch", "Delayed set_torch($turnOn) waited ${waitedMs}ms before hardware call") }
+        }
         return try {
             val cameraManager = appContext.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+            com.venomai.free.brain.DeviceHomeAwarenessEngine.ensureTorchTrackerRegistered(appContext)
             val rearFlashCameraId = cameraManager.cameraIdList.firstOrNull { id ->
                 val chars = cameraManager.getCameraCharacteristics(id)
                 val hasFlash = chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
@@ -1322,9 +1330,42 @@ class DeviceToolsExecutor(
                     isError = true
                 )
             } else {
-                cameraManager.setTorchMode(rearFlashCameraId, turnOn)
-                val status = if (turnOn) "torch on" else "torch off"
-                ToolExecutionResult(responseText = status, chatNotice = status)
+                val confirmedDeferred = kotlinx.coroutines.CompletableDeferred<Boolean>()
+                val torchCallback = object : CameraManager.TorchCallback() {
+                    override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
+                        if (cameraId == rearFlashCameraId && enabled == turnOn) {
+                            confirmedDeferred.complete(enabled)
+                        }
+                    }
+                }
+                val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+                val startMonoMs = System.nanoTime() / 1_000_000L
+                cameraManager.registerTorchCallback(torchCallback, mainHandler)
+                val confirmedState = try {
+                    cameraManager.setTorchMode(rearFlashCameraId, turnOn)
+                    withTimeoutOrNull(1_200L) { confirmedDeferred.await() }
+                } finally {
+                    runCatching { cameraManager.unregisterTorchCallback(torchCallback) }
+                }
+                val confirmElapsedMs = (System.nanoTime() / 1_000_000L) - startMonoMs
+                val liveState = confirmedState ?: com.venomai.free.brain.DeviceHomeAwarenessEngine.isTorchCurrentlyOn()
+                runCatching {
+                    android.util.Log.i(
+                        "VenomTorch",
+                        "setTorch(requested=$turnOn) callbackConfirmed=$confirmedState liveState=$liveState confirmElapsedMs=$confirmElapsedMs"
+                    )
+                }
+                val label = if (turnOn) "torch on" else "torch off"
+                when {
+                    confirmedState == turnOn -> ToolExecutionResult("$label (hardware confirmed)", label)
+                    liveState == turnOn -> ToolExecutionResult("$label (confirmed)", label)
+                    liveState != null && liveState != turnOn -> ToolExecutionResult(
+                        responseText = "torch failed: hardware state remained ${if (liveState) "ON" else "OFF"}",
+                        chatNotice = "torch state mismatch",
+                        isError = true
+                    )
+                    else -> ToolExecutionResult(label, label)
+                }
             }
         } catch (e: Exception) {
             val reason = e.localizedMessage ?: "camera flash busy"

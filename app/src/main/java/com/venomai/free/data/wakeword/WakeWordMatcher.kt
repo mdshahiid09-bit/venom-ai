@@ -174,12 +174,57 @@ object WakeWordMatcher {
         }
     }
 
+    fun isScreenVisionStopUtterance(rawTranscript: String?): Boolean {
+        if (rawTranscript.isNullOrBlank()) return false
+        val lower = rawTranscript.trim().lowercase()
+        return lower.contains("screen") ||
+            lower.contains("dekhna") ||
+            lower.contains("dekho") ||
+            lower.contains("watching") ||
+            lower.contains("vision") ||
+            lower.contains("neon") ||
+            lower.contains("glow") ||
+            lower.contains("स्क्रीन") ||
+            lower.contains("देखना") ||
+            lower.contains("देखो")
+    }
+
+    fun isExplicitSleepUtterance(rawTranscript: String?): Boolean {
+        if (rawTranscript.isNullOrBlank()) return false
+        val lower = rawTranscript.trim().lowercase()
+        return lower.contains("so ja") ||
+            lower.contains("soja") ||
+            lower.contains("go to sleep") ||
+            lower.contains("venom sleep") ||
+            lower.contains("standby") ||
+            lower.contains("सो जा") ||
+            lower.contains("mic band") ||
+            lower.contains("माइक बंद")
+    }
+
+    private fun isNonSleepDeviceStopUtterance(rawTranscript: String): Boolean {
+        val lower = rawTranscript.trim().lowercase()
+        return listOf(
+            "torch", "flashlight", "flash", "light",
+            "wifi", "wi-fi", "bluetooth", "hotspot", "dnd",
+            "music", "song", "gaana", "gana", "youtube", "video",
+            "alarm", "timer", "camera", "recording", "notification",
+            "टॉर्च", "फ्लैशलाइट", "गाना", "म्यूजिक", "वाईफाई", "ब्लूटूथ"
+        ).any { lower.contains(it) }
+    }
+
     /**
      * Matches explicit English, Hinglish, and Devanagari voice-close commands with
      * whole-word/phrase boundary normalization (never matches substrings inside unrelated words).
+     * Guards Screen Vision OFF and device-feature "band karo" commands so they NEVER mute/sleep the mic.
      */
     fun isVoiceCloseCommand(rawTranscript: String?): Boolean {
         if (rawTranscript.isNullOrBlank()) return false
+        if ((isScreenVisionStopUtterance(rawTranscript) || isNonSleepDeviceStopUtterance(rawTranscript)) &&
+            !isExplicitSleepUtterance(rawTranscript)
+        ) {
+            return false
+        }
         val cleanedDev = rawTranscript
             .replace(Regex("[.,!?;:\"'()\\-।]+"), " ")
             .replace(Regex("\\s+"), " ")

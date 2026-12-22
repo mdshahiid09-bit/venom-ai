@@ -771,9 +771,35 @@ class WakeWordForegroundService : Service() {
             context = this,
             memoryStore = memoryStore,
             isMemoryPaused = { settings.memoryPaused },
-            onMemoriesChanged = {}
+            onMemoriesChanged = {},
+            adminToolHandler = { name, args ->
+                executeWakeWordAdminTool(name, args, settings, memories)
+            }
         )
         val toolRegistry = VenomToolRegistry(this)
+        com.venomai.free.automation.TimedActionSchedulerEngine.registerCallbacks(
+            onLiveAnnounce = { directive ->
+                val client = liveClient
+                if (client != null && client.isConnected() && liveSetupReady.get() && !isSleepingTransition.get()) {
+                    client.sendTextMessage(directive)
+                    true
+                } else {
+                    false
+                }
+            },
+            onExecuteStepTool = { toolName, toolArgs ->
+                when {
+                    toolRegistry.handles(toolName) -> toolRegistry.execute(
+                        toolName = toolName,
+                        args = toolArgs,
+                        liveFrameSender = { jpeg ->
+                            liveClient?.sendVideoFrame(jpeg, bypassCameraGate = true) ?: false
+                        }
+                    )
+                    else -> toolsExecutor.execute(toolName, toolArgs)
+                }
+            }
+        )
 
         val userTranscript = StringBuilder()
         val modelReply = StringBuilder()
@@ -961,7 +987,7 @@ class WakeWordForegroundService : Service() {
                             )
                         )
                     }
-                    val responses = calls.map { call ->
+                    val responses = calls.mapIndexed { callIndex, call ->
                         val route = com.venomai.free.guardian.routeToolToOverlayVisual(call.name)
                         if (route == com.venomai.free.guardian.WakeWordToolVisualRoute.DEEP_SCAN_CARD) {
                             VenomOverlayController.setDeepScanCardVisible(true)
@@ -971,6 +997,15 @@ class WakeWordForegroundService : Service() {
                             overrideTier = if (isAdmin) PlanTier.MAX else null,
                             overrideOwnerBypass = if (isAdmin) true else null
                         )
+                        val waitedMs = if (policyDecision.allowed) {
+                            com.venomai.free.automation.TimedActionSchedulerEngine.pendingDelayGuard.awaitIfPending(
+                                toolName = call.name,
+                                rawUtterance = wakeLastRecordedUserTurn
+                            )
+                        } else 0L
+                        if (waitedMs > 0L) {
+                            WakeWordDebugTracker.log("DELAY", "Enforced ${waitedMs}ms monotonic wait before ${call.name}")
+                        }
                         val res = if (!policyDecision.allowed) {
                             com.venomai.free.data.tools.ToolExecutionResult(
                                 responseText = policyDecision.reason,
@@ -981,7 +1016,11 @@ class WakeWordForegroundService : Service() {
                             when {
                                 call.name == "proactive_screen_companion" -> {
                                     val rawAction = call.args["action"]?.toString()?.trim('"')
-                                    com.venomai.free.data.tools.ScreenVisionSessionBridge.handleWakeWordCompanionAction(
+                                    val resolvedAction = com.venomai.free.data.tools.ScreenVisionPolicyHelper.resolveAction(
+                                        rawAction,
+                                        wakeLastRecordedUserTurn
+                                    )
+                                    val companionRes = com.venomai.free.data.tools.ScreenVisionSessionBridge.handleWakeWordCompanionAction(
                                         context = this@WakeWordForegroundService,
                                         rawAction = rawAction,
                                         liveClient = liveClient,
@@ -1006,8 +1045,17 @@ class WakeWordForegroundService : Service() {
                                             if (isSleepingTransition.compareAndSet(false, true)) {
                                                 initiateGracefulSleep(settings)
                                             }
-                                        }
+                                        },
+                                        lastUserUtterance = wakeLastRecordedUserTurn
                                     )
+                                    if (resolvedAction == com.venomai.free.data.tools.ScreenVisionVoiceAction.STOP_WATCHING) {
+                                        liveAudioEngine?.setMuted(false)
+                                        VenomOverlayController.updateStage(
+                                            stage = OverlayStage.LISTENING,
+                                            statusText = "Listening..."
+                                        )
+                                    }
+                                    companionRes
                                 }
                                 call.name == "read_screen_tool" && !com.venomai.free.data.tools.VenomAccessibilityService.isRunning() -> {
                                     val opened = com.venomai.free.data.tools.ScreenVisionSessionBridge.launchAccessibilitySettingsOnce(
@@ -1100,6 +1148,15 @@ class WakeWordForegroundService : Service() {
                             "${call.name}(${call.args.toString().take(120)}) -> ${if (res.isError) "ERR" else "OK"}: ${res.responseText.take(140)}",
                             isError = res.isError
                         )
+                        if (callIndex == 0 && !res.isError) {
+                            val armedMs = com.venomai.free.automation.TimedActionSchedulerEngine.pendingDelayGuard.armAfterFirstStep(
+                                rawUtterance = wakeLastRecordedUserTurn,
+                                firstToolName = call.name
+                            )
+                            if (armedMs > 0L) {
+                                WakeWordDebugTracker.log("DELAY", "Armed ${armedMs}ms follow-up wait after ${call.name}")
+                            }
+                        }
                         // Route rich visual results to floating HUD / Wake Word parity cards
                         val argMap = call.args.mapValues { (_, v) -> v.toString().trim('"') }
                         when (route) {
@@ -1329,6 +1386,100 @@ class WakeWordForegroundService : Service() {
     }
 
     private fun isVerifiedSignedInAdmin(): Boolean = currentVerifiedAdminUser() != null
+
+    private suspend fun executeWakeWordAdminTool(
+        name: String,
+        args: kotlinx.serialization.json.JsonObject,
+        settings: com.venomai.free.data.model.VenomSettings,
+        memories: List<com.venomai.free.data.model.MemoryEntry>
+    ): com.venomai.free.data.tools.ToolExecutionResult {
+        val adminUser = currentVerifiedAdminUser()
+            ?: return com.venomai.free.data.tools.ToolExecutionResult(
+                responseText = "Access denied: This exclusive Admin tool is only unlocked for the verified Master Admin account.",
+                chatNotice = "Admin access required",
+                isError = true
+            )
+        val licenseState = com.venomai.free.auth.MasterAdminConfig.buildMasterAdminLicenseState(adminUser)
+        val labStore = com.venomai.free.auth.AdminLabStore(this)
+        val labConfig = labStore.loadConfig()
+        val previewMode = com.venomai.free.auth.AdminPlanPreviewMode.ADMIN
+        val state = com.venomai.free.data.model.VenomUiState(
+            settings = settings,
+            licenseState = licenseState,
+            memories = memories
+        )
+        val tokenBudget = com.venomai.free.auth.PromptTokenBudgetSnapshot()
+        return when (name) {
+            "admin_system_audit" -> {
+                val report = com.venomai.free.brain.AdminSystemAdvisor.buildFullSystemAuditReport(
+                    context = this,
+                    state = state,
+                    chatSessionsCount = 0,
+                    labConfig = labConfig,
+                    previewMode = previewMode,
+                    tokenBudget = tokenBudget
+                )
+                com.venomai.free.data.tools.ToolExecutionResult(report, "Completed Admin System Audit")
+            }
+            "admin_inspect_logs" -> {
+                val filter = args["filter"]?.toString()?.trim('"').orEmpty()
+                val limit = args["limit"]?.toString()?.trim('"')?.toIntOrNull() ?: 15
+                val report = com.venomai.free.brain.AdminSystemAdvisor.buildFilteredLogsReport(state, filter, limit)
+                com.venomai.free.data.tools.ToolExecutionResult(report, "Inspected Admin logs (${filter.ifBlank { "all" }})")
+            }
+            "admin_user_plan_inspector" -> {
+                val rtdbRepo = com.venomai.free.data.remote.FirebaseRtdbRepository(applicationContext)
+                val liveStats = runCatching { rtdbRepo.fetchLiveAdminStats() }.getOrNull()
+                val report = com.venomai.free.brain.AdminSystemAdvisor.buildPlanInspectorReport(
+                    state = state,
+                    previewMode = previewMode,
+                    liveStats = liveStats
+                )
+                com.venomai.free.data.tools.ToolExecutionResult(report, "Inspected live RTDB stats & plans")
+            }
+            "admin_export_diagnostics" -> {
+                val json = com.venomai.free.brain.AdminSystemAdvisor.buildExportDiagnosticsJson(
+                    context = this,
+                    state = state,
+                    chatSessionsCount = 0,
+                    labConfig = labConfig,
+                    previewMode = previewMode,
+                    tokenBudget = tokenBudget
+                )
+                com.venomai.free.data.tools.ToolExecutionResult(json, "Exported redacted diagnostics JSON")
+            }
+            "admin_feature_lab" -> {
+                val action = args["action"]?.toString()?.trim('"')?.trim()?.lowercase().orEmpty()
+                val value = args["value"]?.toString()?.trim('"')?.trim().orEmpty()
+                when (action) {
+                    "set_verbose_logging" -> {
+                        val enabled = value.equals("true", ignoreCase = true) || value.equals("on", ignoreCase = true)
+                        labStore.saveConfig(labConfig.copy(verboseDebugLogging = enabled))
+                        com.venomai.free.data.tools.ToolExecutionResult("Verbose debug logging set to $enabled.", "Verbose logging: $enabled")
+                    }
+                    "add_roadmap_idea", "add_roadmap" -> {
+                        if (value.isBlank()) {
+                            com.venomai.free.data.tools.ToolExecutionResult("Please provide a title in 'value' for the roadmap idea.", "Missing roadmap title", isError = true)
+                        } else {
+                            labStore.addRoadmapItem(value)
+                            com.venomai.free.data.tools.ToolExecutionResult("Saved '$value' to local Admin App Improvement Roadmap.", "Saved to Admin Roadmap")
+                        }
+                    }
+                    "open_admin_center", "open", "open_command_center" -> {
+                        com.venomai.free.data.tools.ToolExecutionResult(
+                            "Admin Command Center is available in the main Venom AI app.",
+                            "Open main app for Admin UI"
+                        )
+                    }
+                    else -> {
+                        val status = "Admin Lab Status: PlanPreview=${previewMode.label} | VerboseLog=${labConfig.verboseDebugLogging} | LiveModelOverride='${labConfig.customLiveModelOverride.ifBlank { "none" }}' | ChatModelOverride='${labConfig.customChatModelOverride.ifBlank { "none" }}' | PendingRoadmapItems=${labStore.loadRoadmap().count { !it.done }}"
+                        com.venomai.free.data.tools.ToolExecutionResult(status, "Checked Admin Lab status")
+                    }
+                }
+            }
+            else -> com.venomai.free.data.tools.ToolExecutionResult("Unknown admin tool: $name", "Unknown admin tool", isError = true)
+        }
+    }
 
     private fun resolveEffectiveLicenseState(prefs: SecurePreferences?): com.venomai.free.data.model.CustomerLicenseState {
         val adminUser = currentVerifiedAdminUser()

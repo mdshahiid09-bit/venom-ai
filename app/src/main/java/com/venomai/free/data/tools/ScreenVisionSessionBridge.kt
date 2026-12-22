@@ -106,6 +106,22 @@ object ScreenVisionPolicyHelper {
         }
     }
 
+    /**
+     * Resolves companion action safely: if the model accidentally maps a
+     * "screen dekhna band karo" / "stop screen vision" utterance to "sleep",
+     * reroute to STOP_WATCHING so the microphone stays 100% active.
+     */
+    fun resolveAction(rawAction: String?, lastUserUtterance: String?): ScreenVisionVoiceAction {
+        val parsed = parseAction(rawAction)
+        if (parsed == ScreenVisionVoiceAction.SLEEP &&
+            com.venomai.free.data.wakeword.WakeWordMatcher.isScreenVisionStopUtterance(lastUserUtterance) &&
+            !com.venomai.free.data.wakeword.WakeWordMatcher.isExplicitSleepUtterance(lastUserUtterance)
+        ) {
+            return ScreenVisionVoiceAction.STOP_WATCHING
+        }
+        return parsed
+    }
+
     fun evaluateWatchGate(
         isDeviceLocked: Boolean,
         sensitiveAppLabel: String?,
@@ -303,9 +319,10 @@ object ScreenVisionSessionBridge {
         alreadyPrompted: MutableSet<String>,
         onStartCapture: () -> Unit,
         onStopCapture: () -> Unit,
-        onSleepRequested: () -> Unit
+        onSleepRequested: () -> Unit,
+        lastUserUtterance: String = ""
     ): ToolExecutionResult {
-        return when (ScreenVisionPolicyHelper.parseAction(rawAction)) {
+        return when (ScreenVisionPolicyHelper.resolveAction(rawAction, lastUserUtterance)) {
             ScreenVisionVoiceAction.START_WATCH -> {
                 val accRunning = VenomAccessibilityService.isRunning()
                 val currentApp = if (accRunning) {
