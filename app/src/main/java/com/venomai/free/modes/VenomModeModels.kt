@@ -39,7 +39,7 @@ enum class VenomNormalPreset(
         title = "Venom Swift",
         tagline = "Fastest",
         description = "Ultra-low latency, crisp, instant replies for rapid commands.",
-        targetLiveModel = "gemini-live-duplex-1",
+        targetLiveModel = "gemini-live-1",
         systemPromptDirective = "MODE: VENOM SWIFT. Reply ultra-fast, concise, and direct in 1-2 punchy sentences with zero filler."
     ),
     SOUL(

@@ -56,6 +56,7 @@ class GeminiLiveClient(
         fun onModelTextPart(text: String)
         fun onToolCalls(calls: List<LiveFunctionCall>)
         fun onGroundingMetadata(searchQueries: List<String>, sources: List<SearchSourceLink>) {}
+        fun onInteractionStatus(sessionId: Long, status: String) {}
         fun onInterrupted(sessionId: Long, responseId: String?)
         fun onTurnComplete(sessionId: Long, responseId: String?)
         fun onDisconnected(code: Int, reason: String)
@@ -81,10 +82,17 @@ class GeminiLiveClient(
     @Volatile private var activeResponseId: String? = null
     @Volatile private var activeChunkIndex: Int = 0
     @Volatile private var pendingLocalInterruptRotation: Boolean = false
+    @Volatile private var activeModelId: String = LiveModelCapabilities.DEFAULT_PRODUCTION_MODEL_ID
+    @Volatile private var lastInteractionStatus: String? = null
     private var connectStartMs: Long = 0L
 
     fun currentSessionId(): Long = activeSessionId.get()
     fun currentTurnId(): Long = currentTurnId.get()
+    fun currentModelId(): String = activeModelId
+    fun currentInteractionStatus(): String? = lastInteractionStatus
+    fun isServerInteractionInProgress(): Boolean =
+        LiveModelCapabilities.shouldTrackInteractionStatus(activeModelId) &&
+            LiveModelCapabilities.isInteractionInProgress(lastInteractionStatus)
 
     /**
      * Marks that the user interrupted playback locally so the next user turn cleanly allocates
@@ -113,6 +121,9 @@ class GeminiLiveClient(
         activeResponseId = null
         activeChunkIndex = 0
         pendingLocalInterruptRotation = false
+        lastInteractionStatus = null
+        activeModelId = VenomPresets.normalizeCustomModelId(settings.modelId)
+            .ifBlank { LiveModelCapabilities.DEFAULT_PRODUCTION_MODEL_ID }
         isExplicitClose.set(false)
         isSetupCompleted.set(false)
         connectStartMs = System.currentTimeMillis()
@@ -177,8 +188,12 @@ class GeminiLiveClient(
     private fun buildTools(includeGoogleSearch: Boolean = true): JsonArray = buildAllToolsJsonArray(includeGoogleSearch)
 
     private fun buildSetupPayload(settings: VenomSettings, memories: List<MemoryEntry>, recentContext: List<String>, userProfile: UserPersonalProfile, customInstructions: GlobalCustomInstructionsConfig, girlfriendMode: GirlfriendModeConfig, licenseState: CustomerLicenseState, supportLinks: RemoteSupportLinks, freePlanPolicy: RemoteFreePlanPolicy, adminDiagnosticContext: String, plans: List<com.venomai.free.data.remote.RemotePlanCatalogItem>, featureFlags: com.venomai.free.data.remote.RemoteFeatureFlags, appName: String = com.venomai.free.config.DeveloperIdentity.APP_NAME, developerName: String = com.venomai.free.config.DeveloperIdentity.DEVELOPER_NAME, includeGoogleSearch: Boolean = true, compatSetupMode: Boolean = false, pastSessionsDigest: String = ""): String {
-        val cleanModelId = VenomPresets.normalizeCustomModelId(settings.modelId).ifBlank { "gemini-3.8-live" }
+        val cleanModelId = VenomPresets.normalizeCustomModelId(settings.modelId)
+            .ifBlank { LiveModelCapabilities.DEFAULT_PRODUCTION_MODEL_ID }
+        activeModelId = cleanModelId
         val modelMeta = VenomPresets.modelById(cleanModelId)
+        val modelCaps = LiveModelCapabilities.resolve(cleanModelId)
+        val requestedThinkingLevel = LiveThinkingLevel.fromWireOrNull(settings.liveThinkingLevelId)
         val modelPath = "models/$cleanModelId"
         val isNextGenNativeVad = isNextGenNativeVadModel(cleanModelId)
         val isTightTpm = isTightTpmLiveModel(cleanModelId)
@@ -288,7 +303,7 @@ class GeminiLiveClient(
                         }
                     })
                     if (!compatSetupMode) {
-                        buildThinkingConfigForModel(cleanModelId)?.let { thinkingCfg ->
+                        buildThinkingConfigForModel(cleanModelId, requestedThinkingLevel)?.let { thinkingCfg ->
                             put("thinkingConfig", thinkingCfg)
                         }
                     }
@@ -310,26 +325,46 @@ class GeminiLiveClient(
                         add(buildJsonObject { put("text", fullSystemPrompt + sessionClockAnchor + keyboardLiveRuleAnchor + com.venomai.free.guardian.HomeGuardianPolicy.SYSTEM_PROMPT_BLOCK) })
                     })
                 })
-                val requiresNonBlockingTools = cleanModelId.contains("extended-thinking", ignoreCase = true)
+                val requiresNonBlockingTools = LiveModelCapabilities.requiresNonBlockingTools(
+                    modelId = cleanModelId,
+                    requestedLevel = requestedThinkingLevel
+                )
                 put(
                     "tools",
                     if (isTightTpm) {
                         buildCompactLiveToolsJsonArray(
                             includeGoogleSearch = false,
-                            nonBlockingTools = requiresNonBlockingTools
+                            nonBlockingTools = requiresNonBlockingTools,
+                            forceNonBlockingAllTools = requiresNonBlockingTools
                         )
                     } else {
                         buildAllToolsJsonArray(
                             includeGoogleSearch = includeGoogleSearch && !compatSetupMode,
-                            nonBlockingTools = requiresNonBlockingTools
+                            nonBlockingTools = requiresNonBlockingTools,
+                            forceNonBlockingAllTools = requiresNonBlockingTools
                         )
                     }
                 )
                 put("inputAudioTranscription", buildJsonObject {})
                 put("outputAudioTranscription", buildJsonObject {})
+                if (LiveModelCapabilities.shouldIncludeProactiveVideo(
+                        modelId = cleanModelId,
+                        cameraOrScreenFeedActive = isVideoStreamingAllowed,
+                        compatSetupMode = compatSetupMode
+                    )
+                ) {
+                    put("proactivityConfig", buildJsonObject {
+                        put("proactiveVideo", true)
+                    })
+                }
                 put("realtimeInputConfig", buildJsonObject {
-                    // Gemini 3.8 Live & 4 Live use native calibrated telephony VAD; overriding prefixPaddingMs/silenceDurationMs can stall turns or trigger 1007
-                    if (!compatSetupMode && !isNextGenNativeVad) {
+                    // Omit client VAD overrides on native telephony VAD models unless explicitly enabled by an advanced preset.
+                    if (LiveModelCapabilities.shouldSendClientVadOverrides(
+                            modelId = cleanModelId,
+                            explicitUserAdvancedOverride = settings.vadExplicitAdvancedOverride,
+                            compatSetupMode = compatSetupMode
+                        )
+                    ) {
                         put("automaticActivityDetection", buildJsonObject {
                             put("disabled", false)
                             put("startOfSpeechSensitivity", startSensitivity)
@@ -343,6 +378,8 @@ class GeminiLiveClient(
                         if (settings.bargeInEnabled) "START_OF_ACTIVITY_INTERRUPTS" else "NO_INTERRUPTION"
                     )
                 })
+                // Never emit enable_affective_dialog for any of the 5 Live models (enforced by LiveModelCapabilities).
+                check(!LiveModelCapabilities.shouldIncludeAffectiveDialog(modelCaps.modelId))
             })
         }
         return payload.toString()
@@ -416,7 +453,7 @@ class GeminiLiveClient(
                 put("clientContent", buildJsonObject {
                     put("turns", buildJsonArray {
                         add(buildJsonObject {
-                            put("role", "user")
+                            put("role", LiveModelCapabilities.sanitizeClientContentRole(activeModelId, "user"))
                             put("parts", buildJsonArray {
                                 add(buildJsonObject {
                                     put("text", "[LIVE SCREEN UPDATED RIGHT NOW — inspect ONLY the newest realtimeInput.video frame and ignore all earlier screenshots.]")
@@ -512,7 +549,7 @@ class GeminiLiveClient(
             put("clientContent", buildJsonObject {
                 put("turns", buildJsonArray {
                     add(buildJsonObject {
-                        put("role", "user")
+                        put("role", LiveModelCapabilities.sanitizeClientContentRole(activeModelId, "user"))
                         put("parts", buildJsonArray {
                             add(buildJsonObject { put("text", directiveText.take(1800)) })
                         })
@@ -531,13 +568,50 @@ class GeminiLiveClient(
             put("clientContent", buildJsonObject {
                 put("turns", buildJsonArray {
                     add(buildJsonObject {
-                        put("role", "user")
+                        put("role", LiveModelCapabilities.sanitizeClientContentRole(activeModelId, "user"))
                         put("parts", buildJsonArray {
                             add(buildJsonObject { put("text", contextText.take(2400)) })
                         })
                     })
                 })
                 put("turnComplete", false)
+            })
+        }
+        return ws.send(payload.toString())
+    }
+
+    /**
+     * Mid-session context update (BidiGenerateContentContextUpdate) — supported only on Gemini 4 Live.
+     * Safely returns false on models that do not advertise contextUpdate support.
+     */
+    fun sendContextUpdate(
+        systemInstructionText: String? = null,
+        includeTools: Boolean = false,
+        nonBlockingTools: Boolean = false
+    ): Boolean {
+        if (!LiveModelCapabilities.shouldSendContextUpdate(activeModelId)) return false
+        val ws = webSocket ?: return false
+        if (!isSetupCompleted.get()) return false
+        if (systemInstructionText.isNullOrBlank() && !includeTools) return false
+        val payload = buildJsonObject {
+            put("contextUpdate", buildJsonObject {
+                if (!systemInstructionText.isNullOrBlank()) {
+                    put("systemInstruction", buildJsonObject {
+                        put("parts", buildJsonArray {
+                            add(buildJsonObject { put("text", systemInstructionText.take(4000)) })
+                        })
+                    })
+                }
+                if (includeTools) {
+                    put(
+                        "tools",
+                        buildCompactLiveToolsJsonArray(
+                            includeGoogleSearch = false,
+                            nonBlockingTools = nonBlockingTools,
+                            forceNonBlockingAllTools = nonBlockingTools
+                        )
+                    )
+                }
             })
         }
         return ws.send(payload.toString())
@@ -568,6 +642,13 @@ class GeminiLiveClient(
             }
 
             val serverContent = root["serverContent"]?.jsonObject ?: return
+
+            val interactionStatus = serverContent["interactionStatus"]?.jsonPrimitive?.contentOrNull
+                ?: serverContent["interaction_status"]?.jsonPrimitive?.contentOrNull
+            if (!interactionStatus.isNullOrBlank()) {
+                lastInteractionStatus = interactionStatus.trim()
+                listener.onInteractionStatus(sessionId, lastInteractionStatus!!)
+            }
 
             if (serverContent["interrupted"]?.jsonPrimitive?.booleanOrNull == true) {
                 val interruptedId = activeResponseId
@@ -694,25 +775,22 @@ class GeminiLiveClient(
          * 1007 setup errors and stuck ACTIVITY_START turns).
          */
         fun isNextGenNativeVadModel(modelId: String): Boolean {
-            val normalized = modelId.removePrefix("models/").trim().lowercase()
-            return normalized.startsWith("gemini-live-") ||
-                normalized.startsWith("gemini-3.8-live") ||
-                normalized.startsWith("gemini-4-live")
+            return LiveModelCapabilities.resolve(modelId).supportsNativeTelephonyVad
         }
 
-        fun buildThinkingConfigForModel(modelId: String): JsonObject? {
-            val normalized = modelId.removePrefix("models/").trim().lowercase()
-            return when {
-                normalized.contains("2.5-flash-native-audio") -> buildJsonObject {
-                    put("thinkingBudget", 0)
+        fun buildThinkingConfigForModel(
+            modelId: String,
+            requestedLevel: LiveThinkingLevel? = null
+        ): JsonObject? {
+            val map = LiveModelCapabilities.resolveThinkingConfigMap(modelId, requestedLevel) ?: return null
+            return buildJsonObject {
+                map.forEach { (k, v) ->
+                    when (v) {
+                        is Number -> put(k, JsonPrimitive(v))
+                        is Boolean -> put(k, JsonPrimitive(v))
+                        else -> put(k, JsonPrimitive(v.toString()))
+                    }
                 }
-                normalized.contains("3.1-flash-live") -> buildJsonObject {
-                    put("thinkingLevel", "MINIMAL")
-                }
-                normalized.contains("extended-thinking") -> buildJsonObject {
-                    put("thinkingLevel", "LOW")
-                }
-                else -> null
             }
         }
 
@@ -2070,7 +2148,8 @@ class GeminiLiveClient(
          */
         fun buildCompactLiveToolsJsonArray(
             includeGoogleSearch: Boolean = false,
-            nonBlockingTools: Boolean = false
+            nonBlockingTools: Boolean = false,
+            forceNonBlockingAllTools: Boolean = false
         ): JsonArray {
             val essentialNames = setOf(
                 "get_time", "get_battery", "open_app", "play_youtube", "send_whatsapp_message",
@@ -2085,7 +2164,8 @@ class GeminiLiveClient(
             )
             val fullArr = buildAllToolsJsonArray(
                 includeGoogleSearch = false,
-                nonBlockingTools = nonBlockingTools
+                nonBlockingTools = nonBlockingTools,
+                forceNonBlockingAllTools = forceNonBlockingAllTools
             )
             val slimDecls = mutableListOf<JsonObject>()
             fullArr.forEach { el ->
@@ -2146,7 +2226,8 @@ class GeminiLiveClient(
 
         fun buildAllToolsJsonArray(
             includeGoogleSearch: Boolean = true,
-            nonBlockingTools: Boolean = false
+            nonBlockingTools: Boolean = false,
+            forceNonBlockingAllTools: Boolean = false
         ): JsonArray = buildJsonArray {
             val blockingInstantReadTools = setOf(
                 "get_time", "get_battery", "get_device_info", "get_storage_info",
@@ -2155,7 +2236,8 @@ class GeminiLiveClient(
             )
             fun decorate(decl: JsonObject): JsonObject {
                 val toolName = decl["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                if (!nonBlockingTools || decl.containsKey("behavior") || toolName in blockingInstantReadTools) return decl
+                if (!nonBlockingTools || decl.containsKey("behavior")) return decl
+                if (!forceNonBlockingAllTools && toolName in blockingInstantReadTools) return decl
                 return buildJsonObject {
                     decl.forEach { (k, v) -> put(k, v) }
                     put("behavior", "NON_BLOCKING")

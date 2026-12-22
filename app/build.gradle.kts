@@ -19,8 +19,8 @@ android {
         applicationId = "com.venomai.free"
         minSdk = 26
         targetSdk = 35
-        versionCode = 374
-        versionName = "1.0.373"
+        versionCode = 375
+        versionName = "1.0.374"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -34,7 +34,7 @@ android {
 
         buildConfigField("String", "GITHUB_OWNER", "\"$githubOwner\"")
         buildConfigField("String", "GITHUB_REPO", "\"$githubRepo\"")
-        buildConfigField("String", "DEFAULT_LIVE_MODEL", "\"gemini-3.8-live\"")
+        buildConfigField("String", "DEFAULT_LIVE_MODEL", "\"gemini-live-1\"")
     }
 
     signingConfigs {

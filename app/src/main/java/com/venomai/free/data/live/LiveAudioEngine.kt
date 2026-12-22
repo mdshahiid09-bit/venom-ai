@@ -80,6 +80,7 @@ class LiveAudioEngine(
     private val antiSelfInterruptGuardFlag = AtomicBoolean(true)
     private val bargeInSensitivityRef = AtomicReference(BargeInSensitivity.BALANCED)
     private val bargeInCooldownMsRef = AtomicLong(420L)
+    private val hybridEndHangFramesRef = AtomicInteger(LiveModelCapabilities.computeHybridEndHangFrames(40, 400))
     private val suppressedEchoCount = AtomicInteger(0)
     private val confirmedBargeInCount = AtomicInteger(0)
     private val lastInterruptReasonRef = AtomicReference("None")
@@ -311,6 +312,7 @@ class LiveAudioEngine(
             var echoTailConfirmStreak = 0
             var wasStreamingUserSpeech = false
             var postSpeechSilenceFrames = 0
+            var hybridSpeechOnsetFrames = 0
             var consecutiveEmptyReads = 0
             voiceGate.reset()
 
@@ -618,7 +620,8 @@ class LiveAudioEngine(
 
                             if (!ownerGateActive) {
                                 // Stream continuous, unchopped 16kHz PCM directly to Gemini Live neural ASR
-                                // so Hindi/Hinglish consonants and natural pauses are NEVER clipped or replaced by silence holes.
+                                // so Hindi/Hinglish consonants and natural pauses are NEVER clipped,
+                                // while Hybrid VAD emits audioStreamEnd after adaptive silence hang time.
                                 if (sustainedTalkFrame) {
                                     talkConfirmStreak++
                                     if (talkConfirmStreak >= TALK_CONFIRM_CONSECUTIVE_FRAMES) {
@@ -626,6 +629,30 @@ class LiveAudioEngine(
                                     }
                                 } else {
                                     talkConfirmStreak = 0
+                                }
+                                val speechActiveNow = sustainedTalkFrame ||
+                                    (analysis.isSpeechCandidate && !analysis.isTransientImpulse && analysis.rms >= maxOf(0.016f, analysis.noiseFloor * 1.45f))
+                                if (speechActiveNow) {
+                                    hybridSpeechOnsetFrames++
+                                    postSpeechSilenceFrames = 0
+                                    if (hybridSpeechOnsetFrames >= 2) {
+                                        wasStreamingUserSpeech = true
+                                    }
+                                } else if (wasStreamingUserSpeech) {
+                                    hybridSpeechOnsetFrames = 0
+                                    if (analysis.rms < maxOf(0.013f, analysis.noiseFloor * 1.25f)) {
+                                        postSpeechSilenceFrames++
+                                        if (postSpeechSilenceFrames >= hybridEndHangFramesRef.get()) {
+                                            wasStreamingUserSpeech = false
+                                            postSpeechSilenceFrames = 0
+                                            onSpeechTurnEnded()
+                                        }
+                                    } else {
+                                        postSpeechSilenceFrames = 0
+                                    }
+                                } else {
+                                    hybridSpeechOnsetFrames = 0
+                                    postSpeechSilenceFrames = 0
                                 }
                                 onSpeechConfidenceFrame(analysis.isSpeechCandidate || sustainedTalkFrame, analysis.speechConfidence)
                                 onInputAmplitude(analysis.rms)
@@ -897,6 +924,15 @@ class LiveAudioEngine(
 
     fun resetVadForNextTurn() {
         vad.resetForNextTurn()
+    }
+
+    fun updateHybridVadConfig(userVadSilenceMs: Int) {
+        hybridEndHangFramesRef.set(
+            LiveModelCapabilities.computeHybridEndHangFrames(
+                frameDurationMs = 40,
+                userVadSilenceMs = userVadSilenceMs
+            )
+        )
     }
 
     fun updateOwnerVoiceGate(config: OwnerVoiceConfig, owners: List<OwnerVoiceProfile>) {

@@ -3669,4 +3669,55 @@ internal fun VenomViewModel.getLiveFaqItemsImpl(): List<com.venomai.free.data.re
 internal fun VenomViewModel.getLiveConsentDisclosureTextImpl(): String =
     _uiState.value.rtdbState.snapshot.onboardingFaq.consentDisclosureText
 
+internal fun VenomViewModel.handleLiveInteractionStatusImpl(sessionId: Long, status: String) {
+    if (sessionId != liveClient.currentSessionId()) return
+    val inProgress = com.venomai.free.data.live.LiveModelCapabilities.isInteractionInProgress(status)
+    addLog("LIVE_STATUS", "interactionStatus=$status (inProgress=$inProgress)")
+    if (inProgress) {
+        _uiState.update { state ->
+            if (state.connectionState == LiveConnectionState.LISTENING ||
+                state.connectionState == LiveConnectionState.THINKING
+            ) {
+                state.copy(
+                    connectionState = LiveConnectionState.THINKING,
+                    statusMessage = "Working..."
+                )
+            } else {
+                state
+            }
+        }
+    } else if (com.venomai.free.data.live.LiveModelCapabilities.isInteractionDone(status)) {
+        _uiState.update { state ->
+            if (state.connectionState == LiveConnectionState.THINKING && state.statusMessage == "Working...") {
+                state.copy(
+                    connectionState = LiveConnectionState.LISTENING,
+                    statusMessage = if (state.isMuted) "Muted" else "Listening"
+                )
+            } else {
+                state
+            }
+        }
+    }
+}
+
+internal fun VenomViewModel.sendLiveContextUpdateIfSupportedImpl(
+    systemInstructionText: String? = null,
+    includeTools: Boolean = false
+): Boolean {
+    val activeModel = _uiState.value.activeLiveModelId ?: _uiState.value.settings.modelId
+    val requestedLevel = com.venomai.free.data.live.LiveThinkingLevel.fromWireOrNull(
+        _uiState.value.settings.liveThinkingLevelId
+    )
+    val nonBlocking = com.venomai.free.data.live.LiveModelCapabilities.requiresNonBlockingTools(
+        modelId = activeModel,
+        requestedLevel = requestedLevel
+    )
+    return liveClient.sendContextUpdate(
+        systemInstructionText = systemInstructionText,
+        includeTools = includeTools,
+        nonBlockingTools = nonBlocking
+    )
+}
+
+
 

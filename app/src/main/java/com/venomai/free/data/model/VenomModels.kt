@@ -154,7 +154,7 @@ data class InterruptGateTelemetry(
 
 data class VenomSettings(
     val apiKey: String = "",
-    val modelId: String = "gemini-3.8-live",
+    val modelId: String = "gemini-live-1",
     val voiceName: String = "Fenrir",
     val languageCode: String = "hi-IN",
     val systemInstruction: String = DEFAULT_SYSTEM_INSTRUCTION,
@@ -163,7 +163,9 @@ data class VenomSettings(
     val bargeInSensitivity: BargeInSensitivity = BargeInSensitivity.BALANCED,
     val bargeInCooldownMs: Int = 850,
     val loudspeakerEnabled: Boolean = true,
-    val vadSilenceMs: Int = 280,
+    val vadSilenceMs: Int = 400,
+    val vadExplicitAdvancedOverride: Boolean = false,
+    val liveThinkingLevelId: String = "",
     val highSpeechSensitivity: Boolean = false,
     val micGainBoostEnabled: Boolean = true,
     val memoryPaused: Boolean = false,
@@ -270,39 +272,39 @@ data class PersonaPreset(
 object VenomPresets {
     val models = listOf(
         ModelOption(
-            id = "gemini-3.8-live",
-            label = "Gemini 3.8 Live",
-            subtitle = "Default low-latency native audio live model",
+            id = "gemini-live-1",
+            label = "Gemini Live 1 (Default GA)",
+            subtitle = "Production native audio live model — 70+ languages (Hindi, Hinglish, English & more)",
             supportsLanguageCode = false,
             supportsThinkingLevel = false
         ),
         ModelOption(
             id = "gemini-4-live",
-            label = "Gemini 4 Live (3x Faster)",
-            subtitle = "Ultra-fast Time to First Audio with minimal latency",
+            label = "Gemini 4 Live",
+            subtitle = "Fast default (thinking omitted), optional LOW/MEDIUM/HIGH non-blocking reasoning, proactive video & context updates",
+            supportsLanguageCode = false,
+            supportsThinkingLevel = true
+        ),
+        ModelOption(
+            id = "gemini-live-duplex-1",
+            label = "Gemini Live Duplex 1",
+            subtitle = "Optimized for English + preset voices with 1 FPS live vision (use Gemini Live 1 for 70+ languages)",
+            supportsLanguageCode = false,
+            supportsThinkingLevel = false
+        ),
+        ModelOption(
+            id = "gemini-3.8-live",
+            label = "Gemini 3.8 Live",
+            subtitle = "Low-latency multilingual dialogue (thinkingConfig omitted for stability)",
             supportsLanguageCode = false,
             supportsThinkingLevel = false
         ),
         ModelOption(
             id = "gemini-3.8-live-extended-thinking",
             label = "Gemini 3.8 Live Extended Thinking",
-            subtitle = "Deep background reasoning for complex tasks",
+            subtitle = "Background reasoning (LOW/MEDIUM/HIGH only) with mandatory NON_BLOCKING tools",
             supportsLanguageCode = false,
             supportsThinkingLevel = true
-        ),
-        ModelOption(
-            id = "gemini-live-1",
-            label = "Gemini Live 1 (Stable GA)",
-            subtitle = "Stable production native audio live model",
-            supportsLanguageCode = false,
-            supportsThinkingLevel = false
-        ),
-        ModelOption(
-            id = "gemini-live-duplex-1",
-            label = "Gemini Live Duplex 1",
-            subtitle = "Full-duplex real-time voice and 1 FPS vision model",
-            supportsLanguageCode = false,
-            supportsThinkingLevel = false
         )
     )
 

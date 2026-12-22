@@ -58,6 +58,8 @@ import androidx.compose.ui.unit.dp
 import com.venomai.free.BuildConfig
 import com.venomai.free.config.DeveloperIdentity
 import com.venomai.free.R
+import com.venomai.free.data.live.LiveModelCapabilities
+import com.venomai.free.data.live.LiveThinkingLevel
 import com.venomai.free.data.model.MemoryCategories
 import com.venomai.free.data.model.MemoryEntry
 import com.venomai.free.data.model.UpdateUiState
@@ -535,17 +537,95 @@ fun ModelsSectionScreen(
             )
             Spacer(modifier = Modifier.height(12.dp))
             VenomPresets.models.forEach { model ->
+                val caps = LiveModelCapabilities.resolve(model.id)
+                val badge = when {
+                    caps.isDefaultProduction -> "DEFAULT • 70+ LANGS"
+                    caps.optimizedForEnglishOnly -> "ENGLISH + 1 FPS VISION"
+                    caps.supportsContextUpdate -> "PROACTIVE VIDEO • THINKING"
+                    caps.requiresNonBlockingToolsAlways -> "NON-BLOCKING TOOLS"
+                    else -> "LOW LATENCY"
+                }
                 OptionTile(
-                    title = model.label,
+                    title = "${model.label} [$badge]",
                     subtitle = "${model.id} • ${model.subtitle}",
                     selected = uiState.settings.modelId.equals(model.id, ignoreCase = true),
                     onClick = {
+                        val nextThinking = if (caps.allowedThinkingLevels.isEmpty()) "" else uiState.settings.liveThinkingLevelId
                         onUpdateSettings("Switched model to ${model.label}") {
-                            it.copy(modelId = model.id)
+                            it.copy(modelId = model.id, liveThinkingLevelId = nextThinking)
                         }
                     }
                 )
                 Spacer(modifier = Modifier.height(8.dp))
+            }
+            val selectedCaps = LiveModelCapabilities.resolve(uiState.settings.modelId)
+            if (selectedCaps.optimizedForEnglishOnly) {
+                Text(
+                    text = "Language Note: Gemini Live Duplex 1 is optimized for English and preset voices with 1 FPS live vision. Use Gemini Live 1 for 70+ languages including Hindi & Hinglish.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = VenomColors.AmberAccent
+                )
+            } else {
+                Text(
+                    text = "Capabilities: ${selectedCaps.supportedLanguagesSummary}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = VenomColors.TextSecondary
+                )
+            }
+            if (selectedCaps.allowedThinkingLevels.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = "Reasoning Depth (Thinking Level)",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = VenomColors.TextPrimary,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = if (selectedCaps.requiresNonBlockingToolsAlways) {
+                        "Extended Thinking supports LOW / MEDIUM / HIGH only and forces NON_BLOCKING tool declarations."
+                    } else {
+                        "Fast Default omits thinkingLevel; LOW / MEDIUM / HIGH enable NON_BLOCKING reasoning + interaction status tracking."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = VenomColors.TextSecondary
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                val currentLevel = LiveThinkingLevel.fromWireOrNull(uiState.settings.liveThinkingLevelId)
+                if (!selectedCaps.requiresNonBlockingToolsAlways) {
+                    OptionTile(
+                        title = "Fast Default (Omit thinkingLevel)",
+                        subtitle = "Lowest Time to First Audio; supports blocking and non-blocking tools",
+                        selected = currentLevel == null,
+                        accent = VenomColors.CyanAccent,
+                        onClick = {
+                            onUpdateSettings("Thinking set to Fast Default") {
+                                it.copy(liveThinkingLevelId = "")
+                            }
+                        }
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                }
+                selectedCaps.allowedThinkingLevels.forEach { lvl ->
+                    val isSelected = currentLevel == lvl ||
+                        (currentLevel == null && selectedCaps.defaultThinkingLevel == lvl)
+                    OptionTile(
+                        title = lvl.label,
+                        subtitle = if (lvl == LiveThinkingLevel.MINIMAL) {
+                            "Lowest latency thinking; blocking tools allowed"
+                        } else {
+                            "Deeper reasoning (${lvl.wireValue}) with NON_BLOCKING tools"
+                        },
+                        selected = isSelected,
+                        accent = VenomColors.VioletAccent,
+                        onClick = {
+                            onUpdateSettings("Thinking level set to ${lvl.label}") {
+                                it.copy(liveThinkingLevelId = lvl.wireValue)
+                            }
+                        }
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                }
             }
         }
 
@@ -658,8 +738,8 @@ fun ModelsSectionScreen(
                         onClick = {
                             customModelInput = ""
                             customModelError = null
-                            onUpdateSettings("Reset to Gemini 3.8 Live") {
-                                it.copy(modelId = "gemini-3.8-live")
+                            onUpdateSettings("Reset to Gemini Live 1") {
+                                it.copy(modelId = LiveModelCapabilities.DEFAULT_PRODUCTION_MODEL_ID, liveThinkingLevelId = "")
                             }
                         },
                         border = BorderStroke(1.dp, VenomColors.GlassBorderSubtle),
@@ -713,6 +793,19 @@ fun ModelsSectionScreen(
                 onCheckedChange = { enabled ->
                     onUpdateSettings("Speech pickup sensitivity updated.") {
                         it.copy(highSpeechSensitivity = enabled)
+                    }
+                }
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            ToggleRow(
+                title = "Advanced Client VAD Override",
+                subtitle = "OFF by default (recommended): preserves native telephony VAD on Gemini Live models and uses Hybrid client audioStreamEnd flush.",
+                checked = uiState.settings.vadExplicitAdvancedOverride,
+                onCheckedChange = { enabled ->
+                    onUpdateSettings(
+                        if (enabled) "Advanced client VAD override enabled." else "Native telephony VAD restored."
+                    ) {
+                        it.copy(vadExplicitAdvancedOverride = enabled)
                     }
                 }
             )
