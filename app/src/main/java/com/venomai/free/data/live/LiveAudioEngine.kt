@@ -514,8 +514,14 @@ class LiveAudioEngine(
 
                                 if (dualGateEval.action == BargeInGateAction.DUCK_ONSET) {
                                     talkConfirmStreak = 0
-                                    onInputAmplitude(0f)
-                                    onPcmCaptured(if (read == CAPTURE_CHUNK_BYTES) silenceChunk else ByteArray(read))
+                                    if (ownerGateActive) {
+                                        onInputAmplitude(0f)
+                                        onPcmCaptured(if (read == CAPTURE_CHUNK_BYTES) silenceChunk else ByteArray(read))
+                                    } else {
+                                        // Preserve initial command syllables during 30% ducking when Owner Lock is OFF
+                                        onInputAmplitude(analysis.rms)
+                                        onPcmCaptured(data)
+                                    }
                                 } else {
                                     val gateAllowed = if (dualGateEval.action == BargeInGateAction.TRIGGER_INTERRUPT) {
                                         true
@@ -659,9 +665,9 @@ class LiveAudioEngine(
                                 if (!analysis.isSpeechCandidate && !sustainedTalkFrame) {
                                     adaptiveBargeInGate.recordAmbientFrame(analysis.rms)
                                 }
-                                // Stream continuous, unchopped 16kHz PCM directly to Gemini Live neural ASR
-                                // so Hindi/Hinglish consonants and natural pauses are NEVER clipped,
-                                // while Hybrid VAD emits audioStreamEnd after adaptive silence hang time.
+                                // Stream continuous, unchopped 16kHz PCM directly to Gemini Live server VAD
+                                // (matches v1.0.371 baseline) so multi-step commands and natural mid-sentence
+                                // pauses are NEVER prematurely ended by client-side audioStreamEnd.
                                 if (sustainedTalkFrame) {
                                     talkConfirmStreak++
                                     if (talkConfirmStreak >= TALK_CONFIRM_CONSECUTIVE_FRAMES) {
@@ -670,30 +676,8 @@ class LiveAudioEngine(
                                 } else {
                                     talkConfirmStreak = 0
                                 }
-                                val speechActiveNow = sustainedTalkFrame ||
-                                    (analysis.isSpeechCandidate && !analysis.isTransientImpulse && analysis.rms >= maxOf(0.016f, analysis.noiseFloor * 1.45f))
-                                if (speechActiveNow) {
-                                    hybridSpeechOnsetFrames++
-                                    postSpeechSilenceFrames = 0
-                                    if (hybridSpeechOnsetFrames >= 2) {
-                                        wasStreamingUserSpeech = true
-                                    }
-                                } else if (wasStreamingUserSpeech) {
-                                    hybridSpeechOnsetFrames = 0
-                                    if (analysis.rms < maxOf(0.013f, analysis.noiseFloor * 1.25f)) {
-                                        postSpeechSilenceFrames++
-                                        if (postSpeechSilenceFrames >= hybridEndHangFramesRef.get()) {
-                                            wasStreamingUserSpeech = false
-                                            postSpeechSilenceFrames = 0
-                                            onSpeechTurnEnded()
-                                        }
-                                    } else {
-                                        postSpeechSilenceFrames = 0
-                                    }
-                                } else {
-                                    hybridSpeechOnsetFrames = 0
-                                    postSpeechSilenceFrames = 0
-                                }
+                                hybridSpeechOnsetFrames = 0
+                                postSpeechSilenceFrames = 0
                                 onSpeechConfidenceFrame(analysis.isSpeechCandidate || sustainedTalkFrame, analysis.speechConfidence)
                                 onInputAmplitude(analysis.rms)
                                 if (micGainBoostEnabled && !agcActiveFlag.get()) {

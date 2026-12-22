@@ -188,7 +188,8 @@ class AdaptiveBargeInGate(
         lastSnrDb = snrDb
 
         val isCrowd = env == AmbientEnvironment.NOISY_CROWD
-        val ownerRequired = strictOwnerLockEnabled || (isCrowd && ownerEnrolled)
+        // Never secretly force Owner Voiceprint lock when the user turned Owner-Only Voice Lock OFF.
+        val ownerRequired = strictOwnerLockEnabled
         lastOwnerRequired = ownerRequired
 
         val baseSnrDb = when (sensitivityLevel) {

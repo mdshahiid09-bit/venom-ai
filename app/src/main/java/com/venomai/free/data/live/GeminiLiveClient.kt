@@ -82,7 +82,7 @@ class GeminiLiveClient(
     @Volatile private var activeResponseId: String? = null
     @Volatile private var activeChunkIndex: Int = 0
     @Volatile private var pendingLocalInterruptRotation: Boolean = false
-    @Volatile private var activeModelId: String = LiveModelCapabilities.DEFAULT_PRODUCTION_MODEL_ID
+    @Volatile private var activeModelId: String = DEFAULT_STABLE_LIVE_MODEL
     @Volatile private var lastInteractionStatus: String? = null
     private var connectStartMs: Long = 0L
 
@@ -123,7 +123,7 @@ class GeminiLiveClient(
         pendingLocalInterruptRotation = false
         lastInteractionStatus = null
         activeModelId = VenomPresets.normalizeCustomModelId(settings.modelId)
-            .ifBlank { LiveModelCapabilities.DEFAULT_PRODUCTION_MODEL_ID }
+            .ifBlank { DEFAULT_STABLE_LIVE_MODEL }
         isExplicitClose.set(false)
         isSetupCompleted.set(false)
         connectStartMs = System.currentTimeMillis()
@@ -189,7 +189,7 @@ class GeminiLiveClient(
 
     private fun buildSetupPayload(settings: VenomSettings, memories: List<MemoryEntry>, recentContext: List<String>, userProfile: UserPersonalProfile, customInstructions: GlobalCustomInstructionsConfig, girlfriendMode: GirlfriendModeConfig, licenseState: CustomerLicenseState, supportLinks: RemoteSupportLinks, freePlanPolicy: RemoteFreePlanPolicy, adminDiagnosticContext: String, plans: List<com.venomai.free.data.remote.RemotePlanCatalogItem>, featureFlags: com.venomai.free.data.remote.RemoteFeatureFlags, appName: String = com.venomai.free.config.DeveloperIdentity.APP_NAME, developerName: String = com.venomai.free.config.DeveloperIdentity.DEVELOPER_NAME, includeGoogleSearch: Boolean = true, compatSetupMode: Boolean = false, pastSessionsDigest: String = ""): String {
         val cleanModelId = VenomPresets.normalizeCustomModelId(settings.modelId)
-            .ifBlank { LiveModelCapabilities.DEFAULT_PRODUCTION_MODEL_ID }
+            .ifBlank { DEFAULT_STABLE_LIVE_MODEL }
         activeModelId = cleanModelId
         val modelMeta = VenomPresets.modelById(cleanModelId)
         val modelCaps = LiveModelCapabilities.resolve(cleanModelId)
@@ -386,22 +386,17 @@ class GeminiLiveClient(
     }
 
     fun sendToolResponses(responses: List<Triple<String, String, String>>): Boolean {
-        val ws = webSocket ?: return false
-        if (responses.isEmpty()) return false
-        val payload = buildJsonObject {
-            put("toolResponse", buildJsonObject {
-                put("functionResponses", buildJsonArray {
-                    responses.forEach { (id, name, resultText) ->
-                        add(buildJsonObject {
-                            put("id", id)
-                            put("name", name)
-                            put("response", buildJsonObject { put("result", resultText) })
-                        })
-                    }
-                })
-            })
+        val ws = webSocket ?: run {
+            Log.w("GeminiLiveClient", "sendToolResponses failed: WebSocket is null (${responses.size} responses)")
+            return false
         }
-        return ws.send(payload.toString())
+        if (responses.isEmpty()) return false
+        val payload = buildToolResponsesPayloadJson(responses)
+        val ok = ws.send(payload)
+        if (!ok) {
+            Log.w("GeminiLiveClient", "sendToolResponses failed: ws.send returned false (${responses.joinToString { it.second }})")
+        }
+        return ok
     }
 
     fun sendToolResponse(id: String, name: String, resultText: String): Boolean {
@@ -638,15 +633,10 @@ class GeminiLiveClient(
                 return
             }
 
-            root["toolCall"]?.jsonObject?.get("functionCalls")?.jsonArray?.let { fnCalls ->
-                val parsed = fnCalls.mapNotNull { elem ->
-                    val obj = elem.jsonObject
-                    val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-                    val name = obj["name"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-                    val args = obj["args"]?.jsonObject ?: buildJsonObject {}
-                    LiveFunctionCall(id = id, name = name, args = args)
-                }
-                if (parsed.isNotEmpty()) listener.onToolCalls(parsed)
+            val parsedCalls = parseFunctionCallsFromJson(raw)
+            if (parsedCalls.isNotEmpty()) {
+                Log.i("GeminiLiveClient", "onToolCalls(${parsedCalls.size}): ${parsedCalls.joinToString { "${it.name}[${it.id}]" }}")
+                listener.onToolCalls(parsedCalls)
             }
 
             val serverContent = root["serverContent"]?.jsonObject ?: return
@@ -2143,11 +2133,40 @@ class GeminiLiveClient(
 
         fun buildFunctionDeclarationsOnlyJsonArray(): JsonArray = buildAllToolsJsonArray(includeGoogleSearch = false)
 
+        const val DEFAULT_STABLE_LIVE_MODEL = "gemini-3.8-live"
         const val MAX_VIDEO_FRAME_BYTES = 512 * 1024
+        private val contractJson = Json { ignoreUnknownKeys = true }
+
+        fun parseFunctionCallsFromJson(raw: String): List<LiveFunctionCall> {
+            val root = runCatching { contractJson.parseToJsonElement(raw).jsonObject }.getOrNull() ?: return emptyList()
+            val fnCalls = root["toolCall"]?.jsonObject?.get("functionCalls")?.jsonArray ?: return emptyList()
+            return fnCalls.mapNotNull { elem ->
+                val obj = runCatching { elem.jsonObject }.getOrNull() ?: return@mapNotNull null
+                val id = obj["id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val name = obj["name"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val args = runCatching { obj["args"]?.jsonObject }.getOrNull() ?: buildJsonObject {}
+                LiveFunctionCall(id = id, name = name, args = args)
+            }
+        }
+
+        fun buildToolResponsesPayloadJson(responses: List<Triple<String, String, String>>): String = buildJsonObject {
+            put("toolResponse", buildJsonObject {
+                put("functionResponses", buildJsonArray {
+                    responses.forEach { (id, name, resultText) ->
+                        add(buildJsonObject {
+                            put("id", id)
+                            put("name", name)
+                            put("response", buildJsonObject { put("result", resultText) })
+                        })
+                    }
+                })
+            })
+        }.toString()
 
         fun isTightTpmLiveModel(modelId: String): Boolean {
             val lower = modelId.trim().lowercase()
             return lower.contains("gemini-3.8-live") ||
+                lower.contains("gemini-live-1") ||
                 lower.contains("gemini-4-live") ||
                 lower.contains("gemini-3-flash-live")
         }
