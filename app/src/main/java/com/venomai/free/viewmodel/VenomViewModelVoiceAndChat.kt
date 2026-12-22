@@ -3085,6 +3085,9 @@ internal suspend fun VenomViewModel.processVoiceGuardianEnrollmentSampleImpl(pcm
 
 internal fun VenomViewModel.saveVoiceGuardianEnrollmentImpl(samples: List<FloatArray>, usedNeuralOnnx: Boolean) {
     if (!com.venomai.free.voiceguardian.VoiceGuardianMath.validateEnrollmentConsistency(samples)) {
+        _uiState.update {
+            it.copy(snackbarMessage = "Enrollment samples were inconsistent. Please re-enroll all 5 samples.")
+        }
         return
     }
     val centroid = com.venomai.free.voiceguardian.VoiceGuardianMath.computeCentroidEmbedding(samples) ?: return
@@ -3102,6 +3105,12 @@ internal fun VenomViewModel.saveVoiceGuardianEnrollmentImpl(samples: List<FloatA
             enrolledAtMs = voiceGuardianStore.getEnrolledAtMs()
         )
     }
+    syncAudioEngineOwnerGate()
+    audioEngine.resetVadForNextTurn()
+    _uiState.update {
+        it.copy(snackbarMessage = "Voice Guardian enrolled & active! Go Home and tap Mic to talk.")
+    }
+    addLog("VOICE_ID", "Saved Voice Guardian voiceprint (samples=${samples.size}, neural=$usedNeuralOnnx)")
 }
 
 // --- v1.0.167 Modular Actions ---

@@ -17,12 +17,13 @@ import java.util.UUID
  *  - 800ms (20 x 40ms) utterance hangover once verified (zero mid-sentence cutoff)
  */
 class VoiceGateStateMachine(
-    private val preBufferFrames: Int = 10,
-    private val verifyWindowFrames: Int = 8,
-    private val maxUnvoicedToleranceFrames: Int = 3,
+    private val preBufferFrames: Int = 14,
+    private val verifyWindowFrames: Int = 14,
+    private val maxUnvoicedToleranceFrames: Int = 4,
     private val utteranceHangoverFrames: Int = 20,
     private val rejectCooldownMs: Long = 80L,
-    private val listeningOnsetFrames: Int = 3
+    private val listeningOnsetFrames: Int = 3,
+    private val maxVerifyWindowFrames: Int = 24
 ) {
     private val idlePreBuffer = ArrayDeque<ByteArray>(preBufferFrames + 1)
     private val verifyBuffer = ArrayDeque<ByteArray>(verifyWindowFrames + 1)
@@ -164,6 +165,12 @@ class VoiceGateStateMachine(
                     while (verifyBuffer.isNotEmpty()) out.add(verifyBuffer.removeFirst())
                     FrameOutcome.PassAudio(out, acceptedNow = true, requestId = reqId, decision = decision)
                 } else {
+                    val isInsufficientSpeech = decision.reason.contains("too short", ignoreCase = true)
+                    if (isInsufficientSpeech && verifyBuffer.size < maxVerifyWindowFrames) {
+                        // Keep accumulating voiced audio instead of looping forever on short <280ms slices
+                        lastRejectAtMs = -1L
+                        return FrameOutcome.DropSilence(decision = decision)
+                    }
                     // 50% sliding overlap retention so enrolled owner speech onset is never dropped on a noisy first frame
                     val keepFrames = (verifyWindowFrames / 2).coerceAtLeast(1)
                     while (verifyBuffer.size > keepFrames) {

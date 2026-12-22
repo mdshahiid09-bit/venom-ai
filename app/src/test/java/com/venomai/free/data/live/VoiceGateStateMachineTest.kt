@@ -128,6 +128,50 @@ class VoiceGateStateMachineTest {
     }
 
     @Test
+    fun tooShortRejectionGrowsBufferWithoutCooldownAndPassesWhenEnoughSpeechArrives() {
+        val gate = VoiceGateStateMachine(
+            preBufferFrames = 4,
+            verifyWindowFrames = 4,
+            maxVerifyWindowFrames = 10,
+            rejectCooldownMs = 250L
+        )
+        var calls = 0
+        var passed = false
+        for (i in 1..7) {
+            val res = gate.processIdleFrame(
+                frame = chunk(i.toByte()),
+                isSpeechCandidate = true,
+                isVoicedOrSpeechEnergy = true,
+                ownerGateActive = true,
+                nowMs = i * 40L
+            ) { combined ->
+                calls++
+                if (combined.size < 1280 * 7) {
+                    VoiceVerificationDecision(
+                        allowed = false,
+                        similarity = 0f,
+                        reason = "Speech too short (160ms < 280ms)",
+                        usedThreshold = 0.55f
+                    )
+                } else {
+                    VoiceVerificationDecision(
+                        allowed = true,
+                        similarity = 0.78f,
+                        matchedOwnerId = "owner",
+                        reason = "Owner verified",
+                        usedThreshold = 0.55f
+                    )
+                }
+            }
+            if (res is VoiceGateStateMachine.FrameOutcome.PassAudio && res.acceptedNow) {
+                passed = true
+            }
+        }
+        assertTrue("Buffer must grow on 'Speech too short' instead of looping forever", passed)
+        assertEquals(4, calls)
+    }
+
+    @Test
     fun idleListeningMode_dropsBriefNoiseBursts_acceptsSustained3FrameSpeechOnset() {
         val gate = VoiceGateStateMachine(
             preBufferFrames = 6,

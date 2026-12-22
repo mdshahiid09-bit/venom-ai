@@ -67,10 +67,13 @@ class LiveAudioEngine(
     private val vad = AdvancedVoiceActivityDetector(vadConfig)
     private val adaptiveBargeInGate = AdaptiveBargeInGate()
     private val voiceGate = VoiceGateStateMachine(
-        verifyWindowFrames = 8,
+        preBufferFrames = 14,
+        verifyWindowFrames = 14,
+        maxUnvoicedToleranceFrames = 4,
         utteranceHangoverFrames = 20,
         rejectCooldownMs = 80L,
-        listeningOnsetFrames = vadConfig.listeningMinConsecutiveFrames
+        listeningOnsetFrames = vadConfig.listeningMinConsecutiveFrames,
+        maxVerifyWindowFrames = 24
     )
     private val playbackQueue = LinkedBlockingQueue<ByteArray>()
     private val isRunning = AtomicBoolean(false)
@@ -700,10 +703,10 @@ class LiveAudioEngine(
                                 continue
                             }
 
-                            val isSpeechEnergy = analysis.rms >= maxOf(0.018f, analysis.noiseFloor * 1.45f) &&
+                            val isSpeechEnergy = analysis.rms >= maxOf(0.009f, analysis.noiseFloor * 1.30f) &&
                                 !analysis.isTransientImpulse &&
-                                analysis.voiceBandRatio >= 0.34f &&
-                                analysis.speechConfidence >= 0.26f
+                                analysis.voiceBandRatio >= 0.26f &&
+                                analysis.speechConfidence >= 0.18f
 
                             val outcome = voiceGate.processIdleFrame(
                                 frame = data,
