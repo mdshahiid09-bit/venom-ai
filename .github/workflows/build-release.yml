@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   build:
-    name: Build Debug & Signed Release APKs
+    name: Build Signed Debug APK
     runs-on: ubuntu-latest
 
     steps:
@@ -116,7 +116,7 @@ jobs:
             echo "::warning::Could not fetch ARM64 proot binary; continuing APK build without bundled libproot.so."
           fi
 
-      - name: Build Debug & Signed Release APKs
+      - name: Build Signed Debug APK & Run Unit Tests
         env:
           KEYSTORE_FILE: ${{ runner.temp }}/venom-release.jks
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -126,9 +126,10 @@ jobs:
           gradle testDebugUnitTest assembleDebug \
             -PVENOM_GITHUB_OWNER="${{ github.repository_owner }}" \
             -PVENOM_GITHUB_REPO="venom-ai-releases" \
-            --stacktrace --no-daemon
+            --build-cache --parallel --stacktrace --no-daemon
 
-      - name: Run Lint Report Check (Inspect Any Errors)
+      - name: Run Lint Report Check (Skipped on Routine Debug Builds)
+        if: false
         run: |
           gradle lintDebug --no-daemon || true
           REPORT="app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt"
@@ -136,9 +137,13 @@ jobs:
             grep -E "Error:" -B 1 -A 2 "$REPORT" || true
           fi
 
-      - name: Verify Release APK Signature & Prepare Artifacts
+      - name: Prepare Signed Debug APK Artifact
         run: |
           mkdir -p release-apks
+          if [ ! -s app/build/outputs/apk/debug/app-debug.apk ]; then
+            echo "::error::app-debug.apk was not generated!"
+            exit 1
+          fi
           cp app/build/outputs/apk/debug/app-debug.apk release-apks/VenomAi-debug.apk
           echo "Debug-only publish mode enabled."
           ls -lh release-apks/
@@ -147,12 +152,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: VenomAi-debug-apk
-          path: release-apks/VenomAi-debug.apk
-
-      - name: Upload Release APK Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: VenomAi-release-apk
           path: release-apks/VenomAi-debug.apk
 
       - name: Publish GitHub Release (Split-Repo Public Releases + Internal Archive)

@@ -1,10 +1,30 @@
 # AGENTS.md — Venom Ai (`com.venomai.free`)
 
+> ## PERMANENT BUILD & RELEASE RULE (EFFECTIVE IMMEDIATELY — DEBUG APK ONLY)
+> These rules supersede all older `assembleRelease` / `VenomAi-release.apk` / `lintDebug` / `/storage/emulated/0/Venom Ai` instructions below until the user explicitly asks to re-enable Release builds:
+> 1. **Debug APK ONLY:**
+>    - Build, upload, and publish **ONLY** the Debug APK (`VenomAi-debug.apk` / Actions artifact `VenomAi-debug-apk`).
+>    - Do **NOT** run `assembleRelease`, upload `VenomAi-release-apk`, or publish Release APKs until the user explicitly asks to re-enable Release builds.
+> 2. **Fast ~3-Minute Build Target (`.github/workflows/build-release.yml`):**
+>    - Run `gradle testDebugUnitTest assembleDebug -PVENOM_GITHUB_OWNER="${{ github.repository_owner }}" -PVENOM_GITHUB_REPO="venom-ai-releases" --build-cache --parallel --stacktrace --no-daemon`.
+>    - Skip `lintDebug` on routine Debug builds (`if: false`).
+>    - Keep `ci-pr.yml` removed (do **NOT** re-add it unless the user explicitly asks).
+> 3. **Permanent Signing (No Update Conflicts):**
+>    - Keep `buildTypes.debug` in `app/build.gradle.kts` signed with the permanent `venom-release.jks` CI keystore (`signingConfigs.getByName("release")` whenever `storeFile != null`) so every future in-app Debug APK update installs cleanly without package conflict errors.
+> 4. **Version & Local Download Path:**
+>    - Always bump `versionCode` and `versionName` strictly **above** the highest existing Git tag / `main` version before publishing.
+>    - Local download path convention for Termux pulls: `/storage/emulated/0/AAVENOM DEBUG/`.
+> 5. **Hard Safety Guardrails:**
+>    - Zero local Termux Gradle builds (GitHub Actions CI only).
+>    - Never touch locked directories: `whatsapp/`, `whatsapp-bridge/`, `admin-panel-whatsapp/`.
+>    - Never force-push `main`.
+>    - Keep `VenomViewModel.kt` strictly under `4,000` lines.
+
 > **Latest Source-Code Reconciliation (Synced for `v1.0.340`, Build `341`)**
 > - **RTDB Contract Rule (LOCKED):** Canonical schema lives in `docs/rtdb_contract.json` (`v1.1.1`, synced with `venom-ai-admin/docs/rtdb_contract.json`). Always read it first and update it in the same commit whenever any RTDB path/field changes.
 > - **Venom Lab Full-Screen Studios:** `Venom Keyboard Studio`, `Venom Skills Studio` (`v1.0.325`), `Admin GitHub Ops` (`v1.0.329`), `Venom Notes Studio` (`v1.0.331`–`v1.0.333`), `Diagnostics & Health Lab` (`v1.0.337`), and `Voice Macros Studio` (`v1.0.339`).
 > - **Recent Core Hardening:** Strict fail-closed 5-sample **Owner Voice ID / Voice Guardian** + fast `320ms` gate & UI/ViewModel **typed-chat lock** (`v1.0.326`, `v1.0.328`), UI/badge wrap polish (`v1.0.327`), **100% `@Serializable` ProGuard coverage** (`v1.0.336`), real bounded **multi-level `NavigationBackStack` + `SectionScaffold` scroll restoration** (`v1.0.338`), and safe ML Kit `TextRecognizer` close (`v1.0.339`).
-> - **Tools & Tests:** **85 declared AI tools** (`docs/TOOLS.md`), **77 unit test files / 378 `@Test` methods** verified on GitHub Actions CI (`testDebugUnitTest assembleDebug assembleRelease`).
+> - **Tools & Tests:** **85 declared AI tools** (`docs/TOOLS.md`), **77 unit test files / 378 `@Test` methods** verified on GitHub Actions CI (Debug-only since `v1.0.382`: `testDebugUnitTest assembleDebug --build-cache --parallel --stacktrace --no-daemon`).
 
 > **Current Source-Code Reconciliation (Synced for `v1.0.115`, Build `116` — Phase 2 Complete)**
 > - **Phase 2 Orbs (`OrbStyle.kt`, `PremiumOrbRenderers.kt`, `VenomOrb.kt`, `CustomizationScreen.kt`):** **30 total Orbs** (**8 Free** unlocked on all plans + **22 Paid-Only PRO** AGSL `RuntimeShader` API 33+ / 60fps Canvas Orbs with strict Free lock, Upgrade Plan dialog, voice switching via existing `change_orb` tool without duplicating tools, and auto-fallback to `neon_pulse` on expiry).
@@ -89,7 +109,7 @@ All 10 tools are declared in `GeminiLiveClient.buildTools()` and executed in `De
 - `ui/screens/SplashScreen.kt`, `HomeScreen.kt`, `ChatScreen.kt`, `SettingsScreen.kt`, `MenuHubScreen.kt`, `SectionScreens.kt`, `PermissionsSectionScreen.kt`, `ForcedUpdateScreen.kt`.
 
 ### CI/CD & Scripts
-- `.github/workflows/build-release.yml` — Strict permanent keystore verification, server-side Gradle build (`assembleDebug assembleRelease`), APK certificate check (`keytool -printcert`), artifact upload, and GitHub Release publication.
+- `.github/workflows/build-release.yml` — Strict permanent keystore verification (`venom-release.jks` applied to `buildTypes.debug`), fast server-side Debug-only Gradle build (`testDebugUnitTest assembleDebug --build-cache --parallel --stacktrace --no-daemon`, `lintDebug` skipped with `if: false`, `ci-pr.yml` removed), `VenomAi-debug-apk` artifact upload ONLY, and GitHub Release publication of `VenomAi-debug.apk`.
 - `scripts/setup_and_deploy.sh` & `scripts/publish_update.sh` — 100% CLI Termux deployment and version-bump release scripts.
 
 ---
@@ -97,30 +117,29 @@ All 10 tools are declared in `GeminiLiveClient.buildTools()` and executed in `De
 ## 4. Exact Build Command & APK Output Paths
 
 > Never run Gradle builds on the phone; run builds on GitHub Actions servers.
+> **Effective immediately:** Debug APK ONLY (`VenomAi-debug.apk` / `VenomAi-debug-apk`). Do NOT run `assembleRelease`, upload `VenomAi-release-apk`, or publish Release APKs until the user explicitly asks.
 
 ### Server-Side Gradle Command (`.github/workflows/build-release.yml`)
 ```bash
-gradle assembleDebug assembleRelease \
+gradle testDebugUnitTest assembleDebug \
   -PVENOM_GITHUB_OWNER="${{ github.repository_owner }}" \
-  -PVENOM_GITHUB_REPO="${{ github.event.repository.name }}" \
-  --stacktrace --no-daemon
+  -PVENOM_GITHUB_REPO="venom-ai-releases" \
+  --build-cache --parallel --stacktrace --no-daemon
 ```
 
-### Termux Release & Copy Command
+### Termux Pull Command (Debug APK ONLY)
 ```bash
-cd "/storage/emulated/0/Venom Ai/venom-ai"
-bash scripts/publish_update.sh <new_versionName> <new_versionCode> "<changelog>"
-sleep 5 && gh run watch
-gh release download v<new_versionName> -p "VenomAi-release.apk" -D "/storage/emulated/0/Venom Ai" --clobber
+mkdir -p "/storage/emulated/0/AAVENOM DEBUG"
+gh release download v<new_versionName> -p "VenomAi-debug.apk" -D "/storage/emulated/0/AAVENOM DEBUG" --clobber
 ```
 
 ### APK Output & Copy Locations
 | Stage | Path |
 | :--- | :--- |
-| CI Raw Debug APK | `app/build/outputs/apk/debug/app-debug.apk` |
-| CI Raw Signed Release APK | `app/build/outputs/apk/release/app-release.apk` |
-| CI Prepared Release Assets | `release-apks/VenomAi-debug.apk` & `release-apks/VenomAi-release.apk` (attached to GitHub Release `v<versionName>`) |
-| Local Phone Copy Path | `/storage/emulated/0/Venom Ai/VenomAi-release.apk` |
+| CI Raw Signed Debug APK | `app/build/outputs/apk/debug/app-debug.apk` (signed with permanent `venom-release.jks` CI keystore) |
+| CI Actions Artifact | `VenomAi-debug-apk` (`release-apks/VenomAi-debug.apk`) |
+| CI Release Asset | `release-apks/VenomAi-debug.apk` (ONLY asset attached to GitHub Release `v<versionName>`) |
+| Local Phone Download Path | `/storage/emulated/0/AAVENOM DEBUG/VenomAi-debug.apk` |
 | In-App OTA Cache Path | `appContext.cacheDir/updates/venom-ai-<versionName>.apk` |
 
 ---
@@ -143,13 +162,13 @@ gh release download v<new_versionName> -p "VenomAi-release.apk" -D "/storage/emu
 
 ## 6. Mandatory Rules (Strictly Enforced)
 
-1. **Build After Every Change:** Push every change to GitHub Actions (`assembleDebug assembleRelease`) and verify a green build + signed APK before closing the task.
-2. **Bump `versionName` by +1 Patch Point & `versionCode` by +1:** Update `app/build.gradle.kts` on every release (e.g., `1.0.11` → `1.0.12`) and push the matching `v<versionName>` tag.
+1. **Debug-Only CI Build After Code Changes:** Push changes to GitHub Actions (`testDebugUnitTest assembleDebug --build-cache --parallel --stacktrace --no-daemon`, `lintDebug` skipped with `if: false`, `ci-pr.yml` removed) and verify a green build + permanently signed `VenomAi-debug.apk` (`VenomAi-debug-apk` artifact ONLY). Do NOT run `assembleRelease` or upload/publish Release APKs until the user explicitly asks.
+2. **Bump `versionCode` & `versionName` Strictly Above Highest Tag / `main`:** Always bump both strictly above the highest existing Git tag and `main` version in `app/build.gradle.kts` before publishing a release.
 3. **Never Expose API Keys or Keystore Secrets:** Never hardcode or log API keys, passwords, or `.jks` files in code, `gradle.properties`, git history, or logs.
-4. **Permanent Release Keystore Signing:** Never fall back to a random debug keystore for release builds.
-5. **Backup Before Major Upgrades:** Keep a dated ZIP backup of the working project in `/storage/emulated/0/Venom Ai/backups/` before starting new major milestones.
-
-6. **Always Sync Permission Manager:** Whenever any new tool or feature requires a runtime or special Android permission, add it to `PermissionsSectionScreen.kt` (including `Grant All Runtime` if applicable) in the same update.
+4. **Permanent Keystore Signing (`venom-release.jks`):** Keep `buildTypes.debug` signed with `signingConfigs.getByName("release")` whenever `storeFile != null` so in-app Debug APK updates install without package conflicts. Never fall back to a random debug keystore for release builds.
+5. **Local Download Path & Backups:** Pull Debug APKs to `/storage/emulated/0/AAVENOM DEBUG/`. Keep dated ZIP backups before major milestones.
+6. **Hard Safety Guardrails:** Zero local Termux Gradle builds (GitHub Actions CI only). Never touch locked directories: `whatsapp/`, `whatsapp-bridge/`, `admin-panel-whatsapp/`. Never force-push `main`. Keep `VenomViewModel.kt` strictly under `4,000` lines.
+7. **Always Sync Permission Manager:** Whenever any new tool or feature requires a runtime or special Android permission, add it to `PermissionsSectionScreen.kt` (including `Grant All Runtime` if applicable) in the same update.
 
 
 ## Permanent Update-Loop Prevention Rules (v1.0.26+)

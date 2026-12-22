@@ -1,5 +1,13 @@
 # Venom AI — Antigravity CLI Agent Execution Guide (`agent.md`)
 
+> **PERMANENT BUILD & RELEASE RULE (EFFECTIVE IMMEDIATELY — DEBUG APK ONLY):**
+> Supersedes older `assembleRelease` / `lintDebug` / `VenomAi-release.apk` references below until the user explicitly asks to re-enable Release builds. See the top of `AGENTS.md` for full details:
+> 1. **Debug APK ONLY:** Build, upload, and publish ONLY `VenomAi-debug.apk` / artifact `VenomAi-debug-apk`. Never run `assembleRelease`, upload `VenomAi-release-apk`, or publish Release APKs.
+> 2. **Fast ~3-Minute Build Target:** In `.github/workflows/build-release.yml`, run `gradle testDebugUnitTest assembleDebug --build-cache --parallel --stacktrace --no-daemon`, skip `lintDebug` (`if: false`), and keep `ci-pr.yml` removed.
+> 3. **Permanent Signing:** Keep `buildTypes.debug` signed with `signingConfigs.getByName("release")` (`venom-release.jks`) whenever `storeFile != null`.
+> 4. **Version & Download Path:** Bump `versionCode` and `versionName` strictly above the highest existing Git tag / `main` version before publishing; Termux download path is `/storage/emulated/0/AAVENOM DEBUG/`.
+> 5. **Hard Safety Guardrails:** Zero local Termux Gradle builds; never touch `whatsapp/`, `whatsapp-bridge/`, `admin-panel-whatsapp/`; never force-push `main`; keep `VenomViewModel.kt` strictly under `4,000` lines.
+
 ## 1. Repository & Baseline Context
 - **App Name:** `Venom AI` (`com.venomai.free`)
 - **Creator / Developer Lock:** `Shahid` (`app/src/main/java/com/venomai/free/config/DeveloperIdentity.kt`)
@@ -14,9 +22,12 @@
 1. **Identity Lock:** NEVER modify `DeveloperIdentity.kt` (`"Venom AI"` / `"Shahid"`).
 2. **Firebase Spark Free (₹0) Only:** RTDB + privacy-safe Analytics ONLY. NEVER add Firebase Auth (including Anonymous Auth), Firebase Storage, or Cloud Functions.
 3. **BYOK Policy:** ALL plans (`FREE`, `PRO`, `MAX`) MUST use the user's own Gemini API key. Never embed or fall back to an admin/developer API key.
-4. **Build & Signing Policy:**
-   - NEVER run Gradle builds locally on Termux/phone; verify via **GitHub Actions CI** (`gradle testDebugUnitTest lintDebug assembleDebug assembleRelease`).
+4. **Build & Signing Policy (Updated — Debug-Only Mode):**
+   - NEVER run Gradle builds locally on Termux/phone; verify via **GitHub Actions CI** (`gradle testDebugUnitTest assembleDebug --build-cache --parallel --stacktrace --no-daemon`). Skip `lintDebug` (`if: false`) and keep `ci-pr.yml` removed.
+   - Do NOT build (`assembleRelease`), upload (`VenomAi-release-apk`), or publish Release APKs until explicitly re-enabled by the user.
+   - Keep `buildTypes.debug` signed with the permanent `venom-release.jks` CI keystore (`signingConfigs.getByName("release")` whenever `storeFile != null`) so in-app Debug updates never hit package conflicts.
    - NEVER fall back to a debug keystore for `release` builds; fail cleanly if `KEYSTORE_FILE` is missing.
+   - Local Termux download path convention: `/storage/emulated/0/AAVENOM DEBUG/`.
    - NEVER commit `google-services.json`, `.jks` keystores, or API keys.
 5. **No Fake / Dummy Data:** Never fabricate metrics, scores, or tool success claims. Report real tool/socket outcomes honestly.
 6. **APK Size & Model Guard:** Do NOT silently bundle `.tflite` models or heavy native `.so` libraries; report APK size impact, license, and SHA-256 verification first and wait for user approval.
@@ -38,8 +49,8 @@
     - NEVER perform disk I/O, network calls, or heavy DSP on `Dispatchers.Main` or inside `LiveAudioEngine`'s `AudioRecord`/`AudioTrack` loops.
     - NEVER create per-call `OkHttpClient()` instances inside Composables or loops.
 11. **Git & CI Safety Gate:**
-    - NEVER run `git reset --hard`, `git push --force` on `main`, or delete `.github/workflows/` or `firebase/database.rules.json`.
-    - NEVER proceed to Part N+1 until Part N's GitHub Actions CI run (`testDebugUnitTest`, `lintDebug`, `assembleDebug`, `assembleRelease`) is **100% GREEN (`✓`)** with the signed APK attached to the release.
+    - NEVER run `git reset --hard`, `git push --force` on `main`, touch locked directories (`whatsapp/`, `whatsapp-bridge/`, `admin-panel-whatsapp/`), or delete `.github/workflows/build-release.yml` or `firebase/database.rules.json`. Keep `ci-pr.yml` removed and `VenomViewModel.kt` strictly under `4,000` lines.
+    - NEVER proceed to Part N+1 until Part N's GitHub Actions CI run (`testDebugUnitTest assembleDebug --build-cache --parallel --stacktrace --no-daemon`) is **100% GREEN (`✓`)** with the permanently signed `VenomAi-debug.apk` (`VenomAi-debug-apk` artifact) attached.
     - Before every commit, verify `AGENTS.md` was read in full and updated cleanly (never truncated or stripped of prior rules).
 
 ---
