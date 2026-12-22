@@ -45,7 +45,7 @@ object PomodoroOverlayMath {
     const val LABEL_BREAK = "BREAK"
     const val LABEL_PAUSED = "PAUSED"
     const val LABEL_DONE = "DONE"
-    const val COMPLETION_MESSAGE = "Focus session complete! Great work -- take a short break now."
+    const val COMPLETION_MESSAGE = "Focus session complete ho gaya! Badhiya kaam kiya -- ab thoda break le lo."
     const val DONE_AUTO_DISMISS_MS = 3_000L
 
     fun formatMmSs(remainingSeconds: Int): String {

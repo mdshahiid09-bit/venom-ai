@@ -57,6 +57,8 @@ class GeminiLiveClient(
         fun onToolCalls(calls: List<LiveFunctionCall>)
         fun onGroundingMetadata(searchQueries: List<String>, sources: List<SearchSourceLink>) {}
         fun onInteractionStatus(sessionId: Long, status: String) {}
+        fun onGenerationComplete(sessionId: Long, responseId: String?) {}
+        fun onToolCallCancellation(sessionId: Long, canceledIds: List<String>) {}
         fun onInterrupted(sessionId: Long, responseId: String?)
         fun onTurnComplete(sessionId: Long, responseId: String?)
         fun onDisconnected(code: Int, reason: String)
@@ -84,6 +86,7 @@ class GeminiLiveClient(
     @Volatile private var pendingLocalInterruptRotation: Boolean = false
     @Volatile private var activeModelId: String = DEFAULT_STABLE_LIVE_MODEL
     @Volatile private var lastInteractionStatus: String? = null
+    private val interruptGuard = LiveInterruptGuard()
     private var connectStartMs: Long = 0L
 
     fun currentSessionId(): Long = activeSessionId.get()
@@ -98,8 +101,18 @@ class GeminiLiveClient(
      * Marks that the user interrupted playback locally so the next user turn cleanly allocates
      * a fresh responseId even if the server did not emit an explicit `interrupted` packet.
      */
+    fun isToolCallCanceled(callId: String): Boolean = interruptGuard.isToolCallCanceled(callId)
+
+    /**
+     * One-shot 4-second watchdog check after an interruption so callers can send a short
+     * recovery prompt or reset turn state if the server stays silent.
+     */
+    fun checkPostInterruptWatchdog(nowMs: Long = System.currentTimeMillis()): Boolean =
+        interruptGuard.checkPostInterruptWatchdog(nowMs)
+
     fun notifyLocalInterrupt() {
         pendingLocalInterruptRotation = true
+        interruptGuard.onInterrupted(System.currentTimeMillis())
     }
 
     fun connect(settings: VenomSettings, memories: List<MemoryEntry>, recentContext: List<String> = emptyList(), userProfile: UserPersonalProfile = UserPersonalProfile(), customInstructions: GlobalCustomInstructionsConfig = GlobalCustomInstructionsConfig(), girlfriendMode: GirlfriendModeConfig = GirlfriendModeConfig(), licenseState: CustomerLicenseState = CustomerLicenseState(), supportLinks: RemoteSupportLinks = RemoteSupportLinks(), freePlanPolicy: RemoteFreePlanPolicy = RemoteFreePlanPolicy(), adminDiagnosticContext: String = "", plans: List<com.venomai.free.data.remote.RemotePlanCatalogItem> = emptyList(), featureFlags: com.venomai.free.data.remote.RemoteFeatureFlags = com.venomai.free.data.remote.RemoteFeatureFlags(), appName: String = com.venomai.free.config.DeveloperIdentity.APP_NAME, developerName: String = com.venomai.free.config.DeveloperIdentity.DEVELOPER_NAME, includeGoogleSearch: Boolean = true, compatSetupMode: Boolean = false, pastSessionsDigest: String = "") {
@@ -543,6 +556,10 @@ class GeminiLiveClient(
     fun sendGuaranteedSpokenDirective(directiveText: String): Boolean {
         val ws = webSocket ?: return false
         if (!isSetupCompleted.get() || directiveText.isBlank()) return false
+        if (interruptGuard.queueSpokenDirectiveIfGenerating(directiveText)) {
+            Log.i("GeminiLiveClient", "Queued spoken directive until turnComplete to avoid mid-turn self-interrupt")
+            return true
+        }
         if (pendingLocalInterruptRotation) {
             activeResponseId = null
             activeChunkIndex = 0
@@ -633,8 +650,19 @@ class GeminiLiveClient(
                 return
             }
 
+            root["toolCallCancellation"]?.jsonObject?.get("ids")?.jsonArray?.let { idsArr ->
+                val canceled = interruptGuard.onToolCallCancellation(
+                    idsArr.mapNotNull { it.jsonPrimitive.contentOrNull }
+                )
+                if (canceled.isNotEmpty()) {
+                    Log.i("GeminiLiveClient", "toolCallCancellation: $canceled")
+                    listener.onToolCallCancellation(sessionId, canceled)
+                }
+            }
+
             val parsedCalls = parseFunctionCallsFromJson(raw)
             if (parsedCalls.isNotEmpty()) {
+                interruptGuard.onToolCallsReceived(parsedCalls.map { it.id })
                 Log.i("GeminiLiveClient", "onToolCalls(${parsedCalls.size}): ${parsedCalls.joinToString { "${it.name}[${it.id}]" }}")
                 listener.onToolCalls(parsedCalls)
             }
@@ -653,6 +681,10 @@ class GeminiLiveClient(
                 activeResponseId = null
                 activeChunkIndex = 0
                 currentTurnId.incrementAndGet()
+                val canceledTools = interruptGuard.onInterrupted(System.currentTimeMillis())
+                if (canceledTools.isNotEmpty()) {
+                    listener.onToolCallCancellation(sessionId, canceledTools)
+                }
                 listener.onInterrupted(sessionId, interruptedId)
             }
 
@@ -674,6 +706,7 @@ class GeminiLiveClient(
             val modelTurn = serverContent["modelTurn"]?.jsonObject
             val parts: JsonArray? = modelTurn?.get("parts")?.jsonArray
             if (parts != null && parts.isNotEmpty()) {
+                interruptGuard.onModelOutputStarted()
                 val respId = activeResponseId ?: "s${sessionId}-r${responseSequence.incrementAndGet()}".also {
                     activeResponseId = it
                     activeChunkIndex = 0
@@ -698,12 +731,21 @@ class GeminiLiveClient(
                 }
             }
 
+            if (serverContent["generationComplete"]?.jsonPrimitive?.booleanOrNull == true) {
+                interruptGuard.onGenerationComplete()
+                listener.onGenerationComplete(sessionId, activeResponseId)
+            }
+
             if (serverContent["turnComplete"]?.jsonPrimitive?.booleanOrNull == true) {
                 val completedId = activeResponseId
                 activeResponseId = null
                 activeChunkIndex = 0
                 currentTurnId.incrementAndGet()
+                val queuedDirectives = interruptGuard.onTurnComplete()
                 listener.onTurnComplete(sessionId, completedId)
+                queuedDirectives.forEach { directive ->
+                    sendGuaranteedSpokenDirective(directive)
+                }
             }
 
             serverContent["groundingMetadata"]?.jsonObject?.let { gm ->
@@ -750,6 +792,7 @@ class GeminiLiveClient(
         activeSessionId.incrementAndGet()
         activeResponseId = null
         activeChunkIndex = 0
+        interruptGuard.reset()
         isExplicitClose.set(true)
         isSetupCompleted.set(false)
         try { webSocket?.close(1000, "Client closed") } catch (_: Exception) {}
