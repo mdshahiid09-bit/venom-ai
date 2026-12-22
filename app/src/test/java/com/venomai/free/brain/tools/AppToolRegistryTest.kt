@@ -63,7 +63,7 @@ class AppToolRegistryTest {
             assertTrue("Missing $name in shared declarations", name in allDeclared)
         }
         assertFalse("control_girlfriend_mode should not overlap with the 8 approved tools", "control_girlfriend_mode" in allDeclared)
-        assertEquals(97, allDeclared.size) // 96 previous + task_queue_gateway
+        assertEquals(98, allDeclared.size) // 97 previous + dynamic_tool_gateway
     }
 
     @Test

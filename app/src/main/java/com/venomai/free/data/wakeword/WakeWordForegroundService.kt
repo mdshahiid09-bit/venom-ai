@@ -776,6 +776,27 @@ class WakeWordForegroundService : Service() {
                 executeWakeWordAdminTool(name, args, settings, memories)
             }
         )
+        val wakePrefs = SecurePreferences(this)
+        toolsExecutor.phase1Executor = com.venomai.free.data.tools.Phase1UtilityToolsExecutor(
+            context = this,
+            isAppDarkMode = { wakePrefs.loadAppDarkMode() },
+            onSetAppDarkMode = { enabled -> wakePrefs.saveAppDarkMode(enabled) },
+            isReadingModeEnabled = { wakePrefs.loadReadingModeEnabled() },
+            onSetReadingMode = { enabled -> wakePrefs.saveReadingModeEnabled(enabled) },
+            isUltraBatterySaverEnabled = { wakePrefs.loadUltraBatterySaverConfig().enabled },
+            onSetUltraBatterySaver = { enabled, threshold ->
+                val cur = wakePrefs.loadUltraBatterySaverConfig()
+                val next = cur.copy(
+                    enabled = enabled,
+                    autoThresholdPercent = (threshold ?: cur.autoThresholdPercent).coerceIn(5, 50)
+                )
+                wakePrefs.saveUltraBatterySaverConfig(next)
+                next.autoThresholdPercent
+            },
+            loadSavedMediaVolume = { wakePrefs.loadSavedMediaVolumeForMute() },
+            saveMediaVolume = { vol -> wakePrefs.saveMediaVolumeForMute(vol) },
+            onRecordWebSearch = { _, _ -> }
+        )
         val toolRegistry = VenomToolRegistry(this)
         com.venomai.free.automation.TimedActionSchedulerEngine.registerCallbacks(
             onLiveAnnounce = { directive ->
@@ -1068,6 +1089,45 @@ class WakeWordForegroundService : Service() {
                                         "PERMISSION_REQUIRED: Screen reading needs Accessibility Service permission. Politely ask the user to enable Venom Accessibility Service in Android Settings first. Do NOT say there is a system error."
                                     }
                                     com.venomai.free.data.tools.ToolExecutionResult(msg, "Accessibility required", isError = false)
+                                }
+                                call.name == com.venomai.free.data.tools.DynamicToolGateway.TOOL_NAME -> {
+                                    com.venomai.free.data.tools.DynamicToolGateway.execute(
+                                        args = call.args,
+                                        policyGate = { policyKey ->
+                                            val dec = com.venomai.free.data.tools.ToolPolicyManager.checkToolAccessFromCache(
+                                                toolName = policyKey,
+                                                overrideTier = if (isAdmin) PlanTier.MAX else null,
+                                                overrideOwnerBypass = if (isAdmin) true else null
+                                            )
+                                            if (dec.allowed) null else dec.reason
+                                        },
+                                        toolRunner = { canonicalName, parsedArgs ->
+                                            when {
+                                                OverlayAiToolHandler.handles(canonicalName) -> OverlayAiToolHandler.execute(
+                                                    context = this@WakeWordForegroundService,
+                                                    toolName = canonicalName,
+                                                    args = parsedArgs,
+                                                    isPaidPlan = isPaid
+                                                )
+                                                toolRegistry.handles(canonicalName) -> toolRegistry.execute(
+                                                    toolName = canonicalName,
+                                                    args = parsedArgs,
+                                                    liveFrameSender = { jpeg ->
+                                                        liveClient?.sendVideoFrame(jpeg, bypassCameraGate = true) ?: false
+                                                    }
+                                                )
+                                                com.venomai.free.brain.tools.AppToolRegistry.isApprovedAppTool(canonicalName) ||
+                                                    canonicalName == "set_ui_design_tool" || canonicalName == "auto_update_app" ||
+                                                    canonicalName == "run_website" || canonicalName == "telegram_automation_gateway" ->
+                                                    com.venomai.free.data.tools.ToolExecutionResult(
+                                                        responseText = "$canonicalName requires the main Venom AI app screen to be open.",
+                                                        chatNotice = "Open main app",
+                                                        isError = true
+                                                    )
+                                                else -> toolsExecutor.execute(canonicalName, parsedArgs)
+                                            }
+                                        }
+                                    )
                                 }
                                 OverlayAiToolHandler.handles(call.name) -> {
                                     OverlayAiToolHandler.execute(

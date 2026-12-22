@@ -328,8 +328,8 @@ class DeviceToolsExecutor(
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !hasBluetoothConnectPermission()) {
                 return ToolExecutionResult(
-                    responseText = "Bluetooth is ON (grant Nearby Devices / Bluetooth permission to read connected device names).",
-                    chatNotice = "Bluetooth ON"
+                    responseText = "permission_needed: Bluetooth is ON, grant Nearby Devices (BLUETOOTH_CONNECT) permission to read connected device names.",
+                    chatNotice = "Bluetooth ON (permission needed)"
                 )
             }
 
@@ -1106,17 +1106,13 @@ class DeviceToolsExecutor(
         return launchIntentSafelyOnMain(webIntent).isSuccess
     }
 
-    private fun executeGetRecentNotifications(args: JsonObject): ToolExecutionResult {
+    private suspend fun executeGetRecentNotifications(args: JsonObject): ToolExecutionResult {
         val includeMessagingContent = args["include_messaging_content"]?.jsonPrimitive?.booleanOrNull ?: false
 
         if (!VenomNotificationListenerService.isNotificationAccessEnabled(appContext)) {
-            try {
-                appContext.startActivity(
-                    Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                )
-            } catch (_: Exception) {}
+            launchIntentSafelyOnMain(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
             return ToolExecutionResult(
-                responseText = "Notification Access is disabled. Opened Notification Access settings — enable Venom Ai Notification Reader to read recent notifications.",
+                responseText = "permission_needed: Notification Access is disabled. Opened Notification Access settings — enable Venom Ai Notification Reader to read recent notifications.",
                 chatNotice = "enable Notification Access",
                 isError = true
             )
@@ -2657,6 +2653,10 @@ class DeviceToolsExecutor(
     }
 
     private fun executeSetVolume(args: JsonObject): ToolExecutionResult {
+        val requestedStream = args["stream"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+        if (requestedStream.isNotBlank() && requestedStream != "all") {
+            return executeSetStreamVolume(args)
+        }
         val rawElem = args["percent"]?.jsonPrimitive
         val parsedPercent = rawElem?.doubleOrNull?.roundToInt()
             ?: rawElem?.intOrNull
@@ -2670,12 +2670,16 @@ class DeviceToolsExecutor(
 
         return try {
             val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-            val callPct = setStreamToPercent(audioManager, AudioManager.STREAM_VOICE_CALL, clamped, showUi = true)
-            val musicPct = setStreamToPercent(audioManager, AudioManager.STREAM_MUSIC, clamped, showUi = false)
-            ToolExecutionResult(
-                responseText = "volume set to $musicPct% (voice call: $callPct%, media: $musicPct%)",
-                chatNotice = "$musicPct%"
-            )
+            val musicPct = setStreamToPercent(audioManager, AudioManager.STREAM_MUSIC, clamped, showUi = true)
+            val callPct = runCatching {
+                setStreamToPercent(audioManager, AudioManager.STREAM_VOICE_CALL, clamped, showUi = false)
+            }.getOrDefault(-1)
+            val detail = when {
+                callPct < 0 -> "media volume set to $musicPct% (voice call stream restricted by system)"
+                clamped == 0 && callPct > 0 -> "media volume set to $musicPct% (voice call minimum hardware floor: $callPct%)"
+                else -> "volume set to $musicPct% (media: $musicPct%, voice call: $callPct%)"
+            }
+            ToolExecutionResult(responseText = detail, chatNotice = "$musicPct%")
         } catch (e: Exception) {
             val reason = e.localizedMessage ?: "volume adjustment failed"
             ToolExecutionResult(responseText = "volume failed: $reason", chatNotice = reason, isError = true)

@@ -1048,7 +1048,61 @@ internal suspend fun VenomViewModel.executeUnifiedToolBatch(
                 addLog("TOOL", "${call.name} -> ${res.chatNotice}", isError = res.isError)
             },
             customAppToolExecutor = { call ->
-                if (!entitlementManager.canUseTool(call.name)) {
+                if (call.name == com.venomai.free.data.tools.DynamicToolGateway.TOOL_NAME) {
+                    com.venomai.free.data.tools.DynamicToolGateway.execute(
+                        args = call.args,
+                        policyGate = { policyKey ->
+                            val st = _uiState.value
+                            com.venomai.free.data.tools.ToolPolicyManager.gateToolOrNull(
+                                toolName = policyKey,
+                                effectiveTier = st.currentEntitlements().effectivePlan,
+                                snapshot = st.rtdbState.snapshot,
+                                isOwnerBypass = st.licenseState.isOwnerMasterBypass()
+                            )
+                        },
+                        toolRunner = { canonicalName, parsedArgs ->
+                            if (!entitlementManager.canUseTool(canonicalName)) {
+                                ToolExecutionResult(
+                                    responseText = ent.freeLockMessage.ifBlank {
+                                        "$canonicalName requires an active PRO/MAX plan or a live-verified API key in Settings -> AI Configuration."
+                                    },
+                                    chatNotice = "Plan or verified key required",
+                                    isError = true
+                                )
+                            } else {
+                                val targetCall = LiveFunctionCall(id = "${call.id}_dyn", name = canonicalName, args = parsedArgs)
+                                when {
+                                    canonicalName == "set_ui_design_tool" -> executeSetUiDesignTool(targetCall)
+                                    canonicalName == "auto_update_app" || canonicalName == "proactive_screen_companion" ||
+                                        canonicalName == "set_mood" || canonicalName == "get_mood" ||
+                                        canonicalName == "telegram_automation_gateway" || canonicalName == "youtube_automation_gateway" ||
+                                        canonicalName == "run_website" || canonicalName.startsWith("venom_keyboard_") ||
+                                        com.venomai.free.brain.tools.AppToolRegistry.isApprovedAppTool(canonicalName) ->
+                                        executeApprovedAppTool(targetCall, isLiveSession)
+                                    com.venomai.free.overlay.data.OverlayAiToolHandler.handles(canonicalName) -> {
+                                        val isPaid = hasAdminUnlimitedAccess() || _uiState.value.currentEntitlements().let {
+                                            it.isAdminUnlimited || it.effectivePlan != PlanTier.FREE
+                                        }
+                                        com.venomai.free.overlay.data.OverlayAiToolHandler.execute(
+                                            context = appContext,
+                                            toolName = canonicalName,
+                                            args = parsedArgs,
+                                            isPaidPlan = isPaid,
+                                            onOpenUpgrade = { navigateTo(AppScreen.BuyPlanSection) }
+                                        )
+                                    }
+                                    phaseToolRegistry.handles(canonicalName) -> phaseToolRegistry.execute(
+                                        toolName = canonicalName,
+                                        args = parsedArgs,
+                                        latestCameraJpegProvider = { if (_uiState.value.isLiveCameraEnabled) latestCameraFrameJpeg else null },
+                                        liveFrameSender = { bytes -> liveClient.sendVideoFrame(bytes, bypassCameraGate = true) }
+                                    )
+                                    else -> toolsExecutor.execute(canonicalName, parsedArgs)
+                                }
+                            }
+                        }
+                    )
+                } else if (!entitlementManager.canUseTool(call.name)) {
                     navigateTo(AppScreen.PlansLicenseSection)
                     ToolExecutionResult(
                         responseText = ent.freeLockMessage.ifBlank {
