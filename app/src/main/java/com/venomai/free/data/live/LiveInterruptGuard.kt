@@ -154,9 +154,51 @@ class LiveInterruptGuard(
         false
     }
 
+    private var lastStopAckAtMs: Long = 0L
+
+    /**
+     * Returns true at most once per cooldown window so interim transcription chunks
+     * for the same 'ruko' / 'stop' utterance never send duplicate turn directives.
+     */
+    fun claimStopAckTurn(nowMs: Long, cooldownMs: Long = 1_800L): Boolean = synchronized(lock) {
+        if (nowMs - lastStopAckAtMs < cooldownMs) return false
+        lastStopAckAtMs = nowMs
+        awaitingPostInterruptReply = false
+        watchdogFiredForCurrentInterrupt = true
+        true
+    }
+
     companion object {
         const val DEFAULT_POST_INTERRUPT_WATCHDOG_MS = 4_000L
         private const val MAX_CANCELED_HISTORY = 128
         private const val MAX_QUEUED_DIRECTIVES = 4
+
+        private val STOP_TOKENS = setOf(
+            "stop", "wait", "hold", "pause", "quiet", "enough",
+            "ruko", "ruk", "rukja", "rukiye", "bas", "thamo", "abhi", "jao", "ja",
+            "are", "arey", "arre", "oye", "yaar", "bhai", "sun", "suno", "ek", "second", "min", "minute", "please", "plz",
+            "रुको", "रुक", "जाओ", "जा", "अभी", "बस", "चुप", "सुनो", "अरे", "एक", "मिनट", "सेकंड", "थामो"
+        )
+        private val CORE_STOP_WORDS = setOf(
+            "stop", "wait", "pause", "ruko", "ruk", "rukja", "rukiye", "bas", "thamo", "quiet",
+            "रुको", "रुक", "बस", "चुप", "थामो"
+        )
+
+        /**
+         * Detects a standalone stop/wait interruption (English, Hinglish, or Devanagari)
+         * with NO new question or command attached.
+         */
+        fun isStandaloneStopUtterance(rawTranscript: String): Boolean {
+            val cleaned = rawTranscript
+                .lowercase()
+                .replace(Regex("""[.,!?;:'"\-–—]+"""), " ")
+                .trim()
+            if (cleaned.isEmpty()) return false
+            val tokens = cleaned.split(Regex("""\s+""")).filter { it.isNotEmpty() }
+            if (tokens.isEmpty() || tokens.size > 5) return false
+            val hasCoreStop = tokens.any { it in CORE_STOP_WORDS }
+            if (!hasCoreStop) return false
+            return tokens.all { it in STOP_TOKENS }
+        }
     }
 }

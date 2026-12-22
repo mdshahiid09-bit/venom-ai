@@ -690,12 +690,23 @@ class GeminiLiveClient(
 
             serverContent["inputTranscription"]?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull?.let { txt ->
                 if (txt.isNotEmpty()) {
+                    val wasInterruptedTurn = pendingLocalInterruptRotation || interruptGuard.isAwaitingPostInterruptReply()
                     if (pendingLocalInterruptRotation) {
                         activeResponseId = null
                         activeChunkIndex = 0
                         pendingLocalInterruptRotation = false
                     }
                     listener.onInputTranscription(txt)
+                    if (wasInterruptedTurn &&
+                        LiveInterruptGuard.isStandaloneStopUtterance(txt) &&
+                        interruptGuard.claimStopAckTurn(System.currentTimeMillis())
+                    ) {
+                        val instruction = "[TURN DIRECTIVE - DO NOT READ ALOUD]: The user just told you to stop with: \"${txt.trim()}\". " +
+                            "COMPLETELY DROP your previous interrupted sentence/explanation -- do NOT repeat, summarize, or continue it. " +
+                            "Reply with ONLY ONE very short, fresh, natural acknowledgment matching how the user spoke and your current mood " +
+                            "(confirming you stopped and are listening; improvise fresh wording every time, zero fixed phrase), then STOP and wait silently."
+                        sendGuaranteedSpokenDirective(instruction)
+                    }
                 }
             }
 

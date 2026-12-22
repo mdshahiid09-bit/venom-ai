@@ -76,6 +76,26 @@ class LiveInterruptGuardTest {
     }
 
     @Test
+    fun standaloneStopDetectionHandlesEnglishHinglishAndDevanagariOnly() {
+        assertTrue(LiveInterruptGuard.isStandaloneStopUtterance("ruko"))
+        assertTrue(LiveInterruptGuard.isStandaloneStopUtterance("Stop!"))
+        assertTrue(LiveInterruptGuard.isStandaloneStopUtterance("arey abhi ruk jao"))
+        assertTrue(LiveInterruptGuard.isStandaloneStopUtterance("अभी रुक जाओ"))
+        assertTrue(LiveInterruptGuard.isStandaloneStopUtterance("ruko ek second"))
+        assertFalse(LiveInterruptGuard.isStandaloneStopUtterance("ruko time batao"))
+        assertFalse(LiveInterruptGuard.isStandaloneStopUtterance("stop play youtube song"))
+        assertFalse(LiveInterruptGuard.isStandaloneStopUtterance("ek kahani sunao"))
+    }
+
+    @Test
+    fun stopAckCooldownPreventsDuplicateDirectivesForSameUtterance() {
+        val guard = LiveInterruptGuard()
+        assertTrue(guard.claimStopAckTurn(nowMs = 5_000L))
+        assertFalse(guard.claimStopAckTurn(nowMs = 5_600L))
+        assertTrue(guard.claimStopAckTurn(nowMs = 7_000L))
+    }
+
+    @Test
     fun pomodoroCompletionGreetingIsHinglishAndEmojiFree() {
         val msg = PomodoroOverlayMath.COMPLETION_MESSAGE
         assertTrue(msg.contains("ho gaya"))
