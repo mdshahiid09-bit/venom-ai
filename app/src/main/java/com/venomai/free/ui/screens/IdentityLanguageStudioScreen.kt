@@ -346,7 +346,7 @@ fun IdentityLanguageStudioScreen(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Primary: ${selectedLangObj.name} • Selected: ${selectedLanguageIds.size} language${if (selectedLanguageIds.size > 1) "s" else ""}",
+                        text = "Active Language: ${selectedLangObj.name} (1 selected)",
                         style = MaterialTheme.typography.bodySmall,
                         color = VenomColors.EmeraldAccent
                     )
@@ -437,7 +437,7 @@ fun IdentityLanguageStudioScreen(
             val displayed = filteredLanguages.take(36)
             displayed.forEach { lang ->
                 val isPrimary = selectedLanguageId == lang.id
-                val isSel = selectedLanguageIds.contains(lang.id) || isPrimary
+                val isSel = isPrimary
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -450,18 +450,8 @@ fun IdentityLanguageStudioScreen(
                             RoundedCornerShape(12.dp)
                         )
                         .clickable {
-                            if (isSel) {
-                                if (selectedLanguageIds.size > 1) {
-                                    val nextSet = selectedLanguageIds - lang.id
-                                    selectedLanguageIds = nextSet
-                                    if (isPrimary) {
-                                        selectedLanguageId = nextSet.first()
-                                    }
-                                }
-                            } else {
-                                selectedLanguageIds = selectedLanguageIds + lang.id
-                                selectedLanguageId = lang.id
-                            }
+                            selectedLanguageId = lang.id
+                                selectedLanguageIds = setOf(lang.id)
                         }
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -503,7 +493,7 @@ fun IdentityLanguageStudioScreen(
         // 4. Choose & Apply Action Button
         Button(
             onClick = {
-                val safeSet = if (selectedLanguageIds.isEmpty()) setOf(selectedLanguageId) else (selectedLanguageIds + selectedLanguageId)
+                val safeSet = setOf(selectedLanguageId.ifBlank { "hinglish" })
                 if (onApplyMultiLanguage != null) {
                     onApplyMultiLanguage(
                         selectedUserGender,

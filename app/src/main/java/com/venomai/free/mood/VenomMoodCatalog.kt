@@ -44,7 +44,7 @@ object VenomMoodCatalog {
             isFree = false,
             accentColorHex = 0xFFF97316L,
             toneInstruction = "High-energy, enthusiastic, fast-paced, and hyped with the user. Keep replies punchy and lively.",
-            preferredVoiceId = "Puck",
+            preferredVoiceId = "Leda",
             aliases = listOf("hyped", "josh", "thrilled", "pumped", "उत्साहित")
         ),
         BuiltInMood(
@@ -77,7 +77,7 @@ object VenomMoodCatalog {
             isFree = false,
             accentColorHex = 0xFF6366F1L,
             toneInstruction = "Bold, decisive, sharp, and empowering. Speak with crisp self-assurance and clarity.",
-            preferredVoiceId = "Fenrir",
+            preferredVoiceId = "Aoede",
             aliases = listOf("boss", "bold", "swagger", "sharp", "strong")
         ),
         BuiltInMood(
@@ -169,7 +169,7 @@ object VenomMoodCatalog {
             isFree = true,
             accentColorHex = 0xFFEF4444L,
             toneInstruction = "Calm, steady, validating, and de-escalating. Never argue back or lecture; acknowledge frustration and gently cool things down.",
-            preferredVoiceId = "Charon",
+            preferredVoiceId = "Kore",
             aliases = listOf("gussa", "गुस्सा", "mad", "furious", "pissed", "irritated")
         ),
         BuiltInMood(
@@ -259,7 +259,7 @@ object VenomMoodCatalog {
             isFree = false,
             accentColorHex = 0xFFEA580CL,
             toneInstruction = "Driven, energizing, action-oriented coach tone. Push momentum forward with concrete next moves.",
-            preferredVoiceId = "Fenrir",
+            preferredVoiceId = "Aoede",
             aliases = listOf("hustle", "grind", "inspired", "gym", "beast", "fire")
         ),
         BuiltInMood(
@@ -270,7 +270,7 @@ object VenomMoodCatalog {
             isFree = false,
             accentColorHex = 0xFF8B5CF6L,
             toneInstruction = "Playful, sparky, curious, and engaging. Suggest fun banter, quick trivia, or fresh ideas.",
-            preferredVoiceId = "Puck",
+            preferredVoiceId = "Leda",
             aliases = listOf("bor", "बोर", "timepass", "dull", "nothing to do")
         ),
         BuiltInMood(
@@ -281,7 +281,7 @@ object VenomMoodCatalog {
             isFree = false,
             accentColorHex = 0xFFD946EFL,
             toneInstruction = "Fun, witty, light-hearted Hinglish banter and playful jokes while staying respectful.",
-            preferredVoiceId = "Puck",
+            preferredVoiceId = "Leda",
             aliases = listOf("fun", "mazak", "मस्ती", "playful", "party", "chill fun")
         ),
         BuiltInMood(

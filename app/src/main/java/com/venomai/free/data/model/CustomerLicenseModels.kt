@@ -180,7 +180,7 @@ data class CustomerLicenseState(
             if (freePolicy.allowPremiumFeaturesOnFree) {
                 sb.append("FREE PLAN PREMIUM FEATURES UNLOCKED BY OWNER: Admin has enabled 'allowPremiumFeaturesOnFree = true' right now! Free users CURRENTLY HAVE UNLOCKED access to: Gemini 4 Live, Gemini 3.8 Extended Thinking, all 8 HD Voices, all 8 3D Clay ORB themes, and 2500-char Global Custom Instructions. Answer honestly that these premium features ARE free & unlocked right now thanks to the owner's setting.\n")
             } else {
-                sb.append("FREE PLAN PREMIUM FEATURES LOCKED: Standard Free voice models, default voice (Fenrir), and default ORB (Neon Pulse) are active. Gemini 4 Live, Extended Thinking, extra 8 HD Voices/8 ORBs, and Custom Instructions are currently LOCKED unless the user activates PRO/MAX or the owner enables them in Admin Panel.\n")
+                sb.append("FREE PLAN PREMIUM FEATURES LOCKED: Standard Free voice models, default voice (Aoede), and default ORB (Neon Pulse) are active. Gemini 4 Live, Extended Thinking, extra 8 HD Voices/8 ORBs, and Custom Instructions are currently LOCKED unless the user activates PRO/MAX or the owner enables them in Admin Panel.\n")
             }
         }
         if (plans.isNotEmpty()) {

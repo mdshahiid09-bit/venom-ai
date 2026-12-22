@@ -60,7 +60,7 @@ private val CUSTOM_ACCENT_SWATCHES = listOf(
 
 private val QUICK_EMOJIS = listOf("✨", "🔥", "💖", "😎", "👑", "🧠", "🎯", "🌙", "🌸", "😂", "🎧", "⚡")
 
-private val OPTIONAL_VOICES = listOf("", "Aoede", "Kore", "Leda", "Puck", "Fenrir", "Charon")
+private val OPTIONAL_VOICES = listOf("", "Aoede", "Kore", "Leda", "Zephyr", "Achernar", "Despina", "Sulafat")
 
 @Composable
 fun VenomMoodScreen(
