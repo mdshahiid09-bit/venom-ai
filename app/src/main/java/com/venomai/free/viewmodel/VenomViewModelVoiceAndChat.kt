@@ -1410,7 +1410,9 @@ internal fun VenomViewModel.captureCameraFrameAndAskImpl() {
 
 internal fun VenomViewModel.executeChangeOrbTool(call: LiveFunctionCall): ToolExecutionResult {
     val action = call.args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
-    val rawStyle = call.args["style"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+    val rawStyle = listOf("style", "style_id", "name", "orb", "orb_style", "preset")
+        .firstNotNullOfOrNull { key -> call.args[key]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() } }
+        .orEmpty()
     val state = _uiState.value
     val currentStyle = OrbStyle.fromId(state.settings.orbStyleId)
     val ent = state.currentEntitlements()
@@ -1431,6 +1433,12 @@ internal fun VenomViewModel.executeChangeOrbTool(call: LiveFunctionCall): ToolEx
                 isError = true
             )
         OrbStyle.fromId(prevId)
+    } else if (com.venomai.free.overlay.data.OverlayAiToolHandler.shouldCyclePreset(rawStyle) ||
+        com.venomai.free.overlay.data.OverlayAiToolHandler.shouldCyclePreset(action).takeIf { action.isNotEmpty() } == true
+    ) {
+        val allowedOrbs = OrbStyle.entries.filter { ent.isOrbAllowed(it.id) }.ifEmpty { listOf(OrbStyle.fromId("neon_pulse")) }
+        com.venomai.free.overlay.data.OverlayAiToolHandler.pickNextPreset(currentStyle.id, allowedOrbs) { it.id }
+            ?: currentStyle
     } else {
         AppToolRegistry.resolveOrbStyle(rawStyle)
             ?: return ToolExecutionResult(

@@ -1,8 +1,11 @@
 package com.venomai.free.data.tools
 
 import android.app.NotificationManager
+import android.app.UiModeManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
@@ -96,21 +99,57 @@ class Phase1UtilityToolsExecutor(
 
     private fun executeDarkMode(args: JsonObject): ToolExecutionResult {
         val rawState = args["enabled"]?.jsonPrimitive?.booleanOrNull
+            ?: args["on"]?.jsonPrimitive?.booleanOrNull
         val rawText = args["mode"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+        val scope = args["scope"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+        val beforeSystemDark = (appContext.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
         val nextDark = rawState ?: when {
             rawText.contains("light") || rawText.contains("off") || rawText.contains("band") -> false
             rawText.contains("dark") || rawText.contains("dake") || rawText.contains("on") || rawText.contains("chalu") -> true
-            else -> !isAppDarkMode()
+            else -> !beforeSystemDark
         }
-        val openSystem = args["openSystemSettings"]?.jsonPrimitive?.booleanOrNull == true
-        onSetAppDarkMode(nextDark)
-        if (openSystem) {
+
+        // Explicit app-only toggle request
+        if (scope == "app" || scope == "venom") {
+            onSetAppDarkMode(nextDark)
+            val label = if (nextDark) "Dark Mode ON" else "Light Mode ON"
+            return ToolExecutionResult(
+                "Venom AI in-app theme set to $label (Android system theme unchanged).",
+                "app ${label.lowercase()}"
+            )
+        }
+
+        val hasWriteSecure = appContext.checkSelfPermission(
+            android.Manifest.permission.WRITE_SECURE_SETTINGS
+        ) == PackageManager.PERMISSION_GRANTED
+
+        var afterSystemDark = beforeSystemDark
+        if (hasWriteSecure && beforeSystemDark != nextDark) {
+            runCatching {
+                Settings.Secure.putInt(
+                    appContext.contentResolver,
+                    "ui_night_mode",
+                    if (nextDark) UiModeManager.MODE_NIGHT_YES else UiModeManager.MODE_NIGHT_NO
+                )
+            }
+            afterSystemDark = (appContext.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                Configuration.UI_MODE_NIGHT_YES
+        }
+
+        val outcome = evaluateDarkModeOutcome(
+            requestedDark = nextDark,
+            beforeSystemDark = beforeSystemDark,
+            afterSystemDark = afterSystemDark,
+            hasWriteSecureSettings = hasWriteSecure
+        )
+        if (outcome.shouldOpenDisplaySettings) {
             openSafeSettings(Settings.ACTION_DISPLAY_SETTINGS)
         }
-        val label = if (nextDark) "Dark Mode ON" else "Light Mode ON"
         return ToolExecutionResult(
-            "App $label applied immediately." + if (openSystem) " Display Settings opened as well." else "",
-            label.lowercase()
+            responseText = outcome.message,
+            chatNotice = outcome.chatNotice,
+            isError = outcome.isError
         )
     }
 
@@ -304,6 +343,57 @@ class Phase1UtilityToolsExecutor(
     }
 
     companion object {
+        data class DarkModeOutcome(
+            val verified: Boolean,
+            val isError: Boolean,
+            val shouldOpenDisplaySettings: Boolean,
+            val message: String,
+            val chatNotice: String
+        )
+
+        /**
+         * Pure-JVM honest outcome evaluator for system Dark Mode.
+         * NEVER reports verified=true unless system night mode actually matches [requestedDark].
+         */
+        fun evaluateDarkModeOutcome(
+            requestedDark: Boolean,
+            beforeSystemDark: Boolean,
+            afterSystemDark: Boolean,
+            hasWriteSecureSettings: Boolean
+        ): DarkModeOutcome {
+            val targetLabel = if (requestedDark) "Dark Mode" else "Light Mode"
+            return when {
+                beforeSystemDark == requestedDark -> DarkModeOutcome(
+                    verified = true,
+                    isError = false,
+                    shouldOpenDisplaySettings = false,
+                    message = "System $targetLabel is already ON.",
+                    chatNotice = "$targetLabel already active"
+                )
+                afterSystemDark == requestedDark -> DarkModeOutcome(
+                    verified = true,
+                    isError = false,
+                    shouldOpenDisplaySettings = false,
+                    message = "System $targetLabel turned ON.",
+                    chatNotice = "system $targetLabel ON"
+                )
+                !hasWriteSecureSettings -> DarkModeOutcome(
+                    verified = false,
+                    isError = true,
+                    shouldOpenDisplaySettings = true,
+                    message = "permission_needed: Android restricts apps from changing system $targetLabel without WRITE_SECURE_SETTINGS. Opened Display Settings — please toggle $targetLabel there or from Quick Settings.",
+                    chatNotice = "Display Settings opened"
+                )
+                else -> DarkModeOutcome(
+                    verified = false,
+                    isError = true,
+                    shouldOpenDisplaySettings = true,
+                    message = "not_supported: System $targetLabel did not change after update. Opened Display Settings — please toggle it manually.",
+                    chatNotice = "$targetLabel unchanged"
+                )
+            }
+        }
+
         val SUPPORTED_TOOL_NAMES = setOf(
             "screenshot_capture_tool",
             "battery_saver_mode_tool",

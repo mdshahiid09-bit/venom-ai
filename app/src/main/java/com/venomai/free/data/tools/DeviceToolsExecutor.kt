@@ -1639,7 +1639,10 @@ class DeviceToolsExecutor(
         val am = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
             ?: return ToolExecutionResult("Audio service unavailable.", "Audio error", isError = true)
         val streamRaw = args["stream"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
-        val pctArg = args["percent"]?.jsonPrimitive?.intOrNull
+        val rawElem = args["percent"]?.jsonPrimitive
+        val pctArg = rawElem?.doubleOrNull?.roundToInt()
+            ?: rawElem?.intOrNull
+            ?: rawElem?.contentOrNull?.trim()?.removeSuffix("%")?.toDoubleOrNull()?.roundToInt()
 
         val (streamType, streamLabel) = when (streamRaw) {
             "ring", "ringtone", "ringer" -> AudioManager.STREAM_RING to "Ringtone"
@@ -1676,9 +1679,9 @@ class DeviceToolsExecutor(
 
         val targetIndex = kotlin.math.round((clampedPct / 100f) * maxVol).toInt().coerceIn(0, maxVol)
         return runCatching {
-            am.setStreamVolume(streamType, targetIndex, 0)
+            am.setStreamVolume(streamType, targetIndex, AudioManager.FLAG_SHOW_UI)
             val verified = am.getStreamVolume(streamType)
-            val verifiedPct = ((verified * 100f) / maxVol).toInt().coerceIn(0, 100)
+            val verifiedPct = ((verified * 100f) / maxVol).roundToInt().coerceIn(0, 100)
             ToolExecutionResult("$streamLabel volume set to $verifiedPct% ($verified/$maxVol).", "$streamLabel: $verifiedPct%")
         }.getOrElse { e ->
             ToolExecutionResult("Failed to set $streamLabel volume: ${e.localizedMessage ?: "restricted by OS"}", "Volume error", isError = true)
@@ -2215,14 +2218,21 @@ class DeviceToolsExecutor(
         return when (action) {
             "start" -> {
                 val st = com.venomai.free.automation.ProductivityToolsEngine.startPomodoro(focusMin, breakMin, task)
+                val floatingShown = com.venomai.free.automation.FloatingPomodoroOverlay.show(appContext)
                 val taskTxt = if (st.taskLabel.isNotBlank()) " for '${st.taskLabel}'" else ""
+                val uiNote = if (floatingShown) {
+                    " Draggable floating timer pill is now visible on screen."
+                } else {
+                    " Grant 'Display over other apps' permission for the floating pill (showing persistent notification countdown fallback)."
+                }
                 ToolExecutionResult(
-                    responseText = "Pomodoro Focus session started: ${st.focusMinutes} minutes focus + ${st.breakMinutes} minutes break$taskTxt. I will announce automatically in Gemini Live voice when focus ends.",
-                    chatNotice = "Pomodoro ${st.focusMinutes}m started"
+                    responseText = "Pomodoro Focus session started: ${st.focusMinutes} minutes focus + ${st.breakMinutes} minutes break$taskTxt.$uiNote I will announce automatically in Gemini Live voice when focus ends.",
+                    chatNotice = if (floatingShown) "Pomodoro ${st.focusMinutes}m (floating)" else "Pomodoro ${st.focusMinutes}m (notification)"
                 )
             }
             "pause" -> {
                 val st = com.venomai.free.automation.ProductivityToolsEngine.pausePomodoro()
+                com.venomai.free.automation.FloatingPomodoroOverlay.syncWithState(appContext)
                 ToolExecutionResult(
                     responseText = "Pomodoro paused at ${com.venomai.free.automation.ProductivityToolsEngine.formatCountdown(st.remainingSeconds)} (${st.phase}).",
                     chatNotice = "Pomodoro paused"
@@ -2230,6 +2240,7 @@ class DeviceToolsExecutor(
             }
             "resume" -> {
                 val st = com.venomai.free.automation.ProductivityToolsEngine.resumePomodoro()
+                com.venomai.free.automation.FloatingPomodoroOverlay.show(appContext)
                 ToolExecutionResult(
                     responseText = "Pomodoro resumed (${st.phase}, ${com.venomai.free.automation.ProductivityToolsEngine.formatCountdown(st.remainingSeconds)} left).",
                     chatNotice = "Pomodoro resumed"
@@ -2237,7 +2248,8 @@ class DeviceToolsExecutor(
             }
             "stop", "cancel" -> {
                 com.venomai.free.automation.ProductivityToolsEngine.stopPomodoro()
-                ToolExecutionResult("Pomodoro timer stopped.", "Pomodoro stopped")
+                com.venomai.free.automation.FloatingPomodoroOverlay.dismiss(appContext)
+                ToolExecutionResult("Pomodoro timer stopped and closed.", "Pomodoro stopped")
             }
             else -> {
                 val st = com.venomai.free.automation.ProductivityToolsEngine.pomodoroState.value

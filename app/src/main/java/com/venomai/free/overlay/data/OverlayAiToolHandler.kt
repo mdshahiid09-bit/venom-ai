@@ -58,12 +58,12 @@ object OverlayAiToolHandler {
             }
 
             "set_overlay_style" -> {
-                val raw = args["style_id"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-                if (raw.equals("next", ignoreCase = true)) {
-                    val cur = OverlaySettingsRepository.settingsFlow.value.activeStyleId
-                    val unlocked = OverlayStyleRegistry.styles.filter { !it.isPremium || isPaidPlan }
-                    val idx = unlocked.indexOfFirst { it.id == cur }
-                    val next = unlocked[(idx + 1) % unlocked.size]
+                val raw = readStyleArg(args)
+                val cur = OverlaySettingsRepository.settingsFlow.value.activeStyleId
+                val unlocked = OverlayStyleRegistry.styles.filter { !it.isPremium || isPaidPlan }
+                if (shouldCyclePreset(raw)) {
+                    val next = pickNextPreset(cur, unlocked) { it.id }
+                        ?: return ToolExecutionResult("No overlay styles available.", "No overlay styles", isError = true)
                     OverlaySettingsRepository.setActiveStyle(context, next.id, isPaidPlan)
                     return ToolExecutionResult(
                         responseText = "Overlay style switched to ${next.name}.",
@@ -128,7 +128,7 @@ object OverlayAiToolHandler {
             }
 
             "preview_overlay_style" -> {
-                val raw = args["style_id"]?.jsonPrimitive?.contentOrNull?.trim()
+                val raw = readStyleArg(args)
                 val style = if (raw.isNullOrBlank()) {
                     OverlayStyleRegistry.getOrDefault(OverlaySettingsRepository.settingsFlow.value.activeStyleId)
                 } else {
@@ -164,13 +164,20 @@ object OverlayAiToolHandler {
             }
 
             "set_edge_style" -> {
-                val raw = args["style_id"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-                val style = EdgeStyleRegistry.findByIdOrName(raw)
-                    ?: return ToolExecutionResult(
-                        responseText = "Unknown edge style '$raw'. Available: ${EdgeStyleRegistry.styles.joinToString(", ") { it.name }}.",
-                        chatNotice = "Unknown edge style",
-                        isError = true
-                    )
+                val raw = readStyleArg(args)
+                val cur = EdgeVisionRepository.settingsFlow.value.activeStyleId
+                val unlocked = EdgeStyleRegistry.styles.filter { !it.isPremium || isPaidPlan }
+                val style = when {
+                    shouldCyclePreset(raw) -> pickNextPreset(cur, unlocked) { it.id }
+                        ?: return ToolExecutionResult("No edge styles available.", "No edge styles", isError = true)
+                    raw.equals("default", ignoreCase = true) -> EdgeStyleRegistry.styles.firstOrNull { !it.isPremium } ?: EdgeStyleRegistry.styles.first()
+                    else -> EdgeStyleRegistry.findByIdOrName(raw)
+                        ?: return ToolExecutionResult(
+                            responseText = "Unknown edge style '$raw'. Available: ${EdgeStyleRegistry.styles.joinToString(", ") { it.name }}.",
+                            chatNotice = "Unknown edge style",
+                            isError = true
+                        )
+                }
                 if (style.isPremium && !isPaidPlan) {
                     onOpenUpgrade()
                     return ToolExecutionResult(
@@ -185,9 +192,10 @@ object OverlayAiToolHandler {
                         savedPremiumStyleId = if (style.isPremium) style.id else it.savedPremiumStyleId
                     )
                 }
-                EdgeVisionOverlayController.show(context, durationMs = 2600L)
+                val shown = runCatching { EdgeVisionOverlayController.show(context, durationMs = 2600L) }.getOrDefault(false)
+                val previewHint = if (shown) "" else " (Grant 'Display over other apps' permission to preview the live edge glow.)"
                 ToolExecutionResult(
-                    responseText = "4-side edge neon style changed to ${style.name}.",
+                    responseText = "4-side edge neon style changed to ${style.name}.$previewHint",
                     chatNotice = "Edge -> ${style.name}"
                 )
             }
@@ -240,7 +248,7 @@ object OverlayAiToolHandler {
             }
 
             "preview_edge_style" -> {
-                val raw = args["style_id"]?.jsonPrimitive?.contentOrNull?.trim()
+                val raw = readStyleArg(args)
                 val style = if (raw.isNullOrBlank()) {
                     EdgeStyleRegistry.getOrDefault(EdgeVisionRepository.settingsFlow.value.activeStyleId)
                 } else {
@@ -257,6 +265,25 @@ object OverlayAiToolHandler {
 
             else -> ToolExecutionResult("Unknown overlay tool: $toolName", "Unknown tool", isError = true)
         }
+    }
+
+    private fun readStyleArg(args: JsonObject): String {
+        for (k in listOf("style_id", "style", "name", "preset")) {
+            val v = args[k]?.jsonPrimitive?.contentOrNull?.trim()
+            if (!v.isNullOrBlank()) return v
+        }
+        return ""
+    }
+
+    internal fun shouldCyclePreset(raw: String?): Boolean {
+        val norm = raw?.trim()?.lowercase().orEmpty()
+        return norm.isEmpty() || norm in setOf("next", "change", "switch", "cycle", "random", "badlo")
+    }
+
+    internal fun <T> pickNextPreset(currentId: String, items: List<T>, idOf: (T) -> String): T? {
+        if (items.isEmpty()) return null
+        val idx = items.indexOfFirst { idOf(it) == currentId }
+        return if (idx < 0) items.first() else items[(idx + 1) % items.size]
     }
 
     private fun handleOverlaySettingUpdate(context: Context, key: String, value: String): ToolExecutionResult {
