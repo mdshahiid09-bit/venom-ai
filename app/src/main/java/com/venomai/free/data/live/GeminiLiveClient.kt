@@ -347,7 +347,7 @@ class GeminiLiveClient(
                             } else {
                                 "NEVER switch away from ${activeSelectedLanguage} unless the user changes the language setting. "
                             }) +
-                            "If you hear lone foreign/noise words like 'qué', 'aló', 'gracias', or room chatter, stay completely silent."
+                            "If you hear lone foreign/noise words like 'qué', 'aló', 'gracias', or room chatter, stay completely silent. CRITICAL FEMALE GRAMMAR LOCK: You are ALWAYS female. In Hindi/Hinglish ALWAYS use ONLY feminine self-verbs: kar sakti hoon, karti hoon, kar rahi hoon, bol rahi hoon, dekh rahi hoon, sun rahi hoon, bata sakti hoon, samajh gayi, meri. Example: ALWAYS say Main aapki kya madad kar sakti hoon? — NEVER say kar sakta hoon, karta hoon, kar raha hoon, or samajh gaya!"
                         add(buildJsonObject { put("text", fullSystemPrompt + sessionClockAnchor + keyboardLiveRuleAnchor + com.venomai.free.guardian.HomeGuardianPolicy.SYSTEM_PROMPT_BLOCK + finalLanguageLockAnchor) })
                     })
                 })
