@@ -1226,7 +1226,7 @@ class LiveAudioEngine(
         // 20ms of 24kHz 16-bit mono PCM = 960 bytes for ultra-snappy <20ms interrupt latency
         private const val PLAYBACK_SUBCHUNK_BYTES = 960
         // Drop residual server audio packets briefly (420ms) after local barge-in; auto-cleared immediately on new responseId
-        private const val BARGE_IN_DROP_HOLD_MS = 420L
+        private const val BARGE_IN_DROP_HOLD_MS = 280L
         // Keep up to 5 frames (200ms) pre-speech buffer so interrupting opening syllables are never clipped
         private const val MAX_PRE_BUFFER_FRAMES = 12
         private const val BARGE_IN_COOLDOWN_MS = 480L
@@ -1254,15 +1254,15 @@ class LiveAudioEngine(
         ): Boolean {
             if (!analysis.isSpeechCandidate || analysis.isTransientImpulse) return false
             var minRms = if (antiSelfInterruptGuard) {
-                maxOf(sensitivity.minRmsFloor * 0.58f, analysis.noiseFloor * 1.70f)
+                maxOf(sensitivity.minRmsFloor * 0.76f, analysis.noiseFloor * 2.15f)
             } else {
-                maxOf(sensitivity.minRmsFloor * 0.50f, analysis.noiseFloor * 1.55f)
+                maxOf(sensitivity.minRmsFloor * 0.62f, analysis.noiseFloor * 1.85f)
             }
             // Adaptive echo-ratio protection when hardware AEC is unavailable on loudspeaker
             if (antiSelfInterruptGuard && !aecActive && speakerOutputRms > 0.04f) {
-                minRms = maxOf(minRms, speakerOutputRms * 0.48f)
+                minRms = maxOf(minRms, speakerOutputRms * 0.55f)
             }
-            val minConf = if (antiSelfInterruptGuard) 0.44f else 0.38f
+            val minConf = if (antiSelfInterruptGuard) 0.52f else 0.42f
             return analysis.rms >= minRms && analysis.speechConfidence >= minConf
         }
 

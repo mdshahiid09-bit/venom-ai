@@ -193,20 +193,20 @@ class AdaptiveBargeInGate(
         lastOwnerRequired = ownerRequired
 
         val baseSnrDb = when (sensitivityLevel) {
-            2 -> if (aecActive) 4.5f else 7.0f
-            0 -> if (aecActive) 9.5f else 12.0f
-            else -> if (aecActive) 6.0f else 8.0f
+            2 -> if (aecActive) 5.5f else 8.0f
+            0 -> if (aecActive) 10.5f else 13.0f
+            else -> if (aecActive) 7.5f else 10.0f
         }
         val requiredSnrDb = if (isCrowd) baseSnrDb + 5.0f else baseSnrDb
         val requiredFrames = when (sensitivityLevel) {
-            2 -> if (isCrowd) 3 else 2
-            0 -> if (isCrowd) 5 else 3
-            else -> if (isCrowd) 3 else 2
+            2 -> if (isCrowd) 4 else 2
+            0 -> if (isCrowd) 6 else 4
+            else -> if (isCrowd) 5 else 3
         }
         val requiredVoiced = when (sensitivityLevel) {
-            2 -> if (isCrowd) 2 else 1
-            0 -> if (isCrowd) 4 else 2
-            else -> if (isCrowd) 2 else 1
+            2 -> if (isCrowd) 3 else 1
+            0 -> if (isCrowd) 5 else 3
+            else -> if (isCrowd) 4 else 2
         }
 
         val minRms = if (isCrowd) {
