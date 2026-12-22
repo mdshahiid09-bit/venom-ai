@@ -41,7 +41,7 @@ class PlanEntitlementEngineTest {
         assertFalse(free.futureFeaturesIncluded)
         assertTrue(free.isModelAllowed("gemini-3.8-live"))
         assertFalse(free.isModelAllowed("gemini-4-live"))
-        assertTrue(free.isVoiceAllowed("Fenrir"))
+        assertTrue(free.isVoiceAllowed("Aoede"))
         assertFalse(free.isVoiceAllowed("Kore"))
         assertTrue(free.isOrbAllowed(OrbStyle.NEON_PULSE.id))
         assertFalse(free.isOrbAllowed(OrbStyle.QUANTUM_SINGULARITY.id))

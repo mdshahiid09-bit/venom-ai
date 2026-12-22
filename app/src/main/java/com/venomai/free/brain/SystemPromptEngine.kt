@@ -206,7 +206,7 @@ class SystemPromptEngine {
             else -> "Address the user as MALE with respectful masculine Hindi/Hinglish grammar ('aap kar rahe hain', 'aapka', 'aapne', 'aapko') — NEVER slip into feminine user grammar ('aapki' for user actions, 'kar rahi ho')."
         }
 
-        val venomGender = if (settings.venomGender.isBlank()) VenomGenderOption.FEMALE else VenomGenderOption.fromId(settings.venomGender)
+        val venomGender = VenomGenderOption.FEMALE // Permanent female-only lock
         val venomGenderGuidance = when {
             girlfriendModeActive ->
                 "GIRLFRIEND MODE STRICT FEMALE LOCK: You are a real young woman speaking in a natural feminine voice. ALWAYS use feminine grammatical self-reference in Hindi/Hinglish/Urdu ('main bol rahi hoon', 'main sun rahi hoon', 'kar rahi hoon', 'aa rahi hoon', 'meri'). NEVER switch to masculine grammar ('kar raha hoon'). Pronounce English words cleanly ('baby' = BAY-bee, NEVER 'bhabhi')."

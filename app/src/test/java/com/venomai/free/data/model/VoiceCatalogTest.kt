@@ -11,9 +11,9 @@ class VoiceCatalogTest {
     @Test
     fun verifiedCatalogContainsOnlyOfficialVoicesWithUniqueIds() {
         val all = VoiceCatalog.allVoices
-        assertEquals(30, all.size)
+        assertEquals(14, all.size)
         assertEquals(all.size, all.map { it.id }.toSet().size)
-        assertEquals(16, VoiceCatalog.maleVoices().size)
+        assertEquals(0, VoiceCatalog.maleVoices().size)
         assertEquals(14, VoiceCatalog.femaleVoices().size)
     }
 
@@ -55,7 +55,7 @@ class VoiceCatalogTest {
     @Test
     fun defaultVoicesAreValidAndCorrectlyCategorized() {
         val defaultMain = VoiceCatalog.validateVoice(VoiceCatalog.DEFAULT_VOICE_ID).getOrThrow()
-        assertEquals("Fenrir", defaultMain.id)
+        assertEquals("Aoede", defaultMain.id)
         val defaultGf = VoiceCatalog.validateGirlfriendVoice(VoiceCatalog.DEFAULT_GIRLFRIEND_VOICE_ID).getOrThrow()
         assertEquals(VoiceGender.FEMALE, defaultGf.gender)
         assertEquals("Aoede", defaultGf.id)
