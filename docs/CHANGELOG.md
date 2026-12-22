@@ -1,3 +1,12 @@
+## [1.0.382] - 2026-12-22 (`fix/wakeword-vision-real-errors`)
+### Fixed
+- **Exact Real Screen Vision Error Reporting in Wake Word Mode (`GeminiLiveClient.kt`, `ScreenVisionSessionBridge.kt`, `VenomToolRegistry.kt`, `WakeWordForegroundService.kt`)**:
+  - Exposed `GeminiLiveClient.lastVideoSendError` on every `sendVideoFrame` skip/rejection/failure.
+  - Distinguished `Accessibility OFF` (`PERMISSION_REQUIRED`) vs `Accessibility enabled in Settings but killed/unbound by Android OEM` (`PERMISSION_DISCONNECTED`, advises toggling OFF/ON once) using existing `VenomAccessibilityService.isServiceEnabled(context)`.
+  - Stopped swallowing `visionFallbackAnalyzer` errors (`outcome.errorMessage`, missing API key, empty dynamic model list) and passed `[ACTUAL SCREEN VISION ERROR: screenshot=... | liveFrameSend=... | visionFallback=...]` directly into `toolResponse` so Venom tells the user the real reason instead of a vague `"system error"`.
+  - Logged `captureScreenJpegFast` and `sendVideoFrame` errors inside `ScreenVisionSessionBridge.startWakeWordCaptureLoop` and injected real failure context into the active Wake Word session (deduplicated per error string), used live lock-state detection in the greeting hint, logged policy blocks as `[POLICY_BLOCK]`, and logged ML Kit OCR exceptions.
+  - Added pure-JVM tests in `ScreenVisionSessionBridgeTest.kt` covering `describeAccessibilityState` and `formatActualVisionErrorReport`.
+
 ## [1.0.381] - 2026-12-22 (`fix/restore-command-execution`)
 ### Fixed
 - **Restore Proven Command Execution & Compact Tool Contract (`app/build.gradle.kts`, `VenomModels.kt`, `GeminiLiveClient.kt`)**: Restored `DEFAULT_LIVE_MODEL` / `VenomSettings.modelId` / `GeminiLiveClient.DEFAULT_STABLE_LIVE_MODEL` to `"gemini-3.8-live"` (`v1.0.371` baseline) and added `"gemini-live-1"` to `isTightTpmLiveModel(...)` so BOTH models transmit the lean 43-tool compact set (including `open_app`, `play_youtube`, `set_torch`, `get_battery`, `task_queue_gateway`, `task_agent_gateway`) without 97-tool TPM overload or forced `NON_BLOCKING` stalls. Extracted pure-JVM `parseFunctionCallsFromJson` and `buildToolResponsesPayloadJson` helpers with clear failure logging.
