@@ -1132,8 +1132,9 @@ class TaskAgentOrchestrator(
     ): String {
         val (allowed, reason) = canUseAdvancedFeature("image")
         if (!allowed) {
-            appendAssistant(reason!!, isError = true)
-            return reason
+            val denyReason = reason ?: "This feature is currently unavailable."
+            appendAssistant(denyReason, isError = true)
+            return denyReason
         }
         _uiState.update { it.copy(isRunning = true, activeStepLabel = "Generating image (${cfg.imageProvider.displayName})...") }
         val res = providerClient.generateImage(cfg, resolveImageKey(cfg), prompt)
@@ -1173,8 +1174,9 @@ class TaskAgentOrchestrator(
     ): String {
         val (allowed, reason) = canUseAdvancedFeature("video")
         if (!allowed) {
-            appendAssistant(reason!!, isError = true)
-            return reason
+            val denyReason = reason ?: "This feature is currently unavailable."
+            appendAssistant(denyReason, isError = true)
+            return denyReason
         }
         _uiState.update { it.copy(isRunning = true, activeStepLabel = "Starting Google Flow / Veo video render...") }
         val res = providerClient.generateVideo(cfg, resolveVideoKey(cfg), prompt) { step ->

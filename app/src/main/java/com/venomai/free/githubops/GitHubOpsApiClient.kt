@@ -1,11 +1,11 @@
 package com.venomai.free.githubops
 
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.int
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.long
+import kotlinx.serialization.json.longOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.ByteArrayInputStream
@@ -142,9 +142,11 @@ class GitHubOpsApiClient(
             runCatching {
                 val o = el.jsonObject
                 val actor = o["actor"]?.jsonObject?.get("login")?.jsonPrimitive?.content.orEmpty()
+                val runId = o["id"]?.jsonPrimitive?.longOrNull ?: return@mapNotNull null
+                val runNumber = o["run_number"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
                 GitHubRunItem(
-                    id = o["id"]!!.jsonPrimitive.long,
-                    runNumber = o["run_number"]!!.jsonPrimitive.int,
+                    id = runId,
+                    runNumber = runNumber,
                     name = o["name"]?.jsonPrimitive?.content.orEmpty(),
                     displayTitle = o["display_title"]?.jsonPrimitive?.content ?: o["name"]?.jsonPrimitive?.content.orEmpty(),
                     headBranch = o["head_branch"]?.jsonPrimitive?.content.orEmpty(),

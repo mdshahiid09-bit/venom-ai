@@ -1,3 +1,9 @@
+## [1.0.372] - 2026-12-22 (`fix/audit-null-safety-and-catch-logging`)
+### Fixed
+- **Crash-Hardening & Null Safety (`!!` Removal)**: Replaced unsafe non-null assertions (`!!`) with safe `?.let`, Elvis fallbacks, and malformed-item skipping across 19 files (`TasksTabContent.kt`, `GitHubOpsApiClient.kt`, `TaskAgentOrchestrator.kt`, `WakeWordMatcher.kt`, `VenomViewModel.kt`, `VenomViewModelStudiosAndTools.kt`, `ResponsePlaybackController.kt`, `VenomKeyboardService.kt`, `ExactLocationResolver.kt`, `VenomNotesScreen.kt`, `ChatScreen.kt`, `FavoriteContactsScreen.kt`, `PersonalInfoScreen.kt`, `SectionScreens.kt`, `GirlfriendModeConfig.kt`, `VenomMoodEngine.kt`, `WebsiteBuilderGuard.kt`, `SecurePreferences.kt`, `EdgeVisionOverlayController.kt`).
+- **Silent Catch Diagnostics (`Log.w`)**: Added lightweight `Log.w` diagnostics for non-cleanup catch blocks in `LiveSessionService.kt`, `FirebaseRtdbRepository.kt`, `MemoryStore.kt`, `SecurePreferences.kt`, and `GeminiLiveClient.kt`.
+- **Unit Tests**: Added pure-JVM tests for `WakeWordMatcher` partial/malformed word timestamps, `ExactLocationResolver.mergeReverseGeo` null cases, and `GirlfriendModeConfig.validated()` safe failure handling.
+
 ## [1.0.267] - 2026-12-16 (`feature/poster-announcement-queue`)
 ### Added & Upgraded
 - **Full-Bleed Neon Poster Announcement Queue (`AnnouncementPopupModal.kt`, `AnnouncementEvaluator.kt`, `HomeScreen.kt`, `VenomViewModel.kt`, `MainActivity.kt`)**:

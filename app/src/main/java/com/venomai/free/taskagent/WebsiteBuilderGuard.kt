@@ -95,8 +95,9 @@ object WebsiteBuilderHelper {
         activeWebsiteProjectDir: String?,
         projectsRootDir: String
     ): Pair<String, Boolean> {
-        if (isFollowUpEditIntent(prompt, activeWebsiteProjectDir)) {
-            return activeWebsiteProjectDir!! to true
+        val activeDir = activeWebsiteProjectDir
+        if (!activeDir.isNullOrBlank() && isFollowUpEditIntent(prompt, activeDir)) {
+            return activeDir to true
         }
         val slug = prompt.lowercase()
             .replace(Regex("[^a-z0-9]+"), "-")

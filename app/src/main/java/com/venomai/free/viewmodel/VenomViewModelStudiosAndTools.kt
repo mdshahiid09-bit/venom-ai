@@ -592,7 +592,7 @@ internal fun VenomViewModel.startBackgroundApkDownload(release: com.venomai.free
                 }
                 return@onSuccess
             }
-            val isNewer = GitHubUpdateManager.isNewerVersion(info!!.versionName, currentVersion) ||
+            val isNewer = GitHubUpdateManager.isNewerVersion(info.versionName, currentVersion) ||
                 info.versionCode > BuildConfig.VERSION_CODE.toLong()
             if (!isNewer) {
                 apkFile.delete()

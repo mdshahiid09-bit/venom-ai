@@ -580,9 +580,10 @@ private fun GoogleAccountProfileCard(
                     .border(1.5.dp, VenomColors.CyanAccent.copy(alpha = 0.7f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                if (avatarBitmap != null) {
+                val bmp = avatarBitmap
+                if (bmp != null) {
                     Image(
-                        bitmap = avatarBitmap!!,
+                        bitmap = bmp,
                         contentDescription = "Google Profile Photo",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()

@@ -152,10 +152,9 @@ class VenomKeyboardService : InputMethodService() {
     }
 
     override fun onCreateInputView(): View {
-        if (lifecycleOwner == null) {
-            lifecycleOwner = OverlayLifecycleOwner().apply { onCreate() }
+        val owner = lifecycleOwner ?: OverlayLifecycleOwner().apply { onCreate() }.also {
+            lifecycleOwner = it
         }
-        val owner = lifecycleOwner!!
         attachOwnersToWindowAndView(null)
 
         val view = ComposeView(this).apply {

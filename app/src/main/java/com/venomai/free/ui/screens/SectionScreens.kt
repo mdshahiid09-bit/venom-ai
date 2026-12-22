@@ -616,10 +616,10 @@ fun ModelsSectionScreen(
                 ),
                 shape = RoundedCornerShape(14.dp)
             )
-            if (customModelError != null) {
+            customModelError?.let { err ->
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = customModelError!!,
+                    text = err,
                     style = MaterialTheme.typography.bodySmall,
                     color = VenomColors.CrimsonAccent
                 )

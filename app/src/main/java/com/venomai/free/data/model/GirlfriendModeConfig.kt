@@ -29,11 +29,11 @@ data class GirlfriendModeConfig(
     fun validated(): Result<GirlfriendModeConfig> {
         val nameCheck = validateCompanionName(companionName)
         if (nameCheck.isFailure) {
-            return Result.failure(nameCheck.exceptionOrNull()!!)
+            return Result.failure(nameCheck.exceptionOrNull() ?: IllegalArgumentException("Invalid companion name."))
         }
         val voiceCheck = VoiceCatalog.validateGirlfriendVoice(femaleVoiceId)
         if (voiceCheck.isFailure) {
-            return Result.failure(voiceCheck.exceptionOrNull()!!)
+            return Result.failure(voiceCheck.exceptionOrNull() ?: IllegalArgumentException("Invalid companion voice."))
         }
         val safeLang = SUPPORTED_LANGUAGES.firstOrNull {
             it.equals(conversationLanguage.trim(), ignoreCase = true)

@@ -55,6 +55,11 @@ class ExactLocationResolverTest {
         assertEquals("Danapur Nizamat", merged.village)
         assertEquals("Patna", merged.city)
         assertEquals("Bihar", merged.state)
+
+        // Null-safety edge cases: both null, geocoder null, nominatim null
+        assertEquals(ReverseGeoResult(), ExactLocationResolver.mergeReverseGeo(null, null))
+        assertEquals(nominatim, ExactLocationResolver.mergeReverseGeo(null, nominatim))
+        assertEquals(geocoder, ExactLocationResolver.mergeReverseGeo(geocoder, null))
     }
 
     @Test

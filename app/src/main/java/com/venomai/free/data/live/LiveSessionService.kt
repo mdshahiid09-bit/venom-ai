@@ -13,6 +13,7 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.venomai.free.MainActivity
@@ -331,8 +332,8 @@ class LiveSessionService : Service() {
             }
             try {
                 ContextCompat.startForegroundService(context.applicationContext, intent)
-            } catch (_: Exception) {
-                // Safe fallback if OS restricts background FGS start
+            } catch (e: Exception) {
+                Log.w("LiveSessionService", "startBackgroundGuard restricted", e)
             }
         }
 
@@ -346,8 +347,8 @@ class LiveSessionService : Service() {
             }
             try {
                 ContextCompat.startForegroundService(context.applicationContext, intent)
-            } catch (_: Exception) {
-                // Safe fallback if background start restricted
+            } catch (e: Exception) {
+                Log.w("LiveSessionService", "startForegroundService failed", e)
             }
         }
 
@@ -359,8 +360,8 @@ class LiveSessionService : Service() {
             }
             try {
                 ContextCompat.startForegroundService(context.applicationContext, intent)
-            } catch (_: Exception) {
-                // Safe fallback if background start restricted
+            } catch (e: Exception) {
+                Log.w("LiveSessionService", "startForegroundService failed", e)
             }
         }
 
@@ -373,8 +374,8 @@ class LiveSessionService : Service() {
             }
             try {
                 context.applicationContext.startService(intent)
-            } catch (_: Exception) {
-                // Ignore if service not running
+            } catch (e: Exception) {
+                Log.w("LiveSessionService", "updateState startService failed", e)
             }
         }
 
