@@ -1390,7 +1390,7 @@ class WakeWordForegroundService : Service() {
             licenseState = licenseState,
             memories = memories
         )
-        val tokenBudget = com.venomai.free.data.model.PromptTokenBudgetSnapshot()
+        val tokenBudget = com.venomai.free.auth.PromptTokenBudgetSnapshot()
         return when (name) {
             "admin_system_audit" -> {
                 val report = com.venomai.free.brain.AdminSystemAdvisor.buildFullSystemAuditReport(
