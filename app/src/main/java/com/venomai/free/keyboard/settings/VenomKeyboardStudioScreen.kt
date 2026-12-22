@@ -205,7 +205,7 @@ fun VenomKeyboardStudioScreen(
                 OutlinedButton(
                     onClick = {
                         if (!enabledInSystem) {
-                            onShowMessage("Pehle '1. Enable' mein Venom Keyboard ON karo.")
+                            onShowMessage("Turn ON Venom Keyboard in '1. Enable' first.")
                             VenomKeyboardBridge.openSystemInputMethodSettings(context)
                         } else {
                             VenomKeyboardBridge.showKeyboardPicker(context)
@@ -727,7 +727,7 @@ fun VenomKeyboardStudioScreen(
                 onClick = {
                     val effectiveKey = VenomKeyboardRepository.resolveEffectiveApiKey(context, provider)
                     if (effectiveKey.isBlank()) {
-                        onShowMessage("${provider.displayName} API key configure karo (Card 2) for AI features.")
+                        onShowMessage("Configure your ${provider.displayName} API key (Card 2) to use AI features.")
                     }
                     val sample = "Venom AI live typing works real across WhatsApp, Notes & any app!"
                     val res = VenomKeyboardBridge.enqueueLiveType(

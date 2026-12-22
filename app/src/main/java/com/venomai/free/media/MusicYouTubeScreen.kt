@@ -76,13 +76,13 @@ fun MusicYouTubeScreen(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = "Music — Ismein Bajao (Choose One)",
+                    text = "Music — Default Player (Choose One)",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = VenomColors.TextPrimary
                 )
                 Text(
-                    text = "Jo app music ke liye choose hoga, Venom usi app par gaana chalayegi.",
+                    text = "Venom will play songs using the music app you select here.",
                     style = MaterialTheme.typography.labelSmall,
                     color = VenomColors.TextSecondary
                 )
@@ -175,7 +175,7 @@ fun MusicYouTubeScreen(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = "YouTube (Tumhara Channel)",
+                    text = "YouTube (Your Channel)",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = VenomColors.TextPrimary

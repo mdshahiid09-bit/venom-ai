@@ -114,7 +114,7 @@ fun CinematicOnboardingScreen(
     onVerifyGeminiKey: (String, (Boolean, String?) -> Unit) -> Unit = { key, cb ->
         cb(
             key.trim().length >= 20,
-            if (key.trim().length < 20) "Valid Gemini API key enter karo." else null
+            if (key.trim().length < 20) "Please enter a valid Gemini API key." else null
         )
     },
     onFinished: (CinematicPersona, String) -> Unit = { _, _ -> }
@@ -433,11 +433,11 @@ fun CinematicOnboardingScreen(
                             onVerifyAndContinue = {
                                 val cleaned = apiKeyText.trim()
                                 if (cleaned.startsWith("VNM-", ignoreCase = true)) {
-                                    keyError = "Yeh Venom License Key hai. Yahan Google Gemini API Key (AIza...) enter karo."
+                                    keyError = "This is a Venom License Key. Please enter your Google Gemini API Key (AIza...) here."
                                     return@ApiKeySetupScene
                                 }
                                 if (cleaned.length < 20) {
-                                    keyError = "Valid Gemini API Key (AIza...) enter karo."
+                                    keyError = "Please enter a valid Gemini API Key (AIza...)."
                                     return@ApiKeySetupScene
                                 }
                                 isVerifying = true
@@ -446,10 +446,10 @@ fun CinematicOnboardingScreen(
                                 onVerifyGeminiKey(cleaned) { ok, err ->
                                     isVerifying = false
                                     if (ok) {
-                                        keySuccess = "Key live verified! Brain activate ho raha hai..."
+                                        keySuccess = "Key verified live! Activating Brain..."
                                         scene = OnboardingScene.BRAIN_ONLINE
                                     } else {
-                                        keyError = err ?: "Verification fail hui. Key dubara check karo."
+                                        keyError = err ?: "Verification failed. Please double-check your key."
                                     }
                                 }
                             }

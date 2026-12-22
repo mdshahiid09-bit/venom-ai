@@ -189,15 +189,15 @@ private fun EmailTabSection(
             )
             Text(
                 text = if (smtpConfig.isConfigured) {
-                    "Configured: ${smtpConfig.emailAddress} — Venom direct TLS par bhejegi."
+                    "Configured: ${smtpConfig.emailAddress} — Venom will send directly over TLS."
                 } else {
-                    "Setup nahi hai — Venom tumhara Mail app khol degi jab tak SMTP setup nahi karte."
+                    "Not configured — Venom will open your Mail app until SMTP is set up."
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = VenomColors.TextSecondary
             )
             Text(
-                text = "Security: Tumhara password is phone se bahar nahi jata. Venom seedha TLS par tumhare provider se judti hai (beech mein hamara koi server nahi; encryption na ho toh login abort ho jata hai).",
+                text = "Security: Your password never leaves this phone. Venom connects directly to your provider over TLS (no middleman server; login aborts if encryption is unavailable).",
                 style = MaterialTheme.typography.labelSmall,
                 color = VenomColors.EmeraldAccent
             )
@@ -218,7 +218,7 @@ private fun EmailTabSection(
             OutlinedTextField(
                 value = appPass,
                 onValueChange = { appPass = it },
-                label = { Text("16-Character App Password (Normal password nahi)") },
+                label = { Text("16-Character App Password (Not your normal password)") },
                 visualTransformation = PasswordVisualTransformation(),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
@@ -232,7 +232,7 @@ private fun EmailTabSection(
             OutlinedTextField(
                 value = senderName,
                 onValueChange = { senderName = it },
-                label = { Text("Bheje gaye mail par naam (Your Name)") },
+                label = { Text("Sender Display Name (Your Name)") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
                 colors = OutlinedTextFieldDefaults.colors(
@@ -245,7 +245,7 @@ private fun EmailTabSection(
             OutlinedTextField(
                 value = signature,
                 onValueChange = { signature = it },
-                label = { Text("Signature (Har email ke end mein judta hai)") },
+                label = { Text("Signature (Appended to every email)") },
                 placeholder = { Text("Regards, Your Name") },
                 singleLine = false,
                 maxLines = 2,
@@ -259,7 +259,7 @@ private fun EmailTabSection(
             )
 
             Text(
-                text = "Server (Optional — Gmail, Outlook, Yahoo, Zoho, iCloud ke liye khaali chhodo)",
+                text = "Server (Optional — leave blank for Gmail, Outlook, Yahoo, Zoho, or iCloud)",
                 style = MaterialTheme.typography.labelSmall,
                 color = VenomColors.TextSecondary
             )
@@ -446,7 +446,7 @@ private fun MessagesTabSection(
                         color = VenomColors.TextPrimary
                     )
                     Text(
-                        text = "Sirf jab tum 3.5+ sec chup ho — kisi baat ke beech kabhi nahi.",
+                        text = "Only when you are silent for 3.5+ sec — never interrupts mid-sentence.",
                         style = MaterialTheme.typography.labelSmall,
                         color = VenomColors.TextSecondary
                     )
@@ -512,14 +512,14 @@ private fun MessagesTabSection(
             }
 
             Text(
-                text = "In App Notifications Batao (Choose Apps)",
+                text = "Announce These App Notifications (Choose Apps)",
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
                 color = VenomColors.TextPrimary
             )
             if (alertConfig.allowedPackages.isEmpty()) {
                 Text(
-                    text = "Koi app chuna nahi hai — isliye Venom khud se kuch nahi batati.",
+                    text = "No apps selected — Venom will not proactively read notifications.",
                     style = MaterialTheme.typography.labelSmall,
                     color = VenomColors.TextMuted
                 )
@@ -557,7 +557,7 @@ private fun MessagesTabSection(
             }
 
             Text(
-                text = "Built-in Privacy & Anti-Spam Filters: Silent/ongoing notifications (music, downloads), group summaries, calls aur Venom ke apne alerts hamesha skipped rehte hain. OTP aane ki khabar di jati hai par code digits kabhi nahi padhe jate. Max 3 alerts/min per app. \"Mat batao\" bolne par persistent OFF ho jata hai.",
+                text = "Built-in Privacy & Anti-Spam Filters: Silent/ongoing notifications (music, downloads), group summaries, calls, and Venom's own alerts are always skipped. OTP arrivals are announced without ever reading the digits aloud. Max 3 alerts/min per app. Say \"Don't announce\" (or \"Mat batao\") to keep alerts persistently OFF.",
                 style = MaterialTheme.typography.labelSmall,
                 color = VenomColors.TextSecondary
             )
@@ -599,7 +599,7 @@ private fun SocialTabSection(
             OutlinedTextField(
                 value = handle,
                 onValueChange = { handle = it },
-                label = { Text("Tumhara Handle (Poster watermark — khaali = no watermark)") },
+                label = { Text("Your Handle (Poster watermark — blank = no watermark)") },
                 placeholder = { Text("@your_name") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
@@ -659,7 +659,7 @@ private fun SocialTabSection(
                         color = VenomColors.TextPrimary
                     )
                     Text(
-                        text = "Safe 1-word interest se poster — naam, family, paisa, health, schedule strictly blocked.",
+                        text = "Generated from a safe 1-word interest — name, family, finances, health, and schedule are strictly blocked.",
                         style = MaterialTheme.typography.labelSmall,
                         color = VenomColors.TextSecondary
                     )
@@ -701,7 +701,7 @@ private fun SocialTabSection(
                         color = VenomColors.TextPrimary
                     )
                     Text(
-                        text = "Phone locked ho ya publish fail ho toh Venom kabhi 'posted' nahi bolti — 'Ready (Not Posted)' dikhati hai.",
+                        text = "If your phone is locked or publishing fails, Venom never claims 'posted' — it shows 'Ready (Not Posted)'.",
                         style = MaterialTheme.typography.labelSmall,
                         color = VenomColors.TextSecondary
                     )
@@ -769,7 +769,7 @@ private fun SocialTabSection(
                     onClick = {
                         val file = latestPosterFile
                         if (file == null || !file.exists()) {
-                            socialStatus = "Pehle 'Generate 9:16 Now' tap karein."
+                            socialStatus = "Tap 'Generate 9:16 Now' first."
                         } else {
                             val res = SocialShareLauncher.launchStoryShare(context, file, platform)
                             socialStatus = res.fold(
@@ -853,7 +853,7 @@ private fun SocialTabSection(
             )
             if (scheduledPosts.isEmpty()) {
                 Text(
-                    text = "Kuch scheduled nahi hai — Venom se bolo \"kal subah 9:00 baje ek story laga dena\" ya upar se schedule karo.",
+                    text = "Nothing scheduled yet — tell Venom \"schedule a story for tomorrow at 9:00 AM\" or schedule one above.",
                     style = MaterialTheme.typography.bodySmall,
                     color = VenomColors.TextSecondary
                 )

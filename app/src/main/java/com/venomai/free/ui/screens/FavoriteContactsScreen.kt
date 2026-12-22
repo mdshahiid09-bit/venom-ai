@@ -883,7 +883,7 @@ fun FavoriteContactsSettingsScreen(
             )
             SettingsToggleCard(
                 title = "Gemini Live Voice Commands",
-                subtitle = "Allow voice commands like 'Mummy ko call karo' & 'Rahul ka WhatsApp kholo'",
+                subtitle = "Allow voice commands like 'Call Mom' & 'Open Rahul's WhatsApp'",
                 checked = settings.voiceCommandsEnabled,
                 onCheckedChange = { v -> onUpdateSettings { it.copy(voiceCommandsEnabled = v) } }
             )

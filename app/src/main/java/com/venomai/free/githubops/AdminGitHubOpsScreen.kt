@@ -129,7 +129,7 @@ fun AdminGitHubOpsScreen(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Ye dedicated GitHub Ops studio sirf Creator / Admin license ke liye unlocked hai.",
+                            text = "This dedicated GitHub Ops studio is unlocked only for Creator / Admin licenses.",
                             style = MaterialTheme.typography.bodySmall,
                             color = VenomColors.TextSecondary
                         )
@@ -811,7 +811,7 @@ fun AdminGitHubOpsScreen(
 
             if (snapshot.runs.isEmpty()) {
                 Text(
-                    text = "No workflow runs loaded yet. Refresh dabao ya Settings mein Repo/PAT check karo.",
+                    text = "No workflow runs loaded yet. Tap Refresh or check your Repo/PAT in Settings.",
                     style = MaterialTheme.typography.bodySmall,
                     color = VenomColors.TextSecondary
                 )

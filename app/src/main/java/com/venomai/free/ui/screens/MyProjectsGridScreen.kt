@@ -75,7 +75,7 @@ fun MyProjectsGridScreen(
                 errorText = null
             },
             onFailure = { err ->
-                errorText = err.message ?: "Projects load nahi ho paaye."
+                errorText = err.message ?: "Failed to load projects."
             }
         )
     }
@@ -163,13 +163,13 @@ fun MyProjectsGridScreen(
                         Text(text = "📁", fontSize = 44.sp)
                         Spacer(Modifier.height(12.dp))
                         Text(
-                            text = "Abhi koi project ya file nahi hai",
+                            text = "No projects or files yet",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = "Tasks tab ya Voice se website, React app, APK, PDF, CSV ya ZIP banayein — sab yahan GridView mein save honge.",
+                            text = "Create websites, React apps, APKs, PDFs, CSVs, or ZIPs via Tasks or Voice — everything appears here in GridView.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -240,7 +240,7 @@ fun MyProjectsGridScreen(
             onDismissRequest = { deleteTarget = null },
             title = { Text("⚠ Permanent Delete Warning") },
             text = {
-                Text("Kya aap sach mein '${target.name}' (${target.type.label}) ko permanently delete karna chahte hain? Yeh wapas nahi aayega.")
+                Text("Are you sure you want to permanently delete '${target.name}' (${target.type.label})? This cannot be undone.")
             },
             confirmButton = {
                 Button(
@@ -269,15 +269,15 @@ fun MyProjectsGridScreen(
         AlertDialog(
             onDismissRequest = { showExitConfirm = false },
             title = { Text("Exit My Projects?") },
-            text = { Text("Kya aap My Projects screen band karke wapas jaana chahte hain?") },
+            text = { Text("Do you want to close My Projects and go back?") },
             confirmButton = {
                 Button(onClick = {
                     showExitConfirm = false
                     onBack()
-                }) { Text("Haan, Back") }
+                }) { Text("Yes, Go Back") }
             },
             dismissButton = {
-                TextButton(onClick = { showExitConfirm = false }) { Text("Ruko") }
+                TextButton(onClick = { showExitConfirm = false }) { Text("Stay") }
             }
         )
     }

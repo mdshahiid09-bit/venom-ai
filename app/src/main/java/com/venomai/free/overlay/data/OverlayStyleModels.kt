@@ -43,8 +43,8 @@ data class StyleCustomization(
     companion object {
         val DEFAULT_HINTS = listOf(
             "Try: \"Open YouTube\" or \"Search something\"",
-            "Try: \"Meri screen dekho\" or \"Torch on karo\"",
-            "Try: \"Weather batao\" or \"Set alarm 7 AM\""
+            "Try: \"Look at my screen\" or \"Turn on torch\"",
+            "Try: \"What's the weather\" or \"Set alarm 7 AM\""
         )
     }
 }

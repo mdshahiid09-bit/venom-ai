@@ -67,7 +67,7 @@ fun VenomRulesScreen(
 
     SectionScaffold(
         title = "Venom Rules",
-        subtitle = "Apne personal rules set karo — Venom inhe apni default style se upar rakhti hai",
+        subtitle = "Set your personal rules — Venom prioritizes these over its default style",
         onBack = onBack
     ) {
         // Session Apply Notice + Instant Restart Button
@@ -77,12 +77,12 @@ fun VenomRulesScreen(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Badlav agli baar lagenge jab Venom naya session shuru karegi. Turant chahiye toh use restart karo.",
+                    text = "Changes take effect the next time Venom starts a new session. Restart now to apply immediately.",
                     style = MaterialTheme.typography.bodySmall,
                     color = VenomColors.TextPrimary
                 )
                 Text(
-                    text = "Safety Guarantee: Rules kabhi Android permissions ya safety checks ke upar nahi jaate.",
+                    text = "Safety Guarantee: Rules never override Android permissions or safety checks.",
                     style = MaterialTheme.typography.labelSmall,
                     color = VenomColors.EmeraldAccent
                 )
@@ -115,13 +115,13 @@ fun VenomRulesScreen(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Naya Rule Add Karo",
+                    text = "Add a New Rule",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = VenomColors.TextPrimary
                 )
                 Text(
-                    text = "Tip: Bas Venom se bol do \"ab se hamesha...\" aur wo khud yahan save kar degi.",
+                    text = "Tip: Just tell Venom \"from now on always...\" and it will save the rule here automatically.",
                     style = MaterialTheme.typography.labelSmall,
                     color = VenomColors.TextSecondary
                 )
