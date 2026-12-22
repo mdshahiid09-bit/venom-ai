@@ -1189,6 +1189,9 @@ class VenomAccessibilityService : AccessibilityService() {
         private var lastScreenshotAtMs: Long = 0L
         @Volatile
         private var lastScreenshotJpeg: ByteArray? = null
+        @Volatile
+        var lastScreenshotError: String? = null
+            private set
 
         fun captureActiveAppBrief(context: Context): String {
             val svc = instance ?: return "Accessibility OFF"
@@ -1215,15 +1218,64 @@ class VenomAccessibilityService : AccessibilityService() {
         }
 
         suspend fun captureScreenJpegFast(maxDim: Int = 1080, quality: Int = 82): ByteArray? {
-            if (com.venomai.free.automation.ScreenVisionPrivacyGuard.isScreenVisionBlocked()) return null
-            val svc = instance ?: return null
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+            if (com.venomai.free.automation.ScreenVisionPrivacyGuard.isScreenVisionBlocked()) {
+                lastScreenshotError = com.venomai.free.automation.ScreenVisionPrivacyGuard.blockReasonMessage()
+                return null
+            }
+            val svc = instance ?: run {
+                lastScreenshotError = "Venom Accessibility Service is not running."
+                return null
+            }
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                lastScreenshotError = "Screen screenshot capture requires Android 11 (API 30) or higher."
+                return null
+            }
             val now = System.currentTimeMillis()
             val cached = lastScreenshotJpeg
             if (cached != null && (now - lastScreenshotAtMs) < 1_150L) {
+                lastScreenshotError = null
                 return cached
             }
-            val deferred = CompletableDeferred<ByteArray?>()
+            val firstAttempt = takeScreenshotAttempt(svc, maxDim, quality)
+            if (firstAttempt.bytes != null) {
+                lastScreenshotError = null
+                return firstAttempt.bytes
+            }
+            if (ScreenCaptureErrorHelper.shouldRetryScreenshotError(firstAttempt.errorCode)) {
+                kotlinx.coroutines.delay(450L)
+                val retryAttempt = takeScreenshotAttempt(svc, maxDim, quality)
+                if (retryAttempt.bytes != null) {
+                    lastScreenshotError = null
+                    return retryAttempt.bytes
+                }
+                val recentCached = lastScreenshotJpeg
+                if (recentCached != null && (System.currentTimeMillis() - lastScreenshotAtMs) < 4_000L) {
+                    android.util.Log.w("VenomAccessibility", "Screenshot rate-limited after retry; reusing recent cached frame")
+                    lastScreenshotError = null
+                    return recentCached
+                }
+                lastScreenshotError = retryAttempt.errorMessage
+                return null
+            }
+            lastScreenshotError = firstAttempt.errorMessage
+            return null
+        }
+
+        private data class ScreenshotAttempt(
+            val bytes: ByteArray? = null,
+            val errorCode: Int = 0,
+            val errorMessage: String? = null
+        )
+
+        private suspend fun takeScreenshotAttempt(
+            svc: AccessibilityService,
+            maxDim: Int,
+            quality: Int
+        ): ScreenshotAttempt {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                return ScreenshotAttempt(errorMessage = "Screen screenshot capture requires Android 11 (API 30) or higher.")
+            }
+            val deferred = CompletableDeferred<ScreenshotAttempt>()
             return try {
                 svc.takeScreenshot(
                     Display.DEFAULT_DISPLAY,
@@ -1233,13 +1285,14 @@ class VenomAccessibilityService : AccessibilityService() {
                             var hwBitmap: Bitmap? = null
                             var swBitmap: Bitmap? = null
                             var scaled: Bitmap? = null
+                            val buffer = screenshot.hardwareBuffer
                             try {
-                                val buffer = screenshot.hardwareBuffer
                                 val colorSpace = screenshot.colorSpace
                                 hwBitmap = Bitmap.wrapHardwareBuffer(buffer, colorSpace)
-                                buffer.close()
                                 if (hwBitmap == null) {
-                                    deferred.complete(null)
+                                    val msg = "wrapHardwareBuffer returned null"
+                                    android.util.Log.w("VenomAccessibility", "captureScreenJpegFast failed: $msg")
+                                    deferred.complete(ScreenshotAttempt(errorMessage = msg))
                                     return
                                 }
                                 swBitmap = hwBitmap.copy(Bitmap.Config.ARGB_8888, false)
@@ -1254,15 +1307,24 @@ class VenomAccessibilityService : AccessibilityService() {
                                 } else {
                                     src
                                 }
+                                val clampedQ = quality.coerceIn(50, 95)
                                 val out = ByteArrayOutputStream(64 * 1024)
-                                target.compress(Bitmap.CompressFormat.JPEG, quality.coerceIn(50, 95), out)
-                                val bytes = out.toByteArray()
+                                target.compress(Bitmap.CompressFormat.JPEG, clampedQ, out)
+                                var bytes = out.toByteArray()
+                                if (bytes.size > ScreenCaptureErrorHelper.MAX_WEBSOCKET_JPEG_BYTES && clampedQ > 52) {
+                                    out.reset()
+                                    target.compress(Bitmap.CompressFormat.JPEG, 52, out)
+                                    bytes = out.toByteArray()
+                                }
                                 lastScreenshotAtMs = System.currentTimeMillis()
                                 lastScreenshotJpeg = bytes
-                                deferred.complete(bytes)
-                            } catch (_: Throwable) {
-                                deferred.complete(null)
+                                deferred.complete(ScreenshotAttempt(bytes = bytes))
+                            } catch (t: Throwable) {
+                                val msg = "Screenshot decode/compress failed: ${t.javaClass.simpleName}: ${t.message}"
+                                android.util.Log.w("VenomAccessibility", msg, t)
+                                deferred.complete(ScreenshotAttempt(errorMessage = msg))
                             } finally {
+                                runCatching { buffer.close() }
                                 if (scaled != null && scaled !== swBitmap && scaled !== hwBitmap) {
                                     runCatching { scaled?.recycle() }
                                 }
@@ -1274,13 +1336,21 @@ class VenomAccessibilityService : AccessibilityService() {
                         }
 
                         override fun onFailure(errorCode: Int) {
-                            deferred.complete(null)
+                            val msg = ScreenCaptureErrorHelper.describeScreenshotError(errorCode)
+                            android.util.Log.w("VenomAccessibility", "takeScreenshot onFailure: $msg")
+                            deferred.complete(ScreenshotAttempt(errorCode = errorCode, errorMessage = msg))
                         }
                     }
                 )
-                withTimeoutOrNull(1800L) { deferred.await() }
-            } catch (_: Throwable) {
-                null
+                withTimeoutOrNull(2400L) { deferred.await() } ?: run {
+                    val msg = "Screenshot capture timed out after 2400ms"
+                    android.util.Log.w("VenomAccessibility", msg)
+                    ScreenshotAttempt(errorMessage = msg)
+                }
+            } catch (t: Throwable) {
+                val msg = "takeScreenshot threw ${t.javaClass.simpleName}: ${t.message}"
+                android.util.Log.w("VenomAccessibility", msg, t)
+                ScreenshotAttempt(errorMessage = msg)
             }
         }
 

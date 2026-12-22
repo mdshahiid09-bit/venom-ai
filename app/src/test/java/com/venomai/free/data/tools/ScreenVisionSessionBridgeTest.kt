@@ -94,4 +94,37 @@ class ScreenVisionSessionBridgeTest {
         assertTrue(ScreenVisionPolicyHelper.shouldPromptPermissionOnce("accessibility_screen_vision", prompted))
         assertFalse(ScreenVisionPolicyHelper.shouldPromptPermissionOnce("accessibility_screen_vision", prompted))
     }
+
+    @Test
+    fun screenshotErrorHelper_describesCodesRetriesOnlyRateLimitAndFormatsFallback() {
+        assertTrue(ScreenCaptureErrorHelper.describeScreenshotError(ScreenCaptureErrorHelper.ERROR_SECURE_WINDOW).contains("FLAG_SECURE"))
+        assertTrue(ScreenCaptureErrorHelper.describeScreenshotError(ScreenCaptureErrorHelper.ERROR_INTERVAL_TIME_SHORT).contains("rate-limited"))
+        assertTrue(ScreenCaptureErrorHelper.describeScreenshotError(99).contains("99"))
+
+        assertTrue(ScreenCaptureErrorHelper.shouldRetryScreenshotError(ScreenCaptureErrorHelper.ERROR_INTERVAL_TIME_SHORT))
+        assertFalse(ScreenCaptureErrorHelper.shouldRetryScreenshotError(ScreenCaptureErrorHelper.ERROR_SECURE_WINDOW))
+        assertFalse(ScreenCaptureErrorHelper.shouldRetryScreenshotError(ScreenCaptureErrorHelper.ERROR_NO_ACCESSIBILITY_ACCESS))
+
+        val fallbackNote = ScreenCaptureErrorHelper.formatVisionFallbackNote("gemini-2.5-flash")
+        assertTrue(fallbackNote.contains("gemini-2.5-flash"))
+        assertTrue(fallbackNote.contains("Switched to vision-capable model"))
+
+        val offPermHint = ScreenCaptureErrorHelper.buildGreetingVisionHint(
+            isScreenLocked = false,
+            accessibilityRunning = false,
+            isScreenVisionBlocked = false,
+            blockSummary = ""
+        )
+        assertTrue(offPermHint.contains("Accessibility Service permission is currently OFF"))
+        assertTrue(offPermHint.contains("never call it a system error"))
+
+        val blockedHint = ScreenCaptureErrorHelper.buildGreetingVisionHint(
+            isScreenLocked = false,
+            accessibilityRunning = true,
+            isScreenVisionBlocked = true,
+            blockSummary = "Screen Vision is OFF"
+        )
+        assertTrue(blockedHint.contains("paused/OFF"))
+        assertTrue(blockedHint.contains("never call it a system error"))
+    }
 }

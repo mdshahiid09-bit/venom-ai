@@ -172,6 +172,54 @@ object ScreenVisionPolicyHelper {
 }
 
 /**
+ * Pure-JVM helpers for screenshot error diagnostics, safe retry policy, and
+ * vision-model fallback formatting (zero Android imports).
+ */
+object ScreenCaptureErrorHelper {
+    const val ERROR_INTERNAL = 1
+    const val ERROR_NO_ACCESSIBILITY_ACCESS = 2
+    const val ERROR_INTERVAL_TIME_SHORT = 3
+    const val ERROR_INVALID_DISPLAY = 4
+    const val ERROR_INVALID_WINDOW = 5
+    const val ERROR_SECURE_WINDOW = 6
+    const val MAX_WEBSOCKET_JPEG_BYTES = 220 * 1024
+
+    fun describeScreenshotError(errorCode: Int): String = when (errorCode) {
+        ERROR_INTERNAL -> "Android internal screenshot error (code 1)"
+        ERROR_NO_ACCESSIBILITY_ACCESS -> "Accessibility screenshot permission denied (code 2)"
+        ERROR_INTERVAL_TIME_SHORT -> "Screenshot requested too quickly — rate-limited by Android (code 3)"
+        ERROR_INVALID_DISPLAY -> "Target display unavailable for screenshot (code 4)"
+        ERROR_INVALID_WINDOW -> "Active window cannot be captured right now (code 5)"
+        ERROR_SECURE_WINDOW -> "Current screen is protected (FLAG_SECURE window, code 6)"
+        else -> "Screenshot failed with Android error code $errorCode"
+    }
+
+    fun shouldRetryScreenshotError(errorCode: Int): Boolean =
+        errorCode == ERROR_INTERVAL_TIME_SHORT
+
+    fun formatVisionFallbackNote(fallbackModelId: String): String {
+        val cleanModel = fallbackModelId.trim().ifBlank { "gemini-2.5-flash" }
+        return "Switched to vision-capable model ($cleanModel) for this request because the active voice model did not accept the image frame."
+    }
+
+    fun buildGreetingVisionHint(
+        isScreenLocked: Boolean,
+        accessibilityRunning: Boolean,
+        isScreenVisionBlocked: Boolean,
+        blockSummary: String
+    ): String = when {
+        isScreenLocked ->
+            " The phone screen is currently locked, so stay voice-only until unlocked."
+        !accessibilityRunning ->
+            " Accessibility Service permission is currently OFF, so you cannot see the screen yet. If the user asks what is on screen, politely ask them to enable Venom Accessibility Service — never call it a system error."
+        isScreenVisionBlocked ->
+            " Screen Vision is currently paused/OFF (${blockSummary.take(120)}). If asked what is on screen, explain that politely — never call it a system error."
+        else ->
+            " Accessibility screen awareness is ready (call read_screen_tool when asked what is on screen)."
+    }
+}
+
+/**
  * Shared Screen Vision controller usable directly from WakeWordForegroundService (even when
  * MainActivity is closed) and synchronized with EdgeVisionOverlayController + ScreenVisionPrivacyGuard.
  */
