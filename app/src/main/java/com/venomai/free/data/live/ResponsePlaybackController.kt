@@ -44,8 +44,6 @@ class ResponsePlaybackController(
     private var activeChunksPlayed: Int = 0
     private var lastChunkIndex: Int = -1
     private var lastChunkSignature: Long = 0L
-    private var pendingLocalInterruptCancel: Boolean = false
-    private var cancelledResponseIdAtLocalInterrupt: String? = null
 
     // Bounded FIFO set of finalized (COMPLETED or CANCELLED) responseIds
     private val finalizedResponses = LinkedHashSet<String>()
@@ -63,8 +61,6 @@ class ResponsePlaybackController(
             activeChunksPlayed = 0
             lastChunkIndex = -1
             lastChunkSignature = 0L
-            pendingLocalInterruptCancel = false
-            cancelledResponseIdAtLocalInterrupt = null
             onDiagnosticLog("Playback session started (session=$sessionId)")
         }
     }
@@ -104,19 +100,10 @@ class ResponsePlaybackController(
             return PlaybackDispatchResult.REJECTED_RESPONSE_ALREADY_FINALIZED
         }
 
-        if (pendingLocalInterruptCancel && responseId == cancelledResponseIdAtLocalInterrupt) {
-            onDiagnosticLog("Dropped late chunk from locally interrupted response=$responseId")
-            return PlaybackDispatchResult.REJECTED_RESPONSE_ALREADY_FINALIZED
-        }
-        if (pendingLocalInterruptCancel && responseId != cancelledResponseIdAtLocalInterrupt) {
-            // Fresh response arrived after local interrupt — clear drop guard and play normally
-            pendingLocalInterruptCancel = false
-            cancelledResponseIdAtLocalInterrupt = null
-        }
-
         // New genuine response arriving while an older response was still open -> finalize the older one cleanly
-        val prevId = activeResponseId
-        if (prevId != null && prevId != responseId) {
+        val currentActiveId = activeResponseId
+        if (currentActiveId != null && currentActiveId != responseId) {
+            val prevId = currentActiveId
             recordFinalized(prevId)
             onDiagnosticLog("Transitioned playback $prevId -> $responseId")
             activeResponseId = null
@@ -206,8 +193,6 @@ class ResponsePlaybackController(
 
         if (targetId != null) {
             recordFinalized(targetId)
-            pendingLocalInterruptCancel = true
-            cancelledResponseIdAtLocalInterrupt = targetId
             if (activeResponseId == targetId) {
                 activeState = ResponsePlaybackState.CANCELLED
                 activeResponseId = null
@@ -217,12 +202,6 @@ class ResponsePlaybackController(
                 onDiagnosticLog("Response playback cancelled (id=$targetId, reason=$reason)")
                 return true
             }
-        } else {
-            pendingLocalInterruptCancel = true
-            cancelledResponseIdAtLocalInterrupt = null
-            activeState = ResponsePlaybackState.CANCELLED
-            onDiagnosticLog("Response playback cancelled before first chunk (reason=$reason)")
-            return true
         }
         return false
     }

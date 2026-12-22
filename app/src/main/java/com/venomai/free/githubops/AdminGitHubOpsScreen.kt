@@ -811,7 +811,7 @@ fun AdminGitHubOpsScreen(
 
             if (snapshot.runs.isEmpty()) {
                 Text(
-                    text = "No workflow runs loaded yet. Tap Refresh or check your Repo/PAT in Settings.",
+                    text = "No workflow runs loaded yet. Tap Refresh or verify your Repo/PAT in Settings.",
                     style = MaterialTheme.typography.bodySmall,
                     color = VenomColors.TextSecondary
                 )

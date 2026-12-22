@@ -727,7 +727,7 @@ fun VenomKeyboardStudioScreen(
                 onClick = {
                     val effectiveKey = VenomKeyboardRepository.resolveEffectiveApiKey(context, provider)
                     if (effectiveKey.isBlank()) {
-                        onShowMessage("Configure your ${provider.displayName} API key (Card 2) to use AI features.")
+                        onShowMessage("Configure your ${provider.displayName} API key (Card 2) for AI features.")
                     }
                     val sample = "Venom AI live typing works real across WhatsApp, Notes & any app!"
                     val res = VenomKeyboardBridge.enqueueLiveType(

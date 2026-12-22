@@ -163,12 +163,13 @@ object ExactLocationResolver {
     }
 
     fun mergeReverseGeo(geocoder: ReverseGeoResult?, nominatim: ReverseGeoResult?): ReverseGeoResult {
-        val geo = geocoder ?: return nominatim ?: ReverseGeoResult()
-        val nom = nominatim ?: return geo
+        if (geocoder == null && nominatim == null) return ReverseGeoResult()
+        if (geocoder == null) return nominatim ?: ReverseGeoResult()
+        if (nominatim == null) return geocoder
 
         // Prefer Nominatim for rural village/hamlet precision, fall back to Geocoder
-        val village = nom.village.ifBlank { geo.village }
-        val locality = nom.locality.ifBlank { geo.locality }
+        val village = nominatim.village.ifBlank { geocoder.village }
+        val locality = nominatim.locality.ifBlank { geocoder.locality }
         val city = nominatim.city.ifBlank { geocoder.city }
         val district = nominatim.district.ifBlank { geocoder.district }
         val state = nominatim.state.ifBlank { geocoder.state }

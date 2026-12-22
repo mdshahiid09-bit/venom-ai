@@ -2,7 +2,6 @@ package com.venomai.free.data.remote
 
 import android.content.Context
 import android.content.SharedPreferences
-import android.util.Log
 import com.google.firebase.FirebaseApp
 import com.google.firebase.database.DataSnapshot
 import com.google.firebase.database.DatabaseError
@@ -588,7 +587,7 @@ class FirebaseRtdbRepository(
             )
             db.getReference(FirebaseRtdbPaths.freeVoiceUsagePath(cleanHash)).setValue(payload)
         } catch (e: Exception) {
-            Log.w("FirebaseRtdbRepository", "pushFreeVoiceUsage write failed", e)
+            android.util.Log.w("FirebaseRtdbRepo", "RTDB free voice usage write failed", e)
         }
     }
 

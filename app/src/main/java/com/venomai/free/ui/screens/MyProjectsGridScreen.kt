@@ -75,7 +75,7 @@ fun MyProjectsGridScreen(
                 errorText = null
             },
             onFailure = { err ->
-                errorText = err.message ?: "Failed to load projects."
+                errorText = err.message ?: "Could not load projects."
             }
         )
     }
@@ -169,7 +169,7 @@ fun MyProjectsGridScreen(
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = "Create websites, React apps, APKs, PDFs, CSVs, or ZIPs via Tasks or Voice — everything appears here in GridView.",
+                            text = "Tasks tab ya Voice se website, React app, APK, PDF, CSV ya ZIP banayein — sab yahan GridView mein save honge.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -240,7 +240,7 @@ fun MyProjectsGridScreen(
             onDismissRequest = { deleteTarget = null },
             title = { Text("⚠ Permanent Delete Warning") },
             text = {
-                Text("Are you sure you want to permanently delete '${target.name}' (${target.type.label})? This cannot be undone.")
+                Text("Kya aap sach mein '${target.name}' (${target.type.label}) ko permanently delete karna chahte hain? Yeh wapas nahi aayega.")
             },
             confirmButton = {
                 Button(
@@ -274,10 +274,10 @@ fun MyProjectsGridScreen(
                 Button(onClick = {
                     showExitConfirm = false
                     onBack()
-                }) { Text("Yes, Go Back") }
+                }) { Text("Haan, Back") }
             },
             dismissButton = {
-                TextButton(onClick = { showExitConfirm = false }) { Text("Stay") }
+                TextButton(onClick = { showExitConfirm = false }) { Text("Ruko") }
             }
         )
     }

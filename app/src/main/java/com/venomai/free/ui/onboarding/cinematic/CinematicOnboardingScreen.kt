@@ -114,7 +114,7 @@ fun CinematicOnboardingScreen(
     onVerifyGeminiKey: (String, (Boolean, String?) -> Unit) -> Unit = { key, cb ->
         cb(
             key.trim().length >= 20,
-            if (key.trim().length < 20) "Please enter a valid Gemini API key." else null
+            if (key.trim().length < 20) "Enter a valid Gemini API key." else null
         )
     },
     onFinished: (CinematicPersona, String) -> Unit = { _, _ -> }
@@ -433,11 +433,11 @@ fun CinematicOnboardingScreen(
                             onVerifyAndContinue = {
                                 val cleaned = apiKeyText.trim()
                                 if (cleaned.startsWith("VNM-", ignoreCase = true)) {
-                                    keyError = "This is a Venom License Key. Please enter your Google Gemini API Key (AIza...) here."
+                                    keyError = "This is a Venom License Key. Enter your Google Gemini API Key (AIza...) here."
                                     return@ApiKeySetupScene
                                 }
                                 if (cleaned.length < 20) {
-                                    keyError = "Please enter a valid Gemini API Key (AIza...)."
+                                    keyError = "Enter a valid Gemini API Key (AIza...)."
                                     return@ApiKeySetupScene
                                 }
                                 isVerifying = true
@@ -449,7 +449,7 @@ fun CinematicOnboardingScreen(
                                         keySuccess = "Key verified live! Activating Brain..."
                                         scene = OnboardingScene.BRAIN_ONLINE
                                     } else {
-                                        keyError = err ?: "Verification failed. Please double-check your key."
+                                        keyError = err ?: "Verification failed. Please double-check your API key."
                                     }
                                 }
                             }

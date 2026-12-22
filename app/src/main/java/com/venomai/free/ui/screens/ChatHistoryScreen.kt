@@ -139,7 +139,7 @@ fun ChatHistoryScreen(
                         color = VenomColors.TextPrimary
                     )
                     Text(
-                        text = "As you chat in Chat/Transcript, every session is saved locally on your phone.",
+                        text = "Jaise hi aap Chat/Transcript mein baat karenge, har session aapke phone mein locally save hota jayega.",
                         style = MaterialTheme.typography.bodySmall,
                         color = VenomColors.TextSecondary
                     )
@@ -269,7 +269,7 @@ fun ChatHistoryScreen(
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
             title = { Text("Delete Session?") },
-            text = { Text("Permanently delete \"${target.title}\" from your local history?") },
+            text = { Text("Permanently delete \"${target.title}\" from local history on this phone?") },
             confirmButton = {
                 TextButton(
                     onClick = {

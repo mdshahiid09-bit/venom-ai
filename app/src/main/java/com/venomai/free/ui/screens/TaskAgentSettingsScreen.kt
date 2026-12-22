@@ -620,7 +620,7 @@ private fun AntigravityEngineAuthPage(
                     ActionPill("Official Sign-In", Color(0xFF2563EB), modifier = Modifier.fillMaxWidth()) {
                         val engineReady = agy.bridgeOnline || bridgeSvc.bridgeReachable || (bridgeSvc.hasRootfs && bridgeSvc.hasNode)
                         if (!engineReady) {
-                            onFeedback("Install the Built-In Linux Engine first (400 MB RootFS) to generate the Sign-In URL.")
+                            onFeedback("Install the Built-In Linux Engine first (400 MB RootFS) to generate a Sign-In URL.")
                         } else {
                             if (!agy.bridgeOnline && !bridgeSvc.bridgeReachable) {
                                 onFeedback("Starting Linux Engine and generating Sign-In URL...")
@@ -662,7 +662,7 @@ private fun AntigravityEngineAuthPage(
                 Box(modifier = Modifier.weight(1f)) {
                     ActionPill("Sign Out", Color(0xFFDC2626), modifier = Modifier.fillMaxWidth()) {
                         if (!agy.bridgeOnline) {
-                            onFeedback("Engine is offline — start the engine before signing out.")
+                            onFeedback("Engine is offline — the engine must be running to sign out.")
                         } else {
                             com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.logoutAgyBridge { msg ->
                                 onFeedback(msg)
@@ -677,7 +677,7 @@ private fun AntigravityEngineAuthPage(
     // 2. ALWAYS-VISIBLE OAuth Auth Code / Token Paste & Submit Card
     SettingsCard(
         title = "Account Sign-In • Paste Auth Code / Token",
-        subtitle = "After completing Official Sign-In, paste the Auth Code / Token from your browser here and tap Submit"
+        subtitle = "Official Sign-In ke baad browser se jo Auth Code / Token mile use yahan paste karke Submit dabao"
     ) {
         ClayTextField(
             value = authCodeInput,

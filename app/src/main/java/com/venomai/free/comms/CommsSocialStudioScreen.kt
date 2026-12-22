@@ -191,13 +191,13 @@ private fun EmailTabSection(
                 text = if (smtpConfig.isConfigured) {
                     "Configured: ${smtpConfig.emailAddress} — Venom will send directly over TLS."
                 } else {
-                    "Not configured — Venom will open your Mail app until SMTP is set up."
+                    "Not configured — Venom will open your Mail app until you set up SMTP."
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = VenomColors.TextSecondary
             )
             Text(
-                text = "Security: Your password never leaves this phone. Venom connects directly to your provider over TLS (no middleman server; login aborts if encryption is unavailable).",
+                text = "Security: Tumhara password is phone se bahar nahi jata. Venom seedha TLS par tumhare provider se judti hai (beech mein hamara koi server nahi; encryption na ho toh login abort ho jata hai).",
                 style = MaterialTheme.typography.labelSmall,
                 color = VenomColors.EmeraldAccent
             )
@@ -218,7 +218,7 @@ private fun EmailTabSection(
             OutlinedTextField(
                 value = appPass,
                 onValueChange = { appPass = it },
-                label = { Text("16-Character App Password (Not your normal password)") },
+                label = { Text("16-Character App Password (Not your regular password)") },
                 visualTransformation = PasswordVisualTransformation(),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
@@ -232,7 +232,7 @@ private fun EmailTabSection(
             OutlinedTextField(
                 value = senderName,
                 onValueChange = { senderName = it },
-                label = { Text("Sender Display Name (Your Name)") },
+                label = { Text("Sender Name (Shown on sent emails)") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
                 colors = OutlinedTextFieldDefaults.colors(
@@ -245,7 +245,7 @@ private fun EmailTabSection(
             OutlinedTextField(
                 value = signature,
                 onValueChange = { signature = it },
-                label = { Text("Signature (Appended to every email)") },
+                label = { Text("Signature (Added to the end of every email)") },
                 placeholder = { Text("Regards, Your Name") },
                 singleLine = false,
                 maxLines = 2,
@@ -446,7 +446,7 @@ private fun MessagesTabSection(
                         color = VenomColors.TextPrimary
                     )
                     Text(
-                        text = "Only when you are silent for 3.5+ sec — never interrupts mid-sentence.",
+                        text = "Only after 3.5+ seconds of silence — never in the middle of a conversation.",
                         style = MaterialTheme.typography.labelSmall,
                         color = VenomColors.TextSecondary
                     )
@@ -512,14 +512,14 @@ private fun MessagesTabSection(
             }
 
             Text(
-                text = "Announce These App Notifications (Choose Apps)",
+                text = "Read Notifications From (Choose Apps)",
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
                 color = VenomColors.TextPrimary
             )
             if (alertConfig.allowedPackages.isEmpty()) {
                 Text(
-                    text = "No apps selected — Venom will not proactively read notifications.",
+                    text = "No apps selected — Venom will not announce notifications automatically.",
                     style = MaterialTheme.typography.labelSmall,
                     color = VenomColors.TextMuted
                 )
@@ -557,7 +557,7 @@ private fun MessagesTabSection(
             }
 
             Text(
-                text = "Built-in Privacy & Anti-Spam Filters: Silent/ongoing notifications (music, downloads), group summaries, calls, and Venom's own alerts are always skipped. OTP arrivals are announced without ever reading the digits aloud. Max 3 alerts/min per app. Say \"Don't announce\" (or \"Mat batao\") to keep alerts persistently OFF.",
+                text = "Built-in Privacy & Anti-Spam Filters: Silent/ongoing notifications (music, downloads), group summaries, calls aur Venom ke apne alerts hamesha skipped rehte hain. OTP aane ki khabar di jati hai par code digits kabhi nahi padhe jate. Max 3 alerts/min per app. \"Mat batao\" bolne par persistent OFF ho jata hai.",
                 style = MaterialTheme.typography.labelSmall,
                 color = VenomColors.TextSecondary
             )
@@ -659,7 +659,7 @@ private fun SocialTabSection(
                         color = VenomColors.TextPrimary
                     )
                     Text(
-                        text = "Generated from a safe 1-word interest — name, family, finances, health, and schedule are strictly blocked.",
+                        text = "Poster from a safe 1-word interest — names, family, money, health, and schedule are strictly blocked.",
                         style = MaterialTheme.typography.labelSmall,
                         color = VenomColors.TextSecondary
                     )
@@ -701,7 +701,7 @@ private fun SocialTabSection(
                         color = VenomColors.TextPrimary
                     )
                     Text(
-                        text = "If your phone is locked or publishing fails, Venom never claims 'posted' — it shows 'Ready (Not Posted)'.",
+                        text = "If the phone is locked or publishing fails, Venom never says 'posted' — it shows 'Ready (Not Posted)'.",
                         style = MaterialTheme.typography.labelSmall,
                         color = VenomColors.TextSecondary
                     )
@@ -853,7 +853,7 @@ private fun SocialTabSection(
             )
             if (scheduledPosts.isEmpty()) {
                 Text(
-                    text = "Nothing scheduled yet — tell Venom \"schedule a story for tomorrow at 9:00 AM\" or schedule one above.",
+                    text = "Nothing scheduled yet — ask Venom to schedule a post or use the controls above.",
                     style = MaterialTheme.typography.bodySmall,
                     color = VenomColors.TextSecondary
                 )

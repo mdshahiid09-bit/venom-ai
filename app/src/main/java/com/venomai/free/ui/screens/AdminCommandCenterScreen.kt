@@ -207,7 +207,7 @@ fun AdminCommandCenterScreen(
             )
             Spacer(modifier = Modifier.height(3.dp))
             Text(
-                text = "Preview how UI and limits look for FREE / PRO / MAX users without signing out. Automatically reverts to ADMIN on app restart.",
+                text = "Preview how the UI and limits look for FREE / PRO / MAX users without signing outn. App restart par automatically ADMIN wapas aa jata hai.",
                 style = MaterialTheme.typography.bodySmall,
                 color = VenomColors.TextSecondary
             )
