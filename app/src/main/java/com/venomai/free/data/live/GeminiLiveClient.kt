@@ -228,10 +228,12 @@ class GeminiLiveClient(
             featureFlags = featureFlags,
             appName = appName,
             developerName = developerName,
-            pastSessionsDigest = if (!isTightTpm && settings.crossSessionRecallEnabled) pastSessionsDigest else ""
+            pastSessionsDigest = if (settings.crossSessionRecallEnabled) {
+                if (isTightTpm) pastSessionsDigest.take(600) else pastSessionsDigest
+            } else ""
         )
         val pinnedPriorityBlock = buildString {
-            val langPref = settings.preferredLanguageId.ifBlank { settings.languageCode }.ifBlank { "Hinglish" }
+            val langPref = NoiseTranscriptFilter.resolveEffectiveLanguage(settings.preferredLanguageId, settings.languageCode)
             val effectiveVenomFemale = girlfriendMode.enabled ||
                 !settings.venomGender.equals("male", ignoreCase = true)
             val userGenderLower = userProfile.gender.trim().lowercase()
@@ -250,7 +252,8 @@ class GeminiLiveClient(
             }
             append(HONEST_COMMAND_EXECUTION_DIRECTIVE).append("\n")
             append("[STRICT LANGUAGE, PRONOUN & SPEECH CLARITY LOCK]\n")
-            append("- LANGUAGE LOCK: Always respond in the user's preferred/configured language ($langPref) or the exact language requested in Custom Instructions. NEVER switch to English randomly when the user speaks Hindi/Hinglish.\n")
+            append("- STRICT SELECTED-LANGUAGE LOCK (100%): Your configured language is $langPref (default: Hinglish). ALWAYS reply ONLY in $langPref — even if the user or anyone around speaks English, Spanish, or any other language. NEVER switch to English randomly. Ignore stray noise fragments (like 'qué', 'aló', 'gracias', 'merci', TV chatter) silently without speaking.\n")
+            append("- LIVE HEARING & BRAIN MEMORY: Listen closely to Indian Hinglish pronunciation and slang using your AI Brain and Long-Term Memory context so you understand the user accurately and remember their preferences/facts across turns.\n")
             append("- PRONOUN LOCK (SELF): $selfPronounRule\n")
             append("- PRONOUN LOCK (USER): $userPronounRule\n")
             append("- CLEAR PRONUNCIATION & ARTICULATION: Speak clearly at a steady, natural Indian Hinglish/Hindi pace with crisp syllables and clean word endings — ZERO slurring, ZERO mumbling, ZERO swallowing consonants. Pronounce English words cleanly inside Hinglish ('baby' = BAY-bee NEVER 'bhabhi', 'Venom A. I.' as two letters A-I NEVER 'eye', plus crisp 'screen', 'toggle', 'settings', 'update', 'battery', 'Wi-Fi', 'Bluetooth', 'YouTube', 'WhatsApp', 'sorry', 'please').\n")
@@ -718,6 +721,13 @@ class GeminiLiveClient(
                 if (txt.isNotEmpty()) {
                     val nowMs = System.currentTimeMillis()
                     val combinedUtterance = interruptGuard.appendInputTranscriptChunk(txt, nowMs)
+                    // Silently drop background shor-sharaba / foreign ASR ghost words (e.g. "qué", "aló", "gracias", "merci", subtitle artifacts)
+                    if (NoiseTranscriptFilter.isNoiseOrGhostTranscript(txt) &&
+                        NoiseTranscriptFilter.isNoiseOrGhostTranscript(combinedUtterance)
+                    ) {
+                        Log.d("GeminiLiveClient", "NoiseTranscriptFilter silently skipped: '$txt'")
+                        return@let
+                    }
                     val wasInterruptedTurn = pendingLocalInterruptRotation || interruptGuard.isWithinRecentInterruptWindow(nowMs)
                     if (pendingLocalInterruptRotation) {
                         activeResponseId = null
@@ -2414,7 +2424,7 @@ class GeminiLiveClient(
 
         private const val CONVERSATION_AND_STYLE_RULES =
             "STRICT Conversation & Language Rules: " +
-            "1) MANDATORY LANGUAGE MIRRORING: Always reply in the EXACT language the user speaks. If the user speaks Hindi or Hinglish (such as 'kya haal hai', 'time batao', 'bhai', 'battery kitni hai'), you MUST speak back in natural everyday Hinglish/Hindi — NEVER reply in pure English when spoken to in Hinglish or Hindi. If the user speaks pure English, reply in English. " +
+            "1) STRICT SELECTED-LANGUAGE LOCK (100%): Always reply ONLY in the user's selected app language (default: Hinglish — natural everyday Roman Hindi + English flow). Even if the user or someone else speaks English or another language, stay strictly in the selected language unless the user changes the language setting. " +
             "2) Context awareness: understand follow-up questions using recent conversation and tool results; never auto-save old chat turns to long-term memory. " +
             "3) Tool honesty: after a tool finishes, respond in clear natural language matching the user's language; if a tool fails, state the failure honestly and NEVER give a fake success response. " +
             "4) REAL HUMAN VOICE DELIVERY (ChatGPT/Gemini Live Grade): Speak like a warm, expressive real human on a live phone call — natural breathing rhythm, gentle micro-reactions ('hmm', 'achcha', 'oh', 'arey', 'theek hai'), warm inflection, and mood-flexible pacing (crisp 1–2 lines for casual chat, naturally fuller for deep/emotional talks). ZERO robotic assistant openers ('Certainly!', 'Here are 5 points...'), ZERO markdown/bullet reading, and NEVER sound scripted or overacted."
@@ -2436,7 +2446,7 @@ class GeminiLiveClient(
             "13) Phone calls: ALWAYS ask the user to confirm the exact contact before calling call_contact with confirm=true, and NEVER claim a call connected or completed. " +
             "14) Notifications: never guess notifications — always call get_recent_notifications; only set include_messaging_content=true when the user explicitly asks to read WhatsApp/messaging notification text. " +
             "15) Memory privacy: never store sensitive or personal details without the user's explicit permission or request. " +
-            "16) Background noise & unclear speech: ignore distant conversations, TV, traffic, or random short noise fragments (like isolated 'Hello', 'Aló', '¿Cómo?'); if audio is unclear or ambiguous, do NOT guess or call tools — ask the user to repeat clearly. " +
+            "16) Background noise & unclear speech: SILENTLY IGNORE distant conversations, TV, traffic, or random noise/hallucination words (like 'qué', 'que', 'Aló', '¿Cómo?', 'gracias', 'merci', 'bonjour', subtitle words) — say NOTHING and call NO tools when noise occurs; if a real user command is genuinely unclear, ask briefly in the selected language to repeat. " +
             "17) Favorite Contacts: use manage_favorite_contacts(action='list'|'search'|'add'|'update'|'delete') to manage favorite contacts, nicknames, relationships, and custom per-contact AI rules. For 'call' or 'WhatsApp' commands like 'Mummy ko call karo' or 'Rahul ka WhatsApp kholo', call call_contact / send_whatsapp_message (with empty message to just open chat) and ALWAYS ask clarification if multiple contacts match. " +
             "18) Website Localhost Run: use run_website(action='start'|'stop'|'refresh'|'open_chrome'|'status') when the user asks to run, start, refresh, stop, or open the generated website in Chrome."
     }
