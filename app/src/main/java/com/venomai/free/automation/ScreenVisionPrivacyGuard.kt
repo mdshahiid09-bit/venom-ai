@@ -60,9 +60,9 @@ object ScreenVisionPrivacyGuard {
         }
         val sensitive = pausedSensitiveApp
         return if (userManualOffLock || !userScreenVisionEnabled) {
-            "BLOCKED: Screen Vision is currently OFF. Do NOT read, describe, or guess anything on the user's screen. Tell the user honestly: 'Screen Vision abhi OFF hai, main aapki screen nahi dekh rahi hoon — dekhne ke liye Screen ON kar dijiye.'"
+            "SCREEN_VISION_OFF: Screen Vision is currently turned OFF by the user. Do NOT say there is a system error and do NOT guess screen content. Politely say: 'Screen Vision is OFF right now — say \"screen vision on\" if you want me to look at your screen.'"
         } else if (!sensitive.isNullOrBlank()) {
-            "BLOCKED: Screen Vision is automatically paused for privacy on sensitive app ($sensitive). Do NOT read or describe this screen."
+            "PRIVACY_PAUSED: Screen Vision is automatically paused for privacy on sensitive app ($sensitive). Do NOT say there is a system error and do NOT read or describe this screen."
         } else {
             ""
         }

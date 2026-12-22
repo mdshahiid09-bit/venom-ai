@@ -43,10 +43,11 @@ class VenomToolRegistry(context: Context) {
         toolName: String,
         args: JsonObject,
         latestCameraJpegProvider: () -> ByteArray? = { null },
-        liveFrameSender: ((ByteArray) -> Boolean)? = null
+        liveFrameSender: ((ByteArray) -> Boolean)? = null,
+        visionFallbackAnalyzer: (suspend (ByteArray) -> Pair<String, String>?)? = null
     ): ToolExecutionResult {
         return when (toolName) {
-            "read_screen_tool" -> executeReadScreen(args, liveFrameSender)
+            "read_screen_tool" -> executeReadScreen(args, liveFrameSender, visionFallbackAnalyzer)
             "screen_action_tool" -> executeScreenAction(args)
             "hardware_control_gateway" -> hardwareTools.execute(args)
             "communication_sos_gateway" -> executeCommunicationSos(args)
@@ -68,47 +69,85 @@ class VenomToolRegistry(context: Context) {
 
     private suspend fun executeReadScreen(
         args: JsonObject,
-        liveFrameSender: ((ByteArray) -> Boolean)? = null
+        liveFrameSender: ((ByteArray) -> Boolean)? = null,
+        visionFallbackAnalyzer: (suspend (ByteArray) -> Pair<String, String>?)? = null
     ): ToolExecutionResult {
         if (com.venomai.free.automation.ScreenVisionPrivacyGuard.isScreenVisionBlocked()) {
             com.venomai.free.overlay.edge.EdgeVisionOverlayController.hide()
             return ToolExecutionResult(
                 responseText = com.venomai.free.automation.ScreenVisionPrivacyGuard.blockReasonMessage(),
                 chatNotice = "Screen Vision OFF",
-                isError = true
+                isError = false
             )
         }
         val maxElements = args["max_elements"]?.jsonPrimitive?.intOrNull?.coerceIn(15, 90) ?: 65
         if (!VenomAccessibilityService.isRunning()) {
             return ToolExecutionResult(
-                responseText = "Venom Accessibility Service is not running. Please enable Automation Service in Permission Manager to read the screen.",
+                responseText = "PERMISSION_REQUIRED: Venom Accessibility Service is currently OFF, so I cannot read the screen yet. Politely ask the user to enable Venom Accessibility Service in Settings — do NOT say there is a system error.",
                 chatNotice = "Enable Accessibility",
-                isError = true
+                isError = false
             )
         }
-        // Capture crisp screenshot; preserve persistent 4-side neon glow if already active
-        val jpeg = VenomAccessibilityService.captureScreenJpegFast(maxDim = 1080, quality = 82)
+        // Capture compact, crisp JPEG (<= 220 KB for reliable WebSocket transport); preserve persistent glow if active
+        val jpeg = VenomAccessibilityService.captureScreenJpegFast(maxDim = 768, quality = 72)
+        val captureErr = VenomAccessibilityService.lastScreenshotError
+        if (jpeg == null && !captureErr.isNullOrBlank()) {
+            android.util.Log.w("VenomToolRegistry", "read_screen_tool screenshot unavailable: $captureErr")
+        }
         if (!com.venomai.free.overlay.edge.EdgeVisionOverlayController.isShowing()) {
             com.venomai.free.overlay.edge.EdgeVisionOverlayController.show(appContext, durationMs = 4200L)
         }
         val pushedVisual = if (jpeg != null && liveFrameSender != null) {
-            liveFrameSender.invoke(jpeg)
+            liveFrameSender.invoke(jpeg).also { ok ->
+                if (!ok) {
+                    android.util.Log.w("VenomToolRegistry", "read_screen_tool liveFrameSender returned false (${jpeg.size} bytes)")
+                }
+            }
         } else {
             false
         }
-        val ocrText = if (jpeg != null) extractFastOcrFromJpeg(jpeg) else ""
+        var fallbackDescription: String? = null
+        var fallbackModelUsed: String? = null
+        if (!pushedVisual && jpeg != null && visionFallbackAnalyzer != null) {
+            val fallbackRes = runCatching { visionFallbackAnalyzer.invoke(jpeg) }.getOrElse { err ->
+                android.util.Log.w("VenomToolRegistry", "Vision fallback analyzer failed: ${err.javaClass.simpleName}: ${err.message}", err)
+                null
+            }
+            if (fallbackRes != null && fallbackRes.first.isNotBlank()) {
+                fallbackDescription = fallbackRes.first.trim()
+                fallbackModelUsed = fallbackRes.second.trim().ifBlank { "gemini-2.5-flash" }
+            }
+        }
+        val ocrText = if (jpeg != null && fallbackDescription.isNullOrBlank()) extractFastOcrFromJpeg(jpeg) else ""
         val summary = VenomAccessibilityService.captureScreenSummary(maxElements)
         val homeLine = com.venomai.free.brain.DeviceHomeAwarenessEngine.captureCompactStatusLine(appContext)
         val sb = StringBuilder()
-        if (pushedVisual) sb.append("[Visual phone screenshot sent to Gemini + live UI tree captured]\n")
+        when {
+            pushedVisual -> sb.append("[Visual phone screenshot sent to Gemini (${jpeg?.size ?: 0} bytes) + live UI tree captured]\n")
+            !fallbackDescription.isNullOrBlank() -> {
+                sb.append("[").append(ScreenCaptureErrorHelper.formatVisionFallbackNote(fallbackModelUsed ?: "gemini-2.5-flash")).append("]\n")
+                sb.append("[Screen Visual Description]:\n").append(fallbackDescription.take(1600)).append("\n\n")
+            }
+            !captureErr.isNullOrBlank() -> {
+                sb.append("[Screenshot pixel capture unavailable: ").append(captureErr).append(". Using live UI tree below — explain honestly if pixels were blocked, do NOT say 'system error'.]\n")
+            }
+        }
         if (homeLine.isNotBlank()) sb.append(homeLine).append("\n")
         sb.append(summary)
         if (ocrText.isNotBlank()) {
             sb.append("\n\n[Visible Screen Text (OCR)]:\n").append(ocrText.take(1200))
         }
+        val finalText = sb.toString().trim()
+        val notice = when {
+            pushedVisual -> "Screen seen (Visual+OCR+UI)"
+            !fallbackDescription.isNullOrBlank() -> "Screen seen ($fallbackModelUsed)"
+            ocrText.isNotBlank() -> "Screen scanned (OCR+UI)"
+            else -> "Screen scanned"
+        }
         return ToolExecutionResult(
-            responseText = sb.toString().trim(),
-            chatNotice = if (pushedVisual) "Screen seen (Visual+OCR+UI)" else if (ocrText.isNotBlank()) "Screen scanned (OCR+UI)" else "Screen scanned"
+            responseText = finalText,
+            chatNotice = notice,
+            isError = finalText.startsWith("Venom Accessibility Service is not running.")
         )
     }
 

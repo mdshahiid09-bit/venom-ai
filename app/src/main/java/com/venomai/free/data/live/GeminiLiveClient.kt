@@ -443,29 +443,33 @@ class GeminiLiveClient(
     var isVideoStreamingAllowed: Boolean = false
 
     fun sendVideoFrame(jpegBytes: ByteArray, bypassCameraGate: Boolean = false): Boolean {
-        if (!bypassCameraGate && !isVideoStreamingAllowed) return false
-        val ws = webSocket ?: return false
-        if (!isSetupCompleted.get() || jpegBytes.isEmpty()) return false
-        val b64 = Base64.encodeToString(jpegBytes, Base64.NO_WRAP)
-        if (bypassCameraGate) {
-            // Stream fresh frame via realtimeInput.video only — never store old screenshots in permanent chat turns.
-            val freshHint = buildJsonObject {
-                put("clientContent", buildJsonObject {
-                    put("turns", buildJsonArray {
-                        add(buildJsonObject {
-                            put("role", LiveModelCapabilities.sanitizeClientContentRole(activeModelId, "user"))
-                            put("parts", buildJsonArray {
-                                add(buildJsonObject {
-                                    put("text", "[LIVE SCREEN UPDATED RIGHT NOW — inspect ONLY the newest realtimeInput.video frame and ignore all earlier screenshots.]")
-                                })
-                            })
-                        })
-                    })
-                    put("turnComplete", false)
-                })
-            }
-            ws.send(freshHint.toString())
+        if (!bypassCameraGate && !isVideoStreamingAllowed) {
+            Log.w("GeminiLiveClient", "sendVideoFrame skipped: video streaming gate closed")
+            return false
         }
+        val ws = webSocket
+        if (ws == null) {
+            Log.w("GeminiLiveClient", "sendVideoFrame skipped: WebSocket is null")
+            return false
+        }
+        if (!isSetupCompleted.get()) {
+            Log.w("GeminiLiveClient", "sendVideoFrame skipped: Live setup not completed")
+            return false
+        }
+        if (jpegBytes.isEmpty()) {
+            Log.w("GeminiLiveClient", "sendVideoFrame skipped: JPEG bytes empty")
+            return false
+        }
+        if (jpegBytes.size > MAX_VIDEO_FRAME_BYTES) {
+            Log.w(
+                "GeminiLiveClient",
+                "sendVideoFrame rejected: JPEG too large (${jpegBytes.size} bytes > $MAX_VIDEO_FRAME_BYTES)"
+            )
+            return false
+        }
+        val b64 = Base64.encodeToString(jpegBytes, Base64.NO_WRAP)
+        // Send realtimeInput.video directly without interleaving clientContent mid-toolCall
+        // so active BidiGenerateContent models keep toolCall -> toolResponse framing intact.
         val payload = buildJsonObject {
             put("realtimeInput", buildJsonObject {
                 put("video", buildJsonObject {
@@ -474,7 +478,11 @@ class GeminiLiveClient(
                 })
             })
         }
-        return ws.send(payload.toString())
+        val ok = ws.send(payload.toString())
+        if (!ok) {
+            Log.w("GeminiLiveClient", "sendVideoFrame failed: ws.send returned false (${jpegBytes.size} bytes)")
+        }
+        return ok
     }
 
     /**
@@ -2134,6 +2142,8 @@ class GeminiLiveClient(
         )
 
         fun buildFunctionDeclarationsOnlyJsonArray(): JsonArray = buildAllToolsJsonArray(includeGoogleSearch = false)
+
+        const val MAX_VIDEO_FRAME_BYTES = 512 * 1024
 
         fun isTightTpmLiveModel(modelId: String): Boolean {
             val lower = modelId.trim().lowercase()

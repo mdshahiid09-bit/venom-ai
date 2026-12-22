@@ -852,11 +852,12 @@ class WakeWordForegroundService : Service() {
                             stage = OverlayStage.SPEAKING_GREETING,
                             statusText = "Haan bolo..."
                         )
-                        val visionHint = if (!isScreenLockedForVision) {
-                            " Accessibility screen awareness is active (you can read the screen when asked, or use screen vision tools if the user asks to see their screen)."
-                        } else {
-                            " The phone screen is currently locked, so stay voice-only until unlocked."
-                        }
+                        val visionHint = com.venomai.free.data.tools.ScreenCaptureErrorHelper.buildGreetingVisionHint(
+                            isScreenLocked = isScreenLockedForVision,
+                            accessibilityRunning = com.venomai.free.data.tools.VenomAccessibilityService.isRunning(),
+                            isScreenVisionBlocked = com.venomai.free.automation.ScreenVisionPrivacyGuard.isScreenVisionBlocked(),
+                            blockSummary = com.venomai.free.automation.ScreenVisionPrivacyGuard.blockReasonMessage()
+                        )
                         liveClient?.sendTextMessage(
                             "The user just called you with 'Hey Venom' and paused. Give a very short natural greeting (e.g. 'Haan bolo' or 'Listening') in the user's active language and stay ready.$visionHint"
                         )
@@ -1014,11 +1015,11 @@ class WakeWordForegroundService : Service() {
                                         promptedPermissionKeys
                                     )
                                     val msg = if (opened) {
-                                        "Screen reading needs Accessibility Service permission. I opened the settings screen once — please enable Venom Accessibility Service and ask again."
+                                        "PERMISSION_REQUIRED: Screen reading needs Accessibility Service permission. I opened the settings screen once — politely ask the user to enable Venom Accessibility Service and try again. Do NOT say there is a system error."
                                     } else {
-                                        "Screen reading needs Accessibility Service permission. Enable Venom Accessibility Service in Android Settings first."
+                                        "PERMISSION_REQUIRED: Screen reading needs Accessibility Service permission. Politely ask the user to enable Venom Accessibility Service in Android Settings first. Do NOT say there is a system error."
                                     }
-                                    com.venomai.free.data.tools.ToolExecutionResult(msg, "Accessibility required", isError = true)
+                                    com.venomai.free.data.tools.ToolExecutionResult(msg, "Accessibility required", isError = false)
                                 }
                                 OverlayAiToolHandler.handles(call.name) -> {
                                     OverlayAiToolHandler.execute(
@@ -1034,12 +1035,44 @@ class WakeWordForegroundService : Service() {
                                         args = call.args,
                                         liveFrameSender = { jpeg ->
                                             liveClient?.sendVideoFrame(jpeg, bypassCameraGate = true) ?: false
+                                        },
+                                        visionFallbackAnalyzer = { jpeg ->
+                                            val fallbackKey = settings.apiKey.trim()
+                                            if (fallbackKey.isEmpty()) {
+                                                null
+                                            } else {
+                                                val b64 = android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP)
+                                                val outcome = com.venomai.free.data.chat.ChatVisionClient().analyzeImages(
+                                                    config = com.venomai.free.data.chat.ChatVisionConfig(
+                                                        provider = com.venomai.free.data.chat.ChatVisionProviderType.GEMINI,
+                                                        modelId = "gemini-2.5-flash",
+                                                        apiKey = fallbackKey
+                                                    ),
+                                                    userText = "Briefly describe what is currently shown on this Android phone screen (app, visible headings, and key items). Keep it concise and factual.",
+                                                    attachments = listOf(
+                                                        com.venomai.free.data.chat.ChatAttachment(
+                                                            displayName = "screen.jpg",
+                                                            mimeType = "image/jpeg",
+                                                            base64Data = b64,
+                                                            isImage = true,
+                                                            sizeBytes = jpeg.size.toLong()
+                                                        )
+                                                    )
+                                                )
+                                                if (!outcome.replyText.isNullOrBlank()) {
+                                                    Pair(outcome.replyText, outcome.modelUsed ?: "gemini-2.5-flash")
+                                                } else {
+                                                    android.util.Log.w("WakeWordService", "Vision fallback returned error: ${outcome.errorMessage}")
+                                                    null
+                                                }
+                                            }
                                         }
                                     )
                                 }
                                 else -> toolsExecutor.execute(call.name, call.args)
                             }
                         } catch (err: Throwable) {
+                            android.util.Log.e("WakeWordService", "Tool exception in ${call.name}(${call.args})", err)
                             WakeWordDebugTracker.log("TOOL", "Exception in ${call.name}(${call.args}): ${err.javaClass.simpleName}: ${err.message}", isError = true)
                             com.venomai.free.data.tools.ToolExecutionResult(
                                 responseText = "Tool '${call.name}' failed: ${err.javaClass.simpleName}: ${err.message ?: "unexpected error"}",
