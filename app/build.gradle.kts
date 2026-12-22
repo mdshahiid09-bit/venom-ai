@@ -19,8 +19,8 @@ android {
         applicationId = "com.venomai.free"
         minSdk = 26
         targetSdk = 35
-        versionCode = 382
-        versionName = "1.0.381"
+        versionCode = 383
+        versionName = "1.0.382"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -58,6 +58,10 @@ android {
             isMinifyEnabled = false
             applicationIdSuffix = ""
             versionNameSuffix = "-debug"
+            val releaseConfig = signingConfigs.getByName("release")
+            if (releaseConfig.storeFile != null) {
+                signingConfig = releaseConfig
+            }
         }
         release {
             isMinifyEnabled = true
