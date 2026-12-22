@@ -115,7 +115,7 @@ class VenomToolRegistry(context: Context) {
             }
             if (fallbackRes != null && fallbackRes.first.isNotBlank()) {
                 fallbackDescription = fallbackRes.first.trim()
-                fallbackModelUsed = fallbackRes.second.trim().ifBlank { "gemini-2.5-flash" }
+                fallbackModelUsed = fallbackRes.second.trim()
             }
         }
         val ocrText = if (jpeg != null && fallbackDescription.isNullOrBlank()) extractFastOcrFromJpeg(jpeg) else ""
@@ -125,7 +125,7 @@ class VenomToolRegistry(context: Context) {
         when {
             pushedVisual -> sb.append("[Visual phone screenshot sent to Gemini (${jpeg?.size ?: 0} bytes) + live UI tree captured]\n")
             !fallbackDescription.isNullOrBlank() -> {
-                sb.append("[").append(ScreenCaptureErrorHelper.formatVisionFallbackNote(fallbackModelUsed ?: "gemini-2.5-flash")).append("]\n")
+                sb.append("[").append(ScreenCaptureErrorHelper.formatVisionFallbackNote(fallbackModelUsed.orEmpty())).append("]\n")
                 sb.append("[Screen Visual Description]:\n").append(fallbackDescription.take(1600)).append("\n\n")
             }
             !captureErr.isNullOrBlank() -> {

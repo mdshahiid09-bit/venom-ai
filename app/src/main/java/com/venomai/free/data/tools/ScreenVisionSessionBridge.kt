@@ -198,8 +198,12 @@ object ScreenCaptureErrorHelper {
         errorCode == ERROR_INTERVAL_TIME_SHORT
 
     fun formatVisionFallbackNote(fallbackModelId: String): String {
-        val cleanModel = fallbackModelId.trim().ifBlank { "gemini-2.5-flash" }
-        return "Switched to vision-capable model ($cleanModel) for this request because the active voice model did not accept the image frame."
+        val cleanModel = fallbackModelId.trim()
+        return if (cleanModel.isNotEmpty()) {
+            "Switched to vision-capable model ($cleanModel) for this request because the active voice model did not accept the image frame."
+        } else {
+            "Switched to a vision-capable model for this request because the active voice model did not accept the image frame."
+        }
     }
 
     fun buildGreetingVisionHint(

@@ -351,6 +351,13 @@ class GeminiChatClient {
         })
     }
 
+    suspend fun fetchAvailableVisionModelId(apiKey: String): String? =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val cleanKey = apiKey.trim()
+            if (cleanKey.isEmpty()) return@withContext null
+            fetchLiveGenerateContentModels(cleanKey).firstOrNull()
+        }
+
     private fun fetchLiveGenerateContentModels(cleanKey: String): List<String> {
         val now = System.currentTimeMillis()
         if (cachedLiveModels.isNotEmpty() && (now - cachedLiveModelsAtMs) < LIVE_MODEL_CACHE_TTL_MS) {

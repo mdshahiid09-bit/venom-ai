@@ -105,9 +105,13 @@ class ScreenVisionSessionBridgeTest {
         assertFalse(ScreenCaptureErrorHelper.shouldRetryScreenshotError(ScreenCaptureErrorHelper.ERROR_SECURE_WINDOW))
         assertFalse(ScreenCaptureErrorHelper.shouldRetryScreenshotError(ScreenCaptureErrorHelper.ERROR_NO_ACCESSIBILITY_ACCESS))
 
-        val fallbackNote = ScreenCaptureErrorHelper.formatVisionFallbackNote("gemini-2.5-flash")
-        assertTrue(fallbackNote.contains("gemini-2.5-flash"))
+        val fallbackNote = ScreenCaptureErrorHelper.formatVisionFallbackNote("dynamic-vision-model")
+        assertTrue(fallbackNote.contains("dynamic-vision-model"))
         assertTrue(fallbackNote.contains("Switched to vision-capable model"))
+
+        val genericFallbackNote = ScreenCaptureErrorHelper.formatVisionFallbackNote("")
+        assertTrue(genericFallbackNote.contains("a vision-capable model"))
+        assertFalse(genericFallbackNote.contains("2.5"))
 
         val offPermHint = ScreenCaptureErrorHelper.buildGreetingVisionHint(
             isScreenLocked = false,
