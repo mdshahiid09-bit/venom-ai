@@ -778,7 +778,7 @@ fun WebIntelSpotlightPanel(
                                 Image(
                                     bitmap = bmp.asImageBitmap(),
                                     contentDescription = card?.title,
-                                    contentScale = ContentScale.Crop,
+                                    contentScale = ContentScale.Fit,
                                     alignment = Alignment.TopCenter,
                                     modifier = Modifier.fillMaxSize()
                                 )
@@ -1866,7 +1866,7 @@ fun JarvisComponentGridContent(
                             .clip(RoundedCornerShape(8.dp))
                             .border(0.8.dp, primary.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
                     ) {
-                        Image(bitmap = bmp.asImageBitmap(), contentDescription = wi?.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        Image(bitmap = bmp.asImageBitmap(), contentDescription = wi?.title, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
                     }
                     Spacer(modifier = Modifier.height(5.dp))
                     Text(
@@ -2339,7 +2339,7 @@ fun JarvisHudCardSurface(
                             Image(
                                 bitmap = thumb.asImageBitmap(),
                                 contentDescription = card.title,
-                                contentScale = ContentScale.Crop,
+                                contentScale = ContentScale.Fit,
                                 modifier = Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)).border(1.dp, primary.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
                             )
                         card.type == JarvisHudCardType.WEB_SEARCH ->

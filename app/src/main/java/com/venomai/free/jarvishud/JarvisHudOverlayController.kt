@@ -496,6 +496,9 @@ object JarvisHudOverlayController {
         isAppInForeground: Boolean = false,
         forceImmediate: Boolean = false
     ) {
+        // STRICT V5 3-TRIGGER LOCK: Never open floating HUD on normal conversation replies.
+        return
+        @Suppress("UNREACHABLE_CODE")
         val now = System.currentTimeMillis()
         if (!forceImmediate && now - lastAiPushMs < 380L) return
         val card = JarvisHudCardClassifier.fromAiResponse(text) ?: return
@@ -625,13 +628,27 @@ object JarvisHudOverlayController {
         isError: Boolean,
         isAppInForeground: Boolean = false
     ) {
+        // STRICT V5 3-TRIGGER LOCK: Only deep_phone_scan, web_search_tool, and get_exact_location may open HUD.
+        if (!JarvisHudV5Policy.isStrictV5Tool(toolName)) return
+
         val baseCard = JarvisHudCardClassifier.fromToolResult(
             toolName = toolName,
             args = args,
             responseText = responseText,
             chatNotice = chatNotice,
             isError = isError
-        ) ?: return
+        ) ?: if (toolName.trim().equals("deep_phone_scan", ignoreCase = true)) {
+            JarvisHudCardData(
+                id = "scan_${System.currentTimeMillis()}",
+                type = JarvisHudCardType.SYSTEM_INFO,
+                title = "Deep Phone Scan Report",
+                subtitle = if (isError) "SCAN WARNING" else "HEALTH CHECK COMPLETE",
+                body = responseText.take(420).ifBlank { chatNotice.ifBlank { "Deep scan completed." } },
+                timestampMs = System.currentTimeMillis()
+            )
+        } else {
+            return
+        }
         val card = if (baseCard.type == JarvisHudCardType.WEB_SEARCH) {
             baseCard.copy(isResolvingMedia = true)
         } else {
@@ -663,6 +680,13 @@ object JarvisHudOverlayController {
         JarvisHudRepository.init(appCtx)
         val cfg = JarvisHudRepository.configFlow.value
         if (!cfg.hudEnabled) return
+        // Final strict V5 3-trigger gate: only WEB_SEARCH, LOCATION, and SYSTEM_INFO (Deep Phone Scan)
+        val allowedV5Types = setOf(
+            JarvisHudCardType.WEB_SEARCH,
+            JarvisHudCardType.LOCATION,
+            JarvisHudCardType.SYSTEM_INFO
+        )
+        if (card.type !in allowedV5Types) return
         if (!cfg.isCardTypeEnabled(card.type)) return
         if (cfg.pauseOnThermalWarning && isThermalPaused) return
         if (!cfg.showOverOtherApps && !isAppInForeground) return
