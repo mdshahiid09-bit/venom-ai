@@ -843,17 +843,17 @@ class GeminiLiveClient(
             },
             buildJsonObject {
                 put("name", "set_volume")
-                put("description", "Set phone volume from 0 to 100 percent for media, ring/ringer, alarm, notification, call, or all streams.")
+                put("description", "Set volume 0-100% for media, ring, alarm, notification, call, or all.")
                 put("parameters", buildJsonObject {
                     put("type", "OBJECT")
                     put("properties", buildJsonObject {
                         put("percent", buildJsonObject {
                             put("type", "NUMBER")
-                            put("description", "Target volume percentage from 0 to 100")
+                            put("description", "Volume percent 0-100")
                         })
                         put("stream", buildJsonObject {
                             put("type", "STRING")
-                            put("description", "Optional stream: media, ring, alarm, notification, call, or all (default all)")
+                            put("description", "media|ring|alarm|notification|call")
                         })
                     })
                     put("required", buildJsonArray { add(JsonPrimitive("percent")) })
