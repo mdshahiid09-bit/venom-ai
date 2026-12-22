@@ -142,8 +142,8 @@ class GitHubOpsApiClient(
             runCatching {
                 val o = el.jsonObject
                 val actor = o["actor"]?.jsonObject?.get("login")?.jsonPrimitive?.content.orEmpty()
-                val runId = o["id"]?.jsonPrimitive?.longOrNull ?: return@mapNotNull null
-                val runNum = o["run_number"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
+                val runId = o["id"]?.jsonPrimitive?.content?.toLongOrNull() ?: return@mapNotNull null
+                val runNum = o["run_number"]?.jsonPrimitive?.content?.toIntOrNull() ?: return@mapNotNull null
                 GitHubRunItem(
                     id = runId,
                     runNumber = runNum,
