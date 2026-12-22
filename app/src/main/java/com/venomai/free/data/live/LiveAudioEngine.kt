@@ -322,10 +322,11 @@ class LiveAudioEngine(
             Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
             val chunkBuffer = ByteArray(CAPTURE_CHUNK_BYTES)
             val silenceChunk = ByteArray(CAPTURE_CHUNK_BYTES)
-            val bargePreBuffer = ArrayDeque<ByteArray>(6)
+            val bargePreBuffer = ArrayDeque<ByteArray>(12)
             val echoTailPreBuffer = ArrayDeque<ByteArray>(3)
             var bargeInConfirmFrames = 0
             var bargeInVoicedFrames = 0
+            var agcPausedForPlayback = false
             var bargeInMissStreak = 0
             var talkConfirmStreak = 0
             var echoTailConfirmStreak = 0
@@ -364,6 +365,11 @@ class LiveAudioEngine(
                         playbackQueue.isNotEmpty() ||
                             elapsedSincePlayback <= activeWindowMs
                         )
+                    val shouldPauseAgcNow = isActivelyPlaying && !bluetoothMicActiveFlag.get()
+                    if (shouldPauseAgcNow != agcPausedForPlayback) {
+                        agcPausedForPlayback = shouldPauseAgcNow
+                        runCatching { automaticGainControl?.setEnabled(!shouldPauseAgcNow) }
+                    }
                     val isInEchoTail = !isInBargeInHold && !isActivelyPlaying &&
                         elapsedSincePlayback <= echoTailMs
 
@@ -452,7 +458,7 @@ class LiveAudioEngine(
                                 onInputAmplitude(0f)
                                 if (wasStreamingUserSpeech) {
                                     postSpeechSilenceFrames++
-                                    if (postSpeechSilenceFrames <= 8) {
+                                    if (postSpeechSilenceFrames <= 4) {
                                         onPcmCaptured(if (read == CAPTURE_CHUNK_BYTES) silenceChunk else ByteArray(read))
                                     } else {
                                         // User finished interrupting speech -> release hold & signal turn end immediately
@@ -482,7 +488,14 @@ class LiveAudioEngine(
                             val dualGateEval = if (bargeInEnabledFlag.get() && now >= bargeInCooldownUntilMs.get()) {
                                 adaptiveBargeInGate.evaluatePlaybackFrame(
                                     rms = analysis.rms,
-                                    isSpeechCandidate = analysis.isSpeechCandidate && (strongUserSpeech || adaptiveBargeInGate.effectiveEnvironment() == AmbientEnvironment.QUIET_ROOM),
+                                    isSpeechCandidate = analysis.isSpeechCandidate && (
+                                        strongUserSpeech || (
+                                            !EchoShieldPolicy.shouldRequireStrongSpeechOnPlayback(
+                                                strictEchoGuard = strictEchoGuard,
+                                                isHeadsetOrBluetooth = bluetoothMicActiveFlag.get()
+                                            ) && adaptiveBargeInGate.effectiveEnvironment() == AmbientEnvironment.QUIET_ROOM
+                                        )
+                                    ),
                                     isVoicedSpeech = analysis.isVoicedSpeech,
                                     isTransientImpulse = analysis.isTransientImpulse,
                                     speechConfidence = analysis.speechConfidence,
@@ -514,11 +527,17 @@ class LiveAudioEngine(
 
                                 if (dualGateEval.action == BargeInGateAction.DUCK_ONSET) {
                                     talkConfirmStreak = 0
-                                    if (ownerGateActive) {
+                                    val suppressUnconfirmed = EchoShieldPolicy.shouldSuppressUnconfirmedOnsetPcm(
+                                        ownerGateActive = ownerGateActive,
+                                        strictEchoGuard = strictEchoGuard,
+                                        isHeadsetOrBluetooth = bluetoothMicActiveFlag.get()
+                                    )
+                                    if (suppressUnconfirmed) {
+                                        // Keep onset syllables in bargePreBuffer; send silence so speaker echo cannot trigger Gemini server VAD
                                         onInputAmplitude(0f)
                                         onPcmCaptured(if (read == CAPTURE_CHUNK_BYTES) silenceChunk else ByteArray(read))
                                     } else {
-                                        // Preserve initial command syllables during 30% ducking when Owner Lock is OFF
+                                        // Fast headset path when Strict Echo Shield & Owner Lock are off
                                         onInputAmplitude(analysis.rms)
                                         onPcmCaptured(data)
                                     }
@@ -1207,9 +1226,9 @@ class LiveAudioEngine(
         // 20ms of 24kHz 16-bit mono PCM = 960 bytes for ultra-snappy <20ms interrupt latency
         private const val PLAYBACK_SUBCHUNK_BYTES = 960
         // Drop residual server audio packets briefly (420ms) after local barge-in; auto-cleared immediately on new responseId
-        private const val BARGE_IN_DROP_HOLD_MS = 420L
+        private const val BARGE_IN_DROP_HOLD_MS = 280L
         // Keep up to 5 frames (200ms) pre-speech buffer so interrupting opening syllables are never clipped
-        private const val MAX_PRE_BUFFER_FRAMES = 5
+        private const val MAX_PRE_BUFFER_FRAMES = 12
         private const val BARGE_IN_COOLDOWN_MS = 480L
         // 10 * 40ms = 400ms rolling pre-buffer so opening syllables are never clipped
         private const val IDLE_PRE_BUFFER_FRAMES = 10
@@ -1241,7 +1260,7 @@ class LiveAudioEngine(
             }
             // Adaptive echo-ratio protection when hardware AEC is unavailable on loudspeaker
             if (antiSelfInterruptGuard && !aecActive && speakerOutputRms > 0.04f) {
-                minRms = maxOf(minRms, speakerOutputRms * 0.65f)
+                minRms = maxOf(minRms, speakerOutputRms * 0.55f)
             }
             val minConf = if (antiSelfInterruptGuard) 0.52f else 0.42f
             return analysis.rms >= minRms && analysis.speechConfidence >= minConf

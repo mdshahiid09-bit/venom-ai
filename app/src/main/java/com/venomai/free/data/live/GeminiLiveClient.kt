@@ -57,6 +57,8 @@ class GeminiLiveClient(
         fun onToolCalls(calls: List<LiveFunctionCall>)
         fun onGroundingMetadata(searchQueries: List<String>, sources: List<SearchSourceLink>) {}
         fun onInteractionStatus(sessionId: Long, status: String) {}
+        fun onGenerationComplete(sessionId: Long, responseId: String?) {}
+        fun onToolCallCancellation(sessionId: Long, canceledIds: List<String>) {}
         fun onInterrupted(sessionId: Long, responseId: String?)
         fun onTurnComplete(sessionId: Long, responseId: String?)
         fun onDisconnected(code: Int, reason: String)
@@ -84,6 +86,7 @@ class GeminiLiveClient(
     @Volatile private var pendingLocalInterruptRotation: Boolean = false
     @Volatile private var activeModelId: String = DEFAULT_STABLE_LIVE_MODEL
     @Volatile private var lastInteractionStatus: String? = null
+    private val interruptGuard = LiveInterruptGuard()
     private var connectStartMs: Long = 0L
 
     fun currentSessionId(): Long = activeSessionId.get()
@@ -98,8 +101,18 @@ class GeminiLiveClient(
      * Marks that the user interrupted playback locally so the next user turn cleanly allocates
      * a fresh responseId even if the server did not emit an explicit `interrupted` packet.
      */
+    fun isToolCallCanceled(callId: String): Boolean = interruptGuard.isToolCallCanceled(callId)
+
+    /**
+     * One-shot 4-second watchdog check after an interruption so callers can send a short
+     * recovery prompt or reset turn state if the server stays silent.
+     */
+    fun checkPostInterruptWatchdog(nowMs: Long = System.currentTimeMillis()): Boolean =
+        interruptGuard.checkPostInterruptWatchdog(nowMs)
+
     fun notifyLocalInterrupt() {
         pendingLocalInterruptRotation = true
+        interruptGuard.onInterrupted(System.currentTimeMillis())
     }
 
     fun connect(settings: VenomSettings, memories: List<MemoryEntry>, recentContext: List<String> = emptyList(), userProfile: UserPersonalProfile = UserPersonalProfile(), customInstructions: GlobalCustomInstructionsConfig = GlobalCustomInstructionsConfig(), girlfriendMode: GirlfriendModeConfig = GirlfriendModeConfig(), licenseState: CustomerLicenseState = CustomerLicenseState(), supportLinks: RemoteSupportLinks = RemoteSupportLinks(), freePlanPolicy: RemoteFreePlanPolicy = RemoteFreePlanPolicy(), adminDiagnosticContext: String = "", plans: List<com.venomai.free.data.remote.RemotePlanCatalogItem> = emptyList(), featureFlags: com.venomai.free.data.remote.RemoteFeatureFlags = com.venomai.free.data.remote.RemoteFeatureFlags(), appName: String = com.venomai.free.config.DeveloperIdentity.APP_NAME, developerName: String = com.venomai.free.config.DeveloperIdentity.DEVELOPER_NAME, includeGoogleSearch: Boolean = true, compatSetupMode: Boolean = false, pastSessionsDigest: String = "") {
@@ -543,11 +556,41 @@ class GeminiLiveClient(
     fun sendGuaranteedSpokenDirective(directiveText: String): Boolean {
         val ws = webSocket ?: return false
         if (!isSetupCompleted.get() || directiveText.isBlank()) return false
+        if (interruptGuard.queueSpokenDirectiveIfGenerating(directiveText)) {
+            Log.i("GeminiLiveClient", "Queued spoken directive until turnComplete to avoid mid-turn self-interrupt")
+            return true
+        }
         if (pendingLocalInterruptRotation) {
             activeResponseId = null
             activeChunkIndex = 0
             pendingLocalInterruptRotation = false
         }
+        val payload = buildJsonObject {
+            put("clientContent", buildJsonObject {
+                put("turns", buildJsonArray {
+                    add(buildJsonObject {
+                        put("role", LiveModelCapabilities.sanitizeClientContentRole(activeModelId, "user"))
+                        put("parts", buildJsonArray {
+                            add(buildJsonObject { put("text", directiveText.take(1800)) })
+                        })
+                    })
+                })
+                put("turnComplete", true)
+            })
+        }
+        return ws.send(payload.toString())
+    }
+
+    /**
+     * Sends a turn directive IMMEDIATELY without waiting behind modelGenerating queue.
+     * Used strictly after a confirmed standalone user stop/ruko interruption.
+     */
+    private fun sendImmediateTurnDirective(directiveText: String): Boolean {
+        val ws = webSocket ?: return false
+        if (!isSetupCompleted.get() || directiveText.isBlank()) return false
+        activeResponseId = null
+        activeChunkIndex = 0
+        pendingLocalInterruptRotation = false
         val payload = buildJsonObject {
             put("clientContent", buildJsonObject {
                 put("turns", buildJsonArray {
@@ -633,8 +676,19 @@ class GeminiLiveClient(
                 return
             }
 
+            root["toolCallCancellation"]?.jsonObject?.get("ids")?.jsonArray?.let { idsArr ->
+                val canceled = interruptGuard.onToolCallCancellation(
+                    idsArr.mapNotNull { it.jsonPrimitive.contentOrNull }
+                )
+                if (canceled.isNotEmpty()) {
+                    Log.i("GeminiLiveClient", "toolCallCancellation: $canceled")
+                    listener.onToolCallCancellation(sessionId, canceled)
+                }
+            }
+
             val parsedCalls = parseFunctionCallsFromJson(raw)
             if (parsedCalls.isNotEmpty()) {
+                interruptGuard.onToolCallsReceived(parsedCalls.map { it.id })
                 Log.i("GeminiLiveClient", "onToolCalls(${parsedCalls.size}): ${parsedCalls.joinToString { "${it.name}[${it.id}]" }}")
                 listener.onToolCalls(parsedCalls)
             }
@@ -653,17 +707,35 @@ class GeminiLiveClient(
                 activeResponseId = null
                 activeChunkIndex = 0
                 currentTurnId.incrementAndGet()
+                val canceledTools = interruptGuard.onInterrupted(System.currentTimeMillis())
+                if (canceledTools.isNotEmpty()) {
+                    listener.onToolCallCancellation(sessionId, canceledTools)
+                }
                 listener.onInterrupted(sessionId, interruptedId)
             }
 
             serverContent["inputTranscription"]?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull?.let { txt ->
                 if (txt.isNotEmpty()) {
+                    val nowMs = System.currentTimeMillis()
+                    val combinedUtterance = interruptGuard.appendInputTranscriptChunk(txt, nowMs)
+                    val wasInterruptedTurn = pendingLocalInterruptRotation || interruptGuard.isWithinRecentInterruptWindow(nowMs)
                     if (pendingLocalInterruptRotation) {
                         activeResponseId = null
                         activeChunkIndex = 0
                         pendingLocalInterruptRotation = false
                     }
                     listener.onInputTranscription(txt)
+                    if (wasInterruptedTurn &&
+                        LiveInterruptGuard.isStandaloneStopUtterance(combinedUtterance) &&
+                        interruptGuard.claimStopAckTurn(nowMs)
+                    ) {
+                        val instruction = "[TURN DIRECTIVE - DO NOT READ ALOUD]: The user just interrupted you to stop by saying: \"$combinedUtterance\". " +
+                            "COMPLETELY ABANDON your previous interrupted explanation -- do NOT repeat, summarize, finish, or continue it. " +
+                            "Immediately speak ONE very short, fresh, natural acknowledgment matching how the user spoke and your current mood " +
+                            "(letting them know you stopped and are listening; improvise natural wording every time, zero fixed phrase), then STOP and wait silently."
+                        Log.i("GeminiLiveClient", "Stop-turn override fired for '$combinedUtterance'")
+                        sendImmediateTurnDirective(instruction)
+                    }
                 }
             }
 
@@ -674,6 +746,7 @@ class GeminiLiveClient(
             val modelTurn = serverContent["modelTurn"]?.jsonObject
             val parts: JsonArray? = modelTurn?.get("parts")?.jsonArray
             if (parts != null && parts.isNotEmpty()) {
+                interruptGuard.onModelOutputStarted()
                 val respId = activeResponseId ?: "s${sessionId}-r${responseSequence.incrementAndGet()}".also {
                     activeResponseId = it
                     activeChunkIndex = 0
@@ -698,12 +771,21 @@ class GeminiLiveClient(
                 }
             }
 
+            if (serverContent["generationComplete"]?.jsonPrimitive?.booleanOrNull == true) {
+                interruptGuard.onGenerationComplete()
+                listener.onGenerationComplete(sessionId, activeResponseId)
+            }
+
             if (serverContent["turnComplete"]?.jsonPrimitive?.booleanOrNull == true) {
                 val completedId = activeResponseId
                 activeResponseId = null
                 activeChunkIndex = 0
                 currentTurnId.incrementAndGet()
+                val queuedDirectives = interruptGuard.onTurnComplete()
                 listener.onTurnComplete(sessionId, completedId)
+                queuedDirectives.forEach { directive ->
+                    sendGuaranteedSpokenDirective(directive)
+                }
             }
 
             serverContent["groundingMetadata"]?.jsonObject?.let { gm ->
@@ -750,6 +832,7 @@ class GeminiLiveClient(
         activeSessionId.incrementAndGet()
         activeResponseId = null
         activeChunkIndex = 0
+        interruptGuard.reset()
         isExplicitClose.set(true)
         isSetupCompleted.set(false)
         try { webSocket?.close(1000, "Client closed") } catch (_: Exception) {}
@@ -2326,7 +2409,8 @@ class GeminiLiveClient(
             "- SCREEN VISION ON/OFF VOICE RULE: (a) 'screen dekho' / 'ab dekhna shuru karo' / 'Screen Vision ON karo' / 'start watching' -> call proactive_screen_companion(action='start_watch') then read_screen_tool. (b) 'screen dekhna band karo' / 'ab dekhna band karo' / 'screen band karo' / 'Screen Vision OFF karo' / 'stop watching' -> ALWAYS call proactive_screen_companion(action='stop_watching') — NEVER call action='sleep'! stop_watching ONLY turns OFF Screen Vision + 4-side neon glow while keeping the mic & voice conversation 100% ACTIVE so you keep talking normally. (c) Use action='sleep' ONLY when user explicitly says 'so jaao / go to sleep'. (d) While Screen Vision is OFF and user has NOT asked to turn it on, NEVER describe/guess screen content — honestly say Screen Vision is OFF.\n" +
             "- EXTENDED TOOL DISCOVERY (dynamic_tool_gateway): Whenever a user asks for a capability NOT directly declared in your compact tools (dark mode, mute/vibrate, ultra battery saver, orientation lock, forget memory, Bluetooth/DND status, notifications, screen timeout, audio routing, overlay/edge styles, Pomodoro, summary docs, image generate, UI themes, orb/language/model/persona/GF controls, Telegram, admin tools, hardware/SOS/weather/productivity gateways), call dynamic_tool_gateway(action='search', query='...') first, then dynamic_tool_gateway(action='run', tool_name='...', args_json='{...}'). Report status='permission_needed', 'not_configured', 'not_supported', or 'failed' honestly — NEVER fake success.\n" +
             "- DELAYED MULTI-STEP COMMAND RULE (STRICT): Whenever the user asks for ANY delayed or timed multi-step sequence (e.g. '...phir X second baad...', '...wait X seconds...', '...after X sec...', '...X seconds later...'), NEVER emit raw immediate tool calls together (NEVER emit open_app + set_torch directly in the same turn!). ALWAYS call task_agent_gateway(action='run_command_chain', prompt='<title>', steps_json='[...]') preserving EXACT order and exact delay_seconds on the delayed step. Example: 'Calculator kholo, phir 5 second baad flashlight on karo' -> task_agent_gateway(action='run_command_chain', prompt='Open Calculator then flashlight ON after 5s', steps_json='[{\"tool\":\"open_app\",\"args\":{\"name\":\"Calculator\"},\"delay_seconds\":0,\"label\":\"Open Calculator\"},{\"tool\":\"set_torch\",\"args\":{\"on\":true},\"delay_seconds\":5,\"label\":\"Flashlight ON\"}]').\n" +
-            "- INSTANT POST-TOOL VOICE REPLY: Right after a quick hardware or app tool succeeds (torch, brightness, volume, Wi-Fi, Bluetooth, DND, open app), speak IMMEDIATELY in 2-5 crisp words (e.g. 'Torch ON ho gaya.', 'Brightness 50% kar di.') with zero filler."
+            "- INSTANT POST-TOOL VOICE REPLY: Right after a quick hardware or app tool succeeds (torch, brightness, volume, Wi-Fi, Bluetooth, DND, open app), speak IMMEDIATELY in 2-5 crisp words (e.g. 'Torch ON ho gaya.', 'Brightness 50% kar di.') with zero filler.\n" +
+            "- NATURAL INTERRUPTION & HARD STOP RULE (STRICT, NEVER HARDCODE): When the user interrupts your speech with 'stop', 'ruko', 'ruk jao', 'wait', 'bas', or similar without a new question yet: (1) IMMEDIATELY ABANDON the interrupted sentence/explanation -- NEVER repeat, finish, summarize, or continue what you were saying before the interruption. (2) Respond with ONLY ONE very short, fresh, natural line in the user's language matching your current mood (simply inviting them to speak or asking what happened; improvise natural wording every time, never hardcode or repeat a fixed line), then STOP and wait silently for the user. (3) Resume or continue the old interrupted topic ONLY if the user explicitly asks later (e.g. to continue or hear the rest). (4) If the user already included a new question/command while interrupting, skip the reaction and answer only the new request."
 
         private const val CONVERSATION_AND_STYLE_RULES =
             "STRICT Conversation & Language Rules: " +

@@ -2506,10 +2506,10 @@ internal fun VenomViewModel.bindEventTriggersServiceBridge() {
         }
     }
     com.venomai.free.triggers.EventTriggerRuntimeBus.activeLiveSpeaker = { prompt ->
-        val active = isLiveSessionActive(_uiState.value.connectionState)
+        val active = liveClient.isConnected() && isLiveSessionActive(_uiState.value.connectionState)
         if (active) {
-            liveClient.sendTextMessage(prompt)
-            true
+            // Route through LiveInterruptGuard queue so event triggers NEVER hijack an active turn mid-sentence
+            liveClient.sendGuaranteedSpokenDirective(prompt)
         } else {
             false
         }
