@@ -322,7 +322,7 @@ class LiveAudioEngine(
             Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
             val chunkBuffer = ByteArray(CAPTURE_CHUNK_BYTES)
             val silenceChunk = ByteArray(CAPTURE_CHUNK_BYTES)
-            val bargePreBuffer = ArrayDeque<ByteArray>(6)
+            val bargePreBuffer = ArrayDeque<ByteArray>(12)
             val echoTailPreBuffer = ArrayDeque<ByteArray>(3)
             var bargeInConfirmFrames = 0
             var bargeInVoicedFrames = 0
@@ -458,7 +458,7 @@ class LiveAudioEngine(
                                 onInputAmplitude(0f)
                                 if (wasStreamingUserSpeech) {
                                     postSpeechSilenceFrames++
-                                    if (postSpeechSilenceFrames <= 8) {
+                                    if (postSpeechSilenceFrames <= 4) {
                                         onPcmCaptured(if (read == CAPTURE_CHUNK_BYTES) silenceChunk else ByteArray(read))
                                     } else {
                                         // User finished interrupting speech -> release hold & signal turn end immediately
@@ -1228,7 +1228,7 @@ class LiveAudioEngine(
         // Drop residual server audio packets briefly (420ms) after local barge-in; auto-cleared immediately on new responseId
         private const val BARGE_IN_DROP_HOLD_MS = 420L
         // Keep up to 5 frames (200ms) pre-speech buffer so interrupting opening syllables are never clipped
-        private const val MAX_PRE_BUFFER_FRAMES = 5
+        private const val MAX_PRE_BUFFER_FRAMES = 12
         private const val BARGE_IN_COOLDOWN_MS = 480L
         // 10 * 40ms = 400ms rolling pre-buffer so opening syllables are never clipped
         private const val IDLE_PRE_BUFFER_FRAMES = 10
@@ -1254,15 +1254,15 @@ class LiveAudioEngine(
         ): Boolean {
             if (!analysis.isSpeechCandidate || analysis.isTransientImpulse) return false
             var minRms = if (antiSelfInterruptGuard) {
-                maxOf(sensitivity.minRmsFloor * 0.76f, analysis.noiseFloor * 2.15f)
+                maxOf(sensitivity.minRmsFloor * 0.58f, analysis.noiseFloor * 1.70f)
             } else {
-                maxOf(sensitivity.minRmsFloor * 0.62f, analysis.noiseFloor * 1.85f)
+                maxOf(sensitivity.minRmsFloor * 0.50f, analysis.noiseFloor * 1.55f)
             }
             // Adaptive echo-ratio protection when hardware AEC is unavailable on loudspeaker
             if (antiSelfInterruptGuard && !aecActive && speakerOutputRms > 0.04f) {
-                minRms = maxOf(minRms, speakerOutputRms * 0.65f)
+                minRms = maxOf(minRms, speakerOutputRms * 0.48f)
             }
-            val minConf = if (antiSelfInterruptGuard) 0.52f else 0.42f
+            val minConf = if (antiSelfInterruptGuard) 0.44f else 0.38f
             return analysis.rms >= minRms && analysis.speechConfidence >= minConf
         }
 
