@@ -259,8 +259,8 @@ object TimedActionSchedulerEngine {
                 succeeded.add(step.label)
             }
 
-            // Short UI settle pause between consecutive app/UI steps
-            if (stepNum < total && steps[stepNum].delayBeforeSeconds <= 0) {
+            // Short UI settle pause between consecutive app/UI steps (skip right after pure delay steps)
+            if (!isPureDelayStep && stepNum < total && steps[stepNum].delayBeforeSeconds <= 0) {
                 delayFn(800L)
             }
         }
