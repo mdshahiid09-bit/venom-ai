@@ -1154,6 +1154,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onToggleAntiSelfInterrupt = { viewModel.toggleAntiSelfInterruptGuard(it) },
                     onSelectSensitivity = { viewModel.selectBargeInSensitivity(it) },
                     onSelectCooldownMs = { viewModel.setBargeInCooldownMs(it) },
+                    onSelectGateMode = { viewModel.setBargeInGateMode(it) },
                     onManualInterruptNow = { viewModel.manualInterruptCurrentSpeech() },
                     onRefreshTelemetry = { viewModel.refreshInterruptTelemetry() },
                     onResetTelemetry = { viewModel.resetInterruptTelemetry() }

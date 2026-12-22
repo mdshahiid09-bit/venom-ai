@@ -89,6 +89,9 @@ class SecurePreferences(context: Context) {
         val bargeIn = configPrefs.getBoolean(KEY_BARGE_IN, true)
         val antiSelfInterrupt = configPrefs.getBoolean(KEY_ANTI_SELF_INTERRUPT, true)
         val bargeSensitivity = BargeInSensitivity.fromId(configPrefs.getString(KEY_BARGE_SENSITIVITY, "balanced"))
+        val bargeGateMode = com.venomai.free.data.live.BargeInGateMode.fromId(
+            configPrefs.getString(KEY_BARGE_GATE_MODE, com.venomai.free.data.live.BargeInGateMode.DUAL_GATE_SMART.id)
+        )
         val bargeCooldownMs = configPrefs.getInt(KEY_BARGE_COOLDOWN_MS, 850).coerceIn(400, 1500)
         val loudspeaker = configPrefs.getBoolean(KEY_LOUDSPEAKER, true)
         val vadSilenceMs = configPrefs.getInt(KEY_VAD_SILENCE_MS, 400)
@@ -126,6 +129,7 @@ class SecurePreferences(context: Context) {
             bargeInEnabled = bargeIn,
             antiSelfInterruptGuardEnabled = antiSelfInterrupt,
             bargeInSensitivity = bargeSensitivity,
+            bargeInGateMode = bargeGateMode,
             bargeInCooldownMs = bargeCooldownMs,
             loudspeakerEnabled = loudspeaker,
             vadSilenceMs = vadSilenceMs,
@@ -269,6 +273,7 @@ class SecurePreferences(context: Context) {
             .putBoolean(KEY_BARGE_IN, settings.bargeInEnabled)
             .putBoolean(KEY_ANTI_SELF_INTERRUPT, settings.antiSelfInterruptGuardEnabled)
             .putString(KEY_BARGE_SENSITIVITY, settings.bargeInSensitivity.id)
+            .putString(KEY_BARGE_GATE_MODE, settings.bargeInGateMode.id)
             .putInt(KEY_BARGE_COOLDOWN_MS, settings.bargeInCooldownMs)
             .putBoolean(KEY_LOUDSPEAKER, settings.loudspeakerEnabled)
             .putInt(KEY_VAD_SILENCE_MS, settings.vadSilenceMs)
@@ -897,6 +902,7 @@ class SecurePreferences(context: Context) {
         private const val KEY_BARGE_IN = "gemini_barge_in"
         private const val KEY_ANTI_SELF_INTERRUPT = "venom_anti_self_interrupt"
         private const val KEY_BARGE_SENSITIVITY = "venom_barge_sensitivity"
+        private const val KEY_BARGE_GATE_MODE = "venom_barge_gate_mode"
         private const val KEY_BARGE_COOLDOWN_MS = "venom_barge_cooldown_ms"
         private const val KEY_LOUDSPEAKER = "venom_loudspeaker_enabled"
         private const val KEY_VAD_SILENCE_MS = "venom_vad_silence_ms"

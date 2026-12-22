@@ -2568,6 +2568,14 @@ internal fun VenomViewModel.setBargeInCooldownMsImpl(cooldownMs: Int) {
     }
 }
 
+internal fun VenomViewModel.setBargeInGateModeImpl(mode: com.venomai.free.data.live.BargeInGateMode) {
+    audioEngine.setBargeInGateMode(mode)
+    updateSettings("Barge-In mode: ${mode.label}") {
+        it.copy(bargeInGateMode = mode)
+    }
+    _uiState.update { it.copy(interruptTelemetry = audioEngine.currentInterruptTelemetry()) }
+}
+
 
 internal fun VenomViewModel.manualInterruptCurrentSpeechImpl() {
     lastInterruptHandledMs = System.currentTimeMillis()
