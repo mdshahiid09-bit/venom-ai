@@ -124,7 +124,7 @@ class GeminiLiveClient(
             listener.onError("Gemini API key is missing. Add your key in Settings.")
             return
         }
-        val voiceCheck = girlfriendMode.resolveActiveVoice(settings.voiceName)
+        val voiceCheck = com.venomai.free.data.model.VoiceCatalog.validateVoice(com.venomai.free.data.model.VoiceCatalog.resolveSafeFemaleVoiceId(if (girlfriendMode.enabled) girlfriendMode.femaleVoiceId else settings.voiceName))
         if (voiceCheck.isFailure) {
             listener.onError(voiceCheck.exceptionOrNull()?.message ?: "Selected voice is not supported by Gemini Live.")
             return
@@ -237,8 +237,8 @@ class GeminiLiveClient(
         val pinnedPriorityBlock = buildString {
             val langPref = NoiseTranscriptFilter.resolveEffectiveLanguage(settings.preferredLanguageId, settings.languageCode)
             activeSelectedLanguage = langPref
-            val effectiveVenomFemale = girlfriendMode.enabled ||
-                !settings.venomGender.equals("male", ignoreCase = true)
+            // PERMANENT APP-WIDE FEMALE-ONLY VOICE & PRONOUN LOCK (eliminates male/female glitch flips)
+            val effectiveVenomFemale = true
             val userGenderLower = userProfile.gender.trim().lowercase()
             val selfPronounRule = if (effectiveVenomFemale) {
                 "YOU ARE FEMALE: ALWAYS use feminine Hindi/Hinglish self-verbs & pronouns ('main kar rahi hoon', 'main bol rahi hoon', 'main dekh rahi hoon', 'main bata rahi hoon', 'main samajh gayi', 'meri'). NEVER say 'kar raha hoon', 'bol raha hoon', or 'samajh gaya'."
@@ -298,11 +298,9 @@ class GeminiLiveClient(
             put("setup", buildJsonObject {
                 put("model", modelPath)
                 // IRONCLAD FEMALE VOICE LOCK: Whenever Girlfriend Mode is enabled, NEVER fall back to a male voice!
-                val safeVoiceName = if (girlfriendMode.enabled) {
-                    com.venomai.free.data.model.GirlfriendVoiceEngine.resolveLockedFemaleVoiceId(girlfriendMode.femaleVoiceId)
-                } else {
-                    girlfriendMode.resolveActiveVoice(settings.voiceName).getOrNull()?.id ?: settings.voiceName
-                }
+                val safeVoiceName = com.venomai.free.data.model.VoiceCatalog.resolveSafeFemaleVoiceId(
+                    if (girlfriendMode.enabled) girlfriendMode.femaleVoiceId else settings.voiceName
+                )
                 put("generationConfig", buildJsonObject {
                     put("responseModalities", buildJsonArray { add(JsonPrimitive("AUDIO")) })
                     // Gemini 3.8 Live & 4 Live use calibrated native-audio defaults; only set temperature on legacy/non-compat models
