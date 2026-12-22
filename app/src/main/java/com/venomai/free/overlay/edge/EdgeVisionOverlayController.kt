@@ -26,7 +26,22 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -110,6 +125,11 @@ object EdgeGlowStateGuard {
         durationMs: Long,
         overrideChanged: Boolean
     ): Boolean = !alreadyShowingAttached || durationMs > 0L || overrideChanged
+
+    fun shouldShowWatchingPill(
+        isPersistentScreenVision: Boolean,
+        isOverlayShowing: Boolean
+    ): Boolean = isPersistentScreenVision && isOverlayShowing
 }
 
 object EdgeVisionOverlayController {
@@ -127,6 +147,7 @@ object EdgeVisionOverlayController {
     private var autoHideJob: Job? = null
     private val screenGeometryFlow = MutableStateFlow(ScreenEdgeGeometry())
     private val previewOverrideStyleIdFlow = MutableStateFlow<String?>(null)
+    private val showWatchingPillFlow = MutableStateFlow(false)
     @Volatile
     var lastError: String? = null
         private set
@@ -141,6 +162,7 @@ object EdgeVisionOverlayController {
      * Stays smoothly animated around all 4 physical edges until [hide] is called.
      */
     fun showPersistentForScreenVision(context: Context): Boolean {
+        showWatchingPillFlow.value = true
         return show(context = context, durationMs = 0L, overrideStyleId = null, forceShow = true)
     }
 
@@ -151,6 +173,9 @@ object EdgeVisionOverlayController {
         forceShow: Boolean = false
     ): Boolean {
         val appCtx = context.applicationContext
+        if (durationMs > 0L || !forceShow) {
+            showWatchingPillFlow.value = false
+        }
         EdgeVisionRepository.init(appCtx)
         val settings = EdgeVisionRepository.settingsFlow.value
         if (!forceShow && !settings.enabled && overrideStyleId == null) return false
@@ -219,10 +244,15 @@ object EdgeVisionOverlayController {
                     val cfg by EdgeVisionRepository.settingsFlow.collectAsState()
                     val overrideId by previewOverrideStyleIdFlow.collectAsState()
                     val geometry by screenGeometryFlow.collectAsState()
+                    val showPill by showWatchingPillFlow.collectAsState()
                     EdgeNeonOverlayCanvas(
                         settings = cfg,
                         overrideStyleId = overrideId,
-                        geometry = geometry
+                        geometry = geometry,
+                        showWatchingPill = EdgeGlowStateGuard.shouldShowWatchingPill(
+                            isPersistentScreenVision = showPill,
+                            isOverlayShowing = true
+                        )
                     )
                 }
             }
@@ -338,6 +368,7 @@ object EdgeVisionOverlayController {
         autoHideJob?.cancel()
         autoHideJob = null
         previewOverrideStyleIdFlow.value = null
+        showWatchingPillFlow.value = false
         mainHandler.post {
             val view = edgeView
             val owner = lifecycleOwner
@@ -568,7 +599,8 @@ private fun isInfinityMode(mode: EdgeMotionMode): Boolean = when (mode) {
 private fun EdgeNeonOverlayCanvas(
     settings: EdgeVisionSettings,
     overrideStyleId: String?,
-    geometry: ScreenEdgeGeometry
+    geometry: ScreenEdgeGeometry,
+    showWatchingPill: Boolean = false
 ) {
     // Render immediately visible on frame 1 so overlays never stall at alpha=0 on OEM/reduced-motion devices.
     val visible = true
@@ -636,7 +668,8 @@ private fun EdgeNeonOverlayCanvas(
         enter = fadeIn(tween(180)),
         exit = fadeOut(tween(220))
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
             if (w <= 0f || h <= 0f) return@Canvas
@@ -832,6 +865,40 @@ private fun EdgeNeonOverlayCanvas(
                     alpha = ringAlpha,
                     style = Stroke(width = strokePx * 0.85f, cap = StrokeCap.Round)
                 )
+            }
+        }
+            if (showWatchingPill) {
+                val cutoutBottomDp = with(density) {
+                    val cBottom = geometry.topCutoutRect?.bottom ?: 0
+                    if (cBottom > 0) (cBottom.toDp() + 8.dp) else 10.dp
+                }
+                val accent = baseColors.firstOrNull() ?: Color(0xFF00E5FF)
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .padding(top = cutoutBottomDp.coerceAtLeast(10.dp))
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color(0xD90A0F1A))
+                        .border(1.dp, accent.copy(alpha = 0.72f), RoundedCornerShape(999.dp))
+                        .padding(horizontal = 12.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF10B981).copy(alpha = pulse.coerceIn(0.45f, 1f)))
+                    )
+                    Text(
+                        text = "Watching Screen",
+                        color = Color(0xFFF1F5F9),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                }
             }
         }
     }

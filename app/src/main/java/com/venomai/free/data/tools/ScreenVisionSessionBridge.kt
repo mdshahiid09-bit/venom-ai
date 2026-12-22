@@ -1,0 +1,435 @@
+package com.venomai.free.data.tools
+
+import android.app.KeyguardManager
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
+import android.util.Log
+import com.venomai.free.automation.ScreenVisionPrivacyGuard
+import com.venomai.free.automation.ThermalCoolingEngine
+import com.venomai.free.data.live.GeminiLiveClient
+import com.venomai.free.overlay.edge.EdgeVisionOverlayController
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * Pure-JVM FIFO audio buffer used during Wake Word -> Gemini Live WebSocket handshake
+ * so commands spoken in the same breath after "Hey Venom" are never dropped.
+ */
+class PreReadyAudioBuffer(
+    private val maxBytes: Int = DEFAULT_MAX_BYTES // ~2.5s @ 16kHz 16-bit mono PCM (32,000 B/s)
+) {
+    private val lock = Any()
+    private val chunks = ArrayDeque<ByteArray>()
+    private var totalBytes = 0
+
+    fun enqueue(pcmChunk: ByteArray) {
+        if (pcmChunk.isEmpty()) return
+        synchronized(lock) {
+            val copy = pcmChunk.copyOf()
+            if (copy.size >= maxBytes) {
+                chunks.clear()
+                chunks.addLast(copy.copyOfRange(copy.size - maxBytes, copy.size))
+                totalBytes = maxBytes
+                return
+            }
+            while (totalBytes + copy.size > maxBytes && chunks.isNotEmpty()) {
+                val dropped = chunks.removeFirst()
+                totalBytes -= dropped.size
+            }
+            chunks.addLast(copy)
+            totalBytes += copy.size
+        }
+    }
+
+    fun drainAll(): List<ByteArray> = synchronized(lock) {
+        val out = ArrayList<ByteArray>(chunks.size)
+        while (chunks.isNotEmpty()) {
+            out.add(chunks.removeFirst())
+        }
+        totalBytes = 0
+        out
+    }
+
+    fun clear() = synchronized(lock) {
+        chunks.clear()
+        totalBytes = 0
+    }
+
+    fun bufferedBytes(): Int = synchronized(lock) { totalBytes }
+
+    companion object {
+        const val DEFAULT_MAX_BYTES = 80_000 // 2.5 seconds @ 16kHz mono 16-bit PCM
+    }
+}
+
+enum class ScreenVisionVoiceAction {
+    START_WATCH,
+    STOP_WATCHING,
+    SLEEP,
+    DESCRIBE_SCREEN,
+    STATUS,
+    UNKNOWN
+}
+
+data class ScreenVisionGateDecision(
+    val allowed: Boolean,
+    val shouldHideOverlay: Boolean,
+    val shouldAutoPause: Boolean,
+    val reason: String
+)
+
+/**
+ * Pure-JVM policy & intent parser shared by WakeWordForegroundService and VenomViewModel.
+ */
+object ScreenVisionPolicyHelper {
+
+    fun parseAction(rawAction: String?): ScreenVisionVoiceAction {
+        val norm = rawAction?.trim()?.lowercase().orEmpty()
+        return when (norm) {
+            "start_watch", "start", "on", "enable", "wake_up", "wake", "resume", "watch" ->
+                ScreenVisionVoiceAction.START_WATCH
+            "stop_watching", "privacy_stop", "stop", "off", "disable", "pause" ->
+                ScreenVisionVoiceAction.STOP_WATCHING
+            "sleep" ->
+                ScreenVisionVoiceAction.SLEEP
+            "describe", "capture", "read", "read_screen" ->
+                ScreenVisionVoiceAction.DESCRIBE_SCREEN
+            "status" ->
+                ScreenVisionVoiceAction.STATUS
+            else ->
+                ScreenVisionVoiceAction.UNKNOWN
+        }
+    }
+
+    fun evaluateWatchGate(
+        isDeviceLocked: Boolean,
+        sensitiveAppLabel: String?,
+        accessibilityRunning: Boolean,
+        remoteDisabled: Boolean = false,
+        manualOffLock: Boolean = false
+    ): ScreenVisionGateDecision {
+        return when {
+            remoteDisabled -> ScreenVisionGateDecision(
+                allowed = false,
+                shouldHideOverlay = true,
+                shouldAutoPause = true,
+                reason = "Screen Vision is paused globally by runtime policy."
+            )
+            manualOffLock -> ScreenVisionGateDecision(
+                allowed = false,
+                shouldHideOverlay = true,
+                shouldAutoPause = false,
+                reason = "Screen Vision is currently turned OFF."
+            )
+            isDeviceLocked -> ScreenVisionGateDecision(
+                allowed = false,
+                shouldHideOverlay = true,
+                shouldAutoPause = true,
+                reason = "Screen Vision paused while the phone is locked."
+            )
+            !sensitiveAppLabel.isNullOrBlank() -> ScreenVisionGateDecision(
+                allowed = false,
+                shouldHideOverlay = true,
+                shouldAutoPause = true,
+                reason = "Screen Vision paused for privacy on $sensitiveAppLabel."
+            )
+            !accessibilityRunning -> ScreenVisionGateDecision(
+                allowed = false,
+                shouldHideOverlay = true,
+                shouldAutoPause = false,
+                reason = "Accessibility Service permission is needed before Screen Vision can capture the screen."
+            )
+            else -> ScreenVisionGateDecision(
+                allowed = true,
+                shouldHideOverlay = false,
+                shouldAutoPause = false,
+                reason = "Screen Vision active."
+            )
+        }
+    }
+
+    /**
+     * Full parity with Main App Live session: Google Search stays enabled on normal Live connects
+     * and disables only when falling back after a quota/compatibility error.
+     */
+    fun shouldEnableGoogleSearch(isFallbackRetry: Boolean): Boolean = !isFallbackRetry
+
+    /**
+     * Prevents looping permission prompts inside Wake Word sessions.
+     */
+    fun shouldPromptPermissionOnce(
+        permissionKey: String,
+        alreadyPrompted: MutableSet<String>
+    ): Boolean {
+        if (permissionKey.isBlank()) return false
+        return alreadyPrompted.add(permissionKey)
+    }
+}
+
+/**
+ * Shared Screen Vision controller usable directly from WakeWordForegroundService (even when
+ * MainActivity is closed) and synchronized with EdgeVisionOverlayController + ScreenVisionPrivacyGuard.
+ */
+object ScreenVisionSessionBridge {
+    private const val TAG = "ScreenVisionBridge"
+
+    fun isDeviceLockedOrScreenOff(context: Context): Boolean {
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val screenOn = runCatching { pm?.isInteractive != false }.getOrDefault(true)
+        if (!screenOn) return true
+        val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        return runCatching { km?.isKeyguardLocked == true }.getOrDefault(false)
+    }
+
+    fun launchAccessibilitySettingsOnce(
+        context: Context,
+        alreadyPrompted: MutableSet<String>
+    ): Boolean {
+        if (!ScreenVisionPolicyHelper.shouldPromptPermissionOnce("accessibility_screen_vision", alreadyPrompted)) {
+            return false
+        }
+        return runCatching {
+            val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            true
+        }.getOrElse { e ->
+            Log.w(TAG, "Unable to open Accessibility settings from background", e)
+            false
+        }
+    }
+
+    fun launchOverlayPermissionOnce(
+        context: Context,
+        alreadyPrompted: MutableSet<String>
+    ): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context)) return false
+        if (!ScreenVisionPolicyHelper.shouldPromptPermissionOnce("overlay_screen_vision", alreadyPrompted)) {
+            return false
+        }
+        return runCatching {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                android.net.Uri.parse("package:${context.packageName}")
+            ).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            true
+        }.getOrElse { e ->
+            Log.w(TAG, "Unable to open Overlay permission settings", e)
+            false
+        }
+    }
+
+    fun stopAndHide(liveClient: GeminiLiveClient? = null) {
+        ScreenVisionPrivacyGuard.userManualOffLock = true
+        ScreenVisionPrivacyGuard.userScreenVisionEnabled = false
+        ScreenVisionPrivacyGuard.pausedSensitiveApp = null
+        liveClient?.isVideoStreamingAllowed = false
+        EdgeVisionOverlayController.hide()
+    }
+
+    fun autoPauseForPrivacyOrLock(liveClient: GeminiLiveClient? = null, sensitiveAppLabel: String? = null) {
+        if (!sensitiveAppLabel.isNullOrBlank()) {
+            ScreenVisionPrivacyGuard.pausedSensitiveApp = sensitiveAppLabel
+        }
+        liveClient?.isVideoStreamingAllowed = false
+        EdgeVisionOverlayController.hide()
+    }
+
+    fun handleWakeWordCompanionAction(
+        context: Context,
+        rawAction: String?,
+        liveClient: GeminiLiveClient?,
+        alreadyPrompted: MutableSet<String>,
+        onStartCapture: () -> Unit,
+        onStopCapture: () -> Unit,
+        onSleepRequested: () -> Unit
+    ): ToolExecutionResult {
+        return when (ScreenVisionPolicyHelper.parseAction(rawAction)) {
+            ScreenVisionVoiceAction.START_WATCH -> {
+                val accRunning = VenomAccessibilityService.isRunning()
+                val currentApp = if (accRunning) {
+                    runCatching { VenomAccessibilityService.captureActiveAppBrief(context) }.getOrDefault("")
+                } else ""
+                val sensitive = ScreenVisionPrivacyGuard.detectSensitiveApp(currentApp)
+                val gate = ScreenVisionPolicyHelper.evaluateWatchGate(
+                    isDeviceLocked = isDeviceLockedOrScreenOff(context),
+                    sensitiveAppLabel = sensitive,
+                    accessibilityRunning = accRunning,
+                    remoteDisabled = ScreenVisionPrivacyGuard.remoteScreenVisionDisabled,
+                    manualOffLock = false
+                )
+                if (!gate.allowed) {
+                    if (!accRunning) {
+                        val opened = launchAccessibilitySettingsOnce(context, alreadyPrompted)
+                        val hint = if (opened) {
+                            "Screen Vision needs Accessibility Service permission. I opened the settings screen once — please enable Venom Accessibility Service and try again."
+                        } else {
+                            "Screen Vision needs Accessibility Service permission. Enable Venom Accessibility Service in Android Settings, then say 'screen vision on'."
+                        }
+                        return ToolExecutionResult(hint, "Accessibility required", isError = true)
+                    }
+                    autoPauseForPrivacyOrLock(liveClient, sensitive)
+                    return ToolExecutionResult(gate.reason, "Screen Vision paused", isError = false)
+                }
+
+                ScreenVisionPrivacyGuard.userManualOffLock = false
+                ScreenVisionPrivacyGuard.userScreenVisionEnabled = true
+                ScreenVisionPrivacyGuard.pausedSensitiveApp = null
+                ThermalCoolingEngine.screenVisionThermalPaused = false
+                liveClient?.isVideoStreamingAllowed = true
+                val overlayOk = EdgeVisionOverlayController.showPersistentForScreenVision(context)
+                if (!overlayOk) {
+                    launchOverlayPermissionOnce(context, alreadyPrompted)
+                }
+                liveClient?.injectSilentContext(
+                    "[SCREEN VISION ON]: Real frame capture and the 4-side neon border with 'Watching Screen' pill are active. Describe only what appears in live frames."
+                )
+                onStartCapture()
+                ToolExecutionResult(
+                    responseText = if (overlayOk) {
+                        "Screen vision started. Watching your screen with the 4-side neon border active."
+                    } else {
+                        "Screen vision started. Grant Display Over Other Apps permission once to show the 4-side neon border."
+                    },
+                    chatNotice = "Screen Vision ON"
+                )
+            }
+
+            ScreenVisionVoiceAction.STOP_WATCHING -> {
+                onStopCapture()
+                stopAndHide(liveClient)
+                liveClient?.injectSilentContext(
+                    "[SCREEN VISION OFF]: User stopped Screen Vision. Only screen watching and neon border are OFF; microphone stays fully active. Do not guess screen content."
+                )
+                ToolExecutionResult("Screen vision stopped.", "Screen Vision OFF")
+            }
+
+            ScreenVisionVoiceAction.SLEEP -> {
+                onStopCapture()
+                autoPauseForPrivacyOrLock(liveClient)
+                onSleepRequested()
+                ToolExecutionResult("Going to sleep now.", "Sleeping")
+            }
+
+            ScreenVisionVoiceAction.STATUS -> {
+                val acc = VenomAccessibilityService.isRunning()
+                val blocked = ScreenVisionPrivacyGuard.isScreenVisionBlocked()
+                val overlay = EdgeVisionOverlayController.isShowing()
+                ToolExecutionResult(
+                    "Screen Vision status: blocked=$blocked, overlayShowing=$overlay, accessibilityRunning=$acc, sensitiveApp=${ScreenVisionPrivacyGuard.pausedSensitiveApp ?: "none"}.",
+                    "Screen Vision status"
+                )
+            }
+
+            else -> ToolExecutionResult(
+                "Invalid action '${rawAction.orEmpty()}'. Use: start_watch, stop_watching, sleep, or status.",
+                "Invalid action",
+                isError = true
+            )
+        }
+    }
+
+    fun startWakeWordCaptureLoop(
+        context: Context,
+        scope: CoroutineScope,
+        getLiveClient: () -> GeminiLiveClient?,
+        isVisionWanted: () -> Boolean,
+        onLog: (String) -> Unit = {}
+    ): Job = scope.launch {
+        var lastSignature = 0L
+        var unchangedStreak = 0
+        var lastSensitiveApp: String? = null
+        var lastPausedLogged = false
+
+        while (isVisionWanted()) {
+            val client = getLiveClient()
+            if (client == null || !client.isConnected()) {
+                delay(1500L)
+                continue
+            }
+            val accRunning = VenomAccessibilityService.isRunning()
+            val locked = isDeviceLockedOrScreenOff(context)
+            val currentApp = if (!locked && accRunning) {
+                runCatching { VenomAccessibilityService.captureActiveAppBrief(context) }.getOrDefault("")
+            } else ""
+            val sensitive = if (!locked) ScreenVisionPrivacyGuard.detectSensitiveApp(currentApp) else null
+            val gate = ScreenVisionPolicyHelper.evaluateWatchGate(
+                isDeviceLocked = locked,
+                sensitiveAppLabel = sensitive,
+                accessibilityRunning = accRunning,
+                remoteDisabled = ScreenVisionPrivacyGuard.remoteScreenVisionDisabled,
+                manualOffLock = ScreenVisionPrivacyGuard.userManualOffLock
+            )
+
+            if (!gate.allowed) {
+                autoPauseForPrivacyOrLock(client, sensitive)
+                if (sensitive != lastSensitiveApp || !lastPausedLogged) {
+                    lastSensitiveApp = sensitive
+                    lastPausedLogged = true
+                    onLog("Auto-paused: ${gate.reason}")
+                    client.injectSilentContext("[PRIVACY AUTO-PAUSE]: ${gate.reason} Do NOT describe this screen.")
+                }
+                delay(2500L)
+                continue
+            }
+
+            if (lastPausedLogged) {
+                lastPausedLogged = false
+                lastSensitiveApp = null
+                ScreenVisionPrivacyGuard.pausedSensitiveApp = null
+                client.isVideoStreamingAllowed = true
+                EdgeVisionOverlayController.showPersistentForScreenVision(context)
+                onLog("Resumed Screen Vision after sensitive app/lock cleared")
+            }
+
+            client.isVideoStreamingAllowed = true
+            if (!EdgeVisionOverlayController.isShowing()) {
+                EdgeVisionOverlayController.showPersistentForScreenVision(context)
+            }
+
+            val jpeg = runCatching {
+                VenomAccessibilityService.captureScreenJpegFast(maxDim = 720, quality = 62)
+            }.getOrNull()
+            if (jpeg != null && jpeg.isNotEmpty()) {
+                var sig = jpeg.size.toLong() * 31L
+                val step = (jpeg.size / 32).coerceAtLeast(1)
+                var idx = 0
+                while (idx < jpeg.size) {
+                    sig = sig * 131L + (jpeg[idx].toInt() and 0xFF)
+                    idx += step
+                }
+                if (sig != lastSignature) {
+                    lastSignature = sig
+                    unchangedStreak = 0
+                    val sent = client.sendVideoFrame(jpeg, bypassCameraGate = false)
+                    if (sent) {
+                        val uiSummary = runCatching {
+                            VenomAccessibilityService.captureScreenSummary(maxElements = 55)
+                        }.getOrDefault("")
+                        if (uiSummary.isNotBlank()) {
+                            client.injectSilentContext("[LIVE SCREEN UI SUMMARY]:\n${uiSummary.take(2000)}")
+                        }
+                    }
+                } else {
+                    unchangedStreak++
+                }
+            }
+            val nextDelayMs = when {
+                unchangedStreak == 0 -> 2500L
+                unchangedStreak == 1 -> 5000L
+                unchangedStreak == 2 -> 8000L
+                else -> 12000L
+            }
+            delay(nextDelayMs)
+        }
+    }
+}

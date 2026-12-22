@@ -128,6 +128,10 @@ class WakeWordForegroundService : Service() {
     @Volatile private var activeWakeSessionId: String = ""
     @Volatile private var wakeLastRecordedUserTurn: String = ""
     private var connectTimeoutJob: Job? = null
+    private var wakeScreenVisionJob: Job? = null
+    private val wakeVisionActive = AtomicBoolean(false)
+    private val preReadyAudioBuffer = com.venomai.free.data.tools.PreReadyAudioBuffer()
+    private val promptedPermissionKeys = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
     @Volatile private var cachedModelDir: File? = null
     @Volatile private var isExplicitStop = false
@@ -144,13 +148,18 @@ class WakeWordForegroundService : Service() {
             when (intent?.action) {
                 Intent.ACTION_SCREEN_OFF -> {
                     isScreenLockedForVision = true
+                    // Auto-pause Screen Vision & hide 4-side neon border + Watching Screen pill immediately on lock
+                    wakeVisionActive.set(false)
+                    wakeScreenVisionJob?.cancel()
+                    wakeScreenVisionJob = null
+                    com.venomai.free.data.tools.ScreenVisionSessionBridge.autoPauseForPrivacyOrLock(liveClient)
                     if (!sessionInProgress.get()) {
                         isScreenPaused = true
                         WakeWordDebugTracker.log("SCREEN", "Screen OFF -> pausing Vosk & releasing mic")
                         wakeWordEngine?.stopListeningSync(WakeWordListeningStatus.PAUSED_FOR_LIVE)
                         WakeWordDebugTracker.setEngineStatus("PAUSED_SCREEN_OFF")
                     } else {
-                        WakeWordDebugTracker.log("SCREEN", "Screen OFF during awake session -> keeping voice-only alive (vision paused)")
+                        WakeWordDebugTracker.log("SCREEN", "Screen OFF during awake session -> Screen Vision & border paused, voice-only alive")
                     }
                 }
                 Intent.ACTION_USER_PRESENT -> {
@@ -780,6 +789,9 @@ class WakeWordForegroundService : Service() {
             onPcmCaptured = { pcm ->
                 if (liveSetupReady.get()) {
                     liveClient?.sendAudioChunk(pcm)
+                } else {
+                    // Buffer up to ~2.5s of commands spoken right after "Hey Venom" while WebSocket connects
+                    preReadyAudioBuffer.enqueue(pcm)
                 }
             },
             onInputAmplitude = { amp ->
@@ -809,6 +821,15 @@ class WakeWordForegroundService : Service() {
                 liveAiSpeaking.set(false)
                 // Open mic immediately so direct commands ("Hey Venom, WhatsApp kholo") execute with zero delay!
                 liveAudioEngine?.setMuted(false)
+                // Flush pre-ready PCM frames captured during handshake in exact FIFO order
+                val bufferedChunks = preReadyAudioBuffer.drainAll()
+                var flushedCount = 0
+                for (chunk in bufferedChunks) {
+                    if (liveClient?.sendAudioChunk(chunk) == true) flushedCount++
+                }
+                if (flushedCount > 0) {
+                    WakeWordDebugTracker.log("AUDIO", "Flushed $flushedCount pre-ready PCM chunks on setupComplete")
+                }
                 VenomOverlayController.setSessionPaused(false)
                 VenomOverlayController.updateStage(
                     stage = OverlayStage.LISTENING,
@@ -957,6 +978,48 @@ class WakeWordForegroundService : Service() {
                             )
                         } else try {
                             when {
+                                call.name == "proactive_screen_companion" -> {
+                                    val rawAction = call.args["action"]?.toString()?.trim('"')
+                                    com.venomai.free.data.tools.ScreenVisionSessionBridge.handleWakeWordCompanionAction(
+                                        context = this@WakeWordForegroundService,
+                                        rawAction = rawAction,
+                                        liveClient = liveClient,
+                                        alreadyPrompted = promptedPermissionKeys,
+                                        onStartCapture = {
+                                            wakeVisionActive.set(true)
+                                            wakeScreenVisionJob?.cancel()
+                                            wakeScreenVisionJob = com.venomai.free.data.tools.ScreenVisionSessionBridge.startWakeWordCaptureLoop(
+                                                context = this@WakeWordForegroundService,
+                                                scope = serviceScope,
+                                                getLiveClient = { liveClient },
+                                                isVisionWanted = { wakeVisionActive.get() && sessionInProgress.get() },
+                                                onLog = { msg -> WakeWordDebugTracker.log("VISION", msg) }
+                                            )
+                                        },
+                                        onStopCapture = {
+                                            wakeVisionActive.set(false)
+                                            wakeScreenVisionJob?.cancel()
+                                            wakeScreenVisionJob = null
+                                        },
+                                        onSleepRequested = {
+                                            if (isSleepingTransition.compareAndSet(false, true)) {
+                                                initiateGracefulSleep(settings)
+                                            }
+                                        }
+                                    )
+                                }
+                                call.name == "read_screen_tool" && !com.venomai.free.data.tools.VenomAccessibilityService.isRunning() -> {
+                                    val opened = com.venomai.free.data.tools.ScreenVisionSessionBridge.launchAccessibilitySettingsOnce(
+                                        this@WakeWordForegroundService,
+                                        promptedPermissionKeys
+                                    )
+                                    val msg = if (opened) {
+                                        "Screen reading needs Accessibility Service permission. I opened the settings screen once — please enable Venom Accessibility Service and ask again."
+                                    } else {
+                                        "Screen reading needs Accessibility Service permission. Enable Venom Accessibility Service in Android Settings first."
+                                    }
+                                    com.venomai.free.data.tools.ToolExecutionResult(msg, "Accessibility required", isError = true)
+                                }
                                 OverlayAiToolHandler.handles(call.name) -> {
                                     OverlayAiToolHandler.execute(
                                         context = this@WakeWordForegroundService,
@@ -977,12 +1040,18 @@ class WakeWordForegroundService : Service() {
                                 else -> toolsExecutor.execute(call.name, call.args)
                             }
                         } catch (err: Throwable) {
+                            WakeWordDebugTracker.log("TOOL", "Exception in ${call.name}(${call.args}): ${err.javaClass.simpleName}: ${err.message}", isError = true)
                             com.venomai.free.data.tools.ToolExecutionResult(
-                                responseText = "Tool error: ${err.message}",
-                                chatNotice = "Tool error",
+                                responseText = "Tool '${call.name}' failed: ${err.javaClass.simpleName}: ${err.message ?: "unexpected error"}",
+                                chatNotice = "${call.name} failed",
                                 isError = true
                             )
                         }
+                        WakeWordDebugTracker.log(
+                            "TOOL",
+                            "${call.name}(${call.args.toString().take(120)}) -> ${if (res.isError) "ERR" else "OK"}: ${res.responseText.take(140)}",
+                            isError = res.isError
+                        )
                         // Route rich visual results to floating HUD / Wake Word parity cards
                         val argMap = call.args.mapValues { (_, v) -> v.toString().trim('"') }
                         when (route) {
@@ -1187,7 +1256,7 @@ class WakeWordForegroundService : Service() {
             customInstructions = prefs?.loadCustomInstructions() ?: com.venomai.free.data.model.GlobalCustomInstructionsConfig(),
             girlfriendMode = prefs?.loadGirlfriendMode() ?: com.venomai.free.data.model.GirlfriendModeConfig(),
             licenseState = resolveEffectiveLicenseState(prefs),
-            includeGoogleSearch = false,
+            includeGoogleSearch = com.venomai.free.data.tools.ScreenVisionPolicyHelper.shouldEnableGoogleSearch(isFallbackRetry),
             pastSessionsDigest = compactRecall
         )
     }
@@ -1458,6 +1527,12 @@ class WakeWordForegroundService : Service() {
         sleepPromptFallbackJob = null
         sleepTimeoutJob?.cancel()
         sleepTimeoutJob = null
+        wakeVisionActive.set(false)
+        wakeScreenVisionJob?.cancel()
+        wakeScreenVisionJob = null
+        com.venomai.free.overlay.edge.EdgeVisionOverlayController.hide()
+        preReadyAudioBuffer.clear()
+        promptedPermissionKeys.clear()
         liveSetupReady.set(false)
         liveAiSpeaking.set(false)
         try { liveClient?.disconnect() } catch (_: Throwable) {}
@@ -1583,6 +1658,7 @@ class WakeWordForegroundService : Service() {
         }
         setPersistentWakeLock(false, refreshNotif = false)
         teardownLiveSession()
+        com.venomai.free.overlay.edge.EdgeVisionOverlayController.hide()
         VenomOverlayController.dismiss("service_destroy")
         VenomAssistantBridge.sessionActiveFlag.set(false)
         sessionInProgress.set(false)

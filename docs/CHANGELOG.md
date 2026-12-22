@@ -1,3 +1,10 @@
+## [1.0.378] - 2026-12-22 (`fix/wakeword-screenvision-parity`)
+### Added & Fixed
+- **Shared Screen Vision Bridge & Wake Word Full Parity (`ScreenVisionSessionBridge.kt`, `WakeWordForegroundService.kt`)**: Routed `proactive_screen_companion` (`start_watch`, `stop_watching`, `sleep`, `status`) directly inside `WakeWordForegroundService.onToolCalls` with zero MainActivity dependency, real frame streaming (`sendVideoFrame(jpeg, bypassCameraGate = false)`), once-only Accessibility/Overlay permission prompts (no generic error loops), full `includeGoogleSearch` parity on normal Wake Word sessions, exact tool/args/result logging in `WakeWordDebugTracker`, and `ACTION_SCREEN_OFF` / banking-UPI / service-destroy auto-pause + overlay cleanup.
+- **Pre-Ready Handshake Audio Buffer (`PreReadyAudioBuffer`)**: Buffers up to `~2.5s` (`80,000` bytes) of FIFO PCM frames during WebSocket handshake and flushes cleanly in `onSetupComplete` so commands spoken right after `"Hey Venom"` are never dropped.
+- **4-Side Neon Border + `"Watching Screen"` Pill (`EdgeVisionOverlayController.kt`)**: Added a sleek, touch-pass-through (`FLAG_NOT_TOUCHABLE | FLAG_NOT_FOCUSABLE`) `"Watching Screen"` status pill safely below the status bar/cutout synced to the exact same persistent show/hide lifecycle as the 4-side neon border.
+- **Unit Tests (`ScreenVisionSessionBridgeTest.kt`)**: Pure-JVM tests covering Screen Vision intent parsing, privacy/lock/banking gating, border+pill sync guard, FIFO buffer cap/flush, Google Search parity, and once-only permission prompt guard.
+
 ## [1.0.377] - 2026-12-22 (`fix/owner-voice-runtime-detection`)
 ### Fixed
 - **Owner Voice Silent-Drop Loop (`LiveAudioEngine.kt`, `VoiceGateStateMachine.kt`)**: Expanded the live verification window from `8` (`320ms`) to `14` (`560ms`) frames with `14` pre-buffer frames (eliminating infinite `"Speech too short (< 280ms)"` drops) and updated `VoiceGateStateMachine` to retain & grow the onset buffer up to `maxVerifyWindowFrames = 24` (`960ms`) on insufficient-speech rejections instead of sliding/cooling down forever.

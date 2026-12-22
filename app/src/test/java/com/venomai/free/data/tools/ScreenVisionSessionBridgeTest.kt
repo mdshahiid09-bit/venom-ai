@@ -1,0 +1,97 @@
+package com.venomai.free.data.tools
+
+import com.venomai.free.overlay.edge.EdgeGlowStateGuard
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ScreenVisionSessionBridgeTest {
+
+    @Test
+    fun parseAction_handlesStartStopSleepAndStatusAliases() {
+        assertEquals(ScreenVisionVoiceAction.START_WATCH, ScreenVisionPolicyHelper.parseAction("start_watch"))
+        assertEquals(ScreenVisionVoiceAction.START_WATCH, ScreenVisionPolicyHelper.parseAction("wake_up"))
+        assertEquals(ScreenVisionVoiceAction.STOP_WATCHING, ScreenVisionPolicyHelper.parseAction("stop_watching"))
+        assertEquals(ScreenVisionVoiceAction.STOP_WATCHING, ScreenVisionPolicyHelper.parseAction("privacy_stop"))
+        assertEquals(ScreenVisionVoiceAction.SLEEP, ScreenVisionPolicyHelper.parseAction("sleep"))
+        assertEquals(ScreenVisionVoiceAction.STATUS, ScreenVisionPolicyHelper.parseAction("status"))
+        assertEquals(ScreenVisionVoiceAction.UNKNOWN, ScreenVisionPolicyHelper.parseAction("bogus"))
+    }
+
+    @Test
+    fun evaluateWatchGate_allowsNormalAppBlocksLockedAndAutoPausesBanking() {
+        val allowed = ScreenVisionPolicyHelper.evaluateWatchGate(
+            isDeviceLocked = false,
+            sensitiveAppLabel = null,
+            accessibilityRunning = true
+        )
+        assertTrue(allowed.allowed)
+        assertFalse(allowed.shouldHideOverlay)
+        assertFalse(allowed.shouldAutoPause)
+
+        val locked = ScreenVisionPolicyHelper.evaluateWatchGate(
+            isDeviceLocked = true,
+            sensitiveAppLabel = null,
+            accessibilityRunning = true
+        )
+        assertFalse(locked.allowed)
+        assertTrue(locked.shouldHideOverlay)
+        assertTrue(locked.shouldAutoPause)
+
+        val banking = ScreenVisionPolicyHelper.evaluateWatchGate(
+            isDeviceLocked = false,
+            sensitiveAppLabel = "PhonePe (UPI)",
+            accessibilityRunning = true
+        )
+        assertFalse(banking.allowed)
+        assertTrue(banking.shouldHideOverlay)
+        assertTrue(banking.shouldAutoPause)
+        assertTrue(banking.reason.contains("PhonePe"))
+
+        val noAcc = ScreenVisionPolicyHelper.evaluateWatchGate(
+            isDeviceLocked = false,
+            sensitiveAppLabel = null,
+            accessibilityRunning = false
+        )
+        assertFalse(noAcc.allowed)
+        assertTrue(noAcc.shouldHideOverlay)
+        assertFalse(noAcc.shouldAutoPause)
+    }
+
+    @Test
+    fun watchingPillAndBorderStateStaySynced() {
+        assertTrue(EdgeGlowStateGuard.shouldShowWatchingPill(isPersistentScreenVision = true, isOverlayShowing = true))
+        assertFalse(EdgeGlowStateGuard.shouldShowWatchingPill(isPersistentScreenVision = true, isOverlayShowing = false))
+        assertFalse(EdgeGlowStateGuard.shouldShowWatchingPill(isPersistentScreenVision = false, isOverlayShowing = true))
+        assertFalse(EdgeGlowStateGuard.shouldShowWatchingPill(isPersistentScreenVision = false, isOverlayShowing = false))
+    }
+
+    @Test
+    fun preReadyAudioBufferCapsSafelyAndDrainsFifo() {
+        val buffer = PreReadyAudioBuffer(maxBytes = 10)
+        buffer.enqueue(byteArrayOf(1, 2, 3, 4))
+        buffer.enqueue(byteArrayOf(5, 6, 7, 8))
+        assertEquals(8, buffer.bufferedBytes())
+
+        // Adding 5 bytes exceeds 10 -> oldest chunk [1,2,3,4] evicted, keeps [5,6,7,8] + [9,10,11,12,13] = 9 bytes
+        buffer.enqueue(byteArrayOf(9, 10, 11, 12, 13))
+        assertEquals(9, buffer.bufferedBytes())
+
+        val drained = buffer.drainAll()
+        assertEquals(2, drained.size)
+        assertEquals(listOf<Byte>(5, 6, 7, 8), drained[0].toList())
+        assertEquals(listOf<Byte>(9, 10, 11, 12, 13), drained[1].toList())
+        assertEquals(0, buffer.bufferedBytes())
+    }
+
+    @Test
+    fun googleSearchParityAndOnceOnlyPermissionPrompt() {
+        assertTrue(ScreenVisionPolicyHelper.shouldEnableGoogleSearch(isFallbackRetry = false))
+        assertFalse(ScreenVisionPolicyHelper.shouldEnableGoogleSearch(isFallbackRetry = true))
+
+        val prompted = mutableSetOf<String>()
+        assertTrue(ScreenVisionPolicyHelper.shouldPromptPermissionOnce("accessibility_screen_vision", prompted))
+        assertFalse(ScreenVisionPolicyHelper.shouldPromptPermissionOnce("accessibility_screen_vision", prompted))
+    }
+}
