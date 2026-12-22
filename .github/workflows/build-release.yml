@@ -214,8 +214,8 @@ jobs:
               echo "Public release $TAG_NAME already exists on ${RELEASES_REPO}; skipping duplicate."
             elif GH_TOKEN="$RELEASES_REPO_TOKEN" gh release view "$TAG_NAME" -R "$RELEASES_REPO" >/dev/null 2>&1; then
               GH_TOKEN="$RELEASES_REPO_TOKEN" gh release edit "$TAG_NAME" -R "$RELEASES_REPO"                 --title "Venom Ai $TAG_NAME" --notes-file "$NOTES_FILE_PUBLIC" --latest
-              GH_TOKEN="$RELEASES_REPO_TOKEN" gh release upload "$TAG_NAME" -R "$RELEASES_REPO"                 release-apks/VenomAi-release.apk                 --clobber
+              GH_TOKEN="$RELEASES_REPO_TOKEN" gh release upload "$TAG_NAME" -R "$RELEASES_REPO"                 release-apks/VenomAi-debug.apk                 --clobber
             else
-              GH_TOKEN="$RELEASES_REPO_TOKEN" gh release create "$TAG_NAME" -R "$RELEASES_REPO"                 release-apks/VenomAi-release.apk                 --title "Venom Ai $TAG_NAME"                 --notes-file "$NOTES_FILE_PUBLIC"                 --latest
+              GH_TOKEN="$RELEASES_REPO_TOKEN" gh release create "$TAG_NAME" -R "$RELEASES_REPO"                 release-apks/VenomAi-debug.apk                 --title "Venom Ai $TAG_NAME"                 --notes-file "$NOTES_FILE_PUBLIC"                 --latest
             fi
           fi
