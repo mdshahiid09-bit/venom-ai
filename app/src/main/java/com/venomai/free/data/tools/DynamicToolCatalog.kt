@@ -207,12 +207,14 @@ object DynamicToolCatalog {
     )
 
     private val byCanonical: Map<String, DynamicToolEntry> = entries.associateBy { it.name.lowercase() }
-    private val byAlias: Map<String, DynamicToolEntry> = buildMap {
-        entries.forEach { toolEntry ->
-            toolEntry.aliases.forEach { alias ->
-                put(alias.trim().lowercase(), toolEntry)
+    private val byAlias: Map<String, DynamicToolEntry> = run {
+        val map = LinkedHashMap<String, DynamicToolEntry>()
+        for (toolEntry in entries) {
+            for (alias in toolEntry.aliases) {
+                map[alias.trim().lowercase()] = toolEntry
             }
         }
+        map
     }
 
     fun realTools(): List<DynamicToolEntry> = entries.filter { !it.isInternalOrMeta }
