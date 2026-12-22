@@ -191,7 +191,7 @@ object DynamicToolCatalog {
         entry("admin_export_diagnostics", ToolDomain.ADMIN, "Export redacted diagnostic JSON snapshot (Master Admin only).", listOf("export_diagnostics"), emptyList(), handler = ToolHandlerBinding.ADMIN_HANDLER, perm = "VERIFIED_MASTER_ADMIN"),
 
         // --- Compact Dynamic Meta-Router ---
-        entry(
+        DynamicToolEntry(
             name = DYNAMIC_GATEWAY_TOOL_NAME,
             domain = ToolDomain.INTERNAL_META,
             description = "Search and execute any Venom AI tool not listed directly in the compact Live tool set (supports action='search' or action='run').",
@@ -208,9 +208,9 @@ object DynamicToolCatalog {
 
     private val byCanonical: Map<String, DynamicToolEntry> = entries.associateBy { it.name.lowercase() }
     private val byAlias: Map<String, DynamicToolEntry> = buildMap {
-        entries.forEach { entry ->
-            entry.aliases.forEach { alias ->
-                put(alias.trim().lowercase(), entry)
+        entries.forEach { toolEntry ->
+            toolEntry.aliases.forEach { alias ->
+                put(alias.trim().lowercase(), toolEntry)
             }
         }
     }
