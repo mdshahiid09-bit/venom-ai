@@ -2231,6 +2231,21 @@ class DeviceToolsExecutor(
                 )
             }
             "pause" -> {
+                val current = com.venomai.free.automation.ProductivityToolsEngine.pomodoroState.value
+                if (current.phase == "IDLE" || current.phase == "DONE" || (!current.isRunning && !current.isPaused)) {
+                    return ToolExecutionResult(
+                        responseText = "No active focus timer to pause.",
+                        chatNotice = "No active timer",
+                        isError = true
+                    )
+                }
+                if (current.isPaused) {
+                    val rem = com.venomai.free.automation.ProductivityToolsEngine.formatCountdown(current.remainingSeconds)
+                    return ToolExecutionResult(
+                        responseText = "Focus timer is already paused at $rem (${current.phase}).",
+                        chatNotice = "Already paused ($rem)"
+                    )
+                }
                 val st = com.venomai.free.automation.ProductivityToolsEngine.pausePomodoro()
                 com.venomai.free.automation.FloatingPomodoroOverlay.syncWithState(appContext)
                 ToolExecutionResult(
@@ -2239,6 +2254,21 @@ class DeviceToolsExecutor(
                 )
             }
             "resume" -> {
+                val current = com.venomai.free.automation.ProductivityToolsEngine.pomodoroState.value
+                if (current.phase == "IDLE" || current.phase == "DONE" || (!current.isPaused && !current.isRunning)) {
+                    return ToolExecutionResult(
+                        responseText = "No active focus timer to resume.",
+                        chatNotice = "No active timer",
+                        isError = true
+                    )
+                }
+                if (current.isRunning) {
+                    val rem = com.venomai.free.automation.ProductivityToolsEngine.formatCountdown(current.remainingSeconds)
+                    return ToolExecutionResult(
+                        responseText = "Focus timer is already running ($rem left).",
+                        chatNotice = "Already running ($rem)"
+                    )
+                }
                 val st = com.venomai.free.automation.ProductivityToolsEngine.resumePomodoro()
                 com.venomai.free.automation.FloatingPomodoroOverlay.show(appContext)
                 ToolExecutionResult(

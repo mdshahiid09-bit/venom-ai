@@ -106,15 +106,99 @@ class Pr2DeviceFixesTest {
     }
 
     @Test
-    fun pomodoroOverlayMathFormatsClampsAndTogglesCleanly() {
+    fun pomodoroOverlayMathFormatsClampsAndHasZeroEmojis() {
         assertEquals("25:00", PomodoroOverlayMath.formatMmSs(1500))
         assertEquals("04:05", PomodoroOverlayMath.formatMmSs(245))
         assertEquals("00:00", PomodoroOverlayMath.formatMmSs(-10))
-        assertEquals("▶", PomodoroOverlayMath.nextToggleLabel(isPaused = true))
-        assertEquals("⏸", PomodoroOverlayMath.nextToggleLabel(isPaused = false))
+        assertTrue(PomodoroOverlayMath.shouldShowPlayIcon(isPaused = true))
+        assertFalse(PomodoroOverlayMath.shouldShowPlayIcon(isPaused = false))
 
         assertEquals(8 to 8, PomodoroOverlayMath.clampPosition(-50, -30, 170, 50, 1080, 2400, marginPx = 8))
         assertEquals(902 to 2342, PomodoroOverlayMath.clampPosition(2000, 3000, 170, 50, 1080, 2400, marginPx = 8))
         assertEquals(400 to 600, PomodoroOverlayMath.clampPosition(400, 600, 170, 50, 1080, 2400, marginPx = 8))
+
+        // Zero emoji characters in labels & completion greeting
+        listOf(
+            PomodoroOverlayMath.LABEL_FOCUS,
+            PomodoroOverlayMath.LABEL_BREAK,
+            PomodoroOverlayMath.LABEL_PAUSED,
+            PomodoroOverlayMath.LABEL_DONE,
+            PomodoroOverlayMath.COMPLETION_MESSAGE
+        ).forEach { label ->
+            assertTrue("Expected zero emoji/pictograph chars in '$label'", PomodoroOverlayMath.hasNoEmojiOrPictograph(label))
+        }
+        assertFalse(PomodoroOverlayMath.hasNoEmojiOrPictograph("\u23F8"))
+        assertFalse(PomodoroOverlayMath.hasNoEmojiOrPictograph("\u25B6"))
+        assertFalse(PomodoroOverlayMath.hasNoEmojiOrPictograph("\u2715"))
+
+        // Verify FloatingPomodoroOverlay.kt itself contains zero emoji chars and zero TextToSpeech
+        val overlayFile = listOf(
+            java.io.File("src/main/java/com/venomai/free/automation/FloatingPomodoroOverlay.kt"),
+            java.io.File("app/src/main/java/com/venomai/free/automation/FloatingPomodoroOverlay.kt")
+        ).firstOrNull { it.exists() }
+        assertNotNull("FloatingPomodoroOverlay.kt must exist", overlayFile)
+        val src = overlayFile!!.readText()
+        assertTrue("FloatingPomodoroOverlay.kt must contain zero emoji chars", PomodoroOverlayMath.hasNoEmojiOrPictograph(src))
+        assertFalse("FloatingPomodoroOverlay.kt must NOT use local Android TextToSpeech", src.contains("TextToSpeech"))
+    }
+
+    @Test
+    fun pomodoroPauseResumeStopAndIdleHonestyWorkAndAliasesResolve() {
+        val engine = com.venomai.free.automation.ProductivityToolsEngine
+        engine.stopPomodoro()
+
+        // No active timer: pause and resume must stay IDLE honestly (never fake-start!)
+        val idlePause = engine.pausePomodoro()
+        assertEquals("IDLE", idlePause.phase)
+        assertFalse(idlePause.isPaused)
+        assertFalse(idlePause.isRunning)
+
+        val idleResume = engine.resumePomodoro()
+        assertEquals("IDLE", idleResume.phase)
+        assertFalse(idleResume.isRunning)
+
+        // Active timer pause -> resume -> stop preserves exact remaining seconds
+        val started = engine.startPomodoro(focusMin = 10, breakMin = 2, taskLabel = "Deep work")
+        assertEquals("FOCUS", started.phase)
+        assertTrue(started.isRunning)
+        assertEquals(600, started.remainingSeconds)
+        assertEquals("FOCUS", PomodoroOverlayMath.phaseLabelFor(started))
+
+        val paused = engine.pausePomodoro()
+        assertTrue(paused.isPaused)
+        assertFalse(paused.isRunning)
+        assertEquals(600, paused.remainingSeconds)
+        assertEquals("PAUSED", PomodoroOverlayMath.phaseLabelFor(paused))
+
+        val resumed = engine.resumePomodoro()
+        assertTrue(resumed.isRunning)
+        assertFalse(resumed.isPaused)
+        assertEquals(600, resumed.remainingSeconds)
+        assertEquals("FOCUS", PomodoroOverlayMath.phaseLabelFor(resumed))
+
+        val stopped = engine.stopPomodoro()
+        assertEquals("IDLE", stopped.phase)
+        assertFalse(stopped.isRunning)
+        assertFalse(stopped.isPaused)
+
+        // Done label check
+        assertEquals(
+            "DONE",
+            PomodoroOverlayMath.phaseLabelFor(stopped.copy(phase = "DONE", remainingSeconds = 0))
+        )
+
+        // Voice aliases must all resolve to focus_pomodoro_coach
+        listOf(
+            "pause timer",
+            "resume timer",
+            "stop timer",
+            "timer pause karo",
+            "timer resume karo",
+            "pomodoro band karo"
+        ).forEach { alias ->
+            val resolved = DynamicToolCatalog.resolveCanonical(alias)
+            assertNotNull("Expected alias '$alias' to resolve", resolved)
+            assertEquals("focus_pomodoro_coach", resolved!!.name)
+        }
     }
 }

@@ -10,15 +10,18 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.media.RingtoneManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
@@ -28,14 +31,23 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /**
- * Pure-JVM formatting and drag-clamp math for the floating Pomodoro countdown pill.
+ * Pure-JVM formatting, state labels, and drag-clamp math for the floating Pomodoro countdown pill.
+ * Contains ZERO emoji characters.
  */
 object PomodoroOverlayMath {
+    const val LABEL_FOCUS = "FOCUS"
+    const val LABEL_BREAK = "BREAK"
+    const val LABEL_PAUSED = "PAUSED"
+    const val LABEL_DONE = "DONE"
+    const val COMPLETION_MESSAGE = "Focus session complete! Great work -- take a short break now."
+    const val DONE_AUTO_DISMISS_MS = 3_000L
+
     fun formatMmSs(remainingSeconds: Int): String {
         val safe = remainingSeconds.coerceAtLeast(0)
         val mins = safe / 60
@@ -43,7 +55,26 @@ object PomodoroOverlayMath {
         return "%02d:%02d".format(mins, secs)
     }
 
-    fun nextToggleLabel(isPaused: Boolean): String = if (isPaused) "▶" else "⏸"
+    fun phaseLabelFor(state: PomodoroState): String = when {
+        state.phase == LABEL_DONE -> LABEL_DONE
+        state.isPaused -> LABEL_PAUSED
+        state.phase == LABEL_BREAK -> LABEL_BREAK
+        else -> LABEL_FOCUS
+    }
+
+    fun shouldShowPlayIcon(isPaused: Boolean): Boolean = isPaused
+
+    fun hasNoEmojiOrPictograph(text: String): Boolean {
+        val forbidden = setOf('\u23F8', '\u25B6', '\u2715', '\u274C', '\u23F0', '\u23F1', '\u23F3')
+        for (ch in text) {
+            if (ch in forbidden) return false
+            val type = Character.getType(ch)
+            if (type == Character.OTHER_SYMBOL.toInt() || type == Character.SURROGATE.toInt()) {
+                return false
+            }
+        }
+        return true
+    }
 
     fun clampPosition(
         x: Int,
@@ -62,15 +93,19 @@ object PomodoroOverlayMath {
 
 /**
  * Sleek, compact, dark-obsidian cyan floating Pomodoro countdown overlay visible over ANY app.
+ * - Uses crisp Android Vector Drawables ONLY (zero emojis / text glyphs).
  * - Smoothly finger-draggable (ACTION_MOVE updates WindowManager.LayoutParams.x/y clamped to screen).
- * - Built-in Pause/Resume and Stop/Close (X) controls.
- * - Cleanly removes its WindowManager view & notification fallback when stopped/finished.
- * - Falls back honestly to an ongoing countdown notification if SYSTEM_ALERT_WINDOW is missing.
+ * - Built-in Pause/Play and Close controls synced identically with voice commands.
+ * - On completion (00:00): subtle haptic pulse + brief chime (NO local TTS engine),
+ *   shows DONE for 3 seconds, posts completion notification fallback if Live voice is idle,
+ *   then cleanly calls WindowManager.removeView().
  */
 object FloatingPomodoroOverlay {
 
     private const val CHANNEL_ID = "venom_pomodoro_timer_channel"
+    private const val COMPLETION_CHANNEL_ID = "venom_pomodoro_done_channel"
     private const val NOTIF_ID = 4912
+    private const val COMPLETION_NOTIF_ID = 4913
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -78,16 +113,20 @@ object FloatingPomodoroOverlay {
     @Volatile private var overlayView: View? = null
     @Volatile private var layoutParams: WindowManager.LayoutParams? = null
     @Volatile private var observerJob: Job? = null
+    @Volatile private var doneDismissJob: Job? = null
+    @Volatile private var lastHandledCompletionSeq: Int = 0
     @Volatile private var timeTextView: TextView? = null
     @Volatile private var phaseTextView: TextView? = null
-    @Volatile private var toggleBtn: TextView? = null
-    @Volatile private var statusDot: View? = null
+    @Volatile private var toggleIconView: ImageView? = null
+    @Volatile private var timerIconView: ImageView? = null
 
     fun canDrawOverlay(context: Context): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context)
 
     fun show(context: Context): Boolean {
         val appCtx = context.applicationContext
+        doneDismissJob?.cancel()
+        doneDismissJob = null
         ensureObserver(appCtx)
         if (!canDrawOverlay(appCtx)) {
             postOrUpdateFallbackNotification(appCtx, ProductivityToolsEngine.pomodoroState.value)
@@ -113,6 +152,8 @@ object FloatingPomodoroOverlay {
 
     fun dismiss(context: Context) {
         val appCtx = context.applicationContext
+        doneDismissJob?.cancel()
+        doneDismissJob = null
         observerJob?.cancel()
         observerJob = null
         mainHandler.post { detachOverlayOnMain(appCtx) }
@@ -123,19 +164,60 @@ object FloatingPomodoroOverlay {
         if (observerJob?.isActive == true) return
         observerJob = scope.launch {
             ProductivityToolsEngine.pomodoroState.collectLatest { st ->
-                if (st.phase == "IDLE" && !st.isRunning && !st.isPaused) {
-                    detachOverlayOnMain(appCtx)
-                    cancelFallbackNotification(appCtx)
-                    observerJob?.cancel()
-                    observerJob = null
-                } else if (overlayView != null) {
-                    renderStateOnMain(st)
-                } else if (canDrawOverlay(appCtx)) {
-                    attachOverlayOnMain(appCtx)
-                } else {
-                    postOrUpdateFallbackNotification(appCtx, st)
+                when {
+                    st.phase == PomodoroOverlayMath.LABEL_DONE -> {
+                        if (overlayView != null) {
+                            renderStateOnMain(st)
+                        } else if (canDrawOverlay(appCtx)) {
+                            attachOverlayOnMain(appCtx)
+                        }
+                        if (st.completionSeq > lastHandledCompletionSeq) {
+                            lastHandledCompletionSeq = st.completionSeq
+                            handleCompletionFeedback(appCtx, st)
+                        }
+                    }
+                    st.phase == "IDLE" && !st.isRunning && !st.isPaused -> {
+                        detachOverlayOnMain(appCtx)
+                        cancelFallbackNotification(appCtx)
+                        observerJob?.cancel()
+                        observerJob = null
+                    }
+                    overlayView != null -> renderStateOnMain(st)
+                    canDrawOverlay(appCtx) -> attachOverlayOnMain(appCtx)
+                    else -> postOrUpdateFallbackNotification(appCtx, st)
                 }
             }
+        }
+    }
+
+    private fun handleCompletionFeedback(appCtx: Context, st: PomodoroState) {
+        // Subtle haptic pulse (no runtime permission / no local TTS)
+        runCatching {
+            overlayView?.performHapticFeedback(
+                HapticFeedbackConstants.LONG_PRESS,
+                HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING
+            )
+        }
+        // Brief notification chime (NO local TTS)
+        runCatching {
+            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+            RingtoneManager.getRingtone(appCtx, uri)?.play()
+        }
+        cancelFallbackNotification(appCtx)
+        if (!st.lastCompletionSpokenByLive) {
+            postCompletionFallbackNotification(
+                appCtx,
+                st.completionMessage.ifBlank { PomodoroOverlayMath.COMPLETION_MESSAGE }
+            )
+        }
+        doneDismissJob?.cancel()
+        doneDismissJob = scope.launch {
+            delay(PomodoroOverlayMath.DONE_AUTO_DISMISS_MS)
+            ProductivityToolsEngine.stopPomodoro()
+            detachOverlayOnMain(appCtx)
+            observerJob?.cancel()
+            observerJob = null
         }
     }
 
@@ -155,7 +237,7 @@ object FloatingPomodoroOverlay {
         val root = LinearLayout(appCtx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12f), dp(7f), dp(8f), dp(7f))
+            setPadding(dp(10f), dp(6f), dp(7f), dp(6f))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(24f).toFloat()
@@ -165,17 +247,15 @@ object FloatingPomodoroOverlay {
             elevation = dp(10f).toFloat()
         }
 
-        val dot = View(appCtx).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(8f), dp(8f)).apply {
+        val timerIcon = ImageView(appCtx).apply {
+            setImageResource(R.drawable.ic_pomodoro_timer)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            layoutParams = LinearLayout.LayoutParams(dp(16f), dp(16f)).apply {
                 marginEnd = dp(7f)
             }
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#00E5FF"))
-            }
         }
-        statusDot = dot
-        root.addView(dot)
+        timerIconView = timerIcon
+        root.addView(timerIcon)
 
         val textCol = LinearLayout(appCtx).apply {
             orientation = LinearLayout.VERTICAL
@@ -188,7 +268,7 @@ object FloatingPomodoroOverlay {
         }
 
         val phaseTv = TextView(appCtx).apply {
-            text = "FOCUS"
+            text = PomodoroOverlayMath.phaseLabelFor(ProductivityToolsEngine.pomodoroState.value)
             textSize = 9.5f
             setTypeface(Typeface.DEFAULT_BOLD)
             setTextColor(Color.parseColor("#7CEFFF"))
@@ -209,20 +289,29 @@ object FloatingPomodoroOverlay {
         textCol.addView(timerTv)
         root.addView(textCol)
 
-        val pauseResumeTv = TextView(appCtx).apply {
-            text = PomodoroOverlayMath.nextToggleLabel(ProductivityToolsEngine.pomodoroState.value.isPaused)
-            textSize = 13f
-            gravity = Gravity.CENTER
-            setTextColor(Color.parseColor("#00E5FF"))
-            layoutParams = LinearLayout.LayoutParams(dp(28f), dp(28f)).apply {
-                marginEnd = dp(4f)
+        val pausePlayIcon = ImageView(appCtx).apply {
+            val isPaused = ProductivityToolsEngine.pomodoroState.value.isPaused
+            setImageResource(
+                if (PomodoroOverlayMath.shouldShowPlayIcon(isPaused)) R.drawable.ic_pomodoro_play else R.drawable.ic_pomodoro_pause
+            )
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            val pad = dp(6f)
+            setPadding(pad, pad, pad, pad)
+            contentDescription = if (isPaused) "Resume timer" else "Pause timer"
+            layoutParams = LinearLayout.LayoutParams(dp(30f), dp(30f)).apply {
+                marginEnd = dp(5f)
             }
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#2200E5FF"))
+                setColor(Color.parseColor("#2400E5FF"))
             }
             setOnClickListener {
                 val cur = ProductivityToolsEngine.pomodoroState.value
+                if (cur.phase == PomodoroOverlayMath.LABEL_DONE) {
+                    ProductivityToolsEngine.stopPomodoro()
+                    dismiss(appCtx)
+                    return@setOnClickListener
+                }
                 if (cur.isPaused) {
                     ProductivityToolsEngine.resumePomodoro()
                 } else {
@@ -231,26 +320,26 @@ object FloatingPomodoroOverlay {
                 renderStateOnMain(ProductivityToolsEngine.pomodoroState.value)
             }
         }
-        toggleBtn = pauseResumeTv
-        root.addView(pauseResumeTv)
+        toggleIconView = pausePlayIcon
+        root.addView(pausePlayIcon)
 
-        val closeTv = TextView(appCtx).apply {
-            text = "✕"
-            textSize = 12f
-            setTypeface(Typeface.DEFAULT_BOLD)
-            gravity = Gravity.CENTER
-            setTextColor(Color.parseColor("#FF7A90"))
-            layoutParams = LinearLayout.LayoutParams(dp(28f), dp(28f))
+        val closeIcon = ImageView(appCtx).apply {
+            setImageResource(R.drawable.ic_pomodoro_close)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            val pad = dp(7f)
+            setPadding(pad, pad, pad, pad)
+            contentDescription = "Close timer"
+            layoutParams = LinearLayout.LayoutParams(dp(30f), dp(30f))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#26FF5277"))
+                setColor(Color.parseColor("#26FF6B7A"))
             }
             setOnClickListener {
                 ProductivityToolsEngine.stopPomodoro()
                 dismiss(appCtx)
             }
         }
-        root.addView(closeTv)
+        root.addView(closeIcon)
 
         val dm = appCtx.resources.displayMetrics
         val params = WindowManager.LayoutParams(
@@ -261,7 +350,7 @@ object FloatingPomodoroOverlay {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = (dm.widthPixels - dp(185f)).coerceAtLeast(dp(16f))
+            x = (dm.widthPixels - dp(196f)).coerceAtLeast(dp(16f))
             y = dp(96f)
         }
 
@@ -290,7 +379,7 @@ object FloatingPomodoroOverlay {
                     }
                     if (dragging) {
                         val metrics = appCtx.resources.displayMetrics
-                        val w = if (view.width > 0) view.width else dp(170f)
+                        val w = if (view.width > 0) view.width else dp(180f)
                         val h = if (view.height > 0) view.height else dp(48f)
                         val (cx, cy) = PomodoroOverlayMath.clampPosition(
                             x = startX + dx,
@@ -328,20 +417,25 @@ object FloatingPomodoroOverlay {
     private fun renderStateOnMain(st: PomodoroState) {
         val mmss = PomodoroOverlayMath.formatMmSs(st.remainingSeconds)
         timeTextView?.text = mmss
-        val phaseLabel = when {
-            st.isPaused -> "PAUSED"
-            st.phase == "BREAK" -> "BREAK"
-            else -> "FOCUS"
-        }
+        val phaseLabel = PomodoroOverlayMath.phaseLabelFor(st)
         phaseTextView?.text = phaseLabel
-        toggleBtn?.text = PomodoroOverlayMath.nextToggleLabel(st.isPaused)
-        val accentHex = when {
-            st.isPaused -> "#FFC107"
-            st.phase == "BREAK" -> "#4ADE80"
-            else -> "#00E5FF"
-        }
-        (statusDot?.background as? GradientDrawable)?.setColor(Color.parseColor(accentHex))
-        phaseTextView?.setTextColor(Color.parseColor(accentHex))
+        val showPlay = PomodoroOverlayMath.shouldShowPlayIcon(st.isPaused)
+        toggleIconView?.setImageResource(
+            if (showPlay) R.drawable.ic_pomodoro_play else R.drawable.ic_pomodoro_pause
+        )
+        toggleIconView?.contentDescription = if (showPlay) "Resume timer" else "Pause timer"
+        toggleIconView?.visibility = if (st.phase == PomodoroOverlayMath.LABEL_DONE) View.GONE else View.VISIBLE
+
+        val accentColor = Color.parseColor(
+            when {
+                st.phase == PomodoroOverlayMath.LABEL_DONE -> "#4ADE80"
+                st.isPaused -> "#FFC107"
+                st.phase == PomodoroOverlayMath.LABEL_BREAK -> "#4ADE80"
+                else -> "#00E5FF"
+            }
+        )
+        timerIconView?.setColorFilter(accentColor)
+        phaseTextView?.setTextColor(accentColor)
     }
 
     private fun detachOverlayOnMain(appCtx: Context) {
@@ -350,8 +444,8 @@ object FloatingPomodoroOverlay {
         layoutParams = null
         timeTextView = null
         phaseTextView = null
-        toggleBtn = null
-        statusDot = null
+        toggleIconView = null
+        timerIconView = null
         runCatching {
             val wm = appCtx.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
             wm?.removeView(view)
@@ -382,11 +476,11 @@ object FloatingPomodoroOverlay {
                 Intent(appCtx, MainActivity::class.java).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) },
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
             )
-            val phaseLabel = if (st.isPaused) "Paused" else st.phase.lowercase().replaceFirstChar { it.uppercase() }
+            val phaseLabel = PomodoroOverlayMath.phaseLabelFor(st)
             val mmss = PomodoroOverlayMath.formatMmSs(st.remainingSeconds)
             val notif = NotificationCompat.Builder(appCtx, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_venom_notif)
-                .setContentTitle("Venom Pomodoro • $phaseLabel ($mmss)")
+                .setContentTitle("Venom Pomodoro - $phaseLabel ($mmss)")
                 .setContentText(
                     st.taskLabel.ifBlank { "Grant Display Over Other Apps for the draggable floating timer pill." }
                 )
@@ -395,6 +489,37 @@ object FloatingPomodoroOverlay {
                 .setContentIntent(openIntent)
                 .build()
             mgr.notify(NOTIF_ID, notif)
+        }
+    }
+
+    private fun postCompletionFallbackNotification(appCtx: Context, message: String) {
+        runCatching {
+            val mgr = appCtx.getSystemService(NotificationManager::class.java) ?: return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val ch = NotificationChannel(
+                    COMPLETION_CHANNEL_ID,
+                    "Pomodoro Completed",
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = "Alerts when a focus session finishes while Live voice is idle"
+                }
+                mgr.createNotificationChannel(ch)
+            }
+            val openIntent = PendingIntent.getActivity(
+                appCtx,
+                COMPLETION_NOTIF_ID,
+                Intent(appCtx, MainActivity::class.java).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) },
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            val notif = NotificationCompat.Builder(appCtx, COMPLETION_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_venom_notif)
+                .setContentTitle("Focus Session Complete")
+                .setContentText(message)
+                .setAutoCancel(true)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setContentIntent(openIntent)
+                .build()
+            mgr.notify(COMPLETION_NOTIF_ID, notif)
         }
     }
 
