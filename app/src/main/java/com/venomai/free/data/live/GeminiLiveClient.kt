@@ -581,6 +581,32 @@ class GeminiLiveClient(
         return ws.send(payload.toString())
     }
 
+    /**
+     * Sends a turn directive IMMEDIATELY without waiting behind modelGenerating queue.
+     * Used strictly after a confirmed standalone user stop/ruko interruption.
+     */
+    private fun sendImmediateTurnDirective(directiveText: String): Boolean {
+        val ws = webSocket ?: return false
+        if (!isSetupCompleted.get() || directiveText.isBlank()) return false
+        activeResponseId = null
+        activeChunkIndex = 0
+        pendingLocalInterruptRotation = false
+        val payload = buildJsonObject {
+            put("clientContent", buildJsonObject {
+                put("turns", buildJsonArray {
+                    add(buildJsonObject {
+                        put("role", LiveModelCapabilities.sanitizeClientContentRole(activeModelId, "user"))
+                        put("parts", buildJsonArray {
+                            add(buildJsonObject { put("text", directiveText.take(1800)) })
+                        })
+                    })
+                })
+                put("turnComplete", true)
+            })
+        }
+        return ws.send(payload.toString())
+    }
+
     fun injectSilentContext(contextText: String): Boolean {
         val ws = webSocket ?: return false
         if (!isSetupCompleted.get() || contextText.isBlank()) return false
@@ -690,7 +716,9 @@ class GeminiLiveClient(
 
             serverContent["inputTranscription"]?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull?.let { txt ->
                 if (txt.isNotEmpty()) {
-                    val wasInterruptedTurn = pendingLocalInterruptRotation || interruptGuard.isAwaitingPostInterruptReply()
+                    val nowMs = System.currentTimeMillis()
+                    val combinedUtterance = interruptGuard.appendInputTranscriptChunk(txt, nowMs)
+                    val wasInterruptedTurn = pendingLocalInterruptRotation || interruptGuard.isWithinRecentInterruptWindow(nowMs)
                     if (pendingLocalInterruptRotation) {
                         activeResponseId = null
                         activeChunkIndex = 0
@@ -698,14 +726,15 @@ class GeminiLiveClient(
                     }
                     listener.onInputTranscription(txt)
                     if (wasInterruptedTurn &&
-                        LiveInterruptGuard.isStandaloneStopUtterance(txt) &&
-                        interruptGuard.claimStopAckTurn(System.currentTimeMillis())
+                        LiveInterruptGuard.isStandaloneStopUtterance(combinedUtterance) &&
+                        interruptGuard.claimStopAckTurn(nowMs)
                     ) {
-                        val instruction = "[TURN DIRECTIVE - DO NOT READ ALOUD]: The user just told you to stop with: \"${txt.trim()}\". " +
-                            "COMPLETELY DROP your previous interrupted sentence/explanation -- do NOT repeat, summarize, or continue it. " +
-                            "Reply with ONLY ONE very short, fresh, natural acknowledgment matching how the user spoke and your current mood " +
-                            "(confirming you stopped and are listening; improvise fresh wording every time, zero fixed phrase), then STOP and wait silently."
-                        sendGuaranteedSpokenDirective(instruction)
+                        val instruction = "[TURN DIRECTIVE - DO NOT READ ALOUD]: The user just interrupted you to stop by saying: \"$combinedUtterance\". " +
+                            "COMPLETELY ABANDON your previous interrupted explanation -- do NOT repeat, summarize, finish, or continue it. " +
+                            "Immediately speak ONE very short, fresh, natural acknowledgment matching how the user spoke and your current mood " +
+                            "(letting them know you stopped and are listening; improvise natural wording every time, zero fixed phrase), then STOP and wait silently."
+                        Log.i("GeminiLiveClient", "Stop-turn override fired for '$combinedUtterance'")
+                        sendImmediateTurnDirective(instruction)
                     }
                 }
             }

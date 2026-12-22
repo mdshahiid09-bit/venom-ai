@@ -96,6 +96,24 @@ class LiveInterruptGuardTest {
     }
 
     @Test
+    fun interruptWindowSurvivesTurnCompleteAndCombinesSplitTranscriptChunks() {
+        val guard = LiveInterruptGuard()
+        guard.onModelOutputStarted()
+        guard.onInterrupted(nowMs = 1_000L)
+        // Server emits turnComplete right after interrupted BEFORE final transcript arrives
+        guard.onTurnComplete()
+        assertTrue(guard.isWithinRecentInterruptWindow(nowMs = 2_500L))
+        assertFalse(guard.isWithinRecentInterruptWindow(nowMs = 6_500L))
+
+        assertEquals("Ru", guard.appendInputTranscriptChunk("Ru", nowMs = 2_000L))
+        val combined = guard.appendInputTranscriptChunk("ko", nowMs = 2_200L)
+        assertEquals("Ruko", combined)
+        assertTrue(LiveInterruptGuard.isStandaloneStopUtterance(combined))
+        assertTrue(guard.claimStopAckTurn(nowMs = 2_200L))
+        assertFalse(guard.isWithinRecentInterruptWindow(nowMs = 2_300L))
+    }
+
+    @Test
     fun pomodoroCompletionGreetingIsHinglishAndEmojiFree() {
         val msg = PomodoroOverlayMath.COMPLETION_MESSAGE
         assertTrue(msg.contains("ho gaya"))

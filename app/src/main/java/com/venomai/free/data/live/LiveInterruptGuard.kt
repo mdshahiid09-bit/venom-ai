@@ -34,6 +34,10 @@ class LiveInterruptGuard(
         pendingToolCallIds.clear()
         canceledToolCallIds.clear()
         queuedSpokenDirectives.clear()
+        lastStopAckAtMs = 0L
+        recentInterruptUntilMs = 0L
+        userUtteranceBuffer.setLength(0)
+        lastTranscriptChunkAtMs = 0L
     }
 
     fun currentTurnGeneration(): Long = synchronized(lock) { turnGeneration }
@@ -94,6 +98,8 @@ class LiveInterruptGuard(
         generationCompleteReceived = false
         awaitingPostInterruptReply = true
         lastInterruptedAtMs = nowMs
+        recentInterruptUntilMs = nowMs + INTERRUPT_WINDOW_MS
+        userUtteranceBuffer.setLength(0)
         watchdogFiredForCurrentInterrupt = false
         val canceled = pendingToolCallIds.toList()
         canceled.forEach { id ->
@@ -155,21 +161,47 @@ class LiveInterruptGuard(
     }
 
     private var lastStopAckAtMs: Long = 0L
+    private var recentInterruptUntilMs: Long = 0L
+    private val userUtteranceBuffer = StringBuilder()
+    private var lastTranscriptChunkAtMs: Long = 0L
 
     /**
      * Returns true at most once per cooldown window so interim transcription chunks
      * for the same 'ruko' / 'stop' utterance never send duplicate turn directives.
      */
+    fun isWithinRecentInterruptWindow(nowMs: Long): Boolean = synchronized(lock) {
+        awaitingPostInterruptReply || nowMs <= recentInterruptUntilMs
+    }
+
+    /**
+     * Accumulates streaming inputTranscription chunks (e.g. 'Ru' + 'ko' -> 'Ruko')
+     * within a 2.5s window and returns the combined trimmed transcript.
+     */
+    fun appendInputTranscriptChunk(chunk: String, nowMs: Long): String = synchronized(lock) {
+        if (nowMs - lastTranscriptChunkAtMs > 2_500L) {
+            userUtteranceBuffer.setLength(0)
+        }
+        lastTranscriptChunkAtMs = nowMs
+        if (userUtteranceBuffer.length + chunk.length <= 200) {
+            userUtteranceBuffer.append(chunk)
+        }
+        userUtteranceBuffer.toString().trim()
+    }
+
     fun claimStopAckTurn(nowMs: Long, cooldownMs: Long = 1_800L): Boolean = synchronized(lock) {
         if (nowMs - lastStopAckAtMs < cooldownMs) return false
         lastStopAckAtMs = nowMs
         awaitingPostInterruptReply = false
+        recentInterruptUntilMs = 0L
+        modelGenerating = false
         watchdogFiredForCurrentInterrupt = true
+        userUtteranceBuffer.setLength(0)
         true
     }
 
     companion object {
         const val DEFAULT_POST_INTERRUPT_WATCHDOG_MS = 4_000L
+        const val INTERRUPT_WINDOW_MS = 5_000L
         private const val MAX_CANCELED_HISTORY = 128
         private const val MAX_QUEUED_DIRECTIVES = 4
 
