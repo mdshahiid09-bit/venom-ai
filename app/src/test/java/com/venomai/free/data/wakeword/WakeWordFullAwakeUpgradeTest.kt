@@ -64,4 +64,27 @@ class WakeWordFullAwakeUpgradeTest {
         assertTrue(minimized)
         assertTrue(resumed)
     }
+
+    @Test
+    fun screenVisionStopNeverTriggersVoiceCloseOrSleep() {
+        assertFalse(WakeWordMatcher.isVoiceCloseCommand("screen dekhna band karo"))
+        assertFalse(WakeWordMatcher.isVoiceCloseCommand("screen vision band karo"))
+        assertFalse(WakeWordMatcher.isVoiceCloseCommand("stop screen vision"))
+        assertFalse(WakeWordMatcher.isVoiceCloseCommand("स्क्रीन देखना बंद करो"))
+        assertFalse(WakeWordMatcher.isVoiceCloseCommand("flashlight band karo"))
+        assertFalse(WakeWordMatcher.isVoiceCloseCommand("wifi band kar do"))
+        assertTrue(WakeWordMatcher.isVoiceCloseCommand("band karo"))
+        assertEquals(
+            com.venomai.free.data.tools.ScreenVisionVoiceAction.STOP_WATCHING,
+            com.venomai.free.data.tools.ScreenVisionPolicyHelper.resolveAction("sleep", "screen dekhna band karo")
+        )
+        assertEquals(
+            com.venomai.free.data.tools.ScreenVisionVoiceAction.STOP_WATCHING,
+            com.venomai.free.data.tools.ScreenVisionPolicyHelper.resolveAction("stop_watching", "stop screen vision")
+        )
+        assertEquals(
+            com.venomai.free.data.tools.ScreenVisionVoiceAction.SLEEP,
+            com.venomai.free.data.tools.ScreenVisionPolicyHelper.resolveAction("sleep", "so jao")
+        )
+    }
 }

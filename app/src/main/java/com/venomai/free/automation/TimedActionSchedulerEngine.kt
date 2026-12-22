@@ -154,70 +154,19 @@ object TimedActionSchedulerEngine {
         val job = scope.launch {
             val lockDurationMs = ((totalDelaySec + total * 12) * 1000L).coerceIn(20_000L, 10 * 60_000L)
             val wakeLock = acquireBoundedWakeLock(appCtx, lockDurationMs)
-            val succeeded = mutableListOf<String>()
-            val failed = mutableListOf<String>()
 
             try {
-                for ((idx, step) in steps.withIndex()) {
-                    val stepNum = idx + 1
-                    val waitSec = step.delayBeforeSeconds.coerceAtLeast(0)
-                    if (waitSec > 0) {
-                        MultiActionForegroundService.updateProgress(
-                            appCtx,
-                            stepNum,
-                            total,
-                            "Waiting ${formatDuration(waitSec)} -> ${step.label}"
-                        )
-                        delay(waitSec * 1000L)
+                val (succeeded, failed) = executeChainSteps(
+                    steps = steps,
+                    executor = executor,
+                    delayFn = { ms -> delay(ms) },
+                    onProgress = { stepNum, totalSteps, label ->
+                        MultiActionForegroundService.updateProgress(appCtx, stepNum, totalSteps, label)
+                    },
+                    onVoiceAlert = { msg ->
+                        deliverWakeupVoiceAndAlert(appCtx, msg, isWakeupAlert = true)
                     }
-
-                    MultiActionForegroundService.updateProgress(
-                        appCtx,
-                        stepNum,
-                        total,
-                        step.label
-                    )
-
-                    val toolLower = step.toolName.trim().lowercase()
-                    val outcome: ToolExecutionResult = when (toolLower) {
-                        "wait", "delay", "sleep" -> {
-                            val sec = (step.args["seconds"]?.jsonPrimitive?.intOrNull
-                                ?: step.args["delay_seconds"]?.jsonPrimitive?.intOrNull ?: 1).coerceIn(1, 3600)
-                            delay(sec * 1000L)
-                            ToolExecutionResult("Waited ${formatDuration(sec)}", "Waited ${sec}s")
-                        }
-                        "voice_wakeup", "notify_voice", "speak_alert" -> {
-                            val msg = step.args["message"]?.jsonPrimitive?.contentOrNull?.trim()
-                                ?: step.args["text"]?.jsonPrimitive?.contentOrNull?.trim()
-                                ?: step.label
-                            deliverWakeupVoiceAndAlert(appCtx, msg, isWakeupAlert = true)
-                            ToolExecutionResult("Spoke alert: $msg", "Voice alert sent")
-                        }
-                        else -> {
-                            var res = runCatching { executor(step.toolName, step.args) }.getOrElse { err ->
-                                ToolExecutionResult("Error: ${err.message}", "Step error", isError = true)
-                            }
-                            if (res.isError) {
-                                delay(450L)
-                                res = runCatching { executor(step.toolName, step.args) }.getOrElse { err ->
-                                    ToolExecutionResult("Error: ${err.message}", "Step error", isError = true)
-                                }
-                            }
-                            res
-                        }
-                    }
-
-                    if (outcome.isError) {
-                        failed.add("${step.label} (${outcome.chatNotice})")
-                    } else {
-                        succeeded.add(step.label)
-                    }
-
-                    // Short UI settle pause between consecutive app/UI steps
-                    if (stepNum < total && steps[stepNum].delayBeforeSeconds <= 0) {
-                        delay(800L)
-                    }
-                }
+                )
 
                 val summaryDirective = buildString {
                     append("[MULTI-STEP COMMAND CHAIN COMPLETED]: '$chainTitle' finished. ")
@@ -254,7 +203,80 @@ object TimedActionSchedulerEngine {
         )
     }
 
-    private fun parseStepsJson(raw: String): List<TimedChainStep> {
+    internal suspend fun executeChainSteps(
+        steps: List<TimedChainStep>,
+        executor: suspend (String, JsonObject) -> ToolExecutionResult,
+        delayFn: suspend (Long) -> Unit = { ms -> delay(ms) },
+        onProgress: (stepNum: Int, total: Int, label: String) -> Unit = { _, _, _ -> },
+        onVoiceAlert: (String) -> Unit = {}
+    ): Pair<List<String>, List<String>> {
+        val total = steps.size
+        val succeeded = mutableListOf<String>()
+        val failed = mutableListOf<String>()
+        for ((idx, step) in steps.withIndex()) {
+            val stepNum = idx + 1
+            val waitSec = step.delayBeforeSeconds.coerceAtLeast(0)
+            val toolLower = step.toolName.trim().lowercase()
+            val isPureDelayStep = toolLower == "wait" || toolLower == "delay" || toolLower == "sleep"
+            if (waitSec > 0 && !isPureDelayStep) {
+                onProgress(stepNum, total, "Waiting ${formatDuration(waitSec)} -> ${step.label}")
+                delayFn(waitSec * 1000L)
+            }
+
+            onProgress(stepNum, total, step.label)
+
+            val outcome: ToolExecutionResult = when {
+                isPureDelayStep -> {
+                    val argSec = readIntFlex(step.args, "seconds", "delay_seconds", "wait_seconds", "duration", "delay")
+                    val sec = (argSec ?: waitSec).coerceIn(1, 3600)
+                    delayFn(sec * 1000L)
+                    ToolExecutionResult("Waited ${formatDuration(sec)}", "Waited ${sec}s")
+                }
+                toolLower == "voice_wakeup" || toolLower == "notify_voice" || toolLower == "speak_alert" -> {
+                    val msg = step.args["message"]?.jsonPrimitive?.contentOrNull?.trim()
+                        ?: step.args["text"]?.jsonPrimitive?.contentOrNull?.trim()
+                        ?: step.label
+                    onVoiceAlert(msg)
+                    ToolExecutionResult("Spoke alert: $msg", "Voice alert sent")
+                }
+                else -> {
+                    var res = runCatching { executor(step.toolName, step.args) }.getOrElse { err ->
+                        ToolExecutionResult("Error: ${err.message}", "Step error", isError = true)
+                    }
+                    if (res.isError) {
+                        delayFn(450L)
+                        res = runCatching { executor(step.toolName, step.args) }.getOrElse { err ->
+                            ToolExecutionResult("Error: ${err.message}", "Step error", isError = true)
+                        }
+                    }
+                    res
+                }
+            }
+
+            if (outcome.isError) {
+                failed.add("${step.label} (${outcome.chatNotice})")
+            } else {
+                succeeded.add(step.label)
+            }
+
+            // Short UI settle pause between consecutive app/UI steps
+            if (stepNum < total && steps[stepNum].delayBeforeSeconds <= 0) {
+                delayFn(800L)
+            }
+        }
+        return succeeded to failed
+    }
+
+    private fun readIntFlex(obj: JsonObject, vararg keys: String): Int? {
+        for (key in keys) {
+            val prim = obj[key]?.jsonPrimitive ?: continue
+            prim.intOrNull?.let { return it }
+            prim.contentOrNull?.trim()?.toIntOrNull()?.let { return it }
+        }
+        return null
+    }
+
+    internal fun parseStepsJson(raw: String): List<TimedChainStep> {
         if (raw.isBlank()) return emptyList()
         return runCatching {
             val arr = Json.parseToJsonElement(raw).jsonArray
@@ -264,9 +286,7 @@ object TimedActionSchedulerEngine {
                     ?: obj["tool_name"]?.jsonPrimitive?.contentOrNull?.trim()
                     ?: return@mapNotNull null
                 val stepArgs = runCatching { obj["args"]?.jsonObject }.getOrNull() ?: buildJsonObject {}
-                val delaySec = obj["delay_seconds"]?.jsonPrimitive?.intOrNull
-                    ?: obj["delay"]?.jsonPrimitive?.intOrNull
-                    ?: 0
+                val delaySec = readIntFlex(obj, "delay_seconds", "delaySeconds", "delay", "wait_seconds", "seconds") ?: 0
                 val label = obj["label"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty().ifBlank { tool }
                 TimedChainStep(
                     toolName = tool,

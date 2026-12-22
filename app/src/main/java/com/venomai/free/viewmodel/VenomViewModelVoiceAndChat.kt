@@ -3534,6 +3534,7 @@ internal fun VenomViewModel.startContinuousLiveScreenVision(respectAutoStartSett
             val pm = appContext.getSystemService(android.content.Context.POWER_SERVICE) as? android.os.PowerManager
             val isScreenOn = runCatching { pm?.isInteractive == true }.getOrDefault(true)
             if (!isScreenOn) {
+                liveClient.isVideoStreamingAllowed = false
                 com.venomai.free.overlay.edge.EdgeVisionOverlayController.hide()
                 kotlinx.coroutines.delay(6_000L)
                 continue
@@ -3567,6 +3568,10 @@ internal fun VenomViewModel.startContinuousLiveScreenVision(respectAutoStartSett
                 !com.venomai.free.automation.ScreenVisionPrivacyGuard.userManualOffLock &&
                 sensitiveAppLabel == null &&
                 !com.venomai.free.automation.ThermalCoolingEngine.screenVisionThermalPaused
+            liveClient.isVideoStreamingAllowed = shouldShowGlowNow
+            if (!shouldShowGlowNow) {
+                com.venomai.free.overlay.edge.EdgeVisionOverlayController.hide()
+            }
             syncScreenVisionGlowOverlay(shouldShowGlowNow)
 
             val currentTorch = com.venomai.free.brain.DeviceHomeAwarenessEngine.isTorchCurrentlyOn()
