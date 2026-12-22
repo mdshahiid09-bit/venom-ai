@@ -198,9 +198,9 @@ fun EventTriggersScreen(
                             )
                             Text(
                                 text = if (isBatteryUnrestricted) {
-                                    "Battery: Unrestricted (App band hone par bhi kaam karega)"
+                                    "Battery: Unrestricted (keeps working even when the app is closed)"
                                 } else {
-                                    "Battery Optimized hai — 24/7 background ke liye Unrestricted karein"
+                                    "Battery Optimized — switch to Unrestricted for 24/7 background triggers"
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = VenomColors.TextSecondary
@@ -237,7 +237,7 @@ fun EventTriggersScreen(
                             color = VenomColors.TextPrimary
                         )
                         Text(
-                            text = "ON hone par sleep hours mein spoken alerts auto-mute rahenge",
+                            text = "When ON, spoken alerts stay auto-muted during sleep hours",
                             style = MaterialTheme.typography.labelSmall,
                             color = VenomColors.TextSecondary
                         )
@@ -264,7 +264,7 @@ fun EventTriggersScreen(
                     color = VenomColors.TextPrimary
                 )
                 Text(
-                    text = "Har event ka apna ON/OFF toggle control — Test tap karke turant Gemini Live voice sun sakte ho.",
+                    text = "Each event has its own ON/OFF toggle — tap Test to preview the Gemini Live voice alert immediately.",
                     style = MaterialTheme.typography.labelSmall,
                     color = VenomColors.TextSecondary
                 )
@@ -502,7 +502,7 @@ fun EventTriggersScreen(
                 )
                 if (logs.isEmpty()) {
                     Text(
-                        text = "Abhi tak koi event trigger fire nahi hua hai — upar kisi bhi event par 'Test' tap karein ya charger lagayein.",
+                        text = "No event trigger has fired yet — tap 'Test' on any event above or plug in a charger.",
                         style = MaterialTheme.typography.labelSmall,
                         color = VenomColors.TextSecondary
                     )

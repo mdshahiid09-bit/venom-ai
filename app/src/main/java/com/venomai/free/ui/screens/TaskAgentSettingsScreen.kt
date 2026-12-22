@@ -620,10 +620,10 @@ private fun AntigravityEngineAuthPage(
                     ActionPill("Official Sign-In", Color(0xFF2563EB), modifier = Modifier.fillMaxWidth()) {
                         val engineReady = agy.bridgeOnline || bridgeSvc.bridgeReachable || (bridgeSvc.hasRootfs && bridgeSvc.hasNode)
                         if (!engineReady) {
-                            onFeedback("Pehle Built-In Linux Engine install karein (400 MB RootFS) taaki Sign-In URL generate ho sake.")
+                            onFeedback("Install the Built-In Linux Engine first (400 MB RootFS) to generate the Sign-In URL.")
                         } else {
                             if (!agy.bridgeOnline && !bridgeSvc.bridgeReachable) {
-                                onFeedback("Linux Engine start karke Sign-In URL generate ho raha hai...")
+                                onFeedback("Starting Linux Engine and generating Sign-In URL...")
                             }
                             com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.triggerAgyLogin { authUrl, msg ->
                                 onFeedback(msg)
@@ -651,7 +651,7 @@ private fun AntigravityEngineAuthPage(
                 Box(modifier = Modifier.weight(1f)) {
                     ActionPill("Update CLI", Color(0xFF7C3AED), modifier = Modifier.fillMaxWidth()) {
                         if (!agy.bridgeOnline) {
-                            onFeedback("Engine offline hai.")
+                            onFeedback("Engine is offline.")
                         } else {
                             com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.updateAgyCli { msg ->
                                 onFeedback(msg)
@@ -662,7 +662,7 @@ private fun AntigravityEngineAuthPage(
                 Box(modifier = Modifier.weight(1f)) {
                     ActionPill("Sign Out", Color(0xFFDC2626), modifier = Modifier.fillMaxWidth()) {
                         if (!agy.bridgeOnline) {
-                            onFeedback("Engine offline hai — Sign Out ke liye engine running hona chahiye.")
+                            onFeedback("Engine is offline — start the engine before signing out.")
                         } else {
                             com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.logoutAgyBridge { msg ->
                                 onFeedback(msg)
@@ -677,7 +677,7 @@ private fun AntigravityEngineAuthPage(
     // 2. ALWAYS-VISIBLE OAuth Auth Code / Token Paste & Submit Card
     SettingsCard(
         title = "Account Sign-In • Paste Auth Code / Token",
-        subtitle = "Official Sign-In ke baad browser se jo Auth Code / Token mile use yahan paste karke Submit dabao"
+        subtitle = "After completing Official Sign-In, paste the Auth Code / Token from your browser here and tap Submit"
     ) {
         ClayTextField(
             value = authCodeInput,

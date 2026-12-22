@@ -83,21 +83,21 @@ private val NOTES_INTRO_SCENES = listOf(
     NotesIntroScene(
         sceneTag = "SCENE 01 • OFFLINE VAULT",
         title = "Venom Notes Studio",
-        subtitle = "Hello Boss, main hoon Venom. Yeh naya Notes Studio sirf aapke kaam ko fast aur clean banane ke liye banaya hai. Aapka har note sirf aapke phone mein safe rahega, bina kisi internet ya cloud ke.",
+        subtitle = "Hello Boss, I am Venom. This new Notes Studio is built to keep your workflow fast and clean. Every note stays safely on your phone with zero internet or cloud required.",
         rawResId = R.raw.notes_intro_1,
         fallbackDurationMs = 13200L
     ),
     NotesIntroScene(
         sceneTag = "SCENE 02 • AI & KEYBOARD",
-        title = "Bolkar Likho, Clean Pao",
-        subtitle = "Jo bhi dimaag mein ho, bolkar likhwa lo ya khud likh lo. Formatting ki tension chhod do, main sab kuch neat aur readable bana kar Venom Keyboard se seedha type kar dunga.",
+        title = "Speak It, Get It Clean",
+        subtitle = "Dictate whatever is on your mind or type it yourself. Forget formatting stress — I will organize everything neatly and type it straight through Venom Keyboard.",
         rawResId = R.raw.notes_intro_2,
         fallbackDurationMs = 10800L
     ),
     NotesIntroScene(
         sceneTag = "SCENE 03 • ONE-TAP EXPORT",
         title = "Ready For Action",
-        subtitle = "Kaam khatam hote hi ek tap mein text, markdown ya PDF file aapke File Manager mein save ho jayegi. Notes Studio online hai, shuru karte hain.",
+        subtitle = "As soon as you finish, export as Text, Markdown, or PDF straight to your File Manager in one tap. Notes Studio is online — let's get started.",
         rawResId = R.raw.notes_intro_3,
         fallbackDurationMs = 8600L
     )

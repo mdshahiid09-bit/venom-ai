@@ -100,12 +100,12 @@ private suspend fun verifyGeminiApiKeyLive(rawKey: String): Pair<Boolean, String
             val code = conn.responseCode
             when (code) {
                 in 200..299 -> true to null
-                400, 403 -> false to "Invalid ya restricted Gemini API key (HTTP $code)."
+                400, 403 -> false to "Invalid or restricted Gemini API key (HTTP $code)."
                 429 -> true to null // Key is valid, just rate-limited right now
-                else -> false to "Google API ne HTTP $code return kiya. Dobara try karo."
+                else -> false to "Google API returned HTTP $code. Please try again."
             }
         } catch (e: Exception) {
-            false to "Network error: ${e.message ?: "Internet connection check karo."}"
+            false to "Network error: ${e.message ?: "Please check your internet connection."}"
         } finally {
             conn?.disconnect()
         }

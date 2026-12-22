@@ -133,13 +133,13 @@ fun ChatHistoryScreen(
                         modifier = Modifier.size(34.dp)
                     )
                     Text(
-                        text = if (searchQuery.isBlank()) "Abhi koi saved chat session nahi hai" else "Koi matching session nahi mila",
+                        text = if (searchQuery.isBlank()) "No saved chat sessions yet" else "No matching sessions found",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = VenomColors.TextPrimary
                     )
                     Text(
-                        text = "Jaise hi aap Chat/Transcript mein baat karenge, har session aapke phone mein locally save hota jayega.",
+                        text = "As you chat in Chat/Transcript, every session is saved locally on your phone.",
                         style = MaterialTheme.typography.bodySmall,
                         color = VenomColors.TextSecondary
                     )
@@ -269,7 +269,7 @@ fun ChatHistoryScreen(
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
             title = { Text("Delete Session?") },
-            text = { Text("\"${target.title}\" ko phone ki local history se permanently delete karein?") },
+            text = { Text("Permanently delete \"${target.title}\" from your local history?") },
             confirmButton = {
                 TextButton(
                     onClick = {

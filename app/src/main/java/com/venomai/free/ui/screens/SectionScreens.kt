@@ -1693,7 +1693,7 @@ fun UpdatesSectionScreen(
             Spacer(modifier = Modifier.height(14.dp))
             ToggleRow(
                 title = "Auto-Update Without Confirmation",
-                subtitle = "Naya update aate hi bina puche AI background mein automatic download karega",
+                subtitle = "Automatically download new updates in the background without asking",
                 checked = uiState.settings.autoUpdateWithoutConfirmation,
                 onCheckedChange = { enabled ->
                     onUpdateSettings(
@@ -1704,7 +1704,7 @@ fun UpdatesSectionScreen(
             Spacer(modifier = Modifier.height(10.dp))
             ToggleRow(
                 title = "Hands-Free Auto-Install (Accessibility)",
-                subtitle = "Download ke baad installer khulne par Accessibility se verified Update button auto-tap karega",
+                subtitle = "After download finishes, use Accessibility to auto-tap the verified Update button in the installer",
                 checked = uiState.settings.autoInstallViaAccessibility,
                 onCheckedChange = { enabled ->
                     onUpdateSettings(

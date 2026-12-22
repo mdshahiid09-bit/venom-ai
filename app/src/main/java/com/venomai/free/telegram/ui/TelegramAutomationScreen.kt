@@ -433,7 +433,7 @@ fun TelegramAutomationScreen(
                         OutlinedTextField(
                             value = aliasInput,
                             onValueChange = { aliasInput = it },
-                            label = { Text("Alias Name (e.g. Dev Group, Mera Channel)") },
+                            label = { Text("Alias Name (e.g. Dev Group, My Channel)") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )

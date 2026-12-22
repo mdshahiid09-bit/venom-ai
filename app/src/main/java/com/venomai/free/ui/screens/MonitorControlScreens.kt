@@ -817,7 +817,7 @@ fun ProductivitySectionScreen(
             Spacer(modifier = Modifier.height(6.dp))
             if (reminders.isEmpty()) {
                 Text(
-                    text = "No active voice reminders. Say: '5 minute baad paani peene ka reminder lagao'.",
+                    text = "No active voice reminders. Try saying: 'Remind me to drink water in 5 minutes'.",
                     style = MaterialTheme.typography.bodySmall,
                     color = VenomColors.TextMuted
                 )
@@ -850,7 +850,7 @@ fun ProductivitySectionScreen(
             Spacer(modifier = Modifier.height(4.dp))
             if (savedDocs.isEmpty()) {
                 Text(
-                    text = "No summary docs saved yet. Say: 'Is chat ka summary document save karo'.",
+                    text = "No summary docs saved yet. Try saying: 'Save a summary document of this chat'.",
                     style = MaterialTheme.typography.bodySmall,
                     color = VenomColors.TextMuted
                 )

@@ -359,7 +359,7 @@ fun JarvisHudStudioScreen(
                 OutlinedTextField(
                     value = testQuery,
                     onValueChange = { testQuery = it },
-                    placeholder = { Text("e.g. India ka PM kaun hai, Taj Mahal, Starship", color = Color(0xFF6B88A6), fontSize = 12.sp) },
+                    placeholder = { Text("e.g. Who is the PM of India, Taj Mahal, Starship", color = Color(0xFF6B88A6), fontSize = 12.sp) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { runWebPreview(false) }),

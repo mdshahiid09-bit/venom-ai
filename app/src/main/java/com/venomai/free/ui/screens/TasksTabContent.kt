@@ -301,7 +301,7 @@ fun TasksTabBody(
             showModeMenu -> showModeMenu = false
             showMacrosRow -> showMacrosRow = false
             taskState.isRunning -> {
-                onFeedback("Agy background mein chal raha hai — Home par switch ho rahe hain.")
+                onFeedback("Agy is running in the background — switching to Home.")
                 onNavigateBackToTranscript()
             }
             else -> onNavigateBackToTranscript()
@@ -879,7 +879,7 @@ fun TasksTabBody(
                 if (loaded.isNotEmpty()) {
                     pendingAttachments = (pendingAttachments + loaded).takeLast(4)
                 } else {
-                    attachNotice = "Photo load nahi ho saki."
+                    attachNotice = "Could not load photo."
                 }
             }
         }
@@ -900,7 +900,7 @@ fun TasksTabBody(
                 if (loaded != null) {
                     pendingAttachments = (pendingAttachments + loaded).takeLast(4)
                 } else {
-                    attachNotice = "File read nahi ho saki."
+                    attachNotice = "Could not read file."
                 }
             }
         }
@@ -931,13 +931,13 @@ fun TasksTabBody(
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", photo)
             pendingCameraUri = uri
             cameraLauncher.launch(uri)
-        }.onFailure { attachNotice = "Camera open nahi ho saka." }
+        }.onFailure { attachNotice = "Could not open camera." }
     }
 
     val cameraPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) launchCamera() else attachNotice = "Camera permission chahiye."
+        if (granted) launchCamera() else attachNotice = "Camera permission is required."
     }
 
     LaunchedEffect(taskState.messages.size, taskState.isRunning, taskState.liveWorkSteps.size) {
@@ -1081,9 +1081,9 @@ fun TasksTabBody(
                 }
                 Text(
                     text = if (!agy.bridgeOnline) {
-                        if (rootfsInstalled) "Built-In Linux Engine start karein ya 2 second baad Sync Engine tap karein." else "Zero-Termux coding ke liye Tasks Settings -> Built-In Linux Engine se 1-tap install karein."
+                        if (rootfsInstalled) "Start the Built-In Linux Engine or tap Sync Engine after 2 seconds." else "For zero-Termux coding, install the Built-In Linux Engine in 1 tap under Tasks Settings."
                     } else {
-                        "Antigravity CLI (${agy.cliVersion.ifBlank { "agy" }}) connected hai — Google account se official auth complete karein taaki aapke plan ke models aur quota unlock hon."
+                        "Antigravity CLI (${agy.cliVersion.ifBlank { "agy" }}) is connected — complete official Google authentication to unlock your plan's models and quota."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = if (agy.bridgeOnline) Color(0xFFCBD5E1) else ClayColors.TextMuted
