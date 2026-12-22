@@ -20,12 +20,15 @@ import java.util.UUID
 data class PomodoroState(
     val isRunning: Boolean = false,
     val isPaused: Boolean = false,
-    val phase: String = "IDLE", // IDLE, FOCUS, BREAK
+    val phase: String = "IDLE", // IDLE, FOCUS, BREAK, DONE
     val remainingSeconds: Int = 25 * 60,
     val focusMinutes: Int = 25,
     val breakMinutes: Int = 5,
     val taskLabel: String = "",
-    val completedSessions: Int = 0
+    val completedSessions: Int = 0,
+    val completionSeq: Int = 0,
+    val completionMessage: String = "",
+    val lastCompletionSpokenByLive: Boolean = false
 )
 
 data class ScheduledVoiceReminder(
@@ -127,15 +130,18 @@ object ProductivityToolsEngine {
     fun pausePomodoro(): PomodoroState {
         pomodoroJob?.cancel()
         val cur = _pomodoroState.value
-        val updated = cur.copy(isRunning = false, isPaused = cur.phase != "IDLE")
+        if (cur.phase == "IDLE" || cur.phase == "DONE" || (!cur.isRunning && !cur.isPaused)) {
+            return cur
+        }
+        val updated = cur.copy(isRunning = false, isPaused = true)
         _pomodoroState.value = updated
         return updated
     }
 
     fun resumePomodoro(): PomodoroState {
         val cur = _pomodoroState.value
-        if (cur.phase == "IDLE" || cur.remainingSeconds <= 0) {
-            return startPomodoro(cur.focusMinutes, cur.breakMinutes, cur.taskLabel)
+        if (!cur.isPaused || cur.phase == "IDLE" || cur.phase == "DONE" || cur.remainingSeconds <= 0) {
+            return cur
         }
         val updated = cur.copy(isRunning = true, isPaused = false)
         _pomodoroState.value = updated
@@ -153,7 +159,8 @@ object ProductivityToolsEngine {
             focusMinutes = defaultFocusMinutes,
             breakMinutes = defaultBreakMinutes,
             taskLabel = "",
-            completedSessions = _pomodoroState.value.completedSessions
+            completedSessions = _pomodoroState.value.completedSessions,
+            completionSeq = _pomodoroState.value.completionSeq
         )
         _pomodoroState.value = updated
         return updated
@@ -173,17 +180,24 @@ object ProductivityToolsEngine {
                     if (cur.phase == "FOCUS") {
                         val sessions = cur.completedSessions + 1
                         val taskNote = if (cur.taskLabel.isNotBlank()) " on '${cur.taskLabel}'" else ""
-                        _pomodoroState.value = cur.copy(
-                            phase = "BREAK",
-                            remainingSeconds = cur.breakMinutes * 60,
-                            completedSessions = sessions
-                        )
-                        runCatching {
+                        val greeting = PomodoroOverlayMath.COMPLETION_MESSAGE
+                        val spokenByLive = runCatching {
                             voiceCallback?.invoke(
-                                "[POMODORO FOCUS COMPLETE]: User finished a ${cur.focusMinutes}-minute focus session$taskNote (Session #$sessions)! Congratulate them warmly in 1 short Hinglish sentence and tell them their ${cur.breakMinutes}-minute break has started.",
+                                "[POMODORO FOCUS COMPLETE]: User finished a ${cur.focusMinutes}-minute focus session$taskNote (Session #$sessions)! Speak this short natural greeting warmly (NO markdown): '$greeting'",
                                 alwaysGeminiVoice
-                            )
-                        }
+                            ) == true
+                        }.getOrDefault(false)
+                        _pomodoroState.value = cur.copy(
+                            isRunning = false,
+                            isPaused = false,
+                            phase = "DONE",
+                            remainingSeconds = 0,
+                            completedSessions = sessions,
+                            completionSeq = cur.completionSeq + 1,
+                            completionMessage = greeting,
+                            lastCompletionSpokenByLive = spokenByLive
+                        )
+                        break
                     } else {
                         _pomodoroState.value = cur.copy(
                             isRunning = false,

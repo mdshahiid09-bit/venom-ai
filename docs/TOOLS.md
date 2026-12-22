@@ -1,107 +1,115 @@
 # Venom AI — Master Tools Catalog (`docs/TOOLS.md`)
 
-> **Single Source of Truth** for all **85 declared tools** in Venom AI (`com.venomai.free`).
-> Read this file before adding any new tool (`AGENTS.md` Section 1) to prevent name/trigger collisions and maintain Free/Paid entitlement parity.
+> **Single Source of Truth** synced 1:1 with `DynamicToolCatalog.kt` and enforced automatically by `ToolRegistryParityTest.kt` on CI.
+> Read this file before adding any new tool to prevent name/alias collisions and preserve Free/Paid entitlement parity.
 
-- **Total Declared Tools:** `93` (`85` in `GeminiLiveClient.kt` + `8` in `AppToolRegistry.kt`)
-- **Compact Live Set (Gemini 4 Live / 3.8 Live 65K-TPM):** `39` core tools (`GeminiLiveClient.buildCompactLiveToolsJsonArray` — now includes `get_device_info`, `get_storage_info`, `smart_thermal_cooling_guard`, and `get_network_info`!)
-- **CI Test Gate:** `.github/workflows/build-release.yml` runs `gradle testDebugUnitTest assembleDebug assembleRelease` (test fail = build fail).
-- **Automated Baseline Suite:** `app/src/test/java/com/venomai/free/AllToolsBaselineRegistryTest.kt`
+- **Total Catalog Tools:** `98` (`97` real Venom AI tools + `1` compact `dynamic_tool_gateway` meta-router)
+- **Compact Live Set (65K-TPM safe):** `44` (`43` core essential tools + `dynamic_tool_gateway`)
+- **Dynamically Unlocked via `dynamic_tool_gateway`:** `54` previously hidden tools (`action="search"` / `action="run"`, policy-gated via `ToolPolicyManager`)
+- **CI Test Gate:** `.github/workflows/build-release.yml` runs `gradle testDebugUnitTest assembleDebug --build-cache --parallel --stacktrace --no-daemon` (Debug-only, permanent `venom-release.jks` signing).
+- **Automated Parity Suites:** `app/src/test/java/com/venomai/free/data/tools/ToolRegistryParityTest.kt` & `app/src/test/java/com/venomai/free/AllToolsBaselineRegistryTest.kt`
 
-## All 85 Registered Tools
+## All 98 Registered Tools
 
-| # | Tool Name | Category | Primary Files | Permissions | Plan Lock | How to Test |
+| # | Tool Name | Domain | Handler | Permissions | Live Exposure | Summary |
 |---|---|---|---|---|---|---|
-| 1 | `set_torch` | Core Device & Memory | `DeviceToolsExecutor.kt, VenomViewModel.kt` | Camera (torch) / Contacts / Call / Notifications / DND | Free (All Plans) | Unit: HonestCommandExecutionTest + live voice test |
-| 2 | `get_time` | Core Device & Memory | `DeviceToolsExecutor.kt, VenomViewModel.kt` | Camera (torch) / Contacts / Call / Notifications / DND | Free (All Plans) | Unit: HonestCommandExecutionTest + live voice test |
-| 3 | `get_battery` | Core Device & Memory | `DeviceToolsExecutor.kt, VenomViewModel.kt` | Camera (torch) / Contacts / Call / Notifications / DND | Free (All Plans) | Unit: HonestCommandExecutionTest + live voice test |
-| 4 | `open_app` | Core Device & Memory | `DeviceToolsExecutor.kt, VenomViewModel.kt` | Camera (torch) / Contacts / Call / Notifications / DND | Free (All Plans) | Unit: HonestCommandExecutionTest + live voice test |
-| 5 | `set_volume` | Core Device & Memory | `DeviceToolsExecutor.kt, VenomViewModel.kt` | Camera (torch) / Contacts / Call / Notifications / DND | Free (All Plans) | Unit: HonestCommandExecutionTest + live voice test |
-| 6 | `play_youtube` | Core Device & Memory | `DeviceToolsExecutor.kt, VenomViewModel.kt` | Camera (torch) / Contacts / Call / Notifications / DND | Free (All Plans) | Unit: HonestCommandExecutionTest + live voice test |
-| 7 | `send_whatsapp_message` | Core Device & Memory | `DeviceToolsExecutor.kt, VenomViewModel.kt` | Camera (torch) / Contacts / Call / Notifications / DND | Free (All Plans) | Unit: HonestCommandExecutionTest + live voice test |
-| 8 | `remember` | Core Device & Memory | `DeviceToolsExecutor.kt, VenomViewModel.kt` | Camera (torch) / Contacts / Call / Notifications / DND | Free (All Plans) | Unit: HonestCommandExecutionTest + live voice test |
-| 9 | `forget` | Core Device & Memory | `DeviceToolsExecutor.kt, VenomViewModel.kt` | Camera (torch) / Contacts / Call / Notifications / DND | Free (All Plans) | Unit: HonestCommandExecutionTest + live voice test |
-| 10 | `admin_system_audit` | Master Admin | `VenomViewModel.kt, DeviceToolsExecutor.kt` | Verified Master Admin | Master Admin Only | Admin Command Center / voice (Admin only) |
-| 11 | `admin_inspect_logs` | Master Admin | `VenomViewModel.kt, DeviceToolsExecutor.kt` | Verified Master Admin | Master Admin Only | Admin Command Center / voice (Admin only) |
-| 12 | `admin_feature_lab` | Master Admin | `VenomViewModel.kt, DeviceToolsExecutor.kt` | Verified Master Admin | Master Admin Only | Admin Command Center / voice (Admin only) |
-| 13 | `admin_user_plan_inspector` | Master Admin | `VenomViewModel.kt, DeviceToolsExecutor.kt` | Verified Master Admin | Master Admin Only | Admin Command Center / voice (Admin only) |
-| 14 | `admin_export_diagnostics` | Master Admin | `VenomViewModel.kt, DeviceToolsExecutor.kt` | Verified Master Admin | Master Admin Only | Admin Command Center / voice (Admin only) |
-| 15 | `search_past_sessions` | Core Device & Memory | `DeviceToolsExecutor.kt, SessionMemoryStore.kt, SessionMemoryPolicy.kt` | Account-isolated AES-256-GCM encrypted store (fallback: legacy `ChatSessionHistoryStore`) | Free (7-day unpinned / pinned kept) / PRO+MAX+Admin (Unlimited) | Unit: SessionMemoryTest + HonestCommandExecutionTest |
-| 16 | `list_memories` | Core Device & Memory | `DeviceToolsExecutor.kt, VenomViewModel.kt` | Camera (torch) / Contacts / Call / Notifications / DND | Free (All Plans) | Unit: HonestCommandExecutionTest + live voice test |
-| 17 | `set_wifi` | Core Device & Memory | `DeviceToolsExecutor.kt, VenomViewModel.kt` | Camera (torch) / Contacts / Call / Notifications / DND | Free (All Plans) | Unit: HonestCommandExecutionTest + live voice test |
-| 18 | `get_wifi_status` | Core Device & Memory | `DeviceToolsExecutor.kt, VenomViewModel.kt` | Camera (torch) / Contacts / Call / Notifications / DND | Free (All Plans) | Unit: HonestCommandExecutionTest + live voice test |
-| 19 | `set_bluetooth` | Core Device & Memory | `DeviceToolsExecutor.kt, VenomViewModel.kt` | Camera (torch) / Contacts / Call / Notifications / DND | Free (All Plans) | Unit: HonestCommandExecutionTest + live voice test |
-| 20 | `get_bluetooth_status` | Core Device & Memory | `DeviceToolsExecutor.kt, VenomViewModel.kt` | Camera (torch) / Contacts / Call / Notifications / DND | Free (All Plans) | Unit: HonestCommandExecutionTest + live voice test |
-| 21 | `set_brightness` | Core Device & Memory | `DeviceToolsExecutor.kt, VenomViewModel.kt` | Camera (torch) / Contacts / Call / Notifications / DND | Free (All Plans) | Unit: HonestCommandExecutionTest + live voice test |
-| 22 | `get_brightness` | Core Device & Memory | `DeviceToolsExecutor.kt, VenomViewModel.kt` | Camera (torch) / Contacts / Call / Notifications / DND | Free (All Plans) | Unit: HonestCommandExecutionTest + live voice test |
-| 23 | `set_dnd` | Core Device & Memory | `DeviceToolsExecutor.kt, VenomViewModel.kt` | Camera (torch) / Contacts / Call / Notifications / DND | Free (All Plans) | Unit: HonestCommandExecutionTest + live voice test |
-| 24 | `get_dnd_status` | Core Device & Memory | `DeviceToolsExecutor.kt, VenomViewModel.kt` | Camera (torch) / Contacts / Call / Notifications / DND | Free (All Plans) | Unit: HonestCommandExecutionTest + live voice test |
-| 25 | `search_contact` | Core Device & Memory | `DeviceToolsExecutor.kt, VenomViewModel.kt` | Camera (torch) / Contacts / Call / Notifications / DND | Free (All Plans) | Unit: HonestCommandExecutionTest + live voice test |
-| 26 | `call_contact` | Core Device & Memory | `DeviceToolsExecutor.kt, VenomViewModel.kt` | Camera (torch) / Contacts / Call / Notifications / DND | Free (All Plans) | Unit: HonestCommandExecutionTest + live voice test |
-| 27 | `get_recent_notifications` | Core Device & Memory | `DeviceToolsExecutor.kt, VenomViewModel.kt` | Camera (torch) / Contacts / Call / Notifications / DND | Free (All Plans) | Unit: HonestCommandExecutionTest + live voice test |
-| 28 | `manage_favorite_contacts` | Core Device & Memory | `DeviceToolsExecutor.kt, VenomViewModel.kt` | Camera (torch) / Contacts / Call / Notifications / DND | Free (All Plans) | Unit: HonestCommandExecutionTest + live voice test |
-| 29 | `run_website` | Core Device & Memory | `DeviceToolsExecutor.kt, VenomViewModel.kt` | Camera (torch) / Contacts / Call / Notifications / DND | Free (All Plans) | Unit: HonestCommandExecutionTest + live voice test |
-| 30 | `screenshot_capture_tool` | Phase 1 Utility Tools | `Phase1UtilityTools.kt, DeviceToolsExecutor.kt` | Accessibility / WRITE_SETTINGS / DND (per tool) | Free (All Plans) | Voice toggle + unit tests |
-| 31 | `battery_saver_mode_tool` | Phase 1 Utility Tools | `Phase1UtilityTools.kt, DeviceToolsExecutor.kt` | Accessibility / WRITE_SETTINGS / DND (per tool) | Free (All Plans) | Voice toggle + unit tests |
-| 32 | `dark_mode_tool` | Phase 1 Utility Tools | `Phase1UtilityTools.kt, DeviceToolsExecutor.kt` | Accessibility / WRITE_SETTINGS / DND (per tool) | Free (All Plans) | Voice toggle + unit tests |
-| 33 | `mute_on_off_tool` | Phase 1 Utility Tools | `Phase1UtilityTools.kt, DeviceToolsExecutor.kt` | Accessibility / WRITE_SETTINGS / DND (per tool) | Free (All Plans) | Voice toggle + unit tests |
-| 34 | `lock_screen_tool` | Phase 1 Utility Tools | `Phase1UtilityTools.kt, DeviceToolsExecutor.kt` | Accessibility / WRITE_SETTINGS / DND (per tool) | Free (All Plans) | Voice toggle + unit tests |
-| 35 | `reading_mode_tool` | Phase 1 Utility Tools | `Phase1UtilityTools.kt, DeviceToolsExecutor.kt` | Accessibility / WRITE_SETTINGS / DND (per tool) | Free (All Plans) | Voice toggle + unit tests |
-| 36 | `vibrate_mode_tool` | Phase 1 Utility Tools | `Phase1UtilityTools.kt, DeviceToolsExecutor.kt` | Accessibility / WRITE_SETTINGS / DND (per tool) | Free (All Plans) | Voice toggle + unit tests |
-| 37 | `ultra_battery_saver_mode_tool` | Phase 1 Utility Tools | `Phase1UtilityTools.kt, DeviceToolsExecutor.kt` | Accessibility / WRITE_SETTINGS / DND (per tool) | Free (All Plans) | Voice toggle + unit tests |
-| 38 | `lock_orientation_mode_tool` | Phase 1 Utility Tools | `Phase1UtilityTools.kt, DeviceToolsExecutor.kt` | Accessibility / WRITE_SETTINGS / DND (per tool) | Free (All Plans) | Voice toggle + unit tests |
-| 39 | `web_search_tool` | Phase 1 Utility Tools | `Phase1UtilityTools.kt, DeviceToolsExecutor.kt` | Accessibility / WRITE_SETTINGS / DND (per tool) | Free (All Plans) | Voice toggle + unit tests |
-| 40 | `set_ui_design_tool` | Phase 1 Utility Tools | `Phase1UtilityTools.kt, DeviceToolsExecutor.kt` | Accessibility / WRITE_SETTINGS / DND (per tool) | Free (All Plans) | Voice toggle + unit tests |
-| 41 | `read_screen_tool` | Screen Vision & Automation | `VenomToolRegistry.kt, VenomAccessibilityService.kt, VenomViewModel.kt` | Accessibility Service + Overlay (when ON) | Free (All Plans) | Unit: ScreenVisionAndPronounFixTest + live SCREEN ON/OFF |
-| 42 | `screen_action_tool` | Screen Vision & Automation | `VenomToolRegistry.kt, VenomAccessibilityService.kt, VenomViewModel.kt` | Accessibility Service + Overlay (when ON) | Free (All Plans) | Unit: ScreenVisionAndPronounFixTest + live SCREEN ON/OFF |
-| 43 | `hardware_control_gateway` | Smart Gateways & Coding | `VenomToolRegistry.kt, WhatsAppVoiceGateway.kt, ImageGenerateController.kt` | Gateway-dependent (Accessibility / Location / Storage) | Free (All Plans) | Voice gateway trigger + unit tests |
-| 44 | `communication_sos_gateway` | Smart Gateways & Coding | `VenomToolRegistry.kt, WhatsAppVoiceGateway.kt, ImageGenerateController.kt` | Gateway-dependent (Accessibility / Location / Storage) | Free (All Plans) | Voice gateway trigger + unit tests |
-| 45 | `productivity_media_gateway` | Smart Gateways & Coding | `VenomToolRegistry.kt, WhatsAppVoiceGateway.kt, ImageGenerateController.kt` | Gateway-dependent (Accessibility / Location / Storage) | Free (All Plans) | Voice gateway trigger + unit tests |
-| 46 | `weather_travel_gateway` | Smart Gateways & Coding | `VenomToolRegistry.kt, WhatsAppVoiceGateway.kt, ImageGenerateController.kt` | Gateway-dependent (Accessibility / Location / Storage) | Free (All Plans) | Voice gateway trigger + unit tests |
-| 47 | `get_device_info` | Phase 1-2 System & Thermal | `DeviceToolsExecutor.kt, ThermalCoolingEngine.kt` | WRITE_SETTINGS / BLUETOOTH / ACCESS_NETWORK_STATE | Free (All Plans) | Voice check + Settings Hub Thermal/Monitor screens |
-| 48 | `get_storage_info` | Phase 1-2 System & Thermal | `DeviceToolsExecutor.kt, DeviceDiagnosticsAnalyzer.kt` | StatFs (always); optional All Files Access for folder breakdown | Free (All Plans) | Voice: `storage analyze karo` / `get_storage_info(action='analyze')` + Compact Live Set |
-| 49 | `auto_update_app` | Phase 1-2 System & Thermal | `DeviceToolsExecutor.kt, ThermalCoolingEngine.kt` | WRITE_SETTINGS / BLUETOOTH / ACCESS_NETWORK_STATE | Free (All Plans) | Voice check + Settings Hub Thermal/Monitor screens |
-| 50 | `proactive_screen_companion` | Screen Vision & Automation | `VenomToolRegistry.kt, VenomAccessibilityService.kt, VenomViewModel.kt` | Accessibility Service + Overlay (when ON) | Free (All Plans) | Unit: ScreenVisionAndPronounFixTest + live SCREEN ON/OFF |
-| 51 | `get_network_info` | Phase 1-2 System & Thermal | `DeviceToolsExecutor.kt, ThermalCoolingEngine.kt` | WRITE_SETTINGS / BLUETOOTH / ACCESS_NETWORK_STATE | Free (All Plans) | Voice check + Settings Hub Thermal/Monitor screens |
-| 52 | `set_screen_timeout` | Phase 1-2 System & Thermal | `DeviceToolsExecutor.kt, ThermalCoolingEngine.kt` | WRITE_SETTINGS / BLUETOOTH / ACCESS_NETWORK_STATE | Free (All Plans) | Voice check + Settings Hub Thermal/Monitor screens |
-| 53 | `set_stream_volume` | Phase 1-2 System & Thermal | `DeviceToolsExecutor.kt, ThermalCoolingEngine.kt` | WRITE_SETTINGS / BLUETOOTH / ACCESS_NETWORK_STATE | Free (All Plans) | Voice check + Settings Hub Thermal/Monitor screens |
-| 54 | `open_system_settings_panel` | Phase 1-2 System & Thermal | `DeviceToolsExecutor.kt, ThermalCoolingEngine.kt` | WRITE_SETTINGS / BLUETOOTH / ACCESS_NETWORK_STATE | Free (All Plans) | Voice check + Settings Hub Thermal/Monitor screens |
-| 55 | `audio_routing_and_bt_info` | Phase 1-2 System & Thermal | `DeviceToolsExecutor.kt, ThermalCoolingEngine.kt` | WRITE_SETTINGS / BLUETOOTH / ACCESS_NETWORK_STATE | Free (All Plans) | Voice check + Settings Hub Thermal/Monitor screens |
-| 56 | `smart_thermal_cooling_guard` | Phase 1-2 System & Thermal | `DeviceToolsExecutor.kt, ThermalCoolingEngine.kt, DeviceDiagnosticsAnalyzer.kt` | BatteryManager / PowerManager API 29-30+ (no extra perms) | Free (All Plans) | Voice: `phone temperature analyze karo` / `smart_thermal_cooling_guard(action='analyze')` + Compact Live Set |
-| 57 | `get_calendar_agenda` | Phase 3 Productivity | `ProductivityToolsEngine.kt, DeviceToolsExecutor.kt, MonitorControlScreens.kt` | READ/WRITE_CALENDAR (calendar), Storage (docs) | Free (All Plans) | Unit: Phase3ExpansionToolsTest + Productivity Hub |
-| 58 | `morning_daily_briefing` | Phase 3 Productivity | `ProductivityToolsEngine.kt, DeviceToolsExecutor.kt, MonitorControlScreens.kt` | READ/WRITE_CALENDAR (calendar), Storage (docs) | Free (All Plans) | Unit: Phase3ExpansionToolsTest + Productivity Hub |
-| 59 | `focus_pomodoro_coach` | Phase 3 Productivity | `ProductivityToolsEngine.kt, DeviceToolsExecutor.kt, MonitorControlScreens.kt` | READ/WRITE_CALENDAR (calendar), Storage (docs) | Free (All Plans) | Unit: Phase3ExpansionToolsTest + Productivity Hub |
-| 60 | `save_chat_or_meeting_summary_doc` | Phase 3 Productivity | `ProductivityToolsEngine.kt, DeviceToolsExecutor.kt, MonitorControlScreens.kt` | READ/WRITE_CALENDAR (calendar), Storage (docs) | Free (All Plans) | Unit: Phase3ExpansionToolsTest + Productivity Hub |
-| 61 | `smart_voice_scheduled_reminder` | Phase 3 Productivity | `ProductivityToolsEngine.kt, DeviceToolsExecutor.kt, MonitorControlScreens.kt` | READ/WRITE_CALENDAR (calendar), Storage (docs) | Free (All Plans) | Unit: Phase3ExpansionToolsTest + Productivity Hub |
-| 62 | `list_overlay_styles` | Core Device & Memory | `DeviceToolsExecutor.kt, VenomViewModel.kt` | Camera (torch) / Contacts / Call / Notifications / DND | Free (All Plans) | Unit: HonestCommandExecutionTest + live voice test |
-| 63 | `set_overlay_style` | Voice Overlay Bottom Sheet | `OverlayAiToolHandler.kt, OverlaySettingsRepository.kt` | SYSTEM_ALERT_WINDOW (Overlay) | Free (All Plans) | Voice: 'Voice overlay style badlo' |
-| 64 | `update_overlay_setting` | Voice Overlay Bottom Sheet | `OverlayAiToolHandler.kt, OverlaySettingsRepository.kt` | SYSTEM_ALERT_WINDOW (Overlay) | Free (All Plans) | Voice: 'Voice overlay style badlo' |
-| 65 | `reset_overlay_style` | Voice Overlay Bottom Sheet | `OverlayAiToolHandler.kt, OverlaySettingsRepository.kt` | SYSTEM_ALERT_WINDOW (Overlay) | Free (All Plans) | Voice: 'Voice overlay style badlo' |
-| 66 | `preview_overlay_style` | Voice Overlay Bottom Sheet | `OverlayAiToolHandler.kt, OverlaySettingsRepository.kt` | SYSTEM_ALERT_WINDOW (Overlay) | Free (All Plans) | Voice: 'Voice overlay style badlo' |
-| 67 | `list_edge_styles` | Core Device & Memory | `DeviceToolsExecutor.kt, VenomViewModel.kt` | Camera (torch) / Contacts / Call / Notifications / DND | Free (All Plans) | Unit: HonestCommandExecutionTest + live voice test |
-| 68 | `set_edge_style` | Screen Vision Edge Glow | `OverlayAiToolHandler.kt, EdgeVisionOverlayController.kt` | SYSTEM_ALERT_WINDOW (Overlay) | Free (All Plans) | Voice: 'Screen vision glow style badlo' + Studio |
-| 69 | `update_edge_setting` | Screen Vision Edge Glow | `OverlayAiToolHandler.kt, EdgeVisionOverlayController.kt` | SYSTEM_ALERT_WINDOW (Overlay) | Free (All Plans) | Voice: 'Screen vision glow style badlo' + Studio |
-| 70 | `preview_edge_style` | Screen Vision Edge Glow | `OverlayAiToolHandler.kt, EdgeVisionOverlayController.kt` | SYSTEM_ALERT_WINDOW (Overlay) | Free (All Plans) | Voice: 'Screen vision glow style badlo' + Studio |
-| 71 | `task_agent_gateway` | Smart Gateways & Coding | `VenomToolRegistry.kt, WhatsAppVoiceGateway.kt, ImageGenerateController.kt` | Gateway-dependent (Accessibility / Location / Storage) | Free (All Plans) | Voice gateway trigger + unit tests |
-| 72 | `hidden_terminal_gateway` | Smart Gateways & Coding | `VenomToolRegistry.kt, WhatsAppVoiceGateway.kt, ImageGenerateController.kt` | Gateway-dependent (Accessibility / Location / Storage) | Free (All Plans) | Voice gateway trigger + unit tests |
-| 73 | `image_generate` | Smart Gateways & Coding | `VenomToolRegistry.kt, WhatsAppVoiceGateway.kt, ImageGenerateController.kt` | Gateway-dependent (Accessibility / Location / Storage) | Free (All Plans) | Voice gateway trigger + unit tests |
-| 74 | `whatsapp_automation_gateway` | Smart Gateways & Coding | `VenomToolRegistry.kt, WhatsAppVoiceGateway.kt, ImageGenerateController.kt` | Gateway-dependent (Accessibility / Location / Storage) | Free (All Plans) | Voice gateway trigger + unit tests |
-| 75 | `change_orb` | App Control (`AppToolRegistry`) | `AppToolRegistry.kt, VenomViewModel.kt` | None (in-app) | Free (All Plans) | Unit: AppToolRegistryTest + AllToolsBaselineRegistryTest |
-| 76 | `change_language` | App Control (`AppToolRegistry`) | `AppToolRegistry.kt, VenomViewModel.kt` | None (in-app) | Free (All Plans) | Unit: AppToolRegistryTest + AllToolsBaselineRegistryTest |
-| 77 | `manage_custom_instructions` | App Control (`AppToolRegistry`) | `AppToolRegistry.kt, VenomViewModel.kt` | None (in-app) | Free (All Plans) | Unit: AppToolRegistryTest + AllToolsBaselineRegistryTest |
-| 78 | `switch_live_model` | App Control (`AppToolRegistry`) | `AppToolRegistry.kt, VenomViewModel.kt` | None (in-app) | Free (All Plans) | Unit: AppToolRegistryTest + AllToolsBaselineRegistryTest |
-| 79 | `manage_app_update` | App Control (`AppToolRegistry`) | `AppToolRegistry.kt, VenomViewModel.kt` | None (in-app) | Free (All Plans) | Unit: AppToolRegistryTest + AllToolsBaselineRegistryTest |
-| 80 | `manage_persona_studio` | App Control (`AppToolRegistry`) | `AppToolRegistry.kt, VenomViewModel.kt` | None (in-app) | Free (All Plans) | Unit: AppToolRegistryTest + AllToolsBaselineRegistryTest |
-| 81 | `toggle_girlfriend_mode` | App Control (`AppToolRegistry`) | `AppToolRegistry.kt, VenomViewModel.kt` | None (in-app) | Free (All Plans) | Unit: AppToolRegistryTest + AllToolsBaselineRegistryTest |
-| 82 | `manage_gf_name` | App Control (`AppToolRegistry`) | `AppToolRegistry.kt, VenomViewModel.kt` | None (in-app) | Free (All Plans) | Unit: AppToolRegistryTest + AllToolsBaselineRegistryTest |
-| 83 | `set_mood` | `GeminiLiveClient.kt`, `VenomViewModel.kt`, `mood/VenomMoodEngine.kt` | None | Free (6 moods) / Paid (19 + Custom) | Say 'Venom mood Happy kar do' or 'reset mood' |
-| 84 | `get_mood` | `GeminiLiveClient.kt`, `VenomViewModel.kt`, `mood/VenomMoodEngine.kt` | None | Free | Say 'Venom abhi kaunsa mood hai?' |
-| 85 | `telegram_automation_gateway` | `GeminiLiveClient.kt`, `VenomViewModel.kt`, `telegram/*` | Internet, Notification Access (for Hybrid DM Quick-Reply) | Paid (PRO/MAX/Admin) | Say 'Venom, Telegram par Dev Group mein bhej do build pass ho gaya' |
-| 93 | `get_exact_location` | Location & Travel | `ExactLocationResolver.kt, ExactLocationCard.kt, DeviceToolsExecutor.kt, GeminiLiveClient.kt` | ACCESS_FINE_LOCATION / ACCESS_COARSE_LOCATION + Internet (Nominatim) | PAID (PRO/MAX/Admin) | Unit: ExactLocationResolverTest + Voice: "main abhi kis jagah par hu" |
+| 1 | `set_torch` | Core Device | `DEVICE_TOOLS_EXECUTOR` | Camera (torch) | Compact Live | Turn rear camera flashlight/torch ON or OFF with hardware confirmation. |
+| 2 | `get_time` | Core Device | `DEVICE_TOOLS_EXECUTOR` | None | Compact Live | Get exact current device time, weekday, date, and timezone. |
+| 3 | `get_battery` | Core Device | `DEVICE_TOOLS_EXECUTOR` | None | Compact Live | Get battery percentage, charging state, and plug source. |
+| 4 | `open_app` | Core Device | `DEVICE_TOOLS_EXECUTOR` | Overlay/Accessibility (background) | Compact Live | Open installed Android app, Play Store install, or confirmed uninstall. |
+| 5 | `set_wifi` | Core Device | `DEVICE_TOOLS_EXECUTOR` | System Settings panel | Compact Live | Toggle Wi-Fi or open Android Wi-Fi settings panel. |
+| 6 | `get_wifi_status` | Core Device | `DEVICE_TOOLS_EXECUTOR` | ACCESS_FINE_LOCATION (SSID) | Dynamic Gateway | Check live Wi-Fi connection status and SSID. |
+| 7 | `set_bluetooth` | Core Device | `DEVICE_TOOLS_EXECUTOR` | BLUETOOTH_CONNECT | Compact Live | Toggle Bluetooth or open Bluetooth settings panel. |
+| 8 | `get_bluetooth_status` | Core Device | `DEVICE_TOOLS_EXECUTOR` | BLUETOOTH_CONNECT | Dynamic Gateway | Check Bluetooth ON/OFF state and connected devices. |
+| 9 | `set_dnd` | Core Device | `DEVICE_TOOLS_EXECUTOR` | NOTIFICATION_POLICY_ACCESS | Compact Live | Set Do Not Disturb mode (off, priority, total_silence, alarms_only). |
+| 10 | `get_dnd_status` | Core Device | `DEVICE_TOOLS_EXECUTOR` | None | Dynamic Gateway | Read current Do Not Disturb interruption filter status. |
+| 11 | `open_system_settings_panel` | Core Device | `DEVICE_TOOLS_EXECUTOR` | None | Compact Live | Open Android settings panel (wifi, bluetooth, battery, display, sound, hotspot, accessibility, etc.). |
+| 12 | `set_screen_timeout` | Core Device | `DEVICE_TOOLS_EXECUTOR` | WRITE_SETTINGS | Dynamic Gateway | Read or change screen sleep timeout in seconds/minutes. |
+| 13 | `screenshot_capture_tool` | Core Device | `PHASE1_UTILITY` | ACCESSIBILITY_SERVICE | Dynamic Gateway | Capture a screenshot via Accessibility Service (Android 9+). |
+| 14 | `battery_saver_mode_tool` | Core Device | `PHASE1_UTILITY` | None | Dynamic Gateway | Check system Battery Saver state and open Battery Saver Settings. |
+| 15 | `lock_screen_tool` | Core Device | `PHASE1_UTILITY` | ACCESSIBILITY_SERVICE | Dynamic Gateway | Lock the device screen via Accessibility Service (Android 9+). |
+| 16 | `lock_orientation_mode_tool` | Core Device | `PHASE1_UTILITY` | WRITE_SETTINGS | Dynamic Gateway | Lock screen rotation or enable auto-rotate. |
+| 17 | `ultra_battery_saver_mode_tool` | Core Device | `PHASE1_UTILITY` | None | Dynamic Gateway | Toggle Venom AI Ultra Battery Saver mode and threshold. |
+| 18 | `set_volume` | Audio & Display | `DEVICE_TOOLS_EXECUTOR` | DND (if silencing) | Compact Live | Set media/call/ring/alarm/notification volume percentage (0-100). |
+| 19 | `set_stream_volume` | Audio & Display | `DEVICE_TOOLS_EXECUTOR` | DND (if silencing) | Dynamic Gateway | Set volume percentage for a specific audio stream (media, ring, alarm, notification, call). |
+| 20 | `set_brightness` | Audio & Display | `DEVICE_TOOLS_EXECUTOR` | WRITE_SETTINGS | Compact Live | Adjust screen brightness percentage (0-100). |
+| 21 | `get_brightness` | Audio & Display | `DEVICE_TOOLS_EXECUTOR` | None | Dynamic Gateway | Get current screen brightness percentage and auto-brightness mode. |
+| 22 | `audio_routing_and_bt_info` | Audio & Display | `DEVICE_TOOLS_EXECUTOR` | BLUETOOTH_CONNECT | Dynamic Gateway | Report active audio output route (speaker, wired, BT) and connected BT audio devices. |
+| 23 | `dark_mode_tool` | Audio & Display | `PHASE1_UTILITY` | None | Dynamic Gateway | Toggle Venom AI Dark Mode / Light Mode immediately. |
+| 24 | `reading_mode_tool` | Audio & Display | `PHASE1_UTILITY` | None | Dynamic Gateway | Toggle Reading Mode (warm eye-comfort amber overlay). |
+| 25 | `mute_on_off_tool` | Audio & Display | `PHASE1_UTILITY` | NOTIFICATION_POLICY_ACCESS | Dynamic Gateway | Mute or unmute device ringer and media volume. |
+| 26 | `vibrate_mode_tool` | Audio & Display | `PHASE1_UTILITY` | NOTIFICATION_POLICY_ACCESS | Dynamic Gateway | Switch phone ringer between Vibrate Mode and Normal Mode. |
+| 27 | `set_ui_design_tool` | Audio & Display | `VIEW_MODEL_ROUTED` | None | Dynamic Gateway | Switch full-app UI/UX design theme (default clay or curated themes). |
+| 28 | `remember` | Memory & Recall | `DEVICE_TOOLS_EXECUTOR` | None | Compact Live | Save a lasting personal fact to Smart Memories. |
+| 29 | `forget` | Memory & Recall | `DEVICE_TOOLS_EXECUTOR` | None | Dynamic Gateway | Delete matching non-manual entries from Smart Memories. |
+| 30 | `list_memories` | Memory & Recall | `DEVICE_TOOLS_EXECUTOR` | None | Compact Live | List all saved Smart Memories. |
+| 31 | `search_past_sessions` | Memory & Recall | `DEVICE_TOOLS_EXECUTOR` | None | Dynamic Gateway | Search encrypted past chat/voice sessions for prior facts. |
+| 32 | `send_whatsapp_message` | Communication | `DEVICE_TOOLS_EXECUTOR` | READ_CONTACTS / Accessibility | Compact Live | Send WhatsApp message via Linked Device bridge or Android WhatsApp app. |
+| 33 | `search_contact` | Communication | `DEVICE_TOOLS_EXECUTOR` | READ_CONTACTS | Compact Live | Search phone contacts by name or number. |
+| 34 | `call_contact` | Communication | `DEVICE_TOOLS_EXECUTOR` | CALL_PHONE / READ_CONTACTS | Compact Live | Place a phone call to a confirmed contact or number. |
+| 35 | `get_recent_notifications` | Communication | `DEVICE_TOOLS_EXECUTOR` | NOTIFICATION_LISTENER | Dynamic Gateway | Read recent device notifications via Notification Listener. |
+| 36 | `manage_favorite_contacts` | Communication | `DEVICE_TOOLS_EXECUTOR` | None | Dynamic Gateway | List, search, add, update, or delete favorite contacts and nicknames. |
+| 37 | `whatsapp_automation_gateway` | Communication | `VENOM_TOOL_REGISTRY` | Linked Device / Accessibility | Compact Live | WhatsApp linked device contacts, chat memory, recent chats, and delete-for-everyone. |
+| 38 | `telegram_automation_gateway` | Communication | `VIEW_MODEL_ROUTED` | Internet / Notification Access | Dynamic Gateway | Telegram messaging, bot/channel send, and hybrid DM quick-reply. |
+| 39 | `play_youtube` | Media & YouTube | `DEVICE_TOOLS_EXECUTOR` | Accessibility (fallback tap) | Compact Live | Play a song/video directly on YouTube or control playback/subscriptions. |
+| 40 | `youtube_automation_gateway` | Media & YouTube | `VIEW_MODEL_ROUTED` | Accessibility | Compact Live | YouTube playback, playlist, channel info, subscribe, and bell controls. |
+| 41 | `read_screen_tool` | Screen Vision | `VENOM_TOOL_REGISTRY` | ACCESSIBILITY_SERVICE | Compact Live | Capture and inspect the current phone screen via Accessibility. |
+| 42 | `screen_action_tool` | Screen Vision | `VENOM_TOOL_REGISTRY` | ACCESSIBILITY_SERVICE | Compact Live | Tap, scroll, type, or navigate UI elements on the current screen. |
+| 43 | `proactive_screen_companion` | Screen Vision | `VIEW_MODEL_ROUTED` | ACCESSIBILITY_SERVICE / OVERLAY | Compact Live | Start/stop continuous Screen Vision + 4-side neon glow, sleep, or status. |
+| 44 | `get_device_info` | System & Thermal | `DEVICE_TOOLS_EXECUTOR` | None | Compact Live | Report model, Android version, RAM, battery temp/health, screen size, and uptime. |
+| 45 | `get_storage_info` | System & Thermal | `DEVICE_TOOLS_EXECUTOR` | All Files Access (optional) | Compact Live | Report internal storage free/used/total GB and optional category breakdown. |
+| 46 | `get_network_info` | System & Thermal | `DEVICE_TOOLS_EXECUTOR` | None | Compact Live | Report live Wi-Fi/5G/4G link speed, frequency, RSSI, VPN, and metered state. |
+| 47 | `smart_thermal_cooling_guard` | System & Thermal | `DEVICE_TOOLS_EXECUTOR` | None | Compact Live | Analyze device temperature/thermal status or trigger Venom cooling actions. |
+| 48 | `auto_update_app` | System & Thermal | `VIEW_MODEL_ROUTED` | REQUEST_INSTALL_PACKAGES | Dynamic Gateway | Check/toggle hands-free Venom AI auto-update and auto-install settings. |
+| 49 | `web_search_tool` | System & Thermal | `PHASE1_UTILITY` | Internet | Compact Live | Log a live web search query and surface Google Search grounding sources. |
+| 50 | `run_website` | System & Thermal | `VIEW_MODEL_ROUTED` | None | Dynamic Gateway | Start, stop, refresh, inspect, or open local Build Studio website preview in Chrome. |
+| 51 | `get_calendar_agenda` | Productivity | `DEVICE_TOOLS_EXECUTOR` | READ_CALENDAR | Compact Live | Read real calendar events for today, tomorrow, or week. |
+| 52 | `morning_daily_briefing` | Productivity | `DEVICE_TOOLS_EXECUTOR` | READ_CALENDAR (optional) | Compact Live | Generate live morning briefing (time, battery/temp, network, agenda, reminders). |
+| 53 | `focus_pomodoro_coach` | Productivity | `DEVICE_TOOLS_EXECUTOR` | None | Dynamic Gateway | Start, pause, resume, stop, or check a Pomodoro focus countdown coach. |
+| 54 | `save_chat_or_meeting_summary_doc` | Productivity | `DEVICE_TOOLS_EXECUTOR` | Storage/MediaStore | Dynamic Gateway | Save a real .md or .txt summary document into Documents/VenomAI_Summaries. |
+| 55 | `smart_voice_scheduled_reminder` | Productivity | `DEVICE_TOOLS_EXECUTOR` | POST_NOTIFICATIONS | Compact Live | Schedule, list, or cancel timed Gemini Live voice reminders. |
+| 56 | `list_overlay_styles` | Overlay & Edge Glow | `OVERLAY_AI_HANDLER` | SYSTEM_ALERT_WINDOW | Dynamic Gateway | List all available floating voice overlay styles. |
+| 57 | `set_overlay_style` | Overlay & Edge Glow | `OVERLAY_AI_HANDLER` | SYSTEM_ALERT_WINDOW | Dynamic Gateway | Switch active floating voice overlay style. |
+| 58 | `update_overlay_setting` | Overlay & Edge Glow | `OVERLAY_AI_HANDLER` | SYSTEM_ALERT_WINDOW | Dynamic Gateway | Update voice overlay size, glow, opacity, or position setting. |
+| 59 | `reset_overlay_style` | Overlay & Edge Glow | `OVERLAY_AI_HANDLER` | SYSTEM_ALERT_WINDOW | Dynamic Gateway | Reset floating voice overlay style and settings to defaults. |
+| 60 | `preview_overlay_style` | Overlay & Edge Glow | `OVERLAY_AI_HANDLER` | SYSTEM_ALERT_WINDOW | Dynamic Gateway | Temporarily preview a floating voice overlay style. |
+| 61 | `list_edge_styles` | Overlay & Edge Glow | `OVERLAY_AI_HANDLER` | SYSTEM_ALERT_WINDOW | Dynamic Gateway | List all 4-side Screen Vision neon edge glow styles. |
+| 62 | `set_edge_style` | Overlay & Edge Glow | `OVERLAY_AI_HANDLER` | SYSTEM_ALERT_WINDOW | Dynamic Gateway | Switch active 4-side Screen Vision neon edge glow style. |
+| 63 | `update_edge_setting` | Overlay & Edge Glow | `OVERLAY_AI_HANDLER` | SYSTEM_ALERT_WINDOW | Dynamic Gateway | Update 4-side edge glow thickness, speed, or opacity setting. |
+| 64 | `preview_edge_style` | Overlay & Edge Glow | `OVERLAY_AI_HANDLER` | SYSTEM_ALERT_WINDOW | Dynamic Gateway | Temporarily preview a 4-side neon edge glow style. |
+| 65 | `change_orb` | App Control | `APP_TOOL_REGISTRY` | None | Dynamic Gateway | Switch or restore the animated Venom Orb visual style. |
+| 66 | `change_language` | App Control | `APP_TOOL_REGISTRY` | None | Dynamic Gateway | Switch assistant conversation language (Hindi, Hinglish, English, etc.). |
+| 67 | `manage_custom_instructions` | App Control | `APP_TOOL_REGISTRY` | None | Dynamic Gateway | Add, list, remove, enable, or disable global custom instructions. |
+| 68 | `switch_live_model` | App Control | `APP_TOOL_REGISTRY` | None | Dynamic Gateway | List, switch, or restore the active Gemini Live model. |
+| 69 | `manage_app_update` | App Control | `APP_TOOL_REGISTRY` | REQUEST_INSTALL_PACKAGES | Dynamic Gateway | Check, download, check progress, or install Venom AI app updates. |
+| 70 | `manage_persona_studio` | App Control | `APP_TOOL_REGISTRY` | None | Dynamic Gateway | Open Persona Studio or switch/restore assistant persona preset. |
+| 71 | `toggle_girlfriend_mode` | App Control | `APP_TOOL_REGISTRY` | None | Dynamic Gateway | Turn Girlfriend Companion Mode ON or OFF. |
+| 72 | `manage_gf_name` | App Control | `APP_TOOL_REGISTRY` | None | Dynamic Gateway | Get, set, or reset the Girlfriend Mode companion name. |
+| 73 | `set_mood` | Mood & Persona | `VIEW_MODEL_ROUTED` | None | Compact Live | Switch or reset Venom AI's active conversational mood. |
+| 74 | `get_mood` | Mood & Persona | `VIEW_MODEL_ROUTED` | None | Compact Live | Check Venom AI's currently active mood. |
+| 75 | `get_exact_location` | Phone Guardian | `DEVICE_TOOLS_EXECUTOR` | ACCESS_FINE_LOCATION | Compact Live | Get real GPS location with village/city/state and Maps link. |
+| 76 | `deep_phone_scan` | Phone Guardian | `DEVICE_TOOLS_EXECUTOR` | All Files Access (optional) | Compact Live | Run real deep storage/junk/duplicate/APK phone health scan. |
+| 77 | `find_manage_file` | Phone Guardian | `DEVICE_TOOLS_EXECUTOR` | All Files Access (optional) | Compact Live | Search, open, or delete exact files in phone storage safely. |
+| 78 | `game_mode_vision` | Phone Guardian | `DEVICE_TOOLS_EXECUTOR` | MediaProjection | Compact Live | Start, stop, or check Smart Game Coach live screen vision. |
+| 79 | `task_queue_gateway` | Task Queue | `DEVICE_TOOLS_EXECUTOR` | None | Compact Live | Queue, list, cancel, or inspect safe background read-only task chains. |
+| 80 | `venom_keyboard_status` | Venom Keyboard | `VIEW_MODEL_ROUTED` | None | Compact Live | Check whether Venom Keyboard IME is enabled and active. |
+| 81 | `venom_keyboard_read_current_input` | Venom Keyboard | `VIEW_MODEL_ROUTED` | None | Compact Live | Read current text inside the active focused input box. |
+| 82 | `venom_keyboard_live_type` | Venom Keyboard | `VIEW_MODEL_ROUTED` | Venom Keyboard IME | Compact Live | Type text live into the active focused input field via Venom Keyboard. |
+| 83 | `venom_keyboard_translate_type` | Venom Keyboard | `VIEW_MODEL_ROUTED` | Venom Keyboard IME | Compact Live | Translate and type text into the active input box. |
+| 84 | `venom_keyboard_ai_edit` | Venom Keyboard | `VIEW_MODEL_ROUTED` | Venom Keyboard IME | Compact Live | Rewrite/polish/fix grammar in the active input box via Venom Keyboard. |
+| 85 | `venom_keyboard_undo` | Venom Keyboard | `VIEW_MODEL_ROUTED` | Venom Keyboard IME | Compact Live | Undo the last Venom Keyboard AI edit or live-type insertion. |
+| 86 | `hardware_control_gateway` | Smart Gateways | `VENOM_TOOL_REGISTRY` | Gateway-dependent | Dynamic Gateway | Extended hardware toggles (airplane panel, hotspot panel, NFC, auto-sync, vibration). |
+| 87 | `communication_sos_gateway` | Smart Gateways | `VENOM_TOOL_REGISTRY` | SEND_SMS / ACCESS_FINE_LOCATION | Dynamic Gateway | SOS alert, emergency SMS/location share, quick contact actions. |
+| 88 | `productivity_media_gateway` | Smart Gateways | `VENOM_TOOL_REGISTRY` | Camera / Calendar (per action) | Dynamic Gateway | Notes, expenses, habits, timers, alarms, media playback, QR/OCR. |
+| 89 | `weather_travel_gateway` | Smart Gateways | `VENOM_TOOL_REGISTRY` | ACCESS_FINE_LOCATION / Internet | Dynamic Gateway | Weather forecast, nearby places, parking spot, travel/navigation helpers. |
+| 90 | `task_agent_gateway` | Smart Gateways | `VENOM_TOOL_REGISTRY` | Gateway-dependent | Compact Live | Timed multi-step command chains (run_command_chain), voice_wakeup, coding agent tasks. |
+| 91 | `hidden_terminal_gateway` | Smart Gateways | `VENOM_TOOL_REGISTRY` | All Files Access | Dynamic Gateway | On-demand file manager and lightweight shell inside /storage/emulated/0. |
+| 92 | `image_generate` | Smart Gateways | `VENOM_TOOL_REGISTRY` | Provider-dependent | Dynamic Gateway | Generate images via selected provider (ChatGPT, Gemini, Custom App, or API). |
+| 93 | `admin_system_audit` | Master Admin | `ADMIN_HANDLER` | VERIFIED_MASTER_ADMIN | Dynamic Gateway | Run full Master Admin system health audit and upgrade report. |
+| 94 | `admin_inspect_logs` | Master Admin | `ADMIN_HANDLER` | VERIFIED_MASTER_ADMIN | Dynamic Gateway | Inspect redacted runtime error/WS/API logs (Master Admin only). |
+| 95 | `admin_feature_lab` | Master Admin | `ADMIN_HANDLER` | VERIFIED_MASTER_ADMIN | Dynamic Gateway | Manage Admin Feature Lab, verbose logging, roadmap ideas, and plan preview. |
+| 96 | `admin_user_plan_inspector` | Master Admin | `ADMIN_HANDLER` | VERIFIED_MASTER_ADMIN | Dynamic Gateway | Inspect live RTDB user/plan/license analytics (Master Admin only). |
+| 97 | `admin_export_diagnostics` | Master Admin | `ADMIN_HANDLER` | VERIFIED_MASTER_ADMIN | Dynamic Gateway | Export redacted diagnostic JSON snapshot (Master Admin only). |
+| 98 | `dynamic_tool_gateway` | Dynamic Router | `DYNAMIC_GATEWAY` | Target-tool-dependent | Compact Live | Search and execute any Venom AI tool not listed directly in the compact Live tool set (supports action='search' or action='run'). |
 
-| 94 | `deep_phone_scan` | Phone Guardian | `guardian/DeepPhoneScannerEngine.kt, guardian/HomeGuardianPolicy.kt, DeviceToolsExecutor.kt, GeminiLiveClient.kt` | All Files Access (MediaStore fallback) | Free (All Plans) | Unit: HomeGuardianAndDeepScanTest + Voice: "mera phone deep check karo" |
-| 95 | `find_manage_file` | Phone Guardian | `guardian/ExactFileVaultManager.kt, res/xml/file_paths.xml, DeviceToolsExecutor.kt, GeminiLiveClient.kt` | All Files Access (MediaStore fallback) + FileProvider | Free (All Plans) | Unit: ExactFileVaultManagerTest + Voice: "exact file kholo / delete karo" |
-| 96 | `game_mode_vision` | Smart Game Coach | `guardian/GameCoachVisionEngine.kt, DeviceToolsExecutor.kt, GeminiLiveClient.kt` | MediaProjection (on-demand) | Free (All Plans) | Unit: GameCoachVisionEngineTest + Voice: "game dekho" / "stop watching" |
-| 97 | `task_queue_gateway` | Task Queue Foundation | `data/queue/TaskQueueEngine.kt, data/queue/TaskQueuePolicy.kt, data/queue/QueueJsonStore.kt, data/queue/TaskQueueWorker.kt, DeviceToolsExecutor.kt, GeminiLiveClient.kt` | None (read-only steps via internal `queue_step_router`) | Free=2, Pro=10, Max=20, Admin=Unlimited | Unit: TaskQueuePolicyTest + Voice: "queue battery and storage check" |
-
-> **Internal Router (Not Exposed to Gemini Live):** `queue_step_router` (`data/queue/QueueStepRouter.kt`) maps queued step types strictly to real existing read-only tools (`get_battery`, `get_device_info`, `get_storage_info`, `get_network_info`, `smart_thermal_cooling_guard`). Risky types (`DELETE`, `SEND`, `INSTALL`, `MOVE`) are blocked with `BLOCKED_PENDING_CONFIRM` (`"confirm gate not yet enabled"`).
+> **Internal Router (Not Exposed to Gemini Live):** `queue_step_router` (`data/queue/QueueStepRouter.kt`) maps queued step types strictly to real read-only tools (`get_battery`, `get_device_info`, `get_storage_info`, `get_network_info`, `smart_thermal_cooling_guard`). Risky types (`DELETE`, `SEND`, `INSTALL`, `MOVE`) are blocked with `BLOCKED_PENDING_CONFIRM`.

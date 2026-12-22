@@ -57,7 +57,7 @@ class YouTubeIntegrationTest {
     fun toolDeclarations_preserveExact29ToolCount() {
         val declarations = GeminiLiveClient.buildAllToolsJsonArray()
             .first().jsonObject["functionDeclarations"]!!.jsonArray
-        assertEquals(97, declarations.size)
+        assertEquals(98, declarations.size)
         assertTrue(declarations.any { it.jsonObject["name"]?.jsonPrimitive?.content == "play_youtube" })
     }
 }

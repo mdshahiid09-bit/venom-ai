@@ -43,7 +43,8 @@ class AIToolOrchestrator(
         "venom_keyboard_live_type",
         "venom_keyboard_translate_type",
         "venom_keyboard_ai_edit",
-        "venom_keyboard_undo"
+        "venom_keyboard_undo",
+        com.venomai.free.data.tools.DynamicToolCatalog.DYNAMIC_GATEWAY_TOOL_NAME
     )
     private var lastToolSignature: String = ""
     private var consecutiveSameSignatureCount: Int = 0

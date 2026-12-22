@@ -843,13 +843,17 @@ class GeminiLiveClient(
             },
             buildJsonObject {
                 put("name", "set_volume")
-                put("description", "Set the phone's volume from 0 to 100 percent whenever the user asks to increase, decrease, mute, or set volume.")
+                put("description", "Set volume 0-100% for media, ring, alarm, notification, call, or all.")
                 put("parameters", buildJsonObject {
                     put("type", "OBJECT")
                     put("properties", buildJsonObject {
                         put("percent", buildJsonObject {
                             put("type", "NUMBER")
-                            put("description", "Target volume percentage from 0 to 100")
+                            put("description", "Volume percent 0-100")
+                        })
+                        put("stream", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "media|ring|alarm|notification|call")
                         })
                     })
                     put("required", buildJsonArray { add(JsonPrimitive("percent")) })
@@ -2128,6 +2132,32 @@ class GeminiLiveClient(
                     put("type", "OBJECT")
                     put("properties", buildJsonObject {})
                 })
+            },
+            buildJsonObject {
+                put("name", com.venomai.free.data.tools.DynamicToolCatalog.DYNAMIC_GATEWAY_TOOL_NAME)
+                put("description", "Search and run ANY extended Venom AI tool not directly listed in the compact Live set (dark mode, mute/vibrate, ultra battery saver, orientation lock, forget memory, Bluetooth/DND status, recent notifications, screen timeout, audio routing, overlay/edge styles, Pomodoro, docs, image generate, UI themes, orb/language/model/persona/GF controls, Telegram, admin tools, gateways).")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("action", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "search or run")
+                        })
+                        put("query", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Capability keyword for action='search' (e.g. 'dark mode', 'forget', 'bluetooth status', 'edge style')")
+                        })
+                        put("tool_name", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Canonical tool name returned by search for action='run'")
+                        })
+                        put("args_json", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "JSON object string of tool arguments for action='run', e.g. '{\"enabled\":true}'")
+                        })
+                    })
+                    put("required", buildJsonArray { add("action") })
+                })
             }
         )
 
@@ -2189,7 +2219,8 @@ class GeminiLiveClient(
                 "task_agent_gateway", "proactive_screen_companion", "youtube_automation_gateway", "set_mood", "get_mood",
                 "venom_keyboard_status", "venom_keyboard_read_current_input", "venom_keyboard_live_type",
                 "venom_keyboard_translate_type", "venom_keyboard_ai_edit", "venom_keyboard_undo", "get_exact_location",
-                "get_device_info", "get_storage_info", "smart_thermal_cooling_guard", "get_network_info", "deep_phone_scan", "find_manage_file", "game_mode_vision", "task_queue_gateway"
+                "get_device_info", "get_storage_info", "smart_thermal_cooling_guard", "get_network_info", "deep_phone_scan", "find_manage_file", "game_mode_vision", "task_queue_gateway",
+                com.venomai.free.data.tools.DynamicToolCatalog.DYNAMIC_GATEWAY_TOOL_NAME
             )
             val fullArr = buildAllToolsJsonArray(
                 includeGoogleSearch = false,
@@ -2293,6 +2324,7 @@ class GeminiLiveClient(
             "- Whenever the user gives ANY command (open app, torch, volume, brightness, Wi-Fi, Bluetooth, DND, YouTube, WhatsApp, call, screen tap/scroll, calendar, reminder, memory, search), ALWAYS call the matching tool immediately instead of pretending.\n" +
             "- If a tool returns an error, permission is missing, or no tool exists for the request, state that exact truth honestly — NEVER fake success.\n" +
             "- SCREEN VISION ON/OFF VOICE RULE: (a) 'screen dekho' / 'ab dekhna shuru karo' / 'Screen Vision ON karo' / 'start watching' -> call proactive_screen_companion(action='start_watch') then read_screen_tool. (b) 'screen dekhna band karo' / 'ab dekhna band karo' / 'screen band karo' / 'Screen Vision OFF karo' / 'stop watching' -> ALWAYS call proactive_screen_companion(action='stop_watching') — NEVER call action='sleep'! stop_watching ONLY turns OFF Screen Vision + 4-side neon glow while keeping the mic & voice conversation 100% ACTIVE so you keep talking normally. (c) Use action='sleep' ONLY when user explicitly says 'so jaao / go to sleep'. (d) While Screen Vision is OFF and user has NOT asked to turn it on, NEVER describe/guess screen content — honestly say Screen Vision is OFF.\n" +
+            "- EXTENDED TOOL DISCOVERY (dynamic_tool_gateway): Whenever a user asks for a capability NOT directly declared in your compact tools (dark mode, mute/vibrate, ultra battery saver, orientation lock, forget memory, Bluetooth/DND status, notifications, screen timeout, audio routing, overlay/edge styles, Pomodoro, summary docs, image generate, UI themes, orb/language/model/persona/GF controls, Telegram, admin tools, hardware/SOS/weather/productivity gateways), call dynamic_tool_gateway(action='search', query='...') first, then dynamic_tool_gateway(action='run', tool_name='...', args_json='{...}'). Report status='permission_needed', 'not_configured', 'not_supported', or 'failed' honestly — NEVER fake success.\n" +
             "- DELAYED MULTI-STEP COMMAND RULE (STRICT): Whenever the user asks for ANY delayed or timed multi-step sequence (e.g. '...phir X second baad...', '...wait X seconds...', '...after X sec...', '...X seconds later...'), NEVER emit raw immediate tool calls together (NEVER emit open_app + set_torch directly in the same turn!). ALWAYS call task_agent_gateway(action='run_command_chain', prompt='<title>', steps_json='[...]') preserving EXACT order and exact delay_seconds on the delayed step. Example: 'Calculator kholo, phir 5 second baad flashlight on karo' -> task_agent_gateway(action='run_command_chain', prompt='Open Calculator then flashlight ON after 5s', steps_json='[{\"tool\":\"open_app\",\"args\":{\"name\":\"Calculator\"},\"delay_seconds\":0,\"label\":\"Open Calculator\"},{\"tool\":\"set_torch\",\"args\":{\"on\":true},\"delay_seconds\":5,\"label\":\"Flashlight ON\"}]').\n" +
             "- INSTANT POST-TOOL VOICE REPLY: Right after a quick hardware or app tool succeeds (torch, brightness, volume, Wi-Fi, Bluetooth, DND, open app), speak IMMEDIATELY in 2-5 crisp words (e.g. 'Torch ON ho gaya.', 'Brightness 50% kar di.') with zero filler."
 

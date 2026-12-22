@@ -14,7 +14,7 @@ class GeminiLiveCompactTpmTest {
         val full = GeminiLiveClient.buildAllToolsJsonArray(includeGoogleSearch = false)
         val fullDecls = full.first().jsonObject["functionDeclarations"]!!.jsonArray
         val fullCount = fullDecls.size
-        assertEquals(97, fullCount)
+        assertEquals(98, fullCount)
         val fullNames = fullDecls.mapNotNull { it.jsonObject["name"]?.toString()?.trim('"') }.toSet()
 
         val compact = GeminiLiveClient.buildCompactLiveToolsJsonArray(includeGoogleSearch = false)
