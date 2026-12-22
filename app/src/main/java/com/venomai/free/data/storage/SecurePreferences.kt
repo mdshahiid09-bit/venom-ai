@@ -91,7 +91,9 @@ class SecurePreferences(context: Context) {
         val bargeSensitivity = BargeInSensitivity.fromId(configPrefs.getString(KEY_BARGE_SENSITIVITY, "balanced"))
         val bargeCooldownMs = configPrefs.getInt(KEY_BARGE_COOLDOWN_MS, 850).coerceIn(400, 1500)
         val loudspeaker = configPrefs.getBoolean(KEY_LOUDSPEAKER, true)
-        val vadSilenceMs = configPrefs.getInt(KEY_VAD_SILENCE_MS, 220)
+        val vadSilenceMs = configPrefs.getInt(KEY_VAD_SILENCE_MS, 400)
+        val vadExplicitAdvancedOverride = configPrefs.getBoolean(KEY_VAD_EXPLICIT_OVERRIDE, false)
+        val liveThinkingLevelId = configPrefs.getString(KEY_LIVE_THINKING_LEVEL, "") ?: ""
         val highSensitivity = configPrefs.getBoolean(KEY_HIGH_SENSITIVITY, true)
         val micGainBoost = configPrefs.getBoolean(KEY_MIC_GAIN_BOOST, true)
         val memoryPaused = configPrefs.getBoolean(KEY_MEMORY_PAUSED, false)
@@ -127,6 +129,8 @@ class SecurePreferences(context: Context) {
             bargeInCooldownMs = bargeCooldownMs,
             loudspeakerEnabled = loudspeaker,
             vadSilenceMs = vadSilenceMs,
+            vadExplicitAdvancedOverride = vadExplicitAdvancedOverride,
+            liveThinkingLevelId = liveThinkingLevelId,
             highSpeechSensitivity = highSensitivity,
             micGainBoostEnabled = micGainBoost,
             memoryPaused = memoryPaused,
@@ -268,6 +272,8 @@ class SecurePreferences(context: Context) {
             .putInt(KEY_BARGE_COOLDOWN_MS, settings.bargeInCooldownMs)
             .putBoolean(KEY_LOUDSPEAKER, settings.loudspeakerEnabled)
             .putInt(KEY_VAD_SILENCE_MS, settings.vadSilenceMs)
+            .putBoolean(KEY_VAD_EXPLICIT_OVERRIDE, settings.vadExplicitAdvancedOverride)
+            .putString(KEY_LIVE_THINKING_LEVEL, settings.liveThinkingLevelId)
             .putBoolean(KEY_HIGH_SENSITIVITY, settings.highSpeechSensitivity)
             .putBoolean(KEY_MIC_GAIN_BOOST, settings.micGainBoostEnabled)
             .putBoolean(KEY_MEMORY_PAUSED, settings.memoryPaused)
@@ -894,6 +900,8 @@ class SecurePreferences(context: Context) {
         private const val KEY_BARGE_COOLDOWN_MS = "venom_barge_cooldown_ms"
         private const val KEY_LOUDSPEAKER = "venom_loudspeaker_enabled"
         private const val KEY_VAD_SILENCE_MS = "venom_vad_silence_ms"
+        private const val KEY_VAD_EXPLICIT_OVERRIDE = "venom_vad_explicit_override"
+        private const val KEY_LIVE_THINKING_LEVEL = "venom_live_thinking_level"
         private const val KEY_HIGH_SENSITIVITY = "venom_high_speech_sensitivity"
         private const val KEY_MIC_GAIN_BOOST = "venom_mic_gain_boost"
         private const val KEY_MEMORY_PAUSED = "venom_memory_paused"

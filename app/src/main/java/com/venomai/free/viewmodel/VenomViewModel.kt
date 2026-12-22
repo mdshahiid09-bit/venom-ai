@@ -512,6 +512,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             pendingModelSwitchRollbackId = null
             playbackController.beginSession(sessionId)
             audioEngine.setMuted(_uiState.value.isMuted)
+            audioEngine.updateHybridVadConfig(currentSettings.vadSilenceMs)
             audioEngine.start(
                 loudspeakerEnabled = currentSettings.loudspeakerEnabled,
                 micGainBoostEnabled = currentSettings.micGainBoostEnabled,
@@ -873,6 +874,10 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
+        override fun onInteractionStatus(sessionId: Long, status: String) {
+            handleLiveInteractionStatusImpl(sessionId, status)
+        }
+
         override fun onInterrupted(sessionId: Long, responseId: String?) {
             com.venomai.free.keyboard.VenomKeyboardBridge.setAssistantSpeaking(false)
             val now = System.currentTimeMillis()
@@ -928,8 +933,12 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             commitPendingUserTurnIfNeeded()
             commitPendingModelTurnIfNeeded()
             // Gemini Live audio only — never invoke local Android TTS fallback (prevents 1x voice repeats)
+            // Keep THINKING state alive while a non-blocking server interaction/tool is still running.
+            val serverBusy = liveClient.isServerInteractionInProgress()
             _uiState.update { state ->
-                if (state.connectionState == LiveConnectionState.SPEAKING ||
+                if (serverBusy) {
+                    state.copy(previewingVoiceId = null, connectionState = LiveConnectionState.THINKING, statusMessage = "Working...")
+                } else if (state.connectionState == LiveConnectionState.SPEAKING ||
                     state.connectionState == LiveConnectionState.THINKING ||
                     state.connectionState == LiveConnectionState.INTERRUPTED ||
                     state.connectionState == LiveConnectionState.LISTENING
