@@ -1,3 +1,9 @@
+## [1.0.376] - 2026-12-22 (`fix/real-owner-voice-id-enrollment`)
+### Added & Fixed
+- **Pure-JVM Enrollment State Machine & Gemini Audio Verifier (`OwnerVoiceEnrollmentLogic.kt` + `OwnerVoiceEnrollmentLogicTest.kt`)**: Enforced `IDLE -> NOISE_CHECK -> RECORDING -> REVIEW_SAMPLE -> VERIFYING -> CONFIRMED / REJECTED` (zero silent auto-accept), real room dBFS assessment (`Quiet — Ready` / `Moderate Noise` / `Too Loud`), standard RIFF/WAVE builder, and strict JSON parser with honest offline fallback (`"Offline DSP check passed — Gemini word check unavailable"`).
+- **Real Playback Review & Gemini Verification (`OwnerVoiceEnrollmentRecorder.kt`)**: Added live `AudioTrack` playback of exact captured PCM buffers, dynamic `generateContent` Flash/Pro audio quality & spoken-word check (`singleSpeakerOnly`, `backgroundNoiseLevel`, `matchesPrompt`), and immediate zeroing/clearing of raw PCM buffers after Confirm/Re-record (only voiceprint embeddings persist).
+- **Guided Owner Voice UI (`VoiceGuardianCard.kt`, `OwnerVoiceIdScreen.kt`)**: Added 15–25 cm placement coaching, live room noise meter, per-step **Play Recording / Re-record / Confirm & Add** review controls, and upgraded **Test My Voice** (3-second real capture + cosine score vs threshold + Gemini detected transcript + honest `Owner Matched` / `Not Matched` verdict).
+
 ## [1.0.375] - 2026-12-22 (`fix/dual-gate-smart-bargein`)
 ### Added & Fixed
 - **Dual-Gate Smart Barge-In (`AdaptiveBargeInGate.kt` + `AdaptiveBargeInGateTest.kt`)**: Added pure-JVM rolling ambient noise floor (p60 RMS percentile + hysteresis) switching automatically between `Quiet Room` (fast onset 30% ducking before hard-stop) and `Noisy / Crowd Shield Active` (tightened SNR margin + sustained voiced frames + mandatory Owner Voiceprint verification when enrolled).

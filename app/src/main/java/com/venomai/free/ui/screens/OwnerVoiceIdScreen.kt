@@ -50,8 +50,15 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.venomai.free.R
+import com.venomai.free.data.live.EnrollmentStateMachine
+import com.venomai.free.data.live.EnrollmentStepState
+import com.venomai.free.data.live.OwnerVoiceEnrollmentLogic
 import com.venomai.free.data.live.OwnerVoiceEnrollmentRecorder
+import com.venomai.free.data.live.RecordedSampleMetrics
+import com.venomai.free.data.live.RoomNoiseAssessment
+import com.venomai.free.data.live.RoomNoiseLevel
 import com.venomai.free.data.live.SpeakerEmbeddingEngine
+import kotlinx.coroutines.delay
 import com.venomai.free.data.model.EnrollmentLanguage
 import com.venomai.free.data.model.EnrollmentStepCheckResult
 import com.venomai.free.data.model.LiveVoiceGateTelemetry
@@ -100,9 +107,11 @@ fun OwnerVoiceIdScreen(
         com.venomai.free.voiceguardian.VerificationResult(false, 0f, 0L, false, "Unavailable")
     },
     onSaveVoiceGuardianEnrollment: (List<FloatArray>, Boolean) -> Unit = { _, _ -> },
-    onDeleteVoiceGuardianProfile: () -> Unit = {}
+    onDeleteVoiceGuardianProfile: () -> Unit = {},
+    geminiApiKey: String = ""
 ) {
     val scope = rememberCoroutineScope()
+    val stepStateMachine = remember { EnrollmentStateMachine() }
 
     var showWizard by remember { mutableStateOf(false) }
     var reEnrollOwnerId by remember { mutableStateOf<String?>(null) }
@@ -110,12 +119,26 @@ fun OwnerVoiceIdScreen(
     var wizardLanguage by remember { mutableStateOf(EnrollmentLanguage.HINGLISH) }
     var wizardStepIndex by remember { mutableIntStateOf(-1) } // -1 = Setup + Room Calibration, 0..4 = 5 sentences
     var roomNoiseFloor by remember { mutableFloatStateOf(0.005f) }
+    var roomNoiseAssessment by remember { mutableStateOf<RoomNoiseAssessment?>(null) }
     var isCalibratingNoise by remember { mutableStateOf(false) }
-    var isRecordingStep by remember { mutableStateOf(false) }
-    var isVerifyingStep by remember { mutableStateOf(false) }
+    var stepState by remember { mutableStateOf(EnrollmentStepState.IDLE) }
+    var pendingPcm by remember { mutableStateOf<ByteArray?>(null) }
+    var pendingMetrics by remember { mutableStateOf<RecordedSampleMetrics?>(null) }
+    var isPlayingReview by remember { mutableStateOf(false) }
     var liveAmplitude by remember { mutableFloatStateOf(0f) }
     var stepFeedback by remember { mutableStateOf<EnrollmentStepCheckResult?>(null) }
     var wizardError by remember { mutableStateOf<String?>(null) }
+
+    val isRecordingStep = stepState == EnrollmentStepState.RECORDING
+    val isVerifyingStep = stepState == EnrollmentStepState.VERIFYING
+
+    fun clearPendingStepPcm() {
+        recorder.stopPlayback()
+        isPlayingReview = false
+        recorder.wipeRawPcm(pendingPcm)
+        pendingPcm = null
+        pendingMetrics = null
+    }
 
     val collectedEmbeddings = remember { mutableStateListOf<List<Float>>() }
     val collectedClarities = remember { mutableStateListOf<Int>() }
@@ -124,21 +147,27 @@ fun OwnerVoiceIdScreen(
 
     // Live Test Voice state
     var isTestingVoice by remember { mutableStateOf(false) }
+    var isCheckingTest by remember { mutableStateOf(false) }
     var testAmplitude by remember { mutableFloatStateOf(0f) }
     var lastTestDecision by remember { mutableStateOf<VoiceVerificationDecision?>(null) }
+    var lastTestTranscript by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(Unit) {
         onDispose {
+            clearPendingStepPcm()
             recorder.cancelCapture()
         }
     }
 
     fun launchWizard(existingOwner: OwnerVoiceProfile? = null) {
         onPauseLiveMic()
+        clearPendingStepPcm()
         reEnrollOwnerId = existingOwner?.id
         wizardOwnerName = existingOwner?.name ?: if (enrolledOwners.isEmpty()) "Primary Owner" else "Owner #${enrolledOwners.size + 1}"
         wizardLanguage = EnrollmentLanguage.fromCode(existingOwner?.languageCode)
         wizardStepIndex = -1
+        stepStateMachine.reset()
+        stepState = stepStateMachine.state
         stepFeedback = null
         wizardError = null
         collectedEmbeddings.clear()
@@ -174,7 +203,8 @@ fun OwnerVoiceIdScreen(
             onProcessEnrollmentSample = onProcessVoiceGuardianSample,
             onTestVoiceSample = onTestVoiceGuardianSample,
             onSaveEnrollment = onSaveVoiceGuardianEnrollment,
-            onDeleteVoiceprint = onDeleteVoiceGuardianProfile
+            onDeleteVoiceprint = onDeleteVoiceGuardianProfile,
+            geminiApiKey = geminiApiKey
         )
 
         if (!entitlements.ownerVoiceIdAllowed) {
@@ -274,8 +304,10 @@ fun OwnerVoiceIdScreen(
                             )
                         }
                         IconButton(onClick = {
+                            clearPendingStepPcm()
                             recorder.cancelCapture()
-                            isRecordingStep = false
+                            stepStateMachine.reset()
+                            stepState = stepStateMachine.state
                             showWizard = false
                         }) {
                             Icon(
@@ -351,10 +383,38 @@ fun OwnerVoiceIdScreen(
                         }
 
                         Text(
-                            text = "Stay quiet for 1.5 seconds when starting so Venom AI can measure your room's background noise floor.",
+                            text = OwnerVoiceEnrollmentLogic.PLACEMENT_COACHING_TEXT,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = VenomColors.TextPrimary
+                        )
+
+                        Text(
+                            text = "Stay quiet for 1.5 seconds when calibrating so Venom AI can measure your room's background noise floor.",
                             style = MaterialTheme.typography.bodySmall,
                             color = VenomColors.TextSecondary
                         )
+
+                        roomNoiseAssessment?.let { rn ->
+                            val noiseColor = when (rn.level) {
+                                RoomNoiseLevel.QUIET -> Color(0xFF10B981)
+                                RoomNoiseLevel.MODERATE -> Color(0xFFF59E0B)
+                                RoomNoiseLevel.TOO_LOUD -> Color(0xFFE11D48)
+                            }
+                            LinearProgressIndicator(
+                                progress = { rn.qualityProgress },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(6.dp)
+                                    .clip(RoundedCornerShape(4.dp)),
+                                color = noiseColor,
+                                trackColor = VenomColors.GlassBorderSubtle
+                            )
+                            Text(
+                                text = "${rn.level.label} (${rn.dbFs.toInt()} dBFS) — ${rn.coachingText}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = noiseColor
+                            )
+                        }
 
                         Button(
                             onClick = {
@@ -365,8 +425,12 @@ fun OwnerVoiceIdScreen(
                                 wizardError = null
                                 isCalibratingNoise = true
                                 scope.launch {
-                                    roomNoiseFloor = recorder.measureRoomNoiseFloor(1400L)
+                                    val assessment = recorder.measureRoomNoiseAssessment(1400L)
+                                    roomNoiseAssessment = assessment
+                                    roomNoiseFloor = assessment.rms
                                     isCalibratingNoise = false
+                                    stepStateMachine.reset()
+                                    stepState = stepStateMachine.state
                                     wizardStepIndex = 0
                                 }
                             },
@@ -412,10 +476,15 @@ fun OwnerVoiceIdScreen(
                             accentColor = ClayColors.AccentBlue
                         )
 
+                        val rnDisplay = roomNoiseAssessment ?: OwnerVoiceEnrollmentLogic.assessRoomNoise(roomNoiseFloor)
                         Text(
-                            text = "Room Noise Floor: ${(roomNoiseFloor * 400f).toInt().coerceIn(1, 100)}% • ${if (roomNoiseFloor > 0.025f) "Noisy room detected" else "Good acoustic environment"}",
+                            text = "Room Noise: ${rnDisplay.level.label} (${rnDisplay.dbFs.toInt()} dBFS) • Hold phone 15–25 cm from mouth",
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (roomNoiseFloor > 0.025f) Color(0xFFF59E0B) else VenomColors.TextSecondary
+                            color = when (rnDisplay.level) {
+                                RoomNoiseLevel.QUIET -> VenomColors.TextSecondary
+                                RoomNoiseLevel.MODERATE -> Color(0xFFF59E0B)
+                                RoomNoiseLevel.TOO_LOUD -> Color(0xFFFB7185)
+                            }
                         )
 
                         stepFeedback?.let { fb ->
@@ -435,7 +504,7 @@ fun OwnerVoiceIdScreen(
                                             if (fb.wordMatchPercent >= 0) {
                                                 "Verified (${fb.clarityScore}% clarity • ${fb.snrDb.toInt()} dB SNR • ${fb.wordMatchPercent}% match)"
                                             } else {
-                                                "Audio Verified (${fb.clarityScore}% clarity • ${fb.snrDb.toInt()} dB SNR • Offline word check N/A)"
+                                                fb.feedbackMessage
                                             }
                                         } else {
                                             fb.rejectionReason ?: "Rejected — please try again."
@@ -455,85 +524,184 @@ fun OwnerVoiceIdScreen(
                             }
                         }
 
-                        Button(
-                            onClick = {
-                                if (isVerifyingStep) return@Button
-                                if (!isRecordingStep) {
-                                    stepFeedback = null
-                                    wizardError = null
-                                    isRecordingStep = true
-                                    scope.launch {
-                                        recorder.startCapture(
-                                            onAmplitude = { amp -> liveAmplitude = amp },
-                                            onError = { err ->
-                                                isRecordingStep = false
-                                                wizardError = err
+                        if (stepState == EnrollmentStepState.REVIEW_SAMPLE && pendingPcm != null && pendingMetrics != null) {
+                            val m = pendingMetrics!!
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(ClayColors.AccentBlue.copy(alpha = 0.10f))
+                                    .border(1.dp, ClayColors.AccentBlue.copy(alpha = 0.40f), RoundedCornerShape(14.dp))
+                                    .padding(12.dp)
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        text = "Review Sentence ${wizardStepIndex + 1} Before Adding",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = VenomColors.TextPrimary
+                                    )
+                                    Text(
+                                        text = "Duration: ${m.durationMs}ms • SNR: ${m.snrDb.toInt()} dB • Clipping: ${String.format(Locale.US, "%.1f", m.clippingPercent)}% • DSP: ${if (m.dspPassed) "Ready" else m.dspReason}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (m.dspPassed) Color(0xFF34D399) else Color(0xFFF59E0B)
+                                    )
+                                    OutlinedButton(
+                                        onClick = {
+                                            if (isPlayingReview) {
+                                                recorder.stopPlayback()
+                                                isPlayingReview = false
+                                            } else {
+                                                pendingPcm?.let { buf ->
+                                                    isPlayingReview = true
+                                                    scope.launch {
+                                                        recorder.playPcmPreview(buf) { isPlayingReview = false }
+                                                    }
+                                                }
                                             }
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(if (isPlayingReview) R.drawable.ic_close else R.drawable.ic_speaker),
+                                            contentDescription = null,
+                                            tint = ClayColors.AccentBlue,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = if (isPlayingReview) "Stop Playback" else "Play Recording",
+                                            color = ClayColors.AccentBlue
                                         )
                                     }
-                                } else {
-                                    isRecordingStep = false
-                                    isVerifyingStep = true
-                                    scope.launch {
-                                        val pcm = recorder.awaitStopCaptureAndGetPcm()
-                                        val result = recorder.verifyEnrollmentRecording(
-                                            pcm16Le = pcm,
-                                            expectedSentence = prompt.sentence,
-                                            language = wizardLanguage,
-                                            roomNoiseFloor = roomNoiseFloor
-                                        )
-                                        isVerifyingStep = false
-                                        stepFeedback = result
-                                        if (result.passed && result.embedding != null) {
-                                            collectedEmbeddings.add(result.embedding)
-                                            collectedClarities.add(result.clarityScore)
-                                            if (result.pitchHz > 0f) collectedPitches.add(result.pitchHz)
-                                            collectedSnrs.add(result.snrDb)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                clearPendingStepPcm()
+                                                stepStateMachine.discardAndReRecord()
+                                                stepState = stepStateMachine.state
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text("Re-record", color = VenomColors.TextPrimary)
+                                        }
+                                        Button(
+                                            onClick = {
+                                                val pcm = pendingPcm ?: return@Button
+                                                recorder.stopPlayback()
+                                                isPlayingReview = false
+                                                if (!stepStateMachine.beginVerification()) return@Button
+                                                stepState = stepStateMachine.state
+                                                scope.launch {
+                                                    val result = recorder.verifyEnrollmentRecording(
+                                                        pcm16Le = pcm,
+                                                        expectedSentence = prompt.sentence,
+                                                        language = wizardLanguage,
+                                                        roomNoiseFloor = roomNoiseFloor,
+                                                        apiKey = geminiApiKey
+                                                    )
+                                                    // Wipe raw PCM bytes immediately after verification!
+                                                    recorder.wipeRawPcm(pcm)
+                                                    pendingPcm = null
+                                                    pendingMetrics = null
+                                                    stepFeedback = result
+                                                    if (result.passed && result.embedding != null) {
+                                                        stepStateMachine.markConfirmed()
+                                                        stepState = stepStateMachine.state
+                                                        collectedEmbeddings.add(result.embedding)
+                                                        collectedClarities.add(result.clarityScore)
+                                                        if (result.pitchHz > 0f) collectedPitches.add(result.pitchHz)
+                                                        collectedSnrs.add(result.snrDb)
 
-                                            if (wizardStepIndex >= sentences.lastIndex) {
-                                                val merged = SpeakerEmbeddingEngine.mergeEmbeddings(collectedEmbeddings.toList())
-                                                val avgQuality = if (collectedClarities.isNotEmpty()) collectedClarities.average().toInt() else 85
-                                                val avgPitch = if (collectedPitches.isNotEmpty()) collectedPitches.average().toFloat() else 0f
-                                                val avgSnr = if (collectedSnrs.isNotEmpty()) collectedSnrs.average().toFloat() else 15f
-                                                val profile = OwnerVoiceProfile(
-                                                    id = reEnrollOwnerId ?: UUID.randomUUID().toString(),
-                                                    name = wizardOwnerName.trim(),
-                                                    isPrimary = enrolledOwners.isEmpty() || enrolledOwners.firstOrNull()?.id == reEnrollOwnerId,
-                                                    languageCode = wizardLanguage.code,
-                                                    enrolledAtMs = System.currentTimeMillis(),
-                                                    qualityScorePercent = avgQuality.coerceIn(70, 99),
-                                                    embedding = merged,
-                                                    originalEmbedding = merged,
-                                                    sentenceEmbeddings = collectedEmbeddings.toList(),
-                                                    embeddingVersion = OwnerVoiceProfile.CURRENT_EMBEDDING_VERSION,
-                                                    featureConfig = OwnerVoiceProfile.CURRENT_FEATURE_CONFIG,
-                                                    sampleCount = collectedEmbeddings.size,
-                                                    avgPitchHz = avgPitch,
-                                                    avgSnrDb = avgSnr
-                                                )
-                                                onSaveOwner(profile)
-                                                showWizard = false
-                                            } else {
-                                                wizardStepIndex++
-                                            }
+                                                        if (wizardStepIndex >= sentences.lastIndex) {
+                                                            val merged = SpeakerEmbeddingEngine.mergeEmbeddings(collectedEmbeddings.toList())
+                                                            val avgQuality = if (collectedClarities.isNotEmpty()) collectedClarities.average().toInt() else 85
+                                                            val avgPitch = if (collectedPitches.isNotEmpty()) collectedPitches.average().toFloat() else 0f
+                                                            val avgSnr = if (collectedSnrs.isNotEmpty()) collectedSnrs.average().toFloat() else 15f
+                                                            val profile = OwnerVoiceProfile(
+                                                                id = reEnrollOwnerId ?: UUID.randomUUID().toString(),
+                                                                name = wizardOwnerName.trim(),
+                                                                isPrimary = enrolledOwners.isEmpty() || enrolledOwners.firstOrNull()?.id == reEnrollOwnerId,
+                                                                languageCode = wizardLanguage.code,
+                                                                enrolledAtMs = System.currentTimeMillis(),
+                                                                qualityScorePercent = avgQuality.coerceIn(70, 99),
+                                                                embedding = merged,
+                                                                originalEmbedding = merged,
+                                                                sentenceEmbeddings = collectedEmbeddings.toList(),
+                                                                embeddingVersion = OwnerVoiceProfile.CURRENT_EMBEDDING_VERSION,
+                                                                featureConfig = OwnerVoiceProfile.CURRENT_FEATURE_CONFIG,
+                                                                sampleCount = collectedEmbeddings.size,
+                                                                avgPitchHz = avgPitch,
+                                                                avgSnrDb = avgSnr
+                                                            )
+                                                            onSaveOwner(profile)
+                                                            stepStateMachine.reset()
+                                                            stepState = stepStateMachine.state
+                                                            showWizard = false
+                                                        } else {
+                                                            wizardStepIndex++
+                                                            stepStateMachine.reset()
+                                                            stepState = stepStateMachine.state
+                                                        }
+                                                    } else {
+                                                        stepStateMachine.markRejected()
+                                                        stepState = stepStateMachine.state
+                                                    }
+                                                }
+                                            },
+                                            modifier = Modifier.weight(1f),
+                                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981))
+                                        ) {
+                                            Text("Confirm & Add", fontWeight = FontWeight.SemiBold)
                                         }
                                     }
                                 }
-                            },
-                            enabled = !isVerifyingStep,
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (isRecordingStep) Color(0xFFE11D48) else ClayColors.AccentBlue
-                            )
-                        ) {
-                            Text(
-                                text = when {
-                                    isVerifyingStep -> "AI Verifying Clarity & Words..."
-                                    isRecordingStep -> "Stop & Verify Sentence ${wizardStepIndex + 1}"
-                                    else -> "Tap to Speak Sentence ${wizardStepIndex + 1}"
+                            }
+                        } else {
+                            Button(
+                                onClick = {
+                                    if (isVerifyingStep) return@Button
+                                    if (!isRecordingStep && stepStateMachine.startRecording()) {
+                                        clearPendingStepPcm()
+                                        stepFeedback = null
+                                        wizardError = null
+                                        stepState = stepStateMachine.state
+                                        scope.launch {
+                                            recorder.startCapture(
+                                                onAmplitude = { amp -> liveAmplitude = amp },
+                                                onError = { err ->
+                                                    stepStateMachine.markRejected()
+                                                    stepState = stepStateMachine.state
+                                                    wizardError = err
+                                                }
+                                            )
+                                        }
+                                    } else if (isRecordingStep) {
+                                        scope.launch {
+                                            val pcm = recorder.awaitStopCaptureAndGetPcm()
+                                            val metrics = recorder.inspectSampleMetrics(pcm, roomNoiseFloor)
+                                            pendingPcm = pcm
+                                            pendingMetrics = metrics
+                                            stepStateMachine.stopRecordingForReview()
+                                            stepState = stepStateMachine.state
+                                        }
+                                    }
                                 },
-                                fontWeight = FontWeight.SemiBold
-                            )
+                                enabled = !isVerifyingStep,
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (isRecordingStep) Color(0xFFE11D48) else ClayColors.AccentBlue
+                                )
+                            ) {
+                                Text(
+                                    text = when {
+                                        isVerifyingStep -> "Verifying Clarity & Words..."
+                                        isRecordingStep -> "Stop & Review Sentence ${wizardStepIndex + 1}"
+                                        else -> "Tap to Speak Sentence ${wizardStepIndex + 1}"
+                                    },
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
                     }
 
@@ -845,18 +1013,41 @@ fun OwnerVoiceIdScreen(
                     )
                     Button(
                         onClick = {
-                            if (!isTestingVoice) {
+                            if (!isTestingVoice && !isCheckingTest) {
                                 onPauseLiveMic()
                                 lastTestDecision = null
+                                lastTestTranscript = null
                                 isTestingVoice = true
-                                scope.launch {
+                                val capJob = scope.launch {
                                     recorder.startCapture(
                                         onAmplitude = { amp -> testAmplitude = amp },
                                         onError = { isTestingVoice = false }
                                     )
                                 }
-                            } else {
+                                scope.launch {
+                                    delay(3000L)
+                                    if (isTestingVoice && !isCheckingTest) {
+                                        isTestingVoice = false
+                                        isCheckingTest = true
+                                        val pcm = recorder.awaitStopCaptureAndGetPcm()
+                                        capJob.cancel()
+                                        val decision = SpeakerEmbeddingEngine.verifyRecordedSampleThroughGate(
+                                            pcm16Le = pcm,
+                                            enrolledOwners = enrolledOwners,
+                                            config = config,
+                                            isBluetoothMic = false,
+                                            ambientNoiseFloor = roomNoiseFloor
+                                        )
+                                        val transcript = recorder.transcribeProbeWithGemini(pcm, geminiApiKey)
+                                        recorder.wipeRawPcm(pcm)
+                                        isCheckingTest = false
+                                        lastTestDecision = decision
+                                        lastTestTranscript = transcript ?: "Gemini transcript unavailable offline"
+                                    }
+                                }
+                            } else if (isTestingVoice && !isCheckingTest) {
                                 isTestingVoice = false
+                                isCheckingTest = true
                                 scope.launch {
                                     val pcm = recorder.awaitStopCaptureAndGetPcm()
                                     val decision = SpeakerEmbeddingEngine.verifyRecordedSampleThroughGate(
@@ -866,17 +1057,26 @@ fun OwnerVoiceIdScreen(
                                         isBluetoothMic = false,
                                         ambientNoiseFloor = roomNoiseFloor
                                     )
+                                    val transcript = recorder.transcribeProbeWithGemini(pcm, geminiApiKey)
+                                    recorder.wipeRawPcm(pcm)
+                                    isCheckingTest = false
                                     lastTestDecision = decision
+                                    lastTestTranscript = transcript ?: "Gemini transcript unavailable offline"
                                 }
                             }
                         },
+                        enabled = !isCheckingTest,
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = if (isTestingVoice) Color(0xFFE11D48) else Color(0xFF10B981)
                         )
                     ) {
                         Text(
-                            text = if (isTestingVoice) "Stop & Check Match Score" else "Test Voice Now",
+                            text = when {
+                                isCheckingTest -> "Checking Match Score & Transcript..."
+                                isTestingVoice -> "Recording (3s) — Tap to Stop Early"
+                                else -> "Test My Voice (3s Live Check)"
+                            },
                             fontWeight = FontWeight.SemiBold
                         )
                     }
@@ -892,12 +1092,21 @@ fun OwnerVoiceIdScreen(
                                 )
                                 .padding(12.dp)
                         ) {
-                            Text(
-                                text = "Decision: ${if (d.allowed) "MATCH" else "BLOCKED"} • Live Score: ${(d.similarity * 100).toInt()}% • Threshold: ${(d.usedThreshold * 100).toInt()}% (${d.reason})",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (d.allowed) Color(0xFF059669) else Color(0xFFE11D48)
-                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = "${if (d.allowed) "Owner Matched" else "Not Matched"} • Score: ${(d.similarity * 100).toInt()}% • Threshold: ${(d.usedThreshold * 100).toInt()}% (${d.reason})",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (d.allowed) Color(0xFF059669) else Color(0xFFE11D48)
+                                )
+                                lastTestTranscript?.let { tr ->
+                                    Text(
+                                        text = "Heard: $tr",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = VenomColors.TextSecondary
+                                    )
+                                }
+                            }
                         }
                     }
                 }
