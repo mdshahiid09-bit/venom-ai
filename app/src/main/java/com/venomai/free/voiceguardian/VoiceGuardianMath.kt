@@ -226,7 +226,8 @@ object VoiceGuardianMath {
      */
     fun isolateSpeechByEnergy(
         samples: FloatArray,
-        sampleRateHz: Int = TARGET_SAMPLE_RATE_HZ
+        sampleRateHz: Int = TARGET_SAMPLE_RATE_HZ,
+        minRms: Float = 0.010f
     ): FloatArray {
         if (samples.isEmpty()) return FloatArray(0)
         val frameSize = (sampleRateHz * 32) / 1000 // 512 samples @ 16kHz
@@ -240,7 +241,7 @@ object VoiceGuardianMath {
                 sumSq += (v * v).toDouble()
             }
             val rms = sqrt(sumSq / frameSize).toFloat()
-            if (rms >= 0.010f) {
+            if (rms >= minRms) {
                 activeFrames.add(samples.copyOfRange(offset, offset + frameSize))
             }
             offset += frameSize

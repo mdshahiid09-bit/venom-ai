@@ -1,6 +1,7 @@
 package com.venomai.free.voiceguardian
 
 import ai.onnxruntime.OnnxTensor
+import android.util.Log
 import com.venomai.free.data.live.SpeakerEmbeddingEngine
 import java.nio.FloatBuffer
 import java.nio.LongBuffer
@@ -58,7 +59,9 @@ class VoiceGuardianEngine(
             }
         }
         if (expectedNeuralMode == false || expectedNeuralMode == null) {
-            val mfcc = SpeakerEmbeddingEngine.extractEmbedding(pcmBytes, pcmBytes.size)
+            // Use the exact same speech-isolated PCM16 representation as runtime verification (1-to-1 MFCC parity)
+            val speechBytes = floatToPcm16LeBytes(speech)
+            val mfcc = SpeakerEmbeddingEngine.extractEmbedding(speechBytes, speechBytes.size)
             if (mfcc != null) {
                 return quality to (VoiceGuardianMath.l2Normalize(mfcc) to false)
             }
@@ -129,18 +132,33 @@ class VoiceGuardianEngine(
         minSpeechDurationMs: Long
     ): VerificationResult {
         val audio16k = VoiceGuardianMath.resampleTo16kHz(rawFloat, sampleRateHz)
-        val speech = isolateSpeech(audio16k)
-        val speechDurationMs = (speech.size * 1000L) / VoiceGuardianMath.TARGET_SAMPLE_RATE_HZ
+        var speech = isolateSpeech(audio16k, speechThreshold = SILERO_RUNTIME_SPEECH_THRESHOLD)
+        var speechDurationMs = (speech.size * 1000L) / VoiceGuardianMath.TARGET_SAMPLE_RATE_HZ
+        // If aggressive VAD stripped soft syllables on a short live window despite clear audio energy, fall back to gentler energy isolation.
+        if (speechDurationMs < minSpeechDurationMs && VoiceGuardianMath.computeRms(audio16k) >= 0.006f) {
+            val gentler = VoiceGuardianMath.isolateSpeechByEnergy(
+                samples = audio16k,
+                sampleRateHz = VoiceGuardianMath.TARGET_SAMPLE_RATE_HZ,
+                minRms = 0.006f
+            )
+            val gentlerMs = (gentler.size * 1000L) / VoiceGuardianMath.TARGET_SAMPLE_RATE_HZ
+            if (gentlerMs > speechDurationMs) {
+                speech = gentler
+                speechDurationMs = gentlerMs
+            }
+        }
         val strictness = profileStore.getStrictnessLevel()
 
         if (speechDurationMs < minSpeechDurationMs) {
-            return VoiceGuardianMath.evaluateScore(
+            val shortRes = VoiceGuardianMath.evaluateScore(
                 similarity = 0f,
                 strictness = strictness,
                 speechDurationMs = speechDurationMs,
                 usedNeuralOnnx = profileStore.isNeuralEmbedding(),
                 minSpeechDurationMs = minSpeechDurationMs
             )
+            Log.d(TAG, "Runtime window too short: ${shortRes.reason}")
+            return shortRes
         }
 
         val expectNeural = profileStore.isNeuralEmbedding()
@@ -186,16 +204,23 @@ class VoiceGuardianEngine(
             ownerCentroid = ownerEmbedding,
             ownerSamples = enrolledSamples
         )
-        return VoiceGuardianMath.evaluateScore(
+        val result = VoiceGuardianMath.evaluateScore(
             similarity = similarity,
             strictness = strictness,
             speechDurationMs = speechDurationMs,
             usedNeuralOnnx = usedNeural,
             minSpeechDurationMs = minSpeechDurationMs
         )
+        if (!result.isOwner) {
+            Log.w(TAG, "Blocked speaker: ${result.reason} (neural=$usedNeural, dur=${speechDurationMs}ms)")
+        }
+        return result
     }
 
-    fun isolateSpeech(audio16k: FloatArray): FloatArray {
+    fun isolateSpeech(
+        audio16k: FloatArray,
+        speechThreshold: Float = SILERO_SPEECH_THRESHOLD
+    ): FloatArray {
         val env = assetManager.getOrCreateEnvironment()
         val vad = assetManager.getOrCreateVadSession()
         if (env == null || vad == null || audio16k.size < SILERO_WINDOW_SAMPLES) {
@@ -234,7 +259,7 @@ class VoiceGuardianEngine(
                                     if (nextState.size == state.size) state = nextState
                                 }
                             }
-                            if (prob >= SILERO_SPEECH_THRESHOLD) {
+                            if (prob >= speechThreshold) {
                                 active.add(chunk)
                             }
                         }
@@ -356,7 +381,9 @@ class VoiceGuardianEngine(
     }
 
     companion object {
+        private const val TAG = "VoiceGuardian"
         private const val SILERO_WINDOW_SAMPLES = 512 // 32ms @ 16kHz
         private const val SILERO_SPEECH_THRESHOLD = 0.50f
+        private const val SILERO_RUNTIME_SPEECH_THRESHOLD = 0.35f
     }
 }

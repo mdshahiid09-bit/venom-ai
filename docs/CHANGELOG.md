@@ -1,3 +1,9 @@
+## [1.0.377] - 2026-12-22 (`fix/owner-voice-runtime-detection`)
+### Fixed
+- **Owner Voice Silent-Drop Loop (`LiveAudioEngine.kt`, `VoiceGateStateMachine.kt`)**: Expanded the live verification window from `8` (`320ms`) to `14` (`560ms`) frames with `14` pre-buffer frames (eliminating infinite `"Speech too short (< 280ms)"` drops) and updated `VoiceGateStateMachine` to retain & grow the onset buffer up to `maxVerifyWindowFrames = 24` (`960ms`) on insufficient-speech rejections instead of sliding/cooling down forever.
+- **Enrollment vs Runtime MFCC Parity & Soft-Speech Rescue (`VoiceGuardianEngine.kt`, `VoiceGuardianMath.kt`)**: Aligned enrollment MFCC extraction to use the exact same speech-isolated PCM16 signal as runtime, lowered runtime `isSpeechEnergy` onset gating (`0.009f`, `1.30x` floor, `0.26` voice-band) for phones with hardware AEC/NS, added gentle `0.35f` Silero runtime threshold + `0.006f` energy fallback for soft syllables, and logged blocked decisions clearly.
+- **Post-Enrollment Gate Sync & Clear Feedback (`VenomViewModelVoiceAndChat.kt`, `VenomViewModelStudiosAndTools.kt`)**: Synced `audioEngine` & reset VAD immediately after saving Voice Guardian enrollment, surfaced inconsistency errors instead of failing silently, and added clear snackbar prompt to return Home and tap Mic.
+
 ## [1.0.376] - 2026-12-22 (`fix/real-owner-voice-id-enrollment`)
 ### Added & Fixed
 - **Pure-JVM Enrollment State Machine & Gemini Audio Verifier (`OwnerVoiceEnrollmentLogic.kt` + `OwnerVoiceEnrollmentLogicTest.kt`)**: Enforced `IDLE -> NOISE_CHECK -> RECORDING -> REVIEW_SAMPLE -> VERIFYING -> CONFIRMED / REJECTED` (zero silent auto-accept), real room dBFS assessment (`Quiet — Ready` / `Moderate Noise` / `Too Loud`), standard RIFF/WAVE builder, and strict JSON parser with honest offline fallback (`"Offline DSP check passed — Gemini word check unavailable"`).

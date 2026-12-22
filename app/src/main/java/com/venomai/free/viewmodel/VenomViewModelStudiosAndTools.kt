@@ -1859,7 +1859,7 @@ internal fun VenomViewModel.saveEnrolledOwnerImpl(profile: OwnerVoiceProfile, au
         it.copy(
             enrolledOwners = updatedOwners,
             ownerVoiceConfig = updatedConfig,
-            snackbarMessage = "${profile.name} voiceprint saved (${profile.qualityScorePercent}% quality)."
+            snackbarMessage = "${profile.name} voiceprint saved & active! Go Home and tap Mic to talk."
         )
     }
     syncAudioEngineOwnerGate()

@@ -128,6 +128,50 @@ class VoiceGateStateMachineTest {
     }
 
     @Test
+    fun tooShortRejectionGrowsBufferWithoutCooldownAndPassesWhenEnoughSpeechArrives() {
+        val gate = VoiceGateStateMachine(
+            preBufferFrames = 4,
+            verifyWindowFrames = 4,
+            maxVerifyWindowFrames = 10,
+            rejectCooldownMs = 250L
+        )
+        var calls = 0
+        var passed = false
+        for (i in 1..7) {
+            val res = gate.processIdleFrame(
+                frame = chunk(i.toByte()),
+                isSpeechCandidate = true,
+                isVoicedOrSpeechEnergy = true,
+                ownerGateActive = true,
+                nowMs = i * 40L
+            ) { combined ->
+                calls++
+                if (combined.size < 1280 * 7) {
+                    VoiceVerificationDecision(
+                        allowed = false,
+                        similarity = 0f,
+                        reason = "Speech too short (160ms < 280ms)",
+                        usedThreshold = 0.55f
+                    )
+                } else {
+                    VoiceVerificationDecision(
+                        allowed = true,
+                        similarity = 0.78f,
+                        matchedOwnerId = "owner",
+                        reason = "Owner verified",
+                        usedThreshold = 0.55f
+                    )
+                }
+            }
+            if (res is VoiceGateStateMachine.FrameOutcome.PassAudio && res.acceptedNow) {
+                passed = true
+            }
+        }
+        assertTrue("Buffer must grow on 'Speech too short' instead of looping forever", passed)
+        assertEquals(4, calls)
+    }
+
+    @Test
     fun idleListeningMode_dropsBriefNoiseBursts_acceptsSustained3FrameSpeechOnset() {
         val gate = VoiceGateStateMachine(
             preBufferFrames = 6,
@@ -174,10 +218,10 @@ class VoiceGateStateMachineTest {
     }
 
     @Test
-    fun defaultFastWindow_verifiesOwnerIn8Frames320msAndBlocksImpostor() {
+    fun defaultWindow_verifiesOwnerIn14Frames560msAndBlocksImpostor() {
         val gate = VoiceGateStateMachine()
         var accepted = false
-        for (i in 1..8) {
+        for (i in 1..14) {
             val res = gate.processIdleFrame(chunk(i.toByte()), true, true, ownerGateActive = true, nowMs = i * 40L) {
                 VoiceVerificationDecision(allowed = true, similarity = 0.72f, matchedOwnerId = "owner", reason = "ok", usedThreshold = 0.55f)
             }
@@ -185,11 +229,11 @@ class VoiceGateStateMachineTest {
                 accepted = true
             }
         }
-        assertTrue("Default fast 8-frame (320ms) window must accept owner", accepted)
+        assertTrue("Default 14-frame (560ms) window must accept owner", accepted)
 
         val strictGate = VoiceGateStateMachine()
         var blocked = false
-        for (i in 1..8) {
+        for (i in 1..14) {
             val res = strictGate.processIdleFrame(chunk(i.toByte()), true, true, ownerGateActive = true, nowMs = i * 40L) {
                 VoiceVerificationDecision(allowed = false, similarity = 0.30f, reason = "Non-owner blocked", usedThreshold = 0.55f)
             }
@@ -197,7 +241,7 @@ class VoiceGateStateMachineTest {
                 blocked = true
             }
         }
-        assertTrue("Fast window must still strictly reject non-owner", blocked)
+        assertTrue("Default 14-frame window must still strictly reject non-owner", blocked)
     }
 
     @Test

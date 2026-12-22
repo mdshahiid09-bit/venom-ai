@@ -150,4 +150,20 @@ class VoiceGuardianMathTest {
         assertTrue(ownerScore > 0.9f)
         assertEquals(0.0f, impostorScore, 1e-4f)
     }
+
+    @Test
+    fun isolateSpeechByEnergy_gentleThresholdKeepsSoftSpeechAndDropsSilence() {
+        val softSpeech = FloatArray(16000) { i ->
+            (0.011 * sin(2.0 * PI * 200.0 * i / 16000.0)).toFloat() // ~0.0078 RMS
+        }
+        val silence = FloatArray(16000) { 0.0005f }
+
+        val strictKept = VoiceGuardianMath.isolateSpeechByEnergy(softSpeech, minRms = 0.010f)
+        val gentleKept = VoiceGuardianMath.isolateSpeechByEnergy(softSpeech, minRms = 0.006f)
+        val silenceKept = VoiceGuardianMath.isolateSpeechByEnergy(silence, minRms = 0.006f)
+
+        assertEquals(0, strictKept.size)
+        assertTrue(gentleKept.size >= 15000)
+        assertEquals(0, silenceKept.size)
+    }
 }
