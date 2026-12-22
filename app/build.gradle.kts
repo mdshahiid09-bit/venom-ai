@@ -58,6 +58,10 @@ android {
             isMinifyEnabled = false
             applicationIdSuffix = ""
             versionNameSuffix = "-debug"
+            val releaseConfig = signingConfigs.getByName("release")
+            if (releaseConfig.storeFile != null) {
+                signingConfig = releaseConfig
+            }
         }
         release {
             isMinifyEnabled = true
