@@ -66,7 +66,8 @@ class AIToolOrchestrator(
         planLabel: String = "FREE",
         lockMessageOverride: String = "",
         customAppToolExecutor: (suspend (LiveFunctionCall) -> ToolExecutionResult?)? = null,
-        toolPolicyGate: ((String) -> String?)? = null
+        toolPolicyGate: ((String) -> String?)? = null,
+        currentUserUtterance: String = ""
     ): List<OrchestratedToolRun> {
         // Preserve exact user-requested sequential order for multi-command chains
         val ordered = calls
@@ -158,6 +159,12 @@ class AIToolOrchestrator(
             }
 
             // 4. Execute tool off Main thread with bounded timeout + 1 automatic retry on transient failure
+            // Enforce monotonic pending-delay barrier (outside tool timeout) for delayed multi-step utterances
+            com.venomai.free.automation.TimedActionSchedulerEngine.pendingDelayGuard.awaitIfPending(
+                toolName = call.name,
+                rawUtterance = currentUserUtterance,
+                delayFn = { ms -> delay(ms) }
+            )
             if (index > 0) {
                 delay(if (call.name in launchTools) 220L else 120L)
             }
@@ -208,6 +215,12 @@ class AIToolOrchestrator(
 
             // 5. Post-execution validation (prevents contradictory/empty success claims)
             val validated = validator.validateToolOutcome(call.name, rawResult)
+            if (index == 0 && !validated.isError) {
+                com.venomai.free.automation.TimedActionSchedulerEngine.pendingDelayGuard.armAfterFirstStep(
+                    rawUtterance = currentUserUtterance,
+                    firstToolName = call.name
+                )
+            }
             onToolFinished(chipId, call, validated)
             outputs.add(
                 OrchestratedToolRun(

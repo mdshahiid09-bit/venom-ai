@@ -987,7 +987,7 @@ class WakeWordForegroundService : Service() {
                             )
                         )
                     }
-                    val responses = calls.map { call ->
+                    val responses = calls.mapIndexed { callIndex, call ->
                         val route = com.venomai.free.guardian.routeToolToOverlayVisual(call.name)
                         if (route == com.venomai.free.guardian.WakeWordToolVisualRoute.DEEP_SCAN_CARD) {
                             VenomOverlayController.setDeepScanCardVisible(true)
@@ -997,6 +997,15 @@ class WakeWordForegroundService : Service() {
                             overrideTier = if (isAdmin) PlanTier.MAX else null,
                             overrideOwnerBypass = if (isAdmin) true else null
                         )
+                        val waitedMs = if (policyDecision.allowed) {
+                            com.venomai.free.automation.TimedActionSchedulerEngine.pendingDelayGuard.awaitIfPending(
+                                toolName = call.name,
+                                rawUtterance = wakeLastRecordedUserTurn
+                            )
+                        } else 0L
+                        if (waitedMs > 0L) {
+                            WakeWordDebugTracker.log("DELAY", "Enforced ${waitedMs}ms monotonic wait before ${call.name}")
+                        }
                         val res = if (!policyDecision.allowed) {
                             com.venomai.free.data.tools.ToolExecutionResult(
                                 responseText = policyDecision.reason,
@@ -1139,6 +1148,15 @@ class WakeWordForegroundService : Service() {
                             "${call.name}(${call.args.toString().take(120)}) -> ${if (res.isError) "ERR" else "OK"}: ${res.responseText.take(140)}",
                             isError = res.isError
                         )
+                        if (callIndex == 0 && !res.isError) {
+                            val armedMs = com.venomai.free.automation.TimedActionSchedulerEngine.pendingDelayGuard.armAfterFirstStep(
+                                rawUtterance = wakeLastRecordedUserTurn,
+                                firstToolName = call.name
+                            )
+                            if (armedMs > 0L) {
+                                WakeWordDebugTracker.log("DELAY", "Armed ${armedMs}ms follow-up wait after ${call.name}")
+                            }
+                        }
                         // Route rich visual results to floating HUD / Wake Word parity cards
                         val argMap = call.args.mapValues { (_, v) -> v.toString().trim('"') }
                         when (route) {

@@ -976,12 +976,21 @@ internal suspend fun VenomViewModel.executeUnifiedToolBatch(
         } else {
             ent.blockedTools
         }
+        val lastUserBubble = state.transcripts.lastOrNull { it.role == TranscriptRole.USER }?.text.orEmpty()
+        val effectiveUtterance = if (
+            com.venomai.free.automation.TimedActionSchedulerEngine.parseUtteranceDelayMs(latestUserMoodText) > 0L
+        ) {
+            latestUserMoodText
+        } else {
+            lastUserBubble.ifBlank { latestUserMoodText }
+        }
         val runs = aiBrain.toolOrchestrator.executeBatch(
             calls = standardAndAppCalls,
             maxToolsOverride = ent.maxToolsPerTurn,
             blockedTools = effectiveBlockedTools,
             planLabel = ent.effectivePlan.name,
             lockMessageOverride = ent.freeLockMessage,
+            currentUserUtterance = effectiveUtterance,
             onToolStarted = { call ->
                 val stepKey = if (activeTracker != null) {
                     val (key, cardState) = activeTracker.markCallStarted(call)

@@ -1303,6 +1303,13 @@ class DeviceToolsExecutor(
         val turnOn = args["on"]?.jsonPrimitive?.booleanOrNull
             ?: args["enabled"]?.jsonPrimitive?.booleanOrNull
             ?: true
+        // Belt-and-suspenders guard: never fire flashlight before a pending delayed multi-step wait expires
+        val waitedMs = com.venomai.free.automation.TimedActionSchedulerEngine.pendingDelayGuard.awaitIfPending(
+            toolName = "set_torch"
+        )
+        if (waitedMs > 0L) {
+            runCatching { android.util.Log.i("VenomTorch", "Delayed set_torch($turnOn) waited ${waitedMs}ms before hardware call") }
+        }
         return try {
             val cameraManager = appContext.getSystemService(Context.CAMERA_SERVICE) as CameraManager
             com.venomai.free.brain.DeviceHomeAwarenessEngine.ensureTorchTrackerRegistered(appContext)
@@ -1332,6 +1339,7 @@ class DeviceToolsExecutor(
                     }
                 }
                 val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+                val startMonoMs = System.nanoTime() / 1_000_000L
                 cameraManager.registerTorchCallback(torchCallback, mainHandler)
                 val confirmedState = try {
                     cameraManager.setTorchMode(rearFlashCameraId, turnOn)
@@ -1339,7 +1347,14 @@ class DeviceToolsExecutor(
                 } finally {
                     runCatching { cameraManager.unregisterTorchCallback(torchCallback) }
                 }
+                val confirmElapsedMs = (System.nanoTime() / 1_000_000L) - startMonoMs
                 val liveState = confirmedState ?: com.venomai.free.brain.DeviceHomeAwarenessEngine.isTorchCurrentlyOn()
+                runCatching {
+                    android.util.Log.i(
+                        "VenomTorch",
+                        "setTorch(requested=$turnOn) callbackConfirmed=$confirmedState liveState=$liveState confirmElapsedMs=$confirmElapsedMs"
+                    )
+                }
                 val label = if (turnOn) "torch on" else "torch off"
                 when {
                     confirmedState == turnOn -> ToolExecutionResult("$label (hardware confirmed)", label)

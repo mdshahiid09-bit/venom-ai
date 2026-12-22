@@ -35,8 +35,128 @@ data class TimedChainStep(
     val toolName: String,
     val args: JsonObject = buildJsonObject {},
     val delayBeforeSeconds: Int = 0,
-    val label: String = toolName
+    val label: String = toolName,
+    val delayBeforeMs: Long = delayBeforeSeconds.coerceAtLeast(0) * 1000L
 )
+
+/**
+ * Pure-JVM monotonic-clock barrier that prevents follow-up tool calls (e.g. `set_torch(true)`)
+ * from firing immediately when Gemini Live emits raw sequential/parallel calls for a delayed
+ * utterance like "Calculator kholo, phir 5 second baad flashlight on karo".
+ */
+class PendingUtteranceDelayGuard(
+    private val monotonicClockMs: () -> Long = { System.nanoTime() / 1_000_000L },
+    private val logger: (String) -> Unit = {}
+) {
+    private val lock = Any()
+    private var armedDelayMs: Long = 0L
+    private var targetReadyAtMs: Long = 0L
+    private var armedAtMs: Long = 0L
+    private var armedUtterance: String = ""
+
+    fun clear() {
+        synchronized(lock) {
+            armedDelayMs = 0L
+            targetReadyAtMs = 0L
+            armedAtMs = 0L
+            armedUtterance = ""
+        }
+    }
+
+    fun hasPendingFor(toolName: String): Boolean {
+        val norm = toolName.trim().lowercase()
+        if (norm == "task_agent_gateway" || norm == "cancel_command_chain") return false
+        synchronized(lock) {
+            if (targetReadyAtMs <= 0L) return false
+            val now = monotonicClockMs()
+            if (now - armedAtMs > armedDelayMs + MAX_STALE_WINDOW_MS) {
+                clearLocked()
+                return false
+            }
+            return now < targetReadyAtMs
+        }
+    }
+
+    fun armAfterFirstStep(rawUtterance: String?, firstToolName: String): Long {
+        val tool = firstToolName.trim().lowercase()
+        if (tool == "task_agent_gateway" || tool == "cancel_command_chain" || tool == "proactive_screen_companion") {
+            clear()
+            return 0L
+        }
+        val parsedDelayMs = TimedActionSchedulerEngine.parseUtteranceDelayMs(rawUtterance)
+        if (parsedDelayMs <= 0L) return 0L
+        synchronized(lock) {
+            val now = monotonicClockMs()
+            armedDelayMs = parsedDelayMs
+            armedAtMs = now
+            targetReadyAtMs = now + parsedDelayMs
+            armedUtterance = rawUtterance?.trim().orEmpty()
+            logger("ARMED delayGuard tool='$firstToolName' parsedDelayMs=$parsedDelayMs armedAtMonotonicMs=$now targetReadyAtMs=$targetReadyAtMs")
+        }
+        return parsedDelayMs
+    }
+
+    suspend fun awaitIfPending(
+        toolName: String,
+        rawUtterance: String? = null,
+        delayFn: suspend (Long) -> Unit = { ms -> delay(ms) }
+    ): Long {
+        val tool = toolName.trim().lowercase()
+        if (tool == "task_agent_gateway" || tool == "cancel_command_chain") {
+            clear()
+            return 0L
+        }
+        val (waitTargetMs, parsedDelayMs) = synchronized(lock) {
+            val now = monotonicClockMs()
+            if (targetReadyAtMs <= 0L) return@synchronized (0L to 0L)
+            if (now - armedAtMs > armedDelayMs + MAX_STALE_WINDOW_MS) {
+                logger("EXPIRED stale delayGuard for tool='$toolName' (age=${now - armedAtMs}ms)")
+                clearLocked()
+                return@synchronized (0L to 0L)
+            }
+            // If user moved on to a completely different delayed utterance, don't mix timers
+            val incoming = rawUtterance?.trim().orEmpty()
+            if (incoming.isNotEmpty() && armedUtterance.isNotEmpty() &&
+                !incoming.equals(armedUtterance, ignoreCase = true) &&
+                TimedActionSchedulerEngine.parseUtteranceDelayMs(incoming) == 0L &&
+                now - armedAtMs > armedDelayMs + 5_000L
+            ) {
+                clearLocked()
+                return@synchronized (0L to 0L)
+            }
+            targetReadyAtMs to armedDelayMs
+        }
+        if (waitTargetMs <= 0L) return 0L
+
+        val waitStartMs = monotonicClockMs()
+        var remaining = (waitTargetMs - waitStartMs).coerceAtLeast(0L)
+        logger("WAIT_START tool='$toolName' parsedDelayMs=$parsedDelayMs startMonotonicMs=$waitStartMs remainingMs=$remaining")
+        while (remaining > 0L) {
+            delayFn(remaining)
+            remaining = (waitTargetMs - monotonicClockMs()).coerceAtLeast(0L)
+        }
+        val waitEndMs = monotonicClockMs()
+        val elapsedSinceArmMs = synchronized(lock) {
+            val e = (waitEndMs - armedAtMs).coerceAtLeast(0L)
+            clearLocked()
+            e
+        }
+        val waitedMs = (waitEndMs - waitStartMs).coerceAtLeast(0L)
+        logger("WAIT_END tool='$toolName' endMonotonicMs=$waitEndMs waitedMs=$waitedMs elapsedSinceStep1Ms=$elapsedSinceArmMs")
+        return waitedMs
+    }
+
+    private fun clearLocked() {
+        armedDelayMs = 0L
+        targetReadyAtMs = 0L
+        armedAtMs = 0L
+        armedUtterance = ""
+    }
+
+    companion object {
+        const val MAX_STALE_WINDOW_MS = 30_000L
+    }
+}
 
 /**
  * 100% Real Precision Timed Voice Wake-Up & Long Multi-Step Chained Command Engine.
@@ -52,10 +172,59 @@ data class TimedChainStep(
  */
 object TimedActionSchedulerEngine {
 
+    private const val TAG = "TimedActionEngine"
     private const val WAKEUP_CHANNEL_ID = "venom_timed_wakeup_channel"
+    private const val MAX_INLINE_GUARD_DELAY_MS = 600_000L
     private val notifSeq = AtomicInteger(5200)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val activeJobs = CopyOnWriteArrayList<Job>()
+
+    val pendingDelayGuard = PendingUtteranceDelayGuard(
+        monotonicClockMs = { System.nanoTime() / 1_000_000L },
+        logger = { msg -> logInfo(msg) }
+    )
+
+    private val DELAY_CUE_NUMBER_UNIT_REGEX = Regex(
+        """(?:\b(?:phir|then|after|wait|in|ruk\s*ke|ruk\s*kar|ruko)\s+(?:for\s+)?(\d+|ek|one|do|two|teen|three|char|four|paanch|panch|five|chhe|six|saat|seven|aath|eight|nau|nine|das|ten|pandrah|fifteen)\s*(seconds?|secs?|sec|s|minutes?|mins?|min|m|सेकंड|मिनट)(?:\s*(?:baad|bad|later|ke\s*baad|बाद|के\s*बाद))?|\b(\d+|ek|one|do|two|teen|three|char|four|paanch|panch|five|chhe|six|saat|seven|aath|eight|nau|nine|das|ten|pandrah|fifteen)\s*(seconds?|secs?|sec|s|minutes?|mins?|min|m|सेकंड|मिनट)\s*(?:baad|bad|later|ke\s*baad|बाद|के\s*बाद))""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val WORD_NUMBERS = mapOf(
+        "ek" to 1, "one" to 1,
+        "do" to 2, "two" to 2,
+        "teen" to 3, "three" to 3,
+        "char" to 4, "four" to 4,
+        "paanch" to 5, "panch" to 5, "five" to 5,
+        "chhe" to 6, "six" to 6,
+        "saat" to 7, "seven" to 7,
+        "aath" to 8, "eight" to 8,
+        "nau" to 9, "nine" to 9,
+        "das" to 10, "ten" to 10,
+        "pandrah" to 15, "fifteen" to 15
+    )
+
+    private fun logInfo(msg: String) {
+        runCatching { android.util.Log.i(TAG, msg) }
+    }
+
+    /**
+     * Parses explicit English/Hinglish/Devanagari delay durations from a user utterance
+     * (e.g. "Calculator kholo, phir 5 second baad flashlight on karo" -> 5000L ms).
+     * Returns 0L when no delayed follow-up instruction is present.
+     */
+    fun parseUtteranceDelayMs(rawUtterance: String?): Long {
+        if (rawUtterance.isNullOrBlank()) return 0L
+        val match = DELAY_CUE_NUMBER_UNIT_REGEX.find(rawUtterance) ?: return 0L
+        val numToken = (match.groupValues[1].ifBlank { match.groupValues[3] }).trim().lowercase()
+        val unitToken = (match.groupValues[2].ifBlank { match.groupValues[4] }).trim().lowercase()
+        val value = numToken.toLongOrNull() ?: WORD_NUMBERS[numToken]?.toLong() ?: return 0L
+        if (value <= 0L) return 0L
+        val multiplierMs = when {
+            unitToken.startsWith("min") || unitToken == "m" || unitToken == "मिनट" -> 60_000L
+            else -> 1_000L
+        }
+        return (value * multiplierMs).coerceIn(1_000L, MAX_INLINE_GUARD_DELAY_MS)
+    }
 
     @Volatile
     private var liveAnnouncer: ((String) -> Boolean)? = null
@@ -207,6 +376,7 @@ object TimedActionSchedulerEngine {
         steps: List<TimedChainStep>,
         executor: suspend (String, JsonObject) -> ToolExecutionResult,
         delayFn: suspend (Long) -> Unit = { ms -> delay(ms) },
+        monotonicClockMs: () -> Long = { System.nanoTime() / 1_000_000L },
         onProgress: (stepNum: Int, total: Int, label: String) -> Unit = { _, _, _ -> },
         onVoiceAlert: (String) -> Unit = {}
     ): Pair<List<String>, List<String>> {
@@ -215,22 +385,32 @@ object TimedActionSchedulerEngine {
         val failed = mutableListOf<String>()
         for ((idx, step) in steps.withIndex()) {
             val stepNum = idx + 1
-            val waitSec = step.delayBeforeSeconds.coerceAtLeast(0)
+            val waitMs = step.delayBeforeMs.coerceAtLeast(0L)
             val toolLower = step.toolName.trim().lowercase()
             val isPureDelayStep = toolLower == "wait" || toolLower == "delay" || toolLower == "sleep"
-            if (waitSec > 0 && !isPureDelayStep) {
-                onProgress(stepNum, total, "Waiting ${formatDuration(waitSec)} -> ${step.label}")
-                delayFn(waitSec * 1000L)
+            if (waitMs > 0L && !isPureDelayStep) {
+                val waitStartMs = monotonicClockMs()
+                logInfo("CHAIN_WAIT_START step=$stepNum/$total tool='${step.toolName}' parsedDelayMs=$waitMs startMonotonicMs=$waitStartMs")
+                onProgress(stepNum, total, "Waiting ${formatDuration(((waitMs + 999L) / 1000L).toInt())} -> ${step.label}")
+                delayFn(waitMs)
+                val waitEndMs = monotonicClockMs()
+                logInfo("CHAIN_WAIT_END step=$stepNum/$total tool='${step.toolName}' endMonotonicMs=$waitEndMs elapsedMs=${waitEndMs - waitStartMs}")
             }
 
             onProgress(stepNum, total, step.label)
 
             val outcome: ToolExecutionResult = when {
                 isPureDelayStep -> {
+                    val argMs = readLongFlex(step.args, "delay_ms", "delayMs")
                     val argSec = readIntFlex(step.args, "seconds", "delay_seconds", "wait_seconds", "duration", "delay")
-                    val sec = (argSec ?: waitSec).coerceIn(1, 3600)
-                    delayFn(sec * 1000L)
-                    ToolExecutionResult("Waited ${formatDuration(sec)}", "Waited ${sec}s")
+                    val totalWaitMs = (argMs ?: argSec?.let { it * 1000L } ?: waitMs).coerceIn(1_000L, 3_600_000L)
+                    val waitStartMs = monotonicClockMs()
+                    logInfo("CHAIN_DELAY_STEP_START step=$stepNum/$total parsedDelayMs=$totalWaitMs startMonotonicMs=$waitStartMs")
+                    delayFn(totalWaitMs)
+                    val waitEndMs = monotonicClockMs()
+                    logInfo("CHAIN_DELAY_STEP_END step=$stepNum/$total endMonotonicMs=$waitEndMs elapsedMs=${waitEndMs - waitStartMs}")
+                    val secDisplay = ((totalWaitMs + 500L) / 1000L).toInt()
+                    ToolExecutionResult("Waited ${formatDuration(secDisplay)}", "Waited ${secDisplay}s")
                 }
                 toolLower == "voice_wakeup" || toolLower == "notify_voice" || toolLower == "speak_alert" -> {
                     val msg = step.args["message"]?.jsonPrimitive?.contentOrNull?.trim()
@@ -260,7 +440,7 @@ object TimedActionSchedulerEngine {
             }
 
             // Short UI settle pause between consecutive app/UI steps (skip right after pure delay steps)
-            if (!isPureDelayStep && stepNum < total && steps[stepNum].delayBeforeSeconds <= 0) {
+            if (!isPureDelayStep && stepNum < total && steps[stepNum].delayBeforeMs <= 0L) {
                 delayFn(800L)
             }
         }
@@ -276,6 +456,14 @@ object TimedActionSchedulerEngine {
         return null
     }
 
+    private fun readLongFlex(obj: JsonObject, vararg keys: String): Long? {
+        for (key in keys) {
+            val prim = obj[key]?.jsonPrimitive ?: continue
+            prim.contentOrNull?.trim()?.toLongOrNull()?.let { return it }
+        }
+        return null
+    }
+
     internal fun parseStepsJson(raw: String): List<TimedChainStep> {
         if (raw.isBlank()) return emptyList()
         return runCatching {
@@ -286,13 +474,22 @@ object TimedActionSchedulerEngine {
                     ?: obj["tool_name"]?.jsonPrimitive?.contentOrNull?.trim()
                     ?: return@mapNotNull null
                 val stepArgs = runCatching { obj["args"]?.jsonObject }.getOrNull() ?: buildJsonObject {}
-                val delaySec = readIntFlex(obj, "delay_seconds", "delaySeconds", "delay", "wait_seconds", "seconds") ?: 0
+                val explicitMs = readLongFlex(obj, "delay_ms", "delayMs")
+                val delaySec = readIntFlex(obj, "delay_seconds", "delaySeconds", "delay", "wait_seconds", "seconds")
+                val resolvedMs = when {
+                    explicitMs != null -> explicitMs.coerceIn(0L, 86_400_000L)
+                    delaySec != null -> (delaySec.coerceIn(0, 86_400)) * 1000L
+                    else -> 0L
+                }
+                val resolvedSec = ((resolvedMs + 999L) / 1000L).toInt()
                 val label = obj["label"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty().ifBlank { tool }
+                logInfo("PARSED_STEP tool='$tool' delayMs=$resolvedMs label='$label'")
                 TimedChainStep(
                     toolName = tool,
                     args = stepArgs,
-                    delayBeforeSeconds = delaySec.coerceIn(0, 86_400),
-                    label = label
+                    delayBeforeSeconds = resolvedSec,
+                    label = label,
+                    delayBeforeMs = resolvedMs
                 )
             }
         }.getOrDefault(emptyList())
