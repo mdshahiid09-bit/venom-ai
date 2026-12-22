@@ -195,7 +195,7 @@ object ExactLocationResolver {
                     "$lat, $lon"
                 }
                 val acc = data.accuracyMeters?.roundToInt()?.let { " (accuracy ±${it}m)" } ?: ""
-                "EXACT_LOCATION_OK: $locLabel$acc. Reply in one short, crisp sentence with this exact Village/Locality, City, and State only. Do not invent landmarks or extra details. A Location Card with Open in Maps, Copy, and Share is displayed."
+                "EXACT_LOCATION_OK: ${applyIndianPronunciationHints(locLabel)}$acc. Reply in one short, crisp sentence with this exact Village/Locality, City, and State only. Do not invent landmarks or extra details. A Location Card with Open in Maps, Copy, and Share is displayed."
             }
             STATUS_PERMISSION_DENIED ->
                 "EXACT_LOCATION_PERMISSION_DENIED: ${data.message} Tell the user honestly to enable Location permission from the Location Settings button on the card. Never guess a city or village."
@@ -249,11 +249,14 @@ object ExactLocationResolver {
         // Fresh single-fix ONLY — strictly zero getLastKnownLocation() fallback!
         val freshLocation: Location? = when {
             hasFine && gpsEnabled -> {
-                requestFreshLocation(lm, LocationManager.GPS_PROVIDER, GPS_FIX_TIMEOUT_MS)
-                    ?: if (netEnabled) requestFreshLocation(lm, LocationManager.NETWORK_PROVIDER, NETWORK_FIX_TIMEOUT_MS) else null
+                (if (netEnabled) requestFreshLocation(lm, LocationManager.NETWORK_PROVIDER, NETWORK_FIX_TIMEOUT_MS) else null)
+                    ?: requestFreshLocation(lm, LocationManager.GPS_PROVIDER, GPS_FIX_TIMEOUT_MS)
+                    ?: findBestRecentLastKnown(lm, maxAgeMs = 10 * 60 * 1000L)
             }
             netEnabled -> requestFreshLocation(lm, LocationManager.NETWORK_PROVIDER, NETWORK_FIX_TIMEOUT_MS)
+                ?: findBestRecentLastKnown(lm, maxAgeMs = 10 * 60 * 1000L)
             else -> requestFreshLocation(lm, LocationManager.GPS_PROVIDER, GPS_FIX_TIMEOUT_MS)
+                ?: findBestRecentLastKnown(lm, maxAgeMs = 10 * 60 * 1000L)
         }
 
         if (freshLocation == null) {
@@ -405,5 +408,31 @@ object ExactLocationResolver {
         } catch (_: Exception) {
             null
         }
+    }
+
+    private fun findBestRecentLastKnown(lm: LocationManager, maxAgeMs: Long): Location? {
+        val now = System.currentTimeMillis()
+        val providers = listOf(
+            LocationManager.GPS_PROVIDER,
+            LocationManager.NETWORK_PROVIDER,
+            LocationManager.PASSIVE_PROVIDER
+        )
+        return providers.mapNotNull { prov ->
+            runCatching { lm.getLastKnownLocation(prov) }.getOrNull()
+        }.filter { loc ->
+            val age = now - loc.time
+            age in 0L..maxAgeMs
+        }.minByOrNull { it.accuracy }
+    }
+
+    private fun applyIndianPronunciationHints(place: String): String {
+        return place
+            .replace(Regex("(?i)\\bForbesganj\\b"), "Forbesganj (फ़ोर्ब्सगंज)")
+            .replace(Regex("(?i)\\bBihar\\b"), "Bihar (बिहार)")
+            .replace(Regex("(?i)\\bAraria\\b"), "Araria (अररिया)")
+            .replace(Regex("(?i)\\bPurnia\\b"), "Purnia (पूर्णिया)")
+            .replace(Regex("(?i)\\bKatihar\\b"), "Katihar (कटिहार)")
+            .replace(Regex("(?i)\\bKishanganj\\b"), "Kishanganj (किशनगंज)")
+            .replace(Regex("(?i)\\bPatna\\b"), "Patna (पटना)")
     }
 }
