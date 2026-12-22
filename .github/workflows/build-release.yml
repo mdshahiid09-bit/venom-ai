@@ -123,7 +123,7 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          gradle testDebugUnitTest assembleDebug assembleRelease \
+          gradle testDebugUnitTest assembleDebug \
             -PVENOM_GITHUB_OWNER="${{ github.repository_owner }}" \
             -PVENOM_GITHUB_REPO="venom-ai-releases" \
             --stacktrace --no-daemon
@@ -140,12 +140,7 @@ jobs:
         run: |
           mkdir -p release-apks
           cp app/build/outputs/apk/debug/app-debug.apk release-apks/VenomAi-debug.apk
-          if [ ! -f app/build/outputs/apk/release/app-release.apk ]; then
-            echo "::error::Signed app-release.apk was not generated!"
-            exit 1
-          fi
-          cp app/build/outputs/apk/release/app-release.apk release-apks/VenomAi-release.apk
-          keytool -printcert -jarfile release-apks/VenomAi-release.apk
+          echo "Debug-only publish mode enabled."
           ls -lh release-apks/
 
       - name: Upload Debug APK Artifact
@@ -154,11 +149,6 @@ jobs:
           name: VenomAi-debug-apk
           path: release-apks/VenomAi-debug.apk
 
-      - name: Upload Release APK Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: VenomAi-release-apk
-          path: release-apks/VenomAi-release.apk
 
       - name: Publish GitHub Release (Split-Repo Public Releases + Internal Archive)
         if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main' || github.event.inputs.release_tag != ''
@@ -205,12 +195,10 @@ jobs:
           elif gh release view "$TAG_NAME" >/dev/null 2>&1; then
             gh release edit "$TAG_NAME" --title "Venom Ai $TAG_NAME" --notes-file "$NOTES_FILE" --latest
             gh release upload "$TAG_NAME" \
-              release-apks/VenomAi-release.apk \
               release-apks/VenomAi-debug.apk \
               --clobber
           else
             gh release create "$TAG_NAME" \
-              release-apks/VenomAi-release.apk \
               release-apks/VenomAi-debug.apk \
               --target "${GITHUB_SHA}" \
               --title "Venom Ai $TAG_NAME" \
