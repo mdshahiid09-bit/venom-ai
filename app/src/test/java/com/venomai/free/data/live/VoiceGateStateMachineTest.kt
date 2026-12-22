@@ -218,10 +218,10 @@ class VoiceGateStateMachineTest {
     }
 
     @Test
-    fun defaultFastWindow_verifiesOwnerIn8Frames320msAndBlocksImpostor() {
+    fun defaultWindow_verifiesOwnerIn14Frames560msAndBlocksImpostor() {
         val gate = VoiceGateStateMachine()
         var accepted = false
-        for (i in 1..8) {
+        for (i in 1..14) {
             val res = gate.processIdleFrame(chunk(i.toByte()), true, true, ownerGateActive = true, nowMs = i * 40L) {
                 VoiceVerificationDecision(allowed = true, similarity = 0.72f, matchedOwnerId = "owner", reason = "ok", usedThreshold = 0.55f)
             }
@@ -229,11 +229,11 @@ class VoiceGateStateMachineTest {
                 accepted = true
             }
         }
-        assertTrue("Default fast 8-frame (320ms) window must accept owner", accepted)
+        assertTrue("Default 14-frame (560ms) window must accept owner", accepted)
 
         val strictGate = VoiceGateStateMachine()
         var blocked = false
-        for (i in 1..8) {
+        for (i in 1..14) {
             val res = strictGate.processIdleFrame(chunk(i.toByte()), true, true, ownerGateActive = true, nowMs = i * 40L) {
                 VoiceVerificationDecision(allowed = false, similarity = 0.30f, reason = "Non-owner blocked", usedThreshold = 0.55f)
             }
@@ -241,7 +241,7 @@ class VoiceGateStateMachineTest {
                 blocked = true
             }
         }
-        assertTrue("Fast window must still strictly reject non-owner", blocked)
+        assertTrue("Default 14-frame window must still strictly reject non-owner", blocked)
     }
 
     @Test
