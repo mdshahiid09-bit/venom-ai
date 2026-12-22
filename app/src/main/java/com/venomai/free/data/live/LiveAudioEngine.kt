@@ -326,6 +326,7 @@ class LiveAudioEngine(
             val echoTailPreBuffer = ArrayDeque<ByteArray>(3)
             var bargeInConfirmFrames = 0
             var bargeInVoicedFrames = 0
+            var agcPausedForPlayback = false
             var bargeInMissStreak = 0
             var talkConfirmStreak = 0
             var echoTailConfirmStreak = 0
@@ -355,6 +356,11 @@ class LiveAudioEngine(
 
                     val now = System.currentTimeMillis()
                     val isInBargeInHold = now < bargeInHoldUntilMs.get()
+                    val shouldPauseAgcNow = isActivelyPlaying && !bluetoothMicActiveFlag.get()
+                    if (shouldPauseAgcNow != agcPausedForPlayback) {
+                        agcPausedForPlayback = shouldPauseAgcNow
+                        runCatching { automaticGainControl?.setEnabled(!shouldPauseAgcNow) }
+                    }
                     val elapsedSincePlayback = now - lastPlaybackActiveMs.get()
                     val strictEchoGuard = antiSelfInterruptGuardFlag.get()
                     val sensitivity = bargeInSensitivityRef.get()
@@ -482,7 +488,14 @@ class LiveAudioEngine(
                             val dualGateEval = if (bargeInEnabledFlag.get() && now >= bargeInCooldownUntilMs.get()) {
                                 adaptiveBargeInGate.evaluatePlaybackFrame(
                                     rms = analysis.rms,
-                                    isSpeechCandidate = analysis.isSpeechCandidate && (strongUserSpeech || adaptiveBargeInGate.effectiveEnvironment() == AmbientEnvironment.QUIET_ROOM),
+                                    isSpeechCandidate = analysis.isSpeechCandidate && (
+                                        strongUserSpeech || (
+                                            !EchoShieldPolicy.shouldRequireStrongSpeechOnPlayback(
+                                                strictEchoGuard = strictEchoGuard,
+                                                isHeadsetOrBluetooth = bluetoothMicActiveFlag.get()
+                                            ) && adaptiveBargeInGate.effectiveEnvironment() == AmbientEnvironment.QUIET_ROOM
+                                        )
+                                    ),
                                     isVoicedSpeech = analysis.isVoicedSpeech,
                                     isTransientImpulse = analysis.isTransientImpulse,
                                     speechConfidence = analysis.speechConfidence,
@@ -514,11 +527,17 @@ class LiveAudioEngine(
 
                                 if (dualGateEval.action == BargeInGateAction.DUCK_ONSET) {
                                     talkConfirmStreak = 0
-                                    if (ownerGateActive) {
+                                    val suppressUnconfirmed = EchoShieldPolicy.shouldSuppressUnconfirmedOnsetPcm(
+                                        ownerGateActive = ownerGateActive,
+                                        strictEchoGuard = strictEchoGuard,
+                                        isHeadsetOrBluetooth = bluetoothMicActiveFlag.get()
+                                    )
+                                    if (suppressUnconfirmed) {
+                                        // Keep onset syllables in bargePreBuffer; send silence so speaker echo cannot trigger Gemini server VAD
                                         onInputAmplitude(0f)
                                         onPcmCaptured(if (read == CAPTURE_CHUNK_BYTES) silenceChunk else ByteArray(read))
                                     } else {
-                                        // Preserve initial command syllables during 30% ducking when Owner Lock is OFF
+                                        // Fast headset path when Strict Echo Shield & Owner Lock are off
                                         onInputAmplitude(analysis.rms)
                                         onPcmCaptured(data)
                                     }
