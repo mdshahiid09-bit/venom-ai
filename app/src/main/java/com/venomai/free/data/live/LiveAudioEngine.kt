@@ -356,11 +356,6 @@ class LiveAudioEngine(
 
                     val now = System.currentTimeMillis()
                     val isInBargeInHold = now < bargeInHoldUntilMs.get()
-                    val shouldPauseAgcNow = isActivelyPlaying && !bluetoothMicActiveFlag.get()
-                    if (shouldPauseAgcNow != agcPausedForPlayback) {
-                        agcPausedForPlayback = shouldPauseAgcNow
-                        runCatching { automaticGainControl?.setEnabled(!shouldPauseAgcNow) }
-                    }
                     val elapsedSincePlayback = now - lastPlaybackActiveMs.get()
                     val strictEchoGuard = antiSelfInterruptGuardFlag.get()
                     val sensitivity = bargeInSensitivityRef.get()
@@ -370,6 +365,11 @@ class LiveAudioEngine(
                         playbackQueue.isNotEmpty() ||
                             elapsedSincePlayback <= activeWindowMs
                         )
+                    val shouldPauseAgcNow = isActivelyPlaying && !bluetoothMicActiveFlag.get()
+                    if (shouldPauseAgcNow != agcPausedForPlayback) {
+                        agcPausedForPlayback = shouldPauseAgcNow
+                        runCatching { automaticGainControl?.setEnabled(!shouldPauseAgcNow) }
+                    }
                     val isInEchoTail = !isInBargeInHold && !isActivelyPlaying &&
                         elapsedSincePlayback <= echoTailMs
 
