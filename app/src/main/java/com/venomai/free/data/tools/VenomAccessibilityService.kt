@@ -11,6 +11,12 @@ import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import com.venomai.free.automation.AccessibilityControlPolicy
+import com.venomai.free.automation.HumanAccessibilityControlStore
+import com.venomai.free.automation.PendingSafetyAction
+import com.venomai.free.automation.SafetyDecision
+import com.venomai.free.automation.SafetyEventLogEntry
+import com.venomai.free.automation.VoiceConfirmationDecision
 import android.graphics.Bitmap
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
@@ -1354,6 +1360,103 @@ class VenomAccessibilityService : AccessibilityService() {
             }
         }
 
+        suspend fun resolvePendingVoiceConfirmation(transcript: String): ScreenActionOutcome? {
+            val svc = instance ?: return null
+            val decision = AccessibilityControlPolicy.classifyVoiceConfirmation(transcript)
+            if (decision == VoiceConfirmationDecision.NONE) return null
+            val pending = HumanAccessibilityControlStore.consumePendingAction() ?: return null
+            return if (decision == VoiceConfirmationDecision.CONFIRM) {
+                HumanAccessibilityControlStore.recordEvent(
+                    svc,
+                    SafetyEventLogEntry(
+                        timestampMs = System.currentTimeMillis(),
+                        action = pending.action,
+                        targetLabel = pending.targetLabel.orEmpty(),
+                        packageName = pending.packageName,
+                        decision = "CONFIRMED",
+                        categoryId = pending.category?.id,
+                        reason = "Approved by voice confirmation"
+                    )
+                )
+                executeScreenActionUnchecked(
+                    svc = svc,
+                    action = pending.action,
+                    targetLabel = pending.targetLabel,
+                    text = pending.text,
+                    direction = pending.direction,
+                    count = pending.count,
+                    x = pending.x,
+                    y = pending.y,
+                    speedMode = HumanAccessibilityControlStore.getConfig(svc).speedMode
+                )
+            } else {
+                HumanAccessibilityControlStore.recordEvent(
+                    svc,
+                    SafetyEventLogEntry(
+                        timestampMs = System.currentTimeMillis(),
+                        action = pending.action,
+                        targetLabel = pending.targetLabel.orEmpty(),
+                        packageName = pending.packageName,
+                        decision = "CANCELLED",
+                        categoryId = pending.category?.id,
+                        reason = "Cancelled by voice command"
+                    )
+                )
+                ScreenActionOutcome(
+                    success = false,
+                    message = "Cancelled protected action '${pending.targetLabel ?: pending.action}'.",
+                    chatNotice = "Action cancelled"
+                )
+            }
+        }
+
+        private suspend fun executeScreenActionUnchecked(
+            svc: VenomAccessibilityService,
+            action: String,
+            targetLabel: String?,
+            text: String,
+            direction: String,
+            count: Int,
+            x: Int?,
+            y: Int?,
+            speedMode: com.venomai.free.automation.GestureSpeedMode
+        ): ScreenActionOutcome {
+            return when (action.trim().lowercase()) {
+                "tap", "click" -> when {
+                    !targetLabel.isNullOrBlank() -> ScreenVisionManager.tapElementByLabelDetailed(svc, targetLabel, longPress = false)
+                    x != null && y != null -> {
+                        val ok = ScreenVisionManager.tapByCoordinatesSuspend(svc, x, y, longPress = false, speedMode = speedMode)
+                        ScreenActionOutcome(ok, if (ok) "Tapped coordinates ($x, $y)." else "Coordinate tap failed at ($x, $y).", if (ok) "Tapped ($x,$y)" else "Tap failed")
+                    }
+                    else -> ScreenActionOutcome(false, "Provide target_label (or #index) or x,y coordinates to tap.", "Missing tap target")
+                }
+                "long_press", "long_click" -> when {
+                    !targetLabel.isNullOrBlank() -> ScreenVisionManager.tapElementByLabelDetailed(svc, targetLabel, longPress = true)
+                    x != null && y != null -> {
+                        val ok = ScreenVisionManager.tapByCoordinatesSuspend(svc, x, y, longPress = true, speedMode = speedMode)
+                        ScreenActionOutcome(ok, if (ok) "Long-pressed ($x, $y)." else "Long-press failed at ($x, $y).", if (ok) "Long-pressed" else "Long-press failed")
+                    }
+                    else -> ScreenActionOutcome(false, "Provide target_label or x,y coordinates to long-press.", "Missing target")
+                }
+                "type", "input", "set_text" -> {
+                    val ok = ScreenVisionManager.typeTextIntoTarget(svc, targetLabel, text)
+                    ScreenActionOutcome(ok, if (ok) "Typed text into target input." else "Could not find editable input field on screen.", if (ok) "Typed text" else "Type failed")
+                }
+                "scroll", "swipe" -> ScreenVisionManager.scrollDirectionSuspend(svc, direction, count, speedMode = speedMode)
+                "scroll_and_tap", "find_and_tap" -> ScreenVisionManager.scrollAndTapSuspend(
+                    svc,
+                    targetLabel.orEmpty(),
+                    direction,
+                    maxScrolls = count.coerceIn(3, speedMode.maxScrollRetries.coerceAtLeast(3))
+                )
+                "back", "home", "recents", "overview" -> {
+                    val ok = ScreenVisionManager.performGlobalNavigation(svc, action)
+                    ScreenActionOutcome(ok, if (ok) "Performed '$action'." else "Failed to perform '$action'.", "Nav: $action")
+                }
+                else -> ScreenActionOutcome(false, "Unsupported screen action '$action'.", "Unknown action")
+            }
+        }
+
         suspend fun performScreenActionDetailed(
             action: String,
             targetLabel: String? = null,
@@ -1368,35 +1471,93 @@ class VenomAccessibilityService : AccessibilityService() {
                 message = "Venom Accessibility Service is not running.",
                 chatNotice = "Enable Accessibility"
             )
-            return when (action.trim().lowercase()) {
-                "tap", "click" -> when {
-                    !targetLabel.isNullOrBlank() -> ScreenVisionManager.tapElementByLabelDetailed(svc, targetLabel, longPress = false)
-                    x != null && y != null -> {
-                        val ok = ScreenVisionManager.tapByCoordinatesSuspend(svc, x, y, longPress = false)
-                        ScreenActionOutcome(ok, if (ok) "Tapped coordinates ($x, $y)." else "Coordinate tap failed at ($x, $y).", if (ok) "Tapped ($x,$y)" else "Tap failed")
-                    }
-                    else -> ScreenActionOutcome(false, "Provide target_label (or #index) or x,y coordinates to tap.", "Missing tap target")
+            val cfg = HumanAccessibilityControlStore.getConfig(svc)
+            val activePkg = runCatching { svc.rootInActiveWindow?.packageName?.toString().orEmpty() }.getOrDefault("")
+            val isFocusedPassword = runCatching {
+                val root = svc.rootInActiveWindow
+                val focused = root?.findFocus(android.view.accessibility.AccessibilityNodeInfo.FOCUS_INPUT)
+                focused?.isPassword == true
+            }.getOrDefault(false)
+
+            val verdict = AccessibilityControlPolicy.evaluateActionSafety(
+                config = cfg,
+                action = action,
+                targetLabel = targetLabel,
+                text = text,
+                packageName = activePkg,
+                isPassword = isFocusedPassword && action.trim().lowercase() in setOf("type", "input", "set_text")
+            )
+
+            when (verdict.decision) {
+                SafetyDecision.BLOCK -> {
+                    HumanAccessibilityControlStore.recordEvent(
+                        svc,
+                        SafetyEventLogEntry(
+                            timestampMs = System.currentTimeMillis(),
+                            action = action,
+                            targetLabel = targetLabel.orEmpty(),
+                            packageName = activePkg,
+                            decision = "BLOCK",
+                            categoryId = verdict.category?.id,
+                            reason = verdict.reason
+                        )
+                    )
+                    return ScreenActionOutcome(
+                        success = false,
+                        message = verdict.reason,
+                        chatNotice = "Blocked: ${verdict.category?.title ?: "Safety"}"
+                    )
                 }
-                "long_press", "long_click" -> when {
-                    !targetLabel.isNullOrBlank() -> ScreenVisionManager.tapElementByLabelDetailed(svc, targetLabel, longPress = true)
-                    x != null && y != null -> {
-                        val ok = ScreenVisionManager.tapByCoordinatesSuspend(svc, x, y, longPress = true)
-                        ScreenActionOutcome(ok, if (ok) "Long-pressed ($x, $y)." else "Long-press failed at ($x, $y).", if (ok) "Long-pressed" else "Long-press failed")
-                    }
-                    else -> ScreenActionOutcome(false, "Provide target_label or x,y coordinates to long-press.", "Missing target")
+                SafetyDecision.NEEDS_VOICE_CONFIRMATION -> {
+                    val now = System.currentTimeMillis()
+                    HumanAccessibilityControlStore.setPendingAction(
+                        PendingSafetyAction(
+                            action = action,
+                            targetLabel = targetLabel,
+                            text = text,
+                            direction = direction,
+                            count = count,
+                            x = x,
+                            y = y,
+                            packageName = activePkg,
+                            category = verdict.category,
+                            reason = verdict.reason,
+                            createdAtMs = now,
+                            expiresAtMs = now + cfg.confirmationTimeoutMs
+                        )
+                    )
+                    HumanAccessibilityControlStore.recordEvent(
+                        svc,
+                        SafetyEventLogEntry(
+                            timestampMs = now,
+                            action = action,
+                            targetLabel = targetLabel.orEmpty(),
+                            packageName = activePkg,
+                            decision = "ASK",
+                            categoryId = verdict.category?.id,
+                            reason = verdict.reason
+                        )
+                    )
+                    return ScreenActionOutcome(
+                        success = false,
+                        message = "${verdict.voicePrompt} Say Confirm or Cancel / Ruko.",
+                        chatNotice = "Confirm: ${verdict.category?.title ?: "Protected"}"
+                    )
                 }
-                "type", "input", "set_text" -> {
-                    val ok = ScreenVisionManager.typeTextIntoTarget(svc, targetLabel, text)
-                    ScreenActionOutcome(ok, if (ok) "Typed text into target input." else "Could not find editable input field on screen.", if (ok) "Typed text" else "Type failed")
-                }
-                "scroll", "swipe" -> ScreenVisionManager.scrollDirectionSuspend(svc, direction, count)
-                "scroll_and_tap", "find_and_tap" -> ScreenVisionManager.scrollAndTapSuspend(svc, targetLabel.orEmpty(), direction, maxScrolls = count.coerceIn(3, 10))
-                "back", "home", "recents", "overview" -> {
-                    val ok = ScreenVisionManager.performGlobalNavigation(svc, action)
-                    ScreenActionOutcome(ok, if (ok) "Performed '$action'." else "Failed to perform '$action'.", "Nav: $action")
-                }
-                else -> ScreenActionOutcome(false, "Unsupported screen action '$action'.", "Unknown action")
+                SafetyDecision.ALLOW -> Unit
             }
+
+            return executeScreenActionUnchecked(
+                svc = svc,
+                action = action,
+                targetLabel = targetLabel,
+                text = text,
+                direction = direction,
+                count = count,
+                x = x,
+                y = y,
+                speedMode = cfg.speedMode
+            )
         }
 
         fun performScreenAction(

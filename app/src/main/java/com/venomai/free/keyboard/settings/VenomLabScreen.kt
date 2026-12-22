@@ -22,6 +22,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import com.venomai.free.automation.HumanAccessibilityControlDialog
+import com.venomai.free.automation.HumanAccessibilityControlStore
+import com.venomai.free.data.tools.VenomAccessibilityService
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
@@ -84,6 +88,9 @@ fun VenomLabScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    var showHumanControlStudio by remember { mutableStateOf(false) }
+    val humanConfig by HumanAccessibilityControlStore.config.collectAsState()
+    val a11yEnabled = remember(showHumanControlStudio) { VenomAccessibilityService.isServiceEnabled(context) }
     LaunchedEffect(Unit) {
         VenomKeyboardRepository.init(context)
         com.venomai.free.jarvishud.JarvisHudRepository.init(context)
@@ -686,5 +693,90 @@ fun VenomLabScreen(
                 )
             }
         }
+
+        Spacer(modifier = Modifier.height(12.dp))
+        val emeraldAccent = Color(0xFF10B981)
+        val amberAccent = Color(0xFFFFB300)
+        val humanStatusColor = if (a11yEnabled) emeraldAccent else amberAccent
+        GlassCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { showHumanControlStudio = true }
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(humanStatusColor.copy(alpha = 0.16f))
+                        .border(1.dp, humanStatusColor.copy(alpha = 0.65f), RoundedCornerShape(14.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_shield),
+                        contentDescription = null,
+                        tint = humanStatusColor,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "Human Screen Control",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = VenomColors.TextPrimary,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(emeraldAccent.copy(alpha = 0.16f))
+                                .border(1.dp, emeraldAccent.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "ALL USERS",
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = emeraldAccent
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = "Live Eyes, smooth human gestures, 4 voice-confirmed safety guardrails & per-app Allow/Ask/Block list",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VenomColors.TextSecondary,
+                        maxLines = 2,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = "${if (a11yEnabled) "ACTIVE" else "DISABLED"} • ${humanConfig.speedMode.label} • ${humanConfig.categoryEnabled.values.count { it }}/4 Guards ON",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = humanStatusColor,
+                        maxLines = 1
+                    )
+                }
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_chevron_right),
+                    contentDescription = "Open",
+                    tint = VenomColors.TextSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    }
+    if (showHumanControlStudio) {
+        HumanAccessibilityControlDialog(onDismiss = { showHumanControlStudio = false })
     }
 }

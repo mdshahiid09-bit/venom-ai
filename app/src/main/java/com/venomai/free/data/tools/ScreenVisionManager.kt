@@ -3,6 +3,7 @@ package com.venomai.free.data.tools
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
+import com.venomai.free.automation.GestureSpeedMode
 import android.graphics.Rect
 import android.os.Bundle
 import android.view.accessibility.AccessibilityNodeInfo
@@ -183,23 +184,35 @@ object ScreenVisionManager {
         return false
     }
 
-    fun tapByCoordinates(service: AccessibilityService, x: Int, y: Int, longPress: Boolean = false): Boolean {
+    fun tapByCoordinates(
+        service: AccessibilityService,
+        x: Int,
+        y: Int,
+        longPress: Boolean = false,
+        speedMode: GestureSpeedMode = GestureSpeedMode.BALANCED
+    ): Boolean {
         val dm = service.resources.displayMetrics
         val fx = x.coerceIn(1, (dm.widthPixels - 1).coerceAtLeast(1)).toFloat()
         val fy = y.coerceIn(1, (dm.heightPixels - 1).coerceAtLeast(1)).toFloat()
         val path = Path().apply { moveTo(fx, fy) }
-        val durationMs = if (longPress) 700L else 65L
+        val durationMs = if (longPress) speedMode.longPressMs else speedMode.tapMs
         val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs)
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
         return runCatching { service.dispatchGesture(gesture, null, null) }.getOrDefault(false)
     }
 
-    suspend fun tapByCoordinatesSuspend(service: AccessibilityService, x: Int, y: Int, longPress: Boolean = false): Boolean {
+    suspend fun tapByCoordinatesSuspend(
+        service: AccessibilityService,
+        x: Int,
+        y: Int,
+        longPress: Boolean = false,
+        speedMode: GestureSpeedMode = GestureSpeedMode.BALANCED
+    ): Boolean {
         val dm = service.resources.displayMetrics
         val fx = x.coerceIn(1, (dm.widthPixels - 1).coerceAtLeast(1)).toFloat()
         val fy = y.coerceIn(1, (dm.heightPixels - 1).coerceAtLeast(1)).toFloat()
         val path = Path().apply { moveTo(fx, fy) }
-        val durationMs = if (longPress) 700L else 65L
+        val durationMs = if (longPress) speedMode.longPressMs else speedMode.tapMs
         val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs)
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
         return dispatchGestureAwait(service, gesture, timeoutMs = durationMs + 1_200L)
@@ -383,8 +396,12 @@ object ScreenVisionManager {
         return node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
     }
 
-    fun scrollDirection(service: AccessibilityService, direction: String): Boolean {
-        val gesture = buildScrollGesture(service, direction)
+    fun scrollDirection(
+        service: AccessibilityService,
+        direction: String,
+        speedMode: GestureSpeedMode = GestureSpeedMode.BALANCED
+    ): Boolean {
+        val gesture = buildScrollGesture(service, direction, speedMode)
         val dispatched = runCatching { service.dispatchGesture(gesture, null, null) }.getOrDefault(false)
         if (dispatched) return true
         return fallbackNodeScroll(service, direction)
@@ -393,19 +410,20 @@ object ScreenVisionManager {
     suspend fun scrollDirectionSuspend(
         service: AccessibilityService,
         direction: String,
-        count: Int = 1
+        count: Int = 1,
+        speedMode: GestureSpeedMode = GestureSpeedMode.BALANCED
     ): ScreenActionOutcome {
         val safeCount = count.coerceIn(1, 10)
         val cleanDir = normalizeDirection(direction)
         var done = 0
         for (i in 0 until safeCount) {
-            val gesture = buildScrollGesture(service, cleanDir)
-            var ok = dispatchGestureAwait(service, gesture, timeoutMs = 1_500L)
+            val gesture = buildScrollGesture(service, cleanDir, speedMode)
+            var ok = dispatchGestureAwait(service, gesture, timeoutMs = speedMode.scrollDurationMs + 1_200L)
             if (!ok) {
                 ok = fallbackNodeScroll(service, cleanDir)
             }
             if (ok) done++
-            if (i + 1 < safeCount) delay(360L)
+            if (i + 1 < safeCount) delay(speedMode.scrollDelayMs)
         }
         return if (done > 0) {
             ScreenActionOutcome(
@@ -472,32 +490,38 @@ object ScreenVisionManager {
      * - "down" ("neeche scroll karo") -> finger swipes bottom-to-top (76% -> 24%) to reveal content below.
      * - "up" ("upar scroll karo") -> finger swipes top-to-bottom (24% -> 76%) to reveal content above.
      */
-    private fun buildScrollGesture(service: AccessibilityService, direction: String): GestureDescription {
+    private fun buildScrollGesture(
+        service: AccessibilityService,
+        direction: String,
+        speedMode: GestureSpeedMode = GestureSpeedMode.BALANCED
+    ): GestureDescription {
         val dm = service.resources.displayMetrics
         val w = dm.widthPixels.toFloat().coerceAtLeast(100f)
         val h = dm.heightPixels.toFloat().coerceAtLeast(100f)
         val cx = w * 0.50f
         val cy = h * 0.50f
+        val curveOffsetX = w * 0.025f
+        val curveOffsetY = h * 0.018f
         val path = Path()
         when (normalizeDirection(direction)) {
             "up" -> {
                 path.moveTo(cx, h * 0.24f)
-                path.lineTo(cx, h * 0.76f)
+                path.quadTo(cx + curveOffsetX, cy, cx, h * 0.76f)
             }
             "left" -> {
                 path.moveTo(w * 0.82f, cy)
-                path.lineTo(w * 0.18f, cy)
+                path.quadTo(cx, cy - curveOffsetY, w * 0.18f, cy)
             }
             "right" -> {
                 path.moveTo(w * 0.18f, cy)
-                path.lineTo(w * 0.82f, cy)
+                path.quadTo(cx, cy + curveOffsetY, w * 0.82f, cy)
             }
             else -> { // down
                 path.moveTo(cx, h * 0.76f)
-                path.lineTo(cx, h * 0.24f)
+                path.quadTo(cx - curveOffsetX, cy, cx, h * 0.24f)
             }
         }
-        val stroke = GestureDescription.StrokeDescription(path, 0L, 320L)
+        val stroke = GestureDescription.StrokeDescription(path, 0L, speedMode.scrollDurationMs)
         return GestureDescription.Builder().addStroke(stroke).build()
     }
 
