@@ -87,8 +87,8 @@ class IdentityLanguageStudioTest {
             userProfile = UserPersonalProfile(gender = "Girl")
         )
         assertTrue(malePrompt.contains("User Gender Profile: Girl"))
-        assertTrue(malePrompt.contains("Venom A.I. Gender is MALE"))
-        assertTrue(malePrompt.contains("main kar raha hoon"))
+        assertTrue(malePrompt.contains("Venom A.I. Gender is FEMALE"))
+        assertTrue(malePrompt.contains("main kar rahi hoon"))
         assertTrue(malePrompt.contains("STRICT SINGLE-LANGUAGE LOCK"))
         assertTrue(malePrompt.contains("Japanese"))
 

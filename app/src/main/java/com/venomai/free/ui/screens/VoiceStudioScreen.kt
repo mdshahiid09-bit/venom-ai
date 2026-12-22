@@ -75,7 +75,7 @@ fun VoiceStudioScreen(
     val visibleVoices = remember(filter) {
         when (filter) {
             VoiceFilter.ALL -> VoiceCatalog.allVoices
-            VoiceFilter.MALE -> VoiceCatalog.maleVoices()
+            VoiceFilter.MALE -> VoiceCatalog.femaleVoices()
             VoiceFilter.FEMALE -> VoiceCatalog.femaleVoices()
         }
     }
@@ -233,7 +233,7 @@ fun VoiceStudioScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            VoiceFilter.entries.forEach { tab ->
+            VoiceFilter.entries.filter { it != VoiceFilter.MALE }.forEach { tab ->
                 val isCurrent = tab == filter
                 Box(
                     modifier = Modifier

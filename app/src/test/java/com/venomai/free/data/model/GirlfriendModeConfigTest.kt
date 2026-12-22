@@ -13,8 +13,10 @@ class GirlfriendModeConfigTest {
         val cfg = GirlfriendModeConfig.defaultConfig()
         assertFalse(cfg.enabled)
         assertEquals("", cfg.toPromptSection())
-        val resolved = cfg.resolveActiveVoice("Fenrir").getOrThrow()
-        assertEquals("Fenrir", resolved.id)
+        val resolved = cfg.resolveActiveVoice("Aoede").getOrThrow()
+        assertEquals("Aoede", resolved.id)
+        assertEquals("Aoede", VoiceCatalog.resolveSafeFemaleVoiceId("Fenrir"))
+        assertTrue(VoiceCatalog.maleVoices().isEmpty())
     }
 
     @Test
@@ -29,17 +31,17 @@ class GirlfriendModeConfigTest {
         assertEquals("Kore", activeWhenOn.id)
         assertEquals(VoiceGender.FEMALE, activeWhenOn.gender)
 
-        // Turning OFF restores normal male voice cleanly
-        val activeWhenOff = cfg.copy(enabled = false).resolveActiveVoice("Fenrir").getOrThrow()
-        assertEquals("Fenrir", activeWhenOff.id)
+        // Turning OFF keeps verified female voice cleanly (male voices permanently removed)
+        val activeWhenOff = cfg.copy(enabled = false).resolveActiveVoice("Aoede").getOrThrow()
+        assertEquals("Aoede", activeWhenOff.id)
     }
 
     @Test
     fun femaleOnlyRestrictionRejectsAllMaleAndUnsupportedVoicesWithoutFallback() {
-        VoiceCatalog.maleVoices().forEach { male ->
-            val bad = GirlfriendModeConfig(enabled = true, femaleVoiceId = male.id)
+        listOf("Fenrir", "Charon", "Puck", "Orus").forEach { removedMale ->
+            val bad = GirlfriendModeConfig(enabled = true, femaleVoiceId = removedMale)
             assertTrue(bad.validated().isFailure)
-            assertTrue(bad.resolveActiveVoice("Fenrir").isFailure)
+            assertTrue(bad.resolveActiveVoice("Aoede").isFailure)
         }
         val unknown = GirlfriendModeConfig(enabled = true, femaleVoiceId = "FakeVoice123")
         assertTrue(unknown.validated().isFailure)

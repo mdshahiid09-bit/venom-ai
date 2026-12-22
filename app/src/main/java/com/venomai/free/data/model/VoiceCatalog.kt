@@ -14,34 +14,14 @@ data class GeminiVoiceProfile(
 )
 
 /**
- * Complete official catalog of all 30 prebuilt Gemini Live API voices
- * (16 Male + 14 Female) supported across Gemini Live / Native Audio models.
- * Girlfriend Mode strictly allows Female voices only.
+ * Official female-only catalog of all 14 verified prebuilt Gemini Live API female voices.
+ * All male voices have been permanently removed app-wide to eliminate gender-flip glitches.
  */
 object VoiceCatalog {
-    const val DEFAULT_VOICE_ID: String = "Fenrir"
+    const val DEFAULT_VOICE_ID: String = "Aoede"
     const val DEFAULT_GIRLFRIEND_VOICE_ID: String = "Aoede"
 
     val allVoices: List<GeminiVoiceProfile> = listOf(
-        // ==================== MALE VOICES (16) ====================
-        GeminiVoiceProfile("Fenrir", "Fenrir", "Excitable, composed, tactical assistant delivery", "EXCITABLE", VoiceGender.MALE),
-        GeminiVoiceProfile("Charon", "Charon", "Informative, calm, authoritative voice", "INFORMATIVE", VoiceGender.MALE),
-        GeminiVoiceProfile("Puck", "Puck", "Upbeat, energetic, conversational tone", "UPBEAT", VoiceGender.MALE),
-        GeminiVoiceProfile("Orus", "Orus", "Firm, steady, confident delivery", "FIRM", VoiceGender.MALE),
-        GeminiVoiceProfile("Achird", "Achird", "Friendly, approachable, warm male voice", "FRIENDLY", VoiceGender.MALE),
-        GeminiVoiceProfile("Algenib", "Algenib", "Gravelly, deep, textured cinematic tone", "GRAVELLY", VoiceGender.MALE),
-        GeminiVoiceProfile("Algieba", "Algieba", "Smooth, polished, relaxed delivery", "SMOOTH", VoiceGender.MALE),
-        GeminiVoiceProfile("Alnilam", "Alnilam", "Firm, resonant, decisive presence", "FIRM", VoiceGender.MALE),
-        GeminiVoiceProfile("Enceladus", "Enceladus", "Breathy, soft-spoken, calm late-night tone", "BREATHY", VoiceGender.MALE),
-        GeminiVoiceProfile("Iapetus", "Iapetus", "Clear, articulate, crisp everyday voice", "CLEAR", VoiceGender.MALE),
-        GeminiVoiceProfile("Rasalgethi", "Rasalgethi", "Informative, thoughtful, explanatory tone", "INFORMATIVE", VoiceGender.MALE),
-        GeminiVoiceProfile("Sadachbia", "Sadachbia", "Lively, animated, expressive speaker", "LIVELY", VoiceGender.MALE),
-        GeminiVoiceProfile("Sadaltager", "Sadaltager", "Knowledgeable, poised, mentor-like tone", "KNOWLEDGEABLE", VoiceGender.MALE),
-        GeminiVoiceProfile("Schedar", "Schedar", "Even, balanced, grounded delivery", "EVEN", VoiceGender.MALE),
-        GeminiVoiceProfile("Umbriel", "Umbriel", "Easy-going, casual, chill friend vibe", "EASY-GOING", VoiceGender.MALE),
-        GeminiVoiceProfile("Zubenelgenubi", "Zubenelgenubi", "Casual, natural, effortless everyday tone", "CASUAL", VoiceGender.MALE),
-
-        // ==================== FEMALE VOICES (14 — Girlfriend Mode Female-Only Pool) ====================
         GeminiVoiceProfile("Aoede", "Aoede", "Breezy, warm, expressive natural voice", "BREEZY", VoiceGender.FEMALE),
         GeminiVoiceProfile("Kore", "Kore", "Firm, clear, crisp, balanced delivery", "FIRM", VoiceGender.FEMALE),
         GeminiVoiceProfile("Leda", "Leda", "Youthful, lively, playful friendly tone", "YOUTHFUL", VoiceGender.FEMALE),
@@ -58,52 +38,44 @@ object VoiceCatalog {
         GeminiVoiceProfile("Vindemiatrix", "Vindemiatrix", "Gentle, calm, soothing intimate tone", "GENTLE", VoiceGender.FEMALE)
     )
 
-    fun maleVoices(): List<GeminiVoiceProfile> = allVoices.filter { it.gender == VoiceGender.MALE }
+    fun maleVoices(): List<GeminiVoiceProfile> = emptyList()
 
-    fun femaleVoices(): List<GeminiVoiceProfile> = allVoices.filter { it.gender == VoiceGender.FEMALE }
+    fun femaleVoices(): List<GeminiVoiceProfile> = allVoices
 
     fun findById(id: String?): GeminiVoiceProfile? {
         if (id.isNullOrBlank()) return null
         return allVoices.firstOrNull { it.id.equals(id.trim(), ignoreCase = true) }
     }
 
+    /**
+     * Permanently migrates any empty, unknown, or removed legacy male voice ID
+     * to the verified default female voice (Aoede).
+     */
+    fun resolveSafeFemaleVoiceId(id: String?): String {
+        val match = findById(id)
+        return if (match != null && match.gender == VoiceGender.FEMALE) {
+            match.id
+        } else {
+            DEFAULT_VOICE_ID
+        }
+    }
+
     fun validateVoice(id: String?): Result<GeminiVoiceProfile> {
         val cleaned = id?.trim().orEmpty()
         if (cleaned.isEmpty()) {
-            return Result.failure(IllegalArgumentException("Voice ID is empty. Please select a supported Gemini Live voice."))
+            return Result.failure(IllegalArgumentException("Voice ID is empty. Please select a supported female Gemini Live voice."))
         }
         val match = findById(cleaned)
             ?: return Result.failure(
-                IllegalArgumentException("Voice '$cleaned' is not supported by the current Gemini Live model.")
+                IllegalArgumentException("Voice '$cleaned' is not allowed. Only verified female voices are supported.")
             )
         return Result.success(match)
     }
 
-    /**
-     * Strict female-only check for Girlfriend Mode. Male voices are never allowed.
-     */
     fun isAllowedForGirlfriendMode(id: String?): Boolean {
         val voice = findById(id) ?: return false
         return voice.gender == VoiceGender.FEMALE
     }
 
-    /**
-     * Validates a voice for Girlfriend Mode. Never falls back to a male voice.
-     */
-    fun validateGirlfriendVoice(id: String?): Result<GeminiVoiceProfile> {
-        val cleaned = id?.trim().orEmpty()
-        if (cleaned.isEmpty()) {
-            return Result.failure(IllegalArgumentException("No female voice selected for Girlfriend Mode."))
-        }
-        val match = findById(cleaned)
-            ?: return Result.failure(
-                IllegalArgumentException("Voice '$cleaned' is unavailable in the verified Gemini Live catalog.")
-            )
-        if (match.gender != VoiceGender.FEMALE) {
-            return Result.failure(
-                IllegalArgumentException("Voice '${match.displayName}' is a male voice and is not allowed in Girlfriend Mode.")
-            )
-        }
-        return Result.success(match)
-    }
+    fun validateGirlfriendVoice(id: String?): Result<GeminiVoiceProfile> = validateVoice(id)
 }

@@ -163,7 +163,7 @@ data class InterruptGateTelemetry(
 data class VenomSettings(
     val apiKey: String = "",
     val modelId: String = "gemini-3.8-live",
-    val voiceName: String = "Fenrir",
+    val voiceName: String = "Aoede",
     val languageCode: String = "hi-IN",
     val systemInstruction: String = DEFAULT_SYSTEM_INSTRUCTION,
     val bargeInEnabled: Boolean = true,

@@ -69,7 +69,7 @@ class SecurePreferences(context: Context) {
         val apiKey = encryptedPrefs.getString(KEY_API_KEY, "") ?: ""
         val modelId = configPrefs.getString(KEY_MODEL_ID, BuildConfig.DEFAULT_LIVE_MODEL)
             ?: BuildConfig.DEFAULT_LIVE_MODEL
-        val voiceName = configPrefs.getString(KEY_VOICE_NAME, "Fenrir") ?: "Fenrir"
+        val voiceName = com.venomai.free.data.model.VoiceCatalog.resolveSafeFemaleVoiceId(configPrefs.getString(KEY_VOICE_NAME, "Aoede"))
         var languageCode = configPrefs.getString(KEY_LANGUAGE_CODE, "hi-IN") ?: "hi-IN"
         if (!configPrefs.getBoolean(KEY_HINGLISH_MIGRATED, false)) {
             if (languageCode == "en-US") {

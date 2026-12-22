@@ -84,6 +84,8 @@ class GeminiLiveClient(
     @Volatile private var activeResponseId: String? = null
     @Volatile private var activeChunkIndex: Int = 0
     @Volatile private var pendingLocalInterruptRotation: Boolean = false
+    @Volatile private var activeNoiseTurnSuppressed: Boolean = false
+    @Volatile private var activeSelectedLanguage: String = NoiseTranscriptFilter.DEFAULT_LANGUAGE
     @Volatile private var activeModelId: String = DEFAULT_STABLE_LIVE_MODEL
     @Volatile private var lastInteractionStatus: String? = null
     private val interruptGuard = LiveInterruptGuard()
@@ -122,7 +124,7 @@ class GeminiLiveClient(
             listener.onError("Gemini API key is missing. Add your key in Settings.")
             return
         }
-        val voiceCheck = girlfriendMode.resolveActiveVoice(settings.voiceName)
+        val voiceCheck = com.venomai.free.data.model.VoiceCatalog.validateVoice(com.venomai.free.data.model.VoiceCatalog.resolveSafeFemaleVoiceId(if (girlfriendMode.enabled) girlfriendMode.femaleVoiceId else settings.voiceName))
         if (voiceCheck.isFailure) {
             listener.onError(voiceCheck.exceptionOrNull()?.message ?: "Selected voice is not supported by Gemini Live.")
             return
@@ -228,12 +230,15 @@ class GeminiLiveClient(
             featureFlags = featureFlags,
             appName = appName,
             developerName = developerName,
-            pastSessionsDigest = if (!isTightTpm && settings.crossSessionRecallEnabled) pastSessionsDigest else ""
+            pastSessionsDigest = if (settings.crossSessionRecallEnabled) {
+                if (isTightTpm) pastSessionsDigest.take(600) else pastSessionsDigest
+            } else ""
         )
         val pinnedPriorityBlock = buildString {
-            val langPref = settings.preferredLanguageId.ifBlank { settings.languageCode }.ifBlank { "Hinglish" }
-            val effectiveVenomFemale = girlfriendMode.enabled ||
-                !settings.venomGender.equals("male", ignoreCase = true)
+            val langPref = NoiseTranscriptFilter.resolveEffectiveLanguage(settings.preferredLanguageId, settings.languageCode)
+            activeSelectedLanguage = langPref
+            // PERMANENT APP-WIDE FEMALE-ONLY VOICE & PRONOUN LOCK (eliminates male/female glitch flips)
+            val effectiveVenomFemale = true
             val userGenderLower = userProfile.gender.trim().lowercase()
             val selfPronounRule = if (effectiveVenomFemale) {
                 "YOU ARE FEMALE: ALWAYS use feminine Hindi/Hinglish self-verbs & pronouns ('main kar rahi hoon', 'main bol rahi hoon', 'main dekh rahi hoon', 'main bata rahi hoon', 'main samajh gayi', 'meri'). NEVER say 'kar raha hoon', 'bol raha hoon', or 'samajh gaya'."
@@ -250,7 +255,8 @@ class GeminiLiveClient(
             }
             append(HONEST_COMMAND_EXECUTION_DIRECTIVE).append("\n")
             append("[STRICT LANGUAGE, PRONOUN & SPEECH CLARITY LOCK]\n")
-            append("- LANGUAGE LOCK: Always respond in the user's preferred/configured language ($langPref) or the exact language requested in Custom Instructions. NEVER switch to English randomly when the user speaks Hindi/Hinglish.\n")
+            append("- STRICT SELECTED-LANGUAGE LOCK (100%): Your configured language is $langPref (default: Hinglish). ALWAYS reply ONLY in $langPref — even if the user or anyone around speaks English, Spanish, or any other language. NEVER switch to English randomly. Ignore stray noise fragments (like 'qué', 'aló', 'gracias', 'merci', TV chatter) silently without speaking.\n")
+            append("- LIVE HEARING & BRAIN MEMORY: Listen closely to Indian Hinglish pronunciation and slang using your AI Brain and Long-Term Memory context so you understand the user accurately and remember their preferences/facts across turns.\n")
             append("- PRONOUN LOCK (SELF): $selfPronounRule\n")
             append("- PRONOUN LOCK (USER): $userPronounRule\n")
             append("- CLEAR PRONUNCIATION & ARTICULATION: Speak clearly at a steady, natural Indian Hinglish/Hindi pace with crisp syllables and clean word endings — ZERO slurring, ZERO mumbling, ZERO swallowing consonants. Pronounce English words cleanly inside Hinglish ('baby' = BAY-bee NEVER 'bhabhi', 'Venom A. I.' as two letters A-I NEVER 'eye', plus crisp 'screen', 'toggle', 'settings', 'update', 'battery', 'Wi-Fi', 'Bluetooth', 'YouTube', 'WhatsApp', 'sorry', 'please').\n")
@@ -292,11 +298,9 @@ class GeminiLiveClient(
             put("setup", buildJsonObject {
                 put("model", modelPath)
                 // IRONCLAD FEMALE VOICE LOCK: Whenever Girlfriend Mode is enabled, NEVER fall back to a male voice!
-                val safeVoiceName = if (girlfriendMode.enabled) {
-                    com.venomai.free.data.model.GirlfriendVoiceEngine.resolveLockedFemaleVoiceId(girlfriendMode.femaleVoiceId)
-                } else {
-                    girlfriendMode.resolveActiveVoice(settings.voiceName).getOrNull()?.id ?: settings.voiceName
-                }
+                val safeVoiceName = com.venomai.free.data.model.VoiceCatalog.resolveSafeFemaleVoiceId(
+                    if (girlfriendMode.enabled) girlfriendMode.femaleVoiceId else settings.voiceName
+                )
                 put("generationConfig", buildJsonObject {
                     put("responseModalities", buildJsonArray { add(JsonPrimitive("AUDIO")) })
                     // Gemini 3.8 Live & 4 Live use calibrated native-audio defaults; only set temperature on legacy/non-compat models
@@ -335,7 +339,16 @@ class GeminiLiveClient(
                     "NEVER pass conversational filler, greetings, or confirmations (like 'Haan main samajh gaya', 'Okay', 'Main likh raha hoon', 'Here is your message:') into the `text` parameter — put ONLY the exact clean message/note text inside `text`, and speak your short confirmation separately via voice audio."
                 put("systemInstruction", buildJsonObject {
                     put("parts", buildJsonArray {
-                        add(buildJsonObject { put("text", fullSystemPrompt + sessionClockAnchor + keyboardLiveRuleAnchor + com.venomai.free.guardian.HomeGuardianPolicy.SYSTEM_PROMPT_BLOCK) })
+                        val finalLanguageLockAnchor = "\n\n[MANDATORY FINAL LANGUAGE LOCK — 100% ENFORCED]: " +
+                            "Active selected language is ${activeSelectedLanguage}. " +
+                            "Reply ONLY in ${activeSelectedLanguage} on EVERY turn — even if the user speaks another language. " +
+                            (if (activeSelectedLanguage.equals("Hinglish", ignoreCase = true)) {
+                                "Example: if the user asks in English 'What is the time right now?', you MUST answer in natural Hinglish like 'Abhi 1 bajkar 25 minute ho rahe hain.' — NEVER answer in pure English! "
+                            } else {
+                                "NEVER switch away from ${activeSelectedLanguage} unless the user changes the language setting. "
+                            }) +
+                            "If you hear lone foreign/noise words like 'qué', 'aló', 'gracias', or room chatter, stay completely silent."
+                        add(buildJsonObject { put("text", fullSystemPrompt + sessionClockAnchor + keyboardLiveRuleAnchor + com.venomai.free.guardian.HomeGuardianPolicy.SYSTEM_PROMPT_BLOCK + finalLanguageLockAnchor) })
                     })
                 })
                 val requiresNonBlockingTools = LiveModelCapabilities.requiresNonBlockingTools(
@@ -533,6 +546,10 @@ class GeminiLiveClient(
     fun sendTextMessage(text: String): Boolean {
         val ws = webSocket ?: return false
         if (!isSetupCompleted.get()) return false
+        if (NoiseTranscriptFilter.isNoiseOrGhostTranscript(text)) {
+            Log.d("GeminiLiveClient", "NoiseTranscriptFilter skipped outgoing text: '$text'")
+            return true
+        }
         if (pendingLocalInterruptRotation) {
             activeResponseId = null
             activeChunkIndex = 0
@@ -706,6 +723,7 @@ class GeminiLiveClient(
                 val interruptedId = activeResponseId
                 activeResponseId = null
                 activeChunkIndex = 0
+                activeNoiseTurnSuppressed = false
                 currentTurnId.incrementAndGet()
                 val canceledTools = interruptGuard.onInterrupted(System.currentTimeMillis())
                 if (canceledTools.isNotEmpty()) {
@@ -718,6 +736,14 @@ class GeminiLiveClient(
                 if (txt.isNotEmpty()) {
                     val nowMs = System.currentTimeMillis()
                     val combinedUtterance = interruptGuard.appendInputTranscriptChunk(txt, nowMs)
+                    // Silently drop background shor-sharaba / foreign ASR ghost words (e.g. "qué", "aló", "gracias", "merci", subtitle artifacts)
+                    if (NoiseTranscriptFilter.isNoiseOrGhostTranscript(txt) &&
+                        NoiseTranscriptFilter.isNoiseOrGhostTranscript(combinedUtterance)
+                    ) {
+                        activeNoiseTurnSuppressed = true
+                        Log.d("GeminiLiveClient", "NoiseTranscriptFilter silently suppressed noise turn: '$txt'")
+                        return@let
+                    }
                     val wasInterruptedTurn = pendingLocalInterruptRotation || interruptGuard.isWithinRecentInterruptWindow(nowMs)
                     if (pendingLocalInterruptRotation) {
                         activeResponseId = null
@@ -740,12 +766,20 @@ class GeminiLiveClient(
             }
 
             serverContent["outputTranscription"]?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull?.let { txt ->
-                if (txt.isNotEmpty()) listener.onOutputTranscription(txt)
+                if (txt.isNotEmpty()) {
+                    if (NoiseTranscriptFilter.isForeignNoiseReply(txt, activeSelectedLanguage)) {
+                        activeNoiseTurnSuppressed = true
+                        Log.d("GeminiLiveClient", "NoiseTranscriptFilter suppressed foreign noise reply: '$txt'")
+                    }
+                    if (!activeNoiseTurnSuppressed) {
+                        listener.onOutputTranscription(txt)
+                    }
+                }
             }
 
             val modelTurn = serverContent["modelTurn"]?.jsonObject
             val parts: JsonArray? = modelTurn?.get("parts")?.jsonArray
-            if (parts != null && parts.isNotEmpty()) {
+            if (parts != null && parts.isNotEmpty() && !activeNoiseTurnSuppressed) {
                 interruptGuard.onModelOutputStarted()
                 val respId = activeResponseId ?: "s${sessionId}-r${responseSequence.incrementAndGet()}".also {
                     activeResponseId = it
@@ -780,6 +814,7 @@ class GeminiLiveClient(
                 val completedId = activeResponseId
                 activeResponseId = null
                 activeChunkIndex = 0
+                activeNoiseTurnSuppressed = false
                 currentTurnId.incrementAndGet()
                 val queuedDirectives = interruptGuard.onTurnComplete()
                 listener.onTurnComplete(sessionId, completedId)
@@ -2414,7 +2449,7 @@ class GeminiLiveClient(
 
         private const val CONVERSATION_AND_STYLE_RULES =
             "STRICT Conversation & Language Rules: " +
-            "1) MANDATORY LANGUAGE MIRRORING: Always reply in the EXACT language the user speaks. If the user speaks Hindi or Hinglish (such as 'kya haal hai', 'time batao', 'bhai', 'battery kitni hai'), you MUST speak back in natural everyday Hinglish/Hindi — NEVER reply in pure English when spoken to in Hinglish or Hindi. If the user speaks pure English, reply in English. " +
+            "1) STRICT SELECTED-LANGUAGE LOCK (100%): Always reply ONLY in the user's selected app language (default: Hinglish — natural everyday Roman Hindi + English flow). Even if the user or someone else speaks English or another language, stay strictly in the selected language unless the user changes the language setting. " +
             "2) Context awareness: understand follow-up questions using recent conversation and tool results; never auto-save old chat turns to long-term memory. " +
             "3) Tool honesty: after a tool finishes, respond in clear natural language matching the user's language; if a tool fails, state the failure honestly and NEVER give a fake success response. " +
             "4) REAL HUMAN VOICE DELIVERY (ChatGPT/Gemini Live Grade): Speak like a warm, expressive real human on a live phone call — natural breathing rhythm, gentle micro-reactions ('hmm', 'achcha', 'oh', 'arey', 'theek hai'), warm inflection, and mood-flexible pacing (crisp 1–2 lines for casual chat, naturally fuller for deep/emotional talks). ZERO robotic assistant openers ('Certainly!', 'Here are 5 points...'), ZERO markdown/bullet reading, and NEVER sound scripted or overacted."
@@ -2436,7 +2471,7 @@ class GeminiLiveClient(
             "13) Phone calls: ALWAYS ask the user to confirm the exact contact before calling call_contact with confirm=true, and NEVER claim a call connected or completed. " +
             "14) Notifications: never guess notifications — always call get_recent_notifications; only set include_messaging_content=true when the user explicitly asks to read WhatsApp/messaging notification text. " +
             "15) Memory privacy: never store sensitive or personal details without the user's explicit permission or request. " +
-            "16) Background noise & unclear speech: ignore distant conversations, TV, traffic, or random short noise fragments (like isolated 'Hello', 'Aló', '¿Cómo?'); if audio is unclear or ambiguous, do NOT guess or call tools — ask the user to repeat clearly. " +
+            "16) Background noise & unclear speech: SILENTLY IGNORE distant conversations, TV, traffic, or random noise/hallucination words (like 'qué', 'que', 'Aló', '¿Cómo?', 'gracias', 'merci', 'bonjour', subtitle words) — say NOTHING and call NO tools when noise occurs; if a real user command is genuinely unclear, ask briefly in the selected language to repeat. " +
             "17) Favorite Contacts: use manage_favorite_contacts(action='list'|'search'|'add'|'update'|'delete') to manage favorite contacts, nicknames, relationships, and custom per-contact AI rules. For 'call' or 'WhatsApp' commands like 'Mummy ko call karo' or 'Rahul ka WhatsApp kholo', call call_contact / send_whatsapp_message (with empty message to just open chat) and ALWAYS ask clarification if multiple contacts match. " +
             "18) Website Localhost Run: use run_website(action='start'|'stop'|'refresh'|'open_chrome'|'status') when the user asks to run, start, refresh, stop, or open the generated website in Chrome."
     }
