@@ -512,8 +512,6 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             pendingModelSwitchRollbackId = null
             playbackController.beginSession(sessionId)
             audioEngine.setMuted(_uiState.value.isMuted)
-            audioEngine.updateHybridVadConfig(currentSettings.vadSilenceMs)
-            audioEngine.setBargeInGateMode(currentSettings.bargeInGateMode)
             audioEngine.start(
                 loudspeakerEnabled = currentSettings.loudspeakerEnabled,
                 micGainBoostEnabled = currentSettings.micGainBoostEnabled,
@@ -875,10 +873,6 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        override fun onInteractionStatus(sessionId: Long, status: String) {
-            handleLiveInteractionStatusImpl(sessionId, status)
-        }
-
         override fun onInterrupted(sessionId: Long, responseId: String?) {
             com.venomai.free.keyboard.VenomKeyboardBridge.setAssistantSpeaking(false)
             val now = System.currentTimeMillis()
@@ -934,12 +928,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             commitPendingUserTurnIfNeeded()
             commitPendingModelTurnIfNeeded()
             // Gemini Live audio only — never invoke local Android TTS fallback (prevents 1x voice repeats)
-            // Keep THINKING state alive while a non-blocking server interaction/tool is still running.
-            val serverBusy = liveClient.isServerInteractionInProgress()
             _uiState.update { state ->
-                if (serverBusy) {
-                    state.copy(previewingVoiceId = null, connectionState = LiveConnectionState.THINKING, statusMessage = "Working...")
-                } else if (state.connectionState == LiveConnectionState.SPEAKING ||
+                if (state.connectionState == LiveConnectionState.SPEAKING ||
                     state.connectionState == LiveConnectionState.THINKING ||
                     state.connectionState == LiveConnectionState.INTERRUPTED ||
                     state.connectionState == LiveConnectionState.LISTENING
@@ -2015,8 +2005,12 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         val targetLangId = catalogMatch?.id ?: VenomLanguageCatalog.DEFAULT_LANGUAGE_ID
-        val targetCode = catalogMatch?.bcp47Code ?: legacySelection?.locale?.code ?: "hi-IN"
-        val targetLabel = catalogMatch?.name ?: legacySelection?.displayLabel ?: "Hinglish (Default)"
+        val targetCode = catalogMatch?.bcp47Code ?: legacySelection?.locale?.code ?: return ToolExecutionResult(
+            responseText = "Unsupported language selection.",
+            chatNotice = "unsupported language",
+            isError = true
+        )
+        val targetLabel = catalogMatch?.name ?: legacySelection?.displayLabel ?: targetCode
         val companionLabel = when {
             targetLangId == "hinglish" -> "Hinglish"
             targetLangId == "hindi" -> "Hindi"
@@ -3932,7 +3926,6 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleAntiSelfInterruptGuard(enabled: Boolean) = toggleAntiSelfInterruptGuardImpl(enabled)
     fun selectBargeInSensitivity(sensitivity: BargeInSensitivity) = selectBargeInSensitivityImpl(sensitivity)
     fun setBargeInCooldownMs(cooldownMs: Int) = setBargeInCooldownMsImpl(cooldownMs)
-    fun setBargeInGateMode(mode: com.venomai.free.data.live.BargeInGateMode) = setBargeInGateModeImpl(mode)
     fun manualInterruptCurrentSpeech() = manualInterruptCurrentSpeechImpl()
     fun resetInterruptTelemetry() = resetInterruptTelemetryImpl()
     fun refreshInterruptTelemetry() = refreshInterruptTelemetryImpl()

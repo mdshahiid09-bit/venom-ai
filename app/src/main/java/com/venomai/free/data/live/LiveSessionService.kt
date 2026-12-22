@@ -13,7 +13,6 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
-import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.venomai.free.MainActivity
@@ -333,7 +332,7 @@ class LiveSessionService : Service() {
             try {
                 ContextCompat.startForegroundService(context.applicationContext, intent)
             } catch (e: Exception) {
-                Log.w("LiveSessionService", "startBackgroundGuard restricted", e)
+                android.util.Log.w("LiveSessionService", "startBackgroundGuard blocked by OS", e)
             }
         }
 
@@ -348,7 +347,7 @@ class LiveSessionService : Service() {
             try {
                 ContextCompat.startForegroundService(context.applicationContext, intent)
             } catch (e: Exception) {
-                Log.w("LiveSessionService", "startForegroundService failed", e)
+                android.util.Log.w("LiveSessionService", "startWakeWordStandby blocked by OS", e)
             }
         }
 
@@ -361,7 +360,7 @@ class LiveSessionService : Service() {
             try {
                 ContextCompat.startForegroundService(context.applicationContext, intent)
             } catch (e: Exception) {
-                Log.w("LiveSessionService", "startForegroundService failed", e)
+                android.util.Log.w("LiveSessionService", "start LiveSessionService blocked by OS", e)
             }
         }
 
@@ -375,7 +374,7 @@ class LiveSessionService : Service() {
             try {
                 context.applicationContext.startService(intent)
             } catch (e: Exception) {
-                Log.w("LiveSessionService", "updateState startService failed", e)
+                android.util.Log.w("LiveSessionService", "updateState failed", e)
             }
         }
 

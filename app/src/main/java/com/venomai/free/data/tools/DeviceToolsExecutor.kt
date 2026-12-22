@@ -1322,9 +1322,47 @@ class DeviceToolsExecutor(
                     isError = true
                 )
             } else {
-                cameraManager.setTorchMode(rearFlashCameraId, turnOn)
-                val status = if (turnOn) "torch on" else "torch off"
-                ToolExecutionResult(responseText = status, chatNotice = status)
+                val latch = java.util.concurrent.CountDownLatch(1)
+                val confirmed = java.util.concurrent.atomic.AtomicBoolean(false)
+                val handlerThread = android.os.HandlerThread("VenomTorchConfirm").apply { start() }
+                val callback = object : CameraManager.TorchCallback() {
+                    override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
+                        if (cameraId == rearFlashCameraId && enabled == turnOn) {
+                            confirmed.set(true)
+                            latch.countDown()
+                        }
+                    }
+
+                    override fun onTorchModeUnavailable(cameraId: String) {
+                        if (cameraId == rearFlashCameraId) {
+                            latch.countDown()
+                        }
+                    }
+                }
+                try {
+                    cameraManager.registerTorchCallback(callback, android.os.Handler(handlerThread.looper))
+                    cameraManager.setTorchMode(rearFlashCameraId, turnOn)
+                    latch.await(900L, java.util.concurrent.TimeUnit.MILLISECONDS)
+                } finally {
+                    try {
+                        cameraManager.unregisterTorchCallback(callback)
+                    } catch (_: Exception) {
+                    }
+                    try {
+                        handlerThread.quitSafely()
+                    } catch (_: Exception) {
+                    }
+                }
+                if (confirmed.get()) {
+                    val status = if (turnOn) "torch on" else "torch off"
+                    ToolExecutionResult(responseText = status, chatNotice = status)
+                } else {
+                    ToolExecutionResult(
+                        responseText = "torch failed: hardware state did not confirm ${if (turnOn) "ON" else "OFF"}",
+                        chatNotice = "torch unconfirmed",
+                        isError = true
+                    )
+                }
             }
         } catch (e: Exception) {
             val reason = e.localizedMessage ?: "camera flash busy"

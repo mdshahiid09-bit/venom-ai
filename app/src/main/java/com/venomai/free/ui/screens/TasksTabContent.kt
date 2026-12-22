@@ -535,7 +535,8 @@ fun TasksTabBody(
         )
     }
 
-    renameTargetSession?.let { target ->
+    if (renameTargetSession != null) {
+        val target = renameTargetSession!!
         AlertDialog(
             onDismissRequest = { renameTargetSession = null },
             containerColor = Color(0xFF090D16),
@@ -575,7 +576,8 @@ fun TasksTabBody(
         )
     }
 
-    folderTargetSession?.let { target ->
+    if (folderTargetSession != null) {
+        val target = folderTargetSession!!
         AlertDialog(
             onDismissRequest = { folderTargetSession = null },
             containerColor = Color(0xFF090D16),
@@ -639,7 +641,8 @@ fun TasksTabBody(
         )
     }
 
-    modelTargetSession?.let { target ->
+    if (modelTargetSession != null) {
+        val target = modelTargetSession!!
         val liveModels = taskState.agyBridgeStatus.models.ifEmpty {
             listOf("gemini-helium-high", "gemini-helium-xhigh", "gemini-4-neon-high", "gemini-4-carbon-high")
         }
@@ -716,7 +719,8 @@ fun TasksTabBody(
     }
 
     // V2: Left Slide-In Glass History Drawer is rendered as an overlay Box wrapping TasksTabBody content below.
-    pendingDeleteSession?.let { delTarget ->
+    if (pendingDeleteSession != null) {
+        val delTarget = pendingDeleteSession!!
         AlertDialog(
             onDismissRequest = { pendingDeleteSession = null },
             containerColor = Color(0xFF0E121A),
@@ -937,7 +941,7 @@ fun TasksTabBody(
     val cameraPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) launchCamera() else attachNotice = "Camera permission is required."
+        if (granted) launchCamera() else attachNotice = "Camera permission chahiye."
     }
 
     LaunchedEffect(taskState.messages.size, taskState.isRunning, taskState.liveWorkSteps.size) {
@@ -1081,9 +1085,9 @@ fun TasksTabBody(
                 }
                 Text(
                     text = if (!agy.bridgeOnline) {
-                        if (rootfsInstalled) "Start the Built-In Linux Engine or tap Sync Engine after 2 seconds." else "For zero-Termux coding, install the Built-In Linux Engine in 1 tap under Tasks Settings."
+                        if (rootfsInstalled) "Start the Built-In Linux Engine, or tap Sync Engine in 2 seconds." else "Zero-Termux coding ke liye Tasks Settings -> Built-In Linux Engine se 1-tap install karein."
                     } else {
-                        "Antigravity CLI (${agy.cliVersion.ifBlank { "agy" }}) is connected — complete official Google authentication to unlock your plan's models and quota."
+                        "Antigravity CLI (${agy.cliVersion.ifBlank { "agy" }}) connected hai — Google account se official auth complete karein taaki aapke plan ke models aur quota unlock hon."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = if (agy.bridgeOnline) Color(0xFFCBD5E1) else ClayColors.TextMuted
@@ -1794,8 +1798,8 @@ fun TasksTabBody(
         if (isProcessingAttachment) {
             Text("Preparing file...", style = MaterialTheme.typography.labelSmall, color = ClayColors.TextMuted, modifier = Modifier.padding(bottom = 4.dp))
         }
-        attachNotice?.takeIf { it.isNotBlank() }?.let { msg ->
-            Text(msg, style = MaterialTheme.typography.labelSmall, color = Color(0xFFEF4444), modifier = Modifier.padding(bottom = 4.dp))
+        if (!attachNotice.isNullOrBlank()) {
+            Text(attachNotice!!, style = MaterialTheme.typography.labelSmall, color = Color(0xFFEF4444), modifier = Modifier.padding(bottom = 4.dp))
         }
 
         // Pending Attachments Strip
@@ -3177,8 +3181,7 @@ private fun buildTaskAgentProgressState(
             ?: msg.text.lineSequence().firstOrNull()?.trim().orEmpty().ifBlank { "task_step" }
         val kind = AgentProgressUtils.classifyToolAction(rawTitle)
         val status = if (msg.isError) AgentStepStatus.FAILED else AgentStepStatus.DONE
-        val previousTs = prevTs
-        val elapsed = if (previousTs != null && msg.timestampMs > previousTs) msg.timestampMs - previousTs else 0L
+        val elapsed = if (prevTs != null && msg.timestampMs > prevTs!!) msg.timestampMs - prevTs!! else 0L
         prevTs = msg.timestampMs
         actions += AgentActionLog(
             id = "msg_${msg.id}",
@@ -3209,8 +3212,7 @@ private fun buildTaskAgentProgressState(
             isRunning && idx == liveWorkSteps.lastIndex -> AgentStepStatus.ACTIVE
             else -> AgentStepStatus.DONE
         }
-        val previousTs = prevTs
-        val elapsed = if (previousTs != null && ls.timestampMs > previousTs) ls.timestampMs - previousTs else 0L
+        val elapsed = if (prevTs != null && ls.timestampMs > prevTs!!) ls.timestampMs - prevTs!! else 0L
         prevTs = ls.timestampMs
         actions += AgentActionLog(
             id = "live_${ls.id}",
@@ -4321,8 +4323,8 @@ private fun BigWorkspaceExplorerDialog(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            val f = inspectingFile
-            if (f != null) {
+            if (inspectingFile != null) {
+                val f = inspectingFile!!
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -4449,7 +4451,8 @@ private fun BigWorkspaceExplorerDialog(
         )
     }
 
-    deleteTarget?.let { target ->
+    if (deleteTarget != null) {
+        val target = deleteTarget!!
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
             title = { Text("Delete ${target.name}?") },

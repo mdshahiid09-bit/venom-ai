@@ -77,7 +77,7 @@ fun VenomRulesScreen(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Changes take effect the next time Venom starts a new session. Restart now to apply immediately.",
+                    text = "Badlav agli baar lagenge jab Venom naya session shuru karegi. Turant chahiye toh use restart karo.",
                     style = MaterialTheme.typography.bodySmall,
                     color = VenomColors.TextPrimary
                 )
@@ -115,13 +115,13 @@ fun VenomRulesScreen(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Add a New Rule",
+                    text = "Add New Rule",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = VenomColors.TextPrimary
                 )
                 Text(
-                    text = "Tip: Just tell Venom \"from now on always...\" and it will save the rule here automatically.",
+                    text = "Tip: Bas Venom se bol do \"ab se hamesha...\" aur wo khud yahan save kar degi.",
                     style = MaterialTheme.typography.labelSmall,
                     color = VenomColors.TextSecondary
                 )

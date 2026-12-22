@@ -592,8 +592,9 @@ internal fun VenomViewModel.startBackgroundApkDownload(release: com.venomai.free
                 }
                 return@onSuccess
             }
-            val isNewer = GitHubUpdateManager.isNewerVersion(info.versionName, currentVersion) ||
-                info.versionCode > BuildConfig.VERSION_CODE.toLong()
+            val updateInfo = info ?: return@onSuccess
+            val isNewer = GitHubUpdateManager.isNewerVersion(updateInfo.versionName, currentVersion) ||
+                updateInfo.versionCode > BuildConfig.VERSION_CODE.toLong()
             if (!isNewer) {
                 apkFile.delete()
                 _uiState.update {
@@ -1859,7 +1860,7 @@ internal fun VenomViewModel.saveEnrolledOwnerImpl(profile: OwnerVoiceProfile, au
         it.copy(
             enrolledOwners = updatedOwners,
             ownerVoiceConfig = updatedConfig,
-            snackbarMessage = "${profile.name} voiceprint saved & active! Go Home and tap Mic to talk."
+            snackbarMessage = "${profile.name} voiceprint saved (${profile.qualityScorePercent}% quality)."
         )
     }
     syncAudioEngineOwnerGate()
@@ -2566,14 +2567,6 @@ internal fun VenomViewModel.setBargeInCooldownMsImpl(cooldownMs: Int) {
     updateSettings("Interrupt cooldown: ${clamped}ms") {
         it.copy(bargeInCooldownMs = clamped)
     }
-}
-
-internal fun VenomViewModel.setBargeInGateModeImpl(mode: com.venomai.free.data.live.BargeInGateMode) {
-    audioEngine.setBargeInGateMode(mode)
-    updateSettings("Barge-In mode: ${mode.label}") {
-        it.copy(bargeInGateMode = mode)
-    }
-    _uiState.update { it.copy(interruptTelemetry = audioEngine.currentInterruptTelemetry()) }
 }
 
 

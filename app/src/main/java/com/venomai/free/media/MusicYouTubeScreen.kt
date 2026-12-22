@@ -76,13 +76,13 @@ fun MusicYouTubeScreen(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = "Music — Default Player (Choose One)",
+                    text = "Music — Ismein Bajao (Choose One)",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = VenomColors.TextPrimary
                 )
                 Text(
-                    text = "Venom will play songs using the music app you select here.",
+                    text = "Venom will play songs in the music app you choose here.",
                     style = MaterialTheme.typography.labelSmall,
                     color = VenomColors.TextSecondary
                 )
