@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
   "policy": "ZERO_TAMPER_MAX_STRICT",
-  "updated_at_utc": "2026-12-23T04:12:10Z",
+  "updated_at_utc": "2026-12-23T17:10:04Z",
   "app_version": {
-    "version_name": "1.0.416",
-    "version_code": 417
+    "version_name": "1.0.424",
+    "version_code": 425
   },
   "unlock_tag_format": "[unlock:<zone_id>]",
   "hard_locked_directories": [
@@ -113,8 +113,8 @@
           "lines": 271
         },
         "app/src/main/java/com/venomai/free/brain/SystemPromptEngine.kt": {
-          "sha256": "e3135eca2334dff8f98d39e05e6c4465ea509663cdf76fd497714f7e2781e92b",
-          "bytes": 54057,
+          "sha256": "dca292eaba09298c205eff856dd85aa2ab30be9c1056e48c8282dd6f875d966d",
+          "bytes": 53885,
           "lines": 483
         },
         "app/src/main/java/com/venomai/free/data/live/NoiseTranscriptFilter.kt": {
@@ -257,7 +257,7 @@
     "wakeword_engine": {
       "status": "LOCKED",
       "description": "Wake Word Foreground Service, overlay controller, Vosk engine, sleep/wake matchers, and mic policy",
-      "locked_version": "1.0.411",
+      "locked_version": "1.0.424",
       "tests": [
         "SleepWakeWordMatcherTest"
       ],
@@ -283,8 +283,8 @@
           "lines": 461
         },
         "app/src/main/java/com/venomai/free/data/wakeword/WakeWordForegroundService.kt": {
-          "sha256": "6cf4bb169a229775c8e8f14f8341e8c7d0ec943d581e2e23509b9df73db4d073",
-          "bytes": 107696,
+          "sha256": "746302cbb5501e2976a0794717cd6cfdc402900f020bc04bc26049cd7f70421b",
+          "bytes": 107599,
           "lines": 2114
         },
         "app/src/main/java/com/venomai/free/data/wakeword/WakeWordMatcher.kt": {
