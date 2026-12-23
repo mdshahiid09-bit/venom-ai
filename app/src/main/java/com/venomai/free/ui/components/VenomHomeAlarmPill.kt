@@ -148,7 +148,7 @@ fun VenomHomeAlarmPill(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = VenomAlarmCountdownFormatter.formatCountdown(remainingMs),
+                    text = VenomAlarmCountdownFormatter.formatCountdownLabel(remainingMs),
                     color = secondaryTextColor,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,

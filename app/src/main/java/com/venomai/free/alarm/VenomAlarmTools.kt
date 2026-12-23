@@ -59,7 +59,7 @@ object VenomAlarmTools {
             )
             val saved = VenomAlarmRepository.upsertAlarm(context, item)
             val triggerMs = VenomAlarmEngineLogic.computeNextTriggerMillis(saved, System.currentTimeMillis())
-            val countdown = VenomAlarmCountdownFormatter.formatCountdown(triggerMs - System.currentTimeMillis())
+            val countdown = VenomAlarmCountdownFormatter.formatCountdownLabel(triggerMs - System.currentTimeMillis())
             JSONObject()
                 .put("status", "success")
                 .put("in_app", true)

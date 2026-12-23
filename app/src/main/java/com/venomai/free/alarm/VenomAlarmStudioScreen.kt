@@ -184,7 +184,7 @@ fun VenomAlarmStudioScreen(
                         Spacer(modifier = Modifier.height(2.dp))
                         val subtitleText = if (nextPair != null) {
                             val remaining = (nextPair.second - nowMs).coerceAtLeast(0L)
-                            "${nextPair.first.label} • ${VenomAlarmCountdownFormatter.formatCountdown(remaining)}"
+                            "${nextPair.first.label} • ${VenomAlarmCountdownFormatter.formatCountdownLabel(remaining)}"
                         } else {
                             "Set alarms manually below or ask Venom by voice"
                         }
@@ -487,7 +487,7 @@ private fun VenomAlarmListCard(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onEdit() },
-        borderAccent = if (alarm.enabled) typeAccent.copy(alpha = 0.5f) else null
+        borderAccent = if (alarm.enabled) typeAccent.copy(alpha = 0.5f) else VenomColors.GlassBorder
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
