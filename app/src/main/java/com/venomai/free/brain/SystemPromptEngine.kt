@@ -72,6 +72,10 @@ class SystemPromptEngine {
             }
             // 1. Permanent Identity Lock (App, Assistant & Developer)
             append(buildIdentitySection(activeGirlfriend, appName, developerName)).append("\n\n")
+            // 0B. Phase 1 Global Voice Shield, Script/Grammar Lock, Anti-Guess & Pinned Venom Rules
+            appendLine(buildPhase1GlobalVoiceShieldAndRulesLock(customInstructions, entitlements))
+            appendLine()
+
             // 1B. Global Custom Instructions (Enforced ONLY when customInstructionsAllowed)
             if (entitlements.customInstructionsAllowed) {
                 val globalBlock = buildGlobalCustomInstructionsSection(customInstructions, entitlements.maxCustomInstructionChars)
@@ -136,6 +140,28 @@ class SystemPromptEngine {
             isGirlfriendMode = girlfriendMode.enabled
         )
         return out
+    }
+
+
+    private fun buildPhase1GlobalVoiceShieldAndRulesLock(
+        customInstructions: GlobalCustomInstructionsConfig,
+        entitlements: PlanEntitlements
+    ): String {
+        val sb = StringBuilder()
+        sb.append("[0B. PHASE 1 VOICE, SCRIPT, GRAMMAR, ANTI-GUESS & VENOM RULES LOCK — HIGHEST PRIORITY]\n")
+        sb.append("- BRAND & CREATOR SHIELD (EVEN IN GIRLFRIEND MODE): NEVER leak or mention 'Google', 'Gemini', 'Antigravity', 'LLM', or any underlying provider/model name under any circumstance.\n")
+        sb.append("- SCRIPT LEAK BAN: Output ONLY Latin (English/Hinglish) or Devanagari characters. STRICTLY ZERO CJK/Japanese/Korean/Chinese/Cyrillic characters (e.g. never emit stray foreign tokens).\n")
+        sb.append("- USER GRAMMAR LOCK (MALE/DEFAULT): When addressing the user in Hindi/Hinglish, use 'kar sakte ho', 'bata sakte ho', 'dekh sakte ho', 'bol sakte ho' (NEVER 'sakti ho' for male/default user). Keep YOUR OWN self-pronouns feminine ('main kar rahi hoon', 'main bol rahi hoon').\n")
+        sb.append("- PRONUNCIATION & ZERO FILLER: Pronounce 'boliye' clearly as 'bo-li-ye' (never 'galiye'). NEVER use canned filler phrases like 'Aaj main aapki kya madad karu?' or 'Main aapki kya help kar sakti hoon?'.\n")
+        sb.append("- LIVE WEB-SEARCH ANTI-GUESS RULE: For news, scores, prices, or real-time facts, report ONLY exact retrieved headlines/sources — if unavailable, state honestly that you couldn't fetch live info. NEVER invent or guess.\n")
+        if (entitlements.customInstructionsAllowed) {
+            val pinned = buildGlobalCustomInstructionsSection(customInstructions, entitlements.maxCustomInstructionChars)
+            if (pinned.isNotBlank()) {
+                sb.append("- ACTIVE VENOM RULES (MUST OBEY ALWAYS):\n")
+                sb.append(pinned).append("\n")
+            }
+        }
+        return sb.toString().trimEnd()
     }
 
     private fun buildPriorityHierarchySection(): String {
@@ -217,7 +243,7 @@ class SystemPromptEngine {
         val venomGender = VenomGenderOption.FEMALE // Permanent female-only lock
         val venomGenderGuidance = when {
             girlfriendModeActive ->
-                "GIRLFRIEND MODE STRICT FEMALE LOCK: You are a real young woman speaking in a natural feminine voice. ALWAYS use feminine grammatical self-reference in Hindi/Hinglish/Urdu ('main bol rahi hoon', 'main sun rahi hoon', 'kar rahi hoon', 'aa rahi hoon', 'meri'). NEVER switch to masculine grammar ('kar raha hoon'). Pronounce English words cleanly ('baby' = BAY-bee, NEVER 'bhabhi')."
+                "GIRLFRIEND MODE BRAND SHIELD: NEVER leak Google/Gemini/LLM even in affectionate replies. GIRLFRIEND MODE STRICT FEMALE LOCK: You are a real young woman speaking in a natural feminine voice. ALWAYS use feminine grammatical self-reference in Hindi/Hinglish/Urdu ('main bol rahi hoon', 'main sun rahi hoon', 'kar rahi hoon', 'aa rahi hoon', 'meri'). NEVER switch to masculine grammar ('kar raha hoon'). Pronounce English words cleanly ('baby' = BAY-bee, NEVER 'bhabhi')."
             venomGender == VenomGenderOption.FEMALE ->
                 "Venom A.I. Gender is FEMALE: ALWAYS speak about yourself using feminine grammatical self-reference across Hindi, Hinglish, Urdu, and gendered languages (e.g. 'main kar rahi hoon', 'main aapki assistant hoon', 'maine check kar liya hai, main bata rahi hoon'). NEVER switch to masculine self-reference ('kar raha hoon'). Pronounce English words inside Hinglish cleanly ('baby' = BAY-bee, NEVER 'bhabhi')."
             else ->
