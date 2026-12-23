@@ -88,6 +88,9 @@ class GeminiLiveClient(
     @Volatile private var activeSelectedLanguage: String = NoiseTranscriptFilter.DEFAULT_LANGUAGE
     @Volatile private var activeModelId: String = DEFAULT_STABLE_LIVE_MODEL
     @Volatile private var lastInteractionStatus: String? = null
+    @Volatile private var lastVocalCueIdForTurn: String? = null
+    @Volatile private var lastVocalCueTurnId: Long = -1L
+    private val currentTurnUserTranscript = StringBuilder()
     private val interruptGuard = LiveInterruptGuard()
     private var connectStartMs: Long = 0L
 
@@ -753,6 +756,29 @@ class GeminiLiveClient(
                         pendingLocalInterruptRotation = false
                     }
                     listener.onInputTranscription(txt)
+                    val accumulatedUtterance = synchronized(currentTurnUserTranscript) {
+                        val cur = currentTurnUserTranscript.toString()
+                        if (cur.isNotEmpty() && txt.startsWith(cur)) {
+                            currentTurnUserTranscript.clear()
+                            currentTurnUserTranscript.append(txt)
+                        } else if (!cur.endsWith(txt)) {
+                            if (cur.isNotEmpty() && !cur.endsWith(" ") && !txt.startsWith(" ")) {
+                                currentTurnUserTranscript.append(' ')
+                            }
+                            currentTurnUserTranscript.append(txt)
+                        }
+                        currentTurnUserTranscript.toString().trim()
+                    }
+                    com.venomai.free.brain.HumanVocalActingEngine
+                        .resolveLiveVocalDirective(accumulatedUtterance)
+                        ?.let { (cueId, directive) ->
+                            val turnNow = currentTurnId.get()
+                            if (lastVocalCueTurnId != turnNow || lastVocalCueIdForTurn != cueId) {
+                                lastVocalCueTurnId = turnNow
+                                lastVocalCueIdForTurn = cueId
+                                injectSilentContext(directive)
+                            }
+                        }
                     if (wasInterruptedTurn &&
                         LiveInterruptGuard.isStandaloneStopUtterance(combinedUtterance) &&
                         interruptGuard.claimStopAckTurn(nowMs)

@@ -706,3 +706,14 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
 - **Test Status:**
   - Pure-JVM unit tests (`AdaptiveBargeInGateTest`, `SmartInterruptionPolicyTest`, `InterruptBargeInControlTest`): added/updated for CI verification.
   - Real-device acoustic tests (fan, keyboard/cough, max-volume self-interrupt, TV, normal speech ~600 ms, Stop ~500 ms): **REAL-DEVICE PASS ✓** (verified by owner on physical device after END_SENSITIVITY_HIGH 1007 fix + fast Stop/barge-in tuning; backup saved in `/storage/emulated/0/AAVENOM DEBUG/VenomAi-v1.0.413-smart-interruption-debug.apk`).
+
+## Natural Voice Reactions, Emotional Expressions & Speaking Style Upgrade (v1.0.414 / Build 415)
+- **Existing Implementation Audited (`HumanVocalActingEngine.kt`, `SystemPromptEngine.kt`, `GeminiLiveClient.kt`):**
+  - Default daytime pacing was too brisk/rushed with no explicit unhurried speaking style & micro-pause rule.
+  - Missing explicit vocal prosody (tone, pitch, rhythm, pauses) per emotion (Happiness, Surprise, Sadness, Excitement, Affection, Thinking).
+  - Live vocal hook only handled explicit tone-shift commands, not natural emotional context from user speech.
+- **Upgrades Applied:**
+  - Upgraded `HumanVocalActingEngine.kt` with calm, unhurried default pacing, natural micro-pauses, 6-emotion prosody rules, exact organic Hindi/Hinglish/English reactions (`Aww`, `अरे! सच में?`, `Oh no!`, `Hmm...`, `Wow!`), anti-monotony variation, and `detectEmotionalContextCue()` + `resolveLiveVocalDirective()` with strict utility/tool-command guard.
+  - Upgraded `GeminiLiveClient.kt` to trigger `resolveLiveVocalDirective()` with per-turn deduplication so vocal cues never spam or interfere with existing Gemini Live model/voice config.
+  - Expanded `HumanVocalActingEngineTest.kt` covering all 6 emotions, priority order, negative tool-command checks, and prompt assertions.
+- **Test Status:** Real-device voice check **NOT TESTED** yet by agent; manual checklist delivered to owner.
