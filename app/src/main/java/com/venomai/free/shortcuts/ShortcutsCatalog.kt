@@ -69,6 +69,7 @@ object ShortcutsCatalog {
         SectionTarget("voice_studio", "Voice Studio", "Voice & Persona", ShortcutIconKey.MIC),
         SectionTarget("girlfriend_mode", "Girlfriend Mode", "Voice & Persona", ShortcutIconKey.SPARK),
         SectionTarget("venom_lab", "Venom Lab", "Labs & Tools", ShortcutIconKey.LAB),
+        SectionTarget("venom_alarm", "Venom Alarm Studio", "Labs & Tools", ShortcutIconKey.BOLT),
         SectionTarget("venom_notes", "Venom Notes", "Productivity", ShortcutIconKey.NOTES),
         SectionTarget("models", "AI Models", "AI & Brain", ShortcutIconKey.BOLT),
         SectionTarget("mode_voices", "Mode & Voices", "Voice & Persona", ShortcutIconKey.MIC),

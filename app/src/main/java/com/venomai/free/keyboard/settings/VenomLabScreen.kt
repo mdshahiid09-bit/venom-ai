@@ -85,6 +85,7 @@ fun VenomLabScreen(
     onOpenDiagnosticsLab: () -> Unit = {},
     onOpenVoiceMacros: () -> Unit = {},
     onOpenJarvisHudStudio: () -> Unit = {},
+    onOpenAlarmStudio: () -> Unit = {},
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -94,7 +95,9 @@ fun VenomLabScreen(
     LaunchedEffect(Unit) {
         VenomKeyboardRepository.init(context)
         com.venomai.free.jarvishud.JarvisHudRepository.init(context)
+        com.venomai.free.alarm.VenomAlarmRepository.init(context)
     }
+    val venomAlarms by com.venomai.free.alarm.VenomAlarmRepository.alarmsFlow.collectAsState()
 
     val settings by VenomKeyboardRepository.settingsFlow.collectAsState()
     val hudConfig by com.venomai.free.jarvishud.JarvisHudRepository.configFlow.collectAsState()
@@ -695,6 +698,83 @@ fun VenomLabScreen(
         }
 
         Spacer(modifier = Modifier.height(12.dp))
+
+        Spacer(modifier = Modifier.height(12.dp))
+        val alarmCyan = Color(0xFF06B6D4)
+        val activeAlarmCount = venomAlarms.count { it.enabled }
+        val nextAlarmPair = com.venomai.free.alarm.VenomAlarmEngineLogic.findNextEnabledAlarm(
+            venomAlarms,
+            System.currentTimeMillis()
+        )
+        val alarmBadgeText = if (activeAlarmCount > 0) "$activeAlarmCount ACTIVE" else "IN-APP"
+        GlassCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onOpenAlarmStudio() },
+            borderAccent = alarmCyan.copy(alpha = 0.65f)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(alarmCyan.copy(alpha = 0.16f))
+                        .border(1.dp, alarmCyan.copy(alpha = 0.65f), RoundedCornerShape(14.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_alarm_clock),
+                        contentDescription = null,
+                        tint = alarmCyan,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "Venom Alarm Studio",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = VenomColors.TextPrimary,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        VenomLabPremiumBadge(label = alarmBadgeText)
+                    }
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = "Real in-app clock alarm, custom vibration patterns, task/call alarms & full Venom voice control",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VenomColors.TextSecondary,
+                        maxLines = 2,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = nextAlarmPair?.let { "Next: ${it.first.formattedTime12h()} • ${it.first.label}" }
+                            ?: "No active alarm • Tap to create or ask Venom",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (nextAlarmPair != null) alarmCyan else VenomColors.TextMuted,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    )
+                }
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_chevron_right),
+                    contentDescription = "Open",
+                    tint = VenomColors.TextSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+
         val emeraldAccent = Color(0xFF10B981)
         val amberAccent = Color(0xFFFFB300)
         val humanStatusColor = if (a11yEnabled) emeraldAccent else amberAccent

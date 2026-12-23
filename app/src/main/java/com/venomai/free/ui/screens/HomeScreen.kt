@@ -76,6 +76,7 @@ fun HomeScreen(
     onOpenMenu: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenShortcuts: () -> Unit = {},
+    onOpenAlarmStudio: () -> Unit = {},
     onOpenOwnerVoiceId: () -> Unit = {},
     onOrbTap: () -> Unit,
     onToggleMute: () -> Unit,
@@ -340,6 +341,11 @@ fun HomeScreen(
                 )
             }
         }
+
+        com.venomai.free.ui.components.VenomHomeAlarmPill(
+            onOpenAlarmStudio = onOpenAlarmStudio,
+            modifier = Modifier.padding(top = 8.dp)
+        )
 
         val freeEnt = uiState.currentEntitlements()
         if (freeEnt.dailyVoiceSecondsLimit > 0) {

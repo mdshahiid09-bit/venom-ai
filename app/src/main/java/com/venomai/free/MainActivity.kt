@@ -275,6 +275,10 @@ class MainActivity : ComponentActivity() {
                 intent.removeExtra(EXTRA_OPEN_SCREEN)
                 viewModel.navigateTo(AppScreen.ScreenEdgeSection)
             }
+            "VenomAlarmSection" -> {
+                intent.removeExtra(EXTRA_OPEN_SCREEN)
+                viewModel.navigateTo(AppScreen.VenomAlarmSection)
+            }
         }
     }
 
@@ -771,6 +775,12 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onOpenDiagnosticsLab = { viewModel.navigateTo(AppScreen.DiagnosticsLabSection) },
                     onOpenVoiceMacros = { viewModel.navigateTo(AppScreen.VoiceMacrosSection) },
                     onOpenJarvisHudStudio = { viewModel.navigateTo(AppScreen.JarvisHudStudioSection) },
+                    onOpenAlarmStudio = { viewModel.navigateTo(AppScreen.VenomAlarmSection) },
+                    onBack = { viewModel.navigateBack() }
+                )
+
+                AppScreen.VenomAlarmSection -> com.venomai.free.alarm.VenomAlarmStudioScreen(
+                    onShowMessage = { viewModel.showSnackbar(it) },
                     onBack = { viewModel.navigateBack() }
                 )
 
@@ -825,6 +835,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                                     "voice_studio" -> AppScreen.VoiceStudioSection
                                     "girlfriend_mode" -> AppScreen.GirlfriendModeSection
                                     "venom_lab" -> AppScreen.VenomLabSection
+                                    "venom_alarm" -> AppScreen.VenomAlarmSection
                                     "venom_notes" -> AppScreen.VenomNotesSection
                                     "models" -> AppScreen.ModelsSection
                                     "mode_voices" -> AppScreen.ModeVoicesSection
@@ -1358,6 +1369,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                                     onOpenMenu = { viewModel.selectTab(MainTab.MODULES) },
                                     onOpenSettings = { viewModel.navigateTo(AppScreen.SettingsHub) },
                                     onOpenShortcuts = { viewModel.navigateTo(AppScreen.ShortcutsHubSection) },
+                                    onOpenAlarmStudio = { viewModel.navigateTo(AppScreen.VenomAlarmSection) },
                                     onOpenOwnerVoiceId = { viewModel.navigateTo(AppScreen.OwnerVoiceIdSection) },
                                     onOrbTap = { requestMicAndToggle() },
                                     onToggleMute = { viewModel.toggleMute() },
