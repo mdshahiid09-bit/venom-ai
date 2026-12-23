@@ -170,17 +170,17 @@ fun VenomGamesHubScreen(
             pendingLivePrompt = null
         }
     }
-    LaunchedEffect(route, settings.mode, hasInternet) {
-        if (route == GamesHubRoute.PLAYING && settings.mode == GameMode.PLAYER_VS_VENOM && hasInternet && !isLiveConnected) {
-            onStartLiveVoice()
-        }
-    }
 
     var isLoadingConfig by remember { mutableStateOf(true) }
     var remoteConfig by remember { mutableStateOf(VenomGamesRemoteConfig()) }
     var settings by remember { mutableStateOf(VenomGamesStore.loadSettings(context)) }
     var stats by remember { mutableStateOf(VenomGamesStore.loadStats(context)) }
     var hasInternet by remember { mutableStateOf(isInternetAvailable(context)) }
+    LaunchedEffect(route, settings.mode, hasInternet) {
+        if (route == GamesHubRoute.PLAYING && settings.mode == GameMode.PLAYER_VS_VENOM && hasInternet && !isLiveConnected) {
+            onStartLiveVoice()
+        }
+    }
 
     var board by remember { mutableStateOf(TicTacToeEngine.emptyBoard()) }
     var winningLine by remember { mutableStateOf<List<Int>>(emptyList()) }
