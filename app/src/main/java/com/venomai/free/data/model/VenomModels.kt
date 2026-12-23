@@ -564,6 +564,7 @@ sealed interface AppScreen {
     data object JarvisHudStudioSection : AppScreen
     data object ShortcutsHubSection : AppScreen
     data object VenomAlarmSection : AppScreen
+    data object VenomGamesHubSection : AppScreen
 }
 
 data class VenomUiState(
