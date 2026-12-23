@@ -45,7 +45,6 @@ import com.venomai.free.data.model.VenomPresets
 import com.venomai.free.data.model.VenomUiState
 import com.venomai.free.ui.haptics.HapticStyle
 import com.venomai.free.ui.haptics.VenomHaptics
-import com.venomai.free.ui.theme.ClayColors
 
 /**
  * Style B: Bento Split-Card Dashboard Header for Venom AI Home Screen.
