@@ -274,17 +274,123 @@ class VenomToolRegistry(context: Context) {
     ): ToolExecutionResult {
         val tool = args["tool"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
         val json: JSONObject = when (tool) {
-            "set_alarm" -> Phase7ProductivityMediaTools.setAlarm(
+            "set_alarm", "set_task_alarm", "set_call_alarm" -> {
+                val act = args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+                when (act) {
+                    "list" -> com.venomai.free.alarm.VenomAlarmTools.listAlarms(appContext)
+                    "enable", "on", "activate" -> com.venomai.free.alarm.VenomAlarmTools.toggleAlarm(
+                        context = appContext,
+                        id = args["id"]?.jsonPrimitive?.contentOrNull,
+                        query = args["query"]?.jsonPrimitive?.contentOrNull ?: args["label"]?.jsonPrimitive?.contentOrNull,
+                        hour = args["hour"]?.jsonPrimitive?.intOrNull,
+                        minute = args["minute"]?.jsonPrimitive?.intOrNull,
+                        enabled = true
+                    )
+                    "disable", "off", "deactivate" -> com.venomai.free.alarm.VenomAlarmTools.toggleAlarm(
+                        context = appContext,
+                        id = args["id"]?.jsonPrimitive?.contentOrNull,
+                        query = args["query"]?.jsonPrimitive?.contentOrNull ?: args["label"]?.jsonPrimitive?.contentOrNull,
+                        hour = args["hour"]?.jsonPrimitive?.intOrNull,
+                        minute = args["minute"]?.jsonPrimitive?.intOrNull,
+                        enabled = false
+                    )
+                    "rename" -> com.venomai.free.alarm.VenomAlarmTools.renameAlarm(
+                        context = appContext,
+                        id = args["id"]?.jsonPrimitive?.contentOrNull,
+                        query = args["query"]?.jsonPrimitive?.contentOrNull,
+                        hour = args["hour"]?.jsonPrimitive?.intOrNull,
+                        minute = args["minute"]?.jsonPrimitive?.intOrNull,
+                        newLabel = args["title"]?.jsonPrimitive?.contentOrNull
+                            ?: args["label"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    )
+                    "delete", "remove" -> com.venomai.free.alarm.VenomAlarmTools.deleteAlarm(
+                        context = appContext,
+                        id = args["id"]?.jsonPrimitive?.contentOrNull,
+                        query = args["query"]?.jsonPrimitive?.contentOrNull ?: args["label"]?.jsonPrimitive?.contentOrNull,
+                        hour = args["hour"]?.jsonPrimitive?.intOrNull,
+                        minute = args["minute"]?.jsonPrimitive?.intOrNull,
+                        confirmed = args["confirmed"]?.jsonPrimitive?.booleanOrNull == true
+                    )
+                    "confirm_delete" -> com.venomai.free.alarm.VenomAlarmTools.deleteAlarm(
+                        context = appContext,
+                        id = args["id"]?.jsonPrimitive?.contentOrNull,
+                        query = args["query"]?.jsonPrimitive?.contentOrNull ?: args["label"]?.jsonPrimitive?.contentOrNull,
+                        hour = args["hour"]?.jsonPrimitive?.intOrNull,
+                        minute = args["minute"]?.jsonPrimitive?.intOrNull,
+                        confirmed = true
+                    )
+                    else -> Phase7ProductivityMediaTools.setAlarm(
+                        context = appContext,
+                        hour = args["hour"]?.jsonPrimitive?.intOrNull ?: 7,
+                        minute = args["minute"]?.jsonPrimitive?.intOrNull ?: 0,
+                        label = args["label"]?.jsonPrimitive?.contentOrNull
+                            ?: args["title"]?.jsonPrimitive?.contentOrNull
+                            ?: "Venom Alarm",
+                        repeatDays = args["repeat_days"]?.jsonPrimitive?.contentOrNull,
+                        vibrate = args["vibrate"]?.jsonPrimitive?.booleanOrNull ?: true,
+                        vibrationPattern = args["vibration_pattern"]?.jsonPrimitive?.contentOrNull
+                            ?: args["mode"]?.jsonPrimitive?.contentOrNull,
+                        alarmType = when (tool) {
+                            "set_task_alarm" -> "task"
+                            "set_call_alarm" -> "call"
+                            else -> args["alarm_type"]?.jsonPrimitive?.contentOrNull
+                        },
+                        taskNote = args["task_note"]?.jsonPrimitive?.contentOrNull
+                            ?: args["message"]?.jsonPrimitive?.contentOrNull
+                            ?: args["note"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                        callName = args["call_name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                        callNumber = args["call_number"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                        snoozeMinutes = args["snooze_minutes"]?.jsonPrimitive?.intOrNull ?: 5
+                    )
+                }
+            }
+            "list_alarms" -> com.venomai.free.alarm.VenomAlarmTools.listAlarms(appContext)
+            "toggle_alarm" -> com.venomai.free.alarm.VenomAlarmTools.toggleAlarm(
                 context = appContext,
-                hour = args["hour"]?.jsonPrimitive?.intOrNull ?: 7,
-                minute = args["minute"]?.jsonPrimitive?.intOrNull ?: 0,
-                label = args["label"]?.jsonPrimitive?.contentOrNull ?: "Venom Ai Alarm"
+                id = args["id"]?.jsonPrimitive?.contentOrNull,
+                query = args["query"]?.jsonPrimitive?.contentOrNull ?: args["label"]?.jsonPrimitive?.contentOrNull,
+                hour = args["hour"]?.jsonPrimitive?.intOrNull,
+                minute = args["minute"]?.jsonPrimitive?.intOrNull,
+                enabled = args["enabled"]?.jsonPrimitive?.booleanOrNull
+                    ?: !(args["action"]?.jsonPrimitive?.contentOrNull.equals("off", ignoreCase = true) ||
+                        args["action"]?.jsonPrimitive?.contentOrNull.equals("disable", ignoreCase = true))
             )
-            "set_timer" -> Phase7ProductivityMediaTools.setTimer(
+            "rename_alarm" -> com.venomai.free.alarm.VenomAlarmTools.renameAlarm(
                 context = appContext,
-                seconds = args["seconds"]?.jsonPrimitive?.intOrNull ?: 60,
-                label = args["label"]?.jsonPrimitive?.contentOrNull ?: "Venom Ai Timer"
+                id = args["id"]?.jsonPrimitive?.contentOrNull,
+                query = args["query"]?.jsonPrimitive?.contentOrNull,
+                hour = args["hour"]?.jsonPrimitive?.intOrNull,
+                minute = args["minute"]?.jsonPrimitive?.intOrNull,
+                newLabel = args["title"]?.jsonPrimitive?.contentOrNull
+                    ?: args["label"]?.jsonPrimitive?.contentOrNull.orEmpty()
             )
+            "delete_alarm" -> com.venomai.free.alarm.VenomAlarmTools.deleteAlarm(
+                context = appContext,
+                id = args["id"]?.jsonPrimitive?.contentOrNull,
+                query = args["query"]?.jsonPrimitive?.contentOrNull ?: args["label"]?.jsonPrimitive?.contentOrNull,
+                hour = args["hour"]?.jsonPrimitive?.intOrNull,
+                minute = args["minute"]?.jsonPrimitive?.intOrNull,
+                confirmed = args["confirmed"]?.jsonPrimitive?.booleanOrNull == true ||
+                    args["action"]?.jsonPrimitive?.contentOrNull.equals("confirm_delete", ignoreCase = true)
+            )
+            "set_timer" -> {
+                val act = args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+                if (act in setOf("pause", "resume", "cancel", "stop", "reset", "status", "add_minute")) {
+                    com.venomai.free.alarm.VenomAlarmTools.controlTimer(appContext, act)
+                } else {
+                    Phase7ProductivityMediaTools.setTimer(
+                        context = appContext,
+                        seconds = args["seconds"]?.jsonPrimitive?.intOrNull ?: 60,
+                        label = args["label"]?.jsonPrimitive?.contentOrNull
+                            ?: args["title"]?.jsonPrimitive?.contentOrNull
+                            ?: "Venom Timer"
+                    )
+                }
+            }
+            "pause_timer" -> com.venomai.free.alarm.VenomAlarmTools.controlTimer(appContext, "pause")
+            "resume_timer" -> com.venomai.free.alarm.VenomAlarmTools.controlTimer(appContext, "resume")
+            "cancel_timer", "stop_timer", "reset_timer" -> com.venomai.free.alarm.VenomAlarmTools.controlTimer(appContext, "cancel")
+            "timer_status" -> com.venomai.free.alarm.VenomAlarmTools.controlTimer(appContext, "status")
             "schedule_reminder" -> Phase7ProductivityMediaTools.scheduleReminder(
                 context = appContext,
                 title = args["title"]?.jsonPrimitive?.contentOrNull ?: "Venom Ai Reminder",

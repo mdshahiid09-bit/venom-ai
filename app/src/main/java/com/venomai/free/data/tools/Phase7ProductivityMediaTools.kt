@@ -60,81 +60,42 @@ object Phase7ProductivityMediaTools {
 
     // ─── 1. ALARM / TIMER / STOPWATCH ─────────────────────────────────────────────
 
-    fun setAlarm(context: Context, hour: Int, minute: Int, label: String = "Venom Ai Alarm"): JSONObject {
-        return runCatching {
-            val h = hour.coerceIn(0, 23)
-            val m = minute.coerceIn(0, 59)
-            val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
-                putExtra(AlarmClock.EXTRA_HOUR, h)
-                putExtra(AlarmClock.EXTRA_MINUTES, m)
-                putExtra(AlarmClock.EXTRA_MESSAGE, label.ifBlank { "Venom Ai Alarm" })
-                putExtra(AlarmClock.EXTRA_SKIP_UI, false)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            val timeLabel = String.format(Locale.US, "%02d:%02d", h, m)
-            when (
-                BalSafeLauncher.launchActivity(
-                    context = context,
-                    intent = intent,
-                    fallbackTitle = "Set Alarm ($timeLabel)",
-                    fallbackBody = "Tap to confirm your $label alarm in Clock."
-                )
-            ) {
-                BalLaunchResult.LAUNCHED -> JSONObject()
-                    .put("status", "success")
-                    .put("action", "set_alarm")
-                    .put("time", timeLabel)
-                    .put("label", label)
-                    .put("message", "Alarm set for $timeLabel ($label).")
-                BalLaunchResult.NOTIFICATION_FALLBACK -> JSONObject()
-                    .put("status", "notification_sent")
-                    .put("action", "set_alarm")
-                    .put("time", timeLabel)
-                    .put("label", label)
-                    .put("message", "Android blocked background launch. Tap the notification to set your $timeLabel alarm.")
-                else -> JSONObject()
-                    .put("status", "error")
-                    .put("message", "No compatible Clock app found to set alarm for $timeLabel.")
-            }
-        }.getOrElse { e ->
-            JSONObject().put("status", "error").put("message", "Could not set alarm: ${e.message}")
-        }
+    fun setAlarm(
+        context: Context,
+        hour: Int,
+        minute: Int,
+        label: String = "Venom Alarm",
+        repeatDays: String? = null,
+        vibrate: Boolean = true,
+        vibrationPattern: String? = null,
+        alarmType: String? = null,
+        taskNote: String = "",
+        callName: String = "",
+        callNumber: String = "",
+        snoozeMinutes: Int = 5
+    ): JSONObject {
+        return com.venomai.free.alarm.VenomAlarmTools.setAlarm(
+            context = context,
+            hour = hour,
+            minute = minute,
+            label = label,
+            repeatDaysRaw = repeatDays,
+            vibrate = vibrate,
+            vibrationPatternRaw = vibrationPattern,
+            alarmTypeRaw = alarmType,
+            taskNote = taskNote,
+            callName = callName,
+            callNumber = callNumber,
+            snoozeMinutes = snoozeMinutes
+        )
     }
 
-    fun setTimer(context: Context, seconds: Int, label: String = "Venom Ai Timer"): JSONObject {
-        return runCatching {
-            val sec = seconds.coerceIn(1, 86400)
-            val intent = Intent(AlarmClock.ACTION_SET_TIMER).apply {
-                putExtra(AlarmClock.EXTRA_LENGTH, sec)
-                putExtra(AlarmClock.EXTRA_MESSAGE, label.ifBlank { "Venom Ai Timer" })
-                putExtra(AlarmClock.EXTRA_SKIP_UI, false)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            when (
-                BalSafeLauncher.launchActivity(
-                    context = context,
-                    intent = intent,
-                    fallbackTitle = "Start Timer (${sec}s)",
-                    fallbackBody = "Tap to start $label in Clock."
-                )
-            ) {
-                BalLaunchResult.LAUNCHED -> JSONObject()
-                    .put("status", "success")
-                    .put("action", "set_timer")
-                    .put("seconds", sec)
-                    .put("message", "Timer started for $sec seconds ($label).")
-                BalLaunchResult.NOTIFICATION_FALLBACK -> JSONObject()
-                    .put("status", "notification_sent")
-                    .put("action", "set_timer")
-                    .put("seconds", sec)
-                    .put("message", "Android blocked background launch. Tap the notification to start the ${sec}s timer.")
-                else -> JSONObject()
-                    .put("status", "error")
-                    .put("message", "No compatible Clock app found to start timer.")
-            }
-        }.getOrElse { e ->
-            JSONObject().put("status", "error").put("message", "Could not set timer: ${e.message}")
-        }
+    fun setTimer(context: Context, seconds: Int, label: String = "Venom Timer"): JSONObject {
+        return com.venomai.free.alarm.VenomAlarmTools.setTimer(
+            context = context,
+            seconds = seconds,
+            label = label
+        )
     }
 
     // ─── 2. CALENDAR & WORKMANAGER REMINDERS ──────────────────────────────────────

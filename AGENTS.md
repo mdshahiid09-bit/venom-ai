@@ -736,4 +736,15 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
   - Live search bar with instant quick-jump + 1-tap `+ Pin` across 36 navigable app sections.
   - `+ Add Custom Shortcut` dialog supporting both **App Sections** (36 targets) and **Custom Voice Commands** (1-tap live execution on Home), plus Edit Mode (reorder, edit, delete, reset defaults) with local `SharedPreferences` JSON persistence.
 - **Zero-Tamper Integrity:** 0 locked zones modified (50/50 SHA-256 hashes intact).
-- **Test Status:** Pure-JVM `ShortcutsCatalogTest` added for CI verification; real-device test **NOT TESTED** yet by agent.
+- **Test Status:** **REAL-DEVICE PASS ✓** (verified by owner on physical device).
+
+## Home Screen Venom Alarm Mini Widget (v1.0.418 / Build 419)
+- **Home Screen Integration (`HomeScreen.kt`, `VenomHomeAlarmPill.kt`, `ic_alarm_clock.xml`):**
+  - Added floating glass/neumorphic pill immediately below the `ADMIN • CREATOR` badge and above the Venom Orb.
+  - Pure XML/SVG icons only (`ic_alarm_clock.xml` cyan left icon + `ic_chevron_right.xml` right icon; zero emojis, zero Unicode symbols).
+  - Reads real system scheduled alarms from `AlarmManager.nextAlarmClock` with `ACTION_NEXT_ALARM_CLOCK_CHANGED` broadcast + `ON_RESUME` sync, live 1-second accurate countdown (`Next Alarm in MM:SS` / `HH:MM:SS`), and 1-tap open Alarms app (`showIntent` / `ACTION_SHOW_ALARMS`).
+  - Strict zero-space auto-hide when no upcoming alarm is scheduled (zero idle ticker, zero empty space).
+- **Zero-Tamper Integrity:** 0 locked zones modified (`50/50` SHA-256 hashes intact), zero shimmer code.
+- **Test Status:** Pure-JVM `VenomAlarmCountdownFormatterTest` added for CI verification; real-device test **NOT TESTED** yet by agent.
+- **v1.0.418 (Build 419) — Venom Alarm Studio (Venom Lab + 100% In-App Real Clock Engine + Vibration + Voice Control + Home Mini Pill):** Dedicated full-screen `VenomAlarmStudioScreen` inside `VenomLabScreen` (`AppScreen.VenomAlarmSection`), native `AlarmManager.setAlarmClock` + `VenomAlarmRingingService` + lockscreen `VenomAlarmRingActivity`, 4 hardware `VibrationEffect` patterns + UI haptics, Standard/Task/Call alarm modes, confirmation-guarded voice & UI delete, full `VenomAlarmTools` voice integration (never opens external Clock), and synced `VenomHomeAlarmPill`.
+- **v1.0.419 (Build 420) — Venom Clock Studio V2:** 3D vertical scroll wheel + haptic tick (`VenomWheelPicker.kt`), 3-tab suite (`Alarms | Timer | Stopwatch`), persistent background `VenomTimerRepository` + in-app `set_timer` voice control, custom phone ringtone picker, Slide/Math wake-up dismiss challenges, and Home Screen Mini Pill synced to both running Timer and next Alarm.
