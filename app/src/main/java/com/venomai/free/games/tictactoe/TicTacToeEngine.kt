@@ -79,13 +79,13 @@ object TicTacToeEngine {
 
     fun computeHumanThinkingDelayMs(board: List<GameMark>, venomMark: GameMark, random: Random = Random.Default): Long {
         val emptyCount = availableMoves(board).size
-        if (emptyCount <= 1) return 450L
-        if (findImmediateWinningMove(board, venomMark) != null) return 550L + random.nextLong(160L)
-        if (findImmediateWinningMove(board, venomMark.opposite()) != null) return 750L + random.nextLong(220L)
+        if (emptyCount <= 1) return 900L
+        if (findImmediateWinningMove(board, venomMark) != null) return 1100L + random.nextLong(500L)
+        if (findImmediateWinningMove(board, venomMark.opposite()) != null) return 1900L + random.nextLong(900L)
         return when {
-            emptyCount >= 8 -> 650L + random.nextLong(200L)
-            emptyCount in 4..7 -> 950L + random.nextLong(450L)
-            else -> 700L + random.nextLong(250L)
+            emptyCount >= 8 -> 1400L + random.nextLong(800L)
+            emptyCount in 4..7 -> 2200L + random.nextLong(1400L)
+            else -> 1500L + random.nextLong(900L)
         }
     }
 

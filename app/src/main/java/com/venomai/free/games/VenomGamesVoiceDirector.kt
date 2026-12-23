@@ -3,8 +3,8 @@ package com.venomai.free.games
 import kotlin.random.Random
 
 /**
- * Unscripted Gemini Live commentary prompt builder for Venom Games Hub (Phase 2).
- * Zero hardcoded spoken lines — guides Gemini Live's real-time Hinglish female persona.
+ * Unscripted Gemini Live commentary prompt builder for Venom Games Hub.
+ * Zero hardcoded spoken lines & strict ban on meta words ("nakhra", "force start", "acting", "skip").
  */
 object VenomGamesVoiceDirector {
 
@@ -23,15 +23,11 @@ object VenomGamesVoiceDirector {
         PVP_REFEREE_DRAW
     }
 
-    /**
-     * ~28% chance of playful Accept/Reject nakhra before a Player vs Venom match starts.
-     * User can always skip immediately via the Force Start button.
-     */
     fun shouldTriggerPlayfulNakhra(
         isOnline: Boolean,
         enabled: Boolean = true,
         random: Random = Random.Default
-    ): Boolean = isOnline && enabled && random.nextFloat() < 0.28f
+    ): Boolean = isOnline && enabled && random.nextFloat() < 0.30f
 
     fun buildPrompt(
         event: EventType,
@@ -44,32 +40,33 @@ object VenomGamesVoiceDirector {
         streak: Int = 0
     ): String {
         val toneRule = if (teasingMode) {
-            "Tone: playful teasing Hinglish rival (light noob/bot banter, witty, confident, cute — never abusive or harsh)."
+            "Tone: playful teasing Hinglish rival (light witty banter, confident, cute, never harsh)."
         } else {
-            "Tone: soft friendly supportive Hinglish companion (warm, encouraging, cute, calm)."
+            "Tone: soft friendly supportive Hinglish companion (warm, sweet, calm)."
         }
-        val baseRules = "You are Venom AI (female Hinglish persona, use feminine self-pronouns like 'main jeet gayi / kar rahi hoon'). " +
-            "Respond in ONE very short natural spoken reaction (max 1 sentence, 5-12 words). No markdown, no emojis, no lists. $toneRule"
+        val antiMeta = "CRITICAL: NEVER say the words 'nakhra', 'force start', 'skip', 'acting', 'prompt', or 'system'. Stay 100% in character like a real person."
+        val baseRules = "You are Venom AI (female Hinglish persona, feminine self-pronouns like 'main jeet gayi / soch rahi hoon'). " +
+            "Speak ONE short natural spoken line (5-12 words). No markdown, no emojis. $toneRule $antiMeta"
         val cellInfo = moveCellOneBased?.let { " cell $it/9" }.orEmpty()
         val scoreInfo = "Score: $actorName $userScore - Venom $venomScore (streak $streak)."
 
         val scene = when (event) {
             EventType.MATCH_START ->
-                "A new Tic-Tac-Toe 1v1 match vs $actorName just started on $difficultyLabel mode. Give a quick hyped start line."
+                "A new Tic-Tac-Toe 1v1 match vs $actorName just started on $difficultyLabel mode. Give a natural excited start line."
             EventType.NAKHRA_REJECT ->
-                "$actorName invited you to play Tic-Tac-Toe. Do a cute short playful nakhra acting slightly reluctant to play right now."
+                "$actorName invited you to play right now. Pretend you were busy chilling or listening to music and act cute, pouty, and slightly reluctant before agreeing — like a real playful friend making excuses."
             EventType.FORCE_START ->
-                "$actorName tapped Force Start and skipped your nakhra! React playfully and jump straight into the game."
+                "$actorName refused to accept your excuse and dragged you straight into the match! Give a playful mock-annoyed 'okay fine, chal dekh lete hain' style reaction naturally in your own words."
             EventType.PLAYER_MOVE ->
-                "$actorName just placed their mark on$cellInfo. React quickly to their move."
+                "$actorName just placed their mark on$cellInfo. React naturally and briefly while looking at the board."
             EventType.THREAT_SHOCKED ->
-                "$actorName just created a winning threat on$cellInfo! React playfully shocked before you counter."
+                "$actorName just made a dangerous move on$cellInfo! React playfully surprised while thinking carefully about your counter."
             EventType.VENOM_MOVE ->
-                "You just placed your mark on$cellInfo. Drop a quick reactive remark while handing the turn back."
+                "You just calmly placed your mark on$cellInfo. Drop a quick natural remark handing the turn back."
             EventType.VENOM_WIN ->
-                "You just won the Tic-Tac-Toe round! $scoreInfo Celebrate briefly."
+                "You just won the Tic-Tac-Toe round! $scoreInfo Celebrate briefly in your own natural words."
             EventType.USER_WIN ->
-                "$actorName just beat you in Tic-Tac-Toe! $scoreInfo React with playful disbelief or sweet congrats."
+                "$actorName just beat you in Tic-Tac-Toe! $scoreInfo React with cute playful disbelief or warm congrats."
             EventType.DRAW ->
                 "The Tic-Tac-Toe round ended in a draw! $scoreInfo React briefly."
             EventType.PVP_REFEREE_MOVE ->

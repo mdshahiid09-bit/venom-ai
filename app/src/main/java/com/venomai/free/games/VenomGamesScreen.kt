@@ -363,7 +363,34 @@ fun VenomGamesHubScreen(
             remoteConfig.isHubCompletelyHidden() && !isAdmin -> CenteredGamesStateCard("Venom Games Unavailable", "This section is currently hidden by Admin.", primaryLabel = "Go Back", onPrimary = onBack)
             remoteConfig.isHubInMaintenance() && !isAdmin -> CenteredGamesStateCard("Under Maintenance", remoteConfig.maintenanceMessage, primaryLabel = "Go Back", onPrimary = onBack)
             !isPlanAllowed -> CenteredGamesStateCard("Premium Feature", "Upgrade to ${tttCfg.minPlan} or MAX to unlock Venom Games Hub.", badge = "${tttCfg.minPlan} / MAX", badgeColor = GAMES_GOLD, primaryLabel = "View Plans", onPrimary = onOpenUpgrade, secondaryLabel = "Go Back", onSecondary = onBack)
-            route == GamesHubRoute.LOBBY -> GamesLobbyView(stats, remoteConfig, onBack, { hasInternet = isInternetAvailable(context); route = GamesHubRoute.SETUP }, { onShowMessage("$it is coming soon.") })
+            route == GamesHubRoute.LOBBY -> GamesLobbyView(
+                stats = stats,
+                remoteConfig = remoteConfig,
+                onBack = onBack,
+                onOpenTicTacToe = { hasInternet = isInternetAvailable(context); route = GamesHubRoute.SETUP },
+                onQuickPlayVenom = {
+                    hasInternet = isInternetAvailable(context)
+                    val m = settings.copy(mode = GameMode.PLAYER_VS_VENOM)
+                    settings = m; VenomGamesStore.saveSettings(context, m)
+                    if (!hasInternet) {
+                        onShowMessage("No internet — connect to play Venom Live or use 1v1 Offline.")
+                    } else if (VenomGamesVoiceDirector.shouldTriggerPlayfulNakhra(isOnline = true)) {
+                        currentPose = VenomMoodPose.NAKHRA
+                        showNakhraOverlay = true
+                        emitLiveEvent(VenomGamesVoiceDirector.EventType.NAKHRA_REJECT, p1Label)
+                    } else {
+                        startFreshRound(true); route = GamesHubRoute.PLAYING
+                        if (!isLiveConnected) onStartLiveVoice()
+                        emitLiveEvent(VenomGamesVoiceDirector.EventType.MATCH_START, p1Label)
+                    }
+                },
+                onQuickPlayOffline = {
+                    val m = settings.copy(mode = GameMode.PLAYER_VS_PLAYER)
+                    settings = m; VenomGamesStore.saveSettings(context, m)
+                    startFreshRound(true); route = GamesHubRoute.PLAYING
+                },
+                onOpenSettings = { settingsReturnRoute = GamesHubRoute.LOBBY; route = GamesHubRoute.SETTINGS }
+            )
             route == GamesHubRoute.SETUP -> TicTacToeSetupView(
                 settings, hasInternet, { hasInternet = isInternetAvailable(context) },
                 { settings = it; VenomGamesStore.saveSettings(context, it) },
@@ -564,47 +591,216 @@ private fun GamesTopBar(title: String, onBack: () -> Unit, onSettings: (() -> Un
 }
 
 @Composable
-private fun GamesLobbyView(stats: VenomGamesStats, remoteConfig: VenomGamesRemoteConfig, onBack: () -> Unit, onOpenTicTacToe: () -> Unit, onLockedGameTap: (String) -> Unit) {
-    val upcoming = emptyList<Triple<String, String, String>>()
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 28.dp)) {
-        GamesTopBar("Venom Games", onBack)
-        val ttt = remoteConfig.entryFor("tic_tac_toe")
-        if (ttt.visible) {
-            GlassGameCard(Brush.linearGradient(listOf(GAMES_CYAN, GAMES_VIOLET)), Modifier.padding(horizontal = 16.dp, vertical = 8.dp).clickable { if (ttt.enabled) onOpenTicTacToe() else onLockedGameTap(ttt.maintenanceMessage.ifBlank { "Tic-Tac-Toe 1v1" }) }) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Box(Modifier.clip(RoundedCornerShape(10.dp)).background(GAMES_CYAN.copy(0.16f)).border(1.dp, GAMES_CYAN.copy(0.7f), RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 4.dp)) {
-                            Text(if (ttt.enabled) "LIVE VENOM" else "PAUSED", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = if (ttt.enabled) GAMES_CYAN else GAMES_GOLD)
+private fun GamesLobbyView(
+    stats: VenomGamesStats,
+    remoteConfig: VenomGamesRemoteConfig,
+    onBack: () -> Unit,
+    onOpenTicTacToe: () -> Unit,
+    onQuickPlayVenom: () -> Unit,
+    onQuickPlayOffline: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 18.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        // Clean Top Bar
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF121826))
+                    .border(1.dp, GAMES_CYAN.copy(alpha = 0.4f), CircleShape)
+                    .clickable(onClick = onBack),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Back",
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Venom", color = GAMES_CYAN, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold)
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Games", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+            }
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF121826))
+                    .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                    .clickable(onClick = onOpenSettings),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Settings,
+                    contentDescription = "Settings",
+                    tint = VenomColors.TextSecondary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+
+        // Option A Hero Showcase Card
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(26.dp))
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color(0xFF10192B), Color(0xFF0B111E))
+                    )
+                )
+                .border(
+                    width = 1.4.dp,
+                    brush = Brush.linearGradient(listOf(GAMES_CYAN.copy(alpha = 0.85f), GAMES_VIOLET.copy(alpha = 0.85f))),
+                    shape = RoundedCornerShape(26.dp)
+                )
+                .padding(18.dp)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Column(modifier = Modifier.weight(1.1f)) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(GAMES_CYAN.copy(alpha = 0.14f))
+                                .border(1.dp, GAMES_CYAN.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
+                                .padding(horizontal = 12.dp, vertical = 5.dp)
+                        ) {
+                            Text("● LIVE VENOM", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = GAMES_CYAN)
                         }
-                        Spacer(Modifier.height(10.dp))
-                        Text("Tic-Tac-Toe 1v1", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, color = VenomColors.TextPrimary)
-                        Spacer(Modifier.height(4.dp))
-                        Text(stats.summaryLine(), style = MaterialTheme.typography.bodySmall, color = VenomColors.TextSecondary)
-                        Spacer(Modifier.height(14.dp))
-                        Button(onClick = { if (ttt.enabled) onOpenTicTacToe() else onLockedGameTap("Tic-Tac-Toe 1v1") }, colors = ButtonDefaults.buttonColors(containerColor = GAMES_CYAN), shape = RoundedCornerShape(14.dp)) {
-                            Text(if (ttt.enabled) "PLAY" else "UNAVAILABLE", color = Color(0xFF06101B), fontWeight = FontWeight.ExtraBold)
-                        }
+                        Spacer(modifier = Modifier.height(104.dp))
+                        Text(
+                            text = "Tic-Tac-Toe 1v1",
+                            color = Color.White,
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Playful Live Voice • Minimax AI",
+                            color = VenomColors.TextSecondary,
+                            fontSize = 12.sp,
+                            maxLines = 1
+                        )
                     }
-                    Image(painterResource(R.drawable.venom_idle), "Venom", contentScale = ContentScale.Fit, modifier = Modifier.size(124.dp))
+                    Image(
+                        painter = painterResource(id = R.drawable.venom_idle),
+                        contentDescription = "Venom",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .size(168.dp)
+                            .align(Alignment.CenterVertically)
+                    )
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(
+                            Brush.horizontalGradient(listOf(Color(0xFF00D4FF), Color(0xFF2CE8FF)))
+                        )
+                        .clickable(onClick = onOpenTicTacToe),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "PLAY NOW  ▸",
+                        color = Color(0xFF04101B),
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.6.sp
+                    )
                 }
             }
         }
-        Spacer(Modifier.height(8.dp))
-        upcoming.forEach { (id, title, sub) ->
-            if (remoteConfig.entryFor(id).visible) {
-                GlassGameCard(Brush.linearGradient(listOf(GAMES_VIOLET.copy(0.45f), GAMES_CYAN.copy(0.25f))), Modifier.padding(horizontal = 16.dp, vertical = 6.dp).alpha(0.78f).clickable { onLockedGameTap(title) }) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                        Column(Modifier.weight(1f)) {
-                            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = VenomColors.TextPrimary)
-                            Text(sub, style = MaterialTheme.typography.bodySmall, color = VenomColors.TextSecondary)
-                        }
-                        Box(Modifier.clip(RoundedCornerShape(10.dp)).background(VenomColors.GlassFillStrong.copy(0.85f)).border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 5.dp)) {
-                            Text("COMING SOON", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = VenomColors.TextMuted)
-                        }
-                    }
+
+        // 4-Column Real Stats Glass Strip
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(Color(0xFF0E1525))
+                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(20.dp))
+                .padding(vertical = 14.dp, horizontal = 8.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OptionAStatTile("${stats.wins}", "WINS", GAMES_CYAN)
+            OptionAStatTile("${stats.losses}", "LOSSES", Color(0xFFFF6B81))
+            OptionAStatTile("${stats.draws}", "DRAWS", Color.White)
+            OptionAStatTile("${stats.currentStreak}", "STREAK", GAMES_GOLD)
+        }
+
+        // Quick Modes Section
+        Text(
+            text = "QUICK MODES",
+            color = VenomColors.TextSecondary,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.2.sp,
+            modifier = Modifier.padding(start = 4.dp, top = 2.dp)
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color(0xFF0E1525))
+                    .border(1.dp, GAMES_CYAN.copy(alpha = 0.38f), RoundedCornerShape(18.dp))
+                    .clickable(onClick = onQuickPlayVenom)
+                    .padding(14.dp)
+            ) {
+                Column {
+                    Text("vs Venom Live", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text("Real-time voice AI", color = GAMES_CYAN.copy(alpha = 0.9f), fontSize = 11.sp)
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color(0xFF0E1525))
+                    .border(1.dp, GAMES_VIOLET.copy(alpha = 0.42f), RoundedCornerShape(18.dp))
+                    .clickable(onClick = onQuickPlayOffline)
+                    .padding(14.dp)
+            ) {
+                Column {
+                    Text("1v1 Offline", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text("Pass & Play", color = GAMES_VIOLET.copy(alpha = 0.95f), fontSize = 11.sp)
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun OptionAStatTile(value: String, label: String, accent: Color) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, color = accent, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(label, color = VenomColors.TextMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp)
     }
 }
 

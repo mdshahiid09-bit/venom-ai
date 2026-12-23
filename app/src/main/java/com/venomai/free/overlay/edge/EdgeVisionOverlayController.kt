@@ -878,6 +878,7 @@ private fun EdgeNeonOverlayCanvas(
                         .align(Alignment.TopCenter)
                         .statusBarsPadding()
                         .padding(top = cutoutBottomDp.coerceAtLeast(10.dp))
+                    // Pill hidden (4-side edge glow remains active)
                         .clip(RoundedCornerShape(999.dp))
                         .background(Color(0xD90A0F1A))
                         .border(1.dp, accent.copy(alpha = 0.72f), RoundedCornerShape(999.dp))
@@ -892,7 +893,7 @@ private fun EdgeNeonOverlayCanvas(
                             .background(Color(0xFF10B981).copy(alpha = pulse.coerceIn(0.45f, 1f)))
                     )
                     Text(
-                        text = "Watching Screen",
+                        text = "", // Watching Screen pill hidden per user preference
                         color = Color(0xFFF1F5F9),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
