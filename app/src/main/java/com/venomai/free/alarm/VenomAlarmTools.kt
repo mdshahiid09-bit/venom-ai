@@ -5,10 +5,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Full in-app Venom Alarm voice/tool engine.
- * Every alarm command (set, task alarm, call alarm, list, toggle, rename, delete with confirmation)
- * runs 100% inside Venom AI's native VenomAlarmRepository + AlarmManager.setAlarmClock.
- * Never opens external Clock apps.
+ * Full in-app Venom Alarm & Timer voice/tool engine.
+ * Every alarm and timer command runs 100% inside Venom AI — NEVER opens external Clock apps.
  */
 object VenomAlarmTools {
 
@@ -78,6 +76,89 @@ object VenomAlarmTools {
         }
     }
 
+    fun setTimer(
+        context: Context,
+        seconds: Int,
+        label: String = "Venom Timer"
+    ): JSONObject {
+        return runCatching {
+            val safeSec = seconds.coerceIn(1, 86400)
+            val state = VenomTimerRepository.startTimer(
+                context = context,
+                durationMs = safeSec * 1000L,
+                label = label.ifBlank { "Venom Timer" }
+            )
+            val formatted = VenomTimerLogic.formatTimerHms(state.totalDurationMs)
+            JSONObject()
+                .put("status", "success")
+                .put("in_app", true)
+                .put("action", "set_timer")
+                .put("seconds", safeSec)
+                .put("label", state.label)
+                .put("formatted", formatted)
+                .put("message", "In-app Venom Timer started for $formatted (${state.label}).")
+        }.getOrElse { e ->
+            JSONObject().put("status", "error").put("message", "Could not start Venom Timer: ${e.message}")
+        }
+    }
+
+    fun controlTimer(context: Context, action: String): JSONObject {
+        return runCatching {
+            VenomTimerRepository.init(context)
+            when (action.trim().lowercase()) {
+                "pause" -> {
+                    val s = VenomTimerRepository.pauseTimer(context)
+                    JSONObject()
+                        .put("status", "success")
+                        .put("in_app", true)
+                        .put("action", "pause_timer")
+                        .put("remaining", VenomTimerLogic.formatTimerHms(s.remainingMs))
+                        .put("message", "Venom Timer paused with ${VenomTimerLogic.formatTimerHms(s.remainingMs)} left.")
+                }
+                "resume", "start" -> {
+                    val s = VenomTimerRepository.resumeTimer(context)
+                    JSONObject()
+                        .put("status", "success")
+                        .put("in_app", true)
+                        .put("action", "resume_timer")
+                        .put("remaining", VenomTimerLogic.formatTimerHms(s.liveRemainingMs(System.currentTimeMillis())))
+                        .put("message", "Venom Timer resumed.")
+                }
+                "cancel", "stop", "reset", "delete" -> {
+                    VenomTimerRepository.resetTimer(context)
+                    JSONObject()
+                        .put("status", "success")
+                        .put("in_app", true)
+                        .put("action", "cancel_timer")
+                        .put("message", "Venom Timer cancelled and reset.")
+                }
+                "add_minute", "+1m" -> {
+                    val s = VenomTimerRepository.addOneMinute(context)
+                    JSONObject()
+                        .put("status", "success")
+                        .put("in_app", true)
+                        .put("action", "add_minute")
+                        .put("remaining", VenomTimerLogic.formatTimerHms(s.liveRemainingMs(System.currentTimeMillis())))
+                        .put("message", "Added 1 minute to Venom Timer.")
+                }
+                else -> {
+                    val s = VenomTimerRepository.timerFlow.value
+                    val rem = s.liveRemainingMs(System.currentTimeMillis())
+                    JSONObject()
+                        .put("status", "success")
+                        .put("in_app", true)
+                        .put("action", "timer_status")
+                        .put("is_active", s.isActive)
+                        .put("is_running", s.isRunning)
+                        .put("remaining", VenomTimerLogic.formatTimerHms(rem))
+                        .put("message", if (s.isActive) "Venom Timer (${s.label}): ${VenomTimerLogic.formatTimerHms(rem)} left." else "No active Venom Timer.")
+                }
+            }
+        }.getOrElse { e ->
+            JSONObject().put("status", "error").put("message", "Could not control Venom Timer: ${e.message}")
+        }
+    }
+
     fun listAlarms(context: Context): JSONObject {
         return runCatching {
             val alarms = VenomAlarmRepository.getAlarms(context)
@@ -95,6 +176,7 @@ object VenomAlarmTools {
                         .put("repeat", VenomAlarmEngineLogic.formatRepeatSummary(a.repeatDays))
                         .put("vibrate", a.vibrate)
                         .put("vibration_pattern", a.vibrationPattern.label)
+                        .put("dismiss_challenge", a.dismissChallenge.label)
                         .put("task_note", a.taskNote)
                         .put("call_name", a.callName)
                         .put("call_number", a.callNumber)

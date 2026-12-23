@@ -158,6 +158,7 @@
                 <action android:name="com.venomai.free.alarm.ACTION_ALARM_TRIGGER" />
                 <action android:name="com.venomai.free.alarm.ACTION_ALARM_DISMISS" />
                 <action android:name="com.venomai.free.alarm.ACTION_ALARM_SNOOZE" />
+                <action android:name="com.venomai.free.alarm.ACTION_TIMER_TRIGGER" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
                 <action android:name="android.intent.action.TIME_SET" />

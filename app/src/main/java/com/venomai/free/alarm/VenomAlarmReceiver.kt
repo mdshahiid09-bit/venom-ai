@@ -11,6 +11,7 @@ class VenomAlarmReceiver : BroadcastReceiver() {
         val action = intent?.action ?: return
         val appCtx = context.applicationContext
         VenomAlarmRepository.init(appCtx)
+        VenomTimerRepository.init(appCtx)
 
         when (action) {
             VenomAlarmScheduler.ACTION_ALARM_TRIGGER -> {
@@ -18,15 +19,29 @@ class VenomAlarmReceiver : BroadcastReceiver() {
                 val svcIntent = Intent(appCtx, VenomAlarmRingingService::class.java).apply {
                     putExtra(VenomAlarmScheduler.EXTRA_ALARM_ID, alarmId)
                     putExtra(VenomAlarmScheduler.EXTRA_IS_TEST, intent.getBooleanExtra(VenomAlarmScheduler.EXTRA_IS_TEST, false))
+                    putExtra(VenomAlarmScheduler.EXTRA_IS_TIMER, false)
                 }
-                runCatching {
-                    ContextCompat.startForegroundService(appCtx, svcIntent)
+                runCatching { ContextCompat.startForegroundService(appCtx, svcIntent) }
+            }
+            VenomAlarmScheduler.ACTION_TIMER_TRIGGER -> {
+                val label = intent.getStringExtra(VenomAlarmScheduler.EXTRA_TIMER_LABEL)
+                    ?: VenomTimerRepository.timerFlow.value.label
+                VenomTimerRepository.resetTimer(appCtx)
+                val svcIntent = Intent(appCtx, VenomAlarmRingingService::class.java).apply {
+                    putExtra(VenomAlarmScheduler.EXTRA_IS_TIMER, true)
+                    putExtra(VenomAlarmScheduler.EXTRA_TIMER_LABEL, label)
                 }
+                runCatching { ContextCompat.startForegroundService(appCtx, svcIntent) }
             }
             VenomAlarmScheduler.ACTION_ALARM_DISMISS -> {
                 val alarmId = intent.getStringExtra(VenomAlarmScheduler.EXTRA_ALARM_ID)
+                val isTimer = intent.getBooleanExtra(VenomAlarmScheduler.EXTRA_IS_TIMER, false)
                 appCtx.stopService(Intent(appCtx, VenomAlarmRingingService::class.java))
-                VenomAlarmRepository.onAlarmDismissed(appCtx, alarmId)
+                if (isTimer) {
+                    VenomTimerRepository.resetTimer(appCtx)
+                } else {
+                    VenomAlarmRepository.onAlarmDismissed(appCtx, alarmId)
+                }
             }
             VenomAlarmScheduler.ACTION_ALARM_SNOOZE -> {
                 val alarmId = intent.getStringExtra(VenomAlarmScheduler.EXTRA_ALARM_ID)
@@ -39,6 +54,7 @@ class VenomAlarmReceiver : BroadcastReceiver() {
             Intent.ACTION_TIMEZONE_CHANGED,
             Intent.ACTION_MY_PACKAGE_REPLACED -> {
                 VenomAlarmRepository.rescheduleAllEnabled(appCtx)
+                VenomTimerRepository.rescheduleIfRunning(appCtx)
             }
         }
     }

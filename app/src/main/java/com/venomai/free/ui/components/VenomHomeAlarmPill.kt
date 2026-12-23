@@ -40,13 +40,16 @@ import com.venomai.free.alarm.VenomAlarmCountdownFormatter
 import com.venomai.free.alarm.VenomAlarmEngineLogic
 import com.venomai.free.alarm.VenomAlarmRepository
 import com.venomai.free.alarm.VenomAlarmScheduler
+import com.venomai.free.alarm.VenomClockTab
+import com.venomai.free.alarm.VenomTimerLogic
+import com.venomai.free.alarm.VenomTimerRepository
 import com.venomai.free.ui.theme.VenomColors
 import kotlinx.coroutines.delay
 
 /**
- * Floating Home Screen Venom Alarm Mini Pill.
- * Reads directly from in-app VenomAlarmRepository (100% inside Venom AI — never external Clock).
- * Renders nothing (zero space, zero ticker) when disabled or when no Venom Alarm is active.
+ * Floating Home Screen Venom Clock Mini Pill.
+ * Displays active running Timer OR next enabled Alarm directly from in-app repositories.
+ * Renders nothing (zero space, zero ticker) when disabled or idle.
  */
 @Composable
 fun VenomHomeAlarmPill(
@@ -56,29 +59,33 @@ fun VenomHomeAlarmPill(
     val context = LocalContext.current
     LaunchedEffect(Unit) {
         VenomAlarmRepository.init(context)
+        VenomTimerRepository.init(context)
     }
 
     val alarms by VenomAlarmRepository.alarmsFlow.collectAsState()
     val settings by VenomAlarmRepository.settingsFlow.collectAsState()
+    val timerState by VenomTimerRepository.timerFlow.collectAsState()
 
-    if (!settings.showHomePill || alarms.none { it.enabled }) return
+    val hasActiveTimer = timerState.isActive
+    val hasEnabledAlarm = alarms.any { it.enabled }
+    if (!settings.showHomePill || (!hasActiveTimer && !hasEnabledAlarm)) return
 
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(alarms) {
+    LaunchedEffect(alarms, timerState.isRunning, timerState.endAtMs) {
         while (true) {
             nowMs = System.currentTimeMillis()
             delay(1000L)
         }
     }
 
-    val nextPair = remember(alarms, nowMs) {
-        VenomAlarmEngineLogic.findNextEnabledAlarm(alarms, nowMs)
-    } ?: return
+    val liveTimerRem = if (hasActiveTimer) timerState.liveRemainingMs(nowMs) else 0L
+    val showTimer = hasActiveTimer && liveTimerRem > 0L
 
-    val nextAlarm = nextPair.first
-    val triggerMs = nextPair.second
-    val remainingMs = (triggerMs - nowMs).coerceAtLeast(0L)
-    if (remainingMs <= 0L) return
+    val nextAlarmPair = if (!showTimer) {
+        remember(alarms, nowMs) { VenomAlarmEngineLogic.findNextEnabledAlarm(alarms, nowMs) }
+    } else null
+
+    if (!showTimer && nextAlarmPair == null) return
 
     val isDark = VenomColors.isDarkMode
     val cyanAccent = Color(0xFF06B6D4)
@@ -86,17 +93,33 @@ fun VenomHomeAlarmPill(
     val pillShape = RoundedCornerShape(22.dp)
 
     val bgBrush = if (isDark) {
-        Brush.horizontalGradient(
-            colors = listOf(Color(0xD9101C32), Color(0xD9142642))
-        )
+        Brush.horizontalGradient(listOf(Color(0xD9101C32), Color(0xD9142642)))
     } else {
-        Brush.horizontalGradient(
-            colors = listOf(Color(0xF2FFFFFF), Color(0xF2EFF6FF))
-        )
+        Brush.horizontalGradient(listOf(Color(0xF2FFFFFF), Color(0xF2EFF6FF)))
     }
     val borderColor = if (isDark) cyanGlow.copy(alpha = 0.42f) else cyanAccent.copy(alpha = 0.34f)
     val primaryTextColor = if (isDark) Color(0xFFF8FAFC) else Color(0xFF0F172A)
     val secondaryTextColor = if (isDark) cyanGlow else Color(0xFF0891B2)
+
+    val titleLine: String
+    val subLine: String
+    val iconRes: Int
+    val targetTab: VenomClockTab
+
+    if (showTimer) {
+        titleLine = "${timerState.label} • ${VenomTimerLogic.formatTimerHms(liveTimerRem)}"
+        subLine = if (timerState.isRunning) "Timer Running" else "Timer Paused"
+        iconRes = R.drawable.ic_pomodoro_timer
+        targetTab = VenomClockTab.TIMER
+    } else {
+        val nextAlarm = nextAlarmPair!!.first
+        val remainingMs = (nextAlarmPair.second - nowMs).coerceAtLeast(0L)
+        if (remainingMs <= 0L) return
+        titleLine = "${nextAlarm.formattedTime12h()} • ${nextAlarm.label}"
+        subLine = VenomAlarmCountdownFormatter.formatCountdownLabel(remainingMs)
+        iconRes = R.drawable.ic_alarm_clock
+        targetTab = VenomClockTab.ALARMS
+    }
 
     Box(
         modifier = modifier
@@ -111,6 +134,7 @@ fun VenomHomeAlarmPill(
             .border(1.dp, borderColor, pillShape)
             .clickable {
                 VenomAlarmScheduler.triggerHapticTick(context)
+                VenomTimerRepository.requestTab(targetTab)
                 onOpenAlarmStudio()
             }
             .padding(horizontal = 12.dp, vertical = 7.dp)
@@ -129,8 +153,8 @@ fun VenomHomeAlarmPill(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.ic_alarm_clock),
-                    contentDescription = "Venom Alarm",
+                    painter = painterResource(id = iconRes),
+                    contentDescription = "Venom Clock",
                     tint = if (isDark) cyanGlow else cyanAccent,
                     modifier = Modifier.size(16.dp)
                 )
@@ -140,7 +164,7 @@ fun VenomHomeAlarmPill(
 
             Column(modifier = Modifier.weight(1f, fill = false)) {
                 Text(
-                    text = "${nextAlarm.formattedTime12h()} • ${nextAlarm.label}",
+                    text = titleLine,
                     color = primaryTextColor,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
@@ -148,7 +172,7 @@ fun VenomHomeAlarmPill(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = VenomAlarmCountdownFormatter.formatCountdownLabel(remainingMs),
+                    text = subLine,
                     color = secondaryTextColor,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,

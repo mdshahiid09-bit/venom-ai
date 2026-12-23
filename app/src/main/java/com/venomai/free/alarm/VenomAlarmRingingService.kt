@@ -11,6 +11,7 @@ import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
@@ -24,10 +25,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/**
- * Foreground service that plays real Android alarm audio (USAGE_ALARM stream with gradual volume),
- * drives custom hardware vibration waveforms, and shows a high-priority full-screen alarm notification.
- */
 class VenomAlarmRingingService : Service() {
 
     companion object {
@@ -40,6 +37,7 @@ class VenomAlarmRingingService : Service() {
             val intent = Intent(context.applicationContext, VenomAlarmRingingService::class.java).apply {
                 putExtra(VenomAlarmScheduler.EXTRA_ALARM_ID, alarm.id)
                 putExtra(VenomAlarmScheduler.EXTRA_IS_TEST, true)
+                putExtra(VenomAlarmScheduler.EXTRA_IS_TIMER, false)
             }
             runCatching {
                 androidx.core.content.ContextCompat.startForegroundService(context.applicationContext, intent)
@@ -59,20 +57,34 @@ class VenomAlarmRingingService : Service() {
         VenomAlarmRepository.init(applicationContext)
         val alarmId = intent?.getStringExtra(VenomAlarmScheduler.EXTRA_ALARM_ID)
         val isTest = intent?.getBooleanExtra(VenomAlarmScheduler.EXTRA_IS_TEST, false) == true
+        val isTimer = intent?.getBooleanExtra(VenomAlarmScheduler.EXTRA_IS_TIMER, false) == true
+        val timerLabel = intent?.getStringExtra(VenomAlarmScheduler.EXTRA_TIMER_LABEL).orEmpty().ifBlank { "Venom Timer" }
 
-        val alarm = VenomAlarmRepository.findById(applicationContext, alarmId)
-            ?: VenomAlarmItem(
-                id = alarmId ?: "va_test",
-                hour = 7,
+        val alarm = if (isTimer) {
+            VenomAlarmItem(
+                id = "vt_ring",
+                hour = 0,
                 minute = 0,
-                label = if (isTest) "Venom Alarm Test" else "Venom Alarm"
+                label = timerLabel,
+                vibrate = true,
+                vibrationPattern = VenomVibrationPattern.STANDARD,
+                soundEnabled = true
             )
+        } else {
+            VenomAlarmRepository.findById(applicationContext, alarmId)
+                ?: VenomAlarmItem(
+                    id = alarmId ?: "va_test",
+                    hour = 7,
+                    minute = 0,
+                    label = if (isTest) "Venom Alarm Test" else "Venom Alarm"
+                )
+        }
 
         VenomAlarmRepository.setRingingAlarm(alarm)
         ensureChannel()
         acquireWakeLock()
 
-        val notification = buildRingingNotification(alarm, isTest)
+        val notification = buildRingingNotification(alarm, isTest, isTimer)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else {
@@ -80,17 +92,21 @@ class VenomAlarmRingingService : Service() {
         }
 
         if (alarm.soundEnabled) {
-            startAlarmAudio(gradual = VenomAlarmRepository.settingsFlow.value.gradualVolume && !isTest)
+            startAlarmAudio(
+                customUriStr = alarm.ringtoneUri,
+                gradual = VenomAlarmRepository.settingsFlow.value.gradualVolume && !isTest && !isTimer
+            )
         }
         if (alarm.vibrate) {
             VenomAlarmScheduler.startLoopingVibration(applicationContext, alarm.vibrationPattern)
         }
 
-        // Launch full-screen VenomAlarmRingActivity
         runCatching {
             val fullIntent = Intent(applicationContext, VenomAlarmRingActivity::class.java).apply {
                 putExtra(VenomAlarmScheduler.EXTRA_ALARM_ID, alarm.id)
                 putExtra(VenomAlarmScheduler.EXTRA_IS_TEST, isTest)
+                putExtra(VenomAlarmScheduler.EXTRA_IS_TIMER, isTimer)
+                putExtra(VenomAlarmScheduler.EXTRA_TIMER_LABEL, timerLabel)
                 addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK or
                         Intent.FLAG_ACTIVITY_CLEAR_TOP or
@@ -110,40 +126,49 @@ class VenomAlarmRingingService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun startAlarmAudio(gradual: Boolean) {
+    private fun startAlarmAudio(customUriStr: String, gradual: Boolean) {
         stopAlarmAudio()
-        runCatching {
-            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-                ?: return
-
-            val player = MediaPlayer().apply {
-                setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ALARM)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build()
-                )
-                setDataSource(applicationContext, uri)
-                isLooping = true
-                prepare()
-                val startVol = if (gradual) 0.22f else 1.0f
-                setVolume(startVol, startVol)
-                start()
+        val candidates = buildList<Uri> {
+            if (customUriStr.isNotBlank()) {
+                runCatching { Uri.parse(customUriStr) }.getOrNull()?.let { add(it) }
             }
-            mediaPlayer = player
+            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)?.let { add(it) }
+            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)?.let { add(it) }
+            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)?.let { add(it) }
+        }
 
-            if (gradual) {
-                volumeRampJob?.cancel()
-                volumeRampJob = serviceScope.launch {
-                    val steps = 16
-                    for (i in 1..steps) {
-                        delay(500L)
-                        val vol = (0.22f + (0.78f * i / steps)).coerceIn(0.22f, 1.0f)
-                        runCatching { mediaPlayer?.setVolume(vol, vol) }
+        for (uri in candidates) {
+            val started = runCatching {
+                val player = MediaPlayer().apply {
+                    setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ALARM)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+                    )
+                    setDataSource(applicationContext, uri)
+                    isLooping = true
+                    prepare()
+                    val startVol = if (gradual) 0.22f else 1.0f
+                    setVolume(startVol, startVol)
+                    start()
+                }
+                mediaPlayer = player
+                true
+            }.getOrDefault(false)
+            if (started) {
+                if (gradual) {
+                    volumeRampJob?.cancel()
+                    volumeRampJob = serviceScope.launch {
+                        val steps = 16
+                        for (i in 1..steps) {
+                            delay(500L)
+                            val vol = (0.22f + (0.78f * i / steps)).coerceIn(0.22f, 1.0f)
+                            runCatching { mediaPlayer?.setVolume(vol, vol) }
+                        }
                     }
                 }
+                return
             }
         }
     }
@@ -176,14 +201,13 @@ class VenomAlarmRingingService : Service() {
 
     private fun ensureChannel() {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-        val existing = nm.getNotificationChannel(CHANNEL_ID)
-        if (existing != null) return
+        if (nm.getNotificationChannel(CHANNEL_ID) != null) return
         val channel = NotificationChannel(
             CHANNEL_ID,
             "Venom Alarm Ringing",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "Full-screen high-priority alerts for in-app Venom Alarms"
+            description = "Full-screen high-priority alerts for in-app Venom Alarms and Timers"
             setSound(null, null)
             enableVibration(false)
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
@@ -191,10 +215,12 @@ class VenomAlarmRingingService : Service() {
         nm.createNotificationChannel(channel)
     }
 
-    private fun buildRingingNotification(alarm: VenomAlarmItem, isTest: Boolean): Notification {
+    private fun buildRingingNotification(alarm: VenomAlarmItem, isTest: Boolean, isTimer: Boolean): Notification {
         val fullScreenIntent = Intent(applicationContext, VenomAlarmRingActivity::class.java).apply {
             putExtra(VenomAlarmScheduler.EXTRA_ALARM_ID, alarm.id)
             putExtra(VenomAlarmScheduler.EXTRA_IS_TEST, isTest)
+            putExtra(VenomAlarmScheduler.EXTRA_IS_TIMER, isTimer)
+            putExtra(VenomAlarmScheduler.EXTRA_TIMER_LABEL, alarm.label)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
         val fullScreenPi = PendingIntent.getActivity(
@@ -207,6 +233,7 @@ class VenomAlarmRingingService : Service() {
         val dismissIntent = Intent(applicationContext, VenomAlarmReceiver::class.java).apply {
             action = VenomAlarmScheduler.ACTION_ALARM_DISMISS
             putExtra(VenomAlarmScheduler.EXTRA_ALARM_ID, alarm.id)
+            putExtra(VenomAlarmScheduler.EXTRA_IS_TIMER, isTimer)
         }
         val dismissPi = PendingIntent.getBroadcast(
             applicationContext,
@@ -226,15 +253,21 @@ class VenomAlarmRingingService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val contentSubtitle = when (alarm.alarmType) {
-            VenomAlarmType.TASK -> alarm.taskNote.ifBlank { alarm.label }
-            VenomAlarmType.CALL -> "Call ${alarm.callName.ifBlank { alarm.callNumber }}"
-            VenomAlarmType.STANDARD -> alarm.label
+        val title = when {
+            isTimer -> "Timer Complete • ${alarm.label}"
+            isTest -> "Test Alarm • ${alarm.formattedTime12h()}"
+            else -> "Venom Alarm • ${alarm.formattedTime12h()}"
+        }
+        val contentSubtitle = when {
+            isTimer -> "Tap to stop timer"
+            alarm.alarmType == VenomAlarmType.TASK -> alarm.taskNote.ifBlank { alarm.label }
+            alarm.alarmType == VenomAlarmType.CALL -> "Call ${alarm.callName.ifBlank { alarm.callNumber }}"
+            else -> alarm.label
         }
 
         val builder = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_alarm_clock)
-            .setContentTitle(if (isTest) "Test Alarm • ${alarm.formattedTime12h()}" else "Venom Alarm • ${alarm.formattedTime12h()}")
+            .setContentTitle(title)
             .setContentText(contentSubtitle)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
@@ -245,7 +278,7 @@ class VenomAlarmRingingService : Service() {
             .setFullScreenIntent(fullScreenPi, true)
             .addAction(R.drawable.ic_close, "Dismiss", dismissPi)
 
-        if (!isTest) {
+        if (!isTest && !isTimer) {
             builder.addAction(R.drawable.ic_pomodoro_timer, "Snooze ${alarm.snoozeMinutes}m", snoozePi)
         }
         return builder.build()

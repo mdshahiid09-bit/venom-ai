@@ -18,9 +18,15 @@ import java.util.Locale
 import java.util.TimeZone
 
 /**
- * Pure-JVM models, repeat/trigger calculation, fuzzy voice matching, and JSON persistence
- * for Venom Alarm Studio. Zero Android imports so 100% unit-testable on the JVM.
+ * Pure-JVM models, next-trigger engine, timer/stopwatch formatters, math wake-up generator,
+ * fuzzy voice matching, and JSON persistence for Venom Clock Studio V2.
  */
+enum class VenomClockTab(val index: Int, val label: String) {
+    ALARMS(0, "Alarms"),
+    TIMER(1, "Timer"),
+    STOPWATCH(2, "Stopwatch")
+}
+
 enum class VenomAlarmType(val wire: String, val label: String) {
     STANDARD("standard", "Alarm"),
     TASK("task", "Task"),
@@ -29,6 +35,17 @@ enum class VenomAlarmType(val wire: String, val label: String) {
     companion object {
         fun fromWire(raw: String?): VenomAlarmType =
             entries.firstOrNull { it.wire.equals(raw?.trim(), ignoreCase = true) } ?: STANDARD
+    }
+}
+
+enum class VenomDismissChallenge(val wire: String, val label: String) {
+    NORMAL("normal", "Tap Dismiss"),
+    SLIDE("slide", "Slide to Dismiss"),
+    MATH("math", "Math Challenge");
+
+    companion object {
+        fun fromWire(raw: String?): VenomDismissChallenge =
+            entries.firstOrNull { it.wire.equals(raw?.trim(), ignoreCase = true) } ?: NORMAL
     }
 }
 
@@ -83,6 +100,9 @@ data class VenomAlarmItem(
     val vibrate: Boolean = true,
     val vibrationPattern: VenomVibrationPattern = VenomVibrationPattern.STANDARD,
     val soundEnabled: Boolean = true,
+    val ringtoneUri: String = "",
+    val ringtoneTitle: String = "Default Alarm",
+    val dismissChallenge: VenomDismissChallenge = VenomDismissChallenge.NORMAL,
     val snoozeMinutes: Int = 5,
     val alarmType: VenomAlarmType = VenomAlarmType.STANDARD,
     val taskNote: String = "",
@@ -113,6 +133,60 @@ data class VenomAlarmSettings(
     val showHomePill: Boolean = true,
     val gradualVolume: Boolean = true
 )
+
+data class VenomTimerState(
+    val label: String = "Venom Timer",
+    val totalDurationMs: Long = 0L,
+    val remainingMs: Long = 0L,
+    val endAtMs: Long = 0L,
+    val isRunning: Boolean = false,
+    val isPaused: Boolean = false,
+    val vibrate: Boolean = true,
+    val vibrationPattern: VenomVibrationPattern = VenomVibrationPattern.STANDARD
+) {
+    val isActive: Boolean get() = isRunning || isPaused
+    fun liveRemainingMs(nowMs: Long): Long = when {
+        isRunning && endAtMs > 0L -> (endAtMs - nowMs).coerceAtLeast(0L)
+        isPaused -> remainingMs.coerceAtLeast(0L)
+        else -> 0L
+    }
+}
+
+data class StopwatchLap(
+    val lapNumber: Int,
+    val splitMs: Long,
+    val totalMs: Long
+)
+
+object VenomTimerLogic {
+
+    fun formatTimerHms(ms: Long): String {
+        val totalSec = ((ms + 999L) / 1000L).coerceAtLeast(0L)
+        val h = totalSec / 3600L
+        val m = (totalSec % 3600L) / 60L
+        val s = totalSec % 60L
+        return if (h > 0L) {
+            String.format(Locale.US, "%02d:%02d:%02d", h, m, s)
+        } else {
+            String.format(Locale.US, "%02d:%02d", m, s)
+        }
+    }
+
+    fun formatStopwatchMs(ms: Long): String {
+        val safe = ms.coerceAtLeast(0L)
+        val minutes = (safe / 60_000L)
+        val seconds = (safe % 60_000L) / 1000L
+        val centis = (safe % 1000L) / 10L
+        return String.format(Locale.US, "%02d:%02d.%02d", minutes, seconds, centis)
+    }
+
+    fun generateMathProblem(seed: Long): Triple<Int, Int, Int> {
+        val s = kotlin.math.abs(seed)
+        val a = 12 + (s % 29).toInt()
+        val b = 11 + ((s / 7L) % 27).toInt()
+        return Triple(a, b, a + b)
+    }
+}
 
 object VenomAlarmEngineLogic {
 
@@ -263,6 +337,9 @@ object VenomAlarmEngineLogic {
                         put("vibrate", JsonPrimitive(a.vibrate))
                         put("vibrationPattern", JsonPrimitive(a.vibrationPattern.wire))
                         put("soundEnabled", JsonPrimitive(a.soundEnabled))
+                        put("ringtoneUri", JsonPrimitive(a.ringtoneUri))
+                        put("ringtoneTitle", JsonPrimitive(a.ringtoneTitle))
+                        put("dismissChallenge", JsonPrimitive(a.dismissChallenge.wire))
                         put("snoozeMinutes", JsonPrimitive(a.snoozeMinutes))
                         put("alarmType", JsonPrimitive(a.alarmType.wire))
                         put("taskNote", JsonPrimitive(a.taskNote))
@@ -300,6 +377,9 @@ object VenomAlarmEngineLogic {
                     vibrate = obj["vibrate"]?.jsonPrimitive?.booleanOrNull ?: true,
                     vibrationPattern = VenomVibrationPattern.fromWire(obj["vibrationPattern"]?.jsonPrimitive?.contentOrNull),
                     soundEnabled = obj["soundEnabled"]?.jsonPrimitive?.booleanOrNull ?: true,
+                    ringtoneUri = obj["ringtoneUri"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                    ringtoneTitle = obj["ringtoneTitle"]?.jsonPrimitive?.contentOrNull?.ifBlank { "Default Alarm" } ?: "Default Alarm",
+                    dismissChallenge = VenomDismissChallenge.fromWire(obj["dismissChallenge"]?.jsonPrimitive?.contentOrNull),
                     snoozeMinutes = (obj["snoozeMinutes"]?.jsonPrimitive?.intOrNull ?: 5).coerceIn(1, 30),
                     alarmType = VenomAlarmType.fromWire(obj["alarmType"]?.jsonPrimitive?.contentOrNull),
                     taskNote = obj["taskNote"]?.jsonPrimitive?.contentOrNull.orEmpty(),

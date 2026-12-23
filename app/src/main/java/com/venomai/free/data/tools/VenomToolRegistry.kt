@@ -373,11 +373,24 @@ class VenomToolRegistry(context: Context) {
                 confirmed = args["confirmed"]?.jsonPrimitive?.booleanOrNull == true ||
                     args["action"]?.jsonPrimitive?.contentOrNull.equals("confirm_delete", ignoreCase = true)
             )
-            "set_timer" -> Phase7ProductivityMediaTools.setTimer(
-                context = appContext,
-                seconds = args["seconds"]?.jsonPrimitive?.intOrNull ?: 60,
-                label = args["label"]?.jsonPrimitive?.contentOrNull ?: "Venom Ai Timer"
-            )
+            "set_timer" -> {
+                val act = args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+                if (act in setOf("pause", "resume", "cancel", "stop", "reset", "status", "add_minute")) {
+                    com.venomai.free.alarm.VenomAlarmTools.controlTimer(appContext, act)
+                } else {
+                    Phase7ProductivityMediaTools.setTimer(
+                        context = appContext,
+                        seconds = args["seconds"]?.jsonPrimitive?.intOrNull ?: 60,
+                        label = args["label"]?.jsonPrimitive?.contentOrNull
+                            ?: args["title"]?.jsonPrimitive?.contentOrNull
+                            ?: "Venom Timer"
+                    )
+                }
+            }
+            "pause_timer" -> com.venomai.free.alarm.VenomAlarmTools.controlTimer(appContext, "pause")
+            "resume_timer" -> com.venomai.free.alarm.VenomAlarmTools.controlTimer(appContext, "resume")
+            "cancel_timer", "stop_timer", "reset_timer" -> com.venomai.free.alarm.VenomAlarmTools.controlTimer(appContext, "cancel")
+            "timer_status" -> com.venomai.free.alarm.VenomAlarmTools.controlTimer(appContext, "status")
             "schedule_reminder" -> Phase7ProductivityMediaTools.scheduleReminder(
                 context = appContext,
                 title = args["title"]?.jsonPrimitive?.contentOrNull ?: "Venom Ai Reminder",
