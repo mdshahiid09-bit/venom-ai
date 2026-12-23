@@ -111,7 +111,7 @@ object TicTacToeEngine {
             venomMark -> return 10 - depth
             venomMark.opposite() -> return depth - 10
             GameMark.NONE -> if (eval.outcome == MatchOutcome.DRAW) return 0
-            else -> throw IllegalArgumentException("Invalid mark: " + "$mark")
+            else -> Unit
         }
         val currentMark = if (isMaximizing) venomMark else venomMark.opposite()
         var best = if (isMaximizing) Int.MIN_VALUE else Int.MAX_VALUE
