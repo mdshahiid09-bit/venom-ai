@@ -86,6 +86,7 @@ fun VenomLabScreen(
     onOpenVoiceMacros: () -> Unit = {},
     onOpenJarvisHudStudio: () -> Unit = {},
     onOpenAlarmStudio: () -> Unit = {},
+    onOpenGamesHub: () -> Unit = {},
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -169,6 +170,59 @@ fun VenomLabScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = VenomColors.TextSecondary
             )
+        }
+
+        // Flagship Module: Venom Games Hub (Golden Premium)
+        GlassCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onOpenGamesHub() },
+            borderAccent = VENOM_GOLD_LIGHT.copy(alpha = 0.78f)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(VENOM_GOLD_LIGHT.copy(alpha = 0.16f))
+                        .border(1.dp, VENOM_GOLD_LIGHT.copy(alpha = 0.65f), RoundedCornerShape(14.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_spark),
+                        contentDescription = null,
+                        tint = VENOM_GOLD_LIGHT,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "Venom Games",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = VenomColors.TextPrimary,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        VenomLabPremiumBadge(if (isPaidPlan || isAdmin) "NEW" else "PRO / MAX")
+                    }
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "Tic-Tac-Toe 1v1 • Minimax AI & Offline Pass & Play",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VenomColors.TextSecondary,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
 
         // Flagship Module: Venom Keyboard Studio

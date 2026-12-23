@@ -814,12 +814,25 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onOpenVoiceMacros = { viewModel.navigateTo(AppScreen.VoiceMacrosSection) },
                     onOpenJarvisHudStudio = { viewModel.navigateTo(AppScreen.JarvisHudStudioSection) },
                     onOpenAlarmStudio = { viewModel.navigateTo(AppScreen.VenomAlarmSection) },
+                    onOpenGamesHub = { viewModel.navigateTo(AppScreen.VenomGamesHubSection) },
                     onBack = { viewModel.navigateBack() }
                 )
 
                 AppScreen.VenomAlarmSection -> com.venomai.free.alarm.VenomAlarmStudioScreen(
                     onShowMessage = { viewModel.showSnackbar(it) },
                     onBack = { viewModel.navigateBack() }
+                )
+
+                AppScreen.VenomGamesHubSection -> com.venomai.free.games.VenomGamesHubScreen(
+                    userPlanName = when {
+                        viewModel.hasAdminUnlimitedAccess() -> "ADMIN"
+                        com.venomai.free.telegram.TelegramAutomationEngine.isPaidUnlocked(uiState.currentEntitlements()) -> "PRO"
+                        else -> "FREE"
+                    },
+                    isAdmin = viewModel.hasAdminUnlimitedAccess(),
+                    onOpenUpgrade = { viewModel.navigateTo(AppScreen.BuyPlanSection) },
+                    onBack = { viewModel.navigateBack() },
+                    onShowMessage = { viewModel.showSnackbar(it) }
                 )
 
                 AppScreen.JarvisHudStudioSection -> com.venomai.free.jarvishud.JarvisHudStudioScreen(

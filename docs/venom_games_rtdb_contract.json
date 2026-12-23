@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "feature": "venom_games_hub",
+  "note": "Standalone additive RTDB contract so locked docs/rtdb_contract.json stays 100% untouched (50/50 LOCKED_MANIFEST.json intact).",
+  "paths": {
+    "public/feature_flags/venom_games_enabled": {
+      "type": "boolean",
+      "default": true,
+      "description": "Global master ON/OFF switch for Venom Games Hub."
+    },
+    "public/venom_games_config": {
+      "type": "object",
+      "default": {
+        "enabled": true,
+        "disabled_mode": "maintenance",
+        "maintenance_message": "Venom Games is temporarily paused by Admin.",
+        "games": {
+          "tic_tac_toe": {
+            "enabled": true,
+            "visible": true,
+            "min_plan": "PRO",
+            "maintenance_message": ""
+          },
+          "connect_four": {
+            "enabled": false,
+            "visible": true,
+            "min_plan": "PRO",
+            "maintenance_message": "Coming Soon"
+          },
+          "quiz_battle": {
+            "enabled": false,
+            "visible": true,
+            "min_plan": "PRO",
+            "maintenance_message": "Coming Soon"
+          },
+          "chess_1v1": {
+            "enabled": false,
+            "visible": true,
+            "min_plan": "MAX",
+            "maintenance_message": "Coming Soon"
+          }
+        }
+      },
+      "allowed_values": {
+        "disabled_mode": ["hide", "maintenance"],
+        "min_plan": ["FREE", "PRO", "MAX"]
+      }
+    }
+  }
+}
