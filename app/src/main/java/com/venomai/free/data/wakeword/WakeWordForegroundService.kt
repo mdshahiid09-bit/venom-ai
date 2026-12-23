@@ -907,7 +907,7 @@ class WakeWordForegroundService : Service() {
                             blockSummary = com.venomai.free.automation.ScreenVisionPrivacyGuard.blockReasonMessage()
                         )
                         liveClient?.sendTextMessage(
-                            "The user just called you with 'Hey Venom' and paused. Give a very short natural greeting (e.g. 'Haan bolo' or 'Listening') in the user's active language and stay ready.$visionHint"
+                            com.venomai.free.brain.NaturalGreetingPolicy.buildWakeWordGreetingPrompt(visionHint)
                         )
                     }
                 }
