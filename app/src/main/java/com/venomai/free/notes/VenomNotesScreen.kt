@@ -205,7 +205,6 @@ fun VenomNotesScreen(
     val searchFocusRequester = remember { FocusRequester() }
 
     // UI state (preserves all existing logic)
-    var showCinematicIntro by remember { mutableStateOf(!VenomNotesIntroPrefs.hasSeenIntro(context)) }
     var searchExpanded by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var activeTab by remember { mutableStateOf(NotesTabFilter.ALL) }
@@ -474,7 +473,7 @@ fun VenomNotesScreen(
         }
     }
 
-    BackHandler(enabled = !showCinematicIntro) {
+    BackHandler {
         if (editorOpen) handleEditorBack() else handleListBack()
     }
 
@@ -616,21 +615,6 @@ fun VenomNotesScreen(
                             onDismissRequest = { showListMenu = false },
                             containerColor = VenomColors.MidnightSurface
                         ) {
-                            DropdownMenuItem(
-                                text = { Text("Play Intro", color = VenomColors.TextPrimary) },
-                                leadingIcon = {
-                                    Icon(
-                                        painter = painterResource(R.drawable.ic_spark),
-                                        contentDescription = null,
-                                        tint = secondaryAccent,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                },
-                                onClick = {
-                                    showListMenu = false
-                                    showCinematicIntro = true
-                                }
-                            )
                             DropdownMenuItem(
                                 text = {
                                     Text(
@@ -1369,12 +1353,6 @@ fun VenomNotesScreen(
             }
         }
 
-        // Full-Screen Cinematic Intro Overlay (zIndex 50, outside scroll container)
-        if (showCinematicIntro) {
-            VenomNotesIntroOverlay(
-                onFinished = { showCinematicIntro = false }
-            )
-        }
     }
 
     // ================= MODAL BOTTOM SHEETS (Glass style + safe insets) =================

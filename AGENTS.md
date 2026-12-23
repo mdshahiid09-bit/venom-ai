@@ -20,6 +20,9 @@
 >    - Never force-push `main`.
 >    - Keep `VenomViewModel.kt` strictly under `4,000` lines.
 
+> **Bento Split-Card Dashboard Home Header (`v1.0.421`, Build `422` — `ui/home-header-bento-split`)**
+> - **Style B Bento Split-Card Header (`VenomHomeHeroHeader.kt`, `HomeScreen.kt`):** Clean 1-line top bar (`Menu` · `VENOM AI` · compact `40dp` `Shortcuts`, `Live Camera`, `Settings`) plus 2 symmetrical Bento mini-cards (Left: live dot + status/timer + Active Model + Owner Lock/Barge-In; Right: Plan/Quota + animated horizontal gradient progress bar + compact `GF`, `Alarm`, `ADMIN` tags). Auto-adapts to System/App theme (Light Clay Pastel ↔ Dark Obsidian Glass).
+
 > **Enterprise Navigation & Render Speed Patch (`v1.0.420`, Build `421` — `perf/enterprise-navigation-speed`)**
 > - **140ms Directional `AnimatedContent` Router (`NavigationTransitionPolicy.kt`, `MainActivity.kt`):** Replaced sluggish 300ms `Crossfade` with crisp 140ms directional Slide + Fade (`FastOutSlowInEasing`, forward right-to-left on drill-down, backward left-to-right on back, clean fade from Splash) and tightened `MainTab` switching to 120ms.
 > - **Zero Root Recomposition Storm (`MainActivity.kt`):** Moved 12 screen-scoped `collectAsStateWithLifecycle()` collectors (`venomMoodState`, `telegramState`, `youtubeState`, `backupRestorePhase`, `taskAgentState`, `imageGenerate*`, `transcript*`) out of `VenomRootApp` root into their exact `when (screen)` / `when (tab)` branches so background state updates never recompose unrelated screens.
