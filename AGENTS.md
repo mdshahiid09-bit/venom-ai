@@ -717,3 +717,10 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
   - Upgraded `GeminiLiveClient.kt` to trigger `resolveLiveVocalDirective()` with per-turn deduplication so vocal cues never spam or interfere with existing Gemini Live model/voice config.
   - Expanded `HumanVocalActingEngineTest.kt` covering all 6 emotions, priority order, negative tool-command checks, and prompt assertions.
 - **Test Status:** Real-device voice check **NOT TESTED** yet by agent; manual checklist delivered to owner.
+
+## Real-Time Live Camera & Smooth Thermal-Safe Screen Vision Fix (v1.0.415 / Build 416)
+- **Root Causes Fixed:**
+  1. `LiveCameraVisionPip.kt`: Raw `YUV_420_888` plane copy ignored `rowStride`/`pixelStride`, corrupting live camera JPEGs, and performed a double JPEG encode + decode per frame with unbounded resolution. Replaced with native CameraX `image.toBitmap()` + stride-safe fallback, single-pass rotate/scale/mirror matrix, `768x768` target analysis resolution, and thermal-adaptive FPS.
+  2. `VenomViewModelVoiceAndChat.kt` & `ScreenVisionSessionBridge.kt`: Screen Vision polled at `5s-20s` (Main App) and `2.5s-12s` (Wake Word) and dumped 2.4KB UI text on every frame. Upgraded to `ThermalVisionCadencePolicy` (`1.1s` smooth active capture when cool `<37.5C`, progressive throttling `37.5-41.5C`, automatic safe pause `>=41.5C`, and app-change/5s UI summary rate-limiting) + `700ms` fresh screenshot window in `VenomAccessibilityService.kt`.
+- **Safety Preserved:** Zero existing `ScreenVisionPrivacyGuard`, `ThermalCoolingEngine`, `EdgeVisionOverlayController`, or `AdvanceBrainRuntime` logic removed.
+- **Test Status:** Pure-JVM `ThermalVisionCadencePolicyTest` added; real-device test **NOT TESTED** yet by agent.

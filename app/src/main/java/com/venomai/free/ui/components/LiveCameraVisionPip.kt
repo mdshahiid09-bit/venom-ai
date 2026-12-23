@@ -155,6 +155,7 @@ fun FullScreenLiveCameraOverlay(
                     it.surfaceProvider = previewView.surfaceProvider
                 }
                 val analysis = ImageAnalysis.Builder()
+                    .setTargetResolution(android.util.Size(768, 768))
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .build()
                 boundAnalysis = analysis
@@ -163,12 +164,21 @@ fun FullScreenLiveCameraOverlay(
                         if (!activeGuard.get()) return@setAnalyzer
                         val now = System.currentTimeMillis()
                         val forced = forceNextFrame.getAndSet(false)
-                        if (forced || now - lastSentAtMs.get() >= 950L) {
+                        val tempC = com.venomai.free.automation.ThermalCoolingEngine.snapshot.value.tempCelsius
+                        val thermalPaused = com.venomai.free.automation.ThermalCoolingEngine.screenVisionThermalPaused
+                        val camCfg = com.venomai.free.automation.ThermalVisionCadencePolicy.cameraConfig(
+                            tempCelsius = tempC,
+                            thermalPausedFlag = thermalPaused,
+                            forcedCapture = forced
+                        )
+                        if (camCfg.shouldPause) return@setAnalyzer
+                        if (forced || now - lastSentAtMs.get() >= camCfg.minIntervalMs) {
                             lastSentAtMs.set(now)
                             val jpeg = imageProxyToCompressedJpeg(
                                 image = imageProxy,
-                                quality = if (forced) 78 else 64,
-                                maxDim = if (forced) 768 else 512
+                                quality = camCfg.jpegQuality,
+                                maxDim = camCfg.maxDim,
+                                mirrorHorizontally = useFrontCamera
                             )
                             if (jpeg != null && activeGuard.get()) {
                                 onFrameCaptured(jpeg)
@@ -569,50 +579,86 @@ fun LiveCameraVisionPip(
 
 private fun imageProxyToCompressedJpeg(
     image: ImageProxy,
-    quality: Int = 64,
-    maxDim: Int = 512
+    quality: Int = 74,
+    maxDim: Int = 768,
+    mirrorHorizontally: Boolean = false
 ): ByteArray? = runCatching {
-    val rawBytes = if (image.format == ImageFormat.JPEG) {
-        val buf = image.planes[0].buffer
-        ByteArray(buf.remaining()).also { buf.get(it) }
-    } else {
-        val yBuffer = image.planes[0].buffer
-        val uBuffer = image.planes[1].buffer
-        val vBuffer = image.planes[2].buffer
-        val ySize = yBuffer.remaining()
-        val uSize = uBuffer.remaining()
-        val vSize = vBuffer.remaining()
-        val nv21 = ByteArray(ySize + uSize + vSize)
-        yBuffer.get(nv21, 0, ySize)
-        vBuffer.get(nv21, ySize, vSize)
-        uBuffer.get(nv21, ySize + vSize, uSize)
-        val yuvImage = YuvImage(nv21, ImageFormat.NV21, image.width, image.height, null)
-        ByteArrayOutputStream().also { out ->
-            yuvImage.compressToJpeg(Rect(0, 0, image.width, image.height), 78, out)
-        }.toByteArray()
-    }
-    var bmp = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size) ?: return null
+    // 1. Native CameraX toBitmap() handles YUV_420_888 rowStride/pixelStride accurately with zero color corruption
+    val srcBmp: Bitmap = runCatching { image.toBitmap() }.getOrNull()
+        ?: fallbackDecodeImageProxy(image)
+        ?: return null
+
+    // 2. Single-pass rotate + scale (+ optional front-camera un-mirror) to avoid double-bitmap CPU heat
     val rotation = image.imageInfo.rotationDegrees
-    if (rotation != 0) {
-        val matrix = Matrix().apply { postRotate(rotation.toFloat()) }
-        val rotated = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, matrix, true)
-        if (rotated !== bmp) bmp.recycle()
-        bmp = rotated
+    val srcW = srcBmp.width
+    val srcH = srcBmp.height
+    val longest = maxOf(srcW, srcH).coerceAtLeast(1)
+    val scale = minOf(1f, maxDim.toFloat() / longest.toFloat())
+    val matrix = Matrix().apply {
+        if (scale < 1f) postScale(scale, scale)
+        if (rotation != 0) postRotate(rotation.toFloat())
+        if (mirrorHorizontally) postScale(-1f, 1f)
     }
-    val scale = minOf(1f, maxDim.toFloat() / maxOf(bmp.width, bmp.height).toFloat())
-    val scaled = if (scale < 1f) {
-        Bitmap.createScaledBitmap(
-            bmp,
-            (bmp.width * scale).toInt().coerceAtLeast(1),
-            (bmp.height * scale).toInt().coerceAtLeast(1),
-            true
-        )
+    val finalBmp = if (!matrix.isIdentity) {
+        Bitmap.createBitmap(srcBmp, 0, 0, srcW, srcH, matrix, true)
     } else {
-        bmp
+        srcBmp
     }
-    val finalOut = ByteArrayOutputStream()
-    scaled.compress(Bitmap.CompressFormat.JPEG, quality, finalOut)
-    if (scaled !== bmp) scaled.recycle()
-    bmp.recycle()
-    finalOut.toByteArray()
+    val out = ByteArrayOutputStream()
+    finalBmp.compress(Bitmap.CompressFormat.JPEG, quality, out)
+    if (finalBmp !== srcBmp) finalBmp.recycle()
+    srcBmp.recycle()
+    out.toByteArray()
+}.getOrNull()
+
+private fun fallbackDecodeImageProxy(image: ImageProxy): Bitmap? = runCatching {
+    if (image.format == ImageFormat.JPEG) {
+        val buf = image.planes[0].buffer
+        val bytes = ByteArray(buf.remaining()).also { buf.get(it) }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+    }
+    // Stride-aware YUV_420_888 -> NV21 conversion (never corrupts padded rows or semi-planar UV)
+    val width = image.width
+    val height = image.height
+    val nv21 = ByteArray(width * height * 3 / 2)
+    val yPlane = image.planes[0]
+    val uPlane = image.planes[1]
+    val vPlane = image.planes[2]
+    val yBuf = yPlane.buffer
+    val uBuf = uPlane.buffer
+    val vBuf = vPlane.buffer
+    val yRowStride = yPlane.rowStride
+    val yPixelStride = yPlane.pixelStride
+    var pos = 0
+    for (row in 0 until height) {
+        val rowStart = row * yRowStride
+        if (yPixelStride == 1) {
+            yBuf.position(rowStart)
+            yBuf.get(nv21, pos, width)
+            pos += width
+        } else {
+            for (col in 0 until width) {
+                nv21[pos++] = yBuf.get(rowStart + col * yPixelStride)
+            }
+        }
+    }
+    val uvHeight = height / 2
+    val uvWidth = width / 2
+    val vRowStride = vPlane.rowStride
+    val vPixelStride = vPlane.pixelStride
+    val uRowStride = uPlane.rowStride
+    val uPixelStride = uPlane.pixelStride
+    for (row in 0 until uvHeight) {
+        val vRowStart = row * vRowStride
+        val uRowStart = row * uRowStride
+        for (col in 0 until uvWidth) {
+            nv21[pos++] = vBuf.get(vRowStart + col * vPixelStride)
+            nv21[pos++] = uBuf.get(uRowStart + col * uPixelStride)
+        }
+    }
+    val yuv = YuvImage(nv21, ImageFormat.NV21, width, height, null)
+    val out = ByteArrayOutputStream()
+    yuv.compressToJpeg(Rect(0, 0, width, height), 80, out)
+    val bytes = out.toByteArray()
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
 }.getOrNull()

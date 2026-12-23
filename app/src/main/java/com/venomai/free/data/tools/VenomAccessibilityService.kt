@@ -1238,7 +1238,7 @@ class VenomAccessibilityService : AccessibilityService() {
             }
             val now = System.currentTimeMillis()
             val cached = lastScreenshotJpeg
-            if (cached != null && (now - lastScreenshotAtMs) < 1_150L) {
+            if (cached != null && (now - lastScreenshotAtMs) < 700L) {
                 lastScreenshotError = null
                 return cached
             }

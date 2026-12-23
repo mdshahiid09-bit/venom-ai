@@ -3620,6 +3620,7 @@ internal fun VenomViewModel.startContinuousLiveScreenVision(respectAutoStartSett
         var lastActiveApp = ""
         var lastTorchState: Boolean? = null
         var unchangedFrameStreak = 0
+        var lastScreenUiMapInjectedAtMs = 0L
         kotlinx.coroutines.delay(200L)
         while (true) {
             if (!liveClient.isConnected()) break
@@ -3688,12 +3689,20 @@ internal fun VenomViewModel.startContinuousLiveScreenVision(respectAutoStartSett
                 )
             }
             if (isScreenOn && accRunning && !companionPrivacyStopped && sensitiveAppLabel == null && !com.venomai.free.automation.ThermalCoolingEngine.screenVisionThermalPaused) {
-                val jpeg = runCatching {
-                    com.venomai.free.data.tools.VenomAccessibilityService.captureScreenJpegFast(
-                        maxDim = 720,
-                        quality = 62
-                    )
-                }.getOrNull()
+                val thermalSvCfg = com.venomai.free.automation.ThermalVisionCadencePolicy.screenVisionConfig(
+                    tempCelsius = com.venomai.free.automation.ThermalCoolingEngine.snapshot.value.tempCelsius,
+                    thermalPausedFlag = com.venomai.free.automation.ThermalCoolingEngine.screenVisionThermalPaused,
+                    unchangedStreak = unchangedFrameStreak,
+                    privacyStopped = companionPrivacyStopped
+                )
+                val jpeg = if (!thermalSvCfg.shouldPause) {
+                    runCatching {
+                        com.venomai.free.data.tools.VenomAccessibilityService.captureScreenJpegFast(
+                            maxDim = thermalSvCfg.maxDim,
+                            quality = thermalSvCfg.jpegQuality
+                        )
+                    }.getOrNull()
+                } else null
                 if (jpeg != null && jpeg.isNotEmpty()) {
                     var sig = jpeg.size.toLong() * 31L
                     val step = (jpeg.size / 32).coerceAtLeast(1)
@@ -3723,14 +3732,17 @@ internal fun VenomViewModel.startContinuousLiveScreenVision(respectAutoStartSett
                                 liveClient.sendGuaranteedSpokenDirective(visualDir.promptText)
                             }
                         }
-                        // Pair crisp HD visual frame with full UI text/element map so zero screen details are skipped
-                        val fullUiMap = runCatching {
-                            com.venomai.free.data.tools.VenomAccessibilityService.captureScreenSummary(maxElements = 55)
-                        }.getOrDefault("")
-                        if (fullUiMap.isNotBlank() && !companionPrivacyStopped && sensitiveAppLabel == null) {
-                            liveClient.injectSilentContext(
-                                "[LIVE SCREEN FULL TEXT & UI MAP — SCREEN VISION ON]:\n${fullUiMap.take(2400)}"
-                            )
+                        val uiNowMs = System.currentTimeMillis()
+                        if (com.venomai.free.automation.ThermalVisionCadencePolicy.shouldInjectUiSummary(appChanged, uiNowMs, lastScreenUiMapInjectedAtMs)) {
+                            lastScreenUiMapInjectedAtMs = uiNowMs
+                            val fullUiMap = runCatching {
+                                com.venomai.free.data.tools.VenomAccessibilityService.captureScreenSummary(maxElements = 45)
+                            }.getOrDefault("")
+                            if (fullUiMap.isNotBlank() && !companionPrivacyStopped && sensitiveAppLabel == null) {
+                                liveClient.injectSilentContext(
+                                    "[LIVE SCREEN FULL TEXT & UI MAP — SCREEN VISION ON]:\n${fullUiMap.take(1800)}"
+                                )
+                            }
                         }
                     } else {
                         unchangedFrameStreak = (unchangedFrameStreak + 1).coerceAtMost(4)
@@ -3753,13 +3765,12 @@ internal fun VenomViewModel.startContinuousLiveScreenVision(respectAutoStartSett
                 liveClient.sendGuaranteedSpokenDirective(proactivePrompt)
             }
 
-            val nextDelayMs = when {
-                companionPrivacyStopped -> 15_000L
-                unchangedFrameStreak == 0 -> 5_000L
-                unchangedFrameStreak == 1 -> 8_000L
-                unchangedFrameStreak == 2 -> 14_000L
-                else -> 20_000L
-            }
+            val nextDelayMs = com.venomai.free.automation.ThermalVisionCadencePolicy.screenVisionConfig(
+                tempCelsius = com.venomai.free.automation.ThermalCoolingEngine.snapshot.value.tempCelsius,
+                thermalPausedFlag = com.venomai.free.automation.ThermalCoolingEngine.screenVisionThermalPaused,
+                unchangedStreak = unchangedFrameStreak,
+                privacyStopped = companionPrivacyStopped
+            ).nextDelayMs
             kotlinx.coroutines.delay(nextDelayMs)
         }
     }

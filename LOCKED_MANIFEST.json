@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
   "policy": "ZERO_TAMPER_MAX_STRICT",
-  "updated_at_utc": "2026-12-23T03:34:30Z",
+  "updated_at_utc": "2026-12-23T03:49:03Z",
   "app_version": {
-    "version_name": "1.0.414",
-    "version_code": 415
+    "version_name": "1.0.415",
+    "version_code": 416
   },
   "unlock_tag_format": "[unlock:<zone_id>]",
   "hard_locked_directories": [
@@ -216,7 +216,7 @@
     "accessibility_control": {
       "status": "LOCKED",
       "description": "Human-like AccessibilityService, Live Eyes sight, curved gestures, and 4 safety guardrails",
-      "locked_version": "1.0.411",
+      "locked_version": "1.0.415",
       "tests": [
         "AccessibilityControlPolicyTest",
         "ScreenVisionPrivacyGuardTest"
@@ -248,8 +248,8 @@
           "lines": 751
         },
         "app/src/main/java/com/venomai/free/data/tools/VenomAccessibilityService.kt": {
-          "sha256": "c984b10a35472e2333cfc52d45ac32708ab3a5ddb02e8228475817163db0ad46",
-          "bytes": 72442,
+          "sha256": "743a1bdd47205bfdc2ecea830ecc69447b676d9471cf0aa6fba23f32643565e0",
+          "bytes": 72440,
           "lines": 1610
         }
       }
@@ -297,7 +297,7 @@
     "device_tools_core": {
       "status": "LOCKED",
       "description": "Core device tool executor, dynamic tool gateway/catalog, Gemini Live client, and ViewModel bridges",
-      "locked_version": "1.0.414",
+      "locked_version": "1.0.415",
       "tests": [
         "AllToolsBaselineRegistryTest",
         "HonestCommandExecutionTest"
@@ -334,9 +334,9 @@
           "lines": 3654
         },
         "app/src/main/java/com/venomai/free/viewmodel/VenomViewModelVoiceAndChat.kt": {
-          "sha256": "ebbad89587c7e4eee0169eefcacb37253b7b3af9b37b943415b79d0023bf48a3",
-          "bytes": 172158,
-          "lines": 3834
+          "sha256": "90545ef313999695c0ed02addb81dfb59094f004862f08f6d5b964fded165909",
+          "bytes": 173218,
+          "lines": 3845
         }
       }
     },

@@ -418,6 +418,8 @@ object ScreenVisionSessionBridge {
         var unchangedStreak = 0
         var lastSensitiveApp: String? = null
         var lastPausedLogged = false
+        var lastActiveApp = ""
+        var lastUiSummaryAtMs = 0L
 
         while (isVisionWanted()) {
             val client = getLiveClient()
@@ -465,8 +467,25 @@ object ScreenVisionSessionBridge {
                 EdgeVisionOverlayController.showPersistentForScreenVision(context)
             }
 
+            val thermalTempC = ThermalCoolingEngine.snapshot.value.tempCelsius
+            val svCfg = com.venomai.free.automation.ThermalVisionCadencePolicy.screenVisionConfig(
+                tempCelsius = thermalTempC,
+                thermalPausedFlag = ThermalCoolingEngine.screenVisionThermalPaused,
+                unchangedStreak = unchangedStreak,
+                privacyStopped = false
+            )
+            if (svCfg.shouldPause) {
+                onLog("Thermal guard paused Screen Vision (${thermalTempC}C)")
+                delay(svCfg.nextDelayMs)
+                continue
+            }
+            val appChanged = currentApp.isNotBlank() && currentApp != lastActiveApp
+            if (appChanged) {
+                lastActiveApp = currentApp
+                unchangedStreak = 0
+            }
             val jpeg = runCatching {
-                VenomAccessibilityService.captureScreenJpegFast(maxDim = 720, quality = 62)
+                VenomAccessibilityService.captureScreenJpegFast(maxDim = svCfg.maxDim, quality = svCfg.jpegQuality)
             }.getOrNull()
             if (jpeg != null && jpeg.isNotEmpty()) {
                 var sig = jpeg.size.toLong() * 31L
@@ -476,29 +495,31 @@ object ScreenVisionSessionBridge {
                     sig = sig * 131L + (jpeg[idx].toInt() and 0xFF)
                     idx += step
                 }
-                if (sig != lastSignature) {
+                if (sig != lastSignature || appChanged) {
                     lastSignature = sig
                     unchangedStreak = 0
                     val sent = client.sendVideoFrame(jpeg, bypassCameraGate = false)
-                    if (sent) {
+                    val nowMs = System.currentTimeMillis()
+                    if (sent && com.venomai.free.automation.ThermalVisionCadencePolicy.shouldInjectUiSummary(appChanged, nowMs, lastUiSummaryAtMs)) {
+                        lastUiSummaryAtMs = nowMs
                         val uiSummary = runCatching {
-                            VenomAccessibilityService.captureScreenSummary(maxElements = 55)
+                            VenomAccessibilityService.captureScreenSummary(maxElements = 45)
                         }.getOrDefault("")
                         if (uiSummary.isNotBlank()) {
-                            client.injectSilentContext("[LIVE SCREEN UI SUMMARY]:\n${uiSummary.take(2000)}")
+                            client.injectSilentContext("[LIVE SCREEN UI SUMMARY]:\n${uiSummary.take(1800)}")
                         }
                     }
                 } else {
-                    unchangedStreak++
+                    unchangedStreak = (unchangedStreak + 1).coerceAtMost(4)
                 }
             }
-            val nextDelayMs = when {
-                unchangedStreak == 0 -> 2500L
-                unchangedStreak == 1 -> 5000L
-                unchangedStreak == 2 -> 8000L
-                else -> 12000L
-            }
-            delay(nextDelayMs)
+            val postCfg = com.venomai.free.automation.ThermalVisionCadencePolicy.screenVisionConfig(
+                tempCelsius = ThermalCoolingEngine.snapshot.value.tempCelsius,
+                thermalPausedFlag = ThermalCoolingEngine.screenVisionThermalPaused,
+                unchangedStreak = unchangedStreak,
+                privacyStopped = false
+            )
+            delay(postCfg.nextDelayMs)
         }
     }
 }
