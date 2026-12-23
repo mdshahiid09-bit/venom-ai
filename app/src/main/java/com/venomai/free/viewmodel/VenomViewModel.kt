@@ -487,6 +487,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     internal var lastActiveChatImages: List<com.venomai.free.data.chat.ChatAttachment> = emptyList()
     internal var lastActiveChatImagesAtMs: Long = 0L
     internal var lastInterruptHandledMs: Long = 0L
+    private val voskStopSpotter by lazy { com.venomai.free.data.live.VoskStopCommandSpotter(getApplication()) { w -> viewModelScope.launch { if (_uiState.value.connectionState == LiveConnectionState.SPEAKING || _uiState.value.connectionState == LiveConnectionState.THINKING) { audioEngine.recordExternalInterrupt("Stop Command ($w)"); liveClient.notifyLocalInterrupt(); playbackController.cancelActiveResponse(liveClient.currentSessionId(), null, "vosk_stop_word"); audioEngine.flushPlayback(); _uiState.update { it.copy(connectionState = LiveConnectionState.LISTENING, statusMessage = "Listening", outputAmplitude = 0f, interruptTelemetry = audioEngine.currentInterruptTelemetry()) } } } } }
     @Volatile internal var pendingVoicePreviewPrompt: String? = null
     @Volatile internal var pendingLiveReconnectAfterTurnReason: String? = null
     @Volatile internal var pendingModelSwitchRollbackId: String? = null
@@ -680,7 +681,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 android.util.Log.i("VenomVoiceTurn", "[$reqId] INPUT_TRANSCRIPT chars=${eval.cleanedText.length}")
             }
             val lowerText = eval.cleanedText.lowercase()
-            val isExplicitStopCommand = Regex("\\b(stop|ruko|ruk ja|chup|bas kar|band karo|cancel)\\b").containsMatchIn(lowerText)
+            val isExplicitStopCommand = voskStopSpotter.isAcceptedStopTranscript(lowerText)
             if (isExplicitStopCommand) {
                 val st = _uiState.value.connectionState
                 if (st == LiveConnectionState.SPEAKING || st == LiveConnectionState.THINKING) {
@@ -716,6 +717,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         override fun onOutputTranscription(text: String) {
+            voskStopSpotter.recordAssistantOutput(text)
             commitPendingUserTurnIfNeeded()
             val preview = synchronized(transcriptLock) {
                 val cur = pendingModelTranscript.toString()
@@ -883,7 +885,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             com.venomai.free.keyboard.VenomKeyboardBridge.setAssistantSpeaking(false)
             val now = System.currentTimeMillis()
             val settings = _uiState.value.settings
-            if (!settings.bargeInEnabled && audioEngine.isActivelyPlayingAudio()) {
+            if ((!settings.bargeInEnabled || settings.bargeInGateMode == com.venomai.free.data.live.BargeInGateMode.NOISY_MODE) && audioEngine.isActivelyPlayingAudio()) {
                 audioEngine.recordExternalInterrupt("Server Echo Suppressed (Barge-In OFF)", wasSuppressed = true)
                 _uiState.update { it.copy(interruptTelemetry = audioEngine.currentInterruptTelemetry()) }
                 return
@@ -1272,6 +1274,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         },
+        onPlaybackPcmForStopSpotter = { pcm, len, micRms, spkRms, aec -> voskStopSpotter.ensureInitializedAsync(); voskStopSpotter.feedPlaybackPcm(pcm, len, micRms, spkRms, aec) },
         onUserBargeIn = {
             lastInterruptHandledMs = System.currentTimeMillis()
             liveClient.notifyLocalInterrupt()

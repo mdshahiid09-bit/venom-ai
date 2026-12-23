@@ -42,6 +42,7 @@ class LiveAudioEngine(
     private val onOutputAmplitude: (Float) -> Unit,
     private val onAudioEffectsStatus: (aecActive: Boolean, nsActive: Boolean, agcActive: Boolean, loudspeakerActive: Boolean) -> Unit,
     private val onUserBargeIn: () -> Unit = {},
+    private val onPlaybackPcmForStopSpotter: (ByteArray, Int, Float, Float, Boolean) -> Unit = { _, _, _, _, _ -> },
     private val onVoiceGateDecision: (decision: VoiceVerificationDecision, noiseFloor: Float, utteranceLocked: Boolean, requestId: String?) -> Unit = { _, _, _, _ -> },
     private val onOwnerAutoAdapt: (ownerId: String, embedding: FloatArray) -> Unit = { _, _ -> },
     private val onSpeechConfidenceFrame: (confirmedSpeech: Boolean, confidence: Float) -> Unit = { _, _ -> },
@@ -473,6 +474,7 @@ class LiveAudioEngine(
 
                         isActivelyPlaying -> {
                             val currentSpeakerRms = java.lang.Float.intBitsToFloat(lastOutputRmsBits.get())
+                            onPlaybackPcmForStopSpotter(data, read, analysis.rms, currentSpeakerRms, aecActiveFlag.get())
                             val strongUserSpeech = shouldConfirmBargeInFrame(
                                 analysis = analysis,
                                 sensitivity = sensitivity,
@@ -579,6 +581,7 @@ class LiveAudioEngine(
                                         )
                                         lastInterruptAtMsRef.set(now)
                                         adaptiveBargeInGate.resetOnsetCounters()
+                                        android.util.Log.i("LiveAudioEngine", "[BARGE_IN_DIAG] LOCAL_VAD_CONFIRMED env=${dualGateEval.environment} snr=${"%.1f".format(dualGateEval.snrDb)}dB floor=${"%.3f".format(dualGateEval.ambientNoiseFloor)} preRollFrames=${bargePreBuffer.size}")
                                         flushPlayback()
                                         onUserBargeIn()
                                         bargeInConfirmFrames = 0

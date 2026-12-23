@@ -29,6 +29,11 @@ enum class BargeInGateMode(val id: String, val label: String, val description: S
         id = "crowd_shield_override",
         label = "Crowd Shield Override",
         description = "Always requires elevated SNR, sustained speech, and Owner Voiceprint (when enrolled)."
+    ),
+    NOISY_MODE(
+        id = "noisy_mode",
+        label = "Noisy Mode (Stop / Tap Only)",
+        description = "Disables auto voice interruption; only saying 'Stop', 'Ruko', 'Bas' or tapping stops playback."
     );
 
     companion object {
@@ -160,7 +165,8 @@ class AdaptiveBargeInGate(
     fun effectiveEnvironment(): AmbientEnvironment = synchronized(lock) {
         when (mode) {
             BargeInGateMode.QUIET_OVERRIDE -> AmbientEnvironment.QUIET_ROOM
-            BargeInGateMode.CROWD_SHIELD_OVERRIDE -> AmbientEnvironment.NOISY_CROWD
+            BargeInGateMode.CROWD_SHIELD_OVERRIDE,
+            BargeInGateMode.NOISY_MODE -> AmbientEnvironment.NOISY_CROWD
             BargeInGateMode.DUAL_GATE_SMART -> autoEnvironment
         }
     }
@@ -179,7 +185,8 @@ class AdaptiveBargeInGate(
     ): BargeInGateEvaluation = synchronized(lock) {
         val env = when (mode) {
             BargeInGateMode.QUIET_OVERRIDE -> AmbientEnvironment.QUIET_ROOM
-            BargeInGateMode.CROWD_SHIELD_OVERRIDE -> AmbientEnvironment.NOISY_CROWD
+            BargeInGateMode.CROWD_SHIELD_OVERRIDE,
+            BargeInGateMode.NOISY_MODE -> AmbientEnvironment.NOISY_CROWD
             BargeInGateMode.DUAL_GATE_SMART -> autoEnvironment
         }
         val floor = max(0.002f, lastAmbientFloor)
@@ -192,34 +199,41 @@ class AdaptiveBargeInGate(
         val ownerRequired = strictOwnerLockEnabled
         lastOwnerRequired = ownerRequired
 
-        val baseSnrDb = when (sensitivityLevel) {
-            2 -> if (aecActive) 5.5f else 8.0f
-            0 -> if (aecActive) 10.5f else 13.0f
-            else -> if (aecActive) 7.5f else 10.0f
-        }
-        val requiredSnrDb = if (isCrowd) baseSnrDb + 5.0f else baseSnrDb
-        val requiredFrames = when (sensitivityLevel) {
-            2 -> if (isCrowd) 4 else 2
-            0 -> if (isCrowd) 6 else 4
-            else -> if (isCrowd) 5 else 3
-        }
-        val requiredVoiced = when (sensitivityLevel) {
-            2 -> if (isCrowd) 3 else 1
-            0 -> if (isCrowd) 5 else 3
-            else -> if (isCrowd) 4 else 2
+        if (mode == BargeInGateMode.NOISY_MODE) {
+            onsetFrames = 0
+            voicedFrames = 0
+            return BargeInGateEvaluation(
+                action = BargeInGateAction.BLOCK_NOISE,
+                environment = AmbientEnvironment.NOISY_CROWD,
+                snrDb = snrDb,
+                ambientNoiseFloor = floor,
+                ambientNoiseDbFs = ambientDbFs,
+                targetPlaybackVolume = 1.0f,
+                ownerGateRequired = false,
+                reason = "Noisy Mode active — say 'Stop' / 'Ruko' / 'Bas' or tap to stop"
+            )
         }
 
+        val policy = SmartInterruptionPolicy.thresholdsFor(
+            sensitivityLevel = sensitivityLevel,
+            isCrowd = isCrowd,
+            aecActive = aecActive
+        )
+        val requiredSnrDb = if (isCrowd) policy.baseSnrDb + 5.0f else policy.baseSnrDb
+        val requiredFrames = policy.requiredFrames
+        val requiredVoiced = policy.requiredVoicedFrames
+
         val minRms = if (isCrowd) {
-            max(0.055f, floor * 2.4f)
+            max(0.065f, floor * 2.6f)
         } else {
-            if (aecActive) max(0.025f, floor * 1.6f) else max(0.045f, floor * 2.0f)
+            if (aecActive) max(0.038f, floor * 2.0f) else max(0.055f, floor * 2.3f)
         }
 
         val qualifies = isSpeechCandidate &&
             !isTransientImpulse &&
             rms >= minRms &&
             snrDb >= requiredSnrDb &&
-            speechConfidence >= (if (isCrowd) 0.56f else 0.40f)
+            speechConfidence >= policy.minConfidence
 
         if (!qualifies) {
             onsetFrames = 0
@@ -321,7 +335,8 @@ class AdaptiveBargeInGate(
     fun snapshot(): BargeInGateSnapshot = synchronized(lock) {
         val env = when (mode) {
             BargeInGateMode.QUIET_OVERRIDE -> AmbientEnvironment.QUIET_ROOM
-            BargeInGateMode.CROWD_SHIELD_OVERRIDE -> AmbientEnvironment.NOISY_CROWD
+            BargeInGateMode.CROWD_SHIELD_OVERRIDE,
+            BargeInGateMode.NOISY_MODE -> AmbientEnvironment.NOISY_CROWD
             BargeInGateMode.DUAL_GATE_SMART -> autoEnvironment
         }
         BargeInGateSnapshot(

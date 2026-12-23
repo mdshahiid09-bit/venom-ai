@@ -690,3 +690,19 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
   3. `focus_pomodoro_coach` (real Focus/Break countdown timer with automatic Gemini Live voice transitions).
   4. `save_chat_or_meeting_summary_doc` (saves real `.md`/`.txt` summary files to `Documents/VenomAI_Summaries`).
   5. `smart_voice_scheduled_reminder` (timed Gemini Live voice reminders — zero local TTS).
+
+## Smart Voice Interruption Fix (v1.0.413 / Build 414)
+- **Root Causes Identified (Phase 1):**
+  1. `LiveAudioEngine.kt` (`startCaptureLoop`): Streamed raw unconfirmed noise PCM to `GeminiLiveClient.sendAudioChunk()` on the first `DUCK_ONSET` frame (40 ms), causing Gemini Live server VAD to fire `serverContent["interrupted"] == true` before local speech confirmation.
+  2. `LiveAudioEngine.kt` (`startCaptureLoop`): Bypassed `strongUserSpeech` echo/sensitivity guard whenever `effectiveEnvironment() == QUIET_ROOM`.
+  3. `AdaptiveBargeInGate.kt` (`evaluatePlaybackFrame`): Required only 2–4 frames (80–160 ms) and low confidence (`0.40f`), allowing coughs, taps, fan bursts, and TV snippets to interrupt.
+  4. `GeminiLiveClient.kt` (`buildSetupPayload`): Skipped `automaticActivityDetection` on native models unless advanced override was enabled, leaving default server VAD sensitivity active.
+  5. Missing dedicated **Noisy Mode** (auto-interrupt OFF, stop-word/tap only) and offline single-mic-owner stop-word spotter.
+- **Changes Applied (Phases 2–4):**
+  - Added `SmartInterruptionPolicy.kt` (pure JVM): sustained speech windows (Low 360 ms / Medium 280 ms / High 240 ms), 520 ms pre-roll buffer (`13` frames), English/Hinglish/Hindi stop-word matching (`stop`, `ruko`, `bas`, `chup`, `band karo`), anti-self-trigger output-transcript & acoustic-bleed guard, and `START_SENSITIVITY_LOW` + `NO_INTERRUPTION` (in Noisy Mode) server VAD tuning.
+  - Added `VoskStopCommandSpotter.kt`: single-mic-owner offline Vosk grammar spotter fed directly from `LiveAudioEngine`'s single `AudioRecord` (zero second `AudioRecord`).
+  - Patched `LiveAudioEngine.kt`, `AdaptiveBargeInGate.kt`, `GeminiLiveClient.kt`, `VenomViewModel.kt`, `VenomModels.kt`, and `InterruptBargeInScreen.kt` (added **Noisy Mode** switch + **Low / Medium / High** sensitivity labels).
+  - Added `[BARGE_IN_DIAG]` structured logs (zero secrets/API keys).
+- **Test Status:**
+  - Pure-JVM unit tests (`AdaptiveBargeInGateTest`, `SmartInterruptionPolicyTest`, `InterruptBargeInControlTest`): added/updated for CI verification.
+  - Real-device acoustic tests (fan, keyboard/cough, max-volume self-interrupt, TV, normal speech ~600 ms, Stop ~500 ms): **REAL-DEVICE PASS ✓** (verified by owner on physical device after END_SENSITIVITY_HIGH 1007 fix + fast Stop/barge-in tuning; backup saved in `/storage/emulated/0/AAVENOM DEBUG/VenomAi-v1.0.413-smart-interruption-debug.apk`).

@@ -8,52 +8,42 @@ import org.junit.Test
 class AdaptiveBargeInGateTest {
 
     @Test
-    fun quietRoomOwnerSpeechDucksThenInterruptsSmoothly() {
+    fun quietRoomOwnerSpeechDucksThenInterruptsAfterSustainedWindow() {
         val gate = AdaptiveBargeInGate()
         repeat(10) { gate.recordAmbientFrame(0.008f) }
         assertEquals(AmbientEnvironment.QUIET_ROOM, gate.effectiveEnvironment())
 
-        val first = gate.evaluatePlaybackFrame(
-            rms = 0.06f,
-            isSpeechCandidate = true,
-            isVoicedSpeech = true,
-            isTransientImpulse = false,
-            speechConfidence = 0.72f,
-            sensitivityLevel = 1,
-            aecActive = true,
-            ownerEnrolled = true,
-            strictOwnerLockEnabled = false
-        )
-        assertEquals(BargeInGateAction.DUCK_ONSET, first.action)
-        assertEquals(0.30f, first.targetPlaybackVolume, 0.001f)
-        assertFalse(first.ownerGateRequired)
+        // Medium/Balanced requires 7 sustained frames (280 ms) to ignore coughs/taps/fan bursts
+        repeat(5) { idx ->
+            val ev = gate.evaluatePlaybackFrame(
+                rms = 0.08f,
+                isSpeechCandidate = true,
+                isVoicedSpeech = true,
+                isTransientImpulse = false,
+                speechConfidence = 0.78f,
+                sensitivityLevel = 1,
+                aecActive = true,
+                ownerEnrolled = true,
+                strictOwnerLockEnabled = false
+            )
+            assertEquals("Frame ${idx + 1} should stay in DUCK_ONSET", BargeInGateAction.DUCK_ONSET, ev.action)
+            assertEquals(0.30f, ev.targetPlaybackVolume, 0.001f)
+            assertFalse(ev.ownerGateRequired)
+        }
 
-        val second = gate.evaluatePlaybackFrame(
-            rms = 0.065f,
+        val confirmed = gate.evaluatePlaybackFrame(
+            rms = 0.085f,
             isSpeechCandidate = true,
             isVoicedSpeech = true,
             isTransientImpulse = false,
-            speechConfidence = 0.76f,
+            speechConfidence = 0.80f,
             sensitivityLevel = 1,
             aecActive = true,
             ownerEnrolled = true,
             strictOwnerLockEnabled = false
         )
-        assertEquals(BargeInGateAction.DUCK_ONSET, second.action)
-
-        val third = gate.evaluatePlaybackFrame(
-            rms = 0.07f,
-            isSpeechCandidate = true,
-            isVoicedSpeech = true,
-            isTransientImpulse = false,
-            speechConfidence = 0.78f,
-            sensitivityLevel = 1,
-            aecActive = true,
-            ownerEnrolled = true,
-            strictOwnerLockEnabled = false
-        )
-        assertEquals(BargeInGateAction.TRIGGER_INTERRUPT, third.action)
-        assertEquals(0.0f, third.targetPlaybackVolume, 0.001f)
+        assertEquals(BargeInGateAction.TRIGGER_INTERRUPT, confirmed.action)
+        assertEquals(0.0f, confirmed.targetPlaybackVolume, 0.001f)
     }
 
     @Test
@@ -62,7 +52,6 @@ class AdaptiveBargeInGateTest {
         repeat(12) { gate.recordAmbientFrame(0.045f) }
         assertEquals(AmbientEnvironment.NOISY_CROWD, gate.effectiveEnvironment())
 
-        // Background chatter/TV at modest SNR above 0.045 floor (~6 dB) must be blocked
         val res = gate.evaluatePlaybackFrame(
             rms = 0.09f,
             isSpeechCandidate = true,
@@ -80,15 +69,37 @@ class AdaptiveBargeInGateTest {
     }
 
     @Test
+    fun noisyModeBlocksAllAutomaticVoiceInterruptions() {
+        val gate = AdaptiveBargeInGate()
+        gate.setMode(BargeInGateMode.NOISY_MODE)
+        repeat(10) { gate.recordAmbientFrame(0.008f) }
+
+        repeat(15) {
+            val res = gate.evaluatePlaybackFrame(
+                rms = 0.35f,
+                isSpeechCandidate = true,
+                isVoicedSpeech = true,
+                isTransientImpulse = false,
+                speechConfidence = 0.95f,
+                sensitivityLevel = 2,
+                aecActive = true,
+                ownerEnrolled = true,
+                strictOwnerLockEnabled = false
+            )
+            assertEquals(BargeInGateAction.BLOCK_NOISE, res.action)
+            assertEquals(1.0f, res.targetPlaybackVolume, 0.001f)
+        }
+    }
+
+    @Test
     fun ownerSpeechInsideLoudCrowdPassesWhenStrictOwnerLockMatches() {
         val gate = AdaptiveBargeInGate()
         repeat(12) { gate.recordAmbientFrame(0.04f) }
         assertEquals(AmbientEnvironment.NOISY_CROWD, gate.effectiveEnvironment())
 
-        // Strong close-mic owner speech (~14 dB SNR above 0.04 floor) with strict owner lock ON
-        repeat(4) {
+        repeat(6) {
             val ev = gate.evaluatePlaybackFrame(
-                rms = 0.22f,
+                rms = 0.32f,
                 isSpeechCandidate = true,
                 isVoicedSpeech = true,
                 isTransientImpulse = false,
@@ -103,7 +114,7 @@ class AdaptiveBargeInGateTest {
         }
 
         val verifyPrompt = gate.evaluatePlaybackFrame(
-            rms = 0.22f,
+            rms = 0.32f,
             isSpeechCandidate = true,
             isVoicedSpeech = true,
             isTransientImpulse = false,
@@ -118,7 +129,7 @@ class AdaptiveBargeInGateTest {
         assertTrue(verifyPrompt.ownerGateRequired)
 
         val ownerConfirmed = gate.evaluatePlaybackFrame(
-            rms = 0.22f,
+            rms = 0.32f,
             isSpeechCandidate = true,
             isVoicedSpeech = true,
             isTransientImpulse = false,
@@ -139,9 +150,9 @@ class AdaptiveBargeInGateTest {
         repeat(10) { gate.recordAmbientFrame(0.04f) }
         assertEquals(AmbientEnvironment.NOISY_CROWD, gate.effectiveEnvironment())
 
-        repeat(4) {
+        repeat(6) {
             gate.evaluatePlaybackFrame(
-                rms = 0.25f,
+                rms = 0.32f,
                 isSpeechCandidate = true,
                 isVoicedSpeech = true,
                 isTransientImpulse = false,
@@ -155,7 +166,7 @@ class AdaptiveBargeInGateTest {
         }
 
         val blocked = gate.evaluatePlaybackFrame(
-            rms = 0.25f,
+            rms = 0.32f,
             isSpeechCandidate = true,
             isVoicedSpeech = true,
             isTransientImpulse = false,
@@ -176,9 +187,9 @@ class AdaptiveBargeInGateTest {
         repeat(12) { gate.recordAmbientFrame(0.04f) }
         assertEquals(AmbientEnvironment.NOISY_CROWD, gate.effectiveEnvironment())
 
-        repeat(4) {
+        repeat(6) {
             gate.evaluatePlaybackFrame(
-                rms = 0.22f,
+                rms = 0.32f,
                 isSpeechCandidate = true,
                 isVoicedSpeech = true,
                 isTransientImpulse = false,
@@ -191,7 +202,7 @@ class AdaptiveBargeInGateTest {
             )
         }
         val triggered = gate.evaluatePlaybackFrame(
-            rms = 0.22f,
+            rms = 0.32f,
             isSpeechCandidate = true,
             isVoicedSpeech = true,
             isTransientImpulse = false,
