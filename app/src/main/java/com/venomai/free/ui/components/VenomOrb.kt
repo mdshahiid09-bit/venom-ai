@@ -37,6 +37,11 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.delay
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -95,24 +100,40 @@ fun VenomOrb(
         LiveConnectionState.IDLE -> 0.78f
     }
 
-    // Unconditional monotonic frame-driven animation clock (never stalls across recompositions or wraps at 360°)
-    var elapsedSeconds by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(isResumed, lowPowerMode, isPreview) {
+    // Passive sticky battery temperature monitor (reads once every 15s, zero permissions, auto-throttles >= 39°C)
+    val context = LocalContext.current
+    var batteryTempC by remember { mutableFloatStateOf(30f) }
+    LaunchedEffect(isResumed) {
+        if (!isResumed) return@LaunchedEffect
+        while (true) {
+            val intent = runCatching {
+                context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            }.getOrNull()
+            val tenths = intent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 300) ?: 300
+            batteryTempC = (tenths / 10f).coerceIn(10f, 70f)
+            delay(15_000L)
+        }
+    }
+
+    // Adaptive thermal-safe animation clock (deferred to Canvas draw phase -> 0 per-frame recompositions!)
+    val elapsedState = remember { mutableFloatStateOf(0f) }
+    val minStepSec = ThermalOrbFpsPolicy.resolveOrbMinStepSec(
+        lowPowerMode = lowPowerMode,
+        isPreview = isPreview,
+        connectionState = connectionState,
+        batteryTempC = batteryTempC
+    )
+    LaunchedEffect(isResumed, minStepSec, speedMultiplier) {
         if (!isResumed) return@LaunchedEffect
         var lastNanos = 0L
         var accSec = 0f
-        val minStepSec = when {
-            lowPowerMode -> 0.050f // ~20fps smooth throttled in Ultra Battery Saver (never frozen)
-            isPreview -> 0.032f    // ~30fps smooth in 30-orb gallery grid
-            else -> 0f             // full 60–120fps on HomeScreen & main preview
-        }
         while (true) {
             withFrameNanos { frameNanos ->
                 if (lastNanos != 0L) {
                     val dt = ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.08f)
                     accSec += dt
                     if (accSec >= minStepSec) {
-                        elapsedSeconds += accSec * speedMultiplier
+                        elapsedState.floatValue += accSec * speedMultiplier
                         accSec = 0f
                     }
                 }
@@ -120,9 +141,6 @@ fun VenomOrb(
             }
         }
     }
-
-    val phase = (elapsedSeconds * 58f) % 360f
-    val breathe = (sin(elapsedSeconds * 2.5f) + 1f) * 0.5f
 
     val stateAccent by animateColorAsState(
         targetValue = when (connectionState) {
@@ -151,25 +169,31 @@ fun VenomOrb(
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.size(orbSize)) {
+            val elapsedSeconds = elapsedState.floatValue
+            val phase = (elapsedSeconds * 58f) % 360f
+            val breathe = (sin(elapsedSeconds * 2.5f) + 1f) * 0.5f
             val center = Offset(size.width / 2f, size.height / 2f)
             val baseRadius = size.minDimension * 0.365f
             val dynamicScale = 1f + (smoothAmp * 0.13f) + (breathe * 0.032f)
 
-            // Grounded soft glow shadow (skipped only if Ultra Battery Saver explicitly pauses particles)
+            // Hardware-accelerated radial glow (replaces heavy per-frame native BlurMaskFilter -> 0 allocations!)
             if (!pauseParticles) {
-                drawIntoCanvas { canvas ->
-                    shadowPaint.color = stateAccent.copy(alpha = 0.24f + smoothAmp * 0.18f).toArgb()
-                    shadowPaint.maskFilter = BlurMaskFilter(
-                        (baseRadius * 0.36f).coerceAtLeast(8f),
-                        BlurMaskFilter.Blur.NORMAL
-                    )
-                    canvas.nativeCanvas.drawCircle(
-                        center.x,
-                        center.y + baseRadius * 0.10f,
-                        baseRadius * dynamicScale * 1.04f,
-                        shadowPaint
-                    )
-                }
+                val glowAlpha = (0.28f + smoothAmp * 0.20f).coerceIn(0f, 0.60f)
+                val glowCenter = Offset(center.x, center.y + baseRadius * 0.08f)
+                val glowRadius = baseRadius * dynamicScale * 1.38f
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            stateAccent.copy(alpha = glowAlpha),
+                            stateAccent.copy(alpha = glowAlpha * 0.38f),
+                            Color.Transparent
+                        ),
+                        center = glowCenter,
+                        radius = glowRadius
+                    ),
+                    radius = glowRadius,
+                    center = glowCenter
+                )
             }
 
             // Live voice-reactive expanding aura & soundwave ripples on HomeScreen & main preview

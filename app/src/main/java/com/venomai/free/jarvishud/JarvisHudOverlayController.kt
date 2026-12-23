@@ -82,6 +82,68 @@ object JarvisHudOverlayController {
     private var unlockPillLifecycleOwner: OverlayLifecycleOwner? = null
     private var unlockPillParams: WindowManager.LayoutParams? = null
     private var autoFadeJob: Job? = null
+    private val isAiSpeaking = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val isWorkActive = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    fun notifySpeechState(speaking: Boolean) {
+        isAiSpeaking.set(speaking)
+    }
+
+    fun notifyWorkActive(active: Boolean) {
+        isWorkActive.set(active)
+    }
+
+    fun updateDeepScanProgress(
+        context: Context,
+        event: com.venomai.free.guardian.DeepScanStageEvent,
+        isAppInForeground: Boolean = false
+    ) {
+        val isDone = event.stage == com.venomai.free.guardian.DeepScanStage.COMPLETED
+        isWorkActive.set(!isDone)
+        val report = if (isDone) com.venomai.free.guardian.DeepPhoneScannerEngine.lastReportFlow.value else null
+        val bodyText = if (report != null) {
+            buildString {
+                report.healthScore?.let { hs ->
+                    appendLine("Health Score: ${hs.score}/100 (${hs.grade})")
+                }
+                appendLine("Files Scanned: ${report.totalFilesScanned} | Large: ${report.largeFiles.size} | APKs: ${report.leftoverApks.size}")
+                append("Duplicates: ${report.duplicateGroups.size} groups (${com.venomai.free.guardian.DeepScanSelectionHelper.formatBytesHuman(report.totalWastedBytes)} wasted)")
+            }
+        } else {
+            buildString {
+                appendLine("Stage: ${event.stage.label} (${event.progressPct}%)")
+                append(event.summary)
+                if (event.metricsSnapshot.isNotBlank()) {
+                    appendLine()
+                    append(event.metricsSnapshot)
+                }
+            }
+        }
+        val card = JarvisHudCardData(
+            id = "scan_live_active",
+            type = JarvisHudCardType.SYSTEM_INFO,
+            title = if (isDone) "Deep Phone Scan Complete" else "Deep Phone Scan • ${event.progressPct}%",
+            subtitle = if (isDone) "REAL-TIME HEALTH REPORT" else event.stage.label.uppercase(),
+            body = bodyText.take(460),
+            timestampMs = System.currentTimeMillis()
+        )
+        JarvisHudRepository.setSpotlightOverride(JarvisHudCardType.SYSTEM_INFO)
+        showCard(context, card, isAppInForeground = isAppInForeground)
+    }
+
+    fun showDeepScanStarted(context: Context, isAppInForeground: Boolean = false) {
+        isWorkActive.set(true)
+        val card = JarvisHudCardData(
+            id = "scan_live_${System.currentTimeMillis()}",
+            type = JarvisHudCardType.SYSTEM_INFO,
+            title = "Deep Phone Scan",
+            subtitle = "LIVE REAL-TIME SCAN RUNNING",
+            body = "Scanning storage, junk, duplicates, and device health in real time...",
+            timestampMs = System.currentTimeMillis()
+        )
+        JarvisHudRepository.setSpotlightOverride(JarvisHudCardType.SYSTEM_INFO)
+        showCard(context, card, isAppInForeground = isAppInForeground)
+    }
     private var liveRefreshJob: Job? = null
 
     private val sessionToken = AtomicLong(0L)
@@ -496,6 +558,9 @@ object JarvisHudOverlayController {
         isAppInForeground: Boolean = false,
         forceImmediate: Boolean = false
     ) {
+        // STRICT V5 3-TRIGGER LOCK: Never open floating HUD on normal conversation replies.
+        return
+        @Suppress("UNREACHABLE_CODE")
         val now = System.currentTimeMillis()
         if (!forceImmediate && now - lastAiPushMs < 380L) return
         val card = JarvisHudCardClassifier.fromAiResponse(text) ?: return
@@ -521,7 +586,7 @@ object JarvisHudOverlayController {
     ) {
         val baseCard = JarvisHudCardClassifier.fromWebGrounding(searchQueries, sources, summaryText) ?: return
         val card = baseCard.copy(isResolvingMedia = true)
-        JarvisHudRepository.setSpotlightOverride(null)
+        JarvisHudRepository.setSpotlightOverride(JarvisHudCardType.WEB_SEARCH)
         JarvisHudRepository.setWebIntel(card)
         showCard(context, card, isAppInForeground = isAppInForeground)
         resolveAndAttachMediaAsync(card.id, card.title, sources)
@@ -533,7 +598,12 @@ object JarvisHudOverlayController {
         sources: List<SearchSourceLink>
     ) {
         scope.launch(Dispatchers.IO) {
-            val media = JarvisHudLiveDataEngine.resolveWebIntelMedia(query, sources)
+            isWorkActive.set(true)
+            val media = try {
+                JarvisHudLiveDataEngine.resolveWebIntelMedia(query, sources)
+            } finally {
+                isWorkActive.set(false)
+            }
 
             fun applyMedia(existing: JarvisHudCardData): JarvisHudCardData {
                 val upgradedSources = if (media.resolvedUrl.isNotBlank() && media.resolvedDomain.isNotBlank()) {
@@ -625,24 +695,63 @@ object JarvisHudOverlayController {
         isError: Boolean,
         isAppInForeground: Boolean = false
     ) {
+        // STRICT V5 3-TRIGGER LOCK: Only deep_phone_scan, web_search_tool, and get_exact_location may open HUD.
+        if (!JarvisHudV5Policy.isStrictV5Tool(toolName)) return
+
+        val cleanTool = toolName.trim().lowercase()
         val baseCard = JarvisHudCardClassifier.fromToolResult(
             toolName = toolName,
             args = args,
             responseText = responseText,
             chatNotice = chatNotice,
             isError = isError
-        ) ?: return
+        ) ?: when (cleanTool) {
+            "deep_phone_scan" -> {
+                val summaryLines = responseText.lines().map { it.trim() }.filter { it.isNotBlank() }.take(6)
+                JarvisHudCardData(
+                    id = "scan_${System.currentTimeMillis()}",
+                    type = JarvisHudCardType.SYSTEM_INFO,
+                    title = "Deep Phone Scan Report",
+                    subtitle = if (isError) "SCAN WARNING" else "REAL-TIME HEALTH CHECK",
+                    body = summaryLines.joinToString("\n").take(460).ifBlank { chatNotice.ifBlank { "Deep scan completed." } },
+                    timestampMs = System.currentTimeMillis()
+                )
+            }
+            "web_search_tool" -> {
+                val q = args["query"].orEmpty().ifBlank { chatNotice.ifBlank { "Web Search" } }
+                val cleaned = JarvisHudV5Policy.cleanWebSummaryForHud(responseText)
+                val bodyText = buildString {
+                    if (cleaned.headline.isNotBlank()) append(cleaned.headline)
+                    cleaned.bullets.forEach { b ->
+                        if (isNotEmpty()) append("\n• ") else append("• ")
+                        append(b)
+                    }
+                }.ifBlank { responseText.take(420) }
+                JarvisHudCardData(
+                    id = "web_${System.currentTimeMillis()}",
+                    type = JarvisHudCardType.WEB_SEARCH,
+                    title = q.take(80),
+                    subtitle = "WEB SEARCH RESULTS",
+                    body = bodyText,
+                    isResolvingMedia = true,
+                    timestampMs = System.currentTimeMillis()
+                )
+            }
+            else -> return
+        }
         val card = if (baseCard.type == JarvisHudCardType.WEB_SEARCH) {
             baseCard.copy(isResolvingMedia = true)
         } else {
             baseCard
         }
-        JarvisHudRepository.setSpotlightOverride(null)
+        JarvisHudRepository.setSpotlightOverride(card.type)
         if (card.type == JarvisHudCardType.WEB_SEARCH) {
             JarvisHudRepository.setWebIntel(card)
             resolveAndAttachMediaAsync(card.id, card.title, card.sources)
         }
         if (card.type == JarvisHudCardType.SYSTEM_INFO) {
+            val scanRunning = com.venomai.free.guardian.DeepPhoneScannerEngine.progressFlow.value.isRunning
+            isWorkActive.set(scanRunning)
             scope.launch(Dispatchers.IO) {
                 val hist = JarvisHudRepository.telemetryFlow.value.pingHistory
                 val ping = JarvisHudLiveDataEngine.measurePingMs()
@@ -663,9 +772,16 @@ object JarvisHudOverlayController {
         JarvisHudRepository.init(appCtx)
         val cfg = JarvisHudRepository.configFlow.value
         if (!cfg.hudEnabled) return
-        if (!cfg.isCardTypeEnabled(card.type)) return
+        // Final strict V5 3-trigger gate: only WEB_SEARCH, LOCATION, and SYSTEM_INFO (Deep Phone Scan)
+        val allowedV5Types = setOf(
+            JarvisHudCardType.WEB_SEARCH,
+            JarvisHudCardType.LOCATION,
+            JarvisHudCardType.SYSTEM_INFO
+        )
+        if (card.type !in allowedV5Types) return
+        // Strict V5 Guarantee: Deep Phone Scan, Web Search & Exact Location ALWAYS display when HUD is ON.
         if (cfg.pauseOnThermalWarning && isThermalPaused) return
-        if (!cfg.showOverOtherApps && !isAppInForeground) return
+        // Strict V5 Wake Word guarantee: overlay permission + hudEnabled suffices for the 3 locked triggers
         if (!canDrawOverlay(appCtx) || isDeviceLocked(appCtx)) return
 
         val cur = JarvisHudRepository.activeCardFlow.value
@@ -897,26 +1013,37 @@ object JarvisHudOverlayController {
         autoFadeJob?.cancel()
         _fadeProgressFlow.value = 1f
         if (card.isPinned || cfg.autoFadeSeconds <= 0) return
-        val phase = JarvisHudRepository.assistantPhaseFlow.value
-        if (phase != JarvisAssistantPhase.IDLE && phase != JarvisAssistantPhase.ERROR) return
-
-        val totalMs = cfg.autoFadeSeconds * 1000L
+        val settleMs = JarvisHudV5Policy.SMART_DISMISS_SETTLE_MS
+        val fadeMs = 1_200L
         autoFadeJob = scope.launch {
-            val startMs = System.currentTimeMillis()
-            while (true) {
-                val livePhase = JarvisHudRepository.assistantPhaseFlow.value
-                if (livePhase != JarvisAssistantPhase.IDLE && livePhase != JarvisAssistantPhase.ERROR) {
+            var holdElapsed = 0L
+            while (JarvisHudV5Policy.shouldHoldHudVisible(
+                    isAiSpeaking = isAiSpeaking.get(),
+                    isWorkActive = isWorkActive.get(),
+                    holdElapsedMs = holdElapsed
+                )
+            ) {
+                _fadeProgressFlow.value = 1f
+                delay(150L)
+                holdElapsed += 150L
+            }
+            // Brief settle beat after BOTH speech AND search/scan finish
+            delay(settleMs)
+            var fadeElapsed = 0L
+            while (fadeElapsed < fadeMs) {
+                if (isAiSpeaking.get() || isWorkActive.get()) {
                     _fadeProgressFlow.value = 1f
-                    return@launch
+                    delay(150L)
+                    holdElapsed += 150L
+                    if (holdElapsed >= JarvisHudV5Policy.SMART_DISMISS_MAX_HOLD_MS) break
+                    continue
                 }
-                val elapsed = System.currentTimeMillis() - startMs
-                _fadeProgressFlow.value = ((totalMs - elapsed).toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
-                if (elapsed >= totalMs) break
+                _fadeProgressFlow.value = ((fadeMs - fadeElapsed).toFloat() / fadeMs.toFloat()).coerceIn(0f, 1f)
                 delay(50L)
+                fadeElapsed += 50L
             }
-            if (sessionToken.get() == token && JarvisHudRepository.activeCardFlow.value?.isPinned != true) {
-                dismiss("auto_fade")
-            }
+            dismiss("auto_fade_after_speech_and_work")
+        
         }
     }
 

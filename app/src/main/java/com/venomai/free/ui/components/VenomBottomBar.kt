@@ -58,16 +58,21 @@ fun VenomBottomBar(
         connectionState == LiveConnectionState.THINKING ||
         connectionState == LiveConnectionState.SPEAKING
 
-    val infinite = rememberInfiniteTransition(label = "clayMicGlow")
-    val pulseScale by infinite.animateFloat(
-        initialValue = 1.0f,
-        targetValue = 1.24f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1050),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "clayPulse"
-    )
+    val pulseScale = if (ThermalOrbFpsPolicy.shouldAnimateBottomMicGlow(isLive)) {
+        val infinite = rememberInfiniteTransition(label = "clayMicGlow")
+        val animated by infinite.animateFloat(
+            initialValue = 1.0f,
+            targetValue = 1.24f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1050),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "clayPulse"
+        )
+        animated
+    } else {
+        1.0f
+    }
 
     Box(
         modifier = modifier

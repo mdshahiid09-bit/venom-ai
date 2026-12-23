@@ -667,14 +667,18 @@ fun WebIntelSpotlightPanel(
         }
         JarvisHudLiveDataEngine.dedupeImagePairs(rawPairs, JarvisHudFloatingLayoutHelper.MAX_CAROUSEL_IMAGES)
     }
-    val galleryUrls = remember(imagePairs) { imagePairs.map { it.first } }
+    var failedUrls by remember(card?.id) { mutableStateOf<Set<String>>(emptySet()) }
+    val galleryUrls = remember(imagePairs, failedUrls) {
+        imagePairs.map { it.first }.filterNot { it in failedUrls }
+    }
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { galleryUrls.size.coerceAtLeast(1) })
     val safeIndex = pagerState.currentPage.coerceIn(0, (galleryUrls.size - 1).coerceAtLeast(0))
-    val activeSourceUrl = imagePairs.getOrNull(safeIndex)?.second?.ifBlank { card?.primaryUrl.orEmpty() }
+    val activeSourceUrl = imagePairs.firstOrNull { it.first == galleryUrls.getOrNull(safeIndex) }?.second
+        ?.ifBlank { card?.primaryUrl.orEmpty() }
         ?: card?.primaryUrl.orEmpty()
     val dotCount = JarvisHudFloatingLayoutHelper.dotIndicatorCount(galleryUrls.size)
 
-    // Preload current + adjacent images into LRU bitmap map
+    // Preload current + adjacent images into LRU bitmap map; prune dead URLs automatically
     var bitmapMap by remember(card?.id) { mutableStateOf<Map<String, Bitmap>>(emptyMap()) }
     LaunchedEffect(galleryUrls, safeIndex) {
         val toLoad = listOfNotNull(
@@ -683,10 +687,12 @@ fun WebIntelSpotlightPanel(
             galleryUrls.getOrNull(safeIndex - 1)
         ).distinct()
         toLoad.forEach { url ->
-            if (!bitmapMap.containsKey(url)) {
+            if (!bitmapMap.containsKey(url) && url !in failedUrls) {
                 val loaded = JarvisHudLiveDataEngine.loadThumbnail(url)
                 if (loaded != null) {
                     bitmapMap = bitmapMap + (url to loaded)
+                } else {
+                    failedUrls = failedUrls + url
                 }
             }
         }
@@ -760,8 +766,17 @@ fun WebIntelSpotlightPanel(
                         val pageUrl = galleryUrls[page]
                         var pageBmp by remember(pageUrl) { mutableStateOf(bitmapMap[pageUrl]) }
                         LaunchedEffect(pageUrl, bitmapMap[pageUrl]) {
-                            pageBmp = bitmapMap[pageUrl] ?: JarvisHudLiveDataEngine.loadThumbnail(pageUrl)?.also { loaded ->
-                                bitmapMap = bitmapMap + (pageUrl to loaded)
+                            val cached = bitmapMap[pageUrl]
+                            if (cached != null) {
+                                pageBmp = cached
+                            } else {
+                                val loaded = JarvisHudLiveDataEngine.loadThumbnail(pageUrl)
+                                if (loaded != null) {
+                                    bitmapMap = bitmapMap + (pageUrl to loaded)
+                                    pageBmp = loaded
+                                } else {
+                                    failedUrls = failedUrls + pageUrl
+                                }
                             }
                         }
                         Box(
@@ -778,7 +793,7 @@ fun WebIntelSpotlightPanel(
                                 Image(
                                     bitmap = bmp.asImageBitmap(),
                                     contentDescription = card?.title,
-                                    contentScale = ContentScale.Crop,
+                                    contentScale = ContentScale.Fit,
                                     alignment = Alignment.TopCenter,
                                     modifier = Modifier.fillMaxSize()
                                 )
@@ -1866,7 +1881,7 @@ fun JarvisComponentGridContent(
                             .clip(RoundedCornerShape(8.dp))
                             .border(0.8.dp, primary.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
                     ) {
-                        Image(bitmap = bmp.asImageBitmap(), contentDescription = wi?.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        Image(bitmap = bmp.asImageBitmap(), contentDescription = wi?.title, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
                     }
                     Spacer(modifier = Modifier.height(5.dp))
                     Text(
@@ -2339,7 +2354,7 @@ fun JarvisHudCardSurface(
                             Image(
                                 bitmap = thumb.asImageBitmap(),
                                 contentDescription = card.title,
-                                contentScale = ContentScale.Crop,
+                                contentScale = ContentScale.Fit,
                                 modifier = Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)).border(1.dp, primary.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
                             )
                         card.type == JarvisHudCardType.WEB_SEARCH ->

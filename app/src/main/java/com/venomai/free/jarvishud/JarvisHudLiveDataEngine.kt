@@ -653,7 +653,7 @@ object JarvisHudLiveDataEngine {
         }
 
         // 2) Try grounded source URLs (follows Vertex grounding redirects to real publisher pages)
-        for (src in sources.take(4)) {
+        for (src in sources.take(6)) {
             val url = sanitizeHttpsUrl(src.url)
             if (url.isBlank()) continue
             runCatching {
@@ -700,12 +700,24 @@ object JarvisHudLiveDataEngine {
             maxCount = JarvisHudFloatingLayoutHelper.MAX_CAROUSEL_IMAGES
         )
 
+        val cleanGalleryUrls = JarvisHudV5Policy.normalizeHudGalleryUrls(
+            finalPairs.map { it.first },
+            maxCount = JarvisHudV5Policy.MAX_GALLERY_IMAGES
+        )
+        val cleanedSummary = JarvisHudV5Policy.cleanWebSummaryForHud(wikiHit?.resolvedSummary.orEmpty())
+        val finalSummaryText = buildString {
+            if (cleanedSummary.headline.isNotBlank()) append(cleanedSummary.headline)
+            cleanedSummary.bullets.forEach { b ->
+                if (isNotEmpty()) append("\n• ") else append("• ")
+                append(b)
+            }
+        }
         WebIntelMediaResult(
-            imageUrl = finalPairs.firstOrNull()?.first.orEmpty(),
-            imageUrls = finalPairs.map { it.first },
-            imageSourceUrls = finalPairs.map { it.second },
+            imageUrl = cleanGalleryUrls.firstOrNull().orEmpty(),
+            imageUrls = cleanGalleryUrls,
+            imageSourceUrls = finalPairs.filter { it.first in cleanGalleryUrls }.map { it.second },
             resolvedTitle = wikiHit?.resolvedTitle.orEmpty(),
-            resolvedSummary = wikiHit?.resolvedSummary.orEmpty(),
+            resolvedSummary = finalSummaryText,
             resolvedUrl = wikiHit?.resolvedUrl?.ifBlank { firstResolvedUrl } ?: firstResolvedUrl,
             resolvedDomain = wikiHit?.resolvedDomain?.ifBlank { firstResolvedDomain } ?: firstResolvedDomain
         )
@@ -844,26 +856,54 @@ object JarvisHudLiveDataEngine {
     /**
      * Bounded OkHttp + LRU in-memory bitmap loader for live article thumbnails (HTTPS only, zero OOM risk).
      */
+    private fun fetchImageBytesAttempt(url: String, userAgent: String, referer: String?): ByteArray? {
+        return runCatching {
+            val builder = Request.Builder()
+                .url(url)
+                .header("User-Agent", userAgent)
+                .header("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8")
+                .header("Accept-Language", "en-US,en;q=0.9")
+            if (!referer.isNullOrBlank()) {
+                builder.header("Referer", referer)
+            }
+            httpClient.newCall(builder.get().build()).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val ctype = resp.header("Content-Type").orEmpty().lowercase()
+                if (ctype.startsWith("text/") || ctype.contains("json")) return@use null
+                val len = resp.body?.contentLength() ?: -1L
+                if (len > 8_000_000L) return@use null
+                val data = resp.body?.bytes() ?: return@use null
+                if (data.isEmpty() || data.size > 8_000_000) return@use null
+                data
+            }
+        }.getOrNull()
+    }
+
     suspend fun loadThumbnail(url: String): Bitmap? = withContext(Dispatchers.IO) {
         val clean = sanitizeHttpsUrl(url)
         if (clean.isBlank()) return@withContext null
         synchronized(thumbnailCache) {
             thumbnailCache.get(clean)?.let { return@withContext it }
         }
-        val bytes = runCatching {
-            httpClient.newCall(
-                Request.Builder()
-                    .url(clean)
-                    .header("User-Agent", BROWSER_USER_AGENT)
-                    .get()
-                    .build()
-            ).execute().use { resp ->
-                if (!resp.isSuccessful) return@use null
-                val len = resp.body?.contentLength() ?: 0L
-                if (len > 5_000_000L) return@use null
-                resp.body?.bytes()
-            }
-        }.getOrNull() ?: return@withContext null
+        val uri = runCatching { java.net.URI(clean) }.getOrNull()
+        val host = uri?.host.orEmpty().lowercase()
+        val origin = if (uri != null && uri.scheme != null && uri.host != null) {
+            "${uri.scheme}://${uri.host}/"
+        } else null
+        val isWikimedia = host.contains("wikimedia.org") || host.contains("wikipedia.org")
+        val primaryUa = if (isWikimedia) {
+            "VenomAI-Android/1.0 (https://github.com/mdshahiid09-bit/venom-ai)"
+        } else {
+            BROWSER_USER_AGENT
+        }
+        val bytes = fetchImageBytesAttempt(clean, primaryUa, origin)
+            ?: fetchImageBytesAttempt(clean, primaryUa, null)
+            ?: fetchImageBytesAttempt(
+                clean,
+                if (isWikimedia) BROWSER_USER_AGENT else "VenomAI-Android/1.0 (https://github.com/mdshahiid09-bit/venom-ai)",
+                null
+            )
+            ?: return@withContext null
 
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)

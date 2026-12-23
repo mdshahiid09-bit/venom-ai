@@ -126,18 +126,10 @@ class ClayDrawable(
             val darkShadowColor = ClayColors.ShadowDark
             val lightHighlightColor = ClayColors.HighlightLight
 
-            // 1. Outer soft shadows (inverted when pressed)
+            // 1. Outer soft shadows (reuses cached BlurMaskFilter -> zero per-frame native allocations)
             drawIntoCanvas { canvas ->
-                val darkPaint = Paint().apply {
-                    isAntiAlias = true
-                    color = darkShadowColor.toArgb()
-                    maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
-                }
-                val lightPaint = Paint().apply {
-                    isAntiAlias = true
-                    color = lightHighlightColor.toArgb()
-                    maskFilter = BlurMaskFilter(blurPx * 0.9f, BlurMaskFilter.Blur.NORMAL)
-                }
+                val darkPaint = ClayBlurCache.obtainPaint(darkShadowColor.toArgb(), blurPx)
+                val lightPaint = ClayBlurCache.obtainPaint(lightHighlightColor.toArgb(), blurPx * 0.9f)
 
                 val shift = if (isPressed) depthPx * 0.35f else depthPx * 0.72f
                 if (!isPressed) {
@@ -313,5 +305,24 @@ fun ClayPastelBackground(
             )
         }
         content()
+    }
+}
+
+private object ClayBlurCache {
+    private val filterCache = java.util.concurrent.ConcurrentHashMap<Int, BlurMaskFilter>()
+    private val paintCache = java.util.concurrent.ConcurrentHashMap<Long, Paint>()
+
+    fun obtainPaint(colorArgb: Int, blurPx: Float): Paint {
+        val quantizedBlur = blurPx.toInt().coerceIn(4, 120)
+        val key = (colorArgb.toLong() shl 16) xor quantizedBlur.toLong()
+        return paintCache.getOrPut(key) {
+            val filter = filterCache.getOrPut(quantizedBlur) {
+                BlurMaskFilter(quantizedBlur.toFloat(), BlurMaskFilter.Blur.NORMAL)
+            }
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = colorArgb
+                maskFilter = filter
+            }
+        }
     }
 }

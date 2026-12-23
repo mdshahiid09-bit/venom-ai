@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import java.io.File
@@ -131,8 +132,8 @@ class DeepScanNarrationCoalescer {
         fun buildDynamicNarrationPrompt(event: DeepScanStageEvent): String {
             return "Live phone diagnostic milestone [${event.stage.label}, ${event.progressPct}%]: " +
                 "${event.summary}. Exact metrics: ${event.metricsSnapshot}. " +
-                "Give ONE brief, warm, natural status update matching the user's active language, mood, and persona — " +
-                "mention exact numbers naturally, vary your phrasing, max 1-2 short sentences."
+                "Speak ONE brief, natural, real-time status update right now in the user's active language (Hinglish female voice if Hinglish) — " +
+                "mention exact live numbers naturally without robotic filler, max 1-2 short sentences."
         }
     }
 }
@@ -633,6 +634,27 @@ object DeepPhoneScannerEngine {
         } else {
             true
         }
+    }
+
+    private val scanScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + Dispatchers.IO
+    )
+    @Volatile
+    private var activeScanJob: kotlinx.coroutines.Job? = null
+
+    /**
+     * Non-blocking Deep Phone Scan launcher (PR 5.4).
+     * Returns immediately (<20ms) so Gemini Live receives sendToolResponses right away
+     * and can greet the user + speak every live stageEvents milestone in real time.
+     */
+    fun startDeepScanAsync(context: Context): Boolean {
+        val existing = activeScanJob
+        if (existing != null && existing.isActive) return false
+        val appCtx = context.applicationContext
+        activeScanJob = scanScope.launch {
+            runCatching { runDeepScan(appCtx) }
+        }
+        return true
     }
 
     suspend fun runDeepScan(context: Context): DeepScanReport = withContext(Dispatchers.IO) {
