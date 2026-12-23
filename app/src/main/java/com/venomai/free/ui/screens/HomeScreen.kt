@@ -75,6 +75,7 @@ fun HomeScreen(
     uiState: VenomUiState,
     onOpenMenu: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenShortcuts: () -> Unit = {},
     onOpenOwnerVoiceId: () -> Unit = {},
     onOrbTap: () -> Unit,
     onToggleMute: () -> Unit,
@@ -290,6 +291,14 @@ fun HomeScreen(
                         )
                     }
                 }
+
+                ClayCircleIconButton(
+                    iconRes = R.drawable.ic_shortcuts_grid,
+                    contentDescription = "Shortcuts",
+                    tint = ClayColors.AccentBlue,
+                    color = ClayColors.UserBubbleSky,
+                    onClick = onOpenShortcuts
+                )
 
                 ClayCircleIconButton(
                     iconRes = R.drawable.ic_spark,

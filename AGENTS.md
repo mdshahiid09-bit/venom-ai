@@ -724,3 +724,16 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
   2. `VenomViewModelVoiceAndChat.kt` & `ScreenVisionSessionBridge.kt`: Screen Vision polled at `5s-20s` (Main App) and `2.5s-12s` (Wake Word) and dumped 2.4KB UI text on every frame. Upgraded to `ThermalVisionCadencePolicy` (`1.1s` smooth active capture when cool `<37.5C`, progressive throttling `37.5-41.5C`, automatic safe pause `>=41.5C`, and app-change/5s UI summary rate-limiting) + `700ms` fresh screenshot window in `VenomAccessibilityService.kt`.
 - **Safety Preserved:** Zero existing `ScreenVisionPrivacyGuard`, `ThermalCoolingEngine`, `EdgeVisionOverlayController`, or `AdvanceBrainRuntime` logic removed.
 - **Test Status:** Pure-JVM `ThermalVisionCadencePolicyTest` added; real-device test **NOT TESTED** yet by agent.
+
+## Voice Identity Shield & Anti-Mimicry Hardening (v1.0.416 / Build 417)
+- Added `VoiceIdentityShieldPolicy.kt` + `VoiceIdentityShieldPolicyTest.kt`, enabled `contextWindowCompression` (`slidingWindow`) in `GeminiLiveClient.kt`, pinned Immutable Voice Identity Lock in `GeminiLiveClient.kt` + `SystemPromptEngine.kt`, cleared stale `currentTurnUserTranscript` on turn/session end, and wired instant voice re-anchor (`"reset voice"`, `"apni aawaz theek karo"`, `"meri aawaz mein bol rahi ho"`).
+- **Test Status:** **REAL-DEVICE PASS ✓** (verified by owner on physical device alongside v1.0.415 Live Camera & Screen Vision).
+
+## Home Header SHORTCUTS Button & Full-Screen Shortcuts Hub (v1.0.417 / Build 418)
+- **Home Screen Header (`HomeScreen.kt`, `ic_shortcuts_grid.xml`):** Added compact light-blue neumorphic `ClayCircleIconButton` with 4-squares grid vector icon immediately right of the live timer pill (`00:01`) and left of the Sparkle (`ic_spark`) Live Camera button, preserving 100% of existing Home Screen layout, spacing, orb, waveform, and bottom bar.
+- **Full-Screen Shortcuts Hub (`ShortcutsHubScreen.kt`, `ShortcutsCatalog.kt`, `ShortcutsStore.kt`, `AppScreen.ShortcutsHubSection`):**
+  - Minimal 4-shortcut default start (`Voice Studio`, `Girlfriend Mode`, `Venom Lab`, `Venom Notes`).
+  - Live search bar with instant quick-jump + 1-tap `+ Pin` across 36 navigable app sections.
+  - `+ Add Custom Shortcut` dialog supporting both **App Sections** (36 targets) and **Custom Voice Commands** (1-tap live execution on Home), plus Edit Mode (reorder, edit, delete, reset defaults) with local `SharedPreferences` JSON persistence.
+- **Zero-Tamper Integrity:** 0 locked zones modified (50/50 SHA-256 hashes intact).
+- **Test Status:** Pure-JVM `ShortcutsCatalogTest` added for CI verification; real-device test **NOT TESTED** yet by agent.
