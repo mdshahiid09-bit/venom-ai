@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
   "policy": "ZERO_TAMPER_MAX_STRICT",
-  "updated_at_utc": "2026-12-23T17:10:04Z",
+  "updated_at_utc": "2026-12-23T22:57:42Z",
   "app_version": {
-    "version_name": "1.0.424",
-    "version_code": 425
+    "version_name": "1.0.431",
+    "version_code": 432
   },
   "unlock_tag_format": "[unlock:<zone_id>]",
   "hard_locked_directories": [
@@ -22,13 +22,13 @@
   },
   "summary": {
     "zone_count": 11,
-    "locked_file_entries": 49
+    "locked_file_entries": 50
   },
   "zones": {
     "firebase_rtdb": {
       "status": "LOCKED",
       "description": "Firebase Realtime Database schema, paths, repository, and remote tool policy gates",
-      "locked_version": "1.0.411",
+      "locked_version": "1.0.431",
       "tests": [
         "RealtimeAdminPhaseBTest",
         "RealtimeAdminPhaseCTest"
@@ -64,7 +64,7 @@
     "security_and_licensing": {
       "status": "LOCKED",
       "description": "Plan entitlements, license vault crypto, customer license models, and encrypted storage",
-      "locked_version": "1.0.411",
+      "locked_version": "1.0.431",
       "tests": [
         "PlanEntitlementEngineTest",
         "MasterAdminAccessTest"
@@ -100,7 +100,7 @@
     "voice_and_hinglish_lock": {
       "status": "LOCKED",
       "description": "14 female-only voices, 100% Hinglish default, 3-layer noise filter, and female self-pronouns",
-      "locked_version": "1.0.416",
+      "locked_version": "1.0.431",
       "tests": [
         "VoiceCatalogTest",
         "NoiseTranscriptFilterTest",
@@ -137,7 +137,7 @@
     "exact_location": {
       "status": "LOCKED",
       "description": "Indoor NETWORK-first exact location resolver, 10m LastKnown fallback, and Bihar/Indian phonetic hints",
-      "locked_version": "1.0.411",
+      "locked_version": "1.0.431",
       "tests": [],
       "files": {
         "app/src/main/java/com/venomai/free/data/tools/ExactLocationResolver.kt": {
@@ -155,7 +155,7 @@
     "jarvis_hud_v5": {
       "status": "LOCKED",
       "description": "Strict 3-trigger JARVIS HUD V5 policy, renderer, live data engine, and dual-gate smart dismiss",
-      "locked_version": "1.0.411",
+      "locked_version": "1.0.431",
       "tests": [
         "JarvisHudV5PolicyTest",
         "JarvisHudClassifierTest"
@@ -196,7 +196,7 @@
     "deep_phone_scan": {
       "status": "LOCKED",
       "description": "Real-time deep phone storage, junk, duplicate SHA-256 scanner and glass card",
-      "locked_version": "1.0.411",
+      "locked_version": "1.0.431",
       "tests": [
         "HomeGuardianAndToolsTest"
       ],
@@ -216,7 +216,7 @@
     "accessibility_control": {
       "status": "LOCKED",
       "description": "Human-like AccessibilityService, Live Eyes sight, curved gestures, and 4 safety guardrails",
-      "locked_version": "1.0.415",
+      "locked_version": "1.0.431",
       "tests": [
         "AccessibilityControlPolicyTest",
         "ScreenVisionPrivacyGuardTest"
@@ -257,7 +257,7 @@
     "wakeword_engine": {
       "status": "LOCKED",
       "description": "Wake Word Foreground Service, overlay controller, Vosk engine, sleep/wake matchers, and mic policy",
-      "locked_version": "1.0.424",
+      "locked_version": "1.0.431",
       "tests": [
         "SleepWakeWordMatcherTest"
       ],
@@ -283,9 +283,9 @@
           "lines": 461
         },
         "app/src/main/java/com/venomai/free/data/wakeword/WakeWordForegroundService.kt": {
-          "sha256": "746302cbb5501e2976a0794717cd6cfdc402900f020bc04bc26049cd7f70421b",
-          "bytes": 107599,
-          "lines": 2114
+          "sha256": "bfc086f95e84c90e6804b3e0cb02901f65ce235e3447d73eb623aa559ff15190",
+          "bytes": 108721,
+          "lines": 2135
         },
         "app/src/main/java/com/venomai/free/data/wakeword/WakeWordMatcher.kt": {
           "sha256": "09f86128f6917dbb512d74b43bdeb514f5223635ffa4542244b58ea00cd27f21",
@@ -297,7 +297,7 @@
     "device_tools_core": {
       "status": "LOCKED",
       "description": "Core device tool executor, dynamic tool gateway/catalog, Gemini Live client, and ViewModel bridges",
-      "locked_version": "1.0.416",
+      "locked_version": "1.0.431",
       "tests": [
         "AllToolsBaselineRegistryTest",
         "HonestCommandExecutionTest"
@@ -343,7 +343,7 @@
     "thermal_cooling_ui": {
       "status": "LOCKED",
       "description": "Adaptive Orb FPS, hardware radial glow, cached Clay blur, and 39C auto-thermal throttle",
-      "locked_version": "1.0.411",
+      "locked_version": "1.0.431",
       "tests": [
         "ThermalOrbFpsPolicyTest"
       ],
@@ -373,7 +373,7 @@
     "docs_and_contracts": {
       "status": "LOCKED",
       "description": "Tool catalog documentation and Firebase RTDB schema contract",
-      "locked_version": "1.0.411",
+      "locked_version": "1.0.431",
       "tests": [],
       "files": {
         "docs/TOOLS.md": {
