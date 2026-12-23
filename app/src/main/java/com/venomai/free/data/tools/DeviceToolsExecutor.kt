@@ -3380,20 +3380,19 @@ class DeviceToolsExecutor(
                 ToolExecutionResult(text, p.currentStep, isError = false)
             }
             else -> {
-                try {
-                    val report = com.venomai.free.guardian.DeepPhoneScannerEngine.runDeepScan(appContext)
+                val started = com.venomai.free.guardian.DeepPhoneScannerEngine.startDeepScanAsync(appContext)
+                if (started) {
                     ToolExecutionResult(
-                        responseText = report.toCompactJsonSummary(),
-                        chatNotice = "Deep Scan: ${report.duplicateGroups.size} dupe groups",
+                        responseText = "LIVE DEEP PHONE SCAN STARTED IN REAL TIME. Immediately tell the user in 1 warm, short sentence (in their active language) that you have started their deep phone scan and will give live updates as each stage completes. Do NOT wait silently.",
+                        chatNotice = "Deep Scan started (live)",
                         isError = false
                     )
-                } catch (ce: kotlinx.coroutines.CancellationException) {
-                    ToolExecutionResult("Deep phone scan was cancelled by the user.", "Scan cancelled", isError = false)
-                } catch (e: Throwable) {
+                } else {
+                    val p = com.venomai.free.guardian.DeepPhoneScannerEngine.progressFlow.value
                     ToolExecutionResult(
-                        responseText = "Deep phone scan failed: ${e.message ?: "Unknown error"}. Check storage permissions.",
-                        chatNotice = "Deep scan failed",
-                        isError = true
+                        responseText = "Deep phone scan is already running right now at ${p.progressPct}% (${p.currentStep}). Tell the user briefly that the live scan is in progress.",
+                        chatNotice = "Deep Scan running (${p.progressPct}%)",
+                        isError = false
                     )
                 }
             }

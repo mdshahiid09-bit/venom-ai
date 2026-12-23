@@ -1698,6 +1698,12 @@ class WakeWordForegroundService : Service() {
         deepScanNarrationCoalescer.clear()
         deepScanNarrationJob = serviceScope.launch {
             com.venomai.free.guardian.DeepPhoneScannerEngine.stageEvents.collect { event ->
+                // Always push real-time progress to the floating JARVIS HUD card
+                com.venomai.free.jarvishud.JarvisHudOverlayController.updateDeepScanProgress(
+                    context = this@WakeWordForegroundService,
+                    event = event,
+                    isAppInForeground = false
+                )
                 val isMuted = com.venomai.free.guardian.DeepPhoneScannerEngine.progressFlow.value.narrationMuted
                 if (!liveSetupReady.get() || isSleepingTransition.get() || isPausedInOverlay.get()) return@collect
                 val toSpeak = deepScanNarrationCoalescer.submit(
@@ -1706,6 +1712,7 @@ class WakeWordForegroundService : Service() {
                     isMuted = isMuted
                 ) ?: return@collect
                 liveAiSpeaking.set(true)
+                com.venomai.free.jarvishud.JarvisHudOverlayController.notifySpeechState(true)
                 liveClient?.sendTextMessage(
                     com.venomai.free.guardian.DeepScanNarrationCoalescer.buildDynamicNarrationPrompt(toSpeak)
                 )

@@ -1033,17 +1033,42 @@ internal suspend fun VenomViewModel.executeUnifiedToolBatch(
                         com.venomai.free.jarvishud.JarvisHudOverlayController.showFromLocation(appContext, card)
                     }
                 } else {
-                    com.venomai.free.jarvishud.JarvisHudOverlayController.showFromToolResult(
-                        context = appContext,
-                        toolName = call.name,
-                        args = call.args.mapValues { (_, v) ->
-                            (v as? kotlinx.serialization.json.JsonPrimitive)?.content ?: v.toString()
-                        },
-                        responseText = res.responseText,
-                        chatNotice = res.chatNotice,
-                        isError = res.isError,
-                        isAppInForeground = true
-                    )
+                    if (call.name.equals("deep_phone_scan", ignoreCase = true)) {
+                        com.venomai.free.jarvishud.JarvisHudOverlayController.showDeepScanStarted(
+                            context = appContext,
+                            isAppInForeground = true
+                        )
+                        viewModelScope.launch {
+                            com.venomai.free.guardian.DeepPhoneScannerEngine.stageEvents.collect { ev ->
+                                com.venomai.free.jarvishud.JarvisHudOverlayController.updateDeepScanProgress(
+                                    context = appContext,
+                                    event = ev,
+                                    isAppInForeground = true
+                                )
+                                val muted = com.venomai.free.guardian.DeepPhoneScannerEngine.progressFlow.value.narrationMuted
+                                if (!muted && liveClient.isConnected()) {
+                                    liveClient.sendGuaranteedSpokenDirective(
+                                        com.venomai.free.guardian.DeepScanNarrationCoalescer.buildDynamicNarrationPrompt(ev)
+                                    )
+                                }
+                                if (ev.stage == com.venomai.free.guardian.DeepScanStage.COMPLETED) {
+                                    throw kotlinx.coroutines.CancellationException("deep_scan_completed")
+                                }
+                            }
+                        }
+                    } else {
+                        com.venomai.free.jarvishud.JarvisHudOverlayController.showFromToolResult(
+                            context = appContext,
+                            toolName = call.name,
+                            args = call.args.mapValues { (_, v) ->
+                                (v as? kotlinx.serialization.json.JsonPrimitive)?.content ?: v.toString()
+                            },
+                            responseText = res.responseText,
+                            chatNotice = res.chatNotice,
+                            isError = res.isError,
+                            isAppInForeground = true
+                        )
+                    }
                 }
                 com.venomai.free.jarvishud.JarvisHudRepository.recordMissionStepFinished(stepKey, res.isError)
                 addLog("TOOL", "${call.name} -> ${res.chatNotice}", isError = res.isError)

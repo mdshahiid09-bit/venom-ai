@@ -93,6 +93,44 @@ object JarvisHudOverlayController {
         isWorkActive.set(active)
     }
 
+    fun updateDeepScanProgress(
+        context: Context,
+        event: com.venomai.free.guardian.DeepScanStageEvent,
+        isAppInForeground: Boolean = false
+    ) {
+        val isDone = event.stage == com.venomai.free.guardian.DeepScanStage.COMPLETED
+        isWorkActive.set(!isDone)
+        val report = if (isDone) com.venomai.free.guardian.DeepPhoneScannerEngine.lastReportFlow.value else null
+        val bodyText = if (report != null) {
+            buildString {
+                val scoreLine = report.healthScore?.let { hs -> "Health Score: ${hs.score}/100 (${hs.grade})\n" } ?: ""
+                if (scoreLine.isNotBlank()) append(scoreLine)
+                append("Files Scanned: ${report.totalFilesScanned} | Large: ${report.largeFiles.size} | APKs: ${report.leftoverApks.size}\n")
+                append("Duplicates: ${report.duplicateGroups.size} groups (${com.venomai.free.guardian.DeepScanSelectionHelper.formatBytesHuman(report.totalWastedBytes)} wasted)")
+            }
+        } else {
+            buildString {
+                append("Stage: ${event.stage.label} (${event.progressPct}%)
+")
+                append(event.summary)
+                if (event.metricsSnapshot.isNotBlank()) {
+                    append("
+${event.metricsSnapshot}")
+                }
+            }
+        }
+        val card = JarvisHudCardData(
+            id = "scan_live_active",
+            type = JarvisHudCardType.SYSTEM_INFO,
+            title = if (isDone) "Deep Phone Scan Complete" else "Deep Phone Scan • ${event.progressPct}%",
+            subtitle = if (isDone) "REAL-TIME HEALTH REPORT" else event.stage.label.uppercase(),
+            body = bodyText.take(460),
+            timestampMs = System.currentTimeMillis()
+        )
+        JarvisHudRepository.setSpotlightOverride(JarvisHudCardType.SYSTEM_INFO)
+        showCard(context, card, isAppInForeground = isAppInForeground)
+    }
+
     fun showDeepScanStarted(context: Context, isAppInForeground: Boolean = false) {
         isWorkActive.set(true)
         val card = JarvisHudCardData(
@@ -712,7 +750,8 @@ object JarvisHudOverlayController {
             resolveAndAttachMediaAsync(card.id, card.title, card.sources)
         }
         if (card.type == JarvisHudCardType.SYSTEM_INFO) {
-            isWorkActive.set(false)
+            val scanRunning = com.venomai.free.guardian.DeepPhoneScannerEngine.progressFlow.value.isRunning
+            isWorkActive.set(scanRunning)
             scope.launch(Dispatchers.IO) {
                 val hist = JarvisHudRepository.telemetryFlow.value.pingHistory
                 val ping = JarvisHudLiveDataEngine.measurePingMs()
