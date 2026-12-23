@@ -103,19 +103,19 @@ object JarvisHudOverlayController {
         val report = if (isDone) com.venomai.free.guardian.DeepPhoneScannerEngine.lastReportFlow.value else null
         val bodyText = if (report != null) {
             buildString {
-                val scoreLine = report.healthScore?.let { hs -> "Health Score: ${hs.score}/100 (${hs.grade})\n" } ?: ""
-                if (scoreLine.isNotBlank()) append(scoreLine)
-                append("Files Scanned: ${report.totalFilesScanned} | Large: ${report.largeFiles.size} | APKs: ${report.leftoverApks.size}\n")
+                report.healthScore?.let { hs ->
+                    appendLine("Health Score: ${hs.score}/100 (${hs.grade})")
+                }
+                appendLine("Files Scanned: ${report.totalFilesScanned} | Large: ${report.largeFiles.size} | APKs: ${report.leftoverApks.size}")
                 append("Duplicates: ${report.duplicateGroups.size} groups (${com.venomai.free.guardian.DeepScanSelectionHelper.formatBytesHuman(report.totalWastedBytes)} wasted)")
             }
         } else {
             buildString {
-                append("Stage: ${event.stage.label} (${event.progressPct}%)
-")
+                appendLine("Stage: ${event.stage.label} (${event.progressPct}%)")
                 append(event.summary)
                 if (event.metricsSnapshot.isNotBlank()) {
-                    append("
-${event.metricsSnapshot}")
+                    appendLine()
+                    append(event.metricsSnapshot)
                 }
             }
         }
